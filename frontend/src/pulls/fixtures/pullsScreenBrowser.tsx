@@ -2459,7 +2459,7 @@ export async function runFixComments(): Promise<string> {
     listAgentReviews: async () => [],
     findPullRequestTask: async () => link,
     getAgentTask: async (taskId: string) => ({ ...previewTask('workspace-1', taskId), state: taskId === 'finished-task' ? 'COMPLETED' : 'OPEN',
-      checkoutRemovedAt: null, mutationClaim: null, developmentContinuationUnfinished: false }),
+      terminalAt: taskId === 'finished-task' ? '2026-10-03T12:00:00Z' : null, checkoutRemovedAt: null, mutationClaim: null, developmentContinuationUnfinished: false }),
     assignPullRequestAgent: async (...request: Parameters<Bridge['assignPullRequestAgent']>) => {
       assigned.push(request);
       if (assignFails) throw new Error('The Mac could not fetch the pull request’s code');
@@ -2495,6 +2495,10 @@ export async function runFixComments(): Promise<string> {
     await show(1);
     await until(() => buttons('Fix').length === 2 && buttons('Fix').every(button => !button.disabled),
       'Other people’s comments on your own open pull request offer a fix, and your own do not');
+
+    // The page is about the pull request, so its task's row says only when the task ended.
+    await until(() => host.querySelector('.pull-details .task-end') !== null, 'The details say how the task ended');
+    assert(fixtureElement('.pull-details .task-end', host).textContent === 'Codex · ended 3 Oct', `The task ended: ${host.querySelector('.pull-details .task-end')?.textContent}`);
 
     // The last task is completed, so a fix starts another, on an agent chosen first.
     buttons('Fix')[0].click();

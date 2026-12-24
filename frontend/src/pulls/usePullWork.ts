@@ -11,9 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { createElement } from 'react';
 import { useTaskCardState } from '../agents/attention';
 import { useAgentTask } from '../agents/lineage';
 import { useRelatedPullRequests } from '../agents/RelatedPullRequests';
+import { TaskEndLine } from '../agents/TaskEnd';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { zoomReference } from '../githubReference';
 import type { AgentTaskDto, PullRequestTaskLink } from '../types';
@@ -49,7 +51,10 @@ export function usePullWork({ developerTask, review, reviewOpen, onShowReview, a
   const reviewer = review === null ? null : reviewerOf(review);
   return {
     tasks: [
-      ...developerTask === null || row === null ? [] : [{ ...row, open: false, onOpen: () => onOpen({ kind: 'task', workspaceId: developerTask.workspaceId, taskId: developerTask.taskId }) }],
+      ...developerTask === null || row === null ? [] : [{ ...row, open: false,
+        // Without its pull request, whose own page this is.
+        end: task?.terminalAt == null ? undefined : createElement(TaskEndLine, { task, pull: null }),
+        onOpen: () => onOpen({ kind: 'task', workspaceId: developerTask.workspaceId, taskId: developerTask.taskId }) }],
       ...review === null || reviewer === null ? [] : [{ kind: 'review' as const, ...reviewer, status: reviewOpen === true ? null : reviewer.status, open: reviewOpen === true,
         onOpen: onShowReview ?? (() => onOpen({ kind: 'review', workspaceId: review.workspaceId, reviewId: review.id })) }],
     ],
