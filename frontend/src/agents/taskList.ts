@@ -153,7 +153,7 @@ export function reviewItem(review: AgentReviewDto): TaskListItem {
       : status.status === 'failed' ? { label: 'Failed', tone: 'red', spinning: false, reason: null }
         : status.status === 'ended' || status.status === 'ready' || status.status === 'nofindings'
           ? { label: 'Finished', tone: 'neutral', spinning: false, reason: null }
-          : { label: 'Idle', tone: 'green', spinning: false, reason: null };
+          : { label: 'Idle', tone: 'neutral', spinning: false, reason: null };
   const last = review.messages.at(-1) ?? null;
   const at = [review.createdAt, review.closedAt, last?.createdAt ?? null]
     .filter((value): value is string => value !== null)

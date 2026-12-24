@@ -1070,11 +1070,6 @@ summary.agt-starting__line { cursor: pointer; }
   background: var(--warning-subtle);
 }
 
-.agt-state.is-idle {
-  color: var(--success-text);
-  background: var(--success-subtle);
-}
-
 .agt-state.is-loading {
   color: var(--foreground);
   background: var(--muted);

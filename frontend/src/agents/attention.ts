@@ -60,7 +60,7 @@ export function taskCardState(task: AgentTaskDto, activity: AgentTaskActivityDto
   if (task.state === 'OPEN' && (task.mutationClaim?.kind === 'TURN' || task.developmentContinuationUnfinished)) {
     return { label: 'Running', tone: 'blue', spinning: true, reason: null };
   }
-  if (task.state === 'OPEN') return { label: 'Idle', tone: 'green', spinning: false, reason: null };
+  if (task.state === 'OPEN') return { label: 'Idle', tone: 'neutral', spinning: false, reason: null };
   return task.state === 'FAILED'
     ? { label: 'Failed', tone: 'red', spinning: false, reason: null }
     : { label: 'Completed', tone: 'neutral', spinning: false, reason: null };
@@ -102,7 +102,7 @@ export function taskLinks(task: AgentTaskDto): AttentionLink[] {
 /** A task as another card's link names it. */
 export function taskLink(task: AgentTaskDto): AttentionLink {
   const pill = taskStatePill(task);
-  const tone: AttentionTone = pill.className === 'is-running' ? 'blue' : pill.className === 'is-idle' ? 'green' : pill.className === '' ? 'neutral' : 'red';
+  const tone: AttentionTone = pill.className === 'is-running' ? 'blue' : pill.className === '' ? 'neutral' : 'red';
   return { source: 'task', key: 'Task', title: task.title, status: pill.label, tone };
 }
 

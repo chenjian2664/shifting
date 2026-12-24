@@ -407,10 +407,10 @@ function taskSummary(item: AttentionItem, task: NonNullable<AttentionItem['task'
   if (task.dto.mutationClaim != null || task.dto.developmentContinuationUnfinished) {
     return { tag: { label: 'Running', tone: 'blue' }, actor, verb: 'is working on this task', detail: said };
   }
-  if (task.activity?.latestTurn == null) return { tag: { label: 'Idle', tone: 'green' }, actor, verb: 'is ready for a prompt', detail: said };
+  if (task.activity?.latestTurn == null) return { tag: { label: 'Idle', tone: 'neutral' }, actor, verb: 'is ready for a prompt', detail: said };
   if (item.kind === 'failed') return { tag: KIND_TAGS.failed, actor, verb: 'stopped with an error', detail: said };
   if (item.kind === 'finished') return { tag: KIND_TAGS.finished, actor, verb: 'finished a turn', detail: said };
-  return { tag: { label: 'Idle', tone: 'green' }, actor, verb: 'updated this task', detail: said };
+  return { tag: { label: 'Idle', tone: 'neutral' }, actor, verb: 'updated this task', detail: said };
 }
 
 function words(names: string[]): string {

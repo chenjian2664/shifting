@@ -30,7 +30,7 @@ export function taskStatePill(task: AgentTaskDto): { label: string; className: s
   }
   switch (task.state) {
     case 'OPEN':
-      return { label: 'Idle', className: 'is-idle', spinning: false };
+      return { label: 'Idle', className: '', spinning: false };
     case 'COMPLETED':
       return { label: 'Completed', className: '', spinning: false };
     case 'FAILED':

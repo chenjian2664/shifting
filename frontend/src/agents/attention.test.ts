@@ -155,7 +155,8 @@ describe('task attention', () => {
       .toEqual({ label: 'Needs you', tone: 'orange', spinning: false, reason: 'Approval needed to run a command' });
     expect(taskCardState(task('t', running), activity({ pendingApproval: { ...COMMAND, scope: ['AskUserQuestion'] } })).reason).toBe('Question for you');
     expect(taskCardState(task('t', running), null)).toMatchObject({ label: 'Running', spinning: true, reason: null });
-    expect(taskCardState(task('t'), null)).toMatchObject({ label: 'Idle', tone: 'green' });
+    expect(taskCardState(task('t'), null)).toMatchObject({ label: 'Idle', tone: 'neutral' });
+    expect(attentionSummary(taskAttentionItem(task('t'), null, WORKSPACE)).tag).toEqual({ label: 'Idle', tone: 'neutral' });
     expect(taskCardState(task('t', { state: 'COMPLETED' }), activity({ pendingApproval: COMMAND }))).toMatchObject({ label: 'Completed' });
     expect(taskCardState(task('t', { state: 'FAILED' }), null)).toMatchObject({ label: 'Failed', tone: 'red' });
   });
@@ -178,7 +179,7 @@ describe('task attention', () => {
     const opener = task('t-1', { pullRequest: { number: 31264, title: 'Keep deletion vectors', state: 'open', draft: false } });
 
     const linked = linkTasks(items, [{ task: opener, workspace: WORKSPACE }]);
-    expect(linked.find(item => item.repo === 'owner/repository')?.links).toEqual([{ source: 'task', key: 'Task', title: 'Task t-1', status: 'Idle', tone: 'green' }]);
+    expect(linked.find(item => item.repo === 'owner/repository')?.links).toEqual([{ source: 'task', key: 'Task', title: 'Task t-1', status: 'Idle', tone: 'neutral' }]);
     expect(linked.find(item => item.repo === 'other/repo')?.links).toBeUndefined();
   });
 });
