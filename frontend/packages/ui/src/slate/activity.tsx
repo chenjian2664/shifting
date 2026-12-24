@@ -14,10 +14,10 @@
 
 // Slate's activity pieces for decision cards: Timeline and its attachments, TimelineDecision, DiffStat, AgentLabel,
 // AgentAvatar, ProviderMark, PullRequestSummary and ChoiceGroup, ported from the design system's bundle with the same class names and markup.
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from 'cn';
-import { Bot, ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleDot, CircleX, CornerDownRight, Eye, FileText, GitCommitHorizontal } from 'lucide-react';
-import { Button } from './button';
+import { Bot, CircleCheck, CircleDashed, CircleDot, CircleX, CornerDownRight, Eye, FileText, GitCommitHorizontal } from 'lucide-react';
+import { plural } from '../displayText';
 import { StateBadge } from './state-badge';
 import './activity.css';
 
@@ -65,50 +65,93 @@ export function TimelineItem({ icon, tone = 'neutral', actor, action, time, date
   </li>;
 }
 
-/** The fold in the middle of a timeline: a button that shows what it holds. */
-export function TimelineMore({ count: hidden, onClick, children, className }: { count?: number; onClick?: () => void; children?: ReactNode; className?: string }) {
-  return <li data-slot="timeline-more" className={cn('slate-tl-item', 'slate-tl-more', className)}>
-    <span className="slate-tl-node" data-tone="more" aria-hidden="true" />
-    <div className="slate-tl-body"><div className="slate-tl-line">
-      <Button variant="outline" size="sm" type="button" onClick={onClick}>
-        <ChevronDown aria-hidden="true" />{children ?? `Show ${hidden} earlier ${hidden === 1 ? 'event' : 'events'}`}
-      </Button>
-    </div></div>
+/** The pill that shows what was left out and, `open`, takes it back. It stands where the words or the events stop. */
+export function MorePill({ open = false, className, ...props }: ComponentProps<'button'> & { open?: boolean }) {
+  return <button type="button" className={cn('slate-tl-pill', className)} aria-expanded={open} {...props} />;
+}
+
+/** The events a timeline leaves out: the rail turns to dots beside the pill that counts them. `open`, they show and the pill folds them again. */
+export function TimelineMore({ count: left = 0, open = false, children, className, ...props }: ComponentProps<typeof MorePill> & { count?: number }) {
+  return <li data-slot="timeline-more" data-open={open ? '' : undefined} className={cn('slate-tl-item', 'slate-tl-more', className)}>
+    <span className="slate-tl-node" aria-hidden="true" />
+    <div className="slate-tl-body">
+      <MorePill open={open} {...props}>{children ?? (open ? `Hide ${plural(left, 'event')}` : plural(left, 'earlier event'))}</MorePill>
+    </div>
   </li>;
 }
 
-/** Words in a box, clamped to a few lines with a link that shows them whole (`more`) when they run longer; not `boxed`, only the words. */
-export function TimelineQuote({ lines = 2, more = 'Show more', boxed = true, children, className }:
-  { lines?: number; more?: ReactNode; boxed?: boolean; children: ReactNode; className?: string }) {
+type Cut = { /** The lines of words left out; none when what is left has no words, such as a picture. */ lines: number; /** How tall the lines that show are. */ height: number };
+
+/** What `element` leaves out past its first lines, or null when it holds no more. */
+function measureCut(element: HTMLElement): Cut | null {
+  const { clamped } = element.dataset;
+  // Clamped, it is as tall as its first lines, but Chromium lays out every paragraph past them as one line: the rest is counted faded, as it will show.
+  element.dataset.clamped = '';
+  const { clientHeight: height, scrollHeight } = element;
+  element.dataset.clamped = 'faded';
+  let lines = 0;
+  let bottom = element.getBoundingClientRect().top + height;
+  const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  while (scrollHeight > height + 1 && words.nextNode() !== null) {
+    range.selectNodeContents(words.currentNode);
+    for (const rect of range.getClientRects()) {
+      // Pieces of one line, such as a name in code, overlap; a new line starts under the last.
+      if (rect.width === 0 || rect.top < bottom - 4) continue;
+      lines += 1;
+      bottom = rect.bottom;
+    }
+  }
+  element.dataset.clamped = clamped;
+  return scrollHeight > height + 1 ? { lines, height } : null;
+}
+
+/**
+ * Words in a box, or not `boxed` only the words. Ones longer than `lines` fade out over a pill that counts the lines left and shows them;
+ * `more` is its tooltip, and what it says when what is left has no words.
+ */
+export function TimelineQuote({ lines = 2, more = 'Show all', boxed = true, children, className }:
+  { lines?: number; more?: string; boxed?: boolean; children: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
-  const [clamped, setClamped] = useState(false);
+  const [cut, setCut] = useState<Cut | null>(null);
   const text = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  const measured = useRef('');
+  const measure = useCallback(() => {
     const element = text.current;
-    if (element !== null && !open) setClamped(element.scrollHeight > element.clientHeight + 1);
-  }, [open, children]);
-  const Chevron = open ? ChevronUp : ChevronDown;
+    if (element === null || element.clientWidth === 0 || element.dataset.clamped === undefined) return;
+    // Measuring reads every word's place, so the same words at the same width are measured once.
+    const size = `${element.clientWidth} ${element.scrollHeight} ${element.textContent?.length}`;
+    if (size === measured.current) return;
+    measured.current = size;
+    setCut(measureCut(element));
+  }, []);
+  useLayoutEffect(measure, [measure, open, children]);
+  useEffect(() => {
+    if (text.current === null) return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(text.current);
+    return () => observer.disconnect();
+  }, [measure]);
   return <div data-slot="timeline-quote" className={cn('slate-tl-quote', className)}>
-    {/* The box pads the clamped words, so a clipped line never shows in its padding. */}
+    {/* The box pads the cut words, so a clipped line never shows in its padding. */}
     <div className={boxed ? 'slate-tl-quote-box' : 'slate-tl-quote-bare'}>
-      <div ref={text} className="slate-tl-quote-text" data-clamped={open ? undefined : ''} style={open ? undefined : { WebkitLineClamp: lines }}>{children}</div>
+      <div ref={text} className="slate-tl-quote-text" data-clamped={open ? undefined : cut === null ? '' : 'faded'}
+        style={{ '--lines': lines, '--cut': cut === null ? undefined : `${cut.height}px` } as CSSProperties}>{children}</div>
+      {cut !== null && <MorePill open={open} title={open ? undefined : more} onClick={() => setOpen(!open)}>
+        {open ? 'Show less' : cut.lines === 0 ? more : plural(cut.lines, 'more line')}
+      </MorePill>}
     </div>
-    {(clamped || open) && <button type="button" className="slate-tl-link" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? 'Show less' : more}<Chevron aria-hidden="true" />
-    </button>}
   </div>;
 }
 
-/** What one event names several of, each by its short id and its title: the first `max`, the rest behind a link. */
+/** What one event names several of, each by its short id and its title: the first `max`, the rest behind a pill. */
 export function TimelineRefs({ refs, max = 3, className }: { refs: { id: string; title: ReactNode }[]; max?: number; className?: string }) {
   const [all, setAll] = useState(false);
   return <div data-slot="timeline-refs" className={cn('slate-tl-refs', className)}>
     <ul>{(all ? refs : refs.slice(0, max)).map(({ id, title }) => <li key={id}>
       <code className="slate-tl-sha">{id}</code><span className="slate-tl-msg">{title}</span>
     </li>)}</ul>
-    {refs.length > max && !all && <button type="button" className="slate-tl-link" onClick={() => setAll(true)}>
-      Show {refs.length - max} more<ChevronDown aria-hidden="true" />
-    </button>}
+    {refs.length > max && <MorePill open={all} onClick={() => setAll(!all)}>{all ? 'Show less' : `${refs.length - max} more`}</MorePill>}
   </div>;
 }
 

@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { useContext, useId, useMemo, useState, type ReactNode } from 'react';
-import { ArrowDown, ChevronDown, ChevronUp, GitPullRequest, MessageSquareReply } from 'lucide-react';
-import { TimelineItem, TimelineQuote, type ContextEvent, type TimelineTone } from '@shifting/ui/slate';
+import { ArrowDown, GitPullRequest, MessageSquareReply } from 'lucide-react';
+import { MorePill, TimelineItem, TimelineQuote, type ContextEvent, type TimelineTone } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { renderMarkdown } from '../agents/markdown';
 import { HomeCardActions, TimelineItem as PageCards, activityLine, hasCards, hasLine } from '../pulls/PullOverview';
@@ -84,7 +84,7 @@ const THREAD = 'data-activity-thread';
 function showThread(from: HTMLElement, thread: number | null): void {
   const list = from.closest('.decision-timeline');
   const find = () => list?.querySelector<HTMLElement>(`[${THREAD}="${thread}"]`) ?? null;
-  if (find() === null) list?.querySelector<HTMLButtonElement>('.slate-tl-more button')?.click();
+  if (find() === null) list?.querySelector<HTMLButtonElement>('.slate-tl-more button[aria-expanded="false"]')?.click();
   requestAnimationFrame(() => {
     const shown = find();
     shown?.setAttribute('tabindex', '-1');
@@ -215,7 +215,7 @@ export function waitedEvents(events: readonly PullEvent[], at: string, drawing: 
   });
 }
 
-/** The review threads a request is about, as the page draws them, the first `limit` with the rest behind a link. */
+/** The review threads a request is about, as the page draws them, the first `limit` with the rest behind a pill. */
 export function RequestThreads({ target, threads, limit = threads.length }: { target: AgendaTargetDto; threads: readonly StoredThread[]; limit?: number }) {
   const { repo, number, workspaceId, accountId } = target;
   const pull = useStoredPullRequest(repo ?? '', number, workspaceId ?? undefined, accountId ?? undefined);
@@ -224,12 +224,9 @@ export function RequestThreads({ target, threads, limit = threads.length }: { ta
   const [all, setAll] = useState(false);
   if (pull === null || patched.length === 0) return null;
   const rest = patched.length - limit;
-  const Chevron = all ? ChevronUp : ChevronDown;
   return <>
     {(all ? patched : patched.slice(0, limit)).map(thread => <Thread key={thread.remoteId} thread={thread} pull={pull} viewer={viewer} webBaseUrl={undefined} onUpdate={onUpdate} />)}
-    {rest > 0 && <button type="button" className="slate-tl-link" aria-expanded={all} onClick={() => setAll(!all)}>
-      <Chevron aria-hidden="true" />{all ? 'Show fewer threads' : plural(rest, 'more thread')}
-    </button>}
+    {rest > 0 && <MorePill open={all} onClick={() => setAll(!all)}>{all ? 'Show fewer threads' : plural(rest, 'more thread')}</MorePill>}
   </>;
 }
 

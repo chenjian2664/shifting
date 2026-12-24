@@ -2942,8 +2942,8 @@ async function showsACommentsCode(): Promise<void> {
     // The card's own answer is for this thread, so it has no Reply of its own.
     assert(buttonIn(threadCards()[0], 'Reply') === undefined && buttonIn(threadCards()[0], 'Resolve') !== undefined && buttonIn(card(), 'Send reply') !== undefined, 'One place to answer it');
     const long = () => [...request().querySelectorAll<HTMLElement>('.slate-tl-quote-text')].at(-1);
-    const whole = buttonIn(request(), 'Show the whole comment');
-    assert(whole !== undefined && (long()?.clientHeight ?? 0) < (long()?.scrollHeight ?? 0), 'A long comment is cut until asked for');
+    const whole = request().querySelector<HTMLButtonElement>('.slate-tl-pill[title="Show the whole comment"]');
+    assert(/^\d+ more lines?$/.test(whole?.textContent ?? '') && (long()?.clientHeight ?? 0) < (long()?.scrollHeight ?? 0), 'A long comment is cut until asked for');
     whole?.click();
     await settle();
     assert((long()?.clientHeight ?? 0) >= (long()?.scrollHeight ?? 1) - 1, 'Then it shows whole');
@@ -2977,14 +2977,14 @@ async function showsACommentsCode(): Promise<void> {
     assert(heights[1] > heights[0], `The box grows with the words: ${heights.join(' → ')}`);
 
     element<HTMLButtonElement>('[aria-label="Next card"]', view.host, 'The window has a next card').click();
-    const more = () => [...card().querySelectorAll<HTMLButtonElement>('.request-body > .slate-tl-link')].find(each => /more threads?$/.test(each.textContent ?? ''));
+    const more = () => [...card().querySelectorAll<HTMLButtonElement>('.request-body > .slate-tl-pill')].find(each => /more threads?$/.test(each.textContent ?? ''));
     await until(() => card().getAttribute('aria-label') === 'Changes one place' && threadCards().length === 1, 'The changes asked for show on their code');
     assert(titles()[0] === `${THREAD_PATH}: Please round both to a whole second.` && more() === undefined && buttonIn(threadCards()[0], 'Reply') !== undefined,
       `Each in its own thread, with what is asked there now and its Reply: ${JSON.stringify(titles())}`);
     // A submitted review asks in several threads at once: each is a change of its own.
     threads[5702] = [...threads[5702], commentedThread(90, 'Another comment of the same review', at)];
     view.queue([{ ...changes, item: { ...changes.item, target: { ...changes.item.target, workspaceId: 'again' } } }]);
-    await until(() => more()?.textContent === '1 more thread', 'The second change waits behind a link');
+    await until(() => more()?.textContent === '1 more thread', 'The second change waits behind a pill');
     more()?.click();
     await until(() => threadCards().length === 2, 'Both changes show');
     assert(reads.every(args => args[0] === 'owner/repository') && reads.length >= 2, `The threads come from what is stored: ${JSON.stringify(reads)}`);
@@ -3038,14 +3038,25 @@ async function movesAThreadToItsLatestReply(): Promise<void> {
     assert(thread()?.querySelector('.thread-desk .comment-box') != null, 'A reply being written stays on screen');
     buttonIn(thread(), 'Close')?.click();
     await until(() => view.host.querySelector('.thread-desk') === null, 'The desk closes');
-    rail().querySelector<HTMLButtonElement>('.slate-tl-more button')?.click();
+    const pill = () => element<HTMLButtonElement>('.slate-tl-more button', rail(), 'The fold has its pill');
+    const folded = pill().textContent ?? '';
+    assert(/^\d+ more events$/.test(folded) && thread() === null && pill().getAttribute('aria-expanded') === 'false', `A pill counts the events left out: ${folded}`);
+    pill().focus();
+    pill().click();
+    await settle();
+    assert(pill().textContent === `Hide ${folded.replace('more ', '')}` && document.activeElement === pill() && thread() !== null, `Open, it offers to fold them again: ${pill().textContent}`);
+    pill().click();
+    await settle();
+    assert(pill().textContent === folded && document.activeElement === pill() && thread() === null, `It does, and keeps the focus: ${pill().textContent}`);
+    pill().click();
     await settle();
     assert(buttonIn(thread(), 'Reply') !== undefined && buttonIn(thread(), 'Ask privately') !== undefined && buttonIn(thread(), 'Resolve') !== undefined, 'The thread has its buttons again');
-    const said = items().map(item => item.textContent ?? '');
+    const events = items().filter(item => !item.matches('.slate-tl-more'));
+    const said = events.map(item => item.textContent ?? '');
     const reply = said.findIndex(text => text.includes('alex replied to sam'));
     assert(said[0].includes('alex opened the pull request') && said[1].includes('sam requested changes') && said[2].includes('alex force-pushed the branch') && reply === 3 + others.length,
       `The page's events are in order, with the reply at its own time: ${JSON.stringify(said.map(text => text.slice(0, 50)))}`);
-    assert(rail().querySelectorAll('.lrc.pr-inline-thread').length === 1 && items()[reply].contains(thread()), 'The thread itself is drawn once, at the reply');
+    assert(rail().querySelectorAll('.lrc.pr-inline-thread').length === 1 && events[reply].contains(thread()), 'The thread itself is drawn once, at the reply');
 
   }
   finally { view.dispose(); window.bridge = base; }
@@ -3168,7 +3179,7 @@ async function keepsAPrivateTalkPrivate(): Promise<void> {
     const event = element<HTMLElement>('.is-request .decision-activity .slate-tl-current', view.host, 'The card’s activity ends in the review');
     assert(event.textContent?.includes('Reviewer reviewed it, 5 comments only you can see') === true && event.querySelectorAll('.private-comments .fc').length === 2,
       `The review holds its comments: ${event.textContent?.slice(0, 80)}`);
-    const more = element<HTMLButtonElement>('.private-comments__more', event, 'The rest fold behind one link');
+    const more = element<HTMLButtonElement>('.private-comments > .slate-tl-pill', event, 'The rest fold behind one pill');
     assert(more.textContent === '3 more comments', `It counts the rest: ${more.textContent}`);
     more.click();
     await until(() => view.cards().length === 5, 'The rest show, a finding card each');
@@ -4161,13 +4172,22 @@ async function growsForAnOpenFold(): Promise<void> {
   const frame = () => element<HTMLElement>('.upfront__body', view.host, 'The window has its frame').getBoundingClientRect();
   const frameNode = () => element<HTMLElement>('.upfront__body', view.host, 'The window has its frame');
   const opened = () => element<HTMLElement>('.upfront-pick .opened-size', view.host, 'The first event has its size').closest<HTMLElement>('.slate-tl-item') as HTMLElement;
-  const more = (label: string) => [...opened().querySelectorAll<HTMLButtonElement>('.slate-tl-link')].find(each => each.textContent === label);
+  const more = (label: string) => [...opened().querySelectorAll<HTMLButtonElement>('.slate-tl-pill')].find(each => each.textContent === label || each.title === label);
   try {
     await settle();
     await until(() => view.host.querySelector('.upfront-pick .opened-size') !== null && more('Show the whole description') !== undefined, 'The first event holds a long description, cut');
     assert(opened().textContent?.includes('opened the pull request') === true && opened().querySelector('.opened-size')?.textContent === '· 2 commits, 14 files changed',
       `It says what the pull request holds: ${opened().textContent?.slice(0, 120)}`);
     const folded = Math.round(frame().height);
+    // 40 steps of a line each, then a block of code with its label and one line; four lines show. Narrower, the words take more lines.
+    const count = () => more('Show the whole description')?.textContent;
+    assert(count() === '38 more lines', `It counts the lines left: ${count()}`);
+    view.host.style.maxWidth = '520px';
+    await until(() => count() !== '38 more lines', 'The count follows the width');
+    // Every step then takes two lines, and the first two steps show.
+    assert(count() === '78 more lines', `Narrower, more lines are left: ${count()}`);
+    view.host.style.maxWidth = '';
+    await until(() => count() === '38 more lines', 'and back');
     more('Show the whole description')?.click();
     await settle();
     const text = element<HTMLElement>('.slate-tl-quote-text', opened(), 'The description has its text');
@@ -4246,12 +4266,12 @@ async function growsForAnOpenFold(): Promise<void> {
     await settle();
     assert(Math.round(frame().height) === folded, `Cut again, the card is its first size: ${frame().height}, was ${folded}`);
     assert(files.read === 0, `The files are read only once they are asked for: ${files.read}`);
-    const count = element<HTMLButtonElement>('.opened-size > button', opened(), 'The count of files lists them');
-    count.click();
+    const listed = element<HTMLButtonElement>('.opened-size > button', opened(), 'The count of files lists them');
+    listed.click();
     await until(() => view.host.querySelector('.home-files code')?.textContent === 'core/src/main/java/org/example/cache/TagCache.java', 'It lists the stored files');
     const after = Number(files.read);
-    assert(after === 1 && read.length === 0 && count.getAttribute('aria-expanded') === 'true', `That read them once, and nothing read the pull request's detail: ${after} ${read.join(', ')}`);
-    count.click();
+    assert(after === 1 && read.length === 0 && listed.getAttribute('aria-expanded') === 'true', `That read them once, and nothing read the pull request's detail: ${after} ${read.join(', ')}`);
+    listed.click();
     await until(() => view.host.querySelector('.home-files') === null, 'and folds them');
     // The title opens the pull request, and a name opens its person's profile on their host.
     const pages: string[] = [];

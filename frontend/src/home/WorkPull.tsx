@@ -250,7 +250,7 @@ function Checks({ pull, detail, fixes, fix, target, onRefresh }: { pull: PullReq
 
 const ABOUT_LINES = 4;
 
-/** What it is about in its first lines, with the rest behind a link. */
+/** What it is about in its first lines, with the rest behind a pill. */
 export function AboutText({ children }: { children: ReactNode }) {
   return <TimelineQuote className="mw-about" lines={ABOUT_LINES} boxed={false} more="Show all">{children}</TimelineQuote>;
 }
@@ -284,10 +284,12 @@ function Activity({ pr, pull, detail, viewer, onUpdate }: { pr: WorkPr; pull: Pu
   const [limit, setLimit] = useState(EVENTS_SHOWN);
   const events = pullEvents({ pull: null, activity: detail.recentActivity });
   const shown = events.slice(-limit);
+  const earlier = events.length - shown.length;
   if (events.length === 0) return <p className="home-fold__note">Nothing happened yet.</p>;
   return <PullParts target={pullTarget(pr)} viewer={viewer}>
     <Timeline className="decision-timeline" aria-label="Activity, oldest first">
-      {events.length > shown.length && <TimelineMore count={events.length - shown.length} onClick={() => setLimit(size => size + 24)} />}
+      {events.length > EVENTS_SHOWN && <TimelineMore count={earlier || events.length - EVENTS_SHOWN} open={earlier === 0}
+        onClick={() => setLimit(earlier === 0 ? EVENTS_SHOWN : limit + 24)} />}
       {shown.map(event => <PullEventItem key={event.id} event={event} pull={pull} viewer={viewer ?? undefined} webBaseUrl={server?.webBaseUrl} onUpdate={onUpdate} />)}
     </Timeline>
   </PullParts>;

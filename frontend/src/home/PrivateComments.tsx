@@ -12,8 +12,9 @@
  * limitations under the License.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Check, ChevronDown, FileSearch, Hourglass, Lightbulb, LoaderCircle, Lock, PenLine, SquareTerminal, type LucideIcon } from 'lucide-react';
+import { Check, FileSearch, Hourglass, Lightbulb, LoaderCircle, Lock, PenLine, SquareTerminal, type LucideIcon } from 'lucide-react';
 import { plural } from '@shifting/ui/displayText';
+import { MorePill } from '@shifting/ui/slate';
 import { followAgentReview } from '../agents/agentConversations';
 import { projectTranscript, type TranscriptTurn } from '../agents/transcript';
 import { zoomReference } from '../githubReference';
@@ -130,9 +131,9 @@ export function PrivateComments({ review, findings, onReview, limit, title, view
       </div>
       {shown.slice(0, shown.length - hidden).map((finding, index) => <ReviewFindingCard key={finding.id} review={review} finding={finding} viewerLogin={viewer?.login ?? ''}
         viewerAvatarUrl={viewer?.avatarUrl ?? null} actions={actions} busy={busy} {...title !== undefined && { foldable: true, defaultOpen: index === 0 }} />)}
-      {hidden > 0 && <button type="button" className="slate-tl-link private-comments__more" onClick={() => setAll(true)}>
-        <ChevronDown aria-hidden="true" />{plural(hidden, 'more comment')}
-      </button>}
+      {limit !== undefined && shown.length > limit && <MorePill open={all} onClick={() => setAll(!all)}>
+        {all ? 'Show fewer comments' : plural(hidden, 'more comment')}
+      </MorePill>}
       {error !== null && <div className="agr-error" role="alert">{error}</div>}
       <ReviewTalk review={review} />
     </section>

@@ -16,9 +16,10 @@
 // task's history folded so the question stays on screen. Ported from the design system's bundle with the same class names and markup.
 import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from 'cn';
-import { ChevronDown, ChevronUp, CircleCheck, CircleX, FileCode, FilePen, FileText, FlaskConical, History, Loader, MessageSquareText, Search,
+import { CircleCheck, CircleX, FileCode, FilePen, FileText, FlaskConical, History, Loader, MessageSquareText, Search,
   SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
-import { DiffStat, TimelineGroup, TimelineMore } from './activity';
+import { plural } from '../displayText';
+import { DiffStat, MorePill, TimelineGroup, TimelineMore } from './activity';
 import './question.css';
 
 /** A file and line range: the last two path segments, the full path on hover. */
@@ -102,14 +103,11 @@ export function QuestionContext({ log = [], last, since, logTitle, empty, 'aria-
   }) ?? [];
   // Nothing led to it, such as a task whose steps aren't read: no empty box.
   if (rows.length === 0 && (empty === undefined || empty === null) && last === undefined && events.length === 0) return null;
-  const Chevron = all ? ChevronUp : ChevronDown;
   return <section aria-label={label ?? 'What led to this question'} data-slot="question-context" className={cn('slate-qctx', className)}>
     {rows.length > 0
       ? <div className="slate-qctx-steps">
         <p className="slate-qctx-head"><History /><span>{logTitle ?? 'Latest steps'}</span></p>
-        {earlier > 0 && <button type="button" className="slate-tl-link" aria-expanded={all} onClick={() => setAll(!all)}>
-          <Chevron />{all ? 'Hide earlier steps' : `Show ${earlier} earlier ${earlier === 1 ? 'step' : 'steps'}`}
-        </button>}
+        {earlier > 0 && <MorePill open={all} onClick={() => setAll(!all)}>{all ? 'Hide earlier steps' : plural(earlier, 'earlier step')}</MorePill>}
         <ol className="slate-qctx-entries" aria-label="Latest steps">{rows}</ol>
       </div>
       : empty !== undefined && empty !== null && <p className="slate-qctx-empty">{empty}</p>}
@@ -156,18 +154,20 @@ function isGroup(node: ReactNode) {
 
 /**
  * A task's history above an open question, like GitHub's: keep the first `head` events, fold the middle, and show as many of the latest
- * as fit with the whole `pinned` question on screen (at least `minTail`). Show N more events reveals the rest and moves focus to the first of them.
+ * as fit with the whole `pinned` question on screen (at least `minTail`). The pill between them shows the rest, then folds them again.
  */
-export function ActivityTimeline({ children, pinned, head = 2, minTail = 2, refitKey, hold = false, fitRoot, bottomGap = 24, defaultExpanded = false, 'aria-label': label, className }: {
+export function ActivityTimeline({ children, pinned, head = 2, minTail = 2, refitKey, hold = false, fitRoot, bottomGap = 24, 'aria-label': label, className }: {
   children: ReactNode; pinned?: ReactNode | ((fit: ActivityFit) => ReactNode); head?: number; minTail?: number; refitKey?: unknown; /** Folds nothing that shows while something in it is open, such as a reply being written. */ hold?: boolean; fitRoot?: string; bottomGap?: number;
-  defaultExpanded?: boolean; 'aria-label'?: string; className?: string }) {
+  'aria-label'?: string; className?: string }) {
   const items = Children.toArray(children);
   const events = items.filter(item => !isGroup(item)).length;
   const [fit, setFit] = useState<Fit>(MEASURE);
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  /** Where the events the user asked for start, and how many they are. */
+  const [opened, setOpened] = useState<{ at: number; count: number } | null>(null);
+  const expanded = opened !== null;
   const ref = useRef<HTMLOListElement>(null);
   const first = useRef(true);
-  const focusAt = useRef<number | null>(null);
+  const refocus = useRef(false);
   const signature = `${items.map(item => isValidElement(item) ? item.key : '').join('|')}#${refitKey === undefined || refitKey === null ? '' : String(refitKey)}`;
 
   useLayoutEffect(() => {
@@ -175,13 +175,12 @@ export function ActivityTimeline({ children, pinned, head = 2, minTail = 2, refi
     if (!expanded && !hold) setFit(MEASURE);
   }, [signature, expanded, hold]);
 
+  // Folding measures again, which takes the pill away for a moment and the focus with it.
   useLayoutEffect(() => {
-    const at = focusAt.current;
-    if (!expanded || at === null || ref.current === null) return;
-    focusAt.current = null;
-    const element = ref.current.children[at];
-    if (element instanceof HTMLElement) { element.setAttribute('tabindex', '-1'); element.focus({ preventScroll: true }); }
-  }, [expanded]);
+    if (!refocus.current || expanded || fit.mode !== 'fit') return;
+    refocus.current = false;
+    ref.current?.querySelector<HTMLElement>('.slate-tl-more button')?.focus({ preventScroll: true });
+  }, [expanded, fit]);
 
   useLayoutEffect(() => {
     if (expanded || fit.mode === 'fit') return;
@@ -199,7 +198,7 @@ export function ActivityTimeline({ children, pinned, head = 2, minTail = 2, refi
     const sum = (from: number, to: number) => { let total = 0; for (let index = from; index < to; index++) total += heights[index]; return total; };
     const room = viewHeight - top - (box.height - sum(0, count)) - bottomGap;
     if (sum(0, count) <= room) { setFit({ mode: 'fit', all: true }); return; }
-    const free = room - 44; // the fold row
+    const free = room - 36; // the fold row
     let headEnd = 0;
     for (let seen = 0; headEnd < count && seen < head; headEnd++) if (!isGroup(items[headEnd])) seen++;
     const tail = (budget: number, floor: number) => {
@@ -251,12 +250,14 @@ export function ActivityTimeline({ children, pinned, head = 2, minTail = 2, refi
   if (!expanded && fit.mode === 'fit' && !fit.all) {
     shown = items.slice(0, fit.headEnd); latest = 0;
     for (let index = fit.headEnd; index < fit.start; index++) if (!isGroup(items[index]) && index !== fit.label) hidden++;
-    const at = shown.length;
-    shown.push(<TimelineMore key="more" count={hidden} onClick={() => { focusAt.current = at; setExpanded(true); }}>
-      {`Show ${hidden}${fit.headEnd > 0 ? ' more' : ' earlier'}${hidden === 1 ? ' event' : ' events'}`}
-    </TimelineMore>);
+    const fold = { at: fit.headEnd, count: hidden };
+    shown.push(<TimelineMore key="more" count={hidden} onClick={() => setOpened(fold)}>{fold.at > 0 ? plural(hidden, 'more event') : undefined}</TimelineMore>);
     if (fit.label >= 0) shown.push(items[fit.label]);
     for (let index = fit.start; index < items.length; index++) { shown.push(items[index]); if (!isGroup(items[index])) latest++; }
+  }
+  if (opened !== null) {
+    const fold = () => { refocus.current = true; setOpened(null); setFit(MEASURE); };
+    shown = [...items.slice(0, opened.at), <TimelineMore key="more" count={opened.count} open disabled={hold} onClick={fold} />, ...items.slice(opened.at)];
   }
   const pin = typeof pinned === 'function' ? pinned({ visible: events - hidden, latest, hidden, total: events, expanded, measuring }) : pinned;
   return <ol ref={ref} data-slot="timeline" data-fit={measuring ? 'measuring' : expanded ? 'expanded' : fit.mode === 'fit' && fit.all ? 'all' : 'fit'} aria-label={label}

@@ -13,6 +13,7 @@
  */
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import { TimelineMore, TimelineRefs } from './activity';
 import { QuestionContext, type ContextLogLine } from './question';
 import { WorkNav, type WorkItemData } from './work';
 
@@ -20,9 +21,9 @@ const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' 
 const line = (time: string, text: string): ContextLogLine => ({ time, dateTime: `2026-12-18T${time}:00Z`, kind: 'tool', text });
 const log = [...['a', 'b', 'c', 'd', 'e'].map(text => line('09:00', text)), ...['f', 'g'].map(text => line('10:08', text)), line('10:10', 'h'), line('10:15', 'i'), line('10:19', 'j'), line('10:21', 'k')];
 
-it('shows the five latest steps before the question, its earlier ones behind a link above them, each time once', () => {
+it('shows the five latest steps before the question, its earlier ones behind a pill above them, each time once', () => {
   const html = words(renderToStaticMarkup(<QuestionContext log={log} />));
-  expect(html).toBe('Latest steps Show 6 earlier steps 10:08 g 10:10 h 10:15 i 10:19 j 10:21 k');
+  expect(html).toBe('Latest steps 6 earlier steps 10:08 g 10:10 h 10:15 i 10:19 j 10:21 k');
 });
 
 it('ends in the agent’s last message, then what others did while it waited, with what they wrote under each', () => {
@@ -38,6 +39,17 @@ it('ends in the agent’s last message, then what others did while it waited, wi
 it('draws no box when nothing led to the question', () => {
   expect(renderToStaticMarkup(<QuestionContext since={{ title: 'While it waited', events: [] }} />)).toBe('');
   expect(words(renderToStaticMarkup(<QuestionContext empty="No steps yet" />))).toBe('No steps yet');
+});
+
+it('counts what a timeline leaves out, and offers to hide it once it shows', () => {
+  const more = (props: Parameters<typeof TimelineMore>[0]) => renderToStaticMarkup(<TimelineMore {...props} />);
+  expect(words(more({ count: 1 }))).toBe('1 earlier event');
+  expect(words(more({ count: 12, children: '12 more events' }))).toBe('12 more events');
+  expect(more({ count: 12 })).toContain('aria-expanded="false"');
+  expect(words(more({ count: 12, open: true }))).toBe('Hide 12 events');
+  expect(more({ count: 12, open: true })).toContain('aria-expanded="true"');
+  const refs = [1, 2, 3, 4, 5].map(id => ({ id: `#${id}`, title: 'Fix' }));
+  expect(words(renderToStaticMarkup(<TimelineRefs refs={refs} />))).toBe('#1 Fix #2 Fix #3 Fix 2 more');
 });
 
 it('groups work by what needs attention, counting a sub-task’s status', () => {

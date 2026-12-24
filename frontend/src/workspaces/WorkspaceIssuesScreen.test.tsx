@@ -200,7 +200,7 @@ describe('WorkspaceIssuesScreen', () => {
     expect(lines).toHaveLength(3);
     expect(html).not.toContain('lucide-git-pull-request-closed"');
     expect(lines[0]).toContain('alice added 4 sub-issues');
-    expect(lines[0]).toMatch(/#21 Part 21 #22 Part 22 #23 Part 23 Show 1 more/);
+    expect(lines[0]).toMatch(/#21 Part 21 #22 Part 22 #23 Part 23 1 more/);
     expect(lines[1]).toContain('bob mentioned this in Part 30');
   });
 

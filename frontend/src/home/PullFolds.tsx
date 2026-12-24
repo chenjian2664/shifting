@@ -79,11 +79,11 @@ function PullRail({ pull, activity }: { pull: PullRequestDto; activity: StoredTh
   const [patched, onUpdate] = usePatchedActivity(activity);
   const [all, setAll] = useState(false);
   const events = pullEvents({ pull, activity: patched });
-  const hidden = all ? 0 : Math.max(0, events.length - EVENTS);
+  const earlier = Math.max(0, events.length - EVENTS);
   return (
     <Rail className="decision-timeline" aria-label="Activity, oldest first">
-      {hidden > 0 && <TimelineMore count={hidden} onClick={() => setAll(true)} />}
-      {events.slice(hidden).map(event => <PullEventItem key={event.id} event={event} pull={pull} viewer={viewer} webBaseUrl={server?.webBaseUrl} onUpdate={onUpdate} plain />)}
+      {earlier > 0 && <TimelineMore count={earlier} open={all} onClick={() => setAll(!all)} />}
+      {events.slice(all ? 0 : earlier).map(event => <PullEventItem key={event.id} event={event} pull={pull} viewer={viewer} webBaseUrl={server?.webBaseUrl} onUpdate={onUpdate} plain />)}
     </Rail>
   );
 }

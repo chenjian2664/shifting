@@ -159,7 +159,7 @@ const ICONS: Record<EventIcon, ReactNode> = {
   denied: <CircleX />, stopped: <CircleX />, review: <Asterisk />, commands: <SquareTerminal />, plan: <ListChecks />, notice: <CircleDot />,
 };
 
-/** What the link that opens clamped words whole calls them, by the event's kind; anything else's are a comment. */
+/** What the pill that opens clamped words whole calls them in its tooltip, by the event's kind; anything else's are a comment. */
 const WHOLE: Partial<Record<EventIcon, string>> = {
   review: 'Show the whole review', plan: 'Show the whole plan', agent: 'Show the whole message', assistant: 'Show the whole message', ask: 'Show the whole message',
 };
@@ -230,18 +230,21 @@ type TimelineProps = {
   talking?: boolean;
 };
 
+/** How many events of a history show before the earlier ones are asked for. */
+const ROWS_SHOWN = 8;
+
 /** A card's history, with the pull request's parts drawn as on its page. */
 function Timeline(props: TimelineProps) {
   return <PullParts target={pullTarget(props.event)}><Activity {...props} /></PullParts>;
 }
 
 /**
- * Slate's activity rail: oldest first, grouped by day, the last few events with the rest behind Show earlier. On a decision card it is
+ * Slate's activity rail: oldest first, grouped by day, the last few events with the rest behind a pill. On a decision card it is
  * Slate's ActivityTimeline under its heading, ending in the item that waits on the user, which stands for the request the card shows;
  * that item carries the task's latest log and what others did on the pull request since it asked, read live and never saved.
  */
 function Activity({ event, current, saved, stored, error, now, request, talking = false }: TimelineProps) {
-  const [limit, setLimit] = useState(8);
+  const [limit, setLimit] = useState(ROWS_SHOWN);
   const viewer = useAsk().viewer?.login;
   const { server } = useHostingPresentation();
   const [pullActivity, onUpdate] = usePatchedActivity(stored.activity);
@@ -287,7 +290,8 @@ function Activity({ event, current, saved, stored, error, now, request, talking 
   return <>
     {notes}
     <Rail className="decision-timeline" aria-label="Activity, oldest first">
-      {earlier !== undefined && <TimelineMore count={hidden} onClick={earlier}>{hidden > 0 ? undefined : 'Show earlier events'}</TimelineMore>}
+      {earlier !== undefined ? <TimelineMore count={hidden} onClick={earlier}>{hidden > 0 ? undefined : 'Earlier events'}</TimelineMore>
+        : rows.length > ROWS_SHOWN && <TimelineMore count={rows.length - ROWS_SHOWN} open onClick={() => setLimit(ROWS_SHOWN)} />}
       {shown.flatMap((row, index) => {
         const day = localDay(row.at);
         const entry = item(row, index === shown.length - 1);

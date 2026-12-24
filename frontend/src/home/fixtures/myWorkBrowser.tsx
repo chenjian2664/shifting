@@ -960,7 +960,7 @@ async function readsAndAnswersAnIssue(): Promise<void> {
     await until(() => host.querySelector('.mw-panel [aria-label="Newest comment"] .mw-ask') !== null, 'Its details show what was said last');
     const facts = element<HTMLElement>('.mw-facts', host);
     assert(facts.querySelector('.status-menu__button')?.textContent === 'In progress' && button('Start task', facts) !== undefined && facts.textContent?.includes('Opened 2 months ago') === true, `Where it stands is first, with its next step: ${facts.textContent}`);
-    assert(part(host, 'About').textContent?.includes('about 4,000 sockets open') === true && button('Show all', part(host, 'About')) !== undefined, 'It says what it is about, the rest behind a link');
+    assert(part(host, 'About').textContent?.includes('about 4,000 sockets open') === true && /^\d+ more lines?$/.test(part(host, 'About').querySelector('.slate-tl-pill')?.textContent ?? ''), 'It says what it is about, the rest behind a pill');
     const newest = part(host, 'Newest comment');
     assert(newest.querySelector('.mw-ask__head > span')?.textContent === 'lee' && !newest.textContent?.includes('has been quiet'), 'A person’s words come before a bot’s');
     assert(part(host, 'Linked').textContent?.includes('Reuse one HTTP client') === true && part(host, 'Labels').textContent?.includes('client') === true && part(host, 'Assignees').textContent?.includes('morgan') === true, 'What it is tied to and who it is for follow');
