@@ -45,7 +45,7 @@ it('attaches a page to the task on screen, unless its repository may not have it
   expect(await pageTarget(WIKI, task, 'two')).toEqual({ ...task, name: 'Fix the release script' });
   expect(await pageTarget(WIKI, null, 'two')).toEqual({ workspaceId: 'two', taskId: null, name: 'a new task in owner/two' });
   bridge({ [WIKI]: ['one'] });
-  expect(await pageTarget(WIKI, task, 'two')).toBe('Pages from wiki.demo.example are not allowed in this repository');
+  expect(await pageTarget(WIKI, task, 'two')).toBe('Not allowed in this repository: pages from wiki.demo.example');
   bridge({});
   expect(await pageTarget(WIKI, task, 'two')).toBe('Shifting could not check which repositories may use this page');
 });

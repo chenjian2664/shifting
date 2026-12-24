@@ -104,7 +104,7 @@ export function StartItemDialog({ itemRef, title, allowEdit = false, browserNote
               {spaces.filter(space => !closed.includes(space.id)).map(space => <option key={space.id} value={space.id}>{workspaceName(space, spaces)}</option>)}
             </select>
           </label> : <div className="start-item__workspace"><span>Workspace</span><strong>{selected && workspaceName(selected, spaces)}</strong></div>}
-          {options.workspaceId === null ? <ClosedRepositories count={closed.length} /> : shut && <div role="alert">This repository may not use tickets from this Jira site. <a href={settingsRoute('jira')}>Change it in the Jira settings</a></div>}
+          {options.workspaceId === null ? <ClosedRepositories count={closed.length} /> : shut && <div role="alert">This repository may not use tickets from this Jira site. <a href={settingsRoute('jira')}>Jira settings</a></div>}
           {workspaceId !== '' && !shut && <>
             <div className="start-item__fields">
               <LaunchFields {...choice} providers={providers} fieldClassName={field} />

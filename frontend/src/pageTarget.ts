@@ -43,7 +43,7 @@ export async function pageTarget(address: string, task: { workspaceId: string; t
     return typeof space === 'string' ? space : { workspaceId: space.id, taskId: null, name: `a new task in ${space.monitoredOwner}/${space.monitoredRepo}` };
   }
   try {
-    if ((await window.bridge.getClosedRepositories(address)).includes(task.workspaceId)) return `Pages from ${host(address, true)} are not allowed in this repository`;
+    if ((await window.bridge.getClosedRepositories(address)).includes(task.workspaceId)) return `Not allowed in this repository: pages from ${host(address, true)}`;
   }
   catch { return UNKNOWN; }
   const name = await window.bridge.getAgentTask(task.taskId, task.workspaceId).then(found => found.title || 'this task', () => 'this task');
