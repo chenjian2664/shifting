@@ -558,7 +558,7 @@ that the model searched thoroughly or found every issue.
 ### Checkpoint and seal
 
 `review_record_discovery` is a parent-only batch tool in
-[ReviewTools](ReviewTools.java). It saves the early map, appends candidates, and
+[ReviewInvestigationWriter](ReviewInvestigationWriter.java). It saves the early map, appends candidates, and
 records perspective assessments during investigation or evidence collection.
 The first checkpoint must supply nonblank `changeMap` and nonempty
 `contextEvidenceRefs` together. Later checkpoints omit both fields to preserve the
@@ -869,18 +869,19 @@ The implementation is concentrated in the current review service:
 
 | Contract | Main surfaces |
 | --- | --- |
-| Append-only discovery and sealed-report identity | `core.review`, [ReviewTools](ReviewTools.java), existing SQLite JSON storage |
+| Append-only discovery and sealed-report identity | `core.review`, [ReviewInvestigationWriter](ReviewInvestigationWriter.java), operation keys in [ReviewToolWrites](ReviewToolWrites.java), existing SQLite JSON storage |
 | Responsibility mapping, concrete contrasts and parent fallback | [ReviewPrompts](ReviewPrompts.java), `agent-skills/shifting-review.md` |
 | Investigation, validation and bounded evidence collection | [AgentReviewService](AgentReviewService.java), `ReviewStep` |
+| The agent's findings, revisions, withdrawals and discussion replies | [ReviewFindingWriter](ReviewFindingWriter.java) |
 | Supported pool, final selection and discussion origin | `ReviewValidation`, `ReviewFinding`, [ReviewSelection](ReviewSelection.java), publication checks |
 | Second reader and its leads | [ReviewSweep](ReviewSweep.java), [ReviewLead](ReviewLead.java), `agent-skills/shifting-review-sweep.md` |
 | Checker batches, their tools and verdicts | [ReviewChecker](ReviewChecker.java), `checkerTools` in [ReviewTools](ReviewTools.java), `core.review.ReviewCandidateCheck`, `agent-skills/shifting-review-check.md` |
 | Carrying an accepted review to a head with the same change | [ReviewHeadCheck](ReviewHeadCheck.java), `followHead` in [AgentReviewService](AgentReviewService.java), `ReviewFinding.carried` |
-| Test check gate, its outcomes and the comparison with recorded runs | `core.review.ReviewTestCheck`, [ReviewTools](ReviewTools.java), [ReviewTestPaths](ReviewTestPaths.java), `LocalRun` records |
-| Reasons for a rejection, the readers' votes and points set aside | `core.review.ReviewCandidateValidation`, `core.review.ReviewAside`, [ReviewValidationPolicy](ReviewValidationPolicy.java), `review_finish` in [ReviewTools](ReviewTools.java), `takeAside` in [ReviewFindingService](ReviewFindingService.java) |
+| Test check gate, its outcomes and the comparison with recorded runs | `core.review.ReviewTestCheck`, [ReviewInvestigationWriter](ReviewInvestigationWriter.java), [ReviewTestPaths](ReviewTestPaths.java), `LocalRun` records |
+| Reasons for a rejection, the readers' votes and points set aside | `core.review.ReviewCandidateValidation`, `core.review.ReviewAside`, [ReviewValidationPolicy](ReviewValidationPolicy.java), `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `takeAside` in [ReviewFindingService](ReviewFindingService.java) |
 | Private Maven repository per reviewed head | [ReviewMavenRepository](ReviewMavenRepository.java), `assignment` context, `end` in [AgentReviewService](AgentReviewService.java) |
-| Verdicts on the user's own threads, kept on the findings that opened them | [ReviewOwnThreads](ReviewOwnThreads.java), `own_threads` and `review_finish` in [ReviewTools](ReviewTools.java), `core.review.ReviewThreadVerdict`, `ReviewFinding.threadVerdict` |
-| Merge verdict and the reviewer's readiness judgment | [ReviewMergeVerdict](ReviewMergeVerdict.java), `readiness` in `review_finish` in [ReviewTools](ReviewTools.java), `core.review.ReviewReadiness` |
+| Verdicts on the user's own threads, kept on the findings that opened them | [ReviewOwnThreads](ReviewOwnThreads.java), `own_threads` in [ReviewContextReader](ReviewContextReader.java), `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `core.review.ReviewThreadVerdict`, `ReviewFinding.threadVerdict` |
+| Merge verdict and the reviewer's readiness judgment | [ReviewMergeVerdict](ReviewMergeVerdict.java), `readiness` in `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `core.review.ReviewReadiness` |
 | Comment form and the user's voice | [ReviewCommentForm](ReviewCommentForm.java), [ReviewVoice](ReviewVoice.java), `assignment.voice`, `PrDetailStore.findReviewThreadsStartedBy` |
 | Provisional coverage and selected/unselected results | Review HTTP models, frontend review contracts/model/details and IDE selection |
 
