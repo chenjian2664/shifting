@@ -602,7 +602,8 @@ public class AgentController
     {
         return WorkspaceOperationLocks.withLock(workspaceId, () -> {
             AgentTask task = taskService.getInteractive(workspaceId, TaskId.valueOf(taskId));
-            var assignment = pullRequestTasks.findByTaskId(taskId);
+            // A fork that watches its upstream now has other pull requests under the same numbers.
+            var assignment = pullRequestTasks.findByTaskId(taskId).filter(pr -> ownership.names(workspaceId, pr.repo()));
             if (assignment.isPresent()) {
                 var pr = assignment.orElseThrow();
                 pullRequestCatalog.observeWorkspacePullRequest(workspaceId, pr.number());
