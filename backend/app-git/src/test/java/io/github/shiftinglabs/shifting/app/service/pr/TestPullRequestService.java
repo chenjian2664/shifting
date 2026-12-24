@@ -131,6 +131,7 @@ import org.mockito.stubbing.Answer;
 import org.springframework.boot.web.context.WebServerApplicationContext;
 import org.springframework.boot.web.server.WebServer;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
@@ -169,6 +170,7 @@ import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITHU
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -249,6 +251,7 @@ class TestPullRequestService
         session = new HostingReadSession(10, "desktop-scope", new HostingAccess(instance, "pat"));
         lenient().when(credentialService.captureHostingRead()).thenReturn(session);
         lenient().when(credentialService.isGitHubAccountConfigured()).thenReturn(true);
+        lenient().when(syncSettings.get(startsWith("hosting.unread-cards."))).thenReturn(Optional.empty());
         lenient().when(credentialService.configuredHostingAccountId()).thenReturn(Optional.of(10L));
         lenient().when(connections.account(session)).thenReturn(new HostingAccount(10, 1, "100", "me"));
         lenient().when(connections.resolveRepository(eq(session), anyString())).thenAnswer(invocation -> hostingRepository(invocation.getArgument(1)));
@@ -1348,6 +1351,38 @@ class TestPullRequestService
         service.syncAttentionSummaries();
         verify(summaries).fetchSummaries("pat", ImmutableList.of(PullRequestRef.of("owner", "repo", 91), PullRequestRef.of("owner", "repo", 7)), "me");
         verify(summaries, never()).fetchSummaries(eq("pat"), ArgumentMatchers.argThat(refs -> refs.contains(PullRequestRef.of("owner", "repo", 92))), eq("me"));
+    }
+
+    @Test
+    void aCardLeftUnreadWhenTheAppClosesIsReadAfterARestart()
+    {
+        Map<String, String> settings = new HashMap<>();
+        when(syncSettings.get(anyString())).thenAnswer(invocation -> Optional.ofNullable(settings.get(invocation.<String>getArgument(0))));
+        doAnswer(invocation -> settings.put(invocation.getArgument(0), invocation.getArgument(1))).when(syncSettings).put(anyString(), anyString());
+        PullRequestRef ref = PullRequestRef.of("owner", "repo", 7);
+        AtomicReference<PullRequest> row = new AtomicReference<>(storedPullRequest(pullRequest().withOrigin(PullRequest.Origin.OTHER)));
+        AtomicReference<Instant> now = new AtomicReference<>(REVIEWED_AT);
+        when(store.findAttentionCandidates()).thenAnswer(ignored -> ImmutableList.of(row.get()));
+        when(gitHub.searchPullRequests(eq("pat"), anyString(), eq(Optional.empty()), eq(100))).thenReturn(new DiscoveryPage(ImmutableList.of(), Optional.empty()));
+        when(store.findByHostingRepository(20, 7)).thenAnswer(ignored -> Optional.of(row.get()));
+
+        // A card nobody touched is taken as read, before and after a restart.
+        service = serviceAt(now);
+        service.syncAttentionSummaries();
+        service.close();
+        service = serviceAt(now);
+        service.syncAttentionSummaries();
+        verifyNoInteractions(summaries);
+
+        // Its new activity is saved, but the app closes on the read of its card.
+        row.set(storedPullRequest(pullRequest("open", REVIEWED_AT.plusSeconds(60), null).withOrigin(PullRequest.Origin.OTHER)));
+        writeVersion.written("pull_requests");
+        when(summaries.fetchCardSummaries("pat", ImmutableList.of(ref), "me")).thenThrow(new ResourceAccessException("Request was interrupted"));
+        service.syncAttentionSummaries();
+        service.close();
+        service = serviceAt(now);
+        service.syncAttentionSummaries();
+        verify(summaries, times(2)).fetchCardSummaries("pat", ImmutableList.of(ref), "me");
     }
 
     @Test
@@ -2467,6 +2502,29 @@ class TestPullRequestService
         // A pass after the checkpoint finds a few changes, so it reads small pages.
         assertThat(pageSize.getAllValues()).containsExactlyElementsOf(rowsCached ? ImmutableList.of(100, 100, 10) : ImmutableList.of(100, 100, 100, 100));
         assertThat(settings).containsEntry("hosting.repository-sync." + route.session().cacheScope() + ".1", now.get().toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void workspaceSyncKeepsItsPlaceWhenTheAppClosesOnItsCards(boolean closing)
+    {
+        WorkspaceHostingRead route = workspaceRoute();
+        service = newService(Clock.fixed(REVIEWED_AT, ZoneOffset.UTC));
+        String key = "hosting.repository-sync." + route.session().cacheScope() + ".1";
+        when(syncSettings.get(key)).thenReturn(Optional.of(REVIEWED_AT.minusSeconds(60).toString()));
+        when(requests.cachedPage(route.session(), 1, 1, 1)).thenReturn(new PullRequestListPage(ImmutableList.of(pullRequest()), false));
+        when(requests.refreshPage(route.session(), 1, false, 1, 10)).thenReturn(new PullRequestListPage(ImmutableList.of(pullRequestNumber(7)), false));
+        when(summaries.fetchSummaries("pat", ImmutableList.of(PullRequestRef.of("owner", "repo", 7)), "me")).thenAnswer(ignored -> {
+            if (closing) {
+                Thread.currentThread().interrupt();
+            }
+            throw new ResourceAccessException("GitHub did not answer");
+        });
+
+        catchThrowable(() -> service.syncWorkspace("workspace"));
+
+        assertThat(Thread.interrupted()).isEqualTo(closing);
+        verify(syncSettings, times(closing ? 0 : 1)).put(key, REVIEWED_AT.toString());
     }
 
     @ParameterizedTest

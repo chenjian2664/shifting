@@ -75,6 +75,7 @@ import io.github.shiftinglabs.shifting.core.store.PrViewStateStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -687,6 +688,12 @@ public class PullRequestService
     public synchronized void syncAttentionSummaries()
     {
         discovery.syncAttentionSummaries();
+    }
+
+    @PreDestroy
+    void close()
+    {
+        discovery.rememberUnread();
     }
 
     public void discoverAccountPullRequests()

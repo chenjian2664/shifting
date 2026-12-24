@@ -85,6 +85,7 @@ import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.AUT
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.OTHER;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.REVIEW_REQUESTED;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
 
 /** Owns account discovery, notification ingestion, and paced card summaries. */
 final class PullRequestDiscoverySync
@@ -202,9 +203,18 @@ final class PullRequestDiscoverySync
             syncSettings.delete(key);
             discoverRepository(session, repository.id(), false, started.minus(Duration.ofDays(CLOSED_RETENTION_DAYS)), SEARCH_PAGE_SIZE, save);
             discoverRepository(session, repository.id(), true, Instant.MIN, SEARCH_PAGE_SIZE, save);
+            // Before its cards are read: that takes minutes, which every restart would begin again.
+            syncSettings.put(key, started.toString());
         }
-        syncSettings.put(key, started.toString());
-        enrichCards(session, login, seen.values().stream().map(row -> parseRef(row.repo(), row.number())).collect(toImmutableList()));
+        try {
+            enrichCards(session, login, seen.values().stream().map(row -> parseRef(row.repo(), row.number())).collect(toImmutableList()));
+        }
+        finally {
+            // Nothing else finds these changes again, so a pass that the closing app cut off starts from the same place next time.
+            if (synced.isPresent() && !Thread.currentThread().isInterrupted()) {
+                syncSettings.put(key, started.toString());
+            }
+        }
         // Discovery never deletes cached rows or local marks.
     }
 
@@ -438,7 +448,7 @@ final class PullRequestDiscoverySync
      * A restart forgets every stamp. Cards summarized again only when activity is reported, closed ones and other people's open
      * ones, then keep what is stored, because discovery and notifications, whose checkpoints survive a restart, report whatever
      * changes them later; summarizing a thousand of them again is twenty minutes of back-to-back GraphQL, and each saved summary
-     * rebuilds the attention list. Another account still summarizes everything.
+     * rebuilds the attention list. The ones {@link #rememberUnread} left are summarized. Another account still summarizes everything.
      */
     private void baselineSummaries(HostingReadSession session)
     {
@@ -453,14 +463,44 @@ final class PullRequestDiscoverySync
             stamps.clear();
             summaryGeneration++;
             if (previous == null) {
-                // ponytail: a change saved but not summarized before the last shutdown stays stale until the next one; persist the stamp if that shows.
                 Instant now = clock.instant();
-                List<PullRequest> rows = attentionCandidates(session).stream().filter(row -> !timed(row)).collect(toImmutableList());
+                Set<String> unread = syncSettings.get(unreadKey(session.accountId())).map(ids -> ImmutableSet.copyOf(ids.split(","))).orElse(ImmutableSet.of());
+                List<PullRequest> rows = attentionCandidates(session.accountId()).stream().filter(row -> !timed(row) && !unread.contains(Long.toString(row.id())))
+                        .collect(toImmutableList());
                 Map<Long, Instant> discussed = store.findDiscussionActivities(rows.stream().map(PullRequest::id).collect(toImmutableSet()));
                 rows.forEach(row -> stamps.put(parseRef(row.repo(), row.number()), new SummaryStamp(pat, discussionSource(row, discussed), now)));
             }
             summaryCredentials.put(session.accountId(), pat);
         }
+    }
+
+    /**
+     * Keeps, for the next start, the cards whose activity is saved but not summarized yet. Their checkpoints have moved past that activity,
+     * so nothing reports it again.
+     */
+    void rememberUnread()
+    {
+        // ponytail: a crash or a forced stop still loses them; save each card's stamp with its summary if that shows.
+        for (long accountId : summaryCredentials.keySet()) {
+            List<PullRequest> rows = attentionCandidates(accountId).stream().filter(row -> !timed(row)).collect(toImmutableList());
+            Map<Long, Instant> discussed = store.findDiscussionActivities(rows.stream().map(PullRequest::id).collect(toImmutableSet()));
+            Map<PullRequestRef, SummaryStamp> stamps = summaryStamps.getOrDefault(accountId, ImmutableMap.of());
+            String unread = rows.stream()
+                    .filter(row -> Optional.ofNullable(stamps.get(parseRef(row.repo(), row.number()))).filter(stamp -> !stamp.behind(discussionSource(row, discussed))).isEmpty())
+                    .map(row -> Long.toString(row.id()))
+                    .collect(joining(","));
+            if (unread.isEmpty()) {
+                syncSettings.delete(unreadKey(accountId));
+            }
+            else {
+                syncSettings.put(unreadKey(accountId), unread);
+            }
+        }
+    }
+
+    private static String unreadKey(long accountId)
+    {
+        return "hosting.unread-cards." + accountId;
     }
 
     /** Checks and mergeability move without new activity only while open; a monitored pull request has no other discovery. */
@@ -595,10 +635,7 @@ final class PullRequestDiscoverySync
             // ten minutes: the inbox reports its reviews and comments within a tick.
             boolean minute = cached.ciStatus() == PullRequestDetail.CiStatus.PENDING && (cached.origin() != OTHER || cached.monitoredAt() != null);
             Duration interval = minute ? Duration.ofMinutes(1) : Duration.ofMinutes(10);
-            // A notification's time trails the activity it reports, so the provider's timeline can stay behind that marker for good;
-            // a summary read a while after the notification already holds the activity.
-            boolean behind = source.isAfter(stamp.sourceAt()) && stamp.checkedAt().isBefore(source.plus(NOTIFICATION_SETTLE));
-            return behind || timers && timed(cached) && !now.isBefore(stamp.checkedAt().plus(interval));
+            return stamp.behind(source) || timers && timed(cached) && !now.isBefore(stamp.checkedAt().plus(interval));
         }).collect(toImmutableList());
     }
 
@@ -671,7 +708,17 @@ final class PullRequestDiscoverySync
         return Duration.ofNanos(System.nanoTime() - started);
     }
 
-    private record SummaryStamp(String credential, Instant sourceAt, Instant checkedAt) {}
+    private record SummaryStamp(String credential, Instant sourceAt, Instant checkedAt)
+    {
+        /**
+         * Whether the card misses activity as of {@code source}. A notification's time trails the activity it reports, so the provider's
+         * timeline can stay behind that marker for good; a summary read a while after the notification already holds the activity.
+         */
+        boolean behind(Instant source)
+        {
+            return source.isAfter(sourceAt) && checkedAt.isBefore(source.plus(NOTIFICATION_SETTLE));
+        }
+    }
 
     /** One account's failure leaves the others to run; the first failure is reported once all of them ran. */
     private void forEachAccount(Consumer<HostingReadSession> action)
@@ -719,9 +766,14 @@ final class PullRequestDiscoverySync
     /** The shared attention rows this session's account reads; only it can summarize them. */
     List<PullRequest> attentionCandidates(HostingReadSession session)
     {
+        return attentionCandidates(session.accountId());
+    }
+
+    private List<PullRequest> attentionCandidates(long accountId)
+    {
         List<PullRequest> rows = candidates.get();
         Map<Long, Set<Long>> readers = requests.readingAccounts(rows.stream().map(PullRequest::id).collect(toImmutableSet()));
-        return rows.stream().filter(row -> readers.getOrDefault(row.id(), ImmutableSet.of()).contains(session.accountId())).collect(toImmutableList());
+        return rows.stream().filter(row -> readers.getOrDefault(row.id(), ImmutableSet.of()).contains(accountId)).collect(toImmutableList());
     }
 
     /** A full pass hides this account's discovered requests that it no longer finds or is notified about. */
