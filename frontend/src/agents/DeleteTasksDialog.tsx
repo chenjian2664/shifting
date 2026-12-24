@@ -40,7 +40,8 @@ export function DeleteTasksDialog({ tasks, busy, onConfirm, onCancel }: {
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
-      <GoesAndStays tasks={tasks} pulls={pulls} />
+      {/* What a link opens would lie under the question, so the question goes. */}
+      <GoesAndStays tasks={tasks} pulls={pulls} onOpen={busy ? undefined : onCancel} />
     </ConfirmDialog>
   );
 }
@@ -58,7 +59,7 @@ function useKeptIn(tasks: AgentTaskDto[]): WorkRefDto[] | null | undefined {
   return pulls;
 }
 
-export function GoesAndStays({ tasks, pulls }: { tasks: AgentTaskDto[]; pulls: WorkRefDto[] | null | undefined }) {
+export function GoesAndStays({ tasks, pulls, onOpen }: { tasks: AgentTaskDto[]; pulls: WorkRefDto[] | null | undefined; onOpen?: () => void }) {
   const one = tasks.length === 1;
   const names = tasks.map(task => task.title).join(', ');
   const branches = tasks.flatMap(task => task.generatedBranch === null ? [] : [task.generatedBranch]);
@@ -82,11 +83,11 @@ export function GoesAndStays({ tasks, pulls }: { tasks: AgentTaskDto[]; pulls: W
           {pulls === undefined || pulls.length === 0
             ? <li><CloudUpload size={16} aria-hidden="true" /><span>{one ? 'Anything it pushed' : 'Anything they pushed'}</span></li>
             : <li><Pull size={16} aria-hidden="true" />
-              <span><PullNames pulls={pulls} /> and {pulls.length === 1 ? 'its branch' : 'their branches'} on {pulls[0].name.includes('!') ? 'GitLab' : 'GitHub'}</span></li>}
+              <span><PullNames pulls={pulls} onOpen={onOpen} /> and {pulls.length === 1 ? 'its branch' : 'their branches'} on {pulls[0].name.includes('!') ? 'GitLab' : 'GitHub'}</span></li>}
           {pulls === undefined && <li><History size={16} aria-hidden="true" />
             <span>If {one ? 'it' : 'one of them'} worked on a pull request: what you asked and the last answer, in that pull request’s history. You can’t remove them later.</span></li>}
           {pulls !== undefined && pulls.length > 0 && <li><History size={16} aria-hidden="true" />
-            <span>What you asked and the last {one ? 'answer' : 'answers'}, in the history of <PullNames pulls={pulls} last=" and " />. You can’t remove them later.</span></li>}
+            <span>What you asked and the last {one ? 'answer' : 'answers'}, in the history of <PullNames pulls={pulls} last=" and " onOpen={onOpen} />. You can’t remove them later.</span></li>}
         </ul>
       </section>}
     </div>
@@ -94,11 +95,11 @@ export function GoesAndStays({ tasks, pulls }: { tasks: AgentTaskDto[]; pulls: W
 }
 
 /** The pull requests by their numbers, or only how many there are when they would fill the line. */
-function PullNames({ pulls, last = ', ' }: { pulls: WorkRefDto[]; last?: string }) {
+function PullNames({ pulls, last = ', ', onOpen }: { pulls: WorkRefDto[]; last?: string; onOpen?: () => void }) {
   if (pulls.length > 3) return plural(pulls.length, 'pull request');
   return pulls.map((pull, index) => <span key={pull.name}>
     {index === 0 ? '' : index === pulls.length - 1 ? last : ', '}
-    <a href={pull.address ?? undefined} title={pull.title === '' ? pull.name : `${pull.name} ${pull.title}`}>{/[#!]\d+$/.exec(pull.name)?.[0] ?? pull.name}</a>
+    <a href={pull.address ?? undefined} onClick={pull.address === null ? undefined : onOpen} title={pull.title === '' ? pull.name : `${pull.name} ${pull.title}`}>{/[#!]\d+$/.exec(pull.name)?.[0] ?? pull.name}</a>
   </span>);
 }
 

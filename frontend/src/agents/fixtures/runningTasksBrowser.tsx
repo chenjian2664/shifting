@@ -249,6 +249,16 @@ export async function run() {
   button(`More actions for ${solo.title}`, host).click(); await settle();
   assert(names() === 'Unpin|Rename|Mark complete|Archive|Delete task…', `A pinned task's menu unpins it (${names()})`);
   textButton('Delete task…', menu() ?? host).click(); await settle(); await settle();
+  // What a link opens in the app would lie under the question, so the question goes and the link opens as any other does.
+  const went: string[] = [];
+  const leave = (event: Event) => { went.push((event as Event & { destination: { url: string } }).destination.url); event.preventDefault(); };
+  window.navigation.addEventListener('navigate', leave);
+  element<HTMLAnchorElement>('dialog a[href]').click(); await settle();
+  window.navigation.removeEventListener('navigate', leave);
+  assert(went.join() === 'https://github.com/owner/repo/pull/40' && document.querySelector('dialog') === null && deleted.length === 0,
+    `A pull request in the question opens in place of the question (${went.join()}, ${document.querySelectorAll('dialog').length} open)`);
+  button(`More actions for ${solo.title}`, host).click(); await settle();
+  textButton('Delete task…', menu() ?? host).click(); await settle(); await settle();
   const dialog = element('[role="dialog"], dialog', document, 'Delete asks first');
   assert(dialog.textContent?.includes('Delete this task?') === true && dialog.textContent.includes('shifting/export-csv')
     && dialog.textContent.includes('What you asked and the last answer, in the history of #40.'), `The dialog names what goes and what stays (${dialog.textContent})`);
