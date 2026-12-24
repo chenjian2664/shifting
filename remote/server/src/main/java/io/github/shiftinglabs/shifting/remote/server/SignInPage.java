@@ -154,7 +154,7 @@ record SignInPage(String picture, String title, String text, String action)
     }
 
     /**
-     * Someone with an invite, on a Mac: how to get Shifting, and to sign in with it. Their browser keeps the code for that. {@code from}
+     * Someone with an invite, on a Mac: how to get Shifting, and to open the invite in it. Their browser keeps the code for that. {@code from}
      * is whom they'll chat with, once they have it.
      */
     static SignInPage invited(String server, Optional<GitHubUser> from, String code, String download)
@@ -164,7 +164,7 @@ record SignInPage(String picture, String title, String text, String action)
                 : "Your iPhone and your Macs reach each other in under a second, and you can chat with friends.", """
                 <ol class="steps">
                 <li><b>1</b><div>Get Shifting for Mac<small>Version 0.7 or later. It needs Apple silicon and macOS 14.</small></div><a class="button" href="%s">%sDownload</a></li>
-                <li><b>2</b><div>Sign in from the app<small>In Settings → Remote server</small></div>%s</li>
+                <li><b>2</b><div>Open your invite in it<small>Once Shifting is in Applications</small></div>%s</li>
                 </ol>
                 <div class="kept">%s<span>This browser keeps your code, so there’s nothing to type.</span></div>
                 <details open><summary>Signing in on another computer?</summary>

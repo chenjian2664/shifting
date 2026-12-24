@@ -289,7 +289,7 @@ class TestInviteCodes
                 .contains("invite=" + code, "Path=/sign-in", "Secure", "HttpOnly", "SameSite=Lax");
         assertThat(link.headers().firstValue("Cache-Control")).hasValue("no-store, no-transform");
         assertThat(link.body()).contains("<title>You’re invited to test.example</title>", "href=\"https://example.com/Shifting.dmg\"",
-                "href=\"shifting://sign-in?server=test.example\"", "This browser keeps your code", ">" + code + "<").doesNotContain("Send the link to your Mac");
+                "Open your invite in it", "href=\"shifting://sign-in?server=test.example\"", "This browser keeps your code", ">" + code + "<").doesNotContain("Send the link to your Mac");
         // An iPhone can't run Shifting for Mac, so there it's about getting the invite to one.
         HttpResponse<String> phone = open(path, "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15");
         assertThat(phone.body()).contains("Send the link to your Mac", ">" + code + "<").doesNotContain("Shifting.dmg", "shifting://");
