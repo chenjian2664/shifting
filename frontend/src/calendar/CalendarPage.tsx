@@ -16,7 +16,7 @@ import StarButton from '../starred/StarButton';
 import { GoogleHostProvider, useEventLayer, useGoogle } from '@shifting/google/renderer';
 import type { GoogleCalendar } from '@shifting/google/contracts';
 import { Button, Failure, RefreshMark, useWaiting } from '@shifting/ui/slate';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject, useContext } from 'react';
 import { AlarmClock, Calendar1, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, Plus, type LucideIcon } from 'lucide-react';
 import { openArtifact } from '../artifacts/ArtifactsPage';
 import { errorMessage } from '../errorMessage';
@@ -27,10 +27,12 @@ import { useMedals } from '../assistant/useMedals';
 import { useTodayAgenda, type PickMark } from '../home/useTodayAgenda';
 import { isoDay } from '../recent/model';
 import { moveTab } from '../tabNavigation';
+import { LayerCovered } from '../Zoom';
 import type { CalendarMeetingDto, CalendarMeetingsDto, CalendarRangeDto, CalendarSourcesDto, ReminderDto, ReportSpan, WeeklyReportDto } from '../types';
 import type { About } from '../ContextChip';
 import { clock24 } from './day';
-import { DayView, usePickPopover, type DayViewProps } from './DayView';
+import { DayView, type DayViewProps } from './DayView';
+import { useOpenCard } from './GridCard';
 import { datedDays, reportSpan, spanLabel, stepCursor, storySubjects, viewSpan, viewTitle, type CalendarData, type CalendarView } from './model';
 import { ReminderForm, ReminderPopover, reminderKey } from './Reminders';
 import { calendarAsk, onCalendarAsk, takeCalendarAsk } from './report';
@@ -212,7 +214,6 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const { medals } = useMedals();
   const earned = useMemo(() => medalDays(medals), [medals]);
   const now = useNow();
-  const grid = useRef<HTMLElement>(null);
   const today = work.value?.today ?? isoDay(now);
   useEffect(() => {
     takeCalendarAsk();
@@ -261,15 +262,16 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
       .map((calendar): GoogleCalendar => ({ id: calendar.id, name: calendar.name, primary: calendar.primary }))])), [accounts, sources.sources]);
   const names = useMemo(() => new Map((sources.sources?.accounts ?? []).flatMap(account => account.calendars.map(calendar => [calendar.key, `${calendar.name} · ${account.email}`]))),
     [sources.sources]);
-  const layer = useEventLayer({ accounts, calendars, body: grid, day: cursor, onChanged: () => { void meetings.again('changed'); } });
+  const shownSpan = `${view}:${from}`;
+  const layer = useEventLayer({ accounts, calendars, span: shownSpan, day: cursor, covered: useContext(LayerCovered), onChanged: () => { void meetings.again('changed'); } });
   const pickMeeting = (meeting: CalendarMeetingDto, click: MouseEvent<HTMLElement>) => layer.pick({
     profile: meeting.profile, color: `var(--label-${meeting.color})`, calendar: names.get(meeting.calendarKey) ?? '',
     event: { id: meeting.id, calendarId: meeting.calendarId, title: meeting.title, start: meeting.start, end: meeting.end, allDay: meeting.allDay,
       myReply: meeting.declined ? 'DECLINED' : meeting.invited ? 'NEEDS_ACTION' : null, mine: meeting.mine },
   }, click);
-  const reminderPop = usePickPopover(grid, `${view}:${from}`);
+  const reminderCard = useOpenCard(shownSpan);
   const shownReminders = sources.sources?.reminders === false ? [] : reminders.value ?? [];
-  const openReminder = reminderPop.pick === null ? null : shownReminders.find(reminder => reminderKey(reminder) === reminderPop.pick?.ref) ?? null;
+  const openReminder = reminderCard.card === null ? null : shownReminders.find(reminder => reminderKey(reminder) === reminderCard.card?.ref) ?? null;
   const markPick = (ref: string, value: PickMark | null) => {
     if (value !== null) setClosedHere(current => new Set(current).add(ref));
     mark(ref, value);
@@ -376,13 +378,13 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   ) : undefined;
   const gridProps: DayViewProps = {
     day: cursor, data, now, meetings: meetings.value?.meetings ?? null, problems: meetings.value?.problems ?? [], showWork: sources.sources?.work ?? true, openMeeting: layer.open?.event.id ?? null,
-    onPickMeeting: pickMeeting, gridRef: grid, onMark: markPick, onStart: start, reminders: shownReminders, openReminder: openReminder === null ? null : reminderKey(openReminder),
-    onPickReminder: (reminder, click) => reminderPop.open(reminderKey(reminder), click), medals: earned,
+    onPickMeeting: pickMeeting, onMark: markPick, onStart: start, reminders: shownReminders, openReminder: openReminder === null ? null : reminderKey(openReminder),
+    onPickReminder: (reminder, click) => reminderCard.open(reminderKey(reminder), click), medals: earned,
     popover: <>
       {layer.popover}
-      {openReminder !== null && reminderPop.pick !== null && (
-        <ReminderPopover key={reminderKey(openReminder)} reminder={openReminder} place={reminderPop.pick} now={now} onClose={reminderPop.close}
-          onEdit={() => { setForm({ reminder: openReminder }); reminderPop.close(); }} onChanged={() => { void reminders.again('changed'); }} />
+      {openReminder !== null && reminderCard.card !== null && (
+        <ReminderPopover key={reminderKey(openReminder)} reminder={openReminder} from={reminderCard.card.from} now={now} onClose={reminderCard.close}
+          onEdit={() => { setForm({ reminder: openReminder }); reminderCard.close(); }} onChanged={() => { void reminders.again('changed'); }} />
       )}
     </>,
     sheet: sheetView, side, folded, foot: (column === 'day' || assistantOn) && <div className="cal-foot">

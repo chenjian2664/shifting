@@ -24,4 +24,29 @@ testBrowserScenarios([
     expected: 5, timeout: 30_000,
     fixture: { prefix: 'shifting-calendar-reads-', entry: 'src/calendar/fixtures/calendarReadsBrowser.tsx', global: 'CalendarReadsTests', styles: true, width: 1280, height: 820 },
   },
+  {
+    name: 'opens and closes its cards under the user’s own hands in Chromium',
+    expected: 3, timeout: 30_000,
+    fixture: {
+      prefix: 'shifting-calendar-cards-', entry: 'src/calendar/fixtures/calendarCardsBrowser.tsx', global: 'CalendarCardsTests', styles: true, width: 1280, height: 820,
+      preload: `const { contextBridge, ipcRenderer } = require('electron');
+        contextBridge.exposeInMainWorld('hands', { key: (...key) => ipcRenderer.invoke('test:key', ...key), press: (...at) => ipcRenderer.invoke('test:press', ...at) });`,
+      setup: `ipcMain.handle('test:key', (event, keyCode, shift) => {
+          const key = { keyCode, modifiers: shift ? ['shift'] : [] };
+          event.sender.sendInputEvent({ type: 'keyDown', ...key });
+          if (keyCode === 'Enter') event.sender.sendInputEvent({ type: 'char', keyCode: '\\r' });
+          event.sender.sendInputEvent({ type: 'keyUp', ...key });
+        });
+        ipcMain.handle('test:press', (event, x, y, times = 1) => {
+          for (let clickCount = 1; clickCount <= times; clickCount++) {
+            const at = { x: Math.round(x), y: Math.round(y), button: 'left', clickCount };
+            event.sender.sendInputEvent({ type: 'mouseDown', ...at });
+            event.sender.sendInputEvent({ type: 'mouseUp', ...at });
+          }
+        });`,
+      body: `window.webContents.debugger.attach('1.3');
+        await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+        const results = await window.webContents.executeJavaScript('CalendarCardsTests.run()');`,
+    },
+  },
 ]);

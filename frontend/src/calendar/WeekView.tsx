@@ -12,11 +12,12 @@
  * limitations under the License.
  */
 
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { shiftDay } from '../recent/model';
 import type { CalendarDayDto, CalendarMeetingDto } from '../types';
 import { HOUR, coversDay } from './day';
-import { DayColumn, DayPanel, Hours, PickPopover, Problems, UntimedChips, tint, usePickPopover, type DayViewProps } from './DayView';
+import { DayColumn, DayPanel, Hours, PickPopover, Problems, UntimedChips, tint, type DayViewProps } from './DayView';
+import { useOpenCard } from './GridCard';
 import { MedalMarks } from './DayMedals';
 import { KINDS, WEEKDAY_SHORT, daysAfter, shade, viewTitle, weekdayDate } from './model';
 import { leadOf, stopCounts, type DayMedal } from './timeline';
@@ -55,17 +56,17 @@ function allDayRows(meetings: CalendarMeetingDto[], days: string[]): { meeting: 
   });
 }
 
-function WeekGrid({ from, day: selected, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, gridRef, popover, onMark,
+function WeekGrid({ from, day: selected, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, onMark,
   onStart, medals, onSelect }: WeekViewProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  const pick = usePickPopover(gridRef, from);
+  const pick = useOpenCard(from);
   useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 8 * HOUR - 8; }, []);
   const days = Array.from({ length: 7 }, (_, index) => shiftDay(from, index));
   const allDay = allDayRows(meetings ?? [], days);
   const meetingRows = allDay.reduce((rows, chip) => Math.max(rows, chip.row + 1), 0);
   const column = { data, now, meetings, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, onOpenPick: pick.open };
   return (
-    <section ref={gridRef as RefObject<HTMLElement>} className="cal-day cal-week" aria-label={viewTitle('week', from)}>
+    <section className="cal-day cal-week" aria-label={viewTitle('week', from)}>
       <Problems problems={problems} />
       <div className="cal-week__head">
         <span />
@@ -97,7 +98,7 @@ function WeekGrid({ from, day: selected, data, now, meetings, problems, showWork
           </div>
         </div>
       </div>
-      <PickPopover pick={pick.pick} data={data} onClose={pick.close} onMark={onMark} onStart={onStart} />
+      <PickPopover card={pick.card} data={data} onClose={pick.close} onMark={onMark} onStart={onStart} />
       {popover}
     </section>
   );

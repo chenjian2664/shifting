@@ -13,23 +13,22 @@
  */
 
 import { Button, Loading, Spinner, Textarea } from '@shifting/ui/slate';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { AlignLeft, Check, CircleHelp, Clock, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
-import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import type { GoogleAccount, GoogleCalendar, GoogleEvent, GoogleEventDetail, GoogleEventDraft, GoogleReply } from '../contracts';
 import { clockOf, instant, isoDay, shiftDay, when } from './calendarFormat';
 import { useGoogleHost } from './host';
 import { People } from './MailComposer';
 import PersonMark from './PersonMark';
+import { useGridCard } from './useGridCard';
 
 /** An event on a calendar grid: the account it was read with, and its calendar's colour and name. */
 export type EventItem = { profile: string; event: GoogleEvent; color: string; calendar: string };
 /**
- * The event whose card is open; what was read of it: its details, or why they could not be read; and what the card asks, whether that is on
- * its way to Google, and why Google refused it.
+ * The event whose card is open and what on the grid opened it; what was read of it: its details, or why they could not be read; and what the
+ * card asks, whether that is on its way to Google, and why Google refused it.
  */
-type Open = EventItem & { left: number; top: number; maxHeight: number; detail: GoogleEventDetail | null; error: string | null; review: Review; writing: boolean;
-  writeError: string | null };
+type Open = EventItem & { from: HTMLElement; detail: GoogleEventDetail | null; error: string | null; review: Review; writing: boolean; writeError: string | null };
 type Form = { profile: string; calendarId: string; title: string; day: string; startTime: string; endTime: string; allDay: boolean; guests: string[]; description: string;
   meet: boolean };
 /** `saved` runs once Google took a new event the dialog was opened with, such as one the Assistant offered. */
@@ -47,11 +46,12 @@ const draftOf = (form: Form): GoogleEventDraft => ({
 const REPLY_WORD: Record<Exclude<GoogleReply, 'NEEDS_ACTION'>, string> = { ACCEPTED: 'Yes', DECLINED: 'No', TENTATIVE: 'Maybe' };
 
 /**
- * An event's popover, and the dialog that creates or edits one; every write is reviewed first. The popover is placed in {@code body}, the
- * dialog covers the page it is drawn in. {@code day} is where a new event starts, and {@code onChanged} runs after Google took a change.
+ * An event's popover, and the dialog that creates or edits one; every write is reviewed first. The popover belongs in the grid of the
+ * {@code span} that is shown, the dialog covers the page it is drawn in. {@code day} is where a new event starts, {@code covered} says that
+ * something is drawn above the page, and {@code onChanged} runs after Google took a change.
  */
-export function useEventLayer({ accounts, calendars, body, day, onChanged }: {
-  accounts: GoogleAccount[]; calendars: Record<string, GoogleCalendar[]>; body: RefObject<HTMLElement | null>; day: string; onChanged: () => Promise<void> | void;
+export function useEventLayer({ accounts, calendars, span, day, covered, onChanged }: {
+  accounts: GoogleAccount[]; calendars: Record<string, GoogleCalendar[]>; span: string; day: string; covered: boolean; onChanged: () => Promise<void> | void;
 }): {
   open: EventItem | null; pick: (item: EventItem, click: MouseEvent<HTMLElement>) => void; create: () => void;
   createFrom: (fill: EventFill, saved: () => void) => void; popover: ReactNode; dialog: ReactNode;
@@ -63,18 +63,16 @@ export function useEventLayer({ accounts, calendars, body, day, onChanged }: {
   /** Changes one event's card, or closes it with null. When a late answer comes, it may be gone, or another's in its place, which stays as it is. */
   const patch = ({ event }: EventItem, change: Partial<Open> | null) => setOpen(now => now?.event === event ? change && { ...now, ...change } : now);
   const pick = (item: EventItem, click: MouseEvent<HTMLElement>) => {
-    const host = body.current?.getBoundingClientRect();
-    const rect = click.currentTarget.getBoundingClientRect();
-    if (!host) return;
-    const width = Math.min(380, host.width - 32);
-    const left = rect.left - host.left - width - 12 >= 8 ? rect.left - host.left - width - 12 : Math.min(rect.right - host.left + 12, host.width - width - 8);
-    // Beside the event, and high enough that a long invite fits; it scrolls only when the window is shorter than the invite.
-    const top = Math.max(12, Math.min(rect.top - host.top - 40, host.height - 640));
-    setOpen({ ...item, left: Math.max(8, left), top, maxHeight: host.height - top - 12, detail: null, error: null, review: null, writing: false, writeError: null });
+    const from = click.currentTarget;
+    if (open?.from === from) { setOpen(null); return; }
+    setOpen({ ...item, from, detail: null, error: null, review: null, writing: false, writeError: null });
     bridge.readGoogleEvent(item.profile, item.event.calendarId, item.event.id)
       .then(detail => patch(item, { detail }), cause => patch(item, { error: errorText(cause, 'The event could not be read.') }));
   };
-  const close = () => setOpen(null);
+  /** Closes the card, unless a change is on its way to Google: that one stays, to say how it went. */
+  const close = () => setOpen(now => now?.writing ? now : null);
+  // Other days have none of these events.
+  useEffect(close, [span]);
 
   const write = async (item: EventItem, action: () => Promise<void>) => {
     patch(item, { writing: true, writeError: null });
@@ -118,7 +116,7 @@ export function useEventLayer({ accounts, calendars, body, day, onChanged }: {
     pick,
     create,
     createFrom,
-    popover: open && <EventPopover key={`${open.profile}|${open.event.calendarId}|${open.event.id}`} open={open} editing={dialog !== null}
+    popover: open && <EventPopover key={`${open.profile}|${open.event.calendarId}|${open.event.id}`} open={open} covered={covered || dialog !== null}
       onClose={close} onReview={review => patch(open, { review })}
       onReply={reply => { void write(open, () => bridge.answerGoogleInvite(open.profile, open.event.calendarId, open.event.id, reply)); }}
       onDelete={() => { void write(open, () => bridge.deleteGoogleEvent(open.profile, open.event.calendarId, open.event.id)); }}
@@ -127,11 +125,8 @@ export function useEventLayer({ accounts, calendars, body, day, onChanged }: {
   };
 }
 
-function EventPopover({ open, editing, onClose, onReview, onReply, onDelete, onEdit }: {
-  open: Open;
-  /** The dialog that changes it is open over it, and has the keys and the presses. */
-  editing: boolean;
-  onClose: () => void; onReview: (review: Review) => void;
+function EventPopover({ open, covered, onClose, onReview, onReply, onDelete, onEdit }: {
+  open: Open; covered: boolean; onClose: () => void; onReview: (review: Review) => void;
   onReply: (reply: Exclude<GoogleReply, 'NEEDS_ACTION'>) => void; onDelete: () => void; onEdit: () => void;
 }) {
   const host = useGoogleHost();
@@ -139,10 +134,10 @@ function EventPopover({ open, editing, onClose, onReview, onReply, onDelete, onE
   const [allText, setAllText] = useState(false);
   // The card and its questions name the event that was picked, which is the one they act on; its details only fill in.
   const { event, detail, error, review, writing, writeError } = open;
+  const card = useGridCard({ from: open.from, beside: true, held: review !== null || writing, covered, onClose,
+    onEscape: () => { if (review === null) onClose(); else if (!writing) onReview(null); } });
   const { myReply, mine } = detail?.event ?? event;
   const invite = myReply !== null && !mine;
-  // A press elsewhere never answers what it asks, and nothing closes it while a change is sent.
-  const dismiss = usePopoverDismiss(press => { if (!writing && (review === null || press.type === 'keydown')) onClose(); });
   const guests = detail?.attendees ?? [];
   const tally = (reply: GoogleReply) => guests.filter(person => person.reply === reply).length;
   const yes = tally('ACCEPTED'); const no = tally('DECLINED'); const waiting = tally('NEEDS_ACTION') + tally('TENTATIVE');
@@ -150,7 +145,7 @@ function EventPopover({ open, editing, onClose, onReview, onReply, onDelete, onE
   const ask = host.askAbout && <Button variant="ghost" size="sm" type="button" className={`gw-ask${host.askBlocked ? ' gw-blocked' : ''}`}
     aria-disabled={host.askBlocked !== undefined} title={host.askBlocked ?? 'Ask the Assistant about this event'}
     onClick={() => !host.askBlocked && host.askAbout?.({ kind: 'event', profile: open.profile, id: event.id, title: event.title, detail: when(event) })}><Sparkle aria-hidden="true" className="gw-ai" />Ask about this</Button>;
-  return <div ref={editing ? undefined : dismiss} className="gw-pop slate-menu" data-soft="popover" role="dialog" aria-label={event.title || 'Event'} style={{ left: open.left, top: open.top, maxHeight: open.maxHeight }}>
+  return <div ref={card} className="gw-pop slate-menu" data-soft="popover" role="dialog" aria-label={event.title || 'Event'} tabIndex={-1}>
     <div className="gw-pop-head">
       <span className="gw-sw" style={{ '--c': open.color } as CSSProperties} aria-hidden="true" />
       <span className="gw-cap gw-cut gw-grow">{open.calendar}</span>

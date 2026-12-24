@@ -13,7 +13,7 @@
  */
 
 import { AlarmClock, GitMerge, RotateCcw } from 'lucide-react';
-import { useState, type CSSProperties, type MouseEvent, type RefObject } from 'react';
+import { useState, type CSSProperties, type MouseEvent } from 'react';
 import { monthItems, type MonthItem } from './day';
 import { MedalMarks } from './DayMedals';
 import { Problems, tint, type DayViewProps } from './DayView';
@@ -47,12 +47,12 @@ export function MonthView(props: MonthViewProps) {
   </>;
 }
 
-function MonthGrid({ day: cursor, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, gridRef, popover, medals, onSelect,
+function MonthGrid({ day: cursor, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, medals, onSelect,
   onOpenDay, near, onNear }: MonthViewProps & { near: string | null; onNear: (day: string | null) => void }) {
   const cells = monthCells(cursor);
   const shown = meetings ?? [];
   return (
-    <section ref={gridRef as RefObject<HTMLElement>} className="cal-day cal-month" aria-label={viewTitle('month', cursor)}>
+    <section className="cal-day cal-month" aria-label={viewTitle('month', cursor)}>
       <Problems problems={problems} />
       <div className="cal-month__weekdays" aria-hidden="true">{WEEKDAY_SHORT.map(name => <span key={name}>{name}</span>)}</div>
       <div className="cal-month__cells" style={{ '--weeks': cells.length / 7 } as CSSProperties}>

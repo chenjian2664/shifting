@@ -13,7 +13,6 @@
  */
 
 import { Button } from '@shifting/ui/slate';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { AlarmClock, Bell, Check, Link2, Monitor, Repeat, Smartphone, Trash2, X } from 'lucide-react';
 import { useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { errorMessage } from '../errorMessage';
@@ -23,6 +22,7 @@ import { useModalDialog } from '../useModalDialog';
 import type { ReminderDraft, ReminderDto, ReminderRepeat } from '../types';
 import { HOUR, clock24, hoursOf } from './day';
 import { DayField, TimeField } from './DayTimeFields';
+import { GridCard } from './GridCard';
 import { weekdayDate } from './model';
 
 const ALARMS: { minutes: number; label: string }[] = [
@@ -54,20 +54,22 @@ export function ReminderPill({ reminder, now, open, onPick }: { reminder: Remind
 }
 
 /** An open reminder's card: what and when, then Done, Snooze while it rings, Edit and Delete. */
-export function ReminderPopover({ reminder, place, now, onClose, onEdit, onChanged }: {
-  reminder: ReminderDto; place: { top: number; left: number }; now: Date; onClose: () => void; onEdit: () => void; onChanged: () => void;
+export function ReminderPopover({ reminder, from, now, onClose, onEdit, onChanged }: {
+  reminder: ReminderDto; from: HTMLElement; now: Date; onClose: () => void; onEdit: () => void; onChanged: () => void;
 }) {
   const [deleting, setDeleting] = useState(false);
+  const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = (action: Promise<unknown>) => {
+    setRunning(true);
     setError(null);
-    action.then(() => { onChanged(); onClose(); }, (failure: unknown) => setError(errorMessage(failure)));
+    action.then(() => { onChanged(); onClose(); }, (failure: unknown) => { setError(errorMessage(failure)); setRunning(false); });
   };
   const repeat = REPEATS.find(each => each.repeat === reminder.repeat);
   const alarm = ALARMS.find(each => each.minutes === reminder.alarmMinutes);
   return (
-    <div ref={usePopoverDismiss(onClose)} className="cal-pickpop cal-rempop slate-menu" data-soft="popover" role="dialog" aria-label={reminder.title} style={{ top: place.top, left: place.left }}>
-      <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" onClick={onClose}><X size={14} aria-hidden="true" /></button>
+    <GridCard label={reminder.title} className=" cal-rempop" from={from} held={deleting || running} onClose={onClose}
+      onEscape={() => { if (!deleting && !running) onClose(); else if (!running) setDeleting(false); }}>
       <div className="cal-rempop__title"><AlarmClock size={16} aria-hidden="true" /><span>{reminder.title}</span></div>
       <div className="cal-muted cal-small">
         {weekdayDate(isoDay(new Date(reminder.at)))} · {clock24(reminder.at)}{alarm !== undefined && alarm.minutes > 0 ? ` · alarm ${alarm.label}` : ''}
@@ -96,7 +98,7 @@ export function ReminderPopover({ reminder, place, now, onClose, onEdit, onChang
         </div>
       )}
       {error !== null && <p className="cal-note" role="alert">{error}</p>}
-    </div>
+    </GridCard>
   );
 }
 

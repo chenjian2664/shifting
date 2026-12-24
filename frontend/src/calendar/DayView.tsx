@@ -13,10 +13,9 @@
  */
 
 import { Button, Loading, Spinner } from '@shifting/ui/slate';
-import { ArrowRight, ArrowUpRight, Check, ChevronRight, RotateCcw, Target, ThumbsDown, ThumbsUp, Undo2, Video, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useLayoutEffect } from 'react';
+import { ArrowRight, ArrowUpRight, Check, ChevronRight, RotateCcw, Target, ThumbsDown, ThumbsUp, Undo2, Video, type LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, useLayoutEffect } from 'react';
 import { useMenu } from '@shifting/ui/useMenu';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import Avatar from '../Avatar';
 import { areaFolder, pickKey } from '../home/today';
 import { isoDay } from '../recent/model';
@@ -31,6 +30,7 @@ import {
 import { ReminderPill, reminderKey, remindersOn } from './Reminders';
 import { MedalLines } from './DayMedals';
 import { useGhosts } from './offers';
+import { GridCard, useOpenCard } from './GridCard';
 import type { DayMedal } from './timeline';
 
 export type DayViewProps = {
@@ -50,8 +50,7 @@ export type DayViewProps = {
   /** The reminder whose card is open, by its key. */
   openReminder: string | null;
   onPickReminder: (reminder: ReminderDto, click: MouseEvent<HTMLElement>) => void;
-  /** The grid, which the event popover is placed in. */
-  gridRef?: RefObject<HTMLElement | null>;
+  /** The open card of an event or a reminder, drawn in the grid. */
   popover?: ReactNode;
   onMark: (ref: string, mark: PickMark | null) => void;
   onStart: TodayAgenda['start'];
@@ -238,32 +237,13 @@ export function UntimedChips({ day, data, meetings, showWork, onOpenPick, style 
   </>;
 }
 
-/** Which pick's card is open, and where in the grid it sits; it closes when the grid moves to another span. */
-export function usePickPopover(gridRef: RefObject<HTMLElement | null> | undefined, span: string) {
-  const [pick, setPick] = useState<{ ref: string; top: number; left: number } | null>(null);
-  useEffect(() => setPick(null), [span]);
-  const open = (ref: string, click: MouseEvent<HTMLElement>) => {
-    const host = gridRef?.current?.getBoundingClientRect();
-    const rect = click.currentTarget.getBoundingClientRect();
-    if (host === undefined) return;
-    setPick({ ref, top: Math.max(12, Math.min(rect.top - host.top, host.height - 260)), left: Math.max(8, Math.min(rect.left - host.left + 24, host.width - 360)) });
-  };
-  return { pick, open, close: () => setPick(null) };
-}
-
-/** An open pick's card: its next step, or what became of it with Undo. */
-export function PickPopover({ pick, data, onClose, onMark, onStart }: {
-  pick: { ref: string; top: number; left: number } | null; data: CalendarData; onClose: () => void;
+/** The open pick's card, while the day's list still has the pick. */
+export function PickPopover({ card, data, onClose, onMark, onStart }: {
+  card: { ref: string; from: HTMLElement } | null; data: CalendarData; onClose: () => void;
 } & Pick<DayViewProps, 'onMark' | 'onStart'>) {
-  const dismiss = usePopoverDismiss(onClose);
-  const picked = pick === null ? undefined : data.agenda?.items.find(item => item.ref === pick.ref);
-  if (pick === null || picked === undefined) return null;
-  return (
-    <div ref={dismiss} className="cal-pickpop slate-menu" data-soft="popover" role="dialog" aria-label={picked.title} style={{ top: pick.top, left: pick.left }}>
-      <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" onClick={onClose}><X size={14} aria-hidden="true" /></button>
-      <PlanPick item={picked} viewer={data.viewer} onMark={onMark} onStart={onStart} />
-    </div>
-  );
+  const picked = card === null ? undefined : data.agenda?.items.find(item => item.ref === card.ref);
+  return card === null || picked === undefined ? null
+    : <GridCard key={card.ref} label={picked.title} from={card.from} onClose={onClose}><PlanPick item={picked} viewer={data.viewer} onMark={onMark} onStart={onStart} /></GridCard>;
 }
 
 /** The hour labels down the grid's left edge. */
@@ -286,9 +266,9 @@ export function Problems({ problems }: { problems: CalendarMeetingsDto['problems
   </>;
 }
 
-function DayGrid({ day, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, gridRef, popover, onMark, onStart }: DayViewProps) {
+function DayGrid({ day, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, onMark, onStart }: DayViewProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  const pick = usePickPopover(gridRef, day);
+  const pick = useOpenCard(day);
   // The working day starts in view; earlier and later hours are a scroll away. From then on the hour looked at stays, also on the next day.
   useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 8 * HOUR - 8; }, []);
   const after = daysAfter(day, data.today);
@@ -296,7 +276,7 @@ function DayGrid({ day, data, now, meetings, problems, showWork, openMeeting, on
   const markers = showWork && after <= 0 ? workMarkers(data.days.get(day)?.finished ?? []) : [];
   const column = { day, data, now, meetings, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, onOpenPick: pick.open };
   return (
-    <section ref={gridRef as RefObject<HTMLElement>} className="cal-day" aria-label={weekdayDate(day)}>
+    <section className="cal-day" aria-label={weekdayDate(day)}>
       <Problems problems={problems} />
       <div className="cal-day__allday">
         <span className="cal-day__label">All day</span>
@@ -320,7 +300,7 @@ function DayGrid({ day, data, now, meetings, problems, showWork, openMeeting, on
           )}
         </div>
       </div>
-      <PickPopover pick={pick.pick} data={data} onClose={pick.close} onMark={onMark} onStart={onStart} />
+      <PickPopover card={pick.card} data={data} onClose={pick.close} onMark={onMark} onStart={onStart} />
       {popover}
     </section>
   );
