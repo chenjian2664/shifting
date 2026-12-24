@@ -68,6 +68,7 @@ import { ReviewDraftStorage, usePendingCommentEdit, useReviewDraft, wordsOf, typ
 import type { NewerChanges, PullRequestChangesSource } from './usePullRequestChanges';
 import { captureReviewCodeLines, reviewCommentDiffLines, useReviewCommentDiff, type ReviewCommentDiff } from './reviewCommentDiff';
 import { MAXIMUM_EXCERPT, pullRef, usePointTarget } from '../assistant/pointTargets';
+import { scrollAway } from '../scrollAway';
 
 export type CommitRange = { start: number; end: number } | null;
 
@@ -456,8 +457,14 @@ export function DiffViewer({
   };
 
   const toggle = (filename: string) => {
-    if (isFileOpen(filename)) setReading(now => ({ ...now, file: filename, closed: new Set([...now.closed, filename]) }));
-    else openFile(filename);
+    const page = scrollRef.current, card = page?.querySelector(`[data-file-card="${CSS.escape(filename)}"]`), header = card?.firstElementChild;
+    const top = (element: Element | null | undefined) => (element?.getBoundingClientRect().top ?? 0) - (page?.getBoundingClientRect().top ?? 0);
+    const opens = !isFileOpen(filename), pressed = top(header);
+    flushSync(() => { if (opens) openFile(filename); else setReading(now => ({ ...now, file: filename, closed: new Set([...now.closed, filename]) })); });
+    if (page == null || card == null) return;
+    // The header stays where it was pressed, whatever folded above it, and at the top where it was stuck. Only a file with no room below it goes up there to show from its first line.
+    const place = opens && pressed + card.clientHeight > page.clientHeight ? 0 : pressed;
+    scrollAway(page, () => top(card) + card.clientTop - place);
   };
   // Until the files are read the pull request says how many there are. How many the chosen commits change is not known then.
   const total = !unread ? { files: files.length, ...totals } : commitRange === null ? counts : undefined;
@@ -714,7 +721,7 @@ function useSwappedInPlace(scroller: RefObject<HTMLElement | null>, files: DiffF
     for (const [element, top] of was.tops) {
       const now = element.isConnected ? element : element.dataset.commentKey === undefined ? null : card(element.dataset.commentKey);
       if (now === null) continue;
-      host.scrollTop += topOf(now) - top;
+      scrollAway(host, () => topOf(now) - top);
       break;
     }
     // A card drawn in another place is another element, which the keyboard does not follow by itself.

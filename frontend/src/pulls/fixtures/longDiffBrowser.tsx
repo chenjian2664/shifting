@@ -158,6 +158,38 @@ export const run = () => runScenarios([
     window.dispatchEvent(new CustomEvent(FIND_TEXT, { detail: `value${plain}of7` }));
     assert(drawn(plain) && asked.length === 3, `Find must see it without asking again: ${asked}`);
   }],
+  ['A file opens and folds under your hand', async () => {
+    await expandAll();
+    button('Collapse all file diffs', page.host).click();
+    await settle();
+    const press = async (file: number) => { element<HTMLButtonElement>('.pull-diff-file__toggle', card(file)).click(); await settle(); };
+    const header = (file: number) => element('.pull-diff-file__header', card(file));
+    const first = (file: number) => element('[data-diff-row]', card(file));
+    await press(20);
+    assert(offset(header(20)) === 0 && offset(card(20)) === -1 && first(20).getBoundingClientRect().top >= header(20).getBoundingClientRect().bottom, `A file without room below it must show from its first line, its header at the top: ${offset(card(20))}`);
+    await scrollTo(offset(card(21)) + scroller().scrollTop - 420);
+    const at = offset(header(21));
+    await press(21);
+    assert(!drawn(20) && offset(header(21)) === 0 && offset(card(21)) === -1, `Another file folds the open one, and must still show from its first line: ${offset(card(21))}, from ${at}`);
+    await scrollTo(scroller().scrollTop + 250);
+    assert(offset(card(21)) < 0 && Math.abs(offset(header(21))) < 1, 'The header of the open file must stay at the top');
+    await press(21);
+    assert(Math.abs(offset(header(21))) < 1 && !drawn(21), `Folded there, it must stay there: ${offset(header(21))}`);
+    // The last one has nothing below it to keep it there.
+    await scrollTo(scroller().scrollHeight);
+    await press(FILES - 1); await scrollTo(scroller().scrollTop + 200);
+    await press(FILES - 1);
+    assert(Math.abs(offset(header(FILES - 1))) < 1, `So must the last one: ${offset(header(FILES - 1))}`);
+    const height = scroller().scrollHeight;
+    await scrollTo(scroller().scrollTop - 200);
+    assert(height - scroller().scrollHeight >= 199, `The room that took must go as you scroll back: ${height} to ${scroller().scrollHeight}`);
+    // One with room below it opens where it is.
+    page.dispose();
+    await expandAll([{ ...files[0], patch: '@@ -0,0 +1,2 @@\n+one\n+two' }, { ...files[1], patch: '@@ -0,0 +1,2 @@\n+one\n+two' }, files[2]]).catch(() => {});
+    const place = offset(header(1));
+    await press(1); await press(1);
+    assert(offset(header(1)) === place, `With room below it, a file must open where it is: ${offset(header(1))} against ${place}`);
+  }],
   ['A hidden tab comes back to the same place', async () => {
     await expandAll();
     await scrollTo(offset(card(45)) + scroller().scrollTop - 100);

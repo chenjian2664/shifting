@@ -17,6 +17,7 @@ import { AtSign, Bold, Code, Eye, FileDiff, Heading, Italic, Link, List, ListOrd
 import Avatar from '../Avatar';
 import { TO_AGENT, textOf } from '../agents/pasted';
 import { ThinComposer } from '../Composer';
+import { scrollAway } from '../scrollAway';
 import { focusTab } from '../tabNavigation';
 import type { PullRequestViewer } from '../types';
 import MarkdownBody, { type SuggestionBase } from './MarkdownBody';
@@ -174,14 +175,7 @@ export function useStillBox(textareaRef: RefObject<HTMLTextAreaElement | null>, 
     const away = () => field.getBoundingClientRect().top - from;
     const moved = away();
     if (Math.abs(moved) < 1) return;
-    page.scrollTop += moved;
-    // A page that fits has nothing to scroll by, so it gets the room below that it needs: a whole view of it to move, and then no more than that took.
-    if (away() >= 1) {
-      const { clientHeight } = page;
-      page.style.paddingBottom = `${clientHeight}px`;
-      page.scrollTop += away();
-      page.style.paddingBottom = `${page.scrollTop + 2 * clientHeight - page.scrollHeight}px`;
-    }
+    scrollAway(page, away);
     onMoved?.(field, moved);
   });
 }
