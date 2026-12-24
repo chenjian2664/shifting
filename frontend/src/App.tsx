@@ -23,6 +23,8 @@ import { LeaveGroup, type BrowserGroup } from './BrowserGroup';
 import Toast from './Toast';
 import { useResizablePane } from './useResizablePane';
 import ChatsPage, { useOpenChat } from './chat/ChatsPage';
+import { useChat } from './chat/chatStore';
+import { takeFirstChat } from './chat/firstChat';
 import { CHAT_ROUTE } from './chat/model';
 import { placeLabel, RailPlaces, RailTools, railPlaces } from './RailPlaces';
 import FindBar from './FindBar';
@@ -50,6 +52,7 @@ import LogoLoading from './LogoLoading';
 import { useLeaveOpening } from './Opening';
 import { navigationShortcutDirection, type NavigationMode } from './navigationHistory';
 import HostingOnboarding from './hosting/HostingOnboarding';
+import InviteGate from './onboarding/InviteStart';
 import SetupFlow from './onboarding/SetupFlow';
 import { OPEN_SETUP, SETUP_CHANGED } from './onboarding/setup';
 import { AgentAvailabilityProvider, useAgentAvailability } from './agents/availability';
@@ -122,6 +125,9 @@ function pageFromRoute(hash: string): AppPage {
   return match ? match[1] as AppPage : 'home';
 }
 
+/** This Mac asked its server for chat; a window whose bridge has no server (a test's, say) hasn't. */
+const chatIsOn = () => Promise.resolve().then(() => window.bridge.getRemoteServer()).then(status => status?.chat === true, () => false);
+
 const LAST_WORKSPACE = 'shifting.last-workspace';
 const rememberWorkspace = (id: string) => { try { localStorage.setItem(LAST_WORKSPACE, id); } catch { /* remembering is a convenience */ } };
 const lastWorkspace = () => { try { return localStorage.getItem(LAST_WORKSPACE); } catch { return null; } };
@@ -148,9 +154,14 @@ function AppContent() {
   const [hostingConnected, setHostingConnected] = useState(false);
   const [githubConnected, setGithubConnected] = useState(false);
   const [revisitSetup, setRevisitSetup] = useState(false);
+  // An invite led here: chat works, before the rest is set up.
+  const [chatsFirst, setChatsFirst] = useState(false);
   const [startupError, setStartupError] = useState<string | null>(null);
   const availability = useAgentAvailability();
-  const [page, setPage] = useState<AppPage>('home');
+  const chatsOnly = chatsFirst && status === 'ready';
+  const [place, setPage] = useState<AppPage>('home');
+  // With chats alone, every address but Settings' shows them.
+  const page = chatsOnly && place !== 'settings' ? 'chats' : place;
   // What the Calendar shows, which a message sent from it names.
   const calendarScreen = useCalendarScreen();
   useScreenTimeFocus();
@@ -164,8 +175,8 @@ function AppContent() {
   const jiraConnected = anyJiraConnected(jiraConnections);
   const { status: googleStatus } = useGoogle(window.bridge);
   const googleConnected = (googleStatus?.accounts.length ?? 0) > 0;
-  const placeFlags = useMemo(() => ({ githubConnected, jiraConnected, googleConnected }),
-    [githubConnected, jiraConnected, googleConnected]);
+  const placeFlags = useMemo(() => ({ githubConnected, jiraConnected, googleConnected, chatsOnly }),
+    [githubConnected, jiraConnected, googleConnected, chatsOnly]);
   const [initialPr, setInitialPr] = useState<{ repo: string; number: number } | undefined>();
   const [initialWorkspacePrNumber, setInitialWorkspacePrNumber] = useState<number | null>(null);
   const [initialIssueNumber, setInitialIssueNumber] = useState<number | null>(null);
@@ -175,14 +186,16 @@ function AppContent() {
   const [initialAgentReviewId, setInitialAgentReviewId] = useState<string | null>(null);
   const [browser, setBrowser] = useState<InAppBrowserState>({ tabs: [], activeTabId: null, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null });
   const [browserError, setBrowserError] = useState<string | null>(null);
-  const [workListHidden, setWorkListHidden] = useState(() => {
+  const [workListFolded, setWorkListFolded] = useState(() => {
     try { return localStorage.getItem('shifting.work-list-hidden') === 'true'; }
     catch { return false; }
   });
   const workListPane = useResizablePane(360, 240, 520);
   // Settings shows its own nav whether or not the work list is hidden; hiding it there lasts until settings closes.
   const [settingsNavHidden, setSettingsNavHidden] = useState(false);
-  const toggleWorkList = useCallback(() => setWorkListHidden(value => {
+  // With chats alone there's no work to list.
+  const workListHidden = chatsOnly || workListFolded;
+  const toggleWorkList = useCallback(() => setWorkListFolded(value => {
     try { localStorage.setItem('shifting.work-list-hidden', String(!value)); } catch { /* preference is optional */ }
     return !value;
   }), []);
@@ -335,7 +348,7 @@ function AppContent() {
   }, [navigateTo]);
 
   useEffect(() => {
-    const hash = window.location.hash || '#/home';
+    const hash = window.location.hash || takeFirstChat() || '#/home';
     window.history.replaceState(window.history.state, '', hash);
   }, []);
 
@@ -348,10 +361,12 @@ function AppContent() {
         window.bridge.listHostingAccounts(),
       ]);
       const connected = hasPat || accounts.some(account => account.connected);
+      const chats = saved.step !== 'COMPLETE' && await chatIsOn();
       setHostingConnected(connected);
       setGithubConnected(hasPat);
       setSetup(saved);
-      setStatus(saved.step !== 'COMPLETE' ? 'needs-setup' : connected ? 'ready' : 'needs-pat');
+      setChatsFirst(chats);
+      setStatus(chats ? 'ready' : saved.step !== 'COMPLETE' ? 'needs-setup' : connected ? 'ready' : 'needs-pat');
     }
     catch (failure) { setStartupError(failure instanceof Error ? failure.message : 'Unable to load setup.'); }
   }, []);
@@ -748,8 +763,8 @@ function AppContent() {
     // even when the browser's preferred width was clamped to fit.
     if (besideShown && !listHidden) setWantedBesideWidth(pageBesideWidth);
     if (inSettings) setSettingsNavHidden(value => !value);
-    else toggleWorkList();
-  }, [besideShown, listHidden, pageBesideWidth, inSettings, toggleWorkList]);
+    else if (!chatsOnly) toggleWorkList();
+  }, [besideShown, chatsOnly, listHidden, pageBesideWidth, inSettings, toggleWorkList]);
 
   const loadSettingsWorkspaces = useCallback(() => {
     void window.bridge.listWorkspaces().then(setSettingsWorkspaces).catch(() => {});
@@ -788,6 +803,13 @@ function AppContent() {
       replaceCurrentRoute('#/workspaces');
     }
   }, [githubConnected, page, replaceCurrentRoute, status]);
+  // Turned off, chat leaves nothing here but the rest to set up.
+  const chatOff = useChat(state => state.link === 'off');
+  useEffect(() => {
+    if (!chatsOnly || !chatOff || page !== 'chats') return;
+    setChatsFirst(false);
+    setStatus('needs-setup');
+  }, [chatOff, chatsOnly, page]);
 
   // "Ask about this" runs in a repository workspace: the one used last, else the first. Read when Gmail or the Calendar opens.
   useEffect(() => {
@@ -952,7 +974,7 @@ function AppContent() {
   useEffect(() => {
     if (!ready) return;
     const open = () => navigateTo(settingsRoute('remote-server'), 'push');
-    void window.bridge.remoteInviteWaiting?.().then(waiting => { if (waiting) open(); }).catch(() => undefined);
+    void window.bridge.remoteInviteWaiting?.().then(waiting => { if (waiting !== null) open(); }).catch(() => undefined);
     return window.bridge.onRemoteInvite?.(open);
   }, [navigateTo, ready]);
 
@@ -1034,12 +1056,18 @@ function AppContent() {
   };
 
   if (status !== 'ready') {
-    if (status === 'needs-setup' && setup !== null) return <SetupFlow initial={setup} connected={hostingConnected} revisit={revisitSetup}
-      onSaved={setSetup} onConnected={() => setHostingConnected(true)} onFinish={() => {
-        setRevisitSetup(false);
+    if (status === 'needs-setup' && setup !== null) {
+      const flow = <SetupFlow initial={setup} connected={hostingConnected} revisit={revisitSetup} onChats={chatsFirst ? () => setStatus('ready') : undefined}
+        onSaved={setSetup} onConnected={() => setHostingConnected(true)} onFinish={() => {
+          setRevisitSetup(false);
+          void initialize();
+          void availability.refresh();
+        }} />;
+      return revisitSetup ? flow : <InviteGate onChats={route => {
+        navigateTo(route, 'replace');
         void initialize();
-        void availability.refresh();
-      }} />;
+      }}>{flow}</InviteGate>;
+    }
     return (
       <div className="app-shell">
         <main className="app-content">
@@ -1130,7 +1158,7 @@ function AppContent() {
 
   return (
     <FocusBreakProvider>
-    <div ref={shell} className={`browser-workspace${browserOpen ? ' is-browsing' : ''}${besideShown ? ' is-beside' : ''}${listHidden ? ' is-banded' : ''}${windowState.fullScreen ? ' is-full-screen' : ''}${windowState.focused ? '' : ' is-inactive'}`} style={{
+    <div ref={shell} className={`browser-workspace${browserOpen ? ' is-browsing' : ''}${besideShown ? ' is-beside' : ''}${listHidden ? ' is-banded' : ''}${chatsOnly && !inSettings ? ' is-chats-only' : ''}${windowState.fullScreen ? ' is-full-screen' : ''}${windowState.focused ? '' : ' is-inactive'}`} style={{
       '--browser-rail-width': inSettings ? '0px' : `${RAIL_WIDTH}px`,
       '--page-beside-width': `${besideShown ? pageBesideWidth : 0}px`,
       '--work-list-width': listHidden ? '0px' : `${workListPane.width}px`,
@@ -1139,8 +1167,8 @@ function AppContent() {
         onGroupBeside={groupId => { setBeside(true); saveBeside(true); openGroup(groupId); }} onGroupError={setBrowserError}
         peek={railPeek} onPeek={setRailPeek} error={browserError} last={usedLast} onOpenLast={openUsed}
         places={<RailPlaces current={currentPlace} onNavigate={openPlace} githubConnected={githubConnected} jiraConnected={jiraConnected}
-          googleConnected={googleConnected} />}
-        tools={<RailTools current={currentPlace} onNavigate={openPlace} githubConnected={githubConnected} />}
+          googleConnected={googleConnected} chatsOnly={chatsOnly} />}
+        tools={<RailTools current={currentPlace} onNavigate={openPlace} githubConnected={githubConnected} chatsOnly={chatsOnly} />}
         onNewPage={space => browserAction(window.bridge.newInAppBrowserPage(space))}
         onClosePrivate={() => browserAction(window.bridge.closePrivateInAppBrowserPages())}
         onSelect={id => browserAction(window.bridge.selectInAppBrowserTab(id))}
@@ -1196,7 +1224,7 @@ function AppContent() {
           {page === 'calendar' && <CalendarPage assistantOn={assistantAvailable} />}
           {page === 'gmail' && <GmailScreen askAbout={askAboutGoogle} askBlocked={googleWorkspaceIds?.length === 0 ? 'Add a workspace first' : undefined} />}
           {page === 'teams' && <TeamsPage />}
-          {page === 'chats' && <ChatsPage />}
+          {page === 'chats' && <ChatsPage onSetUp={chatsOnly ? () => setStatus('needs-setup') : undefined} />}
           {page === 'assistant' && <AssistantPage notices={notices} chatEnabled={assistantAvailable} />}
           {page === 'reviews' && <ReviewRun notices={notices} prepares={assistantEnabled && availability.review} column={runColumn} onOpen={openRoute} />}
           {page === 'pulls' && (
@@ -1297,7 +1325,7 @@ function AppContent() {
         }}
         onNewTask={() => openTaskComposer(taskSwitcher.workspaceId)} onDismiss={() => setTaskSwitcher(null)} />}
       </div>
-      {status === 'ready' && !inSettings && (
+      {status === 'ready' && !inSettings && !chatsOnly && (
         <div className="ask-dock">
           <AskBar chatEnabled={assistantAvailable} onScreen={onScreen} notices={notices} onLeaveWebPage={backToApp} onPage={openPage}
             onOpened={() => setPageComposerFocus(true)} onActive={setAskActive} />
@@ -1317,7 +1345,7 @@ function AppContent() {
       </AskTicket>}
       {/* After the web page: Electron takes window drag areas in page order, not by what is drawn on top, so the page's toolbar, a drag
           area under the row, would turn clicks on the row's buttons into window drags. */}
-      <WindowBar fullScreen={windowState.fullScreen} settings={inSettings} folded={listHidden} onToggleWorkList={toggleList} canGoBack={canGoBack} canGoForward={canGoForward}
+      <WindowBar fullScreen={windowState.fullScreen} settings={inSettings} folded={listHidden} onToggleWorkList={chatsOnly && !inSettings ? undefined : toggleList} canGoBack={canGoBack} canGoForward={canGoForward}
         onBack={() => step(-1, appCovered)} onForward={() => step(1, appCovered)} />
       {groupNotice && <Toast key={groupNotice.id} text={groupNotice.text} actionLabel="Show" durationMs={8000}
         onUndo={() => { setGroupNotice(null); openGroup(groupNotice.id); }} onDismiss={() => setGroupNotice(null)} />}

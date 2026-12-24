@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { Flag, Link, Plus, SquarePen, UserPlus, UsersRound } from 'lucide-react';
+import { ChevronRight, Flag, Link, ListChecks, Plus, SquarePen, UserPlus, UsersRound } from 'lucide-react';
 import { Button, ChannelAvatar, ConversationItem } from '@shifting/ui/slate';
 import { MOST_TEXT, type ChatConversation, type ChatHit } from '@shifting/remote/contracts';
 import { plural } from '@shifting/ui/displayText';
@@ -34,7 +34,7 @@ import { addToMemo, useAdding } from './waitingFiles';
  * Your chats, the ones you pinned first and each part newest first, with your memo and requests on top. Words typed find chats by name and messages by
  * what they say. New chat shows your friends in their place to pick one, or starts or joins a group.
  */
-export default function ChatList({ target, onAdd, onNewGroup, onJoin }: { target: string | undefined; onAdd: () => void; onNewGroup: () => void; onJoin: () => void }) {
+export default function ChatList({ target, onAdd, onNewGroup, onJoin, onSetUp }: { target: string | undefined; onAdd: () => void; onNewGroup: () => void; onJoin: () => void; onSetUp?: () => void }) {
   const state = useChat(all => all);
   const [typed, setTyped] = useState('');
   const [show, setShow] = useState<ListFilter>('all');
@@ -130,6 +130,11 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin }: { target
           : show !== 'unread' && <Button type="button" variant="outline" size="sm" onClick={onAdd}><UserPlus size={14} aria-hidden="true" />Add a friend</Button>}
       </p>}
     </div>
+    {onSetUp && <button type="button" className="chat-requests-row chat-list__rest" onClick={onSetUp}>
+      <span className="chat-tile is-square"><ListChecks size={16} aria-hidden="true" /></span>
+      <span className="chat-two"><span>Set up the rest of Shifting</span><span className="chat-muted chat-small">Pull requests and coding agents</span></span>
+      <ChevronRight size={16} aria-hidden="true" />
+    </button>}
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
   </nav>;
 }

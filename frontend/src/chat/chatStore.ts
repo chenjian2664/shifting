@@ -80,14 +80,24 @@ export function useChatAct() {
   return { act, error };
 }
 
+/** Settles once the server heard who may message you, where that was left to say. */
+let told: Promise<unknown> = Promise.resolve();
+
 /** Turns chat on; who may message you, once chosen, is said as soon as the server answers, wherever the window is by then. */
 export async function turnOnChat(messages: ChatWho | null): Promise<void> {
-  await window.bridge.turnChat(true);
-  if (messages === null) return;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  told = promise;
+  try { await window.bridge.turnChat(true); }
+  catch (failure) { resolve(); throw failure; }
+  if (messages === null) { resolve(); return; }
   const stop = subscribe(() => {
     if (state.people === null) return;
     stop();
     const { privacy, notifications } = state.people;
-    void window.bridge.chat({ kind: 'settings', privacy: { ...privacy, messages }, notifications }).catch(failure => console.warn('Unable to say who may message you', failure));
+    void window.bridge.chat({ kind: 'settings', privacy: { ...privacy, messages }, notifications })
+      .catch(failure => console.warn('Unable to say who may message you', failure)).then(resolve);
   });
 }
+
+/** Before Shifting starts again: what turning chat on left to say is said, or ten seconds went by without the server. */
+export const chatTold = (): Promise<unknown> => Promise.race([told, new Promise(done => { setTimeout(done, 10_000); })]);

@@ -28,7 +28,7 @@ it('asks a first start where work runs: this Mac, or your Cloud host', () => {
   expect(html).toContain('On this Mac Tasks run here, with your code and agents on this Mac. Shifting downloads its engine first: Java and the '
     + 'backend, about 140 MB. Codex and the editor come the first time you use them. Use this Mac');
   expect(html).toContain('On your Cloud host Your own server runs tasks, even while this Mac sleeps. This Mac keeps only its keys, so there’s nothing more '
-    + 'to download. You join your account next. Use my Cloud host');
+    + 'to download. You join your account next. Use my Cloud host Did someone invite you to chat? Open your invite');
 });
 
 it('shows in General where work runs, with the switch to the other place, and nothing in the Mac’s window onto its host', () => {

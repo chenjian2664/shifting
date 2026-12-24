@@ -112,6 +112,8 @@ describe('places in the column', () => {
     expect(column('home')).toContain('aria-label="Chats" title="Chats (⌘9)"');
     expect(railPlaces({ githubConnected: true, jiraConnected: true, googleConnected: true }).map(place => place.page))
       .toEqual(['home', 'work', 'workspaces', 'recent', 'pulls', 'work-items', 'teams', 'calendar', 'gmail', 'chats']);
+    // Someone an invite led here, before the rest is set up.
+    expect(railPlaces({ githubConnected: false, jiraConnected: false, googleConnected: false, chatsOnly: true }).map(place => place.page)).toEqual(['chats']);
   });
 
   it('names the place under a web page for its way back, and Shifting for a page with no place of its own', () => {

@@ -11,17 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Check } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { RemoteHostProvider, RemoteServerContents, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
 import type { RemoteServerStatus } from '@shifting/remote/contracts';
-import { WindowControls } from './AppSidebar';
 import { ClientHostContext } from './clientWindow';
+import SetupShell from './onboarding/SetupShell';
 import { Dialog } from './settings/primitives';
 import { openChats } from './settings/RemoteServerPage';
 import { RowMenu } from './WorkRowMenu';
-import './css/settings-window.css';
-import './onboarding/setup.css';
 
 const STEPS = ['Join your account', 'Approve this computer', 'Open your Cloud host'];
 
@@ -58,24 +55,15 @@ function Gate({ children }: { children: ReactNode }) {
     return <ClientHostContext.Provider value={{ ...opened, online: found?.online === true }}>{children}</ClientHostContext.Provider>;
   }
   const { step, heading, sub } = clientStep(status);
-  return <div className="setup-shell">
-    <aside className="setup-sidebar">
-      <WindowControls />
-      <div className="setup-brand">Shifting</div>
-      <ol aria-label="Joining progress">{STEPS.map((label, index) => <li key={label} aria-current={index === step ? 'step' : undefined}>
-        <span>{index < step ? <Check size={14} /> : index + 1}</span>{label}
-      </li>)}</ol>
-      <p>This computer keeps only its keys, in its key store.<br />Your code and tasks stay on your Cloud host.</p>
-    </aside>
-    <main className="setup-main">
-      <header><h1>{heading}</h1><p>{sub}</p></header>
-      {error !== null && <div className="setup-error" role="alert">{error}</div>}
-      <div className="setup-body">
-        {status === undefined ? error === null && <p role="status">Loading…</p>
-          : <RemoteServerContents status={status} now={now} macName={name} busy={busy} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} />}
-      </div>
-    </main>
-  </div>;
+  return <SetupShell steps={STEPS} done={step} progress="Joining progress"
+    low={<>This computer keeps only its keys, in its key store.<br />Your code and tasks stay on your Cloud host.</>}>
+    <header><h1>{heading}</h1><p>{sub}</p></header>
+    {error !== null && <div className="setup-error" role="alert">{error}</div>}
+    <div className="setup-body">
+      {status === undefined ? error === null && <p role="status">Loading…</p>
+        : <RemoteServerContents status={status} now={now} macName={name} busy={busy} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} />}
+    </div>
+  </SetupShell>;
 }
 
 /** A client of your account: it joins your server itself, then opens onto its Cloud host. */

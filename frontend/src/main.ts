@@ -221,6 +221,8 @@ let opening: Pick<OpeningState, 'ready' | 'failure'> = { ready: false, failure: 
 let updatedTo: string | null = null;
 // Work on this Mac waiting for its engine, which downloads before Shifting starts again with it.
 let gettingReady = false;
+// A first start that an invite leads works on this Mac without asking, and gets the engine meanwhile.
+let invited = false;
 let quitting = false;
 let pollingPrNotifications = false;
 let repollPrNotifications = false;
@@ -507,13 +509,13 @@ else {
 
 // Links clicked in other apps, once Shifting is the default browser. One that launches Shifting waits for its window.
 const pendingLinks: string[] = [];
-const remoteInvites = new RemoteInvites();
+const remoteInvites = new RemoteInvites(path.join(app.getPath('userData'), 'remote-invite.json'));
 const gitHubLink = new GitHubLink();
 app.on('open-url', (event, url) => {
   event.preventDefault();
-  // An invite to a Remote server, or where to sign in to one, opens its settings page, which takes the link.
+  // An invite to a Remote server, or where to sign in to one: a first start's own page shows it, and otherwise its settings page.
   if (remoteInvites.open(url)) {
-    void showRemoteInvite();
+    inviteCame();
     return;
   }
   // GitHub said who this person is, in the browser the chat page opened for that; the page goes on by itself.
@@ -540,6 +542,11 @@ async function openPendingLinks(): Promise<void> {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+}
+
+function inviteCame(): void {
+  startWithInvite();
+  void showRemoteInvite();
 }
 
 /** The window comes forward and opens Settings › Remote server; one still loading asks for the invite once it's ready. */
@@ -2773,7 +2780,7 @@ function registerIpc(): void {
   ipcMain.handle('parts:fetch', async (_event, name: unknown) => {
     const part = partName(name);
     await fetchPart(part);
-    if (part === 'engine' && gettingReady) startWithEngine();
+    if (part === 'engine') startWithEngine();
   });
   ipcMain.handle('parts:remove', (_event, name: unknown) => {
     const part = partName(name);
@@ -2782,7 +2789,7 @@ function registerIpc(): void {
   });
   session.defaultSession.protocol.handle('shifting-chat', request => chatFeed.files.answer(request.url));
   browserTabs.downloads.watch(session.defaultSession);
-  registerRemoteIpc({ ipc: ipcMain, invites: remoteInvites, gitHub: gitHubLink, helper: remoteHelper, chat: chatFeed,
+  registerRemoteIpc({ ipc: ipcMain, invites: remoteInvites, invite: { came: inviteCame, left: inviteLeft }, gitHub: gitHubLink, helper: remoteHelper, chat: chatFeed,
     openHost: host => cloudHostWindows.show(host),
     // ponytail: a link names the server to sign in to; the hosted one becomes the default here once it has its address.
     signInServer: process.env.SHIFTING_REMOTE_SIGN_IN?.trim().toLowerCase(),
@@ -3206,7 +3213,8 @@ app.on('ready', async () => {
     if (quitting) return;
     startupDone();
     if (gettingReady) getEngine();
-    else if (!firstStart) backendRecoveryTimer = setTimeout(() => { void showWork(1000); }, 5_000);
+    else if (firstStart) startWithInvite();
+    else backendRecoveryTimer = setTimeout(() => { void showWork(1000); }, 5_000);
   }
   if (quitting) return;
   // Either way of working keeps the app up to date; a window the Mac app opens onto its host leaves that to the Mac app.
@@ -3218,10 +3226,27 @@ function getEngine(): void {
   fetchPart('engine').then(startWithEngine).catch(failure => console.warn('Unable to get the engine', failure));
 }
 
+/** Someone who comes with an invite to chat isn't asked where work runs: it's this Mac, until they change it in Settings. */
+function startWithInvite(): void {
+  if (!firstStart || invited || !startupComplete || !remoteInvites.inHand) return;
+  invited = true;
+  chooseWork('mac');
+  if (needsPart('engine')) getEngine();
+}
+
+/** Chat is on, or its person sets up all of Shifting first: a first start then asks where work runs after all, and waits for the answer. */
+function inviteLeft(later: boolean): void {
+  if (later) invited = false;
+  startWithEngine();
+}
+
 let startingAgain = false;
-/** Once, however many downloads finish: each relaunch call starts another copy. */
+/**
+ * A start that had no engine to run starts again once it's there, and once nobody signs in with an invite or turns chat on. Once, however
+ * many downloads finish: each relaunch call starts another copy.
+ */
 function startWithEngine(): void {
-  if (quitting || startingAgain) return;
+  if (!gettingReady && !invited || needsPart('engine') || remoteInvites.inHand || quitting || startingAgain) return;
   if (chatFeed.sendingStill) {
     setTimeout(startWithEngine, 1_000);
     return;

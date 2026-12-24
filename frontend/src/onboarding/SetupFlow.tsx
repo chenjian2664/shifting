@@ -15,7 +15,6 @@ import { Button } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Monitor, Moon, Sun } from 'lucide-react';
 import HostingOnboarding from '../hosting/HostingOnboarding';
-import { WindowControls } from '../AppSidebar';
 import { agentAvailability, canUseAgent, usableAgentProviders } from '../agents/availability';
 import { includesLevel } from '../agents/developmentAutomation';
 import { CiProviderSelect } from '../agents/AutomationControl';
@@ -30,16 +29,19 @@ import FeaturePreview from './FeaturePreview';
 import { SETUP_CHANGED, SETUP_STEPS } from './setup';
 import { errorMessage } from '../errorMessage';
 import { keptOn } from '../clientWindow';
-import '../css/settings-window.css';
-import './setup.css';
+import SetupShell from './SetupShell';
 
-export default function SetupFlow({ initial, connected, revisit = false, onSaved, onConnected, onFinish }: {
+const STEPS = SETUP_STEPS.map(item => item.label);
+
+export default function SetupFlow({ initial, connected, revisit = false, onSaved, onConnected, onFinish, onChats }: {
   initial: SetupPreferencesDto;
   connected: boolean;
   revisit?: boolean;
   onSaved: (value: SetupPreferencesDto) => void;
   onConnected: () => void;
   onFinish: () => void;
+  /** Back to the chats of someone an invite led here, who sets up the rest now. */
+  onChats?: () => void;
 }) {
   const [step, setStep] = useState<SetupStep>(initial.step === 'COMPLETE' ? 'APPEARANCE' : initial.step);
   const [preferences, setPreferences] = useState<AppPreferencesDto | null>(null);
@@ -130,86 +132,76 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
     await saveStep(SETUP_STEPS[index + 1]?.id ?? 'COMPLETE');
   });
 
-  return <div className="setup-shell">
-    <aside className="setup-sidebar">
-      <WindowControls />
-      <div className="setup-brand">Shifting</div>
-      <ol aria-label="Setup progress">{SETUP_STEPS.map((item, position) => <li key={item.id} aria-current={item.id === step ? 'step' : undefined}>
-        <span>{position < index ? <Check size={14} /> : position + 1}</span>{item.label}
-      </li>)}</ol>
-      <p>Saved on {keptOn()}.</p>
-    </aside>
-    <main className="setup-main has-footer">
-      <header><h1 ref={heading} tabIndex={-1}>{current.title}</h1>{current.description && <p>{current.description}</p>}</header>
-      {error !== null && <div className="setup-error" role="alert">{error}{!loaded && <button className="sh-button" type="button" onClick={() => { void load(); }}>Try again</button>}</div>}
-      {!loaded && error === null && <p className="setup-loading" role="status">Loading your preferences…</p>}
-      {loaded && <div className="setup-body">
-        {step === 'APPEARANCE' && <>
-          <div className="setup-themes" role="group" aria-label="Appearance">
-            {([{ value: 'SYSTEM', label: 'System', Icon: Monitor }, { value: 'LIGHT', label: 'Light', Icon: Sun }, { value: 'DARK', label: 'Dark', Icon: Moon }] as const)
-              .map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={preferences.theme === value} disabled={busy}
-                className={`setup-theme setup-theme--${value.toLowerCase()}`} onClick={() => { void act(async () => {
-                  setPreferences(await window.bridge.saveAppPreferences({ ...preferences, theme: value as AppThemeDto }));
-                }); }}>
-                <span className="setup-theme-window"><i /><span><b /><b /><b /></span></span><span><Icon size={16} />{label}{preferences.theme === value && <Check size={16} />}</span>
-              </button>)}
-          </div>
-          <p className="setup-hint">System follows your Mac’s appearance.</p>
-          <WorkListOpeningCard noteClass="setup-hint" />
-          <FeaturePreview feature="development" />
-        </>}
-        {step === 'GITHUB' && <HostingOnboarding embedded onSaved={onConnected} />}
-        {step === 'AGENT' && <AgentSetup models={models} checking={checking} busy={busy} onBusy={setConnecting} onCheck={() => { void check(); }} onChange={value => {
-          modelRequest.current += 1; setChecking(false); receiveModels(value);
-        }} onError={report} />}
-        {step === 'DEFAULTS' && <>
-          {selection !== null && <SettingsCard><SettingsRow title="Development agent" subtitle="For new tasks, Today, and Assistant">
-            <AgentModelControls agent={{ type: 'DEVELOPMENT', explicit: true, configId: selection.configId, model: selection.model, effort: selection.effort,
-              label: selectedProvider?.label ?? '', modelLabel: selectedProvider?.models.find(model => model.id === selection.model)?.name ?? selection.model }}
-              settings={{ ...models, providers, apiKeys: [] }} onChoose={setChoice} />
-          </SettingsRow></SettingsCard>}
-          {!selectionUsable && <p role="status">Connect an available agent to choose your default.</p>}
-          <p className="setup-hint">Review uses this model by default. You can set separate models for reviews and workspaces in Settings.</p>
-          <FeaturePreview feature="development" />
-        </>}
-        {step === 'AUTOMATION' && <>
-          <SettingsCard>
-            <AutomationLevelRow value={automation.level} onChange={busy || !ready.development ? undefined : level => setAutomation({ ...automation, level })} />
-            {includesLevel(automation.level, 'CI_FIX') && (automation.ciLaneId !== null || ciProviders.length > 1 || ciProviders.length > 0 && !canUseAgent(models, 'DEVELOPMENT', 'CI_AUTOFIX')) && <div className="setw-row">
-              <CiProviderSelect value={automation.ciLaneId} providers={ciProviders} disabled={busy}
-                onChange={ciLaneId => setAutomation({ ...automation, ciLaneId })} />
-            </div>}
-          </SettingsCard>
-          {includesLevel(automation.level, 'CI_FIX') && !ciSupported && <p role="status">This agent can’t repair CI. Choose a CI repair agent or an earlier step.</p>}
-          <p className="setup-hint">Each step includes the ones before it. Every task publishes at least a draft PR.</p>
-          <FeaturePreview feature="automation" />
-        </>}
-        {step === 'FEATURES' && <div className="setup-features">
-          <section className="setup-feature"><SettingsRow title="Enable Assistant" subtitle="Ask about your day or the work on screen.">
-            <Toggle label="Enable Assistant" on={assistantEnabled} disabled={busy || !ready.development} onChange={setAssistantEnabled} />
-          </SettingsRow>
-            {assistantEnabled && <SettingsCard>
-              <SettingsRow title="Start tasks when I ask" subtitle="Uses your task automation settings.">
-                <Toggle label="Assistant can start tasks" on={permissions.startTasks} disabled={busy} onChange={startTasks => setPermissions({ ...permissions, startTasks })} />
-              </SettingsRow>
-              <SettingsRow title="Answer tasks when I ask" subtitle="Send your replies and answer supported approvals and questions.">
-                <Toggle label="Assistant can answer tasks" on={permissions.answerTasks} disabled={busy} onChange={answerTasks => setPermissions({ ...permissions, answerTasks })} />
-              </SettingsRow>
-            </SettingsCard>}
-            <FeaturePreview feature="assistant" />
-          </section>
-        </div>}
-        {['AUTOMATION', 'FEATURES'].includes(step) && !ready.development && <p className="setup-error">Your default agent needs attention. Go back to connect an available agent, or continue without one.</p>}
+  return <SetupShell steps={STEPS} done={index} low={`Saved on ${keptOn()}.`} footer={<>
+    {index > 0 && <Button variant="outline" type="button" className="setw-btn" disabled={busy || checking || connecting} onClick={() => { void act(() => saveStep(SETUP_STEPS[index - 1].id)); }}><ArrowLeft size={16} />Back</Button>}
+    {onChats && <button type="button" className="setup-text-button" disabled={busy || connecting} onClick={onChats}>Back to your chats</button>}
+    <span />
+    {revisit && <button type="button" className="setup-text-button" disabled={busy || connecting} onClick={onFinish}>Close setup</button>}
+    {connected && index >= 2 && <button type="button" className="setup-text-button" disabled={busy || checking || connecting} onClick={() => { void act(() => saveStep('COMPLETE', initial.assistantEnabled)); }}>
+      {ready.any ? 'Skip remaining setup' : 'Continue without an agent'}
+    </button>}
+    <Button type="button" disabled={nextDisabled} onClick={() => { void next(); }}>{busy ? 'Saving…' : step === 'FEATURES' ? 'Open Shifting' : 'Continue'}<ArrowRight size={16} /></Button>
+  </>}>
+    <header><h1 ref={heading} tabIndex={-1}>{current.title}</h1>{current.description && <p>{current.description}</p>}</header>
+    {error !== null && <div className="setup-error" role="alert">{error}{!loaded && <button className="sh-button" type="button" onClick={() => { void load(); }}>Try again</button>}</div>}
+    {!loaded && error === null && <p className="setup-loading" role="status">Loading your preferences…</p>}
+    {loaded && <div className="setup-body">
+      {step === 'APPEARANCE' && <>
+        <div className="setup-themes" role="group" aria-label="Appearance">
+          {([{ value: 'SYSTEM', label: 'System', Icon: Monitor }, { value: 'LIGHT', label: 'Light', Icon: Sun }, { value: 'DARK', label: 'Dark', Icon: Moon }] as const)
+            .map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={preferences.theme === value} disabled={busy}
+              className={`setup-theme setup-theme--${value.toLowerCase()}`} onClick={() => { void act(async () => {
+                setPreferences(await window.bridge.saveAppPreferences({ ...preferences, theme: value as AppThemeDto }));
+              }); }}>
+              <span className="setup-theme-window"><i /><span><b /><b /><b /></span></span><span><Icon size={16} />{label}{preferences.theme === value && <Check size={16} />}</span>
+            </button>)}
+        </div>
+        <p className="setup-hint">System follows your Mac’s appearance.</p>
+        <WorkListOpeningCard noteClass="setup-hint" />
+        <FeaturePreview feature="development" />
+      </>}
+      {step === 'GITHUB' && <HostingOnboarding embedded onSaved={onConnected} />}
+      {step === 'AGENT' && <AgentSetup models={models} checking={checking} busy={busy} onBusy={setConnecting} onCheck={() => { void check(); }} onChange={value => {
+        modelRequest.current += 1; setChecking(false); receiveModels(value);
+      }} onError={report} />}
+      {step === 'DEFAULTS' && <>
+        {selection !== null && <SettingsCard><SettingsRow title="Development agent" subtitle="For new tasks, Today, and Assistant">
+          <AgentModelControls agent={{ type: 'DEVELOPMENT', explicit: true, configId: selection.configId, model: selection.model, effort: selection.effort,
+            label: selectedProvider?.label ?? '', modelLabel: selectedProvider?.models.find(model => model.id === selection.model)?.name ?? selection.model }}
+            settings={{ ...models, providers, apiKeys: [] }} onChoose={setChoice} />
+        </SettingsRow></SettingsCard>}
+        {!selectionUsable && <p role="status">Connect an available agent to choose your default.</p>}
+        <p className="setup-hint">Review uses this model by default. You can set separate models for reviews and workspaces in Settings.</p>
+        <FeaturePreview feature="development" />
+      </>}
+      {step === 'AUTOMATION' && <>
+        <SettingsCard>
+          <AutomationLevelRow value={automation.level} onChange={busy || !ready.development ? undefined : level => setAutomation({ ...automation, level })} />
+          {includesLevel(automation.level, 'CI_FIX') && (automation.ciLaneId !== null || ciProviders.length > 1 || ciProviders.length > 0 && !canUseAgent(models, 'DEVELOPMENT', 'CI_AUTOFIX')) && <div className="setw-row">
+            <CiProviderSelect value={automation.ciLaneId} providers={ciProviders} disabled={busy}
+              onChange={ciLaneId => setAutomation({ ...automation, ciLaneId })} />
+          </div>}
+        </SettingsCard>
+        {includesLevel(automation.level, 'CI_FIX') && !ciSupported && <p role="status">This agent can’t repair CI. Choose a CI repair agent or an earlier step.</p>}
+        <p className="setup-hint">Each step includes the ones before it. Every task publishes at least a draft PR.</p>
+        <FeaturePreview feature="automation" />
+      </>}
+      {step === 'FEATURES' && <div className="setup-features">
+        <section className="setup-feature"><SettingsRow title="Enable Assistant" subtitle="Ask about your day or the work on screen.">
+          <Toggle label="Enable Assistant" on={assistantEnabled} disabled={busy || !ready.development} onChange={setAssistantEnabled} />
+        </SettingsRow>
+          {assistantEnabled && <SettingsCard>
+            <SettingsRow title="Start tasks when I ask" subtitle="Uses your task automation settings.">
+              <Toggle label="Assistant can start tasks" on={permissions.startTasks} disabled={busy} onChange={startTasks => setPermissions({ ...permissions, startTasks })} />
+            </SettingsRow>
+            <SettingsRow title="Answer tasks when I ask" subtitle="Send your replies and answer supported approvals and questions.">
+              <Toggle label="Assistant can answer tasks" on={permissions.answerTasks} disabled={busy} onChange={answerTasks => setPermissions({ ...permissions, answerTasks })} />
+            </SettingsRow>
+          </SettingsCard>}
+          <FeaturePreview feature="assistant" />
+        </section>
       </div>}
-      <footer className="setup-footer">
-        {index > 0 && <Button variant="outline" type="button" className="setw-btn" disabled={busy || checking || connecting} onClick={() => { void act(() => saveStep(SETUP_STEPS[index - 1].id)); }}><ArrowLeft size={16} />Back</Button>}
-        <span />
-        {revisit && <button type="button" className="setup-text-button" disabled={busy || connecting} onClick={onFinish}>Close setup</button>}
-        {connected && index >= 2 && <button type="button" className="setup-text-button" disabled={busy || checking || connecting} onClick={() => { void act(() => saveStep('COMPLETE', initial.assistantEnabled)); }}>
-          {ready.any ? 'Skip remaining setup' : 'Continue without an agent'}
-        </button>}
-        <Button type="button" disabled={nextDisabled} onClick={() => { void next(); }}>{busy ? 'Saving…' : step === 'FEATURES' ? 'Open Shifting' : 'Continue'}<ArrowRight size={16} /></Button>
-      </footer>
-    </main>
-  </div>;
+      {['AUTOMATION', 'FEATURES'].includes(step) && !ready.development && <p className="setup-error">Your default agent needs attention. Go back to connect an available agent, or continue without one.</p>}
+    </div>}
+  </SetupShell>;
 }

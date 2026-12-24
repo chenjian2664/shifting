@@ -70,7 +70,7 @@ async function show(helper: Partial<Helper> = {}, macName: string | null = 'Stud
   root?.unmount();
   const answer = async () => structuredClone(status);
   const bridge: Partial<Bridge> = {
-    remoteInviteWaiting: async () => invites.length > 0,
+    remoteInviteWaiting: async () => invites.length === 0 ? null : { link: invites.at(-1)!, later: false },
     takeRemoteInvite: async () => invites.pop() ?? null,
     onRemoteInvite: callback => { inviteHeard = callback; return () => { inviteHeard = null; }; },
     readCompanion: async () => ({ macName }) as Awaited<ReturnType<Bridge['readCompanion']>>,

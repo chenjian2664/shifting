@@ -39,12 +39,16 @@ type PlaceFlags = {
   jiraConnected: boolean;
   /** A Google account is signed in, so Gmail is listed; Google calendars show in the Calendar. */
   googleConnected: boolean;
+  /** Someone an invite led here has their chats before the rest is set up, so nothing else is listed. */
+  chatsOnly?: boolean;
 };
 
 type Place = { page: AppPage; label: string; glyph: ReactNode };
 
 /** The places in the column, top to bottom; ⌘1–⌘9 open the first nine. */
 export function railPlaces(flags: PlaceFlags): Place[] {
+  const chats: Place = { page: 'chats', label: 'Chats', glyph: icon(MessageSquare) };
+  if (flags.chatsOnly) return [chats];
   const places: (Place | false)[] = [
     flags.githubConnected && { page: 'home', label: 'Home', glyph: icon(House) },
     (flags.githubConnected || flags.jiraConnected) && { page: 'work', label: 'My work', glyph: icon(ListTodo) },
@@ -56,7 +60,7 @@ export function railPlaces(flags: PlaceFlags): Place[] {
     { page: 'calendar', label: 'Calendar', glyph: icon(Calendar) },
     flags.googleConnected && { page: 'gmail', label: 'Gmail', glyph: icon(Mail) },
     // Last, so the places above keep their shortcuts. The Mac app keeps the chat, so its window onto a Cloud host has none.
-    flags.githubConnected && !isMacHostWindow() && { page: 'chats', label: 'Chats', glyph: icon(MessageSquare) },
+    flags.githubConnected && !isMacHostWindow() && chats,
   ];
   return places.filter(place => place !== false);
 }
@@ -117,11 +121,11 @@ export function RailPlaces(props: PlaceProps & PlaceFlags) {
 }
 
 /** The foot of the column: an update when there is one, then you, whose menu holds Usage, Resources and Settings. */
-export function RailTools({ onNavigate, githubConnected }: PlaceProps & { githubConnected: boolean }) {
+export function RailTools({ onNavigate, githubConnected, chatsOnly }: PlaceProps & Pick<PlaceFlags, 'githubConnected' | 'chatsOnly'>) {
   return (
     <nav className="app-sidebar__nav browser-rail__tools" aria-label="Tools">
       {!isMacHostWindow() && <UpdateButton />}
-      <AccountButton github={githubConnected} onSettings={() => onNavigate('settings')} />
+      <AccountButton github={githubConnected} chatsOnly={chatsOnly} onSettings={() => onNavigate('settings')} />
     </nav>
   );
 }

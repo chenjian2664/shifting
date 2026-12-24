@@ -14,6 +14,9 @@
 
 import type { IpcMainInvokeEvent } from 'electron';
 import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { GitHubLink, RemoteInvites, registerRemoteIpc, type RemoteMainHost } from './main';
 import { NO_CHAT } from './chat';
@@ -28,20 +31,21 @@ function connect(signInServer?: string, signInKey: unknown = KEY) {
   const helper = vi.fn<Parameters<RemoteMainHost['helper']>, ReturnType<RemoteMainHost['helper']>>(
     async operation => operation === 'serverSignIn' ? { signInKey } : { server: { host: 'shifting.example.com', state: 'connecting' } });
   const invites = new RemoteInvites();
+  const invite = { came: vi.fn(), left: vi.fn() };
   const gitHub = new GitHubLink();
   const openHost = vi.fn<Parameters<RemoteMainHost['openHost']>, ReturnType<RemoteMainHost['openHost']>>(async () => undefined);
   const openBrowser = vi.fn<Parameters<RemoteMainHost['openBrowser']>, ReturnType<RemoteMainHost['openBrowser']>>(async () => undefined);
   const chat = { snapshot: vi.fn(() => ({ number: 0, state: NO_CHAT })), act: vi.fn(async () => undefined), discard: vi.fn(), hint: vi.fn(async () => undefined), leaveOut: vi.fn(),
     files: { give: vi.fn(), read: vi.fn(async () => new Uint8Array(3)) } };
   const downloadURL = vi.fn();
-  registerRemoteIpc({ ipc: { handle: (channel, handler) => { handlers.set(channel, handler); } }, invites, gitHub, helper, openHost, signInServer, openBrowser, chat });
+  registerRemoteIpc({ ipc: { handle: (channel, handler) => { handlers.set(channel, handler); } }, invites, invite, gitHub, helper, openHost, signInServer, openBrowser, chat });
   const heard = new Map<string, unknown>();
   const bridge = createRemoteBridge({ invoke: async (channel, ...args: unknown[]) => {
     const handler = handlers.get(channel);
     if (!handler) throw new Error(`Unregistered Remote channel: ${channel}`);
     return handler({ sender: { downloadURL } } as unknown as IpcMainInvokeEvent, ...args);
   }, subscribe: (channel, callback) => { heard.set(channel, callback); return () => heard.delete(channel); } });
-  return { bridge, helper, invites, gitHub, heard, openHost, openBrowser, chat, downloadURL };
+  return { bridge, helper, invites, invite, gitHub, heard, openHost, openBrowser, chat, downloadURL };
 }
 
 it('opens a server’s sign-in page for this Mac’s key, with the invite code a link brought', async () => {
@@ -108,13 +112,13 @@ it('has GitHub say who this person is, in the browser, for this Mac alone', asyn
 it('keeps the newest link clicked in another app until the page takes it', async () => {
   const { bridge, invites, heard } = connect();
   const link = 'shifting://join?server=10.0.4.20&key=7F3A-91C2&invite=K7QF-2M9D-XW4H-PT6R';
-  expect(await bridge.remoteInviteWaiting()).toBe(false);
+  expect(await bridge.remoteInviteWaiting()).toBeNull();
   for (const other of ['https://example.com/', 'shifting://join?server=shifting.example.com', 'shifting://join?server=10.0.4.20&invite=K7QF-2M9D-XW4H-PT6R',
     'shifting://pair?server=shifting.example.com&invite=K7QF-2M9D-XW4H-PT6R', 'shifting://sign-in?server=a%20b', 'https://shifting.example.com/invite/K7QF-2M9D-XW4H-PT6R', `shifting://join?server=shifting.example.com&invite=K7QF-2M9D-XW4H-PT6R&x=${'a'.repeat(2048)}`]) {
     expect(invites.open(other), other).toBe(false);
   }
   expect(invites.open('shifting://join?server=shifting.example.com&invite=ABCD-EFGH-JKLM-NPQR') && invites.open(link)).toBe(true);
-  expect(await bridge.remoteInviteWaiting()).toBe(true);
+  expect(await bridge.remoteInviteWaiting()).toEqual({ link, later: false });
   expect(await bridge.takeRemoteInvite()).toBe(link);
   expect(await bridge.takeRemoteInvite()).toBeNull();
   // An invite code's page opens Shifting to sign in, with the server alone.
@@ -124,6 +128,62 @@ it('keeps the newest link clicked in another app until the page takes it', async
   expect(heard.has('remote:invite')).toBe(true);
   stop();
   expect(heard.has('remote:invite')).toBe(false);
+});
+
+const SIGN_IN = 'shifting://sign-in?server=shifting.example.com';
+const ANSWER = 'shifting://join?server=shifting.example.com&invite=ABCD-EFGH-JKLM-NPQR';
+
+it('keeps the invite of a first start through its restarts, with what its sign-in hands back on top, until it’s answered', () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'shifting-invite-'));
+  const file = path.join(folder, 'remote-invite.json');
+  try {
+    const first = new RemoteInvites(file);
+    expect([first.waiting, first.inHand]).toEqual([null, false]);
+    first.open(SIGN_IN);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    const again = new RemoteInvites(file);
+    expect([again.waiting, again.inHand]).toEqual([{ link: SIGN_IN, later: false }, true]);
+    // A page that shows it takes only the sign-in's own link, which is in no file.
+    expect(again.take(true)).toBeNull();
+    expect(again.open(ANSWER)).toBe(true);
+    expect(again.waiting?.link).toBe(SIGN_IN);
+    expect(readFileSync(file, 'utf8')).not.toContain('ABCD');
+    expect([again.take(true), again.take(true), again.waiting?.link]).toEqual([ANSWER, null, SIGN_IN]);
+    // Put off, it waits for the Remote server page; clicked again, it's in hand again.
+    again.leave(true);
+    const later = new RemoteInvites(file);
+    expect([later.waiting, later.inHand]).toEqual([{ link: SIGN_IN, later: true }, false]);
+    later.open(SIGN_IN);
+    expect(later.inHand).toBe(true);
+    later.leave(false);
+    expect([later.waiting, new RemoteInvites(file).waiting]).toEqual([null, null]);
+    // One to join elsewhere takes its place, and isn't for a first start's page.
+    later.open(SIGN_IN);
+    later.open('shifting://join?server=chat.example.com&invite=ABCD-EFGH-JKLM-NPQR');
+    expect([new RemoteInvites(file).waiting?.link.includes('chat.example.com'), later.inHand]).toEqual([true, false]);
+    expect(later.take()).toContain('chat.example.com');
+    for (const damaged of ['', '{}', '{"link":7}', '{"link":"https://example.com/"}', 'null']) {
+      writeFileSync(file, damaged);
+      expect(new RemoteInvites(file).waiting, damaged).toBeNull();
+    }
+  }
+  finally { rmSync(folder, { recursive: true, force: true }); }
+});
+
+it('takes an invite pasted on a first start like one clicked, and tells the app once it’s answered or put off', async () => {
+  const { bridge, invites, invite } = connect();
+  for (const other of ['', 'https://example.com/', 'https://shifting.example.com/invite/K7PM', 'shifting://join?server=shifting.example.com&invite=ABCD-EFGH-JKLM-NPQR', `https://shifting.example.com/invite/${'K'.repeat(2048)}`, 7, null]) {
+    expect(await bridge.pasteRemoteInvite(other as string), String(other)).toBe(false);
+  }
+  expect(invite.came).not.toHaveBeenCalled();
+  expect(await bridge.pasteRemoteInvite('  https://shifting.example.com/invite/k7pm-4xq2-vrtn-9hbe\n')).toBe(true);
+  expect(invite.came).toHaveBeenCalledTimes(1);
+  expect(await bridge.remoteInviteWaiting()).toEqual({ link: 'https://shifting.example.com/invite/k7pm-4xq2-vrtn-9hbe', later: false });
+  expect(await bridge.takeRemoteInvite(true)).toBeNull();
+  await bridge.leaveRemoteInvite(true);
+  expect(invites.waiting?.later).toBe(true);
+  await bridge.leaveRemoteInvite(false);
+  expect([invites.waiting, invite.left.mock.calls]).toEqual([null, [[true], [false]]]);
 });
 
 it('starts the account over and deletes it through the helper, whose failure the page hears', async () => {

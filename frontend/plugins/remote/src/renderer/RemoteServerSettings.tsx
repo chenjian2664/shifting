@@ -54,6 +54,15 @@ export type RemoteActions = {
 /** A code the server took, and what joining with it makes this Mac. */
 export type RemoteReview = RemoteServerCode & { invitation: RemoteInvitation };
 
+/** How a first start that an invite leads draws signing in to its server: each part gets what its buttons do. */
+export type SignInGuide = {
+  /** A pasted invite's code, which goes along to the sign-in page. */
+  code?: string;
+  /** `happened` says why this Mac has to sign in again. */
+  start: (signIn: () => void, happened: string | null) => ReactNode;
+  waiting: (openAgain: () => void, cancel: () => void) => ReactNode;
+};
+
 /** An invite asked for, and the invite this Mac had before, so a link shows only once it's the new one. */
 type Asked = { email: string; before?: string };
 type Asking = { kind: 'server' } | { kind: 'account' | 'startOver'; devices: string[] } | { kind: 'device'; deviceID: string; name: string; phone?: boolean } | { kind: 'admin'; email: string }
@@ -267,12 +276,14 @@ function GitHubDialog({ email, you, people, now, busy, act, onClose }: {
  * The Remote server page for one helper status. `retrying` says the Mac has failed to connect since its last answer, so a
  * connection in progress reads "trying now" rather than "Connecting".
  */
-export function RemoteServerContents({ status, now, macName, busy, retrying, act, invite = null, usedInvite = () => undefined, signInServer = null }: {
+export function RemoteServerContents({ status, now, macName, busy, retrying, act, invite = null, usedInvite = () => undefined, signInServer = null, guide }: {
   status: RemoteServerStatus | null; now: number; macName: string; busy: boolean; retrying: boolean; act: RemoteActions;
   /** An invite link clicked in another app, which fills the field and is checked at once; `usedInvite` hears it was. */
   invite?: string | null; usedInvite?: () => void;
   /** The server anyone may sign up to, which Sign in uses; none leaves only servers of one's own. */
   signInServer?: string | null;
+  /** Draws signing in to that server, and joins it without another question. */
+  guide?: SignInGuide;
 }) {
   const { Dialog, client = false } = useRemoteHost();
   const here = client ? 'this computer' : 'this Mac';
@@ -328,6 +339,9 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
     if (status !== null && !await act.leave() || !await act.signIn(host, inviteCode)) setStep('start');
   };
 
+  // An account with devices there has to let this Mac in, so it asks them.
+  const join = ({ invitation, ...code }: RemoteReview) => act.join({ ...code, ...(invitation.nextDevice === true ? { email: invitation.email } : {}), name: macName });
+
   const check = (text = entry) => {
     // An invite code's link says where to sign in, and the code goes along.
     const link = client ? null : parseSignIn(text);
@@ -343,8 +357,8 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
     setNote(null);
     void act.check(code).then(async invitation => {
       if (invitation === null) setNote('code');
-      // Someone with devices there signed in to add this Mac, so it asks them at once.
-      else if (invitation?.nextDevice === true && expected) await act.join({ ...code, email: invitation.email, name: macName });
+      // Someone with devices there signed in to add this Mac, so it asks them at once; with a guide they signed in to join.
+      else if (invitation !== undefined && expected && (invitation.nextDevice === true || guide !== undefined)) await join({ ...code, invitation });
       else if (invitation !== undefined) setReview({ ...code, invitation });
       if (code.host === service) setStep(invitation === null ? 'over' : 'start');
     });
@@ -380,20 +394,22 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
 
   let body: ReactNode;
   if (review !== null) {
-    const { invitation, ...code } = review;
+    const { invitation } = review;
     const cancel = () => setReview(null);
-    // An account with devices there has to let this Mac in, so it asks them.
-    const join = () => void act.join({ ...code, ...(invitation.nextDevice === true ? { email: invitation.email } : {}), name: macName })
-      .then(joined => { if (joined) { setReview(null); setEntry(''); } });
+    const go = () => void join(review).then(joined => { if (joined) { setReview(null); setEntry(''); } });
     body = review.host === service && !invitation.admin && invitation.invitedBy === undefined
-      ? <SignInReview service={service} invitation={invitation} busy={busy} onCancel={cancel} onConnect={join} />
-      : <JoinReview review={review} macName={macName} busy={busy} onCancel={cancel} onJoin={join} />;
+      ? <SignInReview service={service} invitation={invitation} busy={busy} onCancel={cancel} onConnect={go} />
+      : <JoinReview review={review} macName={macName} busy={busy} onCancel={cancel} onJoin={go} />;
   }
   else if (out && service !== null && step === 'browser') {
-    body = <BrowserCard service={service} onOpen={() => void act.signIn(service)} onCancel={() => setStep('start')} />;
+    const again = () => void act.signIn(service, guide?.code);
+    const cancel = () => setStep('start');
+    body = guide?.waiting(again, cancel) ?? <BrowserCard service={service} onOpen={again} onCancel={cancel} />;
   }
   else if (out && service !== null && step !== 'own') {
-    body = <StartCard service={service} happened={step === 'over' ? SIGN_IN_OVER : happened} busy={busy} onSignIn={() => void signIn(service)}
+    const why = step === 'over' ? SIGN_IN_OVER : happened;
+    const go = () => void signIn(service, guide?.code);
+    body = guide?.start(go, why?.text ?? null) ?? <StartCard service={service} happened={why} busy={busy} onSignIn={go}
       onOwn={() => { setStep('own'); show('invite'); }} />;
   }
   else if (out || status.state === 'wrongKey' || codeRefused) {

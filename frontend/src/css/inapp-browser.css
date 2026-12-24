@@ -402,6 +402,10 @@
 .browser-workspace { --window-controls-end: 190px; }
 .browser-workspace.is-full-screen,
 .has-title-bar .browser-workspace { --window-controls-end: 116px; }
+/* With chats alone there's no list to show, so the row has one button less. */
+.browser-workspace.is-chats-only { --window-controls-end: 158px; }
+.browser-workspace.is-chats-only.is-full-screen,
+.has-title-bar .browser-workspace.is-chats-only { --window-controls-end: 84px; }
 .browser-workspace.is-banded { --window-row-inset: calc(var(--window-controls-end) - var(--browser-rail-width)); }
 .browser-workspace.is-banded .browser-rail { top: var(--window-row-height); padding-top: var(--space-1); }
 /* With the list hidden, the column is only icons beside the page, so it takes the page's colour and the window reads as one surface. */

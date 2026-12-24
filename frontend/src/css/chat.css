@@ -36,6 +36,9 @@
 .chat-list__none { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-2-5); color: var(--muted-foreground); }
 .chat-requests-row { display: flex; box-sizing: border-box; width: 100%; align-items: center; gap: var(--space-2-5); padding: var(--space-2) var(--space-2-5); border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .chat-requests-row:hover, .chat-requests-row[aria-current="page"] { background: var(--muted); }
+.chat-list__rest { flex: none; width: auto; margin: 0 var(--space-2) var(--space-3); }
+.chat-list__rest > svg { flex: none; color: var(--muted-foreground); }
+.chat-list__rest:hover > .chat-tile { background: var(--background); }
 .chat-requests-row[aria-current="page"] > .chat-tile { background: var(--background); }
 :is(.chat-requests-row, .chat-pick, .chat-request__who, .chat-hit, .chat-pin, .chat-quote, .chat-event):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
@@ -392,6 +395,14 @@ a.chat-note:hover { background: var(--accent); }
 .chat-on__mark { display: inline-flex; }
 .chat-on__mark > .host-mark { color: inherit; }
 .chat-on__steps > .chat-group { padding-top: var(--space-4); border-top: 1px solid var(--border); }
+/* As a step of a first start, in its page's own measures. */
+.chat-on.is-first { height: auto; padding: 0; overflow: visible; }
+.chat-on.is-first > .chat-on__steps { max-width: 850px; margin-inline: auto; }
+.chat-on.is-first h1 { margin: 0; font-size: var(--font-size-xl); line-height: 24px; }
+.chat-on.is-first .chat-on__from > .chat-on__title { gap: var(--space-0-5); }
+.chat-on.is-first h2, .chat-on.is-first legend { line-height: 24px; }
+.chat-on.is-first .chat-group { gap: var(--space-2); }
+.chat-on.is-first > .chat-on__steps > .chat-group { padding-top: 0; border-top: 0; }
 .chat-on__card { display: flex; flex: 1 1 280px; max-width: 380px; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .chat-on__card > h2 { font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); }
 .chat-card { padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--card-radius, var(--radius-lg)); background: var(--card); }

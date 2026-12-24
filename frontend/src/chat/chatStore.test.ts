@@ -13,7 +13,7 @@
  */
 import { afterEach, expect, it, vi } from 'vitest';
 import { applyChat, NO_CHAT, type ChatEvent, type ChatSnapshot, type ChatUpdate } from '@shifting/remote/contracts';
-import { turnOnChat } from './chatStore';
+import { chatTold, turnOnChat } from './chatStore';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -26,6 +26,8 @@ it('starts from what main holds, takes no update twice, and says who may message
   const chat = vi.fn(() => Promise.resolve());
   vi.stubGlobal('window', { bridge: { chat, turnChat: () => Promise.resolve(null), getChat: () => snapshot.promise, onChat: (callback: typeof tell) => { tell = callback; return () => undefined; } } });
   await turnOnChat('friends');
+  const told = vi.fn();
+  void chatTold().then(told);
   await Promise.resolve();
   // Main told of these while the window asked for its state: the first is in it already, so only the second adds to it.
   tell({ number: 4, events: [people('shared')] });
@@ -34,8 +36,10 @@ it('starts from what main holds, takes no update twice, and says who may message
   await vi.waitFor(() => tell({ number: 5, events: [people('shared')] }));
   await new Promise(done => setTimeout(done, 0));
   expect(chat).not.toHaveBeenCalled();
+  expect(told).not.toHaveBeenCalled();
   tell({ number: 6, events: [people('shared')] });
   expect(chat.mock.calls).toEqual([[{ kind: 'settings', privacy: { messages: 'friends', requests: 'anyone', findable: false, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: false } }]]);
+  await vi.waitFor(() => expect(told).toHaveBeenCalled());
   // Once said, a later change is the person's own.
   tell({ number: 7, events: [people('shared')] });
   expect(chat).toHaveBeenCalledOnce();

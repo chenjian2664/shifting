@@ -99,7 +99,8 @@ export function WindowBar({ fullScreen, settings = false, folded, onToggleWorkLi
   settings?: boolean;
   /** Whether the work list is hidden (in settings: whether settings' own nav is). */
   folded: boolean;
-  onToggleWorkList: () => void;
+  /** None while there's no list to show. */
+  onToggleWorkList?: () => void;
   canGoBack: boolean;
   canGoForward: boolean;
   onBack: () => void;
@@ -108,7 +109,7 @@ export function WindowBar({ fullScreen, settings = false, folded, onToggleWorkLi
   return (
     <div className="window-bar">
       {!fullScreen && <WindowControls />}
-      <WorkListToggle hidden={folded} settings={settings} onToggle={onToggleWorkList} />
+      {onToggleWorkList && <WorkListToggle hidden={folded} settings={settings} onToggle={onToggleWorkList} />}
       <div className="app-sidebar__history" role="group" aria-label="View history">
         <button type="button" aria-label="Back" title="Back (⌥⌘← or ⌘[)" disabled={!canGoBack} onClick={onBack}><ChevronLeft aria-hidden="true" /></button>
         <button type="button" aria-label="Forward" title="Forward (⌥⌘→ or ⌘])" disabled={!canGoForward} onClick={onForward}><ChevronRight aria-hidden="true" /></button>

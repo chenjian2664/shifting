@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useRef, useState } from 'react';
+import { useRef, useState, type Ref } from 'react';
 import { MessageSquare, UserPlus } from 'lucide-react';
 import { RemoteHostProvider, RemoteServerContents, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
 import type { ChatWho } from '@shifting/remote/contracts';
@@ -25,6 +25,7 @@ import { settingsRoute } from '../settings/routes';
 import { turnOnChat } from './chatStore';
 import { PersonCard } from './PersonCard';
 import { hasNoChat, ServerRow } from './ServerRow';
+import '../css/chat.css';
 import '../css/settings-window.css';
 
 export const WHO: { value: ChatWho; label: string; sub: string }[] = [
@@ -46,12 +47,20 @@ function chatHost(): RemoteHost {
 export default function TurnOnChat() {
   // Made once: the page reads the server again whenever its host changes.
   const [host] = useState(chatHost);
-  return <RemoteHostProvider host={host}><TurnOn /></RemoteHostProvider>;
+  return <RemoteHostProvider host={host}><OwnPage /></RemoteHostProvider>;
 }
 
-function TurnOn() {
-  const { status, now, name, busy, retrying, act, error, signInServer } = useRemoteServer();
-  const signedIn = useUserProfile();
+function OwnPage() {
+  return <TurnOn server={useRemoteServer()} />;
+}
+
+/**
+ * `first` on the first start that an invite leads, where signing in came just before: only who may write to you is left to ask, and the
+ * page around it opens the chat.
+ */
+export function TurnOn({ server, first = false, heading }: { server: ReturnType<typeof useRemoteServer>; first?: boolean; heading?: Ref<HTMLHeadingElement> }) {
+  const { status, now, name, busy, retrying, act, error, signInServer } = server;
+  const signedIn = useUserProfile(!first);
   const [who, setWho] = useState<ChatWho | null>(null);
   const [turning, setTurning] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -65,7 +74,7 @@ function TurnOn() {
   const turnOn = () => {
     setTurning(true);
     setFailure(null);
-    void turnOnChat(who).then(() => { if (from !== undefined) openChats(from.id); })
+    void turnOnChat(who).then(() => { if (from !== undefined && !first) openChats(from.id); })
       .catch(reason => setFailure(errorMessage(reason))).finally(() => setTurning(false));
   };
   // Who may write to you can change while the browser is open.
@@ -82,13 +91,14 @@ function TurnOn() {
       else if (!answer.taken) go.current();
     }, reason => { setAsked(null); setFailure(errorMessage(reason)); });
   };
-  return <div className="chat-on">
+  const trouble = failure ?? (first ? error : null);
+  return <div className={`chat-on${first ? ' is-first' : ''}`}>
     <div className="chat-on__steps">
       <div className={from && 'chat-on__from'}>{from !== undefined && <Avatar login={from.login} size={48} />}
-        <div className="chat-on__title"><h1>{from === undefined ? 'Turn on chat' : `${from.login} invited you to chat`}</h1>
-          <p className="chat-muted">{nameless ? 'You signed in with Google. People here go by their GitHub username, so GitHub has to confirm yours first.'
+        <div className="chat-on__title"><h1 ref={heading} tabIndex={heading ? -1 : undefined}>{from === undefined ? 'Turn on chat' : `${from.login} invited you to chat`}</h1>
+          <p className="chat-muted">{first && !joined ? `${status?.host} has no chat.` : nameless ? 'You signed in with Google. People here go by their GitHub username, so GitHub has to confirm yours first.'
             : from === undefined ? 'Message the people you work with on GitHub. They find you by your GitHub username.' : 'Turn it on and you two are friends.'}</p></div></div>
-      <div className="chat-group">
+      {!first && <div className="chat-group">
         <h2>Server</h2>
         {!joined && (connected || signInServer === null) && <p className="chat-muted">Chat runs on your team’s or company’s own server. You join with an invite from its admin.</p>}
         {error !== null && <p className="chat-error" role="alert">{error}</p>}
@@ -97,7 +107,7 @@ function TurnOn() {
             onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>Remote server</Button>}</ServerRow>
           : <div className="remote-page"><RemoteServerContents status={status} now={now} macName={name} busy={busy} retrying={retrying} act={act}
             signInServer={signInServer} /></div>}
-      </div>
+      </div>}
       {joined && <>
         <fieldset className="chat-group">
           <legend>{from === undefined ? 'Who can message you' : 'Who else can message you'}</legend>
@@ -109,7 +119,7 @@ function TurnOn() {
         <div className="chat-group">
           <p className="chat-note">Your Mac tells the server which public GitHub repositories you follow here, so people see what you share. It never names private ones. The server keeps your messages, and whoever runs it can read them. Nothing is posted to GitHub.</p>
           <p className="chat-muted chat-small">By turning on chat you agree: no insults, threats, hate, sexual content or spam.</p>
-          {failure !== null && <p className="chat-error" role="alert">{failure}</p>}
+          {trouble !== null && <p className="chat-error" role="alert">{trouble}</p>}
           {asked === 'waiting' ? <div className="chat-server"><span className="chat-two chat-muted" role="status">Waiting for GitHub in your browser…</span>
             <Button type="button" variant="outline" size="sm" onClick={connect}>Open again</Button>
             <Button type="button" variant="ghost" size="sm" onClick={() => { setAsked(null); void window.bridge.cancelGitHub(); }}>Cancel</Button></div>
@@ -120,12 +130,12 @@ function TurnOn() {
           : <div className="chat-request__actions">
             <Button type="button" disabled={turning} onClick={nameless ? connect : turnOn}>
               {nameless && <span className="chat-on__mark" aria-hidden="true"><HostMark gitlab={false} size={16} muted /></span>}{nameless ? 'Connect GitHub and turn on chat' : 'Turn on chat'}</Button>
-            <Button type="button" variant="ghost" onClick={() => window.history.back()}>Not now</Button>
+            {!first && <Button type="button" variant="ghost" onClick={() => window.history.back()}>Not now</Button>}
           </div>}
         </div>
       </>}
     </div>
-    {login !== undefined && <aside className="chat-on__card" aria-label="What people see">
+    {!first && login !== undefined && <aside className="chat-on__card" aria-label="What people see">
       <h2 className="chat-muted">What people see</h2>
       <div className="chat-card"><PersonCard login={login}>
         <div className="chat-request__actions" inert><Button type="button" variant="outline" size="sm"><UserPlus size={14} aria-hidden="true" />Add friend</Button>

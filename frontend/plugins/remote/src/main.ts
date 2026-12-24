@@ -13,11 +13,12 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { IpcMain } from 'electron';
 import { chatFileAddress, checkedChatFile, MOST_FILE, MOST_SMALL } from './chat';
 import { jpegOf } from './chatFiles';
 import { CODE, EMAIL, FINGERPRINT, GITHUB_LOGIN, HOST, MAC_NAME, MOST_CODES, parseAddress, parseSignIn, webAddress, type RemoteGitHubAnswer, type RemoteGitHubUser, type RemoteInvitation,
-  type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus } from './contracts';
+  type RemoteInviteWaiting, type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus } from './contracts';
 import type { ChatFeed } from './chatFeed';
 
 export { ChatFeed, type ChatFeedHost } from './chatFeed';
@@ -26,25 +27,72 @@ export { Forwarder, type ForwarderHelper } from './forwarder';
 export type RemoteOperation = 'configureServer' | 'checkServerCode' | 'serverStatus' | 'serverRetry' | 'serverCompare' | 'serverConfirm' | 'serverDecide'
   | 'serverManage' | 'serverInviteCodes' | 'serverConnectGitHub' | 'serverSignIn' | 'serverStartOver' | 'serverDeleteAccount' | 'serverChat' | 'chatInbox' | 'chatSend';
 
-/** A link clicked in another app that says which server to join or sign in to, kept until the Remote server page takes it: the newest one. */
+const LONGEST_LINK = 2048;
+const names = (link: string) => parseSignIn(link) !== null || parseAddress(link)?.code !== undefined;
+
+/**
+ * A link that says which server to join or sign in to: the newest one, in a file, so the starts of a new Shifting don't lose it. The Remote
+ * server page takes it. A first start shows it on a page of its own instead, where it stays until chat is on.
+ */
 export class RemoteInvites {
-  private pending: string | null = null;
+  private kept: RemoteInviteWaiting | null = null;
+  /** What the sign-in that the kept link led to handed back. It works for a few minutes and this Mac only, so it's in no file. */
+  private answer: string | null = null;
+
+  constructor(private readonly file: string | null = null) {
+    if (file === null) return;
+    try {
+      const { link, later } = JSON.parse(readFileSync(file, 'utf8')) as Partial<RemoteInviteWaiting>;
+      if (typeof link === 'string' && names(link)) this.kept = { link, later: later === true };
+    }
+    catch { /* none waits */ }
+  }
 
   /** Keeps a `shifting://join?…` link that names a server and an invite, or a `shifting://sign-in?…` one that names a server; false for anything else. */
   open(url: string): boolean {
-    if (url.length > 2048 || !/^shifting:/i.test(url) || parseAddress(url)?.code === undefined && parseSignIn(url) === null) return false;
-    this.pending = url;
+    if (url.length > LONGEST_LINK || !/^shifting:/i.test(url) || !names(url)) return false;
+    const signsInTo = this.kept === null ? null : parseSignIn(this.kept.link);
+    if (signsInTo !== null && parseAddress(url)?.host === signsInTo.host) this.answer = url;
+    else this.keep({ link: url, later: false });
     return true;
   }
 
-  get waiting(): boolean {
-    return this.pending !== null;
+  /** Keeps where to sign in, as someone pasted it: an invite's own address. False for anything else. */
+  paste(text: string): boolean {
+    if (text.length > LONGEST_LINK || parseSignIn(text) === null) return false;
+    this.keep({ link: text.trim(), later: false });
+    return true;
   }
 
-  take(): string | null {
-    const url = this.pending;
-    this.pending = null;
+  get waiting(): RemoteInviteWaiting | null {
+    return this.kept;
+  }
+
+  /** A first start's person signs in with it, or turns chat on. */
+  get inHand(): boolean {
+    return this.kept !== null && !this.kept.later && parseSignIn(this.kept.link) !== null;
+  }
+
+  take(answer = false): string | null {
+    const url = this.answer ?? (answer ? null : this.kept?.link ?? null);
+    if (this.answer !== null) this.answer = null;
+    else if (!answer) this.keep(null);
     return url;
+  }
+
+  leave(later: boolean): void {
+    this.answer = null;
+    this.keep(later && this.kept !== null ? { ...this.kept, later } : null);
+  }
+
+  private keep(next: RemoteInviteWaiting | null): void {
+    this.kept = next;
+    if (this.file === null) return;
+    try {
+      if (next === null) rmSync(this.file, { force: true });
+      else writeFileSync(this.file, JSON.stringify(next), { mode: 0o600 });
+    }
+    catch (error) { console.warn('Unable to keep an invite for the next start', error); }
   }
 }
 
@@ -83,6 +131,8 @@ export class GitHubLink {
 export type RemoteMainHost = {
   ipc: Pick<IpcMain, 'handle'>;
   invites: RemoteInvites;
+  /** A first start's page pasted an invite, which shows like one clicked elsewhere, or is through with its invite: answered, or put off for `later`. */
+  invite: { came: () => void; left: (later: boolean) => void };
   gitHub: GitHubLink;
   /** One operation on this Mac's iPhone connection helper, which keeps the server connection. */
   helper: (operation: RemoteOperation, payload?: object) => Promise<{ server?: unknown; serverInvitation?: unknown; signInKey?: unknown; gitHub?: unknown }>;
@@ -133,7 +183,7 @@ function checkedDevice(deviceID: unknown): string {
   return deviceID as string;
 }
 
-export function registerRemoteIpc({ ipc, invites, gitHub, helper, openHost, signInServer, openBrowser, chat }: RemoteMainHost): void {
+export function registerRemoteIpc({ ipc, invites, invite, gitHub, helper, openHost, signInServer, openBrowser, chat }: RemoteMainHost): void {
   const status = async (operation: RemoteOperation, payload?: object) => ((await helper(operation, payload)).server ?? null) as RemoteServerStatus | null;
   const service = signInServer !== undefined && text(signInServer, HOST, 253) ? signInServer : null;
   ipc.handle('remote:sign-in-server', () => service);
@@ -192,7 +242,16 @@ export function registerRemoteIpc({ ipc, invites, gitHub, helper, openHost, sign
   });
   ipc.handle('remote:retry', () => status('serverRetry'));
   ipc.handle('remote:invite-waiting', () => invites.waiting);
-  ipc.handle('remote:invite-take', () => invites.take());
+  ipc.handle('remote:invite-take', (_event, answer: unknown) => invites.take(answer === true));
+  ipc.handle('remote:invite-paste', (_event, pasted: unknown) => {
+    if (typeof pasted !== 'string' || !invites.paste(pasted)) return false;
+    invite.came();
+    return true;
+  });
+  ipc.handle('remote:invite-leave', (_event, later: unknown) => {
+    invites.leave(later === true);
+    invite.left(later === true);
+  });
   ipc.handle('remote:check', async (_event, code: unknown) => ((await helper('checkServerCode', checkedCode(code))).serverInvitation ?? null) as RemoteInvitation | null);
   ipc.handle('remote:compare', (_event, deviceID: unknown) => status('serverCompare', { deviceID: checkedDevice(deviceID) }));
   ipc.handle('remote:confirm', (_event, digits: unknown) => {

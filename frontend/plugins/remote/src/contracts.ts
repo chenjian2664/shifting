@@ -122,11 +122,18 @@ export type RemoteServerJoin = { host: string; fingerprint?: string; code?: stri
 export type RemoteChoice = 'approve' | 'decline' | 'remove';
 export type RemotePeopleAction = 'invite' | 'uninvite' | 'github' | 'admin' | 'member' | 'remove';
 
+/** A link that says which server to join or sign in to, until it's used; `later` once its person set up all of Shifting first. */
+export type RemoteInviteWaiting = { link: string; later: boolean };
+
 export type RemoteBridge = {
-  /** An invite link clicked in another app waits for the Remote server page. */
-  remoteInviteWaiting: () => Promise<boolean>;
-  /** The waiting invite link, which only one reader gets. */
-  takeRemoteInvite: () => Promise<string | null>;
+  /** An invite link clicked in another app waits, for the page a first start shows it on or for the Remote server page. */
+  remoteInviteWaiting: () => Promise<RemoteInviteWaiting | null>;
+  /** The waiting invite link, which only one reader gets; with `answer`, only the one a sign-in handed back, and the one that led there stays. */
+  takeRemoteInvite: (answer?: boolean) => Promise<string | null>;
+  /** Keeps an invite's address pasted on a first start, as if its link had been clicked; false for anything else. */
+  pasteRemoteInvite: (text: string) => Promise<boolean>;
+  /** The invite a first start shows is answered, or with `later` waits until Shifting is set up. */
+  leaveRemoteInvite: (later: boolean) => Promise<void>;
   onRemoteInvite: (callback: () => void) => () => void;
   getRemoteServer: () => Promise<RemoteServerStatus | null>;
   /** Joins a server, or with null leaves the current one and forgets it. */

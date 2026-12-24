@@ -18,7 +18,7 @@ import './renderer/remote.css';
 
 export type { RemoteHost } from './renderer/host';
 export { RemoteHostProvider } from './renderer/host';
-export { LostPhone, RemoteServerContents, useRemoteServer, type RemoteActions } from './renderer/RemoteServerSettings';
+export { LostPhone, RemoteServerContents, useRemoteServer, type RemoteActions, type SignInGuide } from './renderer/RemoteServerSettings';
 
 export function RemoteServerSettings({ host }: { host: RemoteHost }) {
   return <RemoteHostProvider host={host}><RemoteServerSettingsView /></RemoteHostProvider>;

@@ -19,7 +19,9 @@ import type { RemoteBridge } from './contracts';
 export function createRemoteBridge(ipcRenderer: Pick<IpcRenderer, 'invoke'> & { subscribe: <T>(channel: string, callback: (payload: T) => void) => () => void }): RemoteBridge {
   return {
     remoteInviteWaiting: () => ipcRenderer.invoke('remote:invite-waiting'),
-    takeRemoteInvite: () => ipcRenderer.invoke('remote:invite-take'),
+    takeRemoteInvite: answer => ipcRenderer.invoke('remote:invite-take', answer),
+    pasteRemoteInvite: text => ipcRenderer.invoke('remote:invite-paste', text),
+    leaveRemoteInvite: later => ipcRenderer.invoke('remote:invite-leave', later),
     onRemoteInvite: callback => ipcRenderer.subscribe('remote:invite', callback),
     getRemoteServer: () => ipcRenderer.invoke('remote:status'),
     setRemoteServer: join => ipcRenderer.invoke('remote:set', join),

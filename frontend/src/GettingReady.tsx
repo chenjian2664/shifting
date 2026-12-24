@@ -14,13 +14,11 @@
 import { Button } from '@shifting/ui/slate';
 import { ArrowDown } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { WindowControls } from './AppSidebar';
 import { errorMessage } from './errorMessage';
+import SetupShell from './onboarding/SetupShell';
 import { bytes } from './resources/model';
 import { SettingsCard } from './settings/primitives';
 import type { PartProgress } from './types';
-import './css/settings-window.css';
-import './onboarding/setup.css';
 
 type Start = { at: number; received: number };
 
@@ -37,12 +35,12 @@ export function engineStatus(progress: PartProgress | null, start: Start | null,
   return `${bytes(progress.received) || '0 MB'} of ${bytes(progress.total)}${time}`;
 }
 
-/** Work on this Mac, before its first task: the engine downloads and is checked, then Shifting starts again with it. */
-export default function GettingReady() {
+export type Engine = { /** None yet, or none to come. */ progress: PartProgress | null; status: string; failed: boolean; retry: () => void };
+
+/** The engine's download, as main tells of it. */
+export function useEngine(): Engine {
   // The pace is measured from the first bytes this screen saw.
   const [{ progress, start, at }, setView] = useState<{ progress: PartProgress | null; start: Start | null; at: number }>({ progress: null, start: null, at: 0 });
-  const [leaving, setLeaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const show = (next: PartProgress) => setView(current => {
       const now = Date.now();
@@ -57,39 +55,45 @@ export default function GettingReady() {
     });
     return stop;
   }, []);
-  const retry = () => {
-    setError(null);
-    window.bridge.parts.fetch('engine').catch(() => { /* the row says why */ });
-  };
+  return { progress, status: engineStatus(progress, start, at), failed: progress?.state === 'failed',
+    retry: () => { window.bridge.parts.fetch('engine').catch(() => { /* its progress says why */ }); } };
+}
+
+function EngineDownload({ progress }: { progress: PartProgress | null }) {
+  return <progress className="getting-ready__bar" max={progress?.total || 1} value={progress?.state === 'downloading' ? progress.received : progress === null ? 0 : progress.total || 1}
+    aria-label="Engine download" />;
+}
+
+/** The download as a bar with `status` under it, or in their place why it stopped and another try. */
+export function EngineBar({ engine: { progress, failed, retry }, status }: { engine: Engine; status: string }) {
+  return failed ? <><span className="setup-wrong" role="alert">{status}</span><Button type="button" variant="outline" size="sm" onClick={retry}>Try again</Button></>
+    : <><EngineDownload progress={progress} /><span role="status">{status}</span></>;
+}
+
+/** Work on this Mac, before its first task: the engine downloads and is checked, then Shifting starts again with it. */
+export default function GettingReady() {
+  const { progress, status, failed, retry } = useEngine();
+  const [leaving, setLeaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const useHost = () => {
     setLeaving(true);
     window.bridge.chooseWork('host').catch(failure => { setLeaving(false); setError(errorMessage(failure)); });
   };
-  const failed = progress?.state === 'failed';
-  const status = engineStatus(progress, start, at);
-  return <div className="setup-shell">
-    <aside className="setup-sidebar">
-      <WindowControls />
-      <div className="setup-brand">Shifting</div>
-      <p>You can change this any time in Settings › General.</p>
-    </aside>
-    <main className="setup-main">
-      <header><h1>Getting this Mac ready</h1>
-        <p>Shifting downloads what runs your work here, once. Updates bring only what changed.</p></header>
-      {error !== null && <div className="setup-error" role="alert">{error}</div>}
-      <div className="setup-body getting-ready">
-        <SettingsCard footer={<div className="setw-foot-row"><span>Codex and the editor download the first time you use them. Each part is checked before it first runs.</span></div>}>
-          <div className="setw-row">
-            <span className="setw-tile"><ArrowDown size={16} strokeWidth={1.7} aria-hidden="true" /></span>
-            <div className="setw-row-main"><div className="setw-row-title">Java and the backend</div>
-              <div className="setw-row-sub" role={failed ? 'alert' : 'status'}>{status}</div></div>
-            {failed && <div className="setw-row-controls"><Button variant="outline" type="button" className="setw-btn" onClick={retry}>Try again</Button></div>}
-          </div>
-          {!failed && <progress className="getting-ready__bar" max={progress?.total || 1} value={progress?.state === 'downloading' ? progress.received : progress === null ? 0 : progress.total || 1}
-            aria-label="Engine download" />}
-        </SettingsCard>
-        <Button variant="outline" type="button" className="setw-btn" disabled={leaving} onClick={useHost}>Use my Cloud host instead</Button>
-      </div>
-    </main>
-  </div>;
+  return <SetupShell low="You can change this any time in Settings › General.">
+    <header><h1>Getting this Mac ready</h1>
+      <p>Shifting downloads what runs your work here, once. Updates bring only what changed.</p></header>
+    {error !== null && <div className="setup-error" role="alert">{error}</div>}
+    <div className="setup-body getting-ready">
+      <SettingsCard footer={<div className="setw-foot-row"><span>Codex and the editor download the first time you use them. Each part is checked before it first runs.</span></div>}>
+        <div className="setw-row">
+          <span className="setw-tile"><ArrowDown size={16} strokeWidth={1.7} aria-hidden="true" /></span>
+          <div className="setw-row-main"><div className="setw-row-title">Java and the backend</div>
+            <div className="setw-row-sub" role={failed ? 'alert' : 'status'}>{status}</div></div>
+          {failed && <div className="setw-row-controls"><Button variant="outline" type="button" className="setw-btn" onClick={() => { setError(null); retry(); }}>Try again</Button></div>}
+        </div>
+        {!failed && <EngineDownload progress={progress} />}
+      </SettingsCard>
+      <Button variant="outline" type="button" className="setw-btn" disabled={leaving} onClick={useHost}>Use my Cloud host instead</Button>
+    </div>
+  </SetupShell>;
 }

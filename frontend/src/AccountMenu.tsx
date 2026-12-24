@@ -16,6 +16,7 @@ import { Activity, BookOpen, ChevronRight, ExternalLink, Gauge, Settings, Triang
 import Avatar from './Avatar';
 import { ProviderIcon } from './agents/ProviderIcon';
 import { useRunningTasks } from './agents/RunningTasks';
+import { usePoll } from './resources/live';
 import { forecast } from './usage/forecast';
 import { settingsRoute, type SettingsSection } from './settings/routes';
 import { signIns, useUserProfile, type SignIn } from './settings/ProfilePage';
@@ -53,19 +54,31 @@ function useSignInProblems(): SignIn[] {
   return problems;
 }
 
-function Photo({ profile, size }: { profile: UserProfileDto | null; size: number }) {
+type Me = Pick<UserProfileDto, 'login' | 'name' | 'avatarUrl'>;
+
+/** Who the chat's server knows this person to be, for someone with their chats before any sign-in of the app's own. */
+function useChatName(enabled: boolean): Me | null {
+  const [login, setLogin] = useState<string | null>(null);
+  // Known once this Mac reaches the server.
+  usePoll(() => window.bridge.getRemoteServer(), enabled && login === null ? 5_000 : null, status => setLogin(status?.account?.github?.login ?? null));
+  return enabled && login !== null ? { login, name: null, avatarUrl: '' } : null;
+}
+
+function Photo({ profile, size }: { profile: Me | null; size: number }) {
   return profile === null
     ? <span className="account-photo" style={{ width: size, height: size }} aria-hidden="true" />
     : <Avatar login={profile.login} avatarUrl={profile.avatarUrl} size={size} className="account-photo" />;
 }
 
 /** You, at the foot of the left column: your photo opens what is yours and the app's settings. */
-export function AccountButton({ github, onSettings }: { github: boolean; onSettings: () => void }) {
+export function AccountButton({ github, chatsOnly = false, onSettings }: { github: boolean; chatsOnly?: boolean; onSettings: () => void }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<CSSProperties>({});
-  const profile = useUserProfile(github);
+  const known = useUserProfile(github);
+  const chatting = useChatName(chatsOnly);
+  const profile = known ?? chatting;
   const problems = useSignInProblems();
   const name = profile === null ? 'Account' : profile.name ?? profile.login;
   const go = (section: SettingsSection) => { menu.current?.hidePopover(); window.location.hash = settingsRoute(section); };
@@ -107,7 +120,7 @@ function tightest(label: string, usage: ProviderUsageDto, now: number): Limit | 
 }
 
 function AccountMenu({ profile, problems, openSection, onSettings, onGuide }: {
-  profile: UserProfileDto | null;
+  profile: Me | null;
   problems: SignIn[];
   openSection: (section: SettingsSection) => void;
   onSettings: () => void;
