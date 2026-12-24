@@ -16,7 +16,10 @@ package io.github.shiftinglabs.shifting.app.agent;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.InvalidTypeIdException;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -42,6 +45,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -49,11 +53,14 @@ import java.util.stream.Stream;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.require;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.json;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
 
 /** Offers work the user asked for elsewhere, in a related workspace or as a split of its own, to the root agent of a task they started. */
 @Component
@@ -119,8 +126,9 @@ public class RelatedWorkTools
     private static final String DESCRIPTION =
             "Start explicitly requested work in a related workspace or split into its own task here, suggest such a split for the user to start, "
                     + "or read the linked conversation's result; root agent only";
+    private static final ImmutableList<String> ACTIONS = ImmutableList.of("START", "SUGGEST", "READ", "DISCOVER_BACKPORT", "SAVE_CHAIN", "READ_CHAIN");
     private static final String SCHEMA = json(object(ImmutableMap.<String, Object>builder()
-            .put("action", ImmutableMap.of("type", "string", "enum", ImmutableList.of("START", "SUGGEST", "READ", "DISCOVER_BACKPORT", "SAVE_CHAIN", "READ_CHAIN")))
+            .put("action", ImmutableMap.of("type", "string", "enum", ACTIONS))
             .put("operationKey", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 100))
             .put("workspaceId", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 100))
             .put("purpose", ImmutableMap.of("type", "string", "enum", ImmutableList.of("INVESTIGATE", "FIX")))
@@ -179,7 +187,7 @@ public class RelatedWorkTools
     {
         return Tool.withSchema(TOOL_NAME, DESCRIPTION, SCHEMA, arguments -> {
             try {
-                return call(task, task.workspaceId().orElseThrow(), turnId, arguments);
+                return call(task, task.workspaceId().orElseThrow(), turnId, request(arguments));
             }
             catch (RuntimeException failure) {
                 throw new IllegalStateException("Related work failed: " + Optional.ofNullable(failure.getMessage()).orElse("Request rejected"), failure);
@@ -187,12 +195,10 @@ public class RelatedWorkTools
         });
     }
 
-    private String call(AgentTask task, String workspaceId, TurnId turnId, String json)
+    private String call(AgentTask task, String workspaceId, TurnId turnId, Request request)
     {
         String taskId = task.id().toString();
         try {
-            Request request = REQUESTS.readValue(json, Request.class);
-            checkArgument(request != null, "Expected an object");
             // Work in another repository would go on without the user, who has not read this turn's yet.
             checkState(request instanceof Read || request instanceof DiscoverBackport || request instanceof ReadChain
                     || turns.findActive(task.id()).filter(AgentTurn::publicationHeld).isEmpty(), TaskPublicationService.HELD);
@@ -218,8 +224,36 @@ public class RelatedWorkTools
             return mapper.writeValueAsString(result);
         }
         catch (JsonProcessingException failure) {
-            throw new IllegalArgumentException("Invalid related work request", failure);
+            throw new IllegalStateException("Unable to encode related work", failure);
         }
+    }
+
+    private static Request request(String arguments)
+    {
+        require(arguments);
+        try {
+            return REQUESTS.readValue(arguments, Request.class);
+        }
+        catch (JsonProcessingException refused) {
+            throw new IllegalArgumentException(reason(refused), refused);
+        }
+    }
+
+    /** What is wrong with a request, by the names the agent knows; Jackson's own words name our classes. */
+    private static String reason(JsonProcessingException refused)
+    {
+        if (refused.getCause() instanceof RuntimeException rule) {
+            return message(rule);
+        }
+        if (refused instanceof InvalidTypeIdException) {
+            return "action must be one of " + String.join(", ", ACTIONS);
+        }
+        String argument = refused instanceof JsonMappingException mapping
+                ? mapping.getPath().stream().map(JsonMappingException.Reference::getFieldName).filter(Objects::nonNull).collect(joining(".")) : "";
+        if (refused instanceof UnrecognizedPropertyException) {
+            return "this action takes no " + argument;
+        }
+        return (argument.isEmpty() ? "arguments do" : argument + " does") + " not match the tool schema";
     }
 
     /** Why this task may not read what the other one answered; the other one is missing until the user or Shifting starts it. */
@@ -348,9 +382,9 @@ public class RelatedWorkTools
             requireNonNull(sourcePullRequest, "sourcePullRequest is null");
             checkArgument(sourceTaskId.isEmpty() || sourcePullRequest.isEmpty(), "Choose a source conversation or an existing PR");
             checkOptionalText(chainId, "chainId", 100);
-            destinations = ImmutableList.copyOf(destinations);
-            checkArgument(!destinations.isEmpty() && destinations.size() <= 20, "Choose 1 to 20 destinations");
+            checkArgument(destinations != null && !destinations.isEmpty() && destinations.size() <= 20, "Choose 1 to 20 destinations");
             destinations.forEach(value -> checkText(value, "destination", 100));
+            destinations = ImmutableList.copyOf(destinations);
             requireNonNull(sourceHops, "sourceHops is null");
             sourceHops = sourceHops.map(ImmutableList::copyOf);
             checkArgument(sourceHops.isEmpty() || sourceHops.orElseThrow().size() == destinations.size(), "Each destination needs a source hop");

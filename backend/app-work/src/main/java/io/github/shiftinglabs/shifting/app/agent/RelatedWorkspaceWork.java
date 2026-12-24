@@ -162,10 +162,9 @@ public class RelatedWorkspaceWork
     {
         public Request
         {
-            checkText(operationKey, "operationKey");
-            checkText(workspaceId, "workspaceId");
-            checkText(question, "question");
-            checkArgument(operationKey.length() <= 100 && workspaceId.length() <= 100 && question.length() <= 16_000, "Request is too long");
+            checkText(operationKey, "operationKey", 100);
+            checkText(workspaceId, "workspaceId", 100);
+            checkText(question, "question", 16_000);
             requireNonNull(purpose, "purpose is null");
             requireNonNull(commit, "commit is null");
             requireNonNull(revision, "revision is null");

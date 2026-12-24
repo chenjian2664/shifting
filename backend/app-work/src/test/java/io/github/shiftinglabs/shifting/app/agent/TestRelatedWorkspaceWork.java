@@ -400,6 +400,45 @@ class TestRelatedWorkspaceWork
     }
 
     @Test
+    void aWrongCallSaysWhatIsWrong()
+    {
+        Tool work = new RelatedWorkTools(provider(service()), tasks, turns, new ObjectMapper(), mock(), nothingClosed(), provider(held))
+                .offer(attended(source.id().toString())).orElseThrow().tools().getFirst();
+        String anyAction = "action must be one of START, SUGGEST, READ, DISCOVER_BACKPORT, SAVE_CHAIN, READ_CHAIN";
+        String investigation = "{\"action\":\"START\",\"operationKey\":\"a\",\"workspaceId\":\"warehouse\",\"purpose\":\"INVESTIGATE\",\"question\":\"Why?\"";
+        String chain = "{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"a\"";
+        ImmutableMap.<String, String>builder()
+                .put("not json", "arguments must be an object")
+                .put("null", "arguments must be an object")
+                .put("[]", "arguments must be an object")
+                .put("{\"operationKey\":\"a\"}", anyAction)
+                .put("{\"action\":\"UNKNOWN\",\"operationKey\":\"a\"}", anyAction)
+                .put("{\"action\":\"READ\"}", "operationKey is blank")
+                .put("{\"action\":\"READ\",\"operationKey\":123}", "operationKey does not match the tool schema")
+                .put("{\"action\":\"READ\",\"operationKey\":\"" + "a".repeat(101) + "\"}", "operationKey exceeds 100 characters")
+                .put("{\"action\":\"READ\",\"operationKey\":\"a\",\"action\":\"READ_CHAIN\",\"chainId\":\"c\"}", "arguments do not match the tool schema")
+                .put("{\"action\":\"READ\",\"operationKey\":\"a\"} {}", "arguments do not match the tool schema")
+                .put("{\"action\":\"READ_CHAIN\",\"operationKey\":\"a\",\"chainId\":1}", "chainId does not match the tool schema")
+                .put("{\"action\":\"DISCOVER_BACKPORT\",\"operationKey\":\"a\",\"destinations\":[]}", "this action takes no destinations")
+                .put(investigation + "}", "Investigation requires an exact commit; fixes use the normal development branch")
+                .put(investigation + ",\"commit\":\"abc\"}", "Commit must be a full SHA")
+                .put(investigation.replace("INVESTIGATE", "LOOK") + "}", "purpose does not match the tool schema")
+                .put(investigation.replace("\"purpose\":\"INVESTIGATE\",", "") + "}", "purpose is null")
+                .put("{\"action\":\"SUGGEST\",\"operationKey\":\"a\",\"question\":\"" + "x".repeat(16_001) + "\"}", "question exceeds 16000 characters")
+                .put(chain + "}", "Choose 1 to 20 destinations")
+                .put(chain + ",\"destinations\":[null]}", "destination is blank")
+                .put(chain + ",\"destinations\":[1]}", "destinations does not match the tool schema")
+                .put(chain + ",\"destinations\":[\"internal\"],\"sourceHops\":[0.5]}", "sourceHops does not match the tool schema")
+                .put(chain + ",\"destinations\":[\"internal\"],\"sourceHops\":[-1,0]}", "Each destination needs a source hop")
+                .put(chain + ",\"destinations\":[\"internal\"],\"workspaceId\":\"other\"}", "this action takes no workspaceId")
+                .put(chain + ",\"destinations\":[\"internal\"],\"sourcePullRequest\":{\"workspaceId\":\"oss\"}}", "sourcePullRequest.number does not match the tool schema")
+                .put(chain + ",\"destinations\":[\"internal\"],\"sourcePullRequest\":{\"workspaceId\":\"oss\",\"number\":0}}", "Choose a positive PR number")
+                .buildOrThrow()
+                .forEach((arguments, reason) -> assertThatThrownBy(() -> work.call(arguments)).as(arguments).isInstanceOf(IllegalStateException.class)
+                        .hasMessage("Related work failed: " + reason).hasCauseInstanceOf(IllegalArgumentException.class));
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void providerBridgeBindsTheAcceptedTurnAndPreservesOlderCodexThreads()
             throws Exception
@@ -422,7 +461,7 @@ class TestRelatedWorkspaceWork
                  "question":"Check API behavior","commit":"%s","revision":"v1"}
                 """.formatted(oldCommit))).contains("RUNNING", oldCommit);
         assertThatThrownBy(() -> work.call("{\"action\":\"READ\",\"operationKey\":\"bridge\",\"workspaceId\":\"other\"}"))
-                .isInstanceOf(IllegalStateException.class).hasMessage("Related work failed: Invalid related work request");
+                .isInstanceOf(IllegalStateException.class).hasMessage("Related work failed: this action takes no workspaceId");
         work.call("{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"backport\",\"destinations\":[\"test/internal-repository\"]}");
         verify(chainService).save(source.id().toString(), sourceTurn.id(), new BackportChainService.Request(
                 "backport", Optional.of(source.id().toString()), Optional.empty(), ImmutableList.of("test/internal-repository"), Optional.empty(), Optional.empty()));
@@ -437,18 +476,6 @@ class TestRelatedWorkspaceWork
         verify(chainService).save(source.id().toString(), sourceTurn.id(), new BackportChainService.Request(
                 "existing-pr", Optional.empty(), Optional.empty(), ImmutableList.of("internal", "private"),
                 Optional.of(new BackportChainService.SourcePullRequest("oss", 1234)), Optional.of(ImmutableList.of(-1, -1))));
-        for (String malformed : ImmutableList.of(
-                "{\"action\":\"READ\",\"operationKey\":123}",
-                "{\"action\":\"READ\",\"operationKey\":\"a\",\"action\":\"READ_CHAIN\",\"chainId\":\"c\"}",
-                "{\"action\":\"READ\",\"operationKey\":\"a\"} {}",
-                "{\"action\":\"READ_CHAIN\",\"operationKey\":\"a\",\"chainId\":1}",
-                "{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"a\",\"destinations\":[1]}",
-                "{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"a\",\"destinations\":[\"internal\"],\"sourceHops\":[0.5]}",
-                "{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"a\",\"destinations\":[\"internal\"],\"workspaceId\":\"other\"}",
-                "{\"action\":\"DISCOVER_BACKPORT\",\"operationKey\":\"a\",\"destinations\":[]}",
-                "{\"action\":\"UNKNOWN\",\"operationKey\":\"a\"}", "null")) {
-            assertThatThrownBy(() -> work.call(malformed)).as(malformed).hasMessageStartingWith("Related work failed: ").hasCauseInstanceOf(IllegalArgumentException.class);
-        }
         when(turns.findActive(source.id())).thenReturn(Optional.of(accepted(source.id(), "later-user-turn")));
         assertThatThrownBy(() -> work.call("{\"action\":\"READ\",\"operationKey\":\"bridge\"}"))
                 .hasMessageStartingWith("Related work failed: ").hasCauseInstanceOf(AgentConflictException.class);
