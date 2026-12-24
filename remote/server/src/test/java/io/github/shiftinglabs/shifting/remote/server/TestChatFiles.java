@@ -1,0 +1,743 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.remote.server;
+
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.File;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.ListFiles;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.ListFiles.Which;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.ListedFiles;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.ListedFiles.Sent;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Message;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Reports.Said;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Room;
+import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
+import io.github.shiftinglabs.shifting.remote.server.TestServerSocket.TestClock;
+import io.github.shiftinglabs.shifting.remote.server.chat.ChatFiles;
+import io.github.shiftinglabs.shifting.remote.server.chat.Chats;
+import io.github.shiftinglabs.shifting.remote.server.entity.AccountEntity;
+import io.github.shiftinglabs.shifting.remote.server.entity.MacEntity;
+import io.github.shiftinglabs.shifting.remote.server.repository.AccountRepository;
+import io.github.shiftinglabs.shifting.remote.server.repository.MacRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
+import org.springframework.boot.web.server.WebServerFactoryCustomizer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.Random;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+/** The pictures and files of chat: how they reach the server and the others in a chat, who gets none, and that they go. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "shifting.server.host=" + TestServerSocket.HOST,
+        "shifting.server.admin=" + TestServerSocket.ADMIN,
+        "shifting.server.megabytes-per-person=2",
+        "shifting.server.tick=100"})
+@Import(TestOpenSignUp.StandIns.class)
+class TestChatFiles
+{
+    private static final Path DATA = folder();
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13};
+    private static final int PIECE = 256 * 1024;
+
+    @LocalServerPort
+    private int port;
+    @Autowired
+    private Devices devices;
+    @Autowired
+    private AccountRepository accounts;
+    @Autowired
+    private MacRepository macs;
+    @Autowired
+    private Chats chats;
+    @Autowired
+    private ChatFiles files;
+    @Autowired
+    private FilePasses passes;
+    @Autowired
+    private Limits limits;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private TestClock clock;
+
+    @TestConfiguration
+    static class ShortLine
+    {
+        /** What isn't read soon waits here, as over a network, and isn't all taken in by this computer. */
+        @Bean
+        static WebServerFactoryCustomizer<TomcatServletWebServerFactory> shortLine()
+        {
+            return factory -> factory.addConnectorCustomizers(connector -> connector.setProperty("socket.txBufSize", "65536"));
+        }
+    }
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry)
+    {
+        registry.add("SHIFTING_SERVER_DATA", DATA::toString);
+    }
+
+    @BeforeEach
+    void empty()
+    {
+        jdbc.queryForList("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'", String.class)
+                .forEach(table -> jdbc.update("DELETE FROM " + table));
+        files.sweep();
+        assertThat(onDisk()).isEmpty();
+    }
+
+    @AfterEach
+    void now()
+    {
+        clock.ahead.set(0);
+    }
+
+    /** Someone with an account and a connected device that shows a pass. */
+    private final class Person
+    {
+        private final TestDevice device = new TestDevice().speaksChat();
+        private final String id;
+        private final GitHubUser github;
+        private final String pass;
+
+        Person(String login, long githubId, boolean admin)
+                throws Exception
+        {
+            github = new GitHubUser(githubId, login);
+            AccountEntity account = new AccountEntity(UUID.randomUUID(), login + "@example.com", admin, device.id, clock.millis());
+            account.github(github);
+            id = accounts.save(account).getId();
+            macs.save(new MacEntity(device.id, device.keys.getPublic().getEncoded(), "Studio Mac", Account.Device.Kind.MAC, id, clock.millis()));
+            device.connect(port).greet(TestServerSocket.HOST);
+            pass = pass();
+        }
+
+        String pass()
+                throws Exception
+        {
+            device.send(new Chat(new ChatFrame.Pass()));
+            return device.talk(ChatFrame.Passed.class, any -> true).token();
+        }
+
+        HttpResponse<byte[]> get(UUID file, String rest)
+                throws Exception
+        {
+            return ask(pass, "GET", file + rest, new byte[0]);
+        }
+
+        HttpResponse<byte[]> put(UUID file, long size, long at, byte[] piece)
+                throws Exception
+        {
+            return ask(pass, "PUT", file + "?size=" + size + "&at=" + at, piece);
+        }
+
+        /** Sends a whole file as an app does, with a small picture where it is one. */
+        File sends(String name, byte[] bytes)
+                throws Exception
+        {
+            UUID file = UUID.randomUUID();
+            for (int at = 0; at < bytes.length; at += PIECE) {
+                byte[] piece = Arrays.copyOfRange(bytes, at, Math.min(at + PIECE, bytes.length));
+                assertThat(text(put(file, bytes.length, at, piece))).isEqualTo("" + (at + piece.length));
+            }
+            boolean picture = name.endsWith(".png");
+            if (picture) {
+                assertThat(ask(pass, "PUT", file + "/small", PNG).statusCode()).isEqualTo(200);
+            }
+            return new File(file, name, bytes.length, picture ? Optional.of(new File.Picture(640, 480)) : Optional.empty(), Optional.empty());
+        }
+
+        Chats.Handled says(UUID conversation, String text, File... files)
+        {
+            return chats.handle(id, send(conversation, text, files));
+        }
+
+        Room room()
+        {
+            return chats.state(id).orElseThrow().room().orElseThrow();
+        }
+
+        List<Sent> lists(Which which, Optional<UUID> in)
+        {
+            return ((ListedFiles) chats.handle(id, new ListFiles(which, in, 0)).answers().getFirst()).files();
+        }
+    }
+
+    @Test
+    void aFileGoesPieceByPieceAndReachesWhoeverSeesItsMessage()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        Person kim = new Person("kim-example", 1004, false);
+        UUID talk = talk(jane, sam);
+        byte[] bytes = random(600_000);
+        UUID id = UUID.randomUUID();
+        assertThat(text(jane.put(id, bytes.length, 0, new byte[0]))).isEqualTo("0");
+        assertThat(text(jane.put(id, bytes.length, 0, Arrays.copyOf(bytes, PIECE)))).isEqualTo("" + PIECE);
+        // One that comes twice, since its answer was lost, and one too far on, change nothing: each answer says where to go on.
+        assertThat(text(jane.put(id, bytes.length, 0, Arrays.copyOf(bytes, PIECE)))).isEqualTo("" + PIECE);
+        assertThat(text(jane.put(id, bytes.length, 2 * PIECE, new byte[] {1}))).isEqualTo("" + PIECE);
+
+        // Until all of it is here no message takes it, and only its sender may ask for it.
+        File log = new File(id, "ci-retry.log", bytes.length, Optional.empty(), Optional.of(new File.Words("try 1  503", 214)));
+        assertThat(jane.says(talk, "The run", log).tells()).isEmpty();
+        assertThat(sam.get(id, "").statusCode()).isEqualTo(404);
+        assertThat(text(jane.put(id, bytes.length, PIECE, Arrays.copyOfRange(bytes, PIECE, 2 * PIECE)))).isEqualTo("" + 2 * PIECE);
+        assertThat(text(jane.put(id, bytes.length, 2 * PIECE, Arrays.copyOfRange(bytes, 2 * PIECE, bytes.length)))).isEqualTo("" + bytes.length);
+        assertThat(text(jane.put(id, bytes.length, bytes.length, new byte[] {1}))).isEqualTo("" + bytes.length);
+
+        ChatFrame.Send send = send(talk, "The run", log);
+        jane.device.send(new Chat(send));
+        assertThat(sam.device.talk(ChatFrame.Messages.class, page -> page.messages().getFirst().text().equals("The run")).messages().getFirst().files()).containsExactly(log);
+        assertThat(jane.device.chat(state -> state.room().orElseThrow().used() > 0).room()).contains(new Room(bytes.length, 2_000_000));
+        // Sent again, as its answer was lost, it's the same message, and its file is still all here.
+        assertThat(text(jane.put(id, bytes.length, 0, new byte[0]))).isEqualTo("" + bytes.length);
+        assertThat(heard(chats.handle(jane.id, send), jane)).extracting(Message::files).containsExactly(ImmutableList.of(log));
+        // A file is in one message.
+        assertThat(jane.says(talk, "Once more", log).tells()).isEmpty();
+
+        HttpResponse<byte[]> first = sam.get(id, "");
+        assertThat(first.headers().firstValue("Content-Disposition")).contains("attachment");
+        assertThat(first.headers().firstValue("X-Content-Type-Options")).contains("nosniff");
+        assertThat(first.headers().firstValue("Content-Type")).contains("application/octet-stream");
+        assertThat(first.body()).isEqualTo(Arrays.copyOf(bytes, 512 * 1024));
+        assertThat(sam.get(id, "?at=" + 512 * 1024).body()).isEqualTo(Arrays.copyOfRange(bytes, 512 * 1024, bytes.length));
+        assertThat(sam.get(id, "?at=" + bytes.length).body()).isEmpty();
+        assertThat(sam.get(id, "/small").statusCode()).isEqualTo(404);
+        for (HttpResponse<byte[]> refused : List.of(kim.get(id, ""), kim.put(id, bytes.length, 0, new byte[0]), sam.put(id, bytes.length, 0, new byte[0]))) {
+            assertThat(refused.statusCode()).isEqualTo(404);
+        }
+    }
+
+    @Test
+    void onlyADeviceThatIsStillLetInGetsAnything()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        UUID talk = talk(jane, sam);
+        File file = jane.sends("notes.zip", random(1_000));
+        jane.says(talk, "", file);
+        for (String wrong : List.of("", "Bearer ", "Bearer " + "x".repeat(43), sam.pass, "Basic " + sam.pass)) {
+            assertThat(send(HttpRequest.newBuilder(at(file.id() + "")).header("Authorization", wrong).build()).statusCode()).isEqualTo(401);
+        }
+        assertThat(send(HttpRequest.newBuilder(at(file.id() + "")).build()).statusCode()).isEqualTo(401);
+
+        // A pass ends after an hour, and with its device or its person's account.
+        clock.advance(FilePasses.LIFETIME);
+        assertThat(sam.get(file.id(), "").statusCode()).isEqualTo(401);
+        String pass = passes.give(sam.device.id);
+        assertThat(ask(pass, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(200);
+        devices.suspend("sam-example@example.com");
+        assertThat(ask(pass, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(401);
+        String janes = passes.give(jane.device.id);
+        assertThat(ask(janes, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(200);
+        devices.remove(jane.device.id);
+        assertThat(ask(janes, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void nobodyHoldsUpTheOthersBySendingSlowly()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        UUID talk = talk(jane, sam);
+        File file = jane.sends("notes.zip", random(1_000));
+        jane.says(talk, "", file);
+        // More than the web server has threads, from strangers and from one person here, and each stops after a byte.
+        List<Socket> slow = new ArrayList<>();
+        try {
+            for (int index = 0; index < 300; index++) {
+                Socket socket = new Socket("localhost", port);
+                slow.add(socket);
+                OutputStream out = socket.getOutputStream();
+                out.write(("PUT /v1/files/" + UUID.randomUUID() + "?size=9 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer " + (index < 250 ? "none" : jane.pass) +
+                        "\r\nContent-Length: 9\r\n\r\n1").getBytes(UTF_8));
+                out.flush();
+            }
+            TestServerSocket.await(() -> status(() -> jane.get(file.id(), "")) == 429);
+            assertThat(sam.get(file.id(), "").statusCode()).isEqualTo(200);
+        }
+        finally {
+            for (Socket socket : slow) {
+                socket.close();
+            }
+        }
+        TestServerSocket.await(() -> status(() -> jane.get(file.id(), "")) == 200);
+    }
+
+    @Test
+    void nobodyHoldsUpTheOthersByReadingNothing()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        UUID talk = talk(jane, sam);
+        File file = jane.sends("notes.zip", random(1_900_000));
+        jane.says(talk, "", file);
+        List<Socket> slow = new ArrayList<>();
+        try {
+            for (int index = 0; index < 20; index++) {
+                Socket socket = new Socket();
+                socket.setReceiveBufferSize(4096);
+                socket.connect(new InetSocketAddress("localhost", port));
+                slow.add(socket);
+                OutputStream out = socket.getOutputStream();
+                out.write(("GET /v1/files/" + file.id() + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer " + jane.pass + "\r\n\r\n").getBytes(UTF_8));
+                out.flush();
+                // What's behind the status stays unread, so it's still on its way, and one person has only so many of those.
+                assertThat(new String(socket.getInputStream().readNBytes(12), UTF_8)).isEqualTo("HTTP/1.1 " + (index < 12 ? 200 : 429));
+            }
+            assertThat(sam.get(file.id(), "").statusCode()).isEqualTo(200);
+            assertThat(jane.get(file.id(), "").headers().firstValue("Retry-After")).contains("1");
+        }
+        finally {
+            for (Socket socket : slow) {
+                socket.close();
+            }
+        }
+        TestServerSocket.await(() -> status(() -> jane.get(file.id(), "")) == 200);
+
+        // More than anyone gets in a day is another no, and asking again soon doesn't change it.
+        assertThat(IntStream.range(0, 1_000).allMatch(times -> limits.mayGetPiece(jane.id, Integer.MAX_VALUE))).isFalse();
+        HttpResponse<byte[]> enough = jane.get(file.id(), "");
+        assertThat(enough.statusCode()).isEqualTo(429);
+        assertThat(enough.headers().firstValue("Retry-After")).isEmpty();
+    }
+
+    @Test
+    void whoeverHasNothingOnItsWayStillGetsOne()
+    {
+        List<String> busy = Stream.generate(() -> UUID.randomUUID().toString()).limit(5).toList();
+        busy.forEach(id -> IntStream.range(0, 12).forEach(piece -> assertThat(limits.mayStartPiece(id)).isTrue()));
+        String jane = UUID.randomUUID().toString();
+        assertThat(limits.mayStartPiece(busy.getFirst())).isFalse();
+        assertThat(limits.mayStartPiece(jane)).isTrue();
+        assertThat(limits.mayStartPiece(jane)).isFalse();
+        limits.pieceDone(jane);
+        busy.forEach(id -> IntStream.range(0, 12).forEach(piece -> limits.pieceDone(id)));
+    }
+
+    @Test
+    void aFileHasAMostAndAPersonHasRoom()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        UUID talk = talk(jane, sam);
+        for (String wrong : List.of("?size=0", "?size=-1", "?size=" + (ChatFrame.MAX_FILE + 1), "?size=9&at=-1", "", "?size=x")) {
+            assertThat(ask(jane.pass, "PUT", UUID.randomUUID() + wrong, new byte[0]).statusCode()).isEqualTo(400);
+        }
+        assertThat(ask(jane.pass, "PUT", "..%2Fserver.db?size=9", new byte[0]).statusCode()).isEqualTo(400);
+        assertThat(jane.put(UUID.randomUUID(), PIECE + 1, 0, new byte[PIECE + 1]).statusCode()).isEqualTo(400);
+        assertThat(ask(jane.pass, "PUT", UUID.randomUUID() + "/small", PNG).statusCode()).isEqualTo(404);
+        assertThat(onDisk()).isEmpty();
+
+        // What a file will take counts from its start, so ten at once don't fit where one does.
+        File first = jane.sends("heap.zip", random(1_200_000));
+        assertThat(jane.put(UUID.randomUUID(), 900_000, 0, new byte[0]).statusCode()).isEqualTo(413);
+        assertThat(sam.put(UUID.randomUUID(), 900_000, 0, new byte[0]).statusCode()).isEqualTo(200);
+        jane.says(talk, "The heap", first);
+        assertThat(jane.room()).isEqualTo(new Room(1_200_000, 2_000_000));
+        // A second size for the same file isn't more of it.
+        assertThat(jane.put(first.id(), 700, 0, new byte[0]).statusCode()).isEqualTo(404);
+
+        // However small they are, there are only so many of a person.
+        jdbc.batchUpdate("INSERT INTO chat_file (id, account_id, size, small_size, started_at, place) VALUES (?, ?, 1, 0, 0, 0)",
+                IntStream.range(2, ChatFiles.MOST_OF_PERSON).mapToObj(index -> new Object[] {UUID.randomUUID().toString(), sam.id}).toList());
+        assertThat(sam.put(UUID.randomUUID(), 1, 0, new byte[0]).statusCode()).isEqualTo(200);
+        assertThat(sam.put(UUID.randomUUID(), 1, 0, new byte[0]).statusCode()).isEqualTo(413);
+
+        // One no message named goes after a day, and its room is free again.
+        jane.sends("later.zip", random(700_000));
+        chats.tidy();
+        assertThat(jane.room().used()).isEqualTo(1_900_000);
+        clock.advance(Duration.ofHours(25));
+        chats.tidy();
+        assertThat(jane.room().used()).isEqualTo(1_200_000);
+        assertThat(onDisk()).containsExactly(first.id().toString());
+    }
+
+    @Test
+    void onlyWhatStartsLikeAPictureIsOne()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        UUID talk = talk(jane, sam);
+        File picture = jane.sends("chart.png", PNG);
+        File page = jane.sends("page.png", "<svg onload=alert(1)>".getBytes(UTF_8));
+        List<File> files = heard(jane.says(talk, "", picture, page), sam).getFirst().files();
+        assertThat(files).extracting(File::picture).containsExactly(picture.picture(), Optional.empty());
+        assertThat(sam.get(picture.id(), "/small").body()).isEqualTo(PNG);
+        assertThat(jane.room().used()).isEqualTo(4L * PNG.length - PNG.length + "<svg onload=alert(1)>".length());
+        // Once it's in a message its small picture stays as they saw it.
+        assertThat(ask(jane.pass, "PUT", picture.id() + "/small", new byte[] {1}).statusCode()).isEqualTo(200);
+        assertThat(sam.get(picture.id(), "/small").body()).isEqualTo(PNG);
+    }
+
+    @Test
+    void aFileGoesWithItsMessageOrByItselfAndOffTheDisk()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        UUID group = UUID.randomUUID();
+        UUID topic = UUID.randomUUID();
+        UUID talk = talk(jane, sam);
+        chats.handle(jane.id, new ChatFrame.NewGroup(group, "example/harbor", ImmutableList.of(sam.github.id())));
+        chats.handle(jane.id, new ChatFrame.NewTopic(topic, group, "Release 1.8"));
+
+        // Two pictures and a file: one goes, then the next, then all that's left, with a message that has no words.
+        List<File> three = ImmutableList.of(jane.sends("a.png", PNG), jane.sends("b.png", PNG), jane.sends("c.zip", random(500)));
+        Message sent = heard(jane.says(talk, "", three.toArray(File[]::new)), sam).getFirst();
+        assertThat(onDisk()).hasSize(5);
+        chats.handle(sam.id, new ChatFrame.DropFile(three.get(0).id()));
+        assertThat(onDisk()).hasSize(5);
+        Message left = heard(chats.handle(jane.id, new ChatFrame.DropFile(three.get(0).id())), sam).getFirst();
+        assertThat(left.files()).containsExactly(three.get(1), three.get(2));
+        assertThat(left.change()).isGreaterThan(sent.change());
+        assertThat(onDisk()).hasSize(3);
+        assertThat(sam.get(three.get(0).id(), "").statusCode()).isEqualTo(404);
+        chats.handle(jane.id, new ChatFrame.DropFile(three.get(1).id()));
+        assertThat(heard(chats.handle(jane.id, new ChatFrame.DropFile(three.get(2).id())), sam)).extracting(Message::deleted).containsExactly(true);
+        assertThat(onDisk()).isEmpty();
+        assertThat(jane.room().used()).isZero();
+
+        // A message with words stays; an admin of a group takes back others' messages with all in them; and one that waits goes too.
+        ChatFrame.Send worded = send(topic, "The heap", sam.sends("heap.zip", random(500)));
+        chats.handle(sam.id, worded);
+        assertThat(heard(chats.handle(sam.id, new ChatFrame.DropFile(worded.files().getFirst().id())), jane)).extracting(Message::deleted, Message::text)
+                .containsExactly(tuple(false, "The heap"));
+        ChatFrame.Send rude = send(topic, "", sam.sends("rude.png", PNG));
+        chats.handle(sam.id, rude);
+        assertThat(heard(chats.handle(jane.id, new ChatFrame.Delete(rude.id())), sam).getFirst().files()).isEmpty();
+        chats.handle(sam.id, new ChatFrame.DropFile(sam.sends("unsent.zip", random(500)).id()));
+        assertThat(onDisk()).isEmpty();
+        assertThat(sam.room().used()).isZero();
+
+        // Someone out of a group gets none of its files; theirs stay there, and are still theirs to take back.
+        File hers = jane.sends("hers.zip", random(500));
+        File his = sam.sends("his.zip", random(500));
+        jane.says(topic, "", hers);
+        sam.says(topic, "", his);
+        chats.handle(sam.id, new ChatFrame.RemovePerson(group, sam.github.id()));
+        assertThat(sam.get(hers.id(), "").statusCode()).isEqualTo(404);
+        assertThat(sam.get(his.id(), "").statusCode()).isEqualTo(200);
+        assertThat(sam.lists(Which.MINE, Optional.empty())).extracting(Sent::file).containsExactly(his);
+        assertThat(heard(chats.handle(sam.id, new ChatFrame.DropFile(his.id())), jane)).extracting(Message::deleted).containsExactly(true);
+
+        // What someone sent goes with their account, and a group's with the last person in it.
+        sam.says(talk, "", sam.sends("last.zip", random(500)));
+        devices.removePerson("sam-example@example.com");
+        assertThat(onDisk()).containsExactly(hers.id().toString());
+        chats.handle(jane.id, new ChatFrame.RemovePerson(group, jane.github.id()));
+        assertThat(onDisk()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_file", Integer.class)).isZero();
+
+        // What a stop left on the disk goes with the next start, and nothing else.
+        File kept = jane.sends("kept.zip", random(500));
+        Files.write(DATA.resolve("files").resolve(UUID.randomUUID().toString()), PNG);
+        files.sweep();
+        assertThat(onDisk()).containsExactly(kept.id().toString());
+    }
+
+    @Test
+    void aRequestHoldsOnlyWordsAndAPushSaysWhatCame()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        chats.handle(sam.id, new ChatFrame.Settings(new ChatFrame.Privacy(ChatFrame.Privacy.Who.ANYONE, ChatFrame.Privacy.Who.ANYONE, true, true, true),
+                new ChatFrame.Notifications(true, true, true, true)));
+        ChatFrame.Send first = new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(sam.github.id()), "Look", Optional.empty(), Optional.empty(),
+                ImmutableList.of(jane.sends("a.png", PNG)));
+        Chats.Handled handled = chats.handle(jane.id, first);
+        // Its sender sees it sent, as anything else someone doesn't take.
+        assertThat(heard(handled, jane)).hasSize(1);
+        assertThat(heard(handled, sam)).isEmpty();
+        assertThat(sam.get(first.files().getFirst().id(), "").statusCode()).isEqualTo(404);
+        assertThat(jane.get(first.files().getFirst().id(), "").statusCode()).isEqualTo(200);
+
+        UUID talk = talk(jane, sam);
+        assertThat(sam.lists(Which.PICTURES, Optional.of(talk))).isEmpty();
+        assertThat(jane.lists(Which.PICTURES, Optional.of(talk))).hasSize(1);
+        assertThat(Stream.of(
+                jane.says(talk, "Both", jane.sends("a.png", PNG)),
+                jane.says(talk, "", jane.sends("a.png", PNG)),
+                jane.says(talk, "", jane.sends("ci-retry.log", PNG)),
+                jane.says(talk, "", jane.sends("a.png", PNG), jane.sends("b.png", PNG), jane.sends("ci-retry.log", PNG)),
+                jane.says(talk, "", jane.sends("a.zip", PNG), jane.sends("b.zip", PNG))).map(said -> said.alerts().getFirst().text().orElseThrow()))
+                .containsExactly("Both", "Picture", "ci-retry.log", "2 pictures and a file", "2 files");
+    }
+
+    @Test
+    void aChatListsItsPicturesAndFilesAndAPersonWhatTheySent()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        Person kim = new Person("kim-example", 1004, false);
+        UUID talk = talk(jane, sam);
+        UUID group = UUID.randomUUID();
+        UUID topic = UUID.randomUUID();
+        befriend(jane, kim);
+        chats.handle(jane.id, new ChatFrame.NewGroup(group, "example/harbor", ImmutableList.of(sam.github.id(), kim.github.id())));
+        chats.handle(jane.id, new ChatFrame.NewTopic(topic, group, "Release 1.8"));
+        UUID general = chats.toCatchUp(jane.id).orElseThrow().stream().filter(id -> !List.of(talk, group, topic).contains(id)).findFirst().orElseThrow();
+
+        ChatFrame.Send start = send(general, "", jane.sends("a.png", PNG), jane.sends("notes.zip", random(900)), jane.sends("b.png", PNG));
+        chats.handle(jane.id, start);
+        clock.advance(Duration.ofSeconds(1));
+        File reply = sam.sends("c.png", PNG);
+        chats.handle(sam.id, new ChatFrame.Send(UUID.randomUUID(), Optional.of(general), Optional.empty(), "", Optional.empty(), Optional.of(start.id()), ImmutableList.of(reply)));
+        clock.advance(Duration.ofSeconds(1));
+        File other = kim.sends("d.png", PNG);
+        kim.says(topic, "", other);
+        jane.says(talk, "", jane.sends("heap.zip", random(5_000)));
+
+        // In all of a group's topics, or one; the newest first, and those of one message from its last.
+        assertThat(sam.lists(Which.PICTURES, Optional.of(group))).extracting(sent -> sent.file().name()).containsExactly("d.png", "c.png", "b.png", "a.png");
+        assertThat(sam.lists(Which.PICTURES, Optional.of(general))).extracting(Sent::thread, Sent::under)
+                .containsExactly(tuple(Optional.of(start.id()), Optional.of(1L)), tuple(Optional.empty(), Optional.empty()), tuple(Optional.empty(), Optional.empty()));
+        assertThat(sam.lists(Which.OTHERS, Optional.of(group))).extracting(sent -> sent.file().name()).containsExactly("notes.zip");
+        assertThat(kim.lists(Which.OTHERS, Optional.of(talk))).isEmpty();
+        chats.handle(sam.id, new ChatFrame.Block(kim.github.id()));
+        assertThat(sam.lists(Which.PICTURES, Optional.of(group))).extracting(sent -> sent.file().name()).containsExactly("c.png", "b.png", "a.png");
+
+        // The largest first, each with whom it went to.
+        assertThat(jane.lists(Which.MINE, Optional.empty())).extracting(sent -> sent.file().name() + " " + sent.to().orElseThrow())
+                .startsWith("heap.zip sam-example", "notes.zip example/harbor").hasSize(4);
+
+        // The name of a group is its people's alone.
+        chats.handle(kim.id, new ChatFrame.RemovePerson(group, kim.github.id()));
+        chats.handle(jane.id, new ChatFrame.Rename(group, "example/secret"));
+        assertThat(kim.lists(Which.MINE, Optional.empty())).extracting(Sent::to).containsExactly(Optional.empty());
+
+        // A hundred a page, however many there are.
+        jdbc.batchUpdate("INSERT INTO chat_file (id, account_id, size, small_size, started_at, message_id, conversation_id, place, name, width, height) " +
+                "VALUES (?, ?, 9, 9, 0, ?, ?, ?, 'more.png', 640, 480)", IntStream.range(0, 250)
+                .mapToObj(index -> new Object[] {UUID.randomUUID().toString(), jane.id, start.id().toString(), general.toString(), 10 + index}).toList());
+        ListedFiles last = (ListedFiles) chats.handle(sam.id, new ListFiles(Which.PICTURES, Optional.of(general), 2)).answers().getFirst();
+        assertThat(last.count()).isEqualTo(253);
+        assertThat(last.files()).hasSize(53).last().satisfies(oldest -> assertThat(oldest.file().name()).isEqualTo("a.png"));
+    }
+
+    @Test
+    void aReportKeepsASmallPictureForTheAdminsAlone()
+            throws Exception
+    {
+        Person admin = new Person("admin-example", 1001, true);
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        UUID talk = talk(jane, sam);
+        sam.says(talk, "", sam.sends("invoice.exe", random(800)));
+        ChatFrame.Send rude = send(talk, "", sam.sends("rude.png", PNG), sam.sends("rude.zip", random(700)));
+        chats.handle(sam.id, rude);
+        chats.handle(jane.id, new ChatFrame.Report(Optional.of(rude.id()), Optional.empty(), ChatFrame.Report.Reason.SEXUAL, Optional.empty(), false));
+
+        List<Said> said = chats.state(admin.id).orElseThrow().reports().orElseThrow().waiting().getFirst().said();
+        assertThat(said).extracting(each -> each.files().stream().map(File::name).toList()).endsWith(List.of("invoice.exe"), List.of("rude.png", "rude.zip"));
+        UUID copy = said.getLast().files().getFirst().id();
+        assertThat(copy).isNotEqualTo(rude.files().getFirst().id());
+        // The picture outlives its message until the report is decided; the files themselves are never an admin's to get.
+        chats.handle(sam.id, new ChatFrame.Delete(rude.id()));
+        assertThat(admin.get(copy, "/small").body()).isEqualTo(PNG);
+        assertThat(admin.get(copy, "").statusCode()).isEqualTo(404);
+        assertThat(admin.get(said.getLast().files().getLast().id(), "/small").statusCode()).isEqualTo(404);
+        for (Person other : List.of(jane, sam)) {
+            assertThat(other.get(copy, "/small").statusCode()).isEqualTo(404);
+        }
+        chats.handle(admin.id, new ChatFrame.Judge(chats.state(admin.id).orElseThrow().reports().orElseThrow().waiting().getFirst().id(), ChatFrame.Judge.Verdict.DISMISS));
+        assertThat(admin.get(copy, "/small").statusCode()).isEqualTo(404);
+        assertThat(onDisk()).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_report_file", Integer.class)).isZero();
+    }
+
+    @Test
+    void whatAReportKeepsGoesWithTheLastWhoIsBehindItAndIsOnlySoMuch()
+            throws Exception
+    {
+        Person admin = new Person("admin-example", 1001, true);
+        Person jane = new Person("jane-example", 1002, false);
+        Person kim = new Person("kim-example", 1004, false);
+        Person sam = new Person("sam-example", 1003, false);
+        ChatFrame.Send rude = send(talk(jane, sam), "", sam.sends("rude.png", PNG));
+        ChatFrame.Send ruder = send(talk(kim, sam), "", sam.sends("ruder.png", PNG));
+        chats.handle(sam.id, rude);
+        chats.handle(sam.id, ruder);
+        chats.handle(jane.id, new ChatFrame.Report(Optional.of(rude.id()), Optional.empty(), ChatFrame.Report.Reason.SEXUAL, Optional.empty(), false));
+        assertThat(onDisk()).hasSize(5);
+        devices.removePerson("jane-example@example.com");
+        assertThat(onDisk()).hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_report_file", Integer.class)).isZero();
+
+        // Once the waiting ones keep as many pictures as they may, one more keeps their names.
+        jdbc.batchUpdate("INSERT INTO chat_report_file (id, report_id, message_id, from_id, place, name, size, width, height) " +
+                        "VALUES (?, 'other', 'other', 'other', 0, 'a.png', 9, 640, 480)",
+                IntStream.range(0, ChatFiles.MOST_COPIED).mapToObj(index -> new Object[] {UUID.randomUUID().toString()}).toList());
+        chats.handle(kim.id, new ChatFrame.Report(Optional.of(ruder.id()), Optional.empty(), ChatFrame.Report.Reason.SEXUAL, Optional.empty(), false));
+        assertThat(chats.state(admin.id).orElseThrow().reports().orElseThrow().waiting().getFirst().said().getLast().files())
+                .extracting(File::name, File::picture).containsExactly(tuple("ruder.png", Optional.empty()));
+        assertThat(onDisk()).hasSize(2);
+    }
+
+    @Test
+    void theFilesOfAMessageShareTheirFirstWordsAndPinsHaveNone()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        List<File> logs = new ArrayList<>();
+        for (int index = 0; index < 6; index++) {
+            File sent = jane.sends(index + ".log", random(9));
+            logs.add(new File(sent.id(), sent.name(), sent.size(), Optional.empty(), Optional.of(new File.Words("x".repeat(ChatFrame.MAX_START), 9))));
+        }
+        ChatFrame.Send send = send(talk(jane, sam), "", logs.toArray(File[]::new));
+        assertThat(heard(chats.handle(jane.id, send), sam).getFirst().files()).extracting(file -> file.words().isPresent()).containsExactly(true, true, true, true, false, false);
+
+        List<ChatFrame.Pins> pins = chats.handle(jane.id, new ChatFrame.Pin(send.id(), true)).tells().stream().map(Chats.Tell::frame).filter(ChatFrame.Pins.class::isInstance)
+                .map(ChatFrame.Pins.class::cast).toList();
+        assertThat(pins).hasSize(2).allSatisfy(each -> assertThat(each.pins().getFirst().message().files()).hasSize(6).allMatch(file -> file.words().isEmpty()));
+    }
+
+    private static ChatFrame.Send send(UUID conversation, String text, File... files)
+    {
+        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), text, Optional.empty(), Optional.empty(), ImmutableList.copyOf(files));
+    }
+
+    /** The messages someone's devices heard. */
+    private static List<Message> heard(Chats.Handled handled, Person person)
+    {
+        return handled.tells().stream().filter(tell -> tell.accountId().equals(person.id)).map(Chats.Tell::frame).filter(ChatFrame.Messages.class::isInstance)
+                .flatMap(frame -> ((ChatFrame.Messages) frame).messages().stream()).toList();
+    }
+
+    private void befriend(Person one, Person other)
+    {
+        chats.handle(one.id, new ChatFrame.Ask(other.github.id(), Optional.empty()));
+        chats.handle(other.id, new ChatFrame.Ask(one.github.id(), Optional.empty()));
+    }
+
+    /** Two friends' conversation. */
+    private UUID talk(Person one, Person other)
+    {
+        befriend(one, other);
+        ChatFrame.Send hi = new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(other.github.id()), "Hi", Optional.empty(), Optional.empty(), ImmutableList.of());
+        return chats.handle(one.id, hi).tells().stream().map(Chats.Tell::frame).filter(ChatFrame.Conversation.class::isInstance)
+                .map(frame -> ((ChatFrame.Conversation) frame).id()).findFirst().orElseThrow();
+    }
+
+    private URI at(String rest)
+    {
+        return URI.create("http://localhost:" + port + "/v1/files/" + rest);
+    }
+
+    private HttpResponse<byte[]> ask(String pass, String method, String rest, byte[] body)
+            throws Exception
+    {
+        return send(HttpRequest.newBuilder(at(rest)).header("Authorization", "Bearer " + pass)
+                .method(method, body.length == 0 ? BodyPublishers.noBody() : BodyPublishers.ofByteArray(body)).build());
+    }
+
+    private static HttpResponse<byte[]> send(HttpRequest request)
+            throws Exception
+    {
+        return TestDevice.CLIENT.send(request, BodyHandlers.ofByteArray());
+    }
+
+    private static int status(Callable<HttpResponse<byte[]>> asked)
+    {
+        try {
+            return asked.call().statusCode();
+        }
+        catch (Exception failed) {
+            throw new AssertionError(failed);
+        }
+    }
+
+    private static String text(HttpResponse<byte[]> response)
+    {
+        assertThat(response.statusCode()).isEqualTo(200);
+        return new String(response.body(), UTF_8);
+    }
+
+    private static byte[] random(int size)
+    {
+        byte[] bytes = new byte[size];
+        new Random(size).nextBytes(bytes);
+        return bytes;
+    }
+
+    private static List<String> onDisk()
+    {
+        try (Stream<Path> there = Files.list(DATA.resolve("files"))) {
+            return there.map(path -> path.getFileName().toString()).sorted().collect(toImmutableList());
+        }
+        catch (IOException failed) {
+            throw new UncheckedIOException(failed);
+        }
+    }
+
+    private static Path folder()
+    {
+        try {
+            return Files.createTempDirectory("shifting-server-files");
+        }
+        catch (IOException failed) {
+            throw new UncheckedIOException(failed);
+        }
+    }
+}

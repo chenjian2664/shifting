@@ -288,6 +288,20 @@ class TestHostileDevices
     }
 
     @Test
+    void aMessageTakesOnlySoManyDifferentEmoji()
+    {
+        String jane = person("jane-example", 1002);
+        String sam = person("sam-example", 1003);
+        befriend(jane, sam);
+        ChatFrame.Send words = send(talk(jane, sam), "See you there");
+        chats.handle(jane, words);
+        jdbc.batchUpdate("INSERT INTO chat_reaction (id, message_id, account_id, emoji, at) VALUES (?, ?, ?, ?, 0)", IntStream.range(0, 20)
+                .mapToObj(index -> new Object[] {words.id() + ":" + index, words.id().toString(), "" + index, "emoji-" + index}).toList());
+        assertThat(chats.handle(sam, new ChatFrame.React(words.id(), "👍", true)).tells()).isEmpty();
+        assertThat(chats.handle(sam, new ChatFrame.React(words.id(), "emoji-3", true)).tells()).isNotEmpty();
+    }
+
+    @Test
     void aGroupsChatAsksTheDatabaseLittleHoweverManyAreInIt()
     {
         String jane = person("jane-example", 1002);
@@ -572,7 +586,7 @@ class TestHostileDevices
         chats.handle(jane, new ChatFrame.NewTopic(topic, group, "Release 1.8"));
         ChatFrame.Send first = send(topic, "Shall we cut it?");
         chats.handle(jane, first);
-        chats.handle(sam, new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), "Yes", Optional.empty(), Optional.of(first.id())));
+        chats.handle(sam, new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), "Yes", Optional.empty(), Optional.of(first.id()), ImmutableList.of()));
         fill(topic, sam, 4_000, "Nightly run");
         long seen = jdbc.queryForObject("SELECT changes FROM chat_conversation WHERE id = ?", Long.class, topic.toString());
         assertThat(statements(() -> devices.removePerson("sam-example@example.com"))).isLessThan(60);
@@ -634,12 +648,12 @@ class TestHostileDevices
 
     private static ChatFrame.Send send(long githubId, String text)
     {
-        return new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(githubId), text, Optional.empty(), Optional.empty());
+        return new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(githubId), text, Optional.empty(), Optional.empty(), ImmutableList.of());
     }
 
     private static ChatFrame.Send send(UUID conversation, String text)
     {
-        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), text, Optional.empty(), Optional.empty());
+        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), text, Optional.empty(), Optional.empty(), ImmutableList.of());
     }
 
     private static <T extends ChatFrame> List<T> told(Chats.Handled handled, String accountId, Class<T> kind)

@@ -61,6 +61,11 @@ import static java.util.Objects.requireNonNull;
         @JsonSubTypes.Type(value = ChatFrame.Pins.class, name = "pins"),
         @JsonSubTypes.Type(value = ChatFrame.Search.class, name = "search"),
         @JsonSubTypes.Type(value = ChatFrame.Searched.class, name = "searched"),
+        @JsonSubTypes.Type(value = ChatFrame.Pass.class, name = "pass"),
+        @JsonSubTypes.Type(value = ChatFrame.Passed.class, name = "passed"),
+        @JsonSubTypes.Type(value = ChatFrame.ListFiles.class, name = "listFiles"),
+        @JsonSubTypes.Type(value = ChatFrame.ListedFiles.class, name = "listedFiles"),
+        @JsonSubTypes.Type(value = ChatFrame.DropFile.class, name = "dropFile"),
         @JsonSubTypes.Type(value = ChatFrame.Accept.class, name = "accept"),
         @JsonSubTypes.Type(value = ChatFrame.Hide.class, name = "hide"),
         @JsonSubTypes.Type(value = ChatFrame.CatchUp.class, name = "catchUp"),
@@ -103,6 +108,15 @@ public sealed interface ChatFrame
     int MAX_HITS = 30;
     /** Messages before the reported one that a report shows. */
     int MAX_BEFORE = 5;
+    /** Files in one message. */
+    int MAX_FILES = 10;
+    /** Bytes in one file. */
+    long MAX_FILE = 20 * 1024 * 1024;
+    int MAX_FILE_NAME = 255;
+    /** Characters of a file's first lines that its message shows. */
+    int MAX_START = 1000;
+    /** Files in one {@link ListedFiles}. */
+    int MAX_FILES_LISTED = 100;
     Pattern REPOSITORY = Pattern.compile("[a-z0-9_.-]{1,100}/[a-z0-9_.-]{1,100}");
     /** The start of a GitHub username. */
     Pattern QUERY = Pattern.compile("[A-Za-z0-9-]{1,39}");
@@ -114,6 +128,8 @@ public sealed interface ChatFrame
     int MAX_LINK_DAYS = 30;
     /** What a group's link carries. */
     Pattern CODE = Pattern.compile("[A-Za-z0-9_-]{22}");
+    /** What lets a device send and get files. */
+    Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     /** A review comment on GitHub. */
     Pattern REVIEW_COMMENT = Pattern.compile("https://github\\.com/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/pull/[1-9][0-9]{0,9}#discussion_r[1-9][0-9]{0,18}");
 
@@ -334,12 +350,13 @@ public sealed interface ChatFrame
      * Server to each of a person's chat devices, on connecting and whenever it changes: their settings, their friends, the requests
      * waiting for their answer, the ones they asked that weren't accepted yet, and who they blocked. A request they asked stays
      * waiting to them for a week however it was answered, unless accepted. Then the GitHub user IDs of this server's {@code admins},
-     * who judge reports; where to email them; the messages this person {@code reported} that are still there; and, for an admin, the
-     * {@code reports}.
+     * who judge reports; where to email them; the messages this person {@code reported} that are still there; for an admin, the
+     * {@code reports}; and how much {@code room} their files have, where the server takes files.
      */
     record State(Privacy privacy, Notifications notifications, List<Person> friends, List<Request> incoming, List<Request> outgoing, List<Person> blocked,
             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Long> admins, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<String> contact,
-            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Reported> reported, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Reports> reports)
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Reported> reported, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Reports> reports,
+            @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Room> room)
             implements FromServer
     {
         public State
@@ -356,6 +373,16 @@ public sealed interface ChatFrame
             requireNonNull(contact, "contact is null").ifPresent(ServerFrame::checkEmail);
             reported = reported == null ? ImmutableList.of() : ImmutableList.copyOf(reported);
             requireNonNull(reports, "reports is null");
+            requireNonNull(room, "room is null");
+        }
+    }
+
+    /** The bytes a person's files take on the server, and the most they may. */
+    record Room(long used, long most)
+    {
+        public Room
+        {
+            checkArgument(used >= 0 && most > 0, "Invalid room");
         }
     }
 
@@ -427,12 +454,14 @@ public sealed interface ChatFrame
             }
         }
 
-        public record Said(GitHubUser from, String text, long sentAt)
+        /** Words, and copies of the files that came with them: of a picture the small one alone, and of any other its name. */
+        public record Said(GitHubUser from, String text, long sentAt, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<File> files)
         {
             public Said
             {
                 requireNonNull(from, "from is null");
-                checkText(text, MAX_TEXT);
+                files = checkFiles(files);
+                checkWords(text, files);
             }
         }
 
@@ -485,10 +514,11 @@ public sealed interface ChatFrame
     /**
      * Device to server: a message, with the ID its app made, to a conversation, or to a GitHub user, which starts their direct
      * conversation. The same ID again is kept once. The device hears it back in {@link Messages}, with its number. In a group's topic it
-     * may go in the {@code thread} under another message.
+     * may go in the {@code thread} under another message. Its {@code files} are on the server before it goes; with one, it needs no words.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
-    record Send(UUID id, Optional<UUID> conversation, @JsonProperty("githubID") Optional<Long> githubId, String text, Optional<UUID> replyTo, Optional<UUID> thread)
+    record Send(UUID id, Optional<UUID> conversation, @JsonProperty("githubID") Optional<Long> githubId, String text, Optional<UUID> replyTo, Optional<UUID> thread,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<File> files)
             implements ChatFrame
     {
         public Send
@@ -497,9 +527,137 @@ public sealed interface ChatFrame
             checkArgument(requireNonNull(conversation, "conversation is null").isPresent() != requireNonNull(githubId, "githubId is null").isPresent(),
                     "A message goes to a conversation or to a GitHub user");
             checkArgument(githubId.orElse(1L) > 0, "Invalid GitHub user ID");
-            checkText(text, MAX_TEXT);
+            files = checkFiles(files);
+            checkWords(text, files);
             requireNonNull(replyTo, "replyTo is null");
             requireNonNull(thread, "thread is null");
+        }
+    }
+
+    /**
+     * A file in a message, by the ID its sender's app sent it to the server under. One that's a picture has a small one beside it there for
+     * the chat to show, and one that's words, such as a log, has the first of them here.
+     */
+    @JsonInclude(JsonInclude.Include.NON_ABSENT)
+    record File(UUID id, String name, long size, Optional<Picture> picture, Optional<Words> words)
+    {
+        public File
+        {
+            requireNonNull(id, "id is null");
+            checkArgument(name != null && !BLANK.matchesAllOf(name) && name.length() <= MAX_FILE_NAME && name.codePoints().noneMatch(File::isMisleading), "Invalid file name");
+            checkArgument(size >= 1 && size <= MAX_FILE, "Invalid file size");
+            requireNonNull(picture, "picture is null");
+            checkArgument(requireNonNull(words, "words is null").isEmpty() || picture.isEmpty(), "A picture has no words");
+        }
+
+        public File withoutWords()
+        {
+            return new File(id, name, size, picture, Optional.empty());
+        }
+
+        /** A path, what can't be read, or marks that turn the reading order around, by which a program can pass for a picture. */
+        private static boolean isMisleading(int point)
+        {
+            return point == '/' || point == '\\' || isUnreadable(point) || point >= 0x202A && point <= 0x202E || point >= 0x2066 && point <= 0x2069;
+        }
+
+        /** Its size in pixels. */
+        public record Picture(int width, int height)
+        {
+            public Picture
+            {
+                checkArgument(width >= 1 && width <= 100_000 && height >= 1 && height <= 100_000, "Invalid picture");
+            }
+        }
+
+        /** Its first lines, and how many it has. */
+        public record Words(String start, int lines)
+        {
+            public Words
+            {
+                checkText(start, MAX_START);
+                checkArgument(lines >= 1, "Invalid lines");
+            }
+        }
+    }
+
+    /** Device to server: may it send and get files? They go over HTTPS, not on this connection, as {@code /v1/files} on the server. */
+    record Pass()
+            implements ChatFrame {}
+
+    /** Server to the device that asked: what it shows with each of those requests, for an hour. */
+    record Passed(String token)
+            implements FromServer
+    {
+        public Passed
+        {
+            checkArgument(token != null && TOKEN.matcher(token).matches(), "Invalid token");
+        }
+    }
+
+    /**
+     * Device to server: the pictures, or the other files, {@code in} a conversation or in all of a group's topics, the newest first; or all
+     * the files its person sent, the largest first. The first page is 0.
+     */
+    @JsonInclude(JsonInclude.Include.NON_ABSENT)
+    record ListFiles(Which which, Optional<UUID> in, int page)
+            implements ChatFrame
+    {
+        public ListFiles
+        {
+            checkArgument(requireNonNull(in, "in is null").isPresent() == (requireNonNull(which, "which is null") != Which.MINE), "Files are in a chat, or its person's");
+            checkArgument(page >= 0 && page <= MAX_LISTED, "Invalid page");
+        }
+
+        public enum Which
+        {
+            @JsonProperty("pictures") PICTURES,
+            @JsonProperty("others") OTHERS,
+            @JsonProperty("mine") MINE
+        }
+    }
+
+    /** Server to the device that asked: a page of those files, and how many there are. */
+    @JsonInclude(JsonInclude.Include.NON_ABSENT)
+    record ListedFiles(ListFiles.Which which, Optional<UUID> in, int page, List<Sent> files, int count)
+            implements FromServer
+    {
+        public ListedFiles
+        {
+            requireNonNull(which, "which is null");
+            requireNonNull(in, "in is null");
+            files = ImmutableList.copyOf(files);
+            checkArgument(files.size() <= MAX_FILES_LISTED, "Too many files");
+        }
+
+        /**
+         * A file, and the message it's in: its ID, its number, who sent it when, for one in a thread the ID of the message whose thread it
+         * is and the number that one is {@code under}, and for one of its person's own the name of the group or the person it went
+         * {@code to}.
+         */
+        @JsonInclude(JsonInclude.Include.NON_ABSENT)
+        public record Sent(File file, UUID conversation, UUID message, long number, Optional<UUID> thread, Optional<Long> under, GitHubUser from, long sentAt, Optional<String> to)
+        {
+            public Sent
+            {
+                requireNonNull(file, "file is null");
+                requireNonNull(conversation, "conversation is null");
+                requireNonNull(message, "message is null");
+                requireNonNull(thread, "thread is null");
+                requireNonNull(under, "under is null");
+                requireNonNull(from, "from is null");
+                requireNonNull(to, "to is null");
+            }
+        }
+    }
+
+    /** Device to server: take back one of its person's files, in a message or not in one yet. A message left with nothing goes with it. */
+    record DropFile(UUID id)
+            implements ChatFrame
+    {
+        public DropFile
+        {
+            requireNonNull(id, "id is null");
         }
     }
 
@@ -775,12 +933,12 @@ public sealed interface ChatFrame
      * group's topic also the message whose {@code thread} it's in, the {@code replies} in its own, the GitHub user IDs of the people it
      * {@code reaches} by naming or answering them or in a thread they're in, the review comment its sender {@code posted} it as on GitHub,
      * and the {@code event} it tells of instead of words. One whose words may be {@code offensive} is covered by an app whose person wants
-     * that and isn't its sender's friend.
+     * that and isn't its sender's friend, and so are the pictures in it, whatever its words.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
     record Message(UUID id, long number, long change, GitHubUser from, String text, boolean offensive, Optional<UUID> replyTo, Optional<UUID> thread,
             Optional<Replies> replies, List<Long> reaches, Optional<String> posted, Optional<Event> event, long sentAt, Optional<Long> editedAt, boolean deleted,
-            List<Reaction> reactions)
+            List<Reaction> reactions, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<File> files)
     {
         public Message
         {
@@ -788,11 +946,12 @@ public sealed interface ChatFrame
             checkArgument(number >= 1 && change >= 1, "Invalid message number or change");
             requireNonNull(from, "from is null");
             requireNonNull(event, "event is null");
+            files = checkFiles(files);
             if (deleted) {
-                checkArgument("".equals(text), "A deleted message has no text");
+                checkArgument("".equals(text) && files.isEmpty(), "A deleted message has nothing in it");
             }
             else if (event.isEmpty() || !"".equals(text)) {
-                checkText(text, MAX_TEXT);
+                checkWords(text, files);
             }
             requireNonNull(replyTo, "replyTo is null");
             requireNonNull(thread, "thread is null");
@@ -1076,6 +1235,23 @@ public sealed interface ChatFrame
     {
         requireNonNull(note, "note is null");
         note.ifPresent(text -> checkText(text, MAX_NOTE));
+    }
+
+    private static List<File> checkFiles(List<File> files)
+    {
+        if (files == null) {
+            return ImmutableList.of();
+        }
+        checkArgument(files.size() <= MAX_FILES && files.stream().map(File::id).distinct().count() == files.size(), "Invalid files");
+        return ImmutableList.copyOf(files);
+    }
+
+    /** What a message says; one with files needs no words. */
+    private static void checkWords(String text, List<File> files)
+    {
+        if (files.isEmpty() || !"".equals(text)) {
+            checkText(text, MAX_TEXT);
+        }
     }
 
     /** Words a person wrote: not blank, and no control characters but line breaks and tabs. */

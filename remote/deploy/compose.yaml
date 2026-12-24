@@ -13,6 +13,8 @@ services:
       SHIFTING_SERVER_BEHIND_PROXY: "true"
       # Where people on the server can write to its admins; empty for nowhere.
       SHIFTING_SERVER_CONTACT: ${SHIFTING_SERVER_CONTACT:-}
+      # Room for the pictures and files each person sends in chat, in MB; 0 for no files at all.
+      SHIFTING_SERVER_MEGABYTES_PER_PERSON: ${SHIFTING_SERVER_MEGABYTES_PER_PERSON:-300}
       # Notifications to closed phones, if this server holds Apple's push key; without it they come through iCloud.
       # SHIFTING_APNS_KEY_FILE: /run/apns.p8
       # SHIFTING_APNS_KEY_ID: your key's ID

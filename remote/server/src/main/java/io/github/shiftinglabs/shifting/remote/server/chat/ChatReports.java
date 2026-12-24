@@ -13,8 +13,11 @@
  */
 package io.github.shiftinglabs.shifting.remote.server.chat;
 
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.File;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Judge;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Judge.Verdict;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Report;
@@ -78,9 +81,10 @@ class ChatReports
     private final ChatConversationRepository conversations;
     private final ChatGroupRepository groups;
     private final ChatGroupMemberRepository groupMembers;
+    private final ChatFiles files;
 
     ChatReports(AccountRepository accounts, ChatReportRepository reports, ChatMessageRepository messages, ChatRequestRepository requests,
-            ChatConversationRepository conversations, ChatGroupRepository groups, ChatGroupMemberRepository groupMembers)
+            ChatConversationRepository conversations, ChatGroupRepository groups, ChatGroupMemberRepository groupMembers, ChatFiles files)
     {
         this.accounts = requireNonNull(accounts, "accounts is null");
         this.reports = requireNonNull(reports, "reports is null");
@@ -89,6 +93,7 @@ class ChatReports
         this.conversations = requireNonNull(conversations, "conversations is null");
         this.groups = requireNonNull(groups, "groups is null");
         this.groupMembers = requireNonNull(groupMembers, "groupMembers is null");
+        this.files = requireNonNull(files, "files is null");
     }
 
     /** The server's admins who have chat, so who judge reports. */
@@ -110,8 +115,12 @@ class ChatReports
             return;
         }
         messageId.map(reports::findByMessageIdAndVerdictNull).orElseGet(() -> reports.findByAboutIdAndMessageIdNullAndVerdictNull(aboutId))
-                .orElseGet(() -> reports.save(new ChatReportEntity(aboutId, messageId, message.flatMap(this::where),
-                        message.map(reported -> lines(accountId, reported)).orElseGet(() -> note(aboutId, accountId, now)), now)))
+                .orElseGet(() -> {
+                    ChatReportEntity first = reports.save(new ChatReportEntity(aboutId, messageId, message.flatMap(this::where),
+                            message.map(reported -> lines(accountId, reported)).orElseGet(() -> note(aboutId, accountId, now)), now));
+                    files.copy(first);
+                    return first;
+                })
                 .add(new By(accountId, report.reason(), report.note().orElse(null), now));
         out.changed.add(accountId);
         tellAdmins(out);
@@ -131,6 +140,7 @@ class ChatReports
         AccountEntity about = accounts.findById(report.getAboutId()).orElseThrow();
         Consumer<ChatReportEntity> end = ended -> {
             ended.judge(judge.verdict(), admin.getId(), now);
+            files.deleteCopies(ImmutableList.of(ended.getId()));
             ended.getBy().forEach(by -> out.changed.add(by.accountId()));
         };
         switch (judge.verdict()) {
@@ -179,7 +189,9 @@ class ChatReports
     /** What an admin's devices hear of the reports. ponytail: reads through all of the last 90 days' done ones, which a server with thousands would page. */
     Reports reports(String adminId)
     {
-        List<ChatReportEntity> waiting = fitting(reports.findByAboutIdNotAndVerdictNullOrderByReportedAtDesc(adminId, Limit.of(Reports.MOST)));
+        List<ChatReportEntity> all = reports.findByAboutIdNotAndVerdictNullOrderByReportedAtDesc(adminId, Limit.of(Reports.MOST));
+        Map<String, Map<String, ImmutableList<File>>> copies = files.copies(all.stream().map(ChatReportEntity::getId).toList());
+        List<ChatReportEntity> waiting = fitting(all, copies);
         List<ChatReportEntity> done = reports.findByAboutIdNotAndVerdictNotNullOrderByJudgedAtDesc(adminId);
         Map<String, AccountEntity> people = accounts.findAllById(Stream.of(
                 Stream.concat(waiting.stream(), done.stream()).map(ChatReportEntity::getAboutId),
@@ -200,7 +212,8 @@ class ChatReports
                                     about.isSuspended(), report.getMessageId().map(id -> there.contains(id) ? Subject.MESSAGE : Subject.DELETED)
                                             .orElse(report.getLines().isEmpty() ? Subject.PERSON : Subject.REQUEST), report.getWhere(),
                                     report.getLines().stream()
-                                            .map(line -> new Reports.Said(github(people.get(line.fromId())), line.text(), line.sentAt()))
+                                            .map(line -> new Reports.Said(github(people.get(line.fromId())), line.text(), line.sentAt(),
+                                                    copies.getOrDefault(report.getId(), ImmutableMap.of()).getOrDefault(line.messageId(), ImmutableList.of())))
                                             .collect(toImmutableList()),
                                     report.getBy().stream()
                                             .map(by -> new Reports.By(github(people.get(by.accountId())), by.reason(), Optional.ofNullable(by.note()), by.at()))
@@ -221,12 +234,13 @@ class ChatReports
     }
 
     /** The first of these, up to {@link #MOST_HEARD}; the rest follow once those are decided. */
-    private static List<ChatReportEntity> fitting(List<ChatReportEntity> waiting)
+    private static List<ChatReportEntity> fitting(List<ChatReportEntity> waiting, Map<String, Map<String, ImmutableList<File>>> copies)
     {
         int count = 0;
         for (int heard = 0; count < waiting.size(); count++) {
             ChatReportEntity report = waiting.get(count);
-            heard += report.getLines().stream().mapToInt(line -> line.text().length()).sum() + report.getBy().size() * ChatFrame.MAX_NOTE;
+            heard += report.getLines().stream().mapToInt(line -> line.text().length()).sum() + report.getBy().size() * ChatFrame.MAX_NOTE +
+                    copies.getOrDefault(report.getId(), ImmutableMap.of()).values().stream().mapToInt(ImmutableList::size).sum() * ChatFrame.MAX_FILE_NAME;
             if (heard > MOST_HEARD) {
                 break;
             }
@@ -237,11 +251,14 @@ class ChatReports
     /** Takes out what's about someone, what they reported, and what they wrote from the copies. */
     void forget(String accountId, Out out)
     {
-        reports.deleteAll(reports.findByAboutId(accountId));
+        List<ChatReportEntity> about = reports.findByAboutId(accountId);
+        files.deleteCopies(about.stream().map(ChatReportEntity::getId).toList());
+        reports.deleteAll(about);
         for (ChatReportEntity report : Stream.concat(reports.reportedBy(accountId).stream(), reports.quoting(accountId).stream()).collect(toImmutableSet())) {
             report.forget(accountId);
             if (report.getBy().isEmpty() && report.getVerdict().isEmpty()) {
                 // Nobody is behind it any more.
+                files.deleteCopies(ImmutableList.of(report.getId()));
                 reports.delete(report);
             }
         }
@@ -278,8 +295,8 @@ class ChatReports
         return Stream.concat(
                 before.reversed().stream()
                         .filter(earlier -> !earlier.isDeleted() && earlier.getEvent().isEmpty())
-                        .map(earlier -> new Line(earlier.getFromId(), Chats.preview(earlier.getText()), earlier.getSentAt())),
-                Stream.of(new Line(message.getFromId(), message.getText(), message.getSentAt())))
+                        .map(earlier -> new Line(earlier.getFromId(), Chats.preview(earlier.getText()), earlier.getSentAt(), earlier.getId())),
+                Stream.of(new Line(message.getFromId(), message.getText(), message.getSentAt(), message.getId())))
                 .collect(toImmutableList());
     }
 
@@ -287,7 +304,7 @@ class ChatReports
     private List<Line> note(String fromId, String toId, long now)
     {
         return requests.findByFromIdAndToIdAndStateInAndAskedAtGreaterThan(fromId, toId, ImmutableSet.of(ChatRequestEntity.State.WAITING), now - Chats.REQUEST_LIFETIME).stream()
-                .flatMap(request -> request.getNote().map(note -> new Line(fromId, note, request.getAskedAt())).stream())
+                .flatMap(request -> request.getNote().map(note -> new Line(fromId, note, request.getAskedAt(), null)).stream())
                 .limit(1)
                 .collect(toImmutableList());
     }

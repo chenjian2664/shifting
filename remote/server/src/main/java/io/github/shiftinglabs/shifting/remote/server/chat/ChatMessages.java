@@ -19,8 +19,11 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.ImmutableSetMultimap;
 import com.google.common.collect.Streams;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.File;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.React;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Send;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
+import io.github.shiftinglabs.shifting.remote.server.chat.Chats.Out;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats.Tell;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatBlockEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatConversationEntity;
@@ -74,6 +77,8 @@ class ChatMessages
     /** What a search looks through at most: so many messages, and so many characters of them. */
     static final int MOST_SEARCHED = 20_000;
     static final int MOST_CHARACTERS_SEARCHED = 1_000_000;
+    /** So many different emoji on a message at most, far more than an app offers: a page of messages has to fit in a frame. */
+    static final int MOST_EMOJI = 20;
 
     private final AccountRepository accounts;
     private final ChatBlockRepository blocks;
@@ -81,9 +86,10 @@ class ChatMessages
     private final ChatMessageRepository messages;
     private final ChatReactionRepository reactions;
     private final ChatReachRepository reaches;
+    private final ChatFiles files;
 
     ChatMessages(AccountRepository accounts, ChatBlockRepository blocks, ChatFriendRepository friends, ChatMessageRepository messages, ChatReactionRepository reactions,
-            ChatReachRepository reaches)
+            ChatReachRepository reaches, ChatFiles files)
     {
         this.accounts = requireNonNull(accounts, "accounts is null");
         this.blocks = requireNonNull(blocks, "blocks is null");
@@ -91,6 +97,7 @@ class ChatMessages
         this.messages = requireNonNull(messages, "messages is null");
         this.reactions = requireNonNull(reactions, "reactions is null");
         this.reaches = requireNonNull(reaches, "reaches is null");
+        this.files = requireNonNull(files, "files is null");
     }
 
     Optional<GitHubUser> github(String accountId)
@@ -120,11 +127,32 @@ class ChatMessages
                 : blocks.findByGithubIdIn(byGitHub.keySet()).stream().collect(toImmutableSetMultimap(block -> byGitHub.get(block.getGithubId()), ChatBlockEntity::getBlockerId));
     }
 
-    /** What a push to someone shows of a message: its start, if they want its text and their app wouldn't cover it. */
-    Optional<String> pushed(ChatPersonEntity them, String fromId, String text)
+    /** What a push to someone shows of a message: its start, or what it has instead of words, if they want its text and their app wouldn't cover it. */
+    Optional<String> pushed(ChatPersonEntity them, String fromId, Send send)
     {
-        boolean covered = them.privacy().cover() && OffensiveWords.in(text) && !friends.existsById(ChatFriendEntity.id(them.getAccountId(), fromId));
-        return them.notifications().showText() && !covered ? Optional.of(Chats.preview(text)) : Optional.empty();
+        boolean covered = them.privacy().cover() && isOffensive(send.text(), send.files()) && !friends.existsById(ChatFriendEntity.id(them.getAccountId(), fromId));
+        return them.notifications().showText() && !covered ? Optional.of(send.text().isEmpty() ? inShort(send.files()) : Chats.preview(send.text())) : Optional.empty();
+    }
+
+    /** Whether a message may offend by its words, or by its files' names or first lines. */
+    private static boolean isOffensive(String text, List<File> files)
+    {
+        return Stream.concat(Stream.of(text), files.stream().flatMap(file -> Stream.of(file.name(), file.words().map(File.Words::start).orElse("")))).anyMatch(OffensiveWords::in);
+    }
+
+    /** What files are, in a few words: a file by its name, and more by what they are, as in "2 pictures and a file". */
+    static String inShort(List<File> files)
+    {
+        long pictures = files.stream().filter(file -> file.picture().isPresent()).count();
+        long others = files.size() - pictures;
+        String shown = pictures == 0 ? "" : pictures == 1 ? "Picture" : pictures + " pictures";
+        if (others == 0) {
+            return shown;
+        }
+        if (pictures == 0) {
+            return others == 1 ? files.getFirst().name() : others + " files";
+        }
+        return shown + " and " + (others == 1 ? "a file" : others + " files");
     }
 
     /** What changed in a conversation since the change a device holds, or its newest page when it holds none or too much changed. */
@@ -174,7 +202,8 @@ class ChatMessages
         List<ChatMessageEntity> pinned = messages.pinned(conversationId).stream().filter(shown).collect(toImmutableList());
         return new ChatFrame.Pins(UUID.fromString(conversationId), Streams.zip(pinned.stream(), heard(pinned).stream(), (message, heard) -> {
             ChatMessageEntity.Pin pin = message.getPin().orElseThrow();
-            return new ChatFrame.Pins.Pinned(with(heard, Chats.preview(heard.text()), heard.reaches()), github(pin.byId()).orElse(GHOST), pin.at());
+            return new ChatFrame.Pins.Pinned(with(heard, Chats.preview(heard.text()), heard.reaches(), heard.files().stream().map(File::withoutWords).toList()),
+                    github(pin.byId()).orElse(GHOST), pin.at());
         }).collect(toImmutableList()));
     }
 
@@ -253,13 +282,15 @@ class ChatMessages
             return messages;
         }
         List<Long> person = github(accountId).map(GitHubUser::id).map(ImmutableList::of).orElse(ImmutableList.of());
-        return messages.stream().map(message -> messageIds.contains(message.id().toString()) ? with(message, message.text(), person) : message).collect(toImmutableList());
+        return messages.stream()
+                .map(message -> messageIds.contains(message.id().toString()) ? with(message, message.text(), person, message.files()) : message)
+                .collect(toImmutableList());
     }
 
-    private static ChatFrame.Message with(ChatFrame.Message message, String text, List<Long> reaches)
+    private static ChatFrame.Message with(ChatFrame.Message message, String text, List<Long> reaches, List<File> files)
     {
         return new ChatFrame.Message(message.id(), message.number(), message.change(), message.from(), text, message.offensive(), message.replyTo(), message.thread(),
-                message.replies(), reaches, message.posted(), message.event(), message.sentAt(), message.editedAt(), message.deleted(), message.reactions());
+                message.replies(), reaches, message.posted(), message.event(), message.sentAt(), message.editedAt(), message.deleted(), message.reactions(), files);
     }
 
     /** Messages in the order given, with who sent each, who reacted how, and what its thread holds. */
@@ -273,17 +304,21 @@ class ChatMessages
         List<String> ids = page.stream().map(ChatMessageEntity::getId).collect(toImmutableList());
         Map<String, List<ChatReactionEntity>> reacted = reactions.findByMessageIdInOrderByAt(ids).stream().collect(Collectors.groupingBy(ChatReactionEntity::getMessageId));
         Map<String, List<ChatMessageRepository.Replies>> replied = messages.replies(ids).stream().collect(Collectors.groupingBy(ChatMessageRepository.Replies::thread));
+        Map<String, ImmutableList<File>> attached = files.of(ids);
         return page.stream()
-                .map(message -> new ChatFrame.Message(
-                        UUID.fromString(message.getId()), message.getNumber(), message.getChange(), github.apply(message.getFromId()).orElse(GHOST), message.getText(),
-                        OffensiveWords.in(message.getText()), message.getReplyTo(), message.getThread().map(UUID::fromString),
-                        replies(replied.getOrDefault(message.getId(), ImmutableList.of()), github),
-                        ImmutableList.of(), message.getPosted(), message.getEvent(), message.getSentAt(), message.getEditedAt(), message.isDeleted(),
-                        reactions(reacted.getOrDefault(message.getId(), ImmutableList.of()), github)))
+                .map(message -> {
+                    List<File> with = attached.getOrDefault(message.getId(), ImmutableList.of());
+                    return new ChatFrame.Message(
+                            UUID.fromString(message.getId()), message.getNumber(), message.getChange(), github.apply(message.getFromId()).orElse(GHOST), message.getText(),
+                            isOffensive(message.getText(), with), message.getReplyTo(), message.getThread().map(UUID::fromString),
+                            replies(replied.getOrDefault(message.getId(), ImmutableList.of()), github),
+                            ImmutableList.of(), message.getPosted(), message.getEvent(), message.getSentAt(), message.getEditedAt(), message.isDeleted(),
+                            reactions(reacted.getOrDefault(message.getId(), ImmutableList.of()), github), with);
+                })
                 .collect(toImmutableList());
     }
 
-    /** A person's one reaction to a message: set, replaced, or taken back. False when it stood so already. */
+    /** A person's one reaction to a message: set, replaced, or taken back. False when it stood so already, or the message has {@link #MOST_EMOJI too many}. */
     boolean react(String accountId, ChatMessageEntity message, React react, long now)
     {
         String id = ChatReactionEntity.id(message.getId(), accountId);
@@ -291,6 +326,10 @@ class ChatMessages
             return false;
         }
         if (react.on()) {
+            Set<String> chosen = reactions.findByMessageIdInOrderByAt(ImmutableList.of(message.getId())).stream().map(ChatReactionEntity::getEmoji).collect(toImmutableSet());
+            if (chosen.size() >= MOST_EMOJI && !chosen.contains(react.emoji())) {
+                return false;
+            }
             reactions.save(new ChatReactionEntity(message.getId(), accountId, react.emoji(), now));
         }
         else {
@@ -299,12 +338,28 @@ class ChatMessages
         return true;
     }
 
-    /** Takes back a message, with its reactions and whom it reached. */
-    void delete(ChatMessageEntity message)
+    /** Puts the files a message came with in it, which leaves its sender less room. */
+    void attach(ChatMessageEntity message, Send send, Out out)
+    {
+        if (!send.files().isEmpty()) {
+            files.attach(message, send.files());
+            out.changed.add(message.getFromId());
+        }
+    }
+
+    void deleteFilesIn(Collection<String> conversationIds)
+    {
+        files.deleteIn(conversationIds);
+    }
+
+    /** Takes back a message, with its reactions, whom it reached, and its files, which leaves its sender more room. */
+    void delete(ChatMessageEntity message, Out out)
     {
         message.delete();
         reactions.deleteByMessageId(message.getId());
         reaches.deleteByMessageId(message.getId());
+        files.deleteOf(message.getId());
+        out.changed.add(message.getFromId());
     }
 
     private static Optional<ChatFrame.Message.Replies> replies(List<ChatMessageRepository.Replies> byPerson, Function<String, Optional<GitHubUser>> github)

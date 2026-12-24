@@ -80,7 +80,7 @@ class TestExamples
         try (Stream<Path> listed = Files.list(EXAMPLES.resolve("chat"))) {
             files = listed.collect(toImmutableList());
         }
-        assertThat(files).hasSize(46);
+        assertThat(files).hasSize(51);
         for (Path file : files) {
             ServerFrame frame = frame(file);
             JsonNode written = MAPPER.readTree(MAPPER.writerFor(ServerFrame.class).writeValueAsBytes(frame));
@@ -139,6 +139,26 @@ class TestExamples
         assertThatThrownBy(() -> MAPPER.readValue(messages.replace("\"deleted\" : false", "\"deleted\" : true"), ServerFrame.class)).isInstanceOf(IOException.class);
         String react = Files.readString(EXAMPLES.resolve("chat/react.json"));
         assertThatThrownBy(() -> MAPPER.readValue(react.replace("👍", "thumbs up"), ServerFrame.class)).isInstanceOf(IOException.class);
+        // One with a file needs no words, but never blank ones. A file has a plain name, a size within the most, and is a picture or has words.
+        assertThat(MAPPER.readValue(send.replace("Looks good. Can we ship it in 1.8?", ""), ServerFrame.class)).isInstanceOf(Chat.class);
+        assertThatThrownBy(() -> MAPPER.readValue(send.replace("Looks good. Can we ship it in 1.8?", "").replace("\"files\"", "\"pictures\""), ServerFrame.class))
+                .isInstanceOf(IOException.class);
+        for (String name : List.of("", " ", "../ci-retry.log", "logs\\\\ci-retry.log", "ci\\nretry.log", "ci-\\u202egol.exe", "x".repeat(ChatFrame.MAX_FILE_NAME + 1))) {
+            assertThatThrownBy(() -> MAPPER.readValue(send.replace("ci-retry.log", name), ServerFrame.class)).isInstanceOf(IOException.class)
+                    .hasMessageContaining("Invalid file name");
+        }
+        for (String size : List.of("0", "-1", "" + (ChatFrame.MAX_FILE + 1))) {
+            assertThatThrownBy(() -> MAPPER.readValue(send.replace("18432,", size + ","), ServerFrame.class)).isInstanceOf(IOException.class)
+                    .hasMessageContaining("Invalid file size");
+        }
+        String both = send.replace("\"mirror-list.png\"", "\"mirror-list.png\", \"words\" : {\"lines\" : 1, \"start\" : \"x\"}");
+        assertThatThrownBy(() -> MAPPER.readValue(both, ServerFrame.class)).isInstanceOf(IOException.class).hasMessageContaining("A picture has no words");
+        String twice = send.replace("05E82C3361", "05E82C3360");
+        assertThatThrownBy(() -> MAPPER.readValue(twice, ServerFrame.class)).isInstanceOf(IOException.class).hasMessageContaining("Invalid files");
+        assertThatThrownBy(() -> MAPPER.readValue(send.replace("1600", "0"), ServerFrame.class)).isInstanceOf(IOException.class).hasMessageContaining("Invalid picture");
+        // What someone sent is in no chat, and the rest is.
+        String listFiles = Files.readString(EXAMPLES.resolve("chat/listFiles.json"));
+        assertThatThrownBy(() -> MAPPER.readValue(listFiles.replace("\"pictures\"", "\"mine\""), ServerFrame.class)).isInstanceOf(IOException.class);
         // A name is one line without space at its ends, a link lasts at most 30 days, and what went to GitHub is a review comment there.
         String rename = Files.readString(EXAMPLES.resolve("chat/rename.json"));
         for (String name : List.of(" Harbor", "", "Har\\nbor", "x".repeat(ChatFrame.MAX_NAME + 1))) {

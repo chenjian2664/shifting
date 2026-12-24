@@ -30,6 +30,7 @@ import static java.util.Objects.requireNonNull;
  * anyone who signs in, up to a number of accounts, whose devices may each send so many messages and megabytes a minute. An invite
  * code's page has Shifting for Mac at the download address, and the page people sign in on links to the privacy address, where there
  * is one: a page that says what this server keeps about them. Chat's settings offer to email the contact address, where there is one.
+ * The pictures and files people send in chat are in a folder of their own, so many megabytes a person; with none, chat is words alone.
  */
 @ConfigurationProperties("shifting.server")
 public record RemoteServerProperties(
@@ -49,6 +50,8 @@ public record RemoteServerProperties(
         @DefaultValue("500") int maxAccounts,
         @DefaultValue("3000") int messagesPerMinute,
         @DefaultValue("120") int megabytesPerMinute,
+        @DefaultValue("./data/files") String files,
+        @DefaultValue("300") int megabytesPerPerson,
         @DefaultValue("") String googleClientId,
         @DefaultValue("") String googleClientSecret,
         @DefaultValue("") String githubClientId,
@@ -81,6 +84,8 @@ public record RemoteServerProperties(
         checkArgument(maxAccounts > 0, "SHIFTING_SERVER_MAX_ACCOUNTS must be positive");
         checkArgument(messagesPerMinute > 0, "SHIFTING_SERVER_MESSAGES_PER_MINUTE must be positive");
         checkArgument(megabytesPerMinute > 0, "SHIFTING_SERVER_MEGABYTES_PER_MINUTE must be positive");
+        requireNonNull(files, "files is null");
+        checkArgument(megabytesPerPerson >= 0, "SHIFTING_SERVER_MEGABYTES_PER_PERSON can't be negative");
         checkArgument(googleClientId.isBlank() == googleClientSecret.isBlank(), "Set both of SHIFTING_GOOGLE_CLIENT_ID and SHIFTING_GOOGLE_CLIENT_SECRET, or neither");
         checkArgument(githubClientId.isBlank() == githubClientSecret.isBlank(), "Set both of SHIFTING_GITHUB_CLIENT_ID and SHIFTING_GITHUB_CLIENT_SECRET, or neither");
         checkArgument(signup == Signup.INVITE || !googleClientId.isBlank() || !githubClientId.isBlank(),

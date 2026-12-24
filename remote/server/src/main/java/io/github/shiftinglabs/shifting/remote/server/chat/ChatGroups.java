@@ -190,7 +190,7 @@ class ChatGroups
             });
             case ChatFrame.Delete delete -> message(delete.id())
                     .filter(message -> message.getFromId().equals(accountId) || member(topic.getGroupId().orElseThrow(), accountId).orElseThrow().isAdmin())
-                    .ifPresent(message -> takeBack(message, out));
+                    .ifPresent(message -> change(message, () -> talk.delete(message, out), out));
             case ChatFrame.React react -> message(react.id()).filter(message -> talk.react(accountId, message, react, now)).ifPresent(message -> changed(topic, message, out));
             case ChatFrame.Pin pin -> message(pin.id()).filter(message -> talk.pin(message, accountId, pin.pinned(), now)).ifPresent(message -> {
                 if (pin.pinned()) {
@@ -220,12 +220,12 @@ class ChatGroups
         return true;
     }
 
-    /** Takes back a message in a topic, which everyone hears; false when it's in no topic. */
-    boolean takeBack(ChatMessageEntity message, Out out)
+    /** One change to a message in a topic, or taking it back, which everyone hears; false when it's in no topic, and then nothing changed. */
+    boolean change(ChatMessageEntity message, Runnable apply, Out out)
     {
         Optional<ChatConversationEntity> topic = conversations.findById(message.getConversationId()).filter(conversation -> conversation.getGroupId().isPresent());
         topic.ifPresent(in -> {
-            talk.delete(message);
+            apply.run();
             changed(in, message, out);
         });
         return topic.isPresent();
@@ -383,6 +383,7 @@ class ChatGroups
         if (left.isEmpty()) {
             List<String> ids = topics(group).stream().map(ChatConversationEntity::getId).collect(toImmutableList());
             groups.delete(group);
+            talk.deleteFilesIn(ids);
             reaches.deleteIn(ids);
             reactions.deleteIn(ids);
             messages.deleteIn(ids);
@@ -459,6 +460,7 @@ class ChatGroups
             under.changed(topic.nextChange());
         });
         ChatMessageEntity kept = messages.save(message);
+        talk.attach(kept, send, out);
         List<ChatMemberEntity> seats = members.findByConversationId(topic.getId());
         List<ChatMemberEntity> back = seats.stream().filter(seat -> !seat.isListed()).collect(toImmutableList());
         seats.forEach(seat -> seat.list(true));
@@ -483,14 +485,15 @@ class ChatGroups
         tellViews(topic, seats, out);
         tell(topic, seats, Stream.concat(first.stream(), Stream.of(kept)).toList(), out);
         tellPins(topic, back, out);
-        alert(accountId, kept, topic, logins.keySet(), reached, blockers, out);
+        alert(accountId, send, kept, topic, logins.keySet(), reached, blockers, out);
     }
 
     /**
      * The phones of whoever it reaches hear it, and of whoever hears every message of the groups they didn't mute, unless it's in a thread or
      * they blocked its sender.
      */
-    private void alert(String accountId, ChatMessageEntity message, ChatConversationEntity topic, Set<String> inGroup, Set<String> reached, Set<String> blockers, Out out)
+    private void alert(String accountId, Send send, ChatMessageEntity message, ChatConversationEntity topic, Set<String> inGroup, Set<String> reached, Set<String> blockers,
+            Out out)
     {
         ChatGroupEntity group = group(topic);
         String from = talk.github(accountId).orElseThrow().login();
@@ -503,7 +506,7 @@ class ChatGroups
             if (!id.equals(accountId) && !blockers.contains(id) &&
                     (reached.contains(id) ? wants.mentions() : wants.groups() && !muted.contains(id) && message.getThread().isEmpty())) {
                 out.alerts.add(new Alert(id, UUID.fromString(topic.getId()), UUID.fromString(message.getId()), from, Optional.of(group.getName()),
-                        talk.pushed(them, accountId, message.getText())));
+                        talk.pushed(them, accountId, send)));
             }
         }
     }

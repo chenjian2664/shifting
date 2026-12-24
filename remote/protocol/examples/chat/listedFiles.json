@@ -1,0 +1,49 @@
+{
+  "frame" : {
+    "count" : 2,
+    "files" : [
+      {
+        "conversation" : "3F2504E0-4F89-41D3-9A0C-0305E82C3310",
+        "file" : {
+          "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3362",
+          "name" : "staging-heap.zip",
+          "size" : 19922944
+        },
+        "from" : {
+          "id" : 1003,
+          "login" : "sam-example"
+        },
+        "message" : "3F2504E0-4F89-41D3-9A0C-0305E82C3370",
+        "number" : 8,
+        "sentAt" : 2000000300000,
+        "to" : "jane-example"
+      },
+      {
+        "conversation" : "3F2504E0-4F89-41D3-9A0C-0305E82C3322",
+        "file" : {
+          "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3360",
+          "name" : "mirror-list.png",
+          "picture" : {
+            "height" : 1000,
+            "width" : 1600
+          },
+          "size" : 184320
+        },
+        "from" : {
+          "id" : 1003,
+          "login" : "sam-example"
+        },
+        "message" : "3F2504E0-4F89-41D3-9A0C-0305E82C3371",
+        "number" : 9,
+        "sentAt" : 2000000200000,
+        "thread" : "3F2504E0-4F89-41D3-9A0C-0305E82C3372",
+        "to" : "example/harbor",
+        "under" : 2
+      }
+    ],
+    "kind" : "listedFiles",
+    "page" : 0,
+    "which" : "mine"
+  },
+  "type" : "chat"
+}

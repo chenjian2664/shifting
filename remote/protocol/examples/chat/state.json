@@ -106,6 +106,17 @@
               "text" : "I can review it today."
             },
             {
+              "files" : [
+                {
+                  "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3363",
+                  "name" : "mirror-list.png",
+                  "picture" : {
+                    "height" : 1000,
+                    "width" : 1600
+                  },
+                  "size" : 184320
+                }
+              ],
               "from" : {
                 "id" : 1005,
                 "login" : "lee-example"
@@ -122,6 +133,10 @@
           }
         }
       ]
+    },
+    "room" : {
+      "most" : 300000000,
+      "used" : 20125696
     }
   },
   "type" : "chat"

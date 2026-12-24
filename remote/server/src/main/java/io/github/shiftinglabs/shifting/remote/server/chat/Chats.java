@@ -27,16 +27,19 @@ import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Cancel;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.CatchUp;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Conversation.Status;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Delete;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.DropFile;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Edit;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Find;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Found;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.FromServer;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Hide;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Judge;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.ListFiles;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Message.Event;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Mute;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.OfGroups;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Older;
+import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Pass;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Person;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Pin;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.PinChat;
@@ -56,6 +59,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.server.RemoteServerProperties;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatBlockEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatConversationEntity;
+import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatFileEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatFriendEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatGroupMemberEntity;
 import io.github.shiftinglabs.shifting.remote.server.chat.entity.ChatMemberEntity;
@@ -147,12 +151,13 @@ public class Chats
     private final ChatMessages talk;
     private final ChatGroups groups;
     private final ChatReports reports;
+    private final ChatFiles files;
     private final RemoteServerProperties properties;
     private final Clock clock;
 
     public Chats(AccountRepository accounts, InviteCodeRepository inviteCodes, ChatPersonRepository people, ChatFriendRepository friends, ChatRequestRepository requests,
             ChatBlockRepository blocks, ChatConversationRepository conversations, ChatGroupMemberRepository groupMembers, ChatMemberRepository members,
-            ChatMessageRepository messages, ChatReactionRepository reactions, ChatMessages talk, ChatGroups groups, ChatReports reports,
+            ChatMessageRepository messages, ChatReactionRepository reactions, ChatMessages talk, ChatGroups groups, ChatReports reports, ChatFiles files,
             RemoteServerProperties properties, Clock clock)
     {
         this.accounts = requireNonNull(accounts, "accounts is null");
@@ -169,6 +174,7 @@ public class Chats
         this.talk = requireNonNull(talk, "talk is null");
         this.groups = requireNonNull(groups, "groups is null");
         this.reports = requireNonNull(reports, "reports is null");
+        this.files = requireNonNull(files, "files is null");
         this.properties = requireNonNull(properties, "properties is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
@@ -276,7 +282,8 @@ public class Chats
                 reports.admins().stream().map(admin -> admin.getGitHub().orElseThrow().id()).collect(toImmutableList()),
                 Optional.of(properties.contact()).filter(contact -> !contact.isEmpty()),
                 reports.reported(accountId),
-                account.filter(AccountEntity::isAdmin).map(admin -> reports.reports(accountId))));
+                account.filter(AccountEntity::isAdmin).map(admin -> reports.reports(accountId)),
+                files.room(accountId)));
     }
 
     /** Whether someone turned chat on here, so others may count on meeting them there. */
@@ -338,7 +345,7 @@ public class Chats
         if (frame instanceof Delete delete) {
             reports.deleted(delete.id(), out);
         }
-        if (frame instanceof Send send && resent(accountId, send, out) || groups.talk(accountId, frame, now, out)) {
+        if (frame instanceof Send send && (resent(accountId, send, out) || !files.here(accountId, send.files())) || groups.talk(accountId, frame, now, out)) {
             return out.handled();
         }
         switch (frame) {
@@ -396,7 +403,7 @@ public class Chats
             case Edit edit -> own(accountId, edit.id())
                     .filter(message -> mayTouch(accountId, message))
                     .ifPresent(message -> change(message, () -> message.edit(edit.text(), now), out));
-            case Delete delete -> own(accountId, delete.id()).ifPresent(message -> change(message, () -> talk.delete(message), out));
+            case Delete delete -> own(accountId, delete.id()).ifPresent(message -> change(message, () -> talk.delete(message, out), out));
             case React react -> react(accountId, react, now, out);
             case Read read -> seat(read.conversation().toString(), accountId).ifPresent(seat -> {
                 long upTo = Math.min(read.number(), seat.conversation().getMessages());
@@ -431,9 +438,13 @@ public class Chats
             case Older older -> seat(older.conversation().toString(), accountId).filter(seat -> status(seat) != Status.HIDDEN)
                     .ifPresent(seat -> out.answers.add(talk.older(seat.conversation().getId(), accountId, older)));
             case Search search -> out.answers.add(talk.search(accountId, search, conversations.findAllById(searchable(accountId, search.in()))));
+            case ListFiles list -> out.answers.add(files.list(accountId, list, list.in().isPresent() ? searchable(accountId, list.in()) : ImmutableSet.of()));
+            case DropFile drop -> files.own(accountId, drop.id()).ifPresent(file -> drop(file, out));
             case OfGroups asked -> groups.handle(accountId, asked, now, out);
             // Only a group's message has a thread, which talk() took.
             case Posted ignored -> {}
+            // It's for the device, not its person.
+            case Pass ignored -> {}
             case FromServer ignored -> throw new IllegalArgumentException("Only the server says this");
         }
         return out.handled();
@@ -461,7 +472,9 @@ public class Chats
         requests.deleteNaming(accountId);
         // Not the others' blocks of them, which hold should they come back.
         blocks.deleteBy(accountId);
+        files.forget(accountId);
         if (!conversationIds.isEmpty()) {
+            files.deleteIn(conversationIds);
             reactions.deleteIn(conversationIds);
             messages.deleteIn(conversationIds);
             members.deleteIn(conversationIds);
@@ -470,11 +483,13 @@ public class Chats
         return out.handled();
     }
 
-    /** Takes out the reports that were done long ago. */
+    /** Takes out the reports that were done long ago, and the files no message named. */
     @Transactional
     public void tidy()
     {
-        reports.tidy(clock.millis());
+        long now = clock.millis();
+        reports.tidy(now);
+        files.tidy(now);
     }
 
     private void block(String accountId, AccountEntity other, long now, Out out)
@@ -575,8 +590,8 @@ public class Chats
 
     /**
      * A message to one person. Writing back accepts a request and brings a hidden conversation back. It's withheld when the
-     * other blocked the sender, or, before the other accepted, when it isn't the sender's first or the other's privacy turns it
-     * away. The other's phones hear it unless it's withheld, a request, muted, or they turned direct messages off.
+     * other blocked the sender, or, before the other accepted, when it isn't the sender's first, has files, or the other's privacy
+     * turns it away. The other's phones hear it unless it's withheld, a request, muted, or they turned direct messages off.
      */
     private void send(String accountId, Send send, long now, Out out)
     {
@@ -596,7 +611,8 @@ public class Chats
         String otherId = seat.theirs().getAccountId();
         boolean open = friends.existsById(ChatFriendEntity.id(accountId, otherId)) || seat.theirs().isAccepted();
         boolean withheld = talk.blocked(otherId, accountId) ||
-                !open && (messages.existsByConversationIdAndFromIdAndWithheldFalseAndEventNull(conversationId, accountId) || !mayMessage(otherId, accountId));
+                !open && (!send.files().isEmpty() || messages.existsByConversationIdAndFromIdAndWithheldFalseAndEventNull(conversationId, accountId) ||
+                        !mayMessage(otherId, accountId));
         if (withheld && messages.withheld(conversationId, accountId, Limit.of(MOST_WITHHELD)).size() == MOST_WITHHELD) {
             return;
         }
@@ -605,9 +621,10 @@ public class Chats
                 .isPresent());
         ChatMessageEntity message = new ChatMessageEntity(send.id(), conversationId, seat.conversation().nextNumber(), seat.conversation().nextChange(),
                 accountId, send.text(), replyTo, now, withheld);
+        talk.attach(message, send, out);
         say(seat, message, out);
         if (!withheld && open) {
-            ring(seat, message, talk.pushed(person(otherId), accountId, send.text()), out);
+            ring(seat, message, talk.pushed(person(otherId), accountId, send), out);
         }
     }
 
@@ -759,9 +776,28 @@ public class Chats
     /** Takes back a message, in a group's topic or a direct conversation. */
     private void takeBack(ChatMessageEntity message, Out out)
     {
-        if (!groups.takeBack(message, out)) {
-            change(message, () -> talk.delete(message), out);
+        Runnable delete = () -> talk.delete(message, out);
+        if (!groups.change(message, delete, out)) {
+            change(message, delete, out);
         }
+    }
+
+    /** Takes back a file, and with it a message that has nothing else in it. */
+    private void drop(ChatFileEntity file, Out out)
+    {
+        Optional<ChatMessageEntity> message = file.getMessageId().map(id -> messages.findById(id).orElseThrow());
+        if (message.filter(in -> in.getText().isEmpty() && files.isOnlyOne(file)).isPresent()) {
+            reports.deleted(UUID.fromString(message.get().getId()), out);
+            takeBack(message.get(), out);
+            return;
+        }
+        Runnable delete = () -> files.delete(ImmutableList.of(file));
+        message.ifPresentOrElse(in -> {
+            if (!groups.change(in, delete, out)) {
+                change(in, delete, out);
+            }
+        }, delete);
+        out.changed.add(file.getAccountId());
     }
 
     /** Whether someone may change or react to a message: in a conversation open to them, unless the other blocked them; and what only they see, always. */

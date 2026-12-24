@@ -9,15 +9,28 @@
 }
 # Let's Encrypt certificate for the server's domain; WebSocket connections pass through as they are.
 {$SHIFTING_SERVER_HOST} {
-	# The largest thing anyone sends is an invite code, in a form. It goes on to the server only once all of it is here.
-	request_body {
-		max_size 16KB
-	}
 	header Strict-Transport-Security max-age=31536000
-	reverse_proxy server:8080 {
-		request_buffers 16KB
-		# While the server starts again, whoever comes waits here and is let in at once, instead of trying again later.
-		lb_try_duration 40s
-		lb_try_interval 1s
+	# The pictures and files of chat come in pieces of 256 KB at most. They go on as they come: the server reads none of one whose sender it
+	# doesn't know, and holding them here would let anyone fill the memory.
+	handle /v1/files/* {
+		request_body {
+			max_size 300KB
+		}
+		reverse_proxy server:8080 {
+			lb_try_duration 40s
+			lb_try_interval 1s
+		}
+	}
+	# The largest thing anyone else sends is an invite code, in a form. The server gets it once it's whole.
+	handle {
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy server:8080 {
+			request_buffers 16KB
+			# While the server starts again, whoever comes waits here and is let in at once, instead of trying again later.
+			lb_try_duration 40s
+			lb_try_interval 1s
+		}
 	}
 }

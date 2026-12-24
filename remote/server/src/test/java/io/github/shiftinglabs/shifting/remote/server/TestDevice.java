@@ -86,7 +86,7 @@ final class TestDevice
     private final BlockingQueue<Account> accounts = new LinkedBlockingQueue<>();
     private final BlockingQueue<People> people = new LinkedBlockingQueue<>();
     private final BlockingQueue<ChatFrame.State> chats = new LinkedBlockingQueue<>();
-    /** Conversations, messages and catch-ups, as they come. */
+    /** Conversations, messages, catch-ups and answers about them, as they come. */
     private final BlockingQueue<ChatFrame> talk = new LinkedBlockingQueue<>();
     final List<ServerFrame> log = Collections.synchronizedList(new ArrayList<>());
     /** Each frame as the server wrote it. */
@@ -469,6 +469,7 @@ final class TestDevice
                     case Chat(ChatFrame.Group group) -> talk.add(group);
                     case Chat(ChatFrame.Gone gone) -> talk.add(gone);
                     case Chat(ChatFrame.Linked linked) -> talk.add(linked);
+                    case Chat(ChatFrame.Passed passed) -> talk.add(passed);
                     case ServerFrame frame -> frames.add(frame);
                 }
             }

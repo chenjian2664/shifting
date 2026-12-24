@@ -14,8 +14,10 @@
 package io.github.shiftinglabs.shifting.remote.server;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.remote.server.chat.ChatFiles;
 import jakarta.servlet.Filter;
 import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.websocket.DeploymentException;
@@ -24,11 +26,17 @@ import jakarta.websocket.HandshakeResponse;
 import jakarta.websocket.server.HandshakeRequest;
 import jakarta.websocket.server.ServerContainer;
 import jakarta.websocket.server.ServerEndpointConfig;
+import org.apache.catalina.connector.Request;
+import org.apache.catalina.connector.Response;
+import org.apache.catalina.valves.ValveBase;
+import org.apache.coyote.ActionCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
+import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -36,6 +44,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.context.ServletContextAware;
 
+import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -63,14 +72,16 @@ public class SocketConfiguration
     private final RemoteServerProperties properties;
     private final Devices devices;
     private final SetupLine setupLine;
+    private final ChatFiles files;
     private ServletContext servletContext;
 
-    public SocketConfiguration(ServerSocket socket, RemoteServerProperties properties, Devices devices, SetupLine setupLine)
+    public SocketConfiguration(ServerSocket socket, RemoteServerProperties properties, Devices devices, SetupLine setupLine, ChatFiles files)
     {
         this.socket = requireNonNull(socket, "socket is null");
         this.properties = requireNonNull(properties, "properties is null");
         this.devices = requireNonNull(devices, "devices is null");
         this.setupLine = requireNonNull(setupLine, "setupLine is null");
+        this.files = requireNonNull(files, "files is null");
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -97,6 +108,27 @@ public class SocketConfiguration
         return filter;
     }
 
+    /**
+     * Ends the connection of whoever is still sending what nothing here reads. Tomcat would wait a minute for the rest of it, so a few
+     * hundred requests that never finish took every thread it has.
+     */
+    @Bean
+    public static WebServerFactoryCustomizer<TomcatServletWebServerFactory> unread()
+    {
+        return server -> server.addEngineValves(new ValveBase(true)
+        {
+            @Override
+            public void invoke(Request request, Response response)
+                    throws IOException, ServletException
+            {
+                getNext().invoke(request, response);
+                if (!request.isFinished()) {
+                    request.getCoyoteRequest().action(ActionCode.DISABLE_SWALLOW_INPUT, null);
+                }
+            }
+        });
+    }
+
     private Optional<String> address(List<String> forwarded)
     {
         return properties.behindProxy() ? Limits.forwarded(forwarded) : Optional.empty();
@@ -111,6 +143,8 @@ public class SocketConfiguration
     @Override
     public void afterSingletonsInstantiated()
     {
+        // No request comes in until this is done.
+        files.sweep();
         ServerContainer container = (ServerContainer) servletContext.getAttribute(ServerContainer.class.getName());
         checkState(container != null, "The web server has no WebSocket container");
         ServerEndpointConfig endpoint = ServerEndpointConfig.Builder.create(ServerSocket.class, PATH)

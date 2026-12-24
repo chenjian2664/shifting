@@ -240,6 +240,7 @@ class TestServerSocket
     static void database(DynamicPropertyRegistry registry)
     {
         registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DATA.resolve("server.db") + "?journal_mode=WAL&busy_timeout=30000");
+        registry.add("shifting.server.files", () -> DATA.resolve("files").toString());
     }
 
     /** The system clock, moved on by tests that need a day to pass. */
@@ -1347,7 +1348,7 @@ class TestServerSocket
         TestDevice sam = chatter(SAM, SAM_GITHUB);
         assertThat(sam.chat(any -> true))
                 .isEqualTo(new ChatFrame.State(Privacy.DEFAULT, Notifications.DEFAULT, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
-                        ImmutableList.of(), Optional.of("admins@example.com"), ImmutableList.of(), Optional.empty()));
+                        ImmutableList.of(), Optional.of("admins@example.com"), ImmutableList.of(), Optional.empty(), Optional.of(new ChatFrame.Room(0, 300_000_000))));
 
         // A search finds people by the start of their username, letter case aside.
         jane.send(new Chat(new ChatFrame.Find("SAM")));
@@ -1485,7 +1486,7 @@ class TestServerSocket
         assertThat(started.members()).extracting(Member::github).containsExactly(SAM_GITHUB, JANE_GITHUB);
         ChatFrame.Message first = sam.talk(ChatFrame.Messages.class, any -> true).messages().getFirst();
         assertThat(first).isEqualTo(new ChatFrame.Message(hi.id(), 1, 1, JANE_GITHUB, hi.text(), false, Optional.empty(), Optional.empty(), Optional.empty(),
-                ImmutableList.of(), Optional.empty(), Optional.empty(), first.sentAt(), Optional.empty(), false, ImmutableList.of()));
+                ImmutableList.of(), Optional.empty(), Optional.empty(), first.sentAt(), Optional.empty(), false, ImmutableList.of(), ImmutableList.of()));
         assertThat(jane.talk(ChatFrame.Messages.class, any -> true).messages()).containsExactly(first);
 
         // A resend, as after a dropped connection, is kept once: only its sender's devices hear it again.
@@ -1496,7 +1497,8 @@ class TestServerSocket
         // Replies keep the order the server took them in.
         UUID conversation = started.id();
         for (int index = 1; index <= 3; index++) {
-            sam.send(new Chat(new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), "Reply " + index, Optional.of(hi.id()), Optional.empty())));
+            sam.send(new Chat(new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), "Reply " + index, Optional.of(hi.id()), Optional.empty(),
+                    ImmutableList.of())));
         }
         List<ChatFrame.Message> replies = new ArrayList<>();
         while (replies.size() < 3) {
@@ -1569,13 +1571,13 @@ class TestServerSocket
             gone = sam.presence();
         }
         while (!gone.deviceId().equals(phone.id) || gone.state() != Presence.State.AWAY);
-        ChatFrame.Send plain = new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), "Ship it in 1.8?", Optional.empty(), Optional.empty());
+        ChatFrame.Send plain = send(conversation, "Ship it in 1.8?");
         jane.send(new Chat(plain));
         await(() -> pushes.chats.size() == 1);
         assertThat(pushes.chats).containsExactly(new Chats.Alert(chatId(SAM_GITHUB), conversation, plain.id(), "jane-example", Optional.empty(), Optional.empty()));
         sam.send(new Chat(new ChatFrame.Settings(Privacy.DEFAULT, new Notifications(true, true, false, true))));
         sam.chat(state -> state.notifications().showText());
-        ChatFrame.Send shown = new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), "x".repeat(600), Optional.empty(), Optional.empty());
+        ChatFrame.Send shown = send(conversation, "x".repeat(600));
         jane.send(new Chat(shown));
         await(() -> pushes.chats.size() == 2);
         assertThat(pushes.chats.get(1).text()).contains("x".repeat(500) + "…");
@@ -1583,12 +1585,12 @@ class TestServerSocket
         // Muted, or with direct messages off, nothing is pushed.
         sam.send(new Chat(new ChatFrame.Mute(conversation, true)));
         sam.talk(ChatFrame.Conversation.class, ChatFrame.Conversation::muted);
-        jane.send(new Chat(new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), "Muted", Optional.empty(), Optional.empty())));
+        jane.send(new Chat(send(conversation, "Muted")));
         sam.talk(ChatFrame.Messages.class, heard -> heard.messages().getFirst().text().equals("Muted"));
         sam.send(new Chat(new ChatFrame.Mute(conversation, false)));
         sam.send(new Chat(new ChatFrame.Settings(Privacy.DEFAULT, new Notifications(false, true, false, true))));
         sam.chat(state -> !state.notifications().direct());
-        jane.send(new Chat(new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), "Off", Optional.empty(), Optional.empty())));
+        jane.send(new Chat(send(conversation, "Off")));
         sam.talk(ChatFrame.Messages.class, heard -> heard.messages().getFirst().text().equals("Off"));
         Thread.sleep(200);
         assertThat(pushes.chats).hasSize(2);
@@ -1832,7 +1834,7 @@ class TestServerSocket
         assertThat(told(named, sam, ChatFrame.Messages.class).getLast().messages().getLast().reaches()).containsExactly(SAM_GITHUB.id());
 
         // A reply in the thread shows under its first message, counts for Jane, who wrote that, and leaves Lee's unread count alone.
-        ChatFrame.Send reply = new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), "Looks right.", Optional.empty(), Optional.of(first.id()));
+        ChatFrame.Send reply = inThread(topic, "Looks right.", first.id());
         Chats.Handled replied = chats.handle(sam, reply);
         assertThat(told(replied, jane, ChatFrame.Conversation.class).getLast()).extracting(ChatFrame.Conversation::unread, ChatFrame.Conversation::mentions).containsExactly(1, 1);
         assertThat(told(replied, lee, ChatFrame.Conversation.class).getLast().unread()).isEqualTo(2);
@@ -1842,7 +1844,7 @@ class TestServerSocket
         assertThat(heard.getLast().thread()).contains(first.id());
 
         // Under a reply it goes to the same thread, which now reaches Sam too; a topic's older messages leave the thread out, and the thread has its own.
-        Chats.Handled again = chats.handle(jane, new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), "Thanks", Optional.empty(), Optional.of(reply.id())));
+        Chats.Handled again = chats.handle(jane, inThread(topic, "Thanks", reply.id()));
         assertThat(again.alerts()).extracting(Chats.Alert::accountId).containsExactly(sam);
         assertThat(only(chats.handle(lee, new ChatFrame.Older(topic, Optional.empty(), 100)), ChatFrame.Messages.class).messages())
                 .extracting(ChatFrame.Message::number).containsExactly(1L, 2L);
@@ -1925,7 +1927,7 @@ class TestServerSocket
         chats.handle(jane, new ChatFrame.NewTopic(topic, group, "Release 1.8"));
         ChatFrame.Send cut = send(topic, "The cut is tomorrow at 10:00 UTC");
         chats.handle(jane, cut);
-        ChatFrame.Send reply = new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), "Got it", Optional.empty(), Optional.of(cut.id()));
+        ChatFrame.Send reply = inThread(topic, "Got it", cut.id());
         chats.handle(jane, reply);
         assertThat(chats.handle(jane, new ChatFrame.Pin(reply.id(), true)).tells()).isEmpty();
         chats.handle(jane, new ChatFrame.Pin(cut.id(), true));
@@ -1956,7 +1958,7 @@ class TestServerSocket
         chats.handle(jane, new ChatFrame.NewTopic(topic, group, "backoff"));
         ChatFrame.Send first = send(topic, "Two ways to wait");
         chats.handle(sam, first);
-        chats.handle(sam, new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), "A backoff with jitter", Optional.empty(), Optional.of(first.id())));
+        chats.handle(sam, inThread(topic, "A backoff with jitter", first.id()));
 
         // The newest first, letter case aside, and where a reply's thread is.
         ChatFrame.Searched found = search(jane, "backoff", Optional.empty(), 0);
@@ -2027,7 +2029,9 @@ class TestServerSocket
         TestDevice admin = chatAdmin();
         TestDevice jane = chatter(JANE, JANE_GITHUB);
         TestDevice sam = chatter(SAM, SAM_GITHUB);
-        befriend(chatId(JANE_GITHUB), chatId(SAM_GITHUB));
+        jane.send(new Chat(new ChatFrame.Ask(SAM_GITHUB.id(), Optional.empty())));
+        sam.chat(state -> !state.incoming().isEmpty());
+        sam.send(new Chat(new ChatFrame.Ask(JANE_GITHUB.id(), Optional.empty())));
         assertThat(jane.chat(state -> !state.friends().isEmpty()).admins()).containsExactly(ADMIN_GITHUB.id());
         UUID group = UUID.randomUUID();
         jane.send(new Chat(new ChatFrame.NewGroup(group, "example/harbor", ImmutableList.of(SAM_GITHUB.id()))));
@@ -2134,7 +2138,7 @@ class TestServerSocket
         chats.handle(sam, new ChatFrame.NewTopic(topic, group, "example/harbor#482"));
         ChatFrame.Send first = send(topic, "Two ways to wait");
         chats.handle(jane, first);
-        ChatFrame.Send rude = new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), "Nobody asked you.", Optional.empty(), Optional.of(first.id()));
+        ChatFrame.Send rude = inThread(topic, "Nobody asked you.", first.id());
         chats.handle(sam, rude);
         chats.handle(jane, report(rude.id(), "", false));
         chats.handle(sam, new ChatFrame.Edit(rude.id(), "Thanks!"));
@@ -2324,12 +2328,17 @@ class TestServerSocket
 
     private static ChatFrame.Send send(GitHubUser to, String text)
     {
-        return new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(to.id()), text, Optional.empty(), Optional.empty());
+        return new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(to.id()), text, Optional.empty(), Optional.empty(), ImmutableList.of());
     }
 
     private static ChatFrame.Send send(UUID conversation, String text)
     {
-        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), text, Optional.empty(), Optional.empty());
+        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), text, Optional.empty(), Optional.empty(), ImmutableList.of());
+    }
+
+    private static ChatFrame.Send inThread(UUID topic, String text, UUID first)
+    {
+        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), text, Optional.empty(), Optional.of(first), ImmutableList.of());
     }
 
     /** What every chat device of this person heard, of this kind, with what it caught up on after. */

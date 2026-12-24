@@ -1,6 +1,26 @@
 {
   "frame" : {
     "conversation" : "3F2504E0-4F89-41D3-9A0C-0305E82C3310",
+    "files" : [
+      {
+        "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3360",
+        "name" : "mirror-list.png",
+        "picture" : {
+          "height" : 1000,
+          "width" : 1600
+        },
+        "size" : 184320
+      },
+      {
+        "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3361",
+        "name" : "ci-retry.log",
+        "size" : 18432,
+        "words" : {
+          "lines" : 214,
+          "start" : "10:41:07  sa-1  try 1  503  wait 0.2 s\n10:41:07  sa-1  try 2  503  wait 0.4 s"
+        }
+      }
+    ],
     "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3312",
     "kind" : "send",
     "replyTo" : "3F2504E0-4F89-41D3-9A0C-0305E82C3311",

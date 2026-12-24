@@ -170,6 +170,7 @@ public class ServerSocket
     private final RemoteServerProperties properties;
     private final Devices devices;
     private final Chats chats;
+    private final FilePasses passes;
     private final Presences presences;
     private final Mailboxes mailboxes;
     private final Pushes pushes;
@@ -217,12 +218,13 @@ public class ServerSocket
      */
     private final Map<String, Object> turns = Maps.newConcurrentMap();
 
-    public ServerSocket(RemoteServerProperties properties, Devices devices, Chats chats, Presences presences, Mailboxes mailboxes, Pushes pushes, DailyCounts counts,
-            Limits limits, Clock clock)
+    public ServerSocket(RemoteServerProperties properties, Devices devices, Chats chats, FilePasses passes, Presences presences, Mailboxes mailboxes, Pushes pushes,
+            DailyCounts counts, Limits limits, Clock clock)
     {
         this.properties = requireNonNull(properties, "properties is null");
         this.devices = requireNonNull(devices, "devices is null");
         this.chats = requireNonNull(chats, "chats is null");
+        this.passes = requireNonNull(passes, "passes is null");
         this.presences = requireNonNull(presences, "presences is null");
         this.mailboxes = requireNonNull(mailboxes, "mailboxes is null");
         this.pushes = requireNonNull(pushes, "pushes is null");
@@ -836,6 +838,12 @@ public class ServerSocket
             return;
         }
         if (!within) {
+            return;
+        }
+        if (frame instanceof ChatFrame.Pass) {
+            if (properties.megabytesPerPerson() > 0) {
+                send(connection, new Chat(new ChatFrame.Passed(passes.give(sender.id()))));
+            }
             return;
         }
         synchronized (chatLock) {

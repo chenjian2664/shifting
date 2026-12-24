@@ -17,6 +17,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
+import com.google.common.collect.ConcurrentHashMultiset;
 import com.google.common.net.InetAddresses;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.server.Devices.Admitted;
@@ -72,6 +73,18 @@ public class Limits
     static final long CHAT_TOLD_A_DAY = 1024L * 1024 * 1024;
     /** How often one person's messages may ring another's phones. */
     static final int RINGS_AN_HOUR = 100;
+    /** What a person's devices may send in files a day, and get: far past what fits in their room, and in a day of chat. */
+    static final long FILES_SENT_A_DAY = 1024L * 1024 * 1024;
+    static final long FILES_GOT_A_DAY = 5L * 1024 * 1024 * 1024;
+    /** What asking for a piece of a file costs, however little is in it. */
+    private static final int LEAST_PIECE = 4 * 1024;
+    /**
+     * Pieces of files on their way at once, of one person and of everyone: a slow one keeps one of the web server's threads, of which it has
+     * 200. Past what everyone may, whoever has none on its way still gets one, so a few people keep nobody from theirs.
+     */
+    static final int PIECES_AT_ONCE = 12;
+    static final int EVERYONES_PIECES_AT_ONCE = 60;
+    static final int MOST_PIECES_AT_ONCE = 120;
     private static final Logger log = LoggerFactory.getLogger(Limits.class);
 
     private final RemoteServerProperties properties;
@@ -96,6 +109,9 @@ public class Limits
     private final Tally told = new Tally(Duration.ofMinutes(1));
     private final Tally toldToday = new Tally(Duration.ofDays(1));
     private final Tally rings = new Tally(Duration.ofHours(1));
+    private final Tally filesSent = new Tally(Duration.ofDays(1));
+    private final Tally filesGot = new Tally(Duration.ofDays(1));
+    private final ConcurrentHashMultiset<String> pieces = ConcurrentHashMultiset.create();
     /** Until when each paused device stays out. */
     private final Cache<UUID, Long> paused = CacheBuilder.newBuilder().expireAfterWrite(PAUSE.multipliedBy(2)).build();
 
@@ -196,6 +212,8 @@ public class Limits
             case ChatFrame.Older ignored -> mayLookUp(accountId);
             case ChatFrame.Find ignored -> mayLookUp(accountId);
             case ChatFrame.Look ignored -> mayLookUp(accountId);
+            case ChatFrame.ListFiles ignored -> mayLookUp(accountId);
+            case ChatFrame.Pass ignored -> mayLookUp(accountId);
             default -> mayBeTold(accountId) && within(chatWrites, accountId, 1, CHAT_WRITES_A_MINUTE, "writes in chat too often") &&
                     within(chatBytes, accountId, size, CHAT_BYTES_A_DAY, "wrote too much in chat today");
         };
@@ -249,6 +267,34 @@ public class Limits
     public boolean mayRing(String fromAccountId, String toAccountId)
     {
         return rings.add(fromAccountId + " " + toAccountId, 1) <= RINGS_AN_HOUR;
+    }
+
+    /** A person's device starts sending or getting a piece of a file; false when too many are on their way. Each that starts {@link #pieceDone ends}. */
+    public boolean mayStartPiece(String accountId)
+    {
+        int theirs = pieces.add(accountId, 1);
+        if (theirs < PIECES_AT_ONCE && pieces.size() <= (theirs == 0 ? MOST_PIECES_AT_ONCE : EVERYONES_PIECES_AT_ONCE)) {
+            return true;
+        }
+        pieceDone(accountId);
+        return false;
+    }
+
+    public void pieceDone(String accountId)
+    {
+        pieces.remove(accountId);
+    }
+
+    /** Counts a piece of a file a person sent; false when it's too much for a day. */
+    public boolean maySendPiece(String accountId, int size)
+    {
+        return within(filesSent, accountId, Math.max(size, LEAST_PIECE), FILES_SENT_A_DAY, "sent too much in files today");
+    }
+
+    /** Counts a piece of a file a person gets; false when it's too much for a day. */
+    public boolean mayGetPiece(String accountId, int size)
+    {
+        return within(filesGot, accountId, Math.max(size, LEAST_PIECE), FILES_GOT_A_DAY, "got too much in files today");
     }
 
     /** Counts a new connection; false when its address has too many that no device made good. */

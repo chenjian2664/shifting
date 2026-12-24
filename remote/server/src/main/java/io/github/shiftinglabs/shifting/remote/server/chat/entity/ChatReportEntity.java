@@ -114,9 +114,10 @@ public class ChatReportEntity
         this.reportedAt = now;
     }
 
+    /** Words, and the message they're from, by which it knows its {@link ChatReportFileEntity files}; none for a friend request's note. */
     @Embeddable
     public record Line(@Column(name = "from_id", nullable = false) String fromId, @Column(nullable = false, length = ChatFrame.MAX_TEXT) String text,
-            @Column(name = "sent_at", nullable = false) long sentAt) {}
+            @Column(name = "sent_at", nullable = false) long sentAt, @Column(name = "message_id") String messageId) {}
 
     @Embeddable
     public record By(@Column(name = "account_id", nullable = false) String accountId, @Enumerated(EnumType.STRING) @Column(nullable = false) Reason reason,
