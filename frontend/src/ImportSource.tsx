@@ -11,7 +11,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Failure, Loading } from '@shifting/ui/slate';
 import type { ReactNode } from 'react';
+import type { Known } from './settings/saves';
+
+/** Above the browsers an import picker offers: their heading, that they are being looked for, or why they could not be. */
+export function BrowsersHead({ value: browsers, error, read }: Known<unknown[]>) {
+  if (browsers !== null) return browsers.length > 0 && <div className="pwimp-group">Browsers on this Mac</div>;
+  return error === null ? <Loading className="px-3.5 py-2 text-xs">Looking for browsers on this Mac…</Loading>
+    : <Failure line title="Couldn’t look for browsers on this Mac" why={error} onRetry={read} />;
+}
 
 /** One choice in an import picker, for passwords or bookmarks: a radio row with the source's tile, its name and where it comes from. */
 export function ImportSource({ id, chosen, icon, name, detail, onChoose }: {

@@ -13,10 +13,10 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { ChevronRight, Copy, Eye, EyeOff, LockOpen, Pencil, Repeat, Search, ShieldAlert, Trash2, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { PasswordCheckUp, SavedLogin } from '../types';
 import { changePasswordAddress } from '../webAddress';
-import { Dialog, SettingsCard, SettingsRow, Toggle } from './primitives';
+import { Dialog, SaveButton, SaveState, SettingsCard, SettingsRow, Toggle } from './primitives';
 import PasswordImport from './PasswordImport';
 import { useKept } from './saves';
 import { Unread } from './Unread';
@@ -32,14 +32,9 @@ function message(cause: unknown): string {
 
 const useSaved = () => useKept<Saved>(() => window.bridge.listPasswords());
 
-const site = (origin: string) => origin.replace(/^https?:\/\//, '');
+const useCheckUp = () => useKept(() => window.bridge.getPasswordCheckUp());
 
-function useCheckUp(): [PasswordCheckUp | null, () => void, (next: PasswordCheckUp) => void] {
-  const [checkUp, setCheckUp] = useState<PasswordCheckUp | null>(null);
-  const load = useCallback(() => { void window.bridge.getPasswordCheckUp().then(setCheckUp, () => setCheckUp(null)); }, []);
-  useEffect(load, [load]);
-  return [checkUp, load, setCheckUp];
-}
+const site = (origin: string) => origin.replace(/^https?:\/\//, '');
 
 type Mark = 'reused' | 'weak' | 'leaked';
 type Marks = PasswordCheckUp['marks'][string];
@@ -56,7 +51,7 @@ const day = (at: string) => new Date(at).toLocaleDateString(undefined, { month: 
 /** Settings → Browser → Passwords and passkeys. */
 export function PasswordsCard() {
   const { value: saved, ...known } = useSaved();
-  const [checkUp] = useCheckUp();
+  const { value: checkUp } = useCheckUp();
   const [importing, setImporting] = useState(false);
   const sites = new Set(saved?.logins.map(login => login.origin)).size;
   return <>
@@ -86,9 +81,9 @@ function EditDialog({ login, onDone, onCancel }: { login: SavedLogin; onDone: ()
   return <Dialog title={`Edit sign-in for ${site(login.origin)}`} confirmLabel="Save" pending={busy} error={error} onCancel={onCancel}
     onConfirm={() => void run(async () => { await window.bridge.editPassword(login.id, username, password); onDone(); })}>
     <label className="setw-field-label" htmlFor="password-name">Name</label>
-    <input id="password-name" value={username} onChange={event => setUsername(event.target.value)} />
+    <input id="password-name" value={username} disabled={busy} onChange={event => setUsername(event.target.value)} />
     <label className="setw-field-label" htmlFor="password-value">New password</label>
-    <input id="password-value" type="password" placeholder="Leave empty to keep it" value={password} onChange={event => setPassword(event.target.value)} />
+    <input id="password-value" type="password" placeholder="Leave empty to keep it" value={password} disabled={busy} onChange={event => setPassword(event.target.value)} />
   </Dialog>;
 }
 
@@ -103,9 +98,8 @@ function DeleteDialog({ login, onDone, onCancel }: { login: SavedLogin; onDone: 
 /** Settings → Browser → Passwords: every saved sign-in. Showing or copying a password asks for Touch ID. */
 export function PasswordsPage() {
   const { value: saved, ...known } = useSaved();
-  const [checkUp, loadCheckUp, setCheckUp] = useCheckUp();
+  const { value: checkUp, ...marked } = useCheckUp();
   const [filter, setFilter] = useState<Mark | null>(null);
-  const [checking, setChecking] = useState(false);
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState<Record<string, string>>({});
   // After the owner allows one, macOS doesn't ask again for a minute; the line says so until then.
@@ -120,36 +114,29 @@ export function PasswordsPage() {
   const allowed = allowedUntil > Date.now();
   const [editing, setEditing] = useState<SavedLogin | null>(null);
   const [removing, setRemoving] = useState<SavedLogin | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const act = (action: Promise<unknown>, after?: () => void) => { setError(null); void action.then(() => after?.(), cause => setError(message(cause))); };
   const words = query.trim().toLowerCase();
   const shownCounts = counts(checkUp);
   const showing = filter !== null && shownCounts.some(entry => entry.mark === filter) ? filter : null;
   const logins = (saved?.logins ?? []).filter(login => (!words || `${login.origin} ${login.username}`.toLowerCase().includes(words))
     && (showing === null || has(checkUp?.marks[login.id], showing)));
-  const reload = () => { void known.read(); loadCheckUp(); };
-  const checkLeaks = () => {
-    setError(null);
-    setChecking(true);
-    void window.bridge.checkPasswordLeaks().then(setCheckUp, cause => setError(message(cause))).finally(() => setChecking(false));
-  };
+  const reload = () => { void known.read(); void marked.read(); };
   return <div className="setw-page">
     <div className="setw-crumbs"><a href="#/settings/app/browser">Browser</a><ChevronRight size={12} aria-hidden="true" /><span>Passwords</span></div>
     <h1>Passwords</h1>
     <label className="setw-search-field"><Search size={14} aria-hidden="true" />
       <input type="search" placeholder="Search sites and usernames" aria-label="Search passwords" value={query} onChange={event => setQuery(event.target.value)} /></label>
     {allowed
-      ? <div className="setw-footnote password-allowed"><LockOpen size={14} aria-hidden="true" /><span>Allowed: showing and copying won’t ask again for 1 minute.</span>
-        <Button variant="outline" type="button" className="setw-btn" onClick={() => act(window.bridge.lockPasswords(), () => { setAllowedUntil(0); setShown({}); })}>Lock now</Button></div>
+      ? <SaveState>{({ failure }) => <div className="setw-footnote password-allowed"><LockOpen size={14} aria-hidden="true" /><span>Allowed: showing and copying won’t ask again for 1 minute.</span>
+        <SaveButton variant="outline" className="setw-btn" unsaved="Not locked." onClick={() => window.bridge.lockPasswords().then(() => { setAllowedUntil(0); setShown({}); })}>Lock now</SaveButton>{failure}</div>}</SaveState>
       : <div className="setw-footnote">Showing, copying or filling a password asks for Touch ID or your Mac password.</div>}
     {(saved?.logins.length ?? 0) > 0 && <SettingsCard>
-      <SettingsRow title="Check-up" subtitle={checking ? 'Checking for leaks…' : checkUp?.leaksCheckedAt ? `Last checked for leaks ${day(checkUp.leaksCheckedAt)}`
+      {checkUp === null && marked.error !== null ? <Unread {...marked} what="the check-up" line /> : <SettingsRow title="Check-up" subtitle={checkUp?.leaksCheckedAt ? `Last checked for leaks ${day(checkUp.leaksCheckedAt)}`
         : 'Checking for leaks sends the first 5 characters of each password\'s hash to Have I Been Pwned.'}>
         {shownCounts.length > 0 && <span className="setw-chips">{shownCounts.map(({ mark, label, icon, count }) =>
           <button key={mark} type="button" className={`setw-chip${showing === mark ? ' is-picked' : ''}`} aria-pressed={showing === mark}
             onClick={() => setFilter(showing === mark ? null : mark)}>{icon}{label} {count}</button>)}</span>}
-        <Button variant="outline" type="button" className="setw-btn" disabled={checking} onClick={checkLeaks}>{checking ? 'Checking…' : 'Check for leaks'}</Button>
-      </SettingsRow>
+        <SaveButton variant="outline" className="setw-btn" unsaved="Not checked." onClick={() => marked.keep(() => window.bridge.checkPasswordLeaks())}>Check for leaks</SaveButton>
+      </SettingsRow>}
     </SettingsCard>}
     <SettingsCard>
       {saved === null && <Unread {...known} what="your passwords" line />}
@@ -160,35 +147,34 @@ export function PasswordsPage() {
           marks?.leaked ? 'Leaked' : null].filter(note => note !== null).join(' · ');
         return <SettingsRow key={login.id} title={site(login.origin)} subtitle={notes}>
         <span className="setw-mono password-value">{shown[login.id] ?? '••••••••'}</span>
-        <Button variant="ghost" size="icon" type="button" aria-label={`${shown[login.id] ? 'Hide' : 'Show'} the password for ${site(login.origin)}`}
+        <SaveButton variant="ghost" size="icon" aria-label={`${shown[login.id] ? 'Hide' : 'Show'} the password for ${site(login.origin)}`} unsaved="Not shown."
           onClick={() => shown[login.id]
             ? setShown(({ [login.id]: _, ...rest }) => rest)
             // A cancel in macOS's box comes back as null: nothing to show and nothing to say.
-            : act(window.bridge.revealPassword(login.id).then(result => {
+            : window.bridge.revealPassword(login.id).then(result => {
               if (result === null) return;
               setShown(current => ({ ...current, [login.id]: result.password }));
               setAllowedUntil(result.allowedUntil);
-            }))}>
+            })}>
           {shown[login.id] ? <EyeOff size={16} /> : <Eye size={16} />}
-        </Button>
-        <Button variant="ghost" size="icon" type="button" aria-label={`Copy the password for ${site(login.origin)}`} onClick={() => act(window.bridge.copyPassword(login.id).then(result => {
+        </SaveButton>
+        <SaveButton variant="ghost" size="icon" aria-label={`Copy the password for ${site(login.origin)}`} unsaved="Not copied." onClick={() => window.bridge.copyPassword(login.id).then(result => {
           if (result === null) return;
           setAllowedUntil(result.allowedUntil);
           say(`Password for ${site(login.origin)} copied; the clipboard forgets it in 1 minute`);
-        }))}><Copy size={16} /></Button>
-        <Button variant="ghost" size="icon" type="button" aria-label={`Edit the sign-in for ${site(login.origin)}`} onClick={() => setEditing(login)}><Pencil size={16} /></Button>
-        <Button variant="ghost" size="icon" type="button" aria-label={`Delete the sign-in for ${site(login.origin)}`} onClick={() => setRemoving(login)}><Trash2 size={16} /></Button>
-        {MARKS.some(({ mark }) => has(marks, mark)) && <Button variant="outline" type="button" className="setw-btn" aria-label={`Change the password on ${site(login.origin)}`}
-          onClick={() => act(window.bridge.openInAppBrowser(changePasswordAddress(login.origin)))}>Change</Button>}
+        })}><Copy size={16} /></SaveButton>
+        <SaveButton variant="ghost" size="icon" aria-label={`Edit the sign-in for ${site(login.origin)}`} onClick={() => setEditing(login)}><Pencil size={16} /></SaveButton>
+        <SaveButton variant="ghost" size="icon" aria-label={`Delete the sign-in for ${site(login.origin)}`} onClick={() => setRemoving(login)}><Trash2 size={16} /></SaveButton>
+        {MARKS.some(({ mark }) => has(marks, mark)) && <SaveButton variant="outline" className="setw-btn" aria-label={`Change the password on ${site(login.origin)}`} unsaved="Not opened."
+          onClick={() => window.bridge.openInAppBrowser(changePasswordAddress(login.origin))}>Change</SaveButton>}
       </SettingsRow>;
       })}
     </SettingsCard>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
     {(saved?.never.length ?? 0) > 0 && <>
       <div className="setw-section"><span className="setw-section-title">Never saved</span><span className="setw-section-note">Shifting won't offer to save passwords on these sites.</span></div>
       <SettingsCard>
         {saved?.never.map(origin => <SettingsRow key={origin} title={site(origin)}>
-          {save => <Button variant="outline" type="button" className="setw-btn" onClick={() => save(() => window.bridge.removeNeverSite(origin).then(known.read), 'Not removed.')}>Remove</Button>}
+          <SaveButton variant="outline" className="setw-btn" unsaved="Not removed." onClick={() => window.bridge.removeNeverSite(origin).then(known.read)}>Remove</SaveButton>
         </SettingsRow>)}
       </SettingsCard>
     </>}
@@ -197,7 +183,7 @@ export function PasswordsPage() {
         <span className="setw-section-note">No warning when you send these sites a password saved for another one.</span></div>
       <SettingsCard>
         {saved?.trusted.map(origin => <SettingsRow key={origin} title={site(origin)}>
-          {save => <Button variant="outline" type="button" className="setw-btn" onClick={() => save(() => window.bridge.removeTrustedSite(origin).then(known.read), 'Not removed.')}>Remove</Button>}
+          <SaveButton variant="outline" className="setw-btn" unsaved="Not removed." onClick={() => window.bridge.removeTrustedSite(origin).then(known.read)}>Remove</SaveButton>
         </SettingsRow>)}
       </SettingsCard>
     </>}

@@ -11,13 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { WaitButton } from '@shifting/ui/slate';
 import { Compass, FileText, Info, Lock, Minus } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import { ImportSource } from '../ImportSource';
+import { useState, type ReactNode } from 'react';
+import { BrowsersHead, ImportSource } from '../ImportSource';
 import type { BrowserPasswordImport, PasswordSource } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { Dialog } from './primitives';
+import { useKept } from './saves';
 
 type FileImport = { added: number; skipped: number; file: string };
 type Step =
@@ -54,16 +55,11 @@ const count = (total: number, one: string, many = `${one}s`) => `${total.toLocal
  * the Passwords app's export; or any CSV file, which Shifting then offers to move to the Trash.
  */
 export default function PasswordImport({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
-  const [sources, setSources] = useState<PasswordSource[] | null>(null);
+  const found = useKept(() => window.bridge.listPasswordSources()), sources = found.value;
   const [step, setStep] = useState<Step>({ kind: 'pick', chosen: null });
   const { busy, error, setError, run } = useAsyncAction(message);
-  useEffect(() => {
-    let current = true;
-    void window.bridge.listPasswordSources().then(found => { if (current) setSources(found); }, () => { if (current) setSources([]); });
-    return () => { current = false; };
-  }, []);
 
-  const chooseFile = () => void run(async () => {
+  const chooseFile = () => run(async () => {
     const result = await window.bridge.importPasswords();
     if (result === null) return;
     onImported();
@@ -84,13 +80,12 @@ export default function PasswordImport({ onClose, onImported }: { onClose: () =>
       const source = sources?.find(each => each.id === step.chosen);
       if (source !== undefined) setStep({ kind: 'ask', source });
       else if (step.chosen === SAFARI) setStep({ kind: 'safari' });
-      else if (step.chosen === FILE) chooseFile();
+      else if (step.chosen === FILE) void chooseFile();
     };
     return <Dialog title="Import passwords" confirmLabel="Continue" pending={busy} error={error} confirmDisabled={step.chosen === null} onConfirm={next} onCancel={onClose}>
       <p className="pwimp-lede">Pick where your passwords are now. Shifting reads them on this Mac and keeps them encrypted here; nothing is sent anywhere.</p>
       <div className="pwimp-sources" role="radiogroup" aria-label="Import from">
-        {sources === null ? <Loading className="px-3.5 py-2 text-xs">Looking for browsers on this Mac…</Loading>
-          : sources.length > 0 && <div className="pwimp-group">Browsers on this Mac</div>}
+        <BrowsersHead {...found} />
         {sources?.map(source => <ImportSource key={source.id} id={source.id} chosen={step.chosen} icon={browserOf(source).slice(0, 1)} name={source.name}
           detail={where(source)} onChoose={choose} />)}
         <div className="pwimp-group">Other places</div>
@@ -136,19 +131,19 @@ export default function PasswordImport({ onClose, onImported }: { onClose: () =>
   }
 
   if (step.kind === 'denied') {
-    return <Dialog title={`${browserOf(step.source)}’s passwords weren’t read`} confirmLabel="Try again" error={error} onConfirm={() => setStep({ kind: 'ask', source: step.source })}
-      onCancel={onClose} destructive={<Button variant="outline" type="button" className="setw-btn" pending={busy} onClick={chooseFile}>Choose a CSV…</Button>}>
+    return <Dialog title={`${browserOf(step.source)}’s passwords weren’t read`} confirmLabel="Try again" pending={busy} error={error} onConfirm={() => setStep({ kind: 'ask', source: step.source })}
+      onCancel={onClose} destructive={<WaitButton variant="outline" className="setw-btn" busy={busy} onClick={chooseFile}>Choose a CSV…</WaitButton>}>
       <p>{step.message}</p>
       <p className="pwimp-lede">Try again and click Allow, or export a CSV from {browserOf(step.source)} and choose it.</p>
     </Dialog>;
   }
 
   if (step.kind === 'safari') {
-    return <Dialog title="Import from Safari" confirmLabel="Choose file…" pending={busy} error={error} onConfirm={chooseFile} onCancel={onClose}>
+    return <Dialog title="Import from Safari" confirmLabel="Choose file…" pending={busy} error={error} onConfirm={() => void chooseFile()} onCancel={onClose}>
       <p className="pwimp-lede">Safari’s passwords live in the Passwords app, and Apple lets no other app read them. So it takes a file:</p>
       <ol className="pwimp-steps">
         <li><span className="pwimp-num">1</span><span className="pwimp-step">Open the Passwords app.
-          <Button variant="outline" type="button" className="setw-btn" onClick={() => { void window.bridge.openApplePasswords().catch(cause => setError(message(cause))); }}>Open Passwords</Button></span></li>
+          <WaitButton variant="outline" className="setw-btn" onClick={() => window.bridge.openApplePasswords().catch(cause => setError(message(cause)))}>Open Passwords</WaitButton></span></li>
         <li><span className="pwimp-num">2</span>In Passwords, choose File → Export All Passwords…, and save the file.</li>
         <li><span className="pwimp-num">3</span>Choose the file you saved.</li>
       </ol>

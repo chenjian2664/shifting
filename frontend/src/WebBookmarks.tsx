@@ -11,18 +11,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import { ChevronRight, Compass, Folder, Info, Pencil, Search, Star, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { PageIcon, SpaceTile } from './BrowserTiles';
 import { CardActions, IconButton, ItemRow } from './cards/Card';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ipcFailure } from './errorMessage';
-import { ImportSource } from './ImportSource';
+import { BrowsersHead, ImportSource } from './ImportSource';
+import { useKept } from './settings/saves';
+import { Unread } from './settings/Unread';
 import { useAsyncAction } from './useAsyncAction';
 import WebChoices from './WebChoices';
-import type { Bookmark, BookmarkFileImport, BookmarkList, BookmarkSource, BrowserSpace, InAppBrowserTab } from './types';
+import type { Bookmark, BookmarkFileImport, BookmarkList, BrowserSpace, InAppBrowserTab } from './types';
 import { host } from './webAddress';
 
 const TOP = '';
@@ -163,18 +165,9 @@ const addedTo = (count: number, folder: string) => `Added ${count === 1 ? '1 boo
 
 /** Picks where bookmarks come from: a Chrome or Firefox profile read on this Mac, or Safari through the file it exports. */
 export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) => void; onCancel: () => void }) {
-  const [sources, setSources] = useState<BookmarkSource[] | null>(null);
+  const found = useKept(() => window.bridge.listBookmarkSources()), sources = found.value;
   const [step, setStep] = useState<ImportStep>({ kind: 'pick', chosen: null });
   const { busy, error, setError, run } = useAsyncAction(message);
-  useEffect(() => {
-    let current = true;
-    void window.bridge.listBookmarkSources().then(found => {
-      if (!current) return;
-      setSources(found);
-      setStep(now => now.kind === 'pick' && now.chosen === null ? { kind: 'pick', chosen: found[0]?.id ?? SAFARI } : now);
-    }, () => { if (current) setSources([]); });
-    return () => { current = false; };
-  }, []);
   const chooseFile = () => run(async () => {
     const result = await window.bridge.importBookmarkFile();
     if (result === null) return;
@@ -187,7 +180,7 @@ export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) =
       <p className="pwimp-lede">macOS keeps Safari’s bookmarks from other apps, so it takes a file:</p>
       <ol className="pwimp-steps">
         <li><span className="pwimp-num">1</span><span className="pwimp-step">Open Safari.
-          <Button variant="outline" size="sm" type="button" onClick={() => { void window.bridge.openSafari().catch((cause: unknown) => setError(message(cause))); }}>Open Safari</Button></span></li>
+          <WaitButton variant="outline" size="sm" onClick={() => window.bridge.openSafari().catch((cause: unknown) => setError(message(cause)))}>Open Safari</WaitButton></span></li>
         <li><span className="pwimp-num">2</span>Choose File → Export Browsing Data to File…, tick only Bookmarks, and save.</li>
         <li><span className="pwimp-num">3</span>Choose the file you saved.</li>
       </ol>
@@ -204,7 +197,8 @@ export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) =
     </ConfirmDialog>;
   }
 
-  const { chosen } = step;
+  // The first one is picked until another is.
+  const chosen = step.chosen ?? (sources && (sources[0]?.id ?? SAFARI));
   const choose = (id: string) => setStep({ kind: 'pick', chosen: id });
   const next = () => {
     if (chosen === SAFARI) {
@@ -219,8 +213,7 @@ export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) =
     onConfirm={next} onCancel={onCancel}>
     <p className="pwimp-lede">Pick where your bookmarks are now. Each comes over as a folder; importing it again adds only pages you haven’t bookmarked.</p>
     <div className="pwimp-sources" role="radiogroup" aria-label="Import from">
-      {sources === null ? <Loading className="px-3.5 py-2 text-xs">Looking for browsers on this Mac…</Loading>
-        : sources.length > 0 && <div className="pwimp-group">Browsers on this Mac</div>}
+      <BrowsersHead {...found} />
       {sources?.map(source => <ImportSource key={source.id} id={source.id} chosen={chosen} icon={source.name.slice(0, 1)} name={source.name}
         detail="Read on this Mac" onChoose={choose} />)}
       <div className="pwimp-group">Other places</div>
@@ -231,7 +224,7 @@ export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) =
 
 /** The Bookmarks page: folders, then pages; search looks in every folder. A page opens in the space picked under Open in. */
 export default function WebBookmarksPage({ spaces, spaceId, run }: { spaces: BrowserSpace[]; spaceId: string; run: (action: Promise<void>) => void }) {
-  const [list, setList] = useState<BookmarkList | null>(null);
+  const { value: list, error, read } = useKept(() => window.bridge.listBookmarks());
   const [path, setPath] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [openIn, setOpenIn] = useState(spaceId);
@@ -239,12 +232,6 @@ export default function WebBookmarksPage({ spaces, spaceId, run }: { spaces: Bro
   const [removing, setRemoving] = useState<Bookmark | null>(null);
   const [importing, setImporting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const load = useCallback(() => {
-    let current = true;
-    void window.bridge.listBookmarks().then(next => { if (current) setList(next); }, () => { if (current) setList({ items: [], lastFolder: null }); });
-    return () => { current = false; };
-  }, []);
-  useEffect(load, [load]);
 
   const items = list?.items ?? [];
   const byId = new Map(items.map(item => [item.id, item]));
@@ -260,8 +247,8 @@ export default function WebBookmarksPage({ spaces, spaceId, run }: { spaces: Bro
     : [...items.filter(item => item.parentId === here && item.kind === 'folder'), ...items.filter(item => item.parentId === here && item.kind === 'page')];
   const inside = (id: string) => items.filter(item => item.parentId === id).length;
   const pagesUnder = (id: string): number => items.filter(item => item.parentId === id).reduce((sum, item) => sum + (item.kind === 'page' ? 1 : pagesUnder(item.id)), 0);
-  const changed = () => { setEditing(null); load(); };
-  const remove = (item: Bookmark) => run(window.bridge.removeBookmark(item.id).then(() => { load(); }));
+  const changed = () => { setEditing(null); void read(); };
+  const remove = (item: Bookmark) => run(window.bridge.removeBookmark(item.id).then(read));
 
   return (
     <div className="web-recent web-history web-bookmarks">
@@ -288,9 +275,9 @@ export default function WebBookmarksPage({ spaces, spaceId, run }: { spaces: Bro
           {trail(here).map(folder => <span key={folder.id}><ChevronRight size={12} aria-hidden="true" />
             <button type="button" aria-current={folder.id === here ? 'page' : undefined} onClick={() => setPath(folder.id)}>{folder.title}</button></span>)}
         </nav>}
-        {list !== null && shown.length === 0 && <p className="web-history__empty">{items.length === 0
+        {list === null ? <Unread what="your bookmarks" error={error} read={read} /> : shown.length === 0 && <p className="web-history__empty">{items.length === 0
           ? 'No bookmarks yet. Click the star in the address bar, or press ⌘D, to save a page.' : words ? 'No bookmarks match.' : 'This folder is empty.'}</p>}
-        <div className="item-list web-bookmarks__list" role="list">
+        {shown.length > 0 && <div className="item-list web-bookmarks__list" role="list">
           {shown.map(item => {
             const actions = <CardActions label={`Actions for ${item.title}`}>
               <IconButton label={`Edit ${item.title}`} title="Edit" onClick={() => setEditing(item)}><Pencil size={14} aria-hidden="true" /></IconButton>
@@ -312,13 +299,13 @@ export default function WebBookmarksPage({ spaces, spaceId, run }: { spaces: Bro
                 meta={<span className="web-recent__host" title={item.url}>{where}{site}</span>} actions={actions} age={null} />
             </div>;
           })}
-        </div>
+        </div>}
       </section>
       {editing !== null && <EditBookmark item={editing === 'new-folder' ? null : editing} items={items} parentId={here} onDone={changed}
         onCancel={() => setEditing(null)} />}
-      {removing !== null && <DeleteFolder folder={removing} pages={pagesUnder(removing.id)} onDone={() => { setRemoving(null); load(); }}
+      {removing !== null && <DeleteFolder folder={removing} pages={pagesUnder(removing.id)} onDone={() => { setRemoving(null); void read(); }}
         onCancel={() => setRemoving(null)} />}
-      {importing && <ImportBookmarks onCancel={() => setImporting(false)} onDone={done => { setImporting(false); setNote(done); load(); }} />}
+      {importing && <ImportBookmarks onCancel={() => setImporting(false)} onDone={done => { setImporting(false); setNote(done); void read(); }} />}
     </div>
   );
 }

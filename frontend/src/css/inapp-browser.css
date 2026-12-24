@@ -303,6 +303,7 @@
 .web-history__search input { width: 100%; padding-left: var(--space-7); }
 .web-history__note { margin: var(--space-2) 0 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .web-history__empty { margin: var(--space-8) 0; color: var(--muted-foreground); text-align: center; }
+.web-recent__content > .slate-loading { padding-inline: 0; }
 .web-history__day { margin-top: var(--space-4); }
 .web-bookmarks__head-actions { display: flex; gap: var(--space-1); margin-left: auto; }
 .web-bookmarks__path { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-0-5); margin-top: var(--space-4); color: var(--muted-foreground); font-size: var(--ui-font-size); }

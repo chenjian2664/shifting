@@ -28,7 +28,8 @@
   overflow-wrap: anywhere;
 }
 
-.sh-confirm-dialog__body p { margin: 0 0 var(--space-3); }
+/* A read that failed among the words spaces its own lines. */
+.sh-confirm-dialog__body p:where(:not(.slate-state *)) { margin: 0 0 var(--space-3); }
 .sh-confirm-dialog__body > :last-child { margin-bottom: 0; }
 
 /* Why it didn't work, above the buttons, in every dialog that does something. */

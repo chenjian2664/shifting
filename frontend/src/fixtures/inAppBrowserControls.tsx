@@ -46,6 +46,9 @@ let groupsNow: BrowserGroup[] = [];
 /** The work the address bar can find, and what its answer waits for. */
 let storedWork: [ComposerItemKind, ComposerItemDto][] = [];
 let workHeld: Promise<void> = Promise.resolve();
+/** Why History, Bookmarks and the browsers to import from can't be read, while they can't. */
+let unreadable: string | null = null;
+const readable = async <T,>(value: T): Promise<T> => { if (unreadable !== null) throw new Error(unreadable); return value; };
 
 function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: BrowserSpace[] = [{ id: 'default', name: 'Work' }], attachTo: string | null = null) {
   const fixture = createFixtureRoot();
@@ -131,13 +134,13 @@ function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: B
     onInAppBrowserBookmark: listener => { bookmarkRequested = listener; return () => { bookmarkRequested = () => {}; }; },
     setInAppBrowserAppFocus: async focused => { appFocused = focused; },
     bookmarkInAppPage: async id => { actions.push(`bookmark ${id}`); return BOOKMARKS.items[1]; },
-    listBookmarks: async () => BOOKMARKS,
+    listBookmarks: () => readable(BOOKMARKS),
     editBookmark: async (id, changes) => { actions.push(`edit ${id} ${JSON.stringify(changes)}`); },
     removeBookmark: async id => { actions.push(`remove ${id}`); return 1; },
     addBookmarkFolder: async (title, parentId) => { actions.push(`folder ${title} ${parentId}`); return { ...BOOKMARKS.items[0], id: 'f2', title }; },
-    listBookmarkSources: async () => [
+    listBookmarkSources: () => readable([
       { id: 'chrome/Default', name: 'Chrome · Work' }, { id: 'chrome/Profile 1', name: 'Chrome · Personal' }, { id: 'firefox/abc.default-release', name: 'Firefox' },
-    ],
+    ]),
     importBookmarks: async id => { actions.push(`import ${id}`); return { added: 2 }; },
     importBookmarkFile: async () => {
       actions.push('choose file');
@@ -154,7 +157,7 @@ function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: B
     findInPage: async (...args) => { searches.push(args); },
     stopFindInPage: async id => { stopped.push(id); },
     inAppNavigate: async (id, url) => { navigated.push([id, url]); render({ ...tab, url, title: 'Docs' }); },
-    getRecentWebPages: async () => recent,
+    getRecentWebPages: () => readable(recent),
     searchRecent: async () => [],
     searchComposerItems: async (kind, text) => { await workHeld; return storedWork.filter(([of, item]) => of === kind && item.title.toLowerCase().includes(text)).map(([, item]) => item); },
     clearRecentWebPages: async ({ since, spaceId }) => { actions.push(`clear ${since === null ? 'all' : 'since'} ${spaceId ?? 'every'}`); },
@@ -375,6 +378,33 @@ async function historyPage() {
     assert(browser.actions[1] === 'clear all personal history cache', `Clearing sends the range, space and kinds: ${browser.actions[1]}`);
   }
   finally { browser.dispose(); }
+}
+
+/** Neither page, nor the import, calls empty what it could not read. */
+async function unreadLists() {
+  const alert = () => document.querySelector('.inapp-browser [role="alert"]');
+  const visit: RecentWebPage = { url: 'https://docs.example.com/a', title: 'Release checklist', favicon: null, spaceId: 'default', visitedAt: new Date().toISOString() };
+  for (const [shown, what, rows] of [[{ title: 'History', history: true }, 'your history', 1], [{ title: 'Bookmarks', bookmarks: true }, 'your bookmarks', 2]] as const) {
+    unreadable = 'The file is locked.';
+    const browser = mount({ ...page, id: what, url: '', ...shown }, [visit]);
+    try {
+      await until(() => alert()?.textContent?.startsWith(`Couldn’t load ${what}The file is locked.`) === true, `It says that ${what} could not be read, and why`);
+      assert(document.querySelector('.web-history__empty') === null, 'and not that there is nothing');
+      unreadable = null;
+      button('Try again').click();
+      await until(() => document.querySelectorAll('.web-history .item-row').length === rows && alert() === null, 'Another try reads it');
+      if (rows === 1) continue;
+      unreadable = 'The file is locked.';
+      button('Import from…').click();
+      await until(() => alert()?.textContent?.startsWith('Couldn’t look for browsers on this Mac') === true, 'The import says why it offers no browser');
+      const radios = () => [...document.querySelectorAll('dialog [role="radio"]')].map(radio => radio.getAttribute('aria-checked')).join();
+      assert(radios() === 'false' && button('Import').disabled, 'and picks nothing by itself');
+      unreadable = null;
+      button('Try again').click();
+      await until(() => radios() === 'true,false,false,false' && !button('Import').disabled, 'Another try finds them, with the first one picked');
+    }
+    finally { unreadable = null; browser.dispose(); }
+  }
 }
 
 function pointer(target: Element, type: string, clientX: number, clientY: number) {
@@ -1127,6 +1157,7 @@ export const run = () => runScenarios([
   ['The address bar suggests open pages, history and a search, with the page pictured beneath; a loading page offers Stop', suggestions],
   ['The address bar finds work in Shifting under the pages, and Return still searches', workInTheAddressBar],
   ['The page menu freezes the page, closes on Escape, copies, prints, pops out and finds; the address resets zoom', pageMenu],
+  ['History, Bookmarks and the import say what could not be read, and read it again when asked', unreadLists],
   ['History lists 30 days by day, searches, filters by space, opens visits in their space and clears a range', historyPage],
   ['With two spaces, a New page picks its space and the toolbar names it', spaces],
   ['Browser Find targets its page, stays above the native surface, and handles Escape and tab changes', browserFind],

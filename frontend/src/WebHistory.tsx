@@ -13,11 +13,13 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { Search } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { PageIcon, SpaceTile } from './BrowserTiles';
 import { ItemRow } from './cards/Card';
 import ClearBrowsingData from './ClearBrowsingData';
 import WebChoices from './WebChoices';
+import { useKept } from './settings/saves';
+import { Unread } from './settings/Unread';
 import type { BrowserSpace, RecentWebPage } from './types';
 
 const EVERY_SPACE = 'every';
@@ -33,16 +35,10 @@ export function dayLabel(at: string, now = new Date()): string {
 
 /** Shifting's History page: the last 30 days of pages, searchable, by day. */
 export default function WebHistory({ spaces, run }: { spaces: BrowserSpace[]; run: (action: Promise<void>) => void }) {
-  const [pages, setPages] = useState<RecentWebPage[] | null>(null);
+  const { value: pages, error, read } = useKept(() => window.bridge.getRecentWebPages());
   const [query, setQuery] = useState('');
   const [space, setSpace] = useState(EVERY_SPACE);
   const [clearing, setClearing] = useState(false);
-  const load = useCallback(() => {
-    let current = true;
-    window.bridge.getRecentWebPages().catch((): RecentWebPage[] => []).then(next => { if (current) setPages(next); });
-    return () => { current = false; };
-  }, []);
-  useEffect(load, [load]);
 
   const words = query.trim().toLowerCase();
   const shown = (pages ?? []).filter(page => (space === EVERY_SPACE || page.spaceId === space)
@@ -73,7 +69,8 @@ export default function WebHistory({ spaces, run }: { spaces: BrowserSpace[]; ru
           ]} />}
         </div>
         <p className="web-history__note">Kept for 30 days on this Mac. Sign-in pages and addresses with one-time codes are never kept.</p>
-        {pages !== null && shown.length === 0 && <p className="web-history__empty">{pages.length === 0 ? 'No pages yet.' : 'No pages match.'}</p>}
+        {pages === null ? <Unread what="your history" error={error} read={read} />
+          : shown.length === 0 && <p className="web-history__empty">{pages.length === 0 ? 'No pages yet.' : 'No pages match.'}</p>}
         {days.map(day => <section key={day.label} className="web-history__day" aria-label={day.label}>
           <h2>{day.label}</h2>
           <div className="item-list" role="list">
@@ -91,7 +88,7 @@ export default function WebHistory({ spaces, run }: { spaces: BrowserSpace[]; ru
           </div>
         </section>)}
       </section>
-      {clearing && <ClearBrowsingData spaces={spaces} onCancel={() => setClearing(false)} onDone={() => { setClearing(false); load(); }} />}
+      {clearing && <ClearBrowsingData spaces={spaces} onCancel={() => setClearing(false)} onDone={() => { setClearing(false); void read(); }} />}
     </div>
   );
 }
