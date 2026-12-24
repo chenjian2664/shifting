@@ -162,9 +162,13 @@ export function issueAttentionItem(issue: RepositoryIssueSnapshotDto['issues'][n
     repo, number: issue.number, title: issue.title, author: issue.author, authorAvatarUrl: issue.authorAvatarUrl,
     createdAt: issue.createdAt, updatedAt: issue.updatedAt, labels: issue.labels, pr: null, htmlUrl: issue.htmlUrl,
     body: issue.body, commentCount: issue.commentCount, workspaceId,
-    canStartDevelopment: !issue.isEpic && issue.developmentTask == null, isEpic: issue.isEpic === true, epicId: issue.epicId,
+    canStartDevelopment: !issue.isEpic && (issue.developmentTask == null || issue.developmentTask.ended === true), isEpic: issue.isEpic === true, epicId: issue.epicId,
   };
 }
+
+/** Whether a task can start on the item: an open issue or ticket nothing works on. */
+export const startsDevelopment = (item: AttentionItem): boolean => item.type === 'issue' && item.canStartDevelopment !== false && item.issueState !== 'closed'
+  && (item.jira === undefined || item.jira.status.category !== 'done' && (item.jira.task === null || item.jira.task.ended === true));
 
 /** All cached issues in one workspace, with assignment used only to name the card. */
 export function issueAttentionItems(
@@ -417,7 +421,7 @@ function words(names: string[]): string {
 function jiraSummary(item: AttentionItem, jira: NonNullable<AttentionItem['jira']>, labels: AttentionDetail | null): AttentionSummary {
   const tag: AttentionSummary['tag'] = jira.status.category === 'done'
     ? { label: jira.status.name, tone: 'green' }
-    : jira.task !== null ? { label: 'In development', tone: 'blue' }
+    : jira.task !== null && jira.task.ended !== true ? { label: 'In development', tone: 'blue' }
       : item.kind === 'assigned' ? KIND_TAGS.assigned : { label: jira.status.name, tone: statusPill(jira.status).tone };
   const activity = jira.latestActivity ?? null;
   if (activity?.kind === 'STATUS_CHANGED' && activity.from !== null && activity.to !== null) {

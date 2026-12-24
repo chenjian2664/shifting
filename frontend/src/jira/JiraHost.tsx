@@ -23,6 +23,7 @@ import { TaskComposer, useAgentTaskCreation } from '../agents/AgentTasksView';
 import { StartingAgentTask } from '../agents/StartingAgentTask';
 import { taskCardState, taskLinks } from '../agents/attention';
 import { StartItemDialog } from '../agents/StartItemDialog';
+import TaskEnd from '../agents/TaskEnd';
 import type { AgentTaskDto, BrowserNotes, ItemStartChoice, WorkspaceDto } from '../types';
 import { workspaceAgentTaskRoute } from '../workspaces/model';
 import { laneLabel } from '../settings/model';
@@ -62,8 +63,8 @@ function useJiraTasks(issues: JiraIssue[], version: string | null): Record<strin
   return tasks;
 }
 
-/** Whether an agent can start on a ticket: only one without a task, or tickets under it, that is not done. */
-export const canDevelop = (issue: JiraIssue) => issue.task === null && !issue.isEpic && !issue.hasChildren && issue.status.category !== 'done';
+/** Whether an agent can start on a ticket: only one whose last task is over, or that has none, without tickets under it, that is not done. */
+export const canDevelop = (issue: JiraIssue) => (issue.task === null || issue.task.ended === true) && !issue.isEpic && !issue.hasChildren && issue.status.category !== 'done';
 
 /** Marks or unmarks an Epic. Without a workspace it asks for one first, and an Epic with work asks before it goes. */
 export function useEpicMark(issue: JiraIssue | null, onEpic: () => void, onAssigned?: (detail: JiraIssueDetail) => void): { mark: () => void; dialog: ReactNode } {
@@ -85,20 +86,22 @@ export function JiraIssueActions({ issue, busy = false, onEpic, onStart, onAssig
   const availability = useAgentAvailability(issue.workspace?.id);
   const { mark, dialog } = useEpicMark(issue, onEpic, onAssigned);
   const { task } = issue;
+  const canStart = availability.any && canDevelop(issue);
   const epicLabel = `${issue.isEpic ? 'Unmark' : 'Mark'} ${issue.key} as Epic`;
   return <><span className="jira-actions" role="group" aria-label={`Actions for ${issue.key}`}>
     {(issue.status.category !== 'done' || issue.isEpic) && <IconButton label={epicLabel} title={`${epicLabel} in Shifting. Its Jira issue type stays unchanged.`} pressed={issue.isEpic} disabled={busy} onClick={mark}>
       <Flag size={14} fill={issue.isEpic ? 'currentColor' : 'none'} className={issue.isEpic ? 'jira-epic-active' : undefined} aria-hidden="true" /></IconButton>}
-    {task !== null ? <IconButton tone="active" label={`View task for ${issue.key}`} title="View task" onClick={() => { window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id); }}><Play size={12} aria-hidden="true" /></IconButton>
-      : availability.any && canDevelop(issue) && <IconButton label={`Use agent to develop ${issue.key}`} title="Start development" disabled={busy} onClick={onStart}><Play size={12} aria-hidden="true" /></IconButton>}
+    {canStart ? <IconButton label={`Use agent to develop ${issue.key}`} title="Start development" disabled={busy} onClick={onStart}><Play size={12} aria-hidden="true" /></IconButton>
+      : task !== null && <IconButton tone="active" label={`View task for ${issue.key}`} title="View task" onClick={() => { window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id); }}><Play size={12} aria-hidden="true" /></IconButton>}
     {task !== null && onUnlink && <IconButton label={`Unlink task from ${issue.key}`} title="Unlink task; keep its history and PR" disabled={busy} onClick={onUnlink}><Unlink size={12} aria-hidden="true" /></IconButton>}
   </span>
   {/* The chooser renders inside a card, whose click would otherwise open the ticket too. */}
   <span className="jira-contents" onClick={event => event.stopPropagation()}>{dialog}</span></>;
 }
 
-/** A linked development task as a dot and a line: its pull request once there is one, otherwise its state. */
-function JiraTaskLine({ task }: { task: AgentTaskDto | undefined }) {
+/** A linked development task as a dot and a line: its pull request once there is one, otherwise its state. One whose work is over is how it ended. */
+function JiraTaskLine({ task, ended }: { task: AgentTaskDto | undefined; ended: boolean }) {
+  if (ended && task !== undefined) return <span className="jira-task-line is-ended" title={task.title}><TaskEnd task={task} /></span>;
   const state = task === undefined ? null : taskCardState(task, null);
   const pullRequest = task === undefined ? undefined : taskLinks(task).find(link => link.source === 'pr');
   const busy = state !== null && state.label !== 'Idle' && state.label !== 'Completed' ? `task ${state.label.toLowerCase()}` : null;
@@ -188,7 +191,7 @@ function JiraLaunchContent({ issue, workspace, launch, draft, replaces, send, on
     try {
       const detail = await window.bridge.getJiraIssue(jiraIssueLocation(issue), true);
       setError(detail.error); onChanged(detail);
-      if (detail.issue.task !== null && detail.issue.task.id !== replaces) window.location.hash = workspaceAgentTaskRoute(detail.issue.task.workspaceId, detail.issue.task.id);
+      if (detail.issue.task !== null && detail.issue.task.ended !== true && detail.issue.task.id !== replaces) window.location.hash = workspaceAgentTaskRoute(detail.issue.task.workspaceId, detail.issue.task.id);
     }
     catch (cause) { setError(errorMessage(cause)); }
     finally { setRefreshing(false); }
@@ -237,7 +240,7 @@ export function useEpic(issue: JiraIssue | null, source: ReactNode, showWork: bo
 
 function useTaskLines(issues: JiraIssue[], version: string | null): Record<string, ReactNode> {
   const tasks = useJiraTasks(issues, version);
-  return Object.fromEntries(issues.flatMap(issue => issue.task === null ? [] : [[issue.task.id, <JiraTaskLine key={issue.task.id} task={tasks[issue.task.id]} />]]));
+  return Object.fromEntries(issues.flatMap(issue => issue.task === null ? [] : [[issue.task.id, <JiraTaskLine key={issue.task.id} task={tasks[issue.task.id]} ended={issue.task.ended === true} />]]));
 }
 
 const jiraHost: JiraHost = {

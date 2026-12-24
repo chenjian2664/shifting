@@ -52,7 +52,8 @@ export type JiraIssue = {
   type: string; status: JiraStatus; assignee: JiraUser | null; labels: string[];
   priority: { id: string; name: string } | null; parent: { id: string; key: string; title: string; type: string | null } | null;
   hasChildren: boolean; isEpic: boolean; updatedAt: string; completedAt: string | null; dueDate: string | null;
-  task: { id: string; workspaceId: string } | null;
+  /** `ended` once the task's work is over, so that a start makes the next one; an older Cloud host and saved copies leave it out. */
+  task: { id: string; workspaceId: string; ended?: boolean } | null;
   workspace: { id: string; name: string } | null;
   /** Sent with Needs attention tickets only. */
   latestActivity?: JiraActivity | null;

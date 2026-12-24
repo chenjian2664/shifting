@@ -29,7 +29,7 @@ import { useHandled, useSnoozeClock } from './useHandled';
 import { useSnoozedAttention } from './useSnoozedAttention';
 import {
   approvedPullRequestCards, attentionCards, attentionIsNew, attentionRank, attentionSource, attentionSummary, attentionTime, handledEntry, loadHandled, saveHandled,
-  snoozeUntil, visibleAttention, type AttentionItem, type AttentionSummary, type SnoozeId,
+  snoozeUntil, startsDevelopment, visibleAttention, type AttentionItem, type AttentionSummary, type SnoozeId,
 } from './attention';
 
 /** How many updates show under the first one before Older updates. */
@@ -147,8 +147,6 @@ export default function UpdatesCard({ attention, skip, viewerLogin, marking, fin
   const fresh = items.some(item => attentionIsNew(item, since));
   const fresher = items.filter(item => attentionIsNew(item, since)).length;
   const [lead, ...rest] = items;
-  const startable = (item: AttentionItem) => onStart !== undefined && item.type === 'issue' && item.canStartDevelopment !== false && item.issueState !== 'closed'
-    && (item.jira === undefined || item.jira.status.category !== 'done' && item.jira.task === null);
 
   const choices = (item: AttentionItem): Choice[] => {
     const target = pinTarget(item);
@@ -159,7 +157,7 @@ export default function UpdatesCard({ attention, skip, viewerLogin, marking, fin
         run: () => setPinned({ key: item.key, title: item.title, reference, target }, !isPinned) }],
       ...SNOOZE_OPTIONS.map(option => ({ id: `snooze:${option.id}`, label: SNOOZE_WORDS[option.id], icon: option.icon,
         run: () => saveHandled({ ...handled, [item.key]: handledEntry(item, 'snooze', snoozeUntil(option.id, Date.now()), option.label.toLowerCase()) }) })),
-      ...startable(item) ? [{ id: 'start', label: 'Start development', icon: <Play size={14} aria-hidden="true" />, run: () => onStart?.(item) }] : [],
+      ...onStart !== undefined && startsDevelopment(item) ? [{ id: 'start', label: 'Start development', icon: <Play size={14} aria-hidden="true" />, run: () => onStart(item) }] : [],
     ];
   };
   const menuButton = (item: AttentionItem) => (

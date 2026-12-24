@@ -53,9 +53,10 @@ describe('Jira development', () => {
     expect(jiraLocation('#/home')).toBeNull();
     expect(jiraRoute(source)).not.toContain('body=');
     expect(jiraRoute(source)).not.toContain('title=');
-    const items = jiraAttentionItems([jiraIssue, { ...jiraIssue, cloudId: 'other' }, { ...jiraIssue, id: 'epic', isEpic: true }, { ...jiraIssue, id: 'parent', hasChildren: true }, { ...jiraIssue, id: 'linked', task: { id: 'task', workspaceId: 'ws' } }]);
-    expect(items.map(item => item.key)).toEqual(['jira:site:1007', 'jira:other:1007', 'jira:site:epic', 'jira:site:parent', 'jira:site:linked']);
-    expect(items.map(item => item.canStartDevelopment)).toEqual([true, true, false, false, false]);
+    const items = jiraAttentionItems([jiraIssue, { ...jiraIssue, cloudId: 'other' }, { ...jiraIssue, id: 'epic', isEpic: true }, { ...jiraIssue, id: 'parent', hasChildren: true }, { ...jiraIssue, id: 'linked', task: { id: 'task', workspaceId: 'ws' } },
+      { ...jiraIssue, id: 'again', task: { id: 'task', workspaceId: 'ws', ended: true } }]);
+    expect(items.map(item => item.key)).toEqual(['jira:site:1007', 'jira:other:1007', 'jira:site:epic', 'jira:site:parent', 'jira:site:linked', 'jira:site:again']);
+    expect(items.map(item => item.canStartDevelopment)).toEqual([true, true, false, false, false, true]);
     expect(items[0].reference).toBe('ENG-1007');
   });
   it('uses a selected Epic icon and cannot run parents', () => {

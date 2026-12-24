@@ -40,6 +40,7 @@ import {
   myPullRequestCards,
   snoozeHint,
   snoozeUntil,
+  startsDevelopment,
   visibleAttention,
   type AttentionFilter,
   type AttentionItem,
@@ -160,9 +161,6 @@ export default function AttentionList({
     setToast(null);
   }
 
-  const startable = (item: AttentionItem) => item.type === 'issue' && item.canStartDevelopment !== false && onStartIssue !== undefined && item.issueState !== 'closed'
-    && (item.jira === undefined || item.jira.status.category !== 'done' && item.jira.task === null);
-
   const circleOf = (item: AttentionItem) => {
     const match = teamAttentionMatch(item, directories);
     return match === null ? null : { match, circles: [match.circle] };
@@ -182,7 +180,7 @@ export default function AttentionList({
         onOpen={() => onOpen(item)}
         onAcknowledge={myPrs ? undefined : () => acknowledge(item)}
         onSnooze={anchor => setSnooze({ item, anchor })}
-        onStart={startable(item) ? () => onStartIssue?.(item) : undefined}
+        onStart={onStartIssue !== undefined && startsDevelopment(item) ? () => onStartIssue(item) : undefined}
       />
     );
   };

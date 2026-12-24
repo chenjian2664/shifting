@@ -110,6 +110,7 @@ export type PullRequestDto = {
   headPushedAt: string | null;
   headRef: string | null;
   mergedAt?: string | null;
+  closedAt?: string | null;
   /** Local monitoring baseline and latest observed remote activity. */
   monitoredAt?: string | null;
   activityAt?: string | null;
@@ -495,7 +496,8 @@ export type RepositoryMetadataDto = {
   labelsTopicsSyncedAt: string | null;
 };
 
-export type IssueDevelopmentTaskDto = { taskId: string; workspaceId: string };
+/** `ended` once the task's work is over, so that a start makes the next one; an older Cloud host leaves it out. */
+export type IssueDevelopmentTaskDto = { taskId: string; workspaceId: string; ended?: boolean };
 export type IssueDevelopmentDto = { epicId: string; isEpic: boolean; developmentTask: IssueDevelopmentTaskDto | null };
 export type IssueTaskSourceRequest = {
   issueId: number;

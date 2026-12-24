@@ -40,6 +40,9 @@ button.pull-details__row:disabled { opacity: .5; cursor: default; }
 .pull-details__row small { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .pull-details__name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pull-details__name > small { display: block; overflow: hidden; line-height: 16px; text-overflow: ellipsis; }
+/* How an ended task ended: its pull request's small icon stands in the line of words. */
+.task-end { color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.task-end > .agt-pr-icon { margin-right: var(--space-1); vertical-align: -2px; }
 .pull-details__state { display: grid; width: 16px; height: 16px; flex: none; place-items: center; color: var(--muted-foreground); }
 .pull-details__state > svg { width: 16px; height: 16px; }
 .pull-details__state.is-issue { color: var(--success-text); }

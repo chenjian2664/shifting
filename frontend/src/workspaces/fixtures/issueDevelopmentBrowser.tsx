@@ -25,7 +25,7 @@ import { initialAgentTaskState } from '../../agents/model';
 import { getCached, setCached } from '../../dataCache';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
 import { runAttentionActions } from '../../home/fixtures/attentionBrowser';
-import type { AgentTaskDto, AgentTurnDto, Bridge, CreateAgentTaskRequest, RepositoryIssueSnapshotDto, WorkspaceDto, WorkspaceIssueDetailDto } from '../../types';
+import type { AgentTaskDto, AgentTurnDto, Bridge, CreateAgentTaskRequest, PullRequestDto, RepositoryIssueSnapshotDto, WorkspaceDto, WorkspaceIssueDetailDto } from '../../types';
 import type { UnifiedWorkItem } from '../../workitems/contracts';
 import { GOALS_CHANGED } from '../../workitems/changes';
 import { LocalWorkItems } from '../../workitems/WorkItemsScreen';
@@ -488,8 +488,53 @@ async function anotherAttempt(): Promise<void> {
       onOpenTask={() => {}} onOpenReview={() => {}} />));
     await settle(); await settle();
     assert(window.location.hash === workspaceAgentTaskRoute(f.workspaceId, 'ended-task'), 'Without Start another attempt the issue opens its task');
+    f.issue = { ...f.issue, developmentTask: { taskId: 'ended-task', workspaceId: f.workspaceId, ended: true } };
+    window.location.hash = '';
+    flushSync(() => root.render(<AgentTasksView key="over" workspaceId={f.workspaceId} sourceIssueNumber={7} bridge={f.bridge}
+      onOpenTask={() => {}} onOpenReview={() => {}} />));
+    await settle(); await settle();
+    assert(window.location.hash === '', 'Once that task is over the issue opens the composer by itself');
+    button(host, 'Send — creates the task').click(); await settle();
+    assert(Number(f.created.length) === 2 && f.created[1].issueSource?.replaces === 'ended-task', 'The next task names the one it follows');
   }
   finally { flushSync(() => root.unmount()); host.remove(); window.location.hash = ''; }
+}
+
+async function lastTaskOver(): Promise<void> {
+  const f = fixture();
+  f.issue = { ...f.issue, developmentTask: { taskId: 'last-task', workspaceId: f.workspaceId, ended: true } };
+  let pulls: PullRequestDto[] = [];
+  window.bridge = { ...window.bridge, listAgentTaskPullRequests: async () => pulls,
+    getAgentTask: async (id: string, workspace: string) => ({ ...previewTask(workspace, id), title: 'Why is it blank?', laneId: 'codex', state: 'COMPLETED', terminalAt: '2026-08-03T12:00:00Z' }) } as Bridge;
+  const host = document.createElement('div'); host.style.width = '1200px'; document.body.append(host);
+  const root = createRoot(host);
+  const opened: string[] = [];
+  const show = (key: string) => flushSync(() => root.render(<WorkspaceIssuesScreen key={key} workspaceId={f.workspaceId} repository="upstream/app" initialIssueNumber={7}
+    onViewTask={link => { opened.push(link.taskId); }} />));
+  const last = () => element<HTMLButtonElement>('.pull-details__row.is-tall', host);
+  const offered = () => [...document.querySelectorAll('.atn-menu__text')].map(choice => choice.textContent);
+  try {
+    show('ended'); await settle(); await settle(); await settle();
+    assert(last().innerText === 'Why is it blank?\nCodex · ended 3 Aug', `The details say how the last task ended: ${last().innerText}`);
+    assert(button(host, 'Start task') !== null && button(host, 'Start a task') !== null && !host.textContent?.includes('Open task'), 'Start is back in the header and beside the task');
+    await headerChoice('Copy link', host);
+    assert(!offered().includes('Open the last task'), `The menu does not repeat what the details show: ${offered().join()}`);
+    document.querySelector<HTMLElement>('.atn-menu-catcher')?.click(); await settle();
+    last().click();
+    assert(opened.join() === 'last-task', 'Its row opens it');
+
+    pulls = [{ number: 40, state: 'merged', draft: false, mergedAt: new Date(Date.now() - 30 * 3_600_000).toISOString() } as PullRequestDto];
+    host.style.width = '700px';
+    show('merged'); await settle(); await settle(); await settle();
+    assert(host.querySelector('.pull-details') === null, 'A narrow page puts its details away');
+    (await headerChoice('Open the last task', host)).click(); await settle();
+    assert(opened.join() === 'last-task,last-task', 'The menu still leads to the last task');
+    button(host, 'Show details').click(); await settle(); await settle();
+    assert(last().innerText === 'Why is it blank?\n#40 merged yesterday' && last().querySelector('.agt-pr-icon.is-merged') !== null, `The details name its pull request: ${last().innerText}`);
+    button(host, 'Start task').click(); await settle();
+    assert(host.querySelector('.sh-confirm-dialog') !== null && opened.length === 2, 'Start asks for the next task instead of opening the last one');
+  }
+  finally { flushSync(() => root.unmount()); host.remove(); }
 }
 
 async function workAttempt(): Promise<void> {
@@ -707,6 +752,7 @@ async function localDevelopmentThroughWorkspace(): Promise<void> {
 export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([
     ['Another attempt opens the composer over an ended task and names it', anotherAttempt],
+    ['An issue whose last task is over starts the next one and still leads to the last', lastTaskOver],
     ['Ask about this opens the composer with the email named and its Google server picked', askedFromGoogle],
     ['Work without a source opens the composer with its title and names the work', workAttempt],
     ['A decided start sends itself once, with its source, and is left to the user when blocked', decidedStart],

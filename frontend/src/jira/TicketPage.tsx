@@ -18,6 +18,7 @@ import { CodeXml, ExternalLink, FileText, Flag, FolderGit2, Link, Pencil, Pin, P
 import { ago } from '@shifting/ui/relativeTime';
 import { JiraActivity, JiraAvatar, JiraFields, JiraLinks, JiraPart, JiraStatusButton, JiraSubtasks, JiraTypeIcon, useJiraStore, useJiraTicket } from '@shifting/jira/renderer';
 import { useAgentAvailability } from '../agents/availability';
+import TaskEnd from '../agents/TaskEnd';
 import { zoomReference } from '../githubReference';
 import { setPinned, usePinnedItems } from '../home/pinned';
 import { PullMark } from '../home/WorkRows';
@@ -92,10 +93,10 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   useEffect(() => {
     if (!start) return;
     let active = true;
-    // A ticket that already has a task reopens it, unless this is another attempt over that ended task; only a ticket an agent can take starts one.
+    // A ticket whose task still works opens it; only a ticket an agent can take starts one.
     void window.bridge.getJiraIssue(at, true).then(({ issue: now }) => {
       if (!active) return;
-      if (now.task !== null && now.task.id !== replaces) openInPlace({ kind: 'task', workspaceId: now.task.workspaceId, taskId: now.task.id }, asPage);
+      if (now.task !== null && now.task.ended !== true && now.task.id !== replaces) openInPlace({ kind: 'task', workspaceId: now.task.workspaceId, taskId: now.task.id }, asPage);
       else if (canDevelop({ ...now, task: null })) setLaunch({ issue: now, draft, replaces, send });
     }).catch(() => { /* The page reports its own failed read. */ });
     return () => { active = false; };
@@ -147,8 +148,8 @@ export default function TicketPage({ location, start = false, draft, replaces, s
           {issue.parent !== null && <span className="work-fact">Parent <button type="button" className="work-sum issue-parent" title={`${issue.parent.key}: ${issue.parent.title}`} onClick={() => { if (issue.parent !== null) zoomReference({ kind: 'jira', ...at, issueId: issue.parent.id }); }}>
             <JiraTypeIcon type={issue.parent.type ?? 'Epic'} size={14} /><span>{issue.parent.title}</span></button></span>}
         </>}
-        act={link !== null ? <Button variant="outline" size="sm" type="button" onClick={openTask}><CodeXml aria-hidden="true" />Open task</Button>
-          : canStart && <Button variant="outline" size="sm" type="button" onClick={() => setLaunch({ issue })}><CodeXml aria-hidden="true" />Start task</Button>}
+        act={canStart ? <Button variant="outline" size="sm" type="button" onClick={() => setLaunch({ issue })}><CodeXml aria-hidden="true" />Start task</Button>
+          : link !== null && <Button variant="outline" size="sm" type="button" onClick={openTask}><CodeXml aria-hidden="true" />Open task</Button>}
         details={workShown ? undefined : details}
         views={epic.available && <div className="pull-detail__views">{epic.tabs}</div>}
         actions={<>
@@ -168,7 +169,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
               {detail?.richTextFields.map(field => <section key={field.id} aria-label={field.name}><h3 className="ticket-page__field">{field.name}</h3><MarkdownBody body={field.body} /></section>)}</Prose>
           </article>
           {detail !== null && <JiraSubtasks detail={detail} at={at} />}
-          <WorkOnIt link={link} onOpen={openTask} />
+          <WorkOnIt link={link} ended={task?.ended === true} onOpen={openTask} />
           {detail !== null && <JiraLinks detail={detail} at={at} />}
           <JiraActivity at={at} lookedAt={lookedAt} />
         </div></div>
@@ -185,8 +186,8 @@ function Created({ detail }: { detail: JiraIssueDetail }) {
   return at === undefined ? null : <time dateTime={at} title={new Date(at).toLocaleString()}>{ago(at)}</time>;
 }
 
-/** The agent task on a ticket and the pull request it opened. */
-function WorkOnIt({ link, onOpen }: { link: { workspaceId: string; taskId: string } | null; onOpen: () => void }) {
+/** The agent task on a ticket and the pull request it opened. The last task says how it ended until the next one starts. */
+function WorkOnIt({ link, ended, onOpen }: { link: { workspaceId: string; taskId: string } | null; ended: boolean; onOpen: () => void }) {
   const { task, row } = useDevelopmentTask(link);
   if (link === null || row === null) return null;
   const pull = task?.pullRequest ?? null;
@@ -194,7 +195,7 @@ function WorkOnIt({ link, onOpen }: { link: { workspaceId: string; taskId: strin
   return <JiraPart title="Work on it">
     {pull !== null && <button type="button" className="jira-part__row" title={pull.title} disabled={pull.repo === undefined} onClick={() => { if (pull.repo !== undefined) zoomReference({ kind: 'pull', repo: pull.repo, number: pull.number, workspaceId: link.workspaceId }); }}>
       <PullMark state={state} /><span className="jira-cut">{pull.title}</span><span className="jira-part__end">{pull.repo?.slice(pull.repo.indexOf('/') + 1)} #{pull.number}</span></button>}
-    <button type="button" className="jira-part__row" title={row.title} onClick={onOpen}><CodeXml size={16} aria-hidden="true" /><span className="jira-cut">{row.title}</span><span className="jira-part__end">{row.says ? `Task · ${row.says}` : 'Task'}</span></button>
+    <button type="button" className="jira-part__row" title={row.title} onClick={onOpen}><CodeXml size={16} aria-hidden="true" /><span className="jira-cut">{row.title}</span><span className="jira-part__end">{ended && task !== null ? <TaskEnd task={task} /> : row.says ? `Task · ${row.says}` : 'Task'}</span></button>
   </JiraPart>;
 }
 

@@ -108,6 +108,7 @@
 .jira-task-line > .jira-dot { width: 7px; height: 7px; }
 .jira-task-line__head { flex: none; color: var(--foreground); }
 .jira-task-line__rest { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jira-task-line.is-ended { display: block; overflow: hidden; text-overflow: ellipsis; }
 .jira-type { display: inline-flex; flex: none; color: var(--muted-foreground); }
 .jira-type:is(.is-task, .is-subtask) { color: var(--info-text); }
 .jira-type.is-bug { color: var(--destructive-text); }

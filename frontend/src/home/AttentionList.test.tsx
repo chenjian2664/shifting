@@ -157,6 +157,10 @@ describe('AttentionList', () => {
       expect(html).not.toContain('aria-label="Start development');
     }
     expect(list([issueItem(99)])).toContain('aria-label="Start development for #99"');
+    // A ticket whose last task is over starts the next one, and is in development no longer.
+    const again = list(jiraAttentionItems([{ ...jiraIssue, task: { id: 'task', workspaceId: 'ws', ended: true } }]));
+    expect(again).toContain('aria-label="Start development');
+    expect(again).not.toContain('In development');
   });
 
   it('hides Jira Done categories only while Open only is enabled', () => {

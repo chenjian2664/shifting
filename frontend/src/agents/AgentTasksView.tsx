@@ -33,7 +33,7 @@ import { pollVisible } from '../ide/pollVisible';
 import Toast from '../Toast';
 import { GOALS_CHANGED } from '../workitems/changes';
 import { recordAttentionAction } from '../home/useAttentionVisit';
-import { notifyIssueDevelopmentChanged, type DevelopmentIssue } from '../workspaces/issueDevelopment';
+import { notifyIssueDevelopmentChanged, startAfter, type DevelopmentIssue } from '../workspaces/issueDevelopment';
 import { workspaceAgentTaskRoute, workspaceRoute } from '../workspaces/model';
 import { LinkedWorkList, useLinkedWorkspaceWork } from './LinkedWorkspaceWork';
 import { TaskSourceAttachment } from './TaskSourceAttachment';
@@ -378,7 +378,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       const updated = await bridge().fetchWorkspaceIssue(workspaceId, sourceIssueNumber);
       if (!mountedRef.current || request !== sourceRequest.current) return;
       if (updated === null) throw new Error('Issue is no longer available locally. Refresh the workspace issues before starting development.');
-      if (updated.developmentTask != null && updated.developmentTask.taskId !== replaces) {
+      if (updated.developmentTask != null && updated.developmentTask.ended !== true && updated.developmentTask.taskId !== replaces) {
         notifyIssueDevelopmentChanged(updated.id);
         window.location.hash = workspaceAgentTaskRoute(updated.developmentTask.workspaceId, updated.developmentTask.taskId);
         return;
@@ -528,10 +528,10 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       serviceTier: selection.serviceTier ?? null,
       developmentAutomation: automation,
     }, images.map((image) => image.id), automation, issue === null ? undefined : {
-      issueId: issue.id, number: issue.number, updatedAt: issue.updatedAt, ...(replaces === undefined ? {} : { replaces }),
+      issueId: issue.id, number: issue.number, updatedAt: issue.updatedAt, ...startAfter(issue.developmentTask?.ended ? issue.developmentTask.taskId : replaces),
     }, sourceJira === null ? undefined : {
       connectionId: sourceJira.connectionId, cloudId: sourceJira.cloudId, issueId: sourceJira.id,
-      key: sourceJira.key, title: sourceJira.title, body: sourceJira.body, updatedAt: sourceJira.updatedAt, ...(replaces === undefined ? {} : { replaces }),
+      key: sourceJira.key, title: sourceJira.title, body: sourceJira.body, updatedAt: sourceJira.updatedAt, ...startAfter(sourceJira.task?.ended ? sourceJira.task.id : replaces),
     }, workItemId, itemLaunch?.itemSettings, itemLaunch?.browserNotes);
     const flight = { taskId: request.taskId, idempotencyKey: request.idempotencyKey, stopped: false };
     sending.current = flight;

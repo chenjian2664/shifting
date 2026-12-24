@@ -202,7 +202,8 @@ describe('attentionKind', () => {
     expect(issueAttentionItems(source, 'workspace-id', 'riley').map(item => item.canStartDevelopment)).toEqual([true, false, false]);
     expect(issueAttentionItems(source, 'workspace-id', 'riley').map(item => item.isEpic)).toEqual([false, true, false]);
     source.issues[1].isEpic = false;
-    expect(issueAttentionItems(source, 'workspace-id', 'riley').map(item => item.canStartDevelopment)).toEqual([true, true, false]);
+    source.issues.push({ ...source.issues[0], id: 12, number: 10, developmentTask: { taskId: 'finished-task', workspaceId: 'workspace-id', ended: true } });
+    expect(issueAttentionItems(source, 'workspace-id', 'riley').map(item => item.canStartDevelopment)).toEqual([true, true, false, true]);
   });
 
   it('deduplicates the upstream issue across workspaces with a stable launch destination', () => {

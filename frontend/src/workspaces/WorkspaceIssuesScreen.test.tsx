@@ -64,7 +64,7 @@ const metadata: RepositoryMetadataDto = {
 
 describe('WorkspaceIssuesScreen', () => {
   it('keeps View task available for an Epic with previous development and prevents another launch', () => {
-    const actions = (value: typeof issue & { isEpic?: boolean; developmentTask?: { taskId: string; workspaceId: string } }) => renderToStaticMarkup(
+    const actions = (value: typeof issue & { isEpic?: boolean; developmentTask?: { taskId: string; workspaceId: string; ended?: boolean } }) => renderToStaticMarkup(
       <IssueDevelopmentActions issue={value} onStart={() => {}} onViewTask={() => {}} onToggleEpic={() => {}} />);
     expect(actions(issue)).toContain('Start development');
     expect(actions({ ...issue, isEpic: true })).not.toContain('Start development');
@@ -72,6 +72,18 @@ describe('WorkspaceIssuesScreen', () => {
     expect(linked).toContain('View task');
     expect(linked).toContain('Unmark as Epic');
     expect(linked).not.toContain('Start development');
+    expect(actions({ ...issue, isEpic: true, developmentTask: { taskId: 'completed-task', workspaceId: 'fork-workspace', ended: true } })).toBe(linked);
+  });
+
+  it('starts another task once the last one is over', () => {
+    const actions = (ended?: boolean) => renderToStaticMarkup(<IssueDevelopmentActions issue={{ ...issue, developmentTask: { taskId: 'task', workspaceId: 'workspace', ended } }}
+      onStart={() => {}} onViewTask={() => {}} />);
+    expect(actions(true)).toContain('Start development');
+    expect(actions(true)).not.toContain('View task');
+    for (const working of [false, undefined]) {
+      expect(actions(working)).toContain('View task');
+      expect(actions(working)).not.toContain('Start development');
+    }
   });
 
   it('refreshes a missing local detail snapshot before displaying its type', async () => {

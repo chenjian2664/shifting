@@ -19,7 +19,7 @@ import JiraScreen, { JiraTicketLayer } from '../JiraScreen';
 import { KeptPage, LayerCovered } from '../../Zoom';
 import { jiraConnection as connection, jiraDetail, jiraFields, jiraIssue, jiraPage } from './jira';
 import { jiraRoute, type JiraIssue, type JiraIssueDetail, type JiraUser } from '../contracts';
-import type { Bridge, CreateAgentTaskRequest, WorkspaceDto } from '../../types';
+import type { Bridge, CreateAgentTaskRequest, PullRequestDto, WorkspaceDto } from '../../types';
 import type { WorkItemDto } from '../../workitems/contracts';
 import { ticketEpicId } from '../../workspaces/epics';
 import { createPreviewBridge, previewTask } from '../../agents/fixtures/previewBridge';
@@ -529,6 +529,27 @@ export async function run(richDescription: string): Promise<{ name: string; erro
         assert(created.jiraSource?.replaces === 'ended-task' && created.jiraSource.issueId === issue.id, 'The request names the ended task the attempt replaces');
       }
       finally { window.removeEventListener(ZOOM_REFERENCE, listen); zoomRoot.unmount(); zoomHost.remove(); }
+    },
+    async 'starts the next task once the last one is over and still leads to the last'() {
+      const over = () => { issue = { ...issue, workspace: { id: 'workspace', name: 'Repository' }, task: { id: 'last-task', workspaceId: 'workspace', ended: true } }; };
+      const reads = () => {
+        window.bridge.getAgentTask = async (id, workspaceId) => ({ ...previewTask(workspaceId, id), title: 'Read the upload limit from the settings' });
+        window.bridge.listAgentTaskPullRequests = async () => [{ number: 40, state: 'merged', draft: false, mergedAt: new Date(Date.now() - 30 * 3_600_000).toISOString() } as PullRequestDto];
+      };
+      await mountPreview();
+      reads(); over();
+      await refresh(); await until(() => page().querySelector('.task-end time') !== null);
+      const last = element<HTMLButtonElement>('section[aria-label="Work on it"] button:has(.task-end)', page(), 'The last task shows');
+      assert(last.textContent === 'Read the upload limit from the settings#40 merged yesterday' && last.querySelector('.agt-pr-icon.is-merged') !== null, `The page says how the last task ended: ${last.textContent}`);
+      button('Start task', page()).click(); await until(() => document.querySelector('.start-item__edit:enabled') !== null);
+      button('Start task', element('dialog[open]')).click(); await until(() => taskRequest !== null);
+      assert((taskRequest as unknown as CreateAgentTaskRequest).jiraSource?.replaces === 'last-task', 'The next task names the one it follows');
+
+      await mountPreview(false, false);
+      reads(); over(); button('Refresh tickets').click(); await until(() => document.querySelector('.jira-card .task-end time') !== null);
+      const card = element('.jira-card:has(.task-end)', document, 'The ticket has a card');
+      assert(card.querySelector<HTMLElement>('.jira-task-line')?.innerText === '#40 merged yesterday', 'A card says how the task ended, beside the ticket’s own title');
+      assert(button('Use agent to develop ENG-1007', card) !== null && card.querySelector('[aria-label="View task for ENG-1007"]') === null, 'The card starts the next task');
     },
     async 'keeps an Epic ticket and its work on one page, opening on Work only from the drawer'() {
       await mountPreview(false, false);

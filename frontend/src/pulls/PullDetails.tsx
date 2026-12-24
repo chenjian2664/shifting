@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { CircleCheck, CircleDot, CodeXml, Eye, Plus, X, type LucideIcon } from 'lucide-react';
+import { CircleCheck, CircleDot, CodeXml, Eye, ListChecks, Plus, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Button, WorkStatus, WORK_INPUT_ICONS, type WorkStatusValue } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -44,6 +44,8 @@ export type PullTask = {
   status: WorkStatusValue | null;
   /** When it last did something, or what it found. */
   says: string | null;
+  /** How it ended, on a line of its own under its name. */
+  end?: ReactNode;
   /** Whether its conversation is open beside the page. */
   open: boolean;
   onOpen: () => void;
@@ -162,11 +164,11 @@ export function Tasks({ work }: { work: Pick<PullWork, 'tasks' | 'start' | 'note
   return <DetailSection title="Task" tools={tasks.length > 0 && start.length > 0 && <DetailTool label="Start a task" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null}
     onClick={event => setMenu(event.currentTarget.getBoundingClientRect())} />}>
     {tasks.map(task => {
-      const Icon = TASK_ICONS[task.kind];
-      return <button key={task.kind} type="button" className="pull-details__row" aria-current={task.open || undefined} title={task.title} onClick={task.onOpen}>
+      const Icon = task.end === undefined ? TASK_ICONS[task.kind] : ListChecks;
+      return <button key={task.kind} type="button" className={`pull-details__row${task.end === undefined ? '' : ' is-tall'}`} aria-current={task.open || undefined} title={task.title} onClick={task.onOpen}>
         {task.status === null ? <Icon className="pull-details__state" aria-hidden="true" /> : <WorkStatus status={task.status} />}
-        <span className="pull-details__name">{task.title}</span>
-        {task.says !== null && <small>{task.says}</small>}
+        <span className="pull-details__name">{task.title}{task.end}</span>
+        {task.end === undefined && task.says !== null && <small>{task.says}</small>}
       </button>;
     })}
     {tasks.length === 0 && start.map(choice => <button key={choice.id} type="button" className="pull-details__row" disabled={choice.disabled} title={choice.hint} onClick={() => choice.run()}>

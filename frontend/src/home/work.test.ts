@@ -18,7 +18,7 @@ import { jiraIssue } from '../jira/fixtures/jira';
 import { pr } from '../pulls/fixtures/pullRequest';
 import type { JiraActivity, JiraTaskSource } from '../jira/contracts';
 import type { AppNotice } from '../notices/contracts';
-import type { AuthoredIssueDto, PullRequestDto } from '../types';
+import type { AgentTaskDto, AuthoredIssueDto, PullRequestDto } from '../types';
 import type { GoalItemDto, WorkItemDto } from '../workitems/contracts';
 import { issueAttentionItem, pullRequestItem, type AttentionItem } from './attention';
 import { isOwnWork, myWorkItems, taskDecisions, workRows } from './work';
@@ -153,6 +153,25 @@ describe('My work', () => {
       ['project #12', 'nopr', 'Opened by you', null],
       ['repository #11', 'nopr', 'Open issue', 'start'],
     ].sort());
+  });
+
+  it('starts a ticket again once its last task is over, and shows what an earlier one merged no longer', () => {
+    const task = (id: string, createdAt: string, pullRequest: AgentTaskDto['pullRequest'] = null) => ({ workspace, task: { ...previewTask('ws1', id), createdAt, updatedAt: createdAt, pullRequest,
+      jiraSource: { ...jiraSource(), cloudId: jiraIssue.cloudId, issueId: jiraIssue.id } } });
+    const ticket = (ended: boolean) => jiraAttentionItem({ ...jiraIssue, latestActivity: null, task: { id: 'task-1', workspaceId: 'ws1', ended } });
+    const first = task('task-1', '2026-08-15T00:01:00Z');
+    expect(places([ticket(true)], { tasks: [first] })).toEqual([[jiraIssue.key, 'nopr', jiraIssue.status.name, 'start']]);
+    expect(places([ticket(false)], { tasks: [first] })).toEqual([[jiraIssue.key, 'nopr', jiraIssue.status.name, null]]);
+    const other = { workspace, task: previewTask('ws1', 'linked-by-hand') };
+    const named = localWork('note', 'The ticket', [link('JIRA', `connection:${jiraIssue.cloudId}:${jiraIssue.id}`), link('TASK', 'linked-by-hand')]);
+    expect(places([ticket(true)], { tasks: [first, other], work: [named] }).map(row => row[3])).toEqual([null]);
+
+    const merged = mine(40, { state: 'merged', mergedAt: '2026-08-15T00:03:00Z' });
+    const delivered = task('task-1', '2026-08-15T00:01:00Z', { number: 40, title: 'Change 40', state: 'merged', draft: false });
+    expect(places([ticket(true), merged], { tasks: [delivered] })).toEqual([[jiraIssue.key, 'needs', 'Ticket is behind', 'done']]);
+    const again = { tasks: [delivered, task('task-2', '2026-08-15T00:04:00Z')] };
+    expect(places([ticket(false), merged], again)).toEqual([[jiraIssue.key, 'nopr', jiraIssue.status.name, null]]);
+    expect(workRows(build([ticket(false), merged], again), 'pr').map(row => [row.title, row.group])).toEqual([['Change 40', 'merged']]);
   });
 
   it('lists a ticket with the task and pull request delivering it once, and leaves others’ pull requests out', () => {

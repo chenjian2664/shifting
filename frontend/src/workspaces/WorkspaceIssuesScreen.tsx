@@ -13,10 +13,11 @@
  */
 import { Button, Prose } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
-import { CodeXml, ExternalLink, Flag, Link, LoaderCircle, Maximize2, Pin, PinOff, RefreshCw } from 'lucide-react';
+import { CodeXml, ExternalLink, Flag, Link, ListChecks, LoaderCircle, Maximize2, Pin, PinOff, RefreshCw } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageInTab, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { StartItemDialog } from '../agents/StartItemDialog';
+import TaskEnd from '../agents/TaskEnd';
 import '../css/issues.css';
 import { bringIssue } from '../agents/useOpenPages';
 import { issueAttentionItem, issueAttentionKey, loadHandled } from '../home/attention';
@@ -446,23 +447,25 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
   const [heading, setHeading] = useHeading();
   const details = usePullDetails('overview', `${repository}#${selectedNumber ?? ''}`);
   const { scrolled, onScrollCapture } = useScrolled(`${selectedNumber ?? ''}`);
-  const openTask = onViewTask ?? ((link: IssueDevelopmentTaskDto) => openInPlace({ kind: 'task', ...link }, asPage));
+  const openTask = onViewTask ?? ((link: IssueDevelopmentTaskDto) => openInPlace({ kind: 'task', workspaceId: link.workspaceId, taskId: link.taskId }, asPage));
   const link = selected?.developmentTask ?? null;
-  const { row: taskRow } = useDevelopmentTask(link);
+  const { task, row: taskRow } = useDevelopmentTask(link);
   const closed = selected !== null && (standing === null ? selected.id === closedIssueId : statusCloses(standing.status));
   const readOnly = selected === previewIssue;
+  const canStart = selected !== null && (link === null || link.ended === true) && !closed && !readOnly && !selected.isEpic && availability.any;
   const pinKey = `${repository}#${selectedNumber ?? ''}`;
   const pinned = usePinnedItems().some(item => item.key === pinKey);
 
   const header = (issue: Issue) => {
     const status = standing?.status ?? (closed ? CLOSED_STATUS : storedStatus(issue.status));
     const showTask = () => { if (link !== null) { bringIssue(repository, issue.number); openTask(link); } };
-    const start = link !== null || closed || readOnly || issue.isEpic || !availability.any ? undefined : () => setStartingIssue(issue);
     const menu: WorkChoice[] = [
       { id: 'open', label: `Open on ${provider}`, icon: <ExternalLink aria-hidden="true" />, hint: '', run: () => { void window.bridge.openInAppBrowser(issue.htmlUrl, undefined, true); } },
       { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void navigator.clipboard.writeText(issue.htmlUrl); } },
       { id: 'pin', label: pinned ? 'Unpin' : 'Pin to the work list', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '',
         run: () => setPinned({ key: pinKey, title: issue.title, reference: `${repository} #${issue.number}`, target: { kind: 'issue', repo: repository, number: issue.number, workspaceId } }, !pinned) },
+      // Start took its button, and the details that list it are put away.
+      ...link !== null && canStart && !details.shown && !inTab ? [{ id: 'task', label: 'Open the last task', icon: <ListChecks aria-hidden="true" />, hint: '', run: showTask }] : [],
       ...readOnly ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', disabled: changingEpic !== null, run: () => requestEpic(issue) }],
       { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: detailLoading ? 'Refreshing…' : '', disabled: detailLoading, run: refreshSelected },
     ].map(choice => ({ ...choice, section: 'Issue' as const }));
@@ -488,9 +491,9 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
         {!details.shown && <IssueChips issue={issue} metadata={metadata} issueType={issueType} standing={standing} workspaceId={workspaceId} repository={repository} onDetails={details.onToggle} />}
       </>}
       // Beside its task the conversation is already open.
-      act={inTab ? null : link !== null ? <Button variant="outline" size="sm" type="button" onClick={showTask}>
-        {taskRow?.status === 'running' ? <i className="task-buttons__mark is-running issue-task-mark" aria-hidden="true" /> : <CodeXml aria-hidden="true" />}{taskRow?.status === 'running' ? 'Working' : 'Open task'}</Button>
-        : start !== undefined && <Button variant="outline" size="sm" type="button" onClick={start}><CodeXml aria-hidden="true" />Start task</Button>}
+      act={inTab ? null : canStart ? <Button variant="outline" size="sm" type="button" onClick={() => setStartingIssue(issue)}><CodeXml aria-hidden="true" />Start task</Button>
+        : link !== null && <Button variant="outline" size="sm" type="button" onClick={showTask}>
+          {taskRow?.status === 'running' ? <i className="task-buttons__mark is-running issue-task-mark" aria-hidden="true" /> : <CodeXml aria-hidden="true" />}{taskRow?.status === 'running' ? 'Working' : 'Open task'}</Button>}
       details={workShown ? undefined : details}
       views={epic !== null && <div className="pull-detail__views"><EpicTabs source="Overview" progress={workProgress(work, epicIdentity(epic))} work={workShown}
         onWork={shown => setWorkFor(shown ? issue.number : null)} /></div>}
@@ -536,8 +539,9 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
           </div>}
           <PullColumns details={details} hidden={workShown} aside={<IssueDetails key={selected.id} issue={selected} repository={repository} workspaceId={workspaceId} readOnly={readOnly} standing={standing}
             participants={participants} metadata={metadata} issueType={issueType} over={details.over}
-            work={{ tasks: taskRow === null || link === null ? [] : [{ ...taskRow, open: false, onOpen: () => { bringIssue(repository, selected.number); openTask(link); } }],
-              start: link !== null || closed || readOnly || selected.isEpic || !availability.any ? [] : [{ id: 'development', label: 'Start development', icon: <CodeXml aria-hidden="true" />, hint: '', run: () => setStartingIssue(selected) }] }}
+            work={{ tasks: taskRow === null || link === null ? [] : [{ ...taskRow, end: link.ended && task !== null ? <TaskEnd task={task} /> : undefined, open: false,
+              onOpen: () => { bringIssue(repository, selected.number); openTask(link); } }],
+              start: canStart ? [{ id: 'development', label: 'Start development', icon: <CodeXml aria-hidden="true" />, hint: '', run: () => setStartingIssue(selected) }] : [] }}
             onMetadataChange={(assignees, labels) => updateIssueMetadata(selected.number, assignees, labels)} onTypeChange={type => updateIssueType(selected.number, type)}
             onLinked={() => { void loadDetail(selected.number, true); }} />}>
             <div className="pull-detail__body">

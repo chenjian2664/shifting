@@ -93,7 +93,7 @@ export type WorkItem = {
   decision: AppNotice | null;
   /** The ticket, for its status, its newest activity and who it is assigned to. */
   ticket: JiraIssue | null;
-  /** The key a first task starts with; null when this cannot start one. */
+  /** The key a task starts with; null when this cannot start one. */
   startKey: string | null;
   /** Every Needs attention and Today key this work stands for: its own, its pull requests' and its tasks'. */
   keys: string[];
@@ -105,6 +105,8 @@ export type WorkItem = {
   agents: string[];
   /** An issue the viewer opened and nobody assigned to them: it waits on others. */
   authored?: true;
+  /** An open task began after everything here merged, as when an issue or ticket is started again. */
+  goesOn?: true;
   /** The local work item started from this issue or ticket: it joins this row, with its tasks and pull requests, rather than listing twice. */
   note?: { id: string; workspaceId: string; title: string };
 };
@@ -226,10 +228,11 @@ export function workRow(item: WorkItem, prs: WorkPr[] = item.prs, byItem = false
     return row(own, 'pull', own.action === 'reply' ? lead.pr.row?.latestActivity?.timestamp : null);
   }
   const merged = lead?.place.group === 'merged' ? lead.pr : null;
-  const asks = some || item.ticket === null || item.ended !== null ? null : ticketAsks(item.ticket, merged);
+  const asks = some || item.ticket === null || item.ended !== null ? null : ticketAsks(item.ticket, item.goesOn ? null : merged);
   if (asks !== null) return row(asks, 'item', item.ticket?.latestActivity?.kind === 'COMMENTED' && asks.action === 'reply' ? item.ticket.latestActivity.at : null);
   if (lead !== undefined && !ended) return row(own, 'pull');
-  if (merged !== null) return row(own, 'pull', merged.row?.mergedAt);
+  // Work that went on after the merge stands elsewhere; the pull request's own row still says it.
+  if (merged !== null && !(item.goesOn && prs === item.prs)) return row(own, 'pull', merged.row?.mergedAt);
   if (some || item.source === 'pr') return row(own, 'pull');
   if (item.ended !== null) return row({ group: 'closed', state: { text: item.ended, tone: 'neutral' }, action: null, note: null }, 'item', item.ticket?.completedAt);
   const status = item.ticket?.status.name ?? (item.authored ? 'Opened by you' : item.source === 'issue' ? 'Open issue' : 'No pull request yet');
@@ -288,7 +291,10 @@ function workItem(
   return {
     ticket: null,
     ...base,
-    startKey: task === null ? base.startKey ?? null : null,
+    // The key already speaks for the tasks started from it; any other open one does its work.
+    startKey: open.some(({ task: each }) => each.issueSource == null && each.jiraSource == null) ? null : base.startKey ?? null,
+    ...(base.source !== 'pr' && base.ended === null && open.some(({ task: each }) =>
+      list.every(({ state, row }) => state !== 'merged' || row?.mergedAt != null && Date.parse(row.mergedAt) < Date.parse(each.createdAt))) ? { goesOn: true } : {}),
     ...(note === null ? {} : { note: { id: note.id, workspaceId: note.workspaceId, title: note.title } }),
     updatedAt: [...tasks.map(({ task: linked }) => linked.updatedAt), ...list.flatMap(pr => pr.row === null ? [] : [pr.row.updatedAt]),
       ...note === null ? [] : [note.updatedAt]].reduce(later, base.updatedAt),

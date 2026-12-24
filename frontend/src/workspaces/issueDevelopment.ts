@@ -24,7 +24,11 @@ export function notifyIssueDevelopmentChanged(issueId?: number): void {
   window.dispatchEvent(new CustomEvent(ISSUE_DEVELOPMENT_CHANGED, { detail: { issueId } }));
 }
 
+/** What a start names so that it makes the next task: the last one, whose work is over. Without it the current task opens. */
+export const startAfter = (taskId: string | undefined): { replaces?: string } => taskId === undefined ? {} : { replaces: taskId };
+
+/** An Epic starts nothing, so its old task stays the one thing to open. */
 export function issueDevelopmentAction(issue: DevelopmentIssue): 'view' | 'start' | null {
-  if (issue.developmentTask != null) return 'view';
+  if (issue.developmentTask != null && (issue.isEpic || issue.developmentTask.ended !== true)) return 'view';
   return issue.isEpic ? null : 'start';
 }
