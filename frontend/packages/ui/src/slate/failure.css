@@ -16,11 +16,14 @@
 .slate-state { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: clamp(var(--space-8), 14vh, 120px) var(--space-6) var(--space-8); text-align: center; animation: appear var(--fade-in); }
 .slate-state__icon { display: grid; width: 32px; height: 32px; place-items: center; margin-bottom: var(--space-1-5); border-radius: var(--radius-md); background: var(--muted); color: var(--muted-foreground); }
 .slate-state__icon.is-failed { background: var(--warning-subtle); color: var(--warning-text); }
+.slate-state__words { display: contents; overflow-wrap: anywhere; }
 .slate-state__title { margin: 0; color: var(--foreground); font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); line-height: 20px; }
 .slate-state__why { max-width: 380px; margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; text-wrap: balance; }
 .slate-state__do { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-3); }
 .slate-state.is-line { flex-direction: row; gap: var(--space-2); padding: var(--space-2) var(--space-3); text-align: left; }
-.slate-state.is-line .slate-state__icon { width: 20px; height: 20px; margin: 0; border-radius: var(--radius-sm); }
+.slate-state.is-line .slate-state__icon { flex: none; width: 20px; height: 20px; margin: 0; border-radius: var(--radius-sm); }
+/* In a narrow part the reason goes under the title, instead of a thin column beside it. */
+.slate-state.is-line .slate-state__words { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); }
 .slate-state.is-line .slate-state__title { font-weight: var(--font-weight-regular); }
 .slate-state.is-line .slate-state__why { max-width: none; font-size: var(--font-size-sm); }
 .slate-state.is-line .slate-state__do { margin: 0 0 0 auto; }

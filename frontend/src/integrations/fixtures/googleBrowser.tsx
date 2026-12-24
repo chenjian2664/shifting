@@ -35,12 +35,19 @@ const ready = (accounts: GoogleAccount[] = []): GoogleStatus => ({ connector: { 
 
 /** What a change of the accounts waits for before it is answered. */
 let beforeAct: Promise<void>;
+/** The calls that are refused. */
+let refusing: RegExp | null;
+/** The backend, which refuses those. */
+const refusable = (bridge: Partial<Bridge>) => new Proxy(bridge as Bridge, { get: (target, key: string) => async (...args: never[]) => {
+  if (refusing?.test(key)) throw new Error('Google did not answer.');
+  return (target[key as keyof Bridge] as (...all: never[]) => unknown)(...args);
+} });
 
-async function mount(initial: GoogleStatus) {
+async function mount(initial: GoogleStatus, refused: RegExp | null = null) {
   root?.unmount();
   document.body.innerHTML = '<div id="root" style="height:100vh;overflow:auto;padding:40px 32px"></div>';
   status = structuredClone(initial);
-  calls = []; beforeAct = Promise.resolve();
+  calls = []; beforeAct = Promise.resolve(); refusing = refused;
   const answer = () => structuredClone(status);
   const bridge: Partial<Bridge> = {
     getGoogleStatus: async () => answer(),
@@ -51,7 +58,7 @@ async function mount(initial: GoogleStatus) {
     cancelGoogleSignIn: async () => { calls.push('cancel'); status.signIn = null; return answer(); },
     dismissGoogleSignIn: async () => { calls.push('dismiss'); status.signIn = null; return answer(); },
   };
-  window.bridge = bridge as Bridge;
+  window.bridge = refusable(bridge);
   const host = document.getElementById('root');
   assert(host !== null, 'Fixture root exists');
   root = createRoot(host);
@@ -108,30 +115,33 @@ let sendFailure: string | null;
 let beforeSend: Promise<void>;
 /** What opening a file waits for. */
 let beforeFile: Promise<void>;
+/** What archiving an email waits for, which may refuse it. */
+let beforeArchive: Promise<void>;
 
-async function mountGmail(page: GoogleMailPage | null = { mail: ROWS, nextPageToken: 'next' }, ask: { askAbout?: AskAboutGoogle; askBlocked?: string } = {}) {
+async function mountGmail(page: GoogleMailPage | null = { mail: ROWS, nextPageToken: 'next' }, ask: { askAbout?: AskAboutGoogle; askBlocked?: string } = {}, refused: RegExp | null = null) {
   root?.unmount();
   document.body.innerHTML = '<div id="root" style="height:100vh"></div>';
   status = ready([account(ONE, 'jamie@example.com'), account(TWO, 'jamie.lee@example.org')]);
-  calls = []; searches = []; sent = []; sendFailure = null; beforeSend = Promise.resolve(); beforeFile = Promise.resolve();
+  calls = []; searches = []; sent = []; sendFailure = null; beforeSend = Promise.resolve(); beforeFile = Promise.resolve(); beforeArchive = Promise.resolve(); refusing = refused;
   const bridge: Partial<Bridge> = {
     getGoogleStatus: async () => structuredClone(status),
     searchGoogleMail: async (profile, query, token) => {
       searches.push(`${profile.slice(-1)} ${query} ${token}`);
       if (page === null) return new Promise<GoogleMailPage>(() => undefined);
+      if (token !== '') return { mail: page.mail.map(each => ({ ...each, id: `${each.id}-${token}` })), nextPageToken: null };
       return structuredClone(query.includes('from:') ? { mail: [], nextPageToken: null } : page);
     },
     getGoogleSenderLogo: async site => site === 'ci.example.net' ? LOGO : null,
     openGoogleMail: async (_profile, id) => { calls.push(`read ${id}`); return structuredClone(id === 'm1' ? HTML_MAIL : { ...PLAIN_MAIL, id }); },
     starGoogleMail: async (_profile, id, starred) => { calls.push(`star ${id} ${starred}`); },
-    archiveGoogleMail: async (_profile, id) => { calls.push(`archive ${id}`); },
+    archiveGoogleMail: async (_profile, id) => { calls.push(`archive ${id}`); await beforeArchive; },
     markGoogleMailUnread: async (_profile, id) => { calls.push(`unread ${id}`); },
     sendGoogleMail: async (_profile, mail) => { await beforeSend; if (sendFailure) throw new Error(sendFailure); sent.push(mail); },
     openGoogleAttachment: async (_profile, _id, attachment) => { calls.push(`open ${attachment}`); await beforeFile; },
     saveGoogleAttachment: async (_profile, _id, attachment) => { calls.push(`save ${attachment}`); return true; },
     openExternal: async url => { calls.push(`external ${url}`); },
   };
-  window.bridge = bridge as Bridge;
+  window.bridge = refusable(bridge);
   const host = document.getElementById('root');
   assert(host !== null, 'Fixture root exists');
   root = createRoot(host);
@@ -592,6 +602,75 @@ export async function run() {
       await settle(); await settle();
       assert(searches.at(-1)?.startsWith('2 is:starred'), 'The other account reads its own mail');
     },
+    async 'says what Gmail could not read or change, each in its place'() {
+      const [list, reader] = ['.gw-list', '.gw-reader'].map(part => () => element(part));
+      const alerts = (within: HTMLElement) => [...within.querySelectorAll('[role="alert"]')].map(item => item.textContent).join();
+      const again = async (within: HTMLElement) => { button('Try again', within).click(); await settle(); await settle(); };
+      await mount(ready([account(ONE, 'jamie@example.com')]), /getGoogleStatus/);
+      assert(text().includes('Couldn’t load your Google accountsGoogle did not answer.') && document.querySelector('.gw-account') === null, 'Settings says why it can’t show the accounts');
+      refusing = null;
+      await again(document.body);
+      assert(document.querySelectorAll('.gw-account').length === 1, 'and shows them once they are read');
+
+      await mountGmail(undefined, {}, /getGoogleStatus/);
+      assert(text().includes('Couldn’t load Gmail') && text().includes('Google did not answer.'), 'Without its accounts Gmail says why there is nothing');
+      refusing = /searchGoogleMail/;
+      await again(document.body);
+      changeInput(element<HTMLInputElement>('[aria-label="Search mail"]'), 'has:attachment'); await settle();
+      element<HTMLInputElement>('[aria-label="Search mail"]').form?.requestSubmit(); await settle(); await settle();
+      assert(alerts(list()) === 'Couldn’t load your mailGoogle did not answer.Try again' && document.querySelector('.gw-row') === null, `A list never read says so in place of its rows: ${list().textContent}`);
+      refusing = null;
+      await again(list());
+      assert(document.querySelectorAll('.gw-row').length === ROWS.length && alerts(list()) === '', 'Try again fills it');
+
+      refusing = /searchGoogleMail/;
+      button('Next page').click(); await settle(); await settle();
+      assert(list().lastElementChild?.textContent === 'Couldn’t load the next pageGoogle did not answer.Try again' && document.querySelectorAll('.gw-row').length === ROWS.length,
+        `A next page that fails says so where it was asked for: ${list().lastElementChild?.textContent}`);
+      refusing = null;
+      await again(list());
+      assert(searches.at(-1)?.endsWith('has:attachment next') === true && alerts(list()) === '', 'and is asked for again there');
+      refusing = /searchGoogleMail/;
+      button('Refresh').click(); await settle(); await settle();
+      assert(list().firstElementChild?.textContent?.startsWith('Couldn’t refresh your mail') === true && document.querySelectorAll('.gw-row').length > 0, 'A refresh that fails says so over the rows it leaves there');
+
+      refusing = /openGoogleMail/;
+      await openRow('build on main');
+      assert(alerts(reader()) === 'Couldn’t load this emailGoogle did not answer.Try again', `An email that can’t be read says so: ${reader().textContent}`);
+      refusing = null;
+      await again(reader());
+      assert(reader().textContent?.includes('I folded everyone’s comments') === true, 'Try again opens it');
+
+      const subjects = () => [...document.querySelectorAll('.gw-hit')].map(item => item.getAttribute('aria-label')).join('\n');
+      const before = document.querySelectorAll('.gw-row').length, asBefore = subjects();
+      let refuse = () => {};
+      beforeArchive = new Promise((_resolve, reject) => { refuse = () => reject(new Error('Google did not answer.')); });
+      button('Archive').click(); await settle();
+      const starred = element<HTMLButtonElement>('.gw-star');
+      const was = starred.ariaPressed;
+      starred.click(); await settle();
+      refuse(); await settle(); await settle();
+      assert(alerts(list()).startsWith('Couldn’t archive the email') && subjects() === asBefore, `A change Gmail refuses is taken back and named: ${subjects()}`);
+      assert(element('.gw-star').ariaPressed !== was, 'and takes nothing else back with it');
+      beforeArchive = Promise.resolve();
+      await openRow('Design review');
+      refusing = null;
+      await again(list());
+      assert(alerts(list()) === '' && document.querySelectorAll('.gw-row').length < before && reader().textContent?.includes('I folded everyone’s comments') === true, 'Try again makes the change and leaves the email read by now open');
+      await openRow('Quarterly planning: one shared');
+      refusing = /starGoogleMail/;
+      button('Star', reader()).click(); await settle(); await settle();
+      assert(button('Star', reader()).ariaPressed === 'false' && alerts(list()).startsWith('Couldn’t star the email'), 'A star Gmail refuses is taken back beside the email as well');
+
+      refusing = null;
+      button('Star', reader()).click();
+      button('Unread').click(); await settle(); await settle();
+      changeInput(element<HTMLInputElement>('[aria-label="Search mail"]'), 'from:nobody'); await settle();
+      refusing = /archiveGoogleMail/;
+      button('Archive').click();
+      element<HTMLInputElement>('[aria-label="Search mail"]').form?.requestSubmit(); await settle(); await settle(); await settle();
+      assert(text().includes('No mail matches') && document.querySelectorAll('.gw-row').length === 0, 'A change refused after another list came up leaves that list alone');
+    },
     async 'draws a busy week with overlaps, a week-long all-day event and an invite'() {
       await mountCalendar();
       assert(document.querySelectorAll('.cal-week__day').length === 7 && document.querySelector('.cal-week__day .cal-week__name')?.textContent === 'Mon', 'The week runs Monday to Sunday');
@@ -638,6 +717,15 @@ export async function run() {
         late(); await settle(); await settle();
         assert(heading() === 'Release go/no-go' && text().includes('4 guests') && document.querySelector('.gw-pop [role="alert"]') === null,
           `The first one's late ${answers ? 'details' : 'failure'} stay off its card`);
+        if (!answers) {
+          eventButton('Design review').click(); await settle();
+          late(); await settle(); await settle();
+          assert(heading() === 'Design review' && text().includes('Couldn’t read this event') && text().includes('Google did not answer.'), 'On its own card the failure says why the rest is missing');
+          beforeRead = () => Promise.resolve();
+          button('Try again').click(); await settle(); await settle();
+          assert(text().includes('6 guests') && document.querySelector('.gw-pop [role="alert"]') === null, 'and Try again reads it');
+          eventButton('Release go/no-go').click(); await settle(); await settle();
+        }
         button('Delete event').click(); await settle();
         assert(text().includes('Delete Release go/no-go?'), 'The question names the event that is open');
         button('Yes, delete event').click(); await settle(); await settle();

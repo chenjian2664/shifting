@@ -39,13 +39,15 @@ const KEPT = 50;
 let rememberedProfile: string | null = null;
 
 type Sent = { threadId: string; text: string; to: string };
+/** What could not be read or changed, and doing it again; a page after the first is missed at the end of the list, not at its head. */
+type Refused = { title: string; why: string; again: () => Promise<unknown>; next?: boolean };
 /** A mail the user just discarded and may want back, and its key among the drafts. */
 type Gone = { id: string; target: string; mail: Writing };
 
 export default function GmailScreen() {
   const host = useGoogleHost();
   const { bridge } = host;
-  const { status } = useGoogle(bridge);
+  const { status, loadError, reload } = useGoogle(bridge);
   const accounts = useMemo(() => status?.accounts ?? [], [status]);
   const [profile, setProfile] = useState<string | null>(rememberedProfile);
   const account: GoogleAccount | null = accounts.find(item => item.profile === profile) ?? accounts[0] ?? null;
@@ -56,7 +58,7 @@ export default function GmailScreen() {
   const [page, setPage] = useState<GoogleMailPage | null>(() => pages.get(key) ?? null);
   // The whole list, or the page after what it shows.
   const [loading, setLoading] = useState<'list' | 'next' | null>(null);
-  const [listError, setListError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Refused | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [message, setMessage] = useState<GoogleMessage | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
@@ -65,6 +67,9 @@ export default function GmailScreen() {
   const drafts = useDrafts();
   // The mail being written on screen; the others wait for their email, or for Compose, to come up again.
   const [writing, setWriting] = useState<string | null>(null);
+  // What an answer that comes late finds on screen.
+  const onScreen = useRef({ key, selected });
+  onScreen.current = { key, selected };
   const [gone, setGone] = useState<Gone | null>(null);
   const [sent, setSent] = useState<Sent[]>([]);
   const [menu, setMenu] = useState(false);
@@ -78,18 +83,21 @@ export default function GmailScreen() {
     const current = ++generation.current;
     const cacheKey = key;
     setLoading(pageToken === '' ? 'list' : 'next');
-    if (user) setListError(null);
     try {
       const next = await bridge.searchGoogleMail(account.profile, searchQuery(filter, query), pageToken);
       if (current !== generation.current) return true;
       const merged = pageToken ? { mail: [...(pages.get(cacheKey)?.mail ?? []), ...next.mail], nextPageToken: next.nextPageToken } : next;
       pages.set(cacheKey, merged);
       setPage(merged);
-      setListError(null);
+      setFailure(null);
       return true;
     } catch (cause) {
       // Only a load the user started, or one with nothing on screen, says it failed; a quiet refresh keeps what is there.
-      if (current === generation.current && (user || !pages.has(cacheKey))) setListError(errorText(cause, 'Gmail could not be read.'));
+      if (current === generation.current && (user || !pages.has(cacheKey))) {
+        const next = pageToken !== '';
+        setFailure({ title: next ? 'Couldn’t load the next page' : pages.has(cacheKey) ? 'Couldn’t refresh your mail' : 'Couldn’t load your mail',
+          why: errorText(cause, 'Gmail did not answer.'), again: () => load(true, pageToken), next });
+      }
       return false;
     } finally {
       if (current === generation.current) setLoading(null);
@@ -98,7 +106,7 @@ export default function GmailScreen() {
 
   useEffect(() => {
     setPage(pages.get(key) ?? null);
-    setListError(null);
+    setFailure(null);
     void load(false);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- reload when the account or the search changes
 
@@ -111,9 +119,11 @@ export default function GmailScreen() {
   // A new mail left unsent has no row to wait on, so it is there again when its account comes up.
   useLayoutEffect(() => setWriting(unsent(null) === null ? null : keyOf(null)), [account?.profile]); // eslint-disable-line react-hooks/exhaustive-deps -- only as the account comes up
 
+  /** Changes this list, which may have made way for another by now. */
+  const put = (next: GoogleMailPage) => { pages.set(key, next); if (onScreen.current.key === key) setPage(next); };
   const patch = (id: string, change: Partial<GoogleMailSummary>) => {
-    const apply = (value: GoogleMailPage | null) => value && { ...value, mail: value.mail.map(row => row.id === id ? { ...row, ...change } : row) };
-    setPage(value => { const next = apply(value); if (next) pages.set(key, next); return next; });
+    const list = pages.get(key);
+    if (list) put({ ...list, mail: list.mail.map(row => row.id === id ? { ...row, ...change } : row) });
   };
 
   const open = async (id: string) => {
@@ -121,45 +131,56 @@ export default function GmailScreen() {
     const cacheKey = `${account.profile}\n${id}`;
     const row = page?.mail.find(item => item.id === id);
     const kept = opened.get(cacheKey);
+    // Why an email could not be read stays there while it is tried again.
+    if (reading.current !== id) setReadError(null);
     reading.current = id;
-    setSelected(id); setReadError(null); setQuoted(false); setWriting(unsent(id) === null ? null : keyOf(id));
+    setSelected(id); setQuoted(false); setWriting(unsent(id) === null ? null : keyOf(id));
     // An unread row is read again: that read is what marks it read in Gmail.
-    if (kept && !row?.unread) { setMessage(row ? { ...kept, starred: row.starred } : kept); return; }
+    if (kept && !row?.unread) { setMessage(row ? { ...kept, starred: row.starred } : kept); setReadError(null); return; }
     setMessage(null);
     try {
       const read = await bridge.openGoogleMail(account.profile, id);
       opened.set(cacheKey, read);
       if (opened.size > KEPT) opened.delete(opened.keys().next().value ?? '');
       patch(id, { unread: false });
-      if (reading.current === id) setMessage(read);
+      if (reading.current === id) { setMessage(read); setReadError(null); }
     } catch (cause) {
-      if (reading.current === id) setReadError(errorText(cause, 'The message could not be read.'));
+      if (reading.current === id) setReadError(errorText(cause, 'Gmail did not answer.'));
     }
   };
 
-  const close = () => { setSelected(null); setMessage(null); setWriting(null); };
-  const act = async (run: () => Promise<void>, undo: () => void) => {
-    try { await run(); } catch (cause) { undo(); setListError(errorText(cause, 'Gmail did not take that change.')); }
+  const closeEmail = () => { reading.current = ''; setSelected(null); setMessage(null); };
+  /** Leaves an email that was put away, unless another one is open by now. */
+  const leave = (id: string) => { if (onScreen.current.selected === id) { closeEmail(); setWriting(null); } };
+  /** A change shows at once, and is taken back when Gmail refuses it. */
+  const act = async (title: string, run: () => Promise<void>, undo: () => void, again: () => Promise<unknown>) => {
+    try { await run(); setFailure(now => now?.title === title ? null : now); }
+    catch (cause) { undo(); setFailure({ title, why: errorText(cause, 'Gmail did not take that change.'), again }); }
   };
-  const star = (row: GoogleMailSummary) => {
+  const star = async (row: Pick<GoogleMailSummary, 'id' | 'starred'>): Promise<void> => {
     if (!account) return;
-    patch(row.id, { starred: !row.starred });
-    if (message?.id === row.id) setMessage({ ...message, starred: !row.starred });
-    void act(() => bridge.starGoogleMail(account.profile, row.id, !row.starred), () => patch(row.id, { starred: row.starred }));
+    const show = (starred: boolean) => { patch(row.id, { starred }); setMessage(now => now?.id === row.id ? { ...now, starred } : now); };
+    show(!row.starred);
+    await act(`Couldn’t ${row.starred ? 'unstar' : 'star'} the email`, () => bridge.starGoogleMail(account.profile, row.id, !row.starred), () => show(row.starred), () => star(row));
   };
-  const archive = (id: string) => {
-    if (!account || !page) return;
-    const before = page;
-    const next = { ...page, mail: page.mail.filter(row => row.id !== id) };
-    pages.set(key, next); setPage(next);
+  const archive = async (id: string): Promise<void> => {
+    const list = pages.get(key);
+    if (!account || !list) return;
+    const at = list.mail.findIndex(row => row.id === id);
+    put({ ...list, mail: list.mail.filter(row => row.id !== id) });
     // The mark of an unsent reply goes with the row, so the email stays open with it.
-    if (unsent(id) === null) close();
-    void act(() => bridge.archiveGoogleMail(account.profile, id), () => { pages.set(key, before); setPage(before); });
+    if (unsent(id) === null) leave(id);
+    const undo = () => {
+      const now = pages.get(key);
+      // Only this row comes back, since the others may have changed meanwhile.
+      if (now && at >= 0 && now.mail.every(row => row.id !== id)) put({ ...now, mail: now.mail.toSpliced(at, 0, list.mail[at]) });
+    };
+    await act('Couldn’t archive the email', () => bridge.archiveGoogleMail(account.profile, id), undo, () => archive(id));
   };
-  const markUnread = (id: string) => {
+  const markUnread = async (id: string): Promise<void> => {
     if (!account) return;
-    patch(id, { unread: true }); close();
-    void act(() => bridge.markGoogleMailUnread(account.profile, id), () => patch(id, { unread: false }));
+    patch(id, { unread: true }); leave(id);
+    await act('Couldn’t mark the email unread', () => bridge.markGoogleMailUnread(account.profile, id), () => patch(id, { unread: false }), () => markUnread(id));
   };
 
   const { draft, send } = (writing === null ? undefined : drafts.get(writing)) ?? { draft: null, send: null };
@@ -174,7 +195,7 @@ export default function GmailScreen() {
     if (found === undefined || (found.draft.kind !== kind && found.send.state !== 'sending')) {
       keepWriting(target, { draft: { ...draftFor(kind, source, account.email), body: found?.draft.body ?? '' }, send: { state: 'editing' } });
     }
-    if (source === null) { setSelected(null); setMessage(null); }
+    if (source === null) closeEmail();
     setWriting(target);
   };
   // What is changed on the way out of a mail that was just discarded does not bring it back.
@@ -215,9 +236,10 @@ export default function GmailScreen() {
   const search = (event: FormEvent) => { event.preventDefault(); setQuery(typed); };
   const clear = () => { setTyped(''); setQuery(''); };
   const choose = (next: GoogleAccount) => {
-    rememberedProfile = next.profile; setProfile(next.profile); setMenu(false); setGone(null); close();
+    rememberedProfile = next.profile; setProfile(next.profile); setMenu(false); setGone(null); closeEmail(); setWriting(null);
   };
 
+  if (status === null && loadError !== null) return <main className="gw-page" aria-label="Gmail"><Failure title="Couldn’t load Gmail" why={loadError} onRetry={reload} /></main>;
   if (status !== null && account === null) {
     return <main className="gw-page" aria-label="Gmail"><div className="gw-empty gw-center">
       <span className="gw-tile"><Mail aria-hidden="true" /></span><p>No Google account is signed in.</p>
@@ -232,6 +254,8 @@ export default function GmailScreen() {
   const lastSent = sent.at(-1);
   const clean = message?.html ? cleanMail(message.html) : null;
   const pickRow = (row: GoogleMailSummary) => { void open(row.id); };
+  const refused = failure && <Failure line={page !== null} title={failure.title} why={failure.why} onRetry={failure.again}>
+    {/ended|Reconnect/.test(failure.why) && <a className="gw-link" href={host.settingsUrl}>Settings</a>}</Failure>;
   // A mail that was not sent after the user had gone on to something else: its row may not be in this list, and a new one has none.
   const notSent = [...drafts].map(([target, mail]) => {
     const from = accounts.find(item => target.startsWith(draftKey(item.profile, null)));
@@ -277,25 +301,22 @@ export default function GmailScreen() {
 
     <div className="gw-panes">
       <section className="gw-list" aria-label="Messages" aria-busy={loading !== null}>
-        <div className="gw-refused">{notSent}</div>
-        {listError && <div className="gw-list-error" role="alert"><span className="gw-wrap">{listError}</span>
-          {/ended|Reconnect/.test(listError) ? <a className="gw-link" href={host.settingsUrl}>Settings</a>
-            : <button type="button" className="gw-link" onClick={() => { void load(true); }}>Try again</button>}</div>}
-        {page === null && !listError && <div aria-hidden="true">
+        <div className="gw-refused">{notSent}{page !== null && !failure?.next && refused}</div>
+        {page === null && (refused || <div aria-hidden="true">
           {[40, 55, 35, 50, 45, 30, 50].map((width, index) => <div className="gw-row gw-row-skel" key={index}>
             <Skeleton className="gw-skel-ph" /><Skeleton style={{ width: `${width}%`, height: 14 }} /><Skeleton style={{ width: `${90 - width / 2}%`, height: 14 }} />
             <Skeleton style={{ width: '90%', height: 12 }} />
           </div>)}
-        </div>}
+        </div>)}
         {page !== null && rows.length === 0 && <div className="gw-empty">
           <span className="gw-tile is-lg">{query ? <Search aria-hidden="true" /> : <Inbox aria-hidden="true" />}</span>
           <p>{query ? 'No mail matches' : `Nothing in ${filter}`}</p>
           {query && <><p className="gw-cap gw-mono gw-wrap">{query}</p><Button variant="outline" size="sm" type="button" onClick={clear}>Clear search</Button></>}
         </div>}
         {rows.length > 0 && <ul className="gw-rows">
-          {rows.map(row => <MailRow key={row.id} row={row} on={row.id === selected} left={unsent(row.id)} onOpen={() => pickRow(row)} onStar={() => star(row)} />)}
+          {rows.map(row => <MailRow key={row.id} row={row} on={row.id === selected} left={unsent(row.id)} onOpen={() => pickRow(row)} onStar={() => { void star(row); }} />)}
         </ul>}
-        {page?.nextPageToken && <div className="gw-next"><Button variant="outline" size="sm" type="button" pending={loading === 'next'} disabled={loading === 'list'}
+        {failure?.next ? refused : page?.nextPageToken && <div className="gw-next"><Button variant="outline" size="sm" type="button" pending={loading === 'next'} disabled={loading === 'list'}
           onClick={() => { void load(true, page.nextPageToken ?? ''); }}>Next page</Button></div>}
       </section>
 
@@ -307,8 +328,7 @@ export default function GmailScreen() {
             {lastSent && lastSent.threadId === '' ? <><Check aria-hidden="true" className="gw-good" /><p className="gw-sm">Sent to {lastSent.to}</p></>
               : <><Mail aria-hidden="true" /><p className="gw-sm">No message open</p></>}
           </div>
-          : readError ? <div className="gw-empty gw-center"><p className="gw-wrap">{readError}</p>
-            <Button variant="outline" size="sm" type="button" onClick={() => { void open(selected); }}>Try again</Button></div>
+          : readError ? <Failure title="Couldn’t load this email" why={readError} onRetry={() => open(selected)} />
           : message === null ? <div className="gw-read-skel" aria-busy="true"><Skeleton style={{ width: '60%', height: 24 }} /><Skeleton style={{ width: '40%', height: 16 }} />
             <Skeleton style={{ width: '100%', height: 160 }} /></div>
           : <>
@@ -317,10 +337,10 @@ export default function GmailScreen() {
               <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Reply all" title="Reply all" onClick={() => compose('replyAll')}><ReplyAll aria-hidden="true" /></Button>
               <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Forward" title="Forward" onClick={() => compose('forward')}><Forward aria-hidden="true" /></Button>
               <span className="gw-vrule" />
-              <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Archive" title="Archive" onClick={() => archive(message.id)}><Archive aria-hidden="true" /></Button>
-              <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Mark unread" title="Mark unread" onClick={() => markUnread(message.id)}><MailPlus aria-hidden="true" /></Button>
+              <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Archive" title="Archive" onClick={() => { void archive(message.id); }}><Archive aria-hidden="true" /></Button>
+              <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Mark unread" title="Mark unread" onClick={() => { void markUnread(message.id); }}><MailPlus aria-hidden="true" /></Button>
               <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label={message.starred ? 'Unstar' : 'Star'} title={message.starred ? 'Unstar' : 'Star'}
-                aria-pressed={message.starred} onClick={() => { const row = rows.find(item => item.id === message.id); if (row) star(row); else setMessage({ ...message, starred: !message.starred }); }}>
+                aria-pressed={message.starred} onClick={() => { void star(message); }}>
                 <Star aria-hidden="true" className={message.starred ? 'is-starred' : ''} /></Button>
               <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Open in Gmail" title="Open in Gmail"
                 onClick={() => { if (account) void host.openExternal(gmailLink(account.email, message.threadId || message.id)); }}><SquareArrowOutUpRight aria-hidden="true" /></Button>

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure } from '@shifting/ui/slate';
 import { useId, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { BookOpen, ChevronLeft, ChevronRight, FileText, Sparkle } from 'lucide-react';
 import { openTarget } from '../home/TodayList';
@@ -53,6 +53,9 @@ export type SummaryProps = {
   now: Date;
   /** The span's report: null when it has none, undefined while it is read. */
   report: WeeklyReportDto | null | undefined;
+  /** Why it could not be read. */
+  error: string | null;
+  onReadAgain: () => Promise<void>;
   days: CalendarDayDto[];
   meetings: CalendarMeetingDto[];
   reminders: ReminderDto[];
@@ -108,7 +111,8 @@ export function SummaryPanel(props: SummaryProps) {
             <Sparkle size={14} className="cal-ai" aria-hidden="true" /><span className="cal-small cal-ai">AI summary</span>
             <span className="cal-sum__grow" /><span className="cal-small cal-muted">{label}</span>
           </div>
-          <Bullets span={span} started={from <= today} report={report} asking={props.asking} onWrite={props.onWrite} />
+          {props.error !== null ? <Failure line className="cal-sum__failure" title="Couldn’t load the summary" why={props.error} onRetry={props.onReadAgain} />
+            : <Bullets span={span} started={from <= today} report={report} asking={props.asking} onWrite={props.onWrite} />}
           {counts.length > 0 && (
             <div className="cal-sum__counts" style={{ '--n': counts.length } as CSSProperties}>
               {counts.map(count => {

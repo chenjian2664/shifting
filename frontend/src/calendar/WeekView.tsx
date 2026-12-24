@@ -56,7 +56,7 @@ function allDayRows(meetings: CalendarMeetingDto[], days: string[]): { meeting: 
   });
 }
 
-function WeekGrid({ from, day: selected, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, onMark,
+function WeekGrid({ from, day: selected, data, now, meetings, problems, onReadAgain, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, onMark,
   onStart, medals, onSelect }: WeekViewProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pick = useOpenCard(from);
@@ -67,7 +67,7 @@ function WeekGrid({ from, day: selected, data, now, meetings, problems, showWork
   const column = { data, now, meetings, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, onOpenPick: pick.open };
   return (
     <section className="cal-day cal-week" aria-label={viewTitle('week', from)}>
-      <Problems problems={problems} />
+      <Problems problems={problems} onReadAgain={onReadAgain} />
       <div className="cal-week__head">
         <span />
         {days.map((day, index) => {

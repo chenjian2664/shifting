@@ -12,14 +12,15 @@
  * limitations under the License.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { Spinner } from '@shifting/ui/slate';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, useCallback } from 'react';
+import { Failure, Spinner } from '@shifting/ui/slate';
 import { ChevronLeft, MessageSquare, Sparkle, SquarePen } from 'lucide-react';
 import RoleModel from '../agents/RoleModel';
 import Composer from '../Composer';
 import { AboutChip, type About } from '../ContextChip';
 import { conversationWhen, takesSuggestion } from '../assistant/model';
 import { openReceipt } from '../assistant/openReceipt';
+import { errorMessage } from '../errorMessage';
 import Transcript, { Working } from '../assistant/Transcript';
 import { openTarget } from '../home/TodayList';
 import { settingsRoute } from '../settings/routes';
@@ -29,16 +30,14 @@ import '../css/calendar.css';
 
 const REACH = 'Calendar, Gmail, your work';
 
-/** The Calendar's conversations of the last week, read each time the history opens. */
-function useCalendarConversations(open: boolean): AssistantSummaryDto[] | null {
-  const [read, setRead] = useState<AssistantSummaryDto[] | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    void Promise.resolve().then(() => window.bridge.listCalendarConversations()).then(value => { if (live) setRead(value); }, () => { if (live) setRead([]); });
-    return () => { live = false; };
-  }, [open]);
-  return open ? read : null;
+/** The Calendar's conversations of the last week, read each time the history opens; `error` says why there are none to show. */
+function useCalendarConversations(open: boolean) {
+  const [conversations, setConversations] = useState<AssistantSummaryDto[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const read = useCallback(() => Promise.resolve().then(() => window.bridge.listCalendarConversations())
+    .then(value => { setConversations(value); setError(null); }, (failure: unknown) => setError(errorMessage(failure))), []);
+  useEffect(() => { if (open) void read(); }, [open, read]);
+  return { conversations, error: conversations === null ? error : null, read };
 }
 
 /**
@@ -58,7 +57,7 @@ export function AssistantColumn({ conversation, chat, sending, history, onHistor
   onRetry: () => void;
   onRefresh: () => void;
 }) {
-  const conversations = useCalendarConversations(history);
+  const { conversations, error: unread, read } = useCalendarConversations(history);
   const panelId = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -108,7 +107,8 @@ export function AssistantColumn({ conversation, chat, sending, history, onHistor
       </div>
       {history && (
         <div className="cal-history" role="tabpanel" id={panelId} aria-labelledby={`${panelId}-history`}>
-          {conversations === null ? null : conversations.length === 0 ? <p className="cal-side__empty">No conversations from the Calendar this last week.</p>
+          {unread !== null ? <Failure line title="Couldn’t load the history" why={unread} onRetry={read} />
+            : conversations === null ? null : conversations.length === 0 ? <p className="cal-side__empty">No conversations from the Calendar this last week.</p>
             : conversations.map(each => (
               <button key={each.id} type="button" className="cal-history__row" aria-current={each.id === conversation ? 'true' : undefined}
                 onClick={() => open(each.id)}>

@@ -93,7 +93,7 @@ function useSources(onCalendar: () => void) {
 
 /** The span's report while the Summary is open: undefined until read, null when it has none; read again every 2 s while the Assistant writes it. */
 function useReport(span: ReportSpan, start: string, open: boolean) {
-  const { value: report, again, keep: keepRead } = useKept(readReport, open ? span : null, start);
+  const { value: report, error, again, keep: keepRead } = useKept(readReport, open ? span : null, start);
   const drafting = report?.drafting ?? false;
   useEffect(() => {
     if (!drafting) return undefined;
@@ -109,7 +109,7 @@ function useReport(span: ReportSpan, start: string, open: boolean) {
     setAsked(key);
     return window.bridge.writeReport(which, first).then(keep).finally(() => setAsked(now => now === key ? null : now));
   };
-  return { report, asking: asked === `${span}:${start}`, keep, write };
+  return { report, error, readAgain: () => again('asked'), asking: asked === `${span}:${start}`, keep, write };
 }
 
 function useViewer(): string | null {
@@ -307,7 +307,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     void Promise.resolve().then(() => window.bridge.getReport(which, first)).then(found => {
       if (found !== null && (found.drafting || found.text !== found.drafted)) reports.keep(found);
       else write(which, first);
-    }, (failure: unknown) => setReportError(errorMessage(failure)));
+    }, () => { /* The Summary reads it as well, and says why it could not. */ });
   };
   const shownReport = summary && sheet ? reports.report ?? null : null;
   const subjects = storySubjects(spanDays, today);
@@ -385,13 +385,13 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   }, []);
   const side = column === 'assistant' ? <AssistantColumn conversation={conversation} chat={assistant.view} sending={assistant.sending} history={history} onHistory={setHistory}
     onOpen={setConversation} onBack={() => { setColumn('day'); setHistory(false); }} onRetry={assistant.retry} onRefresh={assistant.refresh} /> : summary ? (
-    <SummaryPanel span={view} from={span.from} to={span.to} label={spanLabel(view, cursor)} today={today} now={now} report={reports.report} asking={reports.asking} known={data.known} days={spanDays}
+    <SummaryPanel span={view} from={span.from} to={span.to} label={spanLabel(view, cursor)} today={today} now={now} report={reports.report} error={reports.error} onReadAgain={reports.readAgain} asking={reports.asking} known={data.known} days={spanDays}
       meetings={meetings.value?.meetings ?? []} reminders={shownReminders} subjects={subjects} making={making} onBack={() => { setColumn('day'); setSheet(false); }}
       spanTab={spanTab} onSpan={which => { focusSpan.current = which !== view; move({ view: which }); }}
       onWrite={() => write(view, span.from)} onOpenReport={() => setSheet(true)} onMakeStory={makeStory} />
   ) : undefined;
   const gridProps: DayViewProps = {
-    day: cursor, data, now, meetings: meetings.value?.meetings ?? null, problems: meetings.value?.problems ?? [], showWork: sources.sources?.work ?? true, openMeeting: layer.open?.event.id ?? null,
+    day: cursor, data, now, meetings: meetings.value?.meetings ?? null, problems: meetings.value?.problems ?? [], onReadAgain: () => meetings.again('asked'), showWork: sources.sources?.work ?? true, openMeeting: layer.open?.event.id ?? null,
     onPickMeeting: pickMeeting, onMark: markPick, onStart: start, reminders: shownReminders, openReminder: openReminder === null ? null : reminderKey(openReminder),
     onPickReminder: (reminder, click) => reminderCard.open(reminderKey(reminder), click), medals: earned,
     popover: <>

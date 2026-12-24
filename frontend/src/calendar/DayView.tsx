@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, RotateCcw, Target, ThumbsDown, ThumbsUp, Undo2, Video, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, useLayoutEffect } from 'react';
 import { useMenu } from '@shifting/ui/useMenu';
@@ -40,6 +40,8 @@ export type DayViewProps = {
   /** The shown calendars' meetings for the day, or null while they are read. */
   meetings: CalendarMeetingDto[] | null;
   problems: CalendarMeetingsDto['problems'];
+  /** Reads the meetings again, once some could not be read. */
+  onReadAgain: () => Promise<void>;
   /** Whether the user's own work shows: the work lane, today's picks and what comes back. */
   showWork: boolean;
   /** The meeting whose popover is open, by id. */
@@ -256,18 +258,15 @@ export function Hours() {
   );
 }
 
-/** The meetings and calendars that could not be read, above the grid. */
-export function Problems({ problems }: { problems: CalendarMeetingsDto['problems'] }) {
-  return <>
-    {problems.map(problem => (
-      <p key={`${problem.email}:${problem.calendar ?? ''}`} className="cal-day__problem" role="status" title={problem.message}>
-        {problem.calendar ?? problem.email} could not be read: {problem.message}
-      </p>
-    ))}
-  </>;
+/** The calendars and accounts whose meetings are missing from the grid, above it. */
+export function Problems({ problems, onReadAgain }: Pick<DayViewProps, 'problems' | 'onReadAgain'>) {
+  if (problems.length === 0) return null;
+  const named = problems.map(problem => ({ name: problem.calendar ?? problem.email, why: problem.message }));
+  return <Failure line className="cal-day__problem" title={named.length === 1 ? `Couldn’t read ${named[0].name}` : `Couldn’t read ${named.length} calendars`}
+    why={named.length === 1 ? named[0].why : named.map(({ name, why }) => `${name}: ${why}`).join(' · ')} onRetry={onReadAgain} />;
 }
 
-function DayGrid({ day, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, onMark, onStart }: DayViewProps) {
+function DayGrid({ day, data, now, meetings, problems, onReadAgain, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, onMark, onStart }: DayViewProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pick = useOpenCard(day);
   // The working day starts in view; earlier and later hours are a scroll away. From then on the hour looked at stays, also on the next day.
@@ -278,7 +277,7 @@ function DayGrid({ day, data, now, meetings, problems, showWork, openMeeting, on
   const column = { day, data, now, meetings, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, onOpenPick: pick.open };
   return (
     <section className="cal-day" aria-label={weekdayDate(day)}>
-      <Problems problems={problems} />
+      <Problems problems={problems} onReadAgain={onReadAgain} />
       <div className="cal-day__allday">
         <span className="cal-day__label">All day</span>
         <div className="cal-day__chips">

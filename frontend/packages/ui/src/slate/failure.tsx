@@ -34,8 +34,7 @@ export function Failure({ title, why, onRetry, line = false, className, children
   const again = async () => { setTrying(true); try { await onRetry(); } catch { /* The next failure says so itself. */ } finally { setTrying(false); } };
   return <div className={cn('slate-state', line && 'is-line', className)} role="alert">
     <span className="slate-state__icon is-failed"><CloudOff size={line ? 14 : 16} aria-hidden="true" /></span>
-    <p className="slate-state__title">{title}</p>
-    {why != null && why !== '' && <p className="slate-state__why">{why}</p>}
+    <div className="slate-state__words"><p className="slate-state__title">{title}</p>{why != null && why !== '' && <p className="slate-state__why">{why}</p>}</div>
     <div className="slate-state__do"><Button type="button" variant="outline" size="sm" pending={trying} onClick={() => { void again(); }}>Try again</Button>{children}</div>
   </div>;
 }

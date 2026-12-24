@@ -76,7 +76,7 @@ function data(extra: Partial<CalendarData> = {}): CalendarData {
 const MEDALS = new Map<string, DayMedal[]>([['2026-11-16', [{ kind: 'regular', where: 'plugin/storage' }]]]);
 
 const month = (shown: CalendarData, reminders: ReminderDto[] = [], opened: string | null = null) => renderToStaticMarkup(
-  <MonthView day={TODAY} data={shown} now={new Date(`${TODAY}T13:40:00`)} meetings={MEETINGS} problems={[]} showWork openMeeting={null} onPickMeeting={() => {}}
+  <MonthView day={TODAY} data={shown} now={new Date(`${TODAY}T13:40:00`)} meetings={MEETINGS} problems={[]} onReadAgain={async () => {}} showWork openMeeting={null} onPickMeeting={() => {}}
     reminders={reminders} openReminder={null} onPickReminder={() => {}} onMark={() => {}} onStart={async () => {}} medals={MEDALS} opened={opened} onSelect={() => {}} onOpenDay={() => {}} />);
 
 const local = (day: string, time: string) => new Date(`${day}T${time}:00`).toISOString();
@@ -93,11 +93,11 @@ const reminder = (id: string, title: string, time: string, extra: Partial<Remind
 const REMINDERS = [reminder('notes', 'Cut release notes', '17:00'), reminder('dana', 'Reply to Dana', '11:30', { doneAt: local(TODAY, '11:32') })];
 
 const day = (date: string, shown: CalendarData, extra: Partial<DayViewProps> = {}) => renderToStaticMarkup(
-  <DayView day={date} data={shown} now={new Date(`${TODAY}T13:40:00`)} meetings={MEETINGS} problems={[]} showWork openMeeting={null} onPickMeeting={() => {}}
+  <DayView day={date} data={shown} now={new Date(`${TODAY}T13:40:00`)} meetings={MEETINGS} problems={[]} onReadAgain={async () => {}} showWork openMeeting={null} onPickMeeting={() => {}}
     reminders={REMINDERS} openReminder={null} onPickReminder={() => {}} onMark={() => {}} onStart={async () => {}} medals={MEDALS} {...extra} />);
 
 const week = (shown: CalendarData, picked = TODAY) => renderToStaticMarkup(
-  <WeekView from="2026-11-16" day={picked} data={shown} now={new Date(`${TODAY}T13:40:00`)} meetings={MEETINGS} problems={[]} showWork openMeeting={null}
+  <WeekView from="2026-11-16" day={picked} data={shown} now={new Date(`${TODAY}T13:40:00`)} meetings={MEETINGS} problems={[]} onReadAgain={async () => {}} showWork openMeeting={null}
     onPickMeeting={() => {}} reminders={REMINDERS} openReminder={null} onPickReminder={() => {}} onMark={() => {}} onStart={async () => {}} medals={MEDALS} onSelect={() => {}}
     onOpenDay={() => {}} />);
 
@@ -178,7 +178,8 @@ describe('the Calendar page', () => {
     const html = day(TODAY, data(), { showWork: false, problems: [{ email: 'you@example.com', calendar: 'Team on-call', message: 'Access to this calendar was denied.' }] });
     expect(html).not.toContain('cal-pick');
     expect(html).not.toContain('Work finished');
-    expect(html).toContain('Team on-call could not be read: Access to this calendar was denied.');
+    expect(html).toContain('Couldn’t read Team on-call');
+    expect(html).toContain('Access to this calendar was denied.');
   });
 
   it('draws reminders as pills at their time, struck through once done, and leaves them off a day they are not on', () => {

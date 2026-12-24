@@ -47,13 +47,13 @@ export function MonthView(props: MonthViewProps) {
   </>;
 }
 
-function MonthGrid({ day: cursor, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, medals, onSelect,
+function MonthGrid({ day: cursor, data, now, meetings, problems, onReadAgain, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, popover, medals, onSelect,
   onOpenDay, near, onNear }: MonthViewProps & { near: string | null; onNear: (day: string | null) => void }) {
   const cells = monthCells(cursor);
   const shown = meetings ?? [];
   return (
     <section className="cal-day cal-month" aria-label={viewTitle('month', cursor)}>
-      <Problems problems={problems} />
+      <Problems problems={problems} onReadAgain={onReadAgain} />
       <div className="cal-month__weekdays" aria-hidden="true">{WEEKDAY_SHORT.map(name => <span key={name}>{name}</span>)}</div>
       <div className="cal-month__cells" style={{ '--weeks': cells.length / 7 } as CSSProperties}>
         {cells.map(day => {

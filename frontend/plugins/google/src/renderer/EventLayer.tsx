@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Loading, Textarea } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Textarea } from '@shifting/ui/slate';
 import { AlignLeft, Check, CircleHelp, Clock, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, useRef, type FormEvent, type KeyboardEvent } from 'react';
 import type { GoogleAccount, GoogleCalendar, GoogleEvent, GoogleEventDetail, GoogleEventDraft, GoogleReply } from '../contracts';
@@ -63,12 +63,13 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
 
   /** Changes one event's card, or closes it with null. When a late answer comes, it may be gone, or another's in its place, which stays as it is. */
   const patch = ({ event }: EventItem, change: Partial<Open> | null) => setOpen(now => now?.event === event ? change && { ...now, ...change } : now);
+  const read = (item: EventItem) => bridge.readGoogleEvent(item.profile, item.event.calendarId, item.event.id)
+    .then(detail => patch(item, { detail, error: null }), cause => patch(item, { detail: null, error: errorText(cause, 'Google Calendar did not answer.') }));
   const pick = (item: EventItem, click: MouseEvent<HTMLElement>) => {
     const from = click.currentTarget;
     if (open?.from === from) { setOpen(null); return; }
     setOpen({ ...item, from, detail: null, error: null, review: null, writing: false, writeError: null });
-    bridge.readGoogleEvent(item.profile, item.event.calendarId, item.event.id)
-      .then(detail => patch(item, { detail }), cause => patch(item, { error: errorText(cause, 'The event could not be read.') }));
+    void read(item);
   };
   /** Closes the card, unless a change is on its way to Google: that one stays, to say how it went. */
   const close = () => setOpen(now => now?.writing ? now : null);
@@ -118,7 +119,7 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
     create,
     createFrom,
     popover: open && <EventPopover key={`${open.profile}|${open.event.calendarId}|${open.event.id}`} open={open} covered={covered || dialog !== null}
-      onClose={close} onReview={review => patch(open, { review })}
+      onClose={close} onReview={review => patch(open, { review })} onReadAgain={() => read(open)}
       onReply={reply => { void write(open, () => bridge.answerGoogleInvite(open.profile, open.event.calendarId, open.event.id, reply)); }}
       onDelete={() => { void write(open, () => bridge.deleteGoogleEvent(open.profile, open.event.calendarId, open.event.id)); }}
       onEdit={() => { if (open.detail) setDialog({ form: editForm(open.detail, open.profile), editing: open.detail.event, review: false, saving: false, error: null }); }} />,
@@ -126,8 +127,8 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
   };
 }
 
-function EventPopover({ open, covered, onClose, onReview, onReply, onDelete, onEdit }: {
-  open: Open; covered: boolean; onClose: () => void; onReview: (review: Review) => void;
+function EventPopover({ open, covered, onClose, onReview, onReadAgain, onReply, onDelete, onEdit }: {
+  open: Open; covered: boolean; onClose: () => void; onReview: (review: Review) => void; onReadAgain: () => Promise<void>;
   onReply: (reply: Exclude<GoogleReply, 'NEEDS_ACTION'>) => void; onDelete: () => void; onEdit: () => void;
 }) {
   const host = useGoogleHost();
@@ -162,7 +163,7 @@ function EventPopover({ open, covered, onClose, onReview, onReply, onDelete, onE
     <div className="gw-pop-body">
       <h3>{event.title || '(no title)'}</h3>
       <div className="gw-prow"><Clock aria-hidden="true" /><span>{when(event)}</span></div>
-      {error && <p className="gw-sm gw-bad gw-wrap" role="alert">{error}</p>}
+      {error && <Failure line className="gw-pop-failure" title="Couldn’t read this event" why={error} onRetry={onReadAgain} />}
       {!detail && !error && <Loading className="p-0 text-xs">Reading the event…</Loading>}
       {detail?.video && <div className="gw-prow"><Video aria-hidden="true" /><span className="gw-min">
         <button type="button" className="gw-link" onClick={() => { if (detail.video) void host.openExternal(detail.video); }}>Join the video call</button>

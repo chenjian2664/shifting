@@ -16,7 +16,7 @@ import { composerReads } from '../../fixtures/composerReads';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { shiftDay } from '../../recent/model';
-import type { Bridge, CalendarDayDto, CalendarMeetingDto, CalendarMeetingsDto, CalendarSourcesDto } from '../../types';
+import type { Bridge, CalendarDayDto, CalendarMeetingDto, CalendarMeetingsDto, CalendarSourcesDto, WeeklyReportDto } from '../../types';
 import CalendarPage from '../CalendarPage';
 import { openCalendarDay } from '../report';
 import '../../index.css';
@@ -43,10 +43,10 @@ const workOn = (day: string): CalendarDayDto => ({ day, old: false, events: [], 
   agent: null, minutes: null, at: `${day}T10:00:00` }] });
 
 /** The Calendar, opened on a day, over a backend whose answers can be held back or refused. */
-function open({ assistantOn = false, day = START, held = false } = {}) {
+function open({ assistantOn = false, day = START, held = false, refused = '' } = {}) {
   const calls: string[] = [];
   let waiting: { name: string; answer: () => void }[] = [];
-  let [holding, refusing, team] = [held, '', true];
+  let [holding, refusing, team] = [held, refused, true];
   let problems: CalendarMeetingsDto['problems'] = [];
   let title = 'Stand-up';
   const ask = <T,>(name: string, args: unknown[], value: () => T) => new Promise<T>((resolve, reject) => {
@@ -67,6 +67,11 @@ function open({ assistantOn = false, day = START, held = false } = {}) {
     getCalendarMeetings: (from, to, fresh) => ask('meetings', [from, to, fresh], () => ({ problems,
       meetings: span(from, to).flatMap(day => [meetingOn(day, YOURS, title), ...team && problems.length === 0 ? [meetingOn(day, TEAM, 'Team sync')] : []]) })),
     getReminders: (from, to) => ask('reminders', [from, to], () => []),
+    getReport: (which, start) => ask('report', [which, start], () => null),
+    writeReport: (which, start) => ask('write', [which, start], () => ({ span: which, start, text: '', drafted: '', draftedAt: null, savedAt: null, drafting: true, issue: null }) as unknown as WeeklyReportDto),
+    listCalendarConversations: () => ask('history', [], () => []),
+    getAssistantConversation: async id => ({ id, model: null, running: false, waiting: [], items: [], rows: {}, assessing: 0 }),
+    sendAssistantMessage: async () => ({ itemId: 'u1' }),
   } as Partial<Bridge> as Bridge;
   openCalendarDay(day);
   const { host, root, dispose } = createFixtureRoot();
@@ -264,8 +269,59 @@ async function readsAgainAfterAChange(): Promise<void> {
   finally { page.dispose(); }
 }
 
+async function saysWhatItCouldNotRead(): Promise<void> {
+  const page = open({ assistantOn: true, refused: 'sources' });
+  const words = (selector: string) => page.host.querySelector(selector)?.textContent ?? '';
+  const again = async (selector: string) => press('Try again', element(selector, page.host));
+  try {
+    await until(() => page.all('.cal-ev').length === 2 && page.said() !== '', 'The day opens without the list of its calendars');
+    assert(page.said().startsWith('Couldn’t load the calendar'), `which was never there to refresh: ${page.said()}`);
+    page.refuse('');
+    await press('Try again', page.host);
+    await until(() => page.said() === '' && page.all('[role="checkbox"]').some(each => each.textContent === 'Team'), 'Try again reads it');
+
+    page.lose([{ email: 'you@example.com', calendar: `c_${'1f0b7d9e'.repeat(20)}@group.calendar.example.com`, message: 'Google did not answer.' }]);
+    await press('Refresh', page.host);
+    await until(() => page.all('.cal-day__problem').length === 1, 'A calendar with an endless name is named as well');
+    assert(element('.cal-day__problem', page.host).scrollWidth <= element('.cal-day__problem', page.host).clientWidth, 'inside its line');
+    page.lose([{ email: 'you@example.com', calendar: 'Team', message: 'Google did not answer.' }, { email: 'you@example.org', calendar: null, message: 'This sign-in ended.' }]);
+    await press('Refresh', page.host);
+    await until(() => page.all('.cal-day__problem').length === 1, 'What Google left out is told in one line over the grid');
+    assert(words('.cal-day__problem').startsWith('Couldn’t read 2 calendarsTeam: Google did not answer. · you@example.org: This sign-in ended.'), `which names each: ${words('.cal-day__problem')}`);
+    page.lose([]);
+    await again('.cal-day__problem');
+    await until(() => page.all('.cal-day__problem').length === 0 && page.all('.cal-ev').length === 2, 'Try again there reads them');
+
+    page.refuse('report|history');
+    await press('This week', page.host);
+    await until(() => words('.cal-sum__card').includes('Couldn’t load the summary'), 'A summary that can’t be read says so in its place');
+    assert(!words('.cal-sum').includes('No summary') && page.all('[role="alert"]').length === 1, 'once, and does not claim that there is none');
+    page.refuse('write');
+    await again('.cal-sum__card');
+    await until(() => words('.cal-sum').includes('No summary of this week yet.'), 'Only once it is read does it say that there is none');
+    page.hold();
+    await press('Summarize', page.host);
+    assert(button('Summarize', page.host).ariaBusy === 'true', 'Summarize waits in its place');
+    await page.release();
+    await until(() => page.said() === 'Offline' && button('Summarize', page.host).ariaBusy === null, 'and says why it could not begin');
+
+    page.refuse('history');
+    changeInput(element<HTMLTextAreaElement>('textarea[aria-label="Ask the Assistant"]', page.host), 'Am I free on Friday?');
+    await press('Send to the Assistant', page.host);
+    await until(() => page.all('[role="tab"]').some(tab => tab.textContent === 'History'), 'The Assistant answers in the column');
+    await press('History', page.host);
+    await until(() => words('.cal-history').includes('Couldn’t load the history'), 'A history that can’t be read says so');
+    assert(!words('.cal-history').includes('No conversations'), 'and does not call itself empty');
+    page.refuse('');
+    await again('.cal-history');
+    await until(() => words('.cal-history').includes('No conversations from the Calendar this last week.'), 'until it was read');
+  }
+  finally { page.dispose(); }
+}
+
 export function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([['keeps its frame while another month is read', keepsItsFrame], ['keeps today in sight as a month fills in', keepsTodayInSight],
     ['keeps the hour from one day to the next', keepsTheHour],
-    ['stays quiet on the way back to the window', staysQuiet], ['reads other days again after a change', readsAgainAfterAChange]]);
+    ['stays quiet on the way back to the window', staysQuiet], ['reads other days again after a change', readsAgainAfterAChange],
+    ['says what it could not read, each in its place', saysWhatItCouldNotRead]]);
 }
