@@ -37,11 +37,19 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Position;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Related;
+import io.github.shiftinglabs.shifting.core.domain.GoalItem;
+import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
+import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.TaskPullRequestLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemContextLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
@@ -54,6 +62,7 @@ import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.TaskPullRequestLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
@@ -92,6 +101,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
@@ -109,6 +120,7 @@ class TestPrivateItems
     private final RelatedWorkspaceWork splits = mock(RelatedWorkspaceWork.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final TaskPullRequestLinkStore linked = mock(TaskPullRequestLinkStore.class);
+    private final WorkLinkStore links = mock(WorkLinkStore.class);
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
     private final WorkspaceRelationships relationships = mock(WorkspaceRelationships.class);
     private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
@@ -145,8 +157,8 @@ class TestPrivateItems
 
     private PrivateItems items()
     {
-        return new PrivateItems(tasks, reviews, approvals, requests, origins, workItems, splits, ownership, linked, workspaces, relationships, hosting, identities, issues,
-                connections, jira);
+        return new PrivateItems(tasks, reviews, approvals, requests, origins, workItems, splits, ownership, linked, links, workspaces, relationships, hosting, identities,
+                issues, connections, jira);
     }
 
     private void jira(String state)
@@ -159,6 +171,8 @@ class TestPrivateItems
     @ParameterizedTest
     @ValueSource(strings = {
             "Look at DEMO-7", "look at demo-7", "https://demo.atlassian.net/browse/DEMO-7 needs this", "Do what [Uploads fail](jira:cloud:10042) asks",
+            // Saying what does not work names it too.
+            "We can't reproduce DEMO-7 locally, find out why", "Why isn't DEMO-7 fixed by this?",
             // A message from before messages said what was typed.
             "Fix DEMO-7, then push",
     })
@@ -207,7 +221,8 @@ class TestPrivateItems
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Don't open DEMO-7", "Use UTF-8 and SHA-256", "Like https://issues.apache.org/browse/HIVE-7", "Raise the limit"})
+    @ValueSource(strings = {"Don't open DEMO-7", "Skip DEMO-7 for now", "Do it without DEMO-7", "Use UTF-8 and SHA-256", "Like https://issues.apache.org/browse/HIVE-7",
+            "Raise the limit in owner/service.js"})
     void otherWordsBringNothing(String words)
     {
         said(task, typed(words));
@@ -227,6 +242,20 @@ class TestPrivateItems
         said(task, typed("Answer this comment"), new SentWords("You asked: “I need it.” The user answers: ", "Open DEMO-7", ""));
         assertThat(items.given(task)).isTrue();
         assertThat(items.refusal(task, "DEMO-7", TICKET)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"work:3f2a9c1e", "owner/secret", "#41"})
+    void theAnswerToTheQuestionOpensItAtOnce(String name)
+    {
+        said(task, typed("Raise the limit"));
+        assertThat(items.given(task)).isFalse();
+        assertThat(items.refusal(task, name, ImmutableList.of(name, "its key"))).hasValueSatisfying(reason -> assertThat(reason).contains("“Open " + name + "”"));
+        assertThat(items.given(task)).isFalse();
+
+        said(task, typed("Raise the limit"), typed("Open " + name));
+        assertThat(items.given(task)).isTrue();
+        assertThat(items.refusal(task, name, ImmutableList.of(name, "its key"))).isEmpty();
     }
 
     @Test
@@ -300,33 +329,110 @@ class TestPrivateItems
                 NOW)));
         PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
         when(pull.number()).thenReturn(7);
-        when(ownership.pullRequests(task)).thenReturn(ImmutableList.of(pull));
+        when(ownership.linkedPullRequest(task)).thenReturn(Optional.of(pull));
         assertThat(items.given(task)).isFalse();
+        assertThat(items.refusalAlongside(task.id().toString())).isEmpty();
 
         said(reviewer, typed("Does this do what DEMO-7 asks?"));
         assertThat(items.given(reviewer)).isTrue();
+        // The turn that runs meanwhile can still publish, so it hears nothing of it.
+        assertThat(items.refusalAlongside(task.id().toString())).hasValueSatisfying(reason -> assertThat(reason).contains("next message"));
         assertThat(items.given(task)).isTrue();
+        assertThat(items.refusalAlongside(task.id().toString())).isEmpty();
+        // Asking this must not wait for Git, which every turn's start would wait for too.
+        verify(ownership, never()).pullRequests(any());
 
         AgentTask second = task("public");
         when(reviews.findReviewByTask(second.id().toString())).thenReturn(Optional.of(openReview("second", "public", "owner/repo", OptionalInt.of(7), second.id().toString(),
                 Optional.empty(), NOW)));
         when(ownership.taskIds("public", 7)).thenReturn(ImmutableSet.of(task.id().toString()));
         assertThat(items.given(second)).isTrue();
+
+        // A review that was started for another task of the same pull request is read as well.
+        AgentTask third = task("public");
+        when(ownership.linkedPullRequest(third)).thenReturn(Optional.of(pull));
+        when(reviews.listReviews("public")).thenReturn(ImmutableList.of(openReview("review", "public", "owner/repo", OptionalInt.of(7), reviewer.id().toString(),
+                Optional.of(task.id().toString()), NOW)));
+        assertThat(items.given(third)).isTrue();
     }
 
     @Test
     void whatShiftingKeepsAboutAPublicIssueIsTheUsersAlone()
     {
         when(origins.of(WorkLink.task(task.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from("ISSUE:github.com:7001")));
-        WorkItem item = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
-        when(item.acceptanceCriteria()).thenReturn("");
-        when(item.epicId()).thenReturn(Optional.empty());
-        when(item.contextLinks()).thenReturn(ImmutableList.of());
-        when(workItems.findByIdentity(WorkLink.task(task.id().toString()))).thenReturn(Optional.of(item));
+        WorkItem item = delivered(new HostedIssueSource("github.com", 7001, "owner/repo", 31, "https://github.com/owner/repo/issues/31", "Uploads fail", "They fail.", NOW));
+        assertThat(items.given(task)).isFalse();
+        // The text of work that was published as this issue stands in it.
+        when(item.acceptanceCriteria()).thenReturn("They fail.");
         assertThat(items.given(task)).isFalse();
 
-        when(item.epicId()).thenReturn(Optional.of("JIRA:cloud:10001"));
+        when(item.acceptanceCriteria()).thenReturn("The customer needs it in March");
         assertThat(items.given(task)).isTrue();
+    }
+
+    @Test
+    void anEpicAndPrivateLinksComeWithTheWork()
+    {
+        WorkItem item = delivered(new HostedIssueSource("github.com", 7001, "owner/repo", 31, "https://github.com/owner/repo/issues/31", "Uploads fail", "They fail.", NOW));
+        when(item.contextLinks()).thenReturn(ImmutableList.of(new WorkItemContextLink("ISSUE:github.com:7002", "Another public issue"),
+                new WorkItemContextLink("made", "Follow-up")));
+        WorkItem made = item("made");
+        when(workItems.find("made")).thenReturn(Optional.of(made));
+        when(links.from("WORK:made")).thenReturn(ImmutableList.of(new WorkLink("WORK:made", CAME_FROM, WorkLink.task(task.id().toString()), "public", NOW, "task",
+                Optional.empty())));
+        assertThat(items.given(task)).isFalse();
+        assertThat(items.made(task, made)).isTrue();
+
+        // What the user adds to an item is theirs, whoever made it.
+        when(made.history()).thenReturn(ImmutableList.of(new WorkItemEvent("1", "", "EDIT", "Changed", NOW)));
+        assertThat(items.made(task, made)).isFalse();
+        assertThat(items.given(task)).isTrue();
+
+        AgentTask other = task("public");
+        WorkItem inEpic = item("inEpic");
+        when(inEpic.epicId()).thenReturn(Optional.of("JIRA:cloud:10001"));
+        when(workItems.findByIdentity(WorkLink.task(other.id().toString()))).thenReturn(Optional.of(inEpic));
+        assertThat(items.given(other)).isTrue();
+    }
+
+    @Test
+    void aTicketOrAnItemTheUserLinkedByHandComesWithTheWork()
+    {
+        // No start carried it, so the work did not come from it.
+        said(task, typed("Raise the limit"));
+        assertThat(items.given(task)).isFalse();
+        WorkItem local = item("local");
+        when(workItems.findByIdentity(WorkLink.task(task.id().toString()))).thenReturn(Optional.of(local));
+        assertThat(items.given(task)).isTrue();
+
+        AgentTask other = task("public");
+        WorkItem ticket = item("ticket");
+        when(ticket.links()).thenReturn(ImmutableList.of(new WorkItemLink(WorkLink.jira("cloud", "10042"), new GoalItem(GoalItemKind.JIRA, "connection:cloud:10042", "DEMO-7",
+                "Uploads fail", NOW))));
+        when(workItems.findByIdentity(WorkLink.task(other.id().toString()))).thenReturn(Optional.of(ticket));
+        assertThat(items.given(other)).isTrue();
+    }
+
+    private WorkItem delivered(HostedIssueSource issue)
+    {
+        WorkItem item = item("delivered");
+        WorkItemLink link = new WorkItemLink("ISSUE:github.com:" + issue.issueId(), new GoalItem(GoalItemKind.ISSUE, issue.repo() + "#" + issue.number(), "#" + issue.number(),
+                issue.title(), NOW), Optional.of(issue), Optional.empty());
+        when(item.links()).thenReturn(ImmutableList.of(link));
+        when(workItems.findByIdentity(WorkLink.task(task.id().toString()))).thenReturn(Optional.of(item));
+        return item;
+    }
+
+    private static WorkItem item(String id)
+    {
+        WorkItem item = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(item.id()).thenReturn(id);
+        when(item.acceptanceCriteria()).thenReturn("");
+        when(item.epicId()).thenReturn(Optional.empty());
+        when(item.links()).thenReturn(ImmutableList.of());
+        when(item.contextLinks()).thenReturn(ImmutableList.of());
+        when(item.history()).thenReturn(ImmutableList.of());
+        return item;
     }
 
     @Test
@@ -347,6 +453,41 @@ class TestPrivateItems
         assertThat(items.given(task)).isFalse();
         said(task, typed("Fix [A leak](issue:public:owner/repo#41) first"));
         assertThat(items.given(task)).isTrue();
+    }
+
+    @Test
+    void onGitLabAnIssueThatIsNoLongerStoredMayHaveBeenForMembersOnly()
+    {
+        HostingInstance gitlab = new HostingInstance(2, HostingProvider.GITLAB, URI.create("https://gitlab.com"), URI.create("https://gitlab.com/api/v4"));
+        when(identities.listInstances()).thenReturn(ImmutableList.of(gitlab));
+        HostingServer server = new HostingServer(HostingProvider.GITLAB, gitlab.webBaseUrl(), gitlab.apiBaseUrl());
+        doReturn(ImmutableList.of(repository(8, "owner/repo"))).when(identities).findRepositories(server, "owner/repo");
+        doReturn(ImmutableList.of(repository(10, "owner/lib"))).when(identities).findRepositories(server, "owner/lib");
+        when(identities.visibility(10)).thenReturn(PUBLIC);
+        RepositoryIssue open = new RepositoryIssue(7002, 5, "A question", "Details", "ana", "", "https://gitlab.com/owner/lib/-/issues/5", ImmutableList.of(), ImmutableList.of(),
+                0, NOW, NOW, Optional.empty(), false);
+        RepositoryIssue report = new RepositoryIssue(7003, 6, "A leak", "Details", "ana", "", "https://gitlab.com/owner/lib/-/issues/6", ImmutableList.of(), ImmutableList.of(),
+                0, NOW, NOW, Optional.empty(), true);
+        when(issues.find(10, 5)).thenReturn(Optional.of(open));
+        when(issues.find(10, 6)).thenReturn(Optional.of(report));
+
+        assertThat(items.privateIssue(task, "owner/repo#41")).isTrue();
+        assertThat(items.privateIssue(task, "owner/lib#5")).isFalse();
+        // Also in another public project than the task's own.
+        assertThat(items.privateIssue(task, "owner/lib#6")).isTrue();
+    }
+
+    @Test
+    void aPublicPullRequestTellsNothingOfAPrivateRepositoryThatNamesIt()
+    {
+        PrTimelineEvent comment = new PrTimelineEvent(1L, "commented", "ana", NOW, "Fine", PrTimelinePayload.empty(), Optional.empty());
+        PrTimelineEvent hidden = new PrTimelineEvent(2L, "cross-referenced", "ana", NOW, null, PrTimelinePayload.builder().sourceTitle("For customer Contoso")
+                .sourceUrl("https://github.com/owner/service/issues/5").build(), Optional.empty());
+        PrTimelineEvent open = new PrTimelineEvent(3L, "cross-referenced", "ana", NOW, null, PrTimelinePayload.builder().sourceTitle("Follow-up")
+                .sourceUrl("https://github.com/owner/repo/issues/32").build(), Optional.empty());
+
+        assertThat(items.tellable(task, ImmutableList.of(comment, hidden, open))).containsExactly(comment, open);
+        assertThat(items.tellable(task("private"), ImmutableList.of(comment, hidden, open))).containsExactly(comment, hidden, open);
     }
 
     @Test
@@ -492,6 +633,8 @@ class TestPrivateItems
     {
         String page = "Text of “a” from https://github.com" + "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".repeat(60) + "/%. Not my words.\n```\ntext\n```";
         assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertThat(attached(page)).isTrue());
+        // Nor can a very deep one stop it for good.
+        assertThat(attached("Text of “a” from https://github.com" + "/a".repeat(20_000) + "/%. Not my words.\n```\ntext\n```")).isTrue();
     }
 
     @Test

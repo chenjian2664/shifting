@@ -88,17 +88,16 @@ public class RelatedWorkspaceBridgeResolverImpl
             Object result = switch (request) {
                 case Read read -> {
                     RelatedWorkspaceWork.View view = services.getObject().read(taskId, turnId, read.operationKey());
-                    tasks.find(TaskId.valueOf(view.targetTaskId())).flatMap(other -> privateItems.getObject().refusal(task,
-                            other)).ifPresent(RelatedWorkspaceBridgeResolverImpl::refuse);
+                    refusal(task, view).ifPresent(RelatedWorkspaceBridgeResolverImpl::refuse);
                     yield view;
                 }
                 case DiscoverBackport ignored -> discover(task, turnId);
                 case ReadChain read -> chains.getObject().read(taskId, turnId, read.chainId());
                 case Start start -> {
                     start.workspaceId().ifPresent(destination -> check(task, destination));
-                    yield services.getObject().start(taskId, turnId, start.request(workspaceId), start.waits().orElse(false));
+                    yield told(task, services.getObject().start(taskId, turnId, start.request(workspaceId), start.waits().orElse(false)));
                 }
-                case Suggest suggest -> services.getObject().suggest(taskId, turnId, suggest.request(workspaceId), suggest.waits().orElse(false));
+                case Suggest suggest -> told(task, services.getObject().suggest(taskId, turnId, suggest.request(workspaceId), suggest.waits().orElse(false)));
                 case SaveChain save -> {
                     Stream.concat(save.destinations().stream(), save.sourcePullRequest().map(BackportChainService.SourcePullRequest::workspaceId).stream())
                             .forEach(workspace -> check(task, workspace));
@@ -110,6 +109,19 @@ public class RelatedWorkspaceBridgeResolverImpl
         catch (JsonProcessingException failure) {
             throw new IllegalArgumentException("Invalid related work request", failure);
         }
+    }
+
+    /** Why this task may not read what the other one answered; the other one is missing until the user or Shifting starts it. */
+    private Optional<String> refusal(AgentTask task, RelatedWorkspaceWork.View view)
+    {
+        return Optional.ofNullable(view.targetTaskId()).map(TaskId::valueOf).flatMap(tasks::find).flatMap(other -> privateItems.getObject().refusal(task, other));
+    }
+
+    /** The work as it stands, without the other task's title and answer when this one may not read them. */
+    private Object told(AgentTask task, RelatedWorkspaceWork.View view)
+    {
+        return refusal(task, view).<Object>map(reason -> mapper.createObjectNode().put("linkId", view.linkId()).put("targetTaskId", view.targetTaskId())
+                .put("targetWorkspaceId", view.targetWorkspaceId()).put("state", view.state()).put("leftOut", reason)).orElse(view);
     }
 
     /** A private project is in the answer only once the user named it, or asked for a backport to it with {@code @backport}. */

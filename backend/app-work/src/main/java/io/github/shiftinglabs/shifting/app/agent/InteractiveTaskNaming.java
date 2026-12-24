@@ -108,6 +108,12 @@ public class InteractiveTaskNaming
         }
     }
 
+    /** What a public branch may be named by: a message from an older app does not say what the user typed, and may hold a page. */
+    static String typed(SentWords message)
+    {
+        return message.typed().isPresent() ? message.words() : "";
+    }
+
     /** A later message retries background naming that failed or never finished; like the first attempt, it never fails Send. */
     public void retry(TaskId taskId, SentWords message)
     {
@@ -115,7 +121,7 @@ public class InteractiveTaskNaming
             tasks.find(taskId)
                     .filter(task -> task.titleSource() == TitleSource.PROVISIONAL && branches.getObject().hasInitialBranch(task))
                     .ifPresent(task -> schedule(taskId, task.laneId(), task.defaults(), "Earlier request: " + task.title() + "\n\nLatest request:\n" + message.text(),
-                            Stream.concat(requests.read(taskId).stream().map(request -> request.message().words()), Stream.of(message.words()))
+                            Stream.concat(requests.read(taskId).stream().map(TaskRequests.Request::message), Stream.of(message)).map(InteractiveTaskNaming::typed)
                                     .filter(words -> !words.isBlank()).distinct().collect(joining("\n\n"))));
         }
         catch (RuntimeException failure) {

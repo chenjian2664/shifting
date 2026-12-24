@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestContextBridge;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRows;
 import io.github.shiftinglabs.shifting.core.domain.PrDetailFreshness;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
@@ -29,6 +30,7 @@ import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
@@ -47,10 +49,12 @@ public class PullRequestContextBridgeResolverImpl
     private final PullRequestRows requestRows;
     private final PrDetailStore details;
     private final ObjectMapper mapper;
+    private final ObjectProvider<PrivateItems> privateItems;
 
     public PullRequestContextBridgeResolverImpl(AgentTaskStore tasks, PullRequestTaskStore assignments, WorkspaceStore workspaces,
-            PullRequestStore rows, PrDetailStore details, ObjectMapper mapper)
+            PullRequestStore rows, PrDetailStore details, ObjectMapper mapper, ObjectProvider<PrivateItems> privateItems)
     {
+        this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.assignments = requireNonNull(assignments, "assignments is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
@@ -110,7 +114,7 @@ public class PullRequestContextBridgeResolverImpl
                     result.put("completeWhenCached", detail.timelineComplete() && detail.reviewsComplete());
                     ObjectNode discussion = mapper.createObjectNode();
                     discussion.set("reviews", mapper.valueToTree(detail.reviews()));
-                    discussion.set("timeline", mapper.valueToTree(detail.timeline()));
+                    discussion.set("timeline", mapper.valueToTree(privateItems.getObject().tellable(tasks.find(TaskId.valueOf(taskId)).orElseThrow(), detail.timeline())));
                     text = discussion.toString();
                 }
             }

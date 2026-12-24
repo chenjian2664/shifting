@@ -39,6 +39,8 @@ public interface RepositoryIssueRowJpaRepository
 
     Optional<RepositoryIssueEntity> findByRepositoryIdAndNumber(long repositoryId, int number);
 
+    boolean existsByRepositoryIdAndConfidentialIsNullAndHtmlUrlContaining(long repositoryId, String part);
+
     @Query("select issue.remoteId from RepositoryIssueEntity issue where issue.repositoryId = :repositoryId")
     List<Long> findIdsByRepositoryId(@Param("repositoryId") long repositoryId);
 

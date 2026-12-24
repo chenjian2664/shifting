@@ -46,6 +46,7 @@ import java.time.Instant;
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.nothingClosed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -61,7 +62,8 @@ class TestPullRequestContextBridgeResolverImpl
     private final PullRequestStore rows = mock(PullRequestStore.class);
     private final PrDetailStore details = mock(PrDetailStore.class);
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
-    private final PullRequestContextBridgeResolverImpl resolver = new PullRequestContextBridgeResolverImpl(tasks, assignments, workspaces, rows, details, mapper);
+    private final PullRequestContextBridgeResolverImpl resolver = new PullRequestContextBridgeResolverImpl(tasks, assignments, workspaces, rows, details, mapper,
+            nothingClosed());
     private final TaskId id = TaskId.random();
     private final String snapshot = "x".repeat(11_999) + "😀" + "retained context".repeat(2000);
 

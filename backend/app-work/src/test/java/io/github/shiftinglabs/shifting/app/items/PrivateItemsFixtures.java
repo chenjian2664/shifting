@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.items;
 import org.springframework.beans.factory.ObjectProvider;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +29,7 @@ public final class PrivateItemsFixtures
     {
         PrivateItems items = mock(PrivateItems.class);
         when(items.tellable(any())).thenReturn(_ -> true);
+        when(items.tellable(any(), anyList())).thenAnswer(call -> call.getArgument(1));
         when(items.brought(any())).thenReturn(_ -> true);
         when(items.closed(any())).thenReturn(true);
         return provider(items);

@@ -49,6 +49,21 @@ class TestUserWords
     }
 
     @Test
+    void namingAPrivateThingBringsItUnlessTheWordsLeaveItOut()
+    {
+        assertThat(UserWords.brings("We can't reproduce DEMO-7 locally", "DEMO-7")).isTrue();
+        assertThat(UserWords.brings("Why isn't demo-7 fixed? It should be", "DEMO-7")).isTrue();
+        assertThat(UserWords.brings("Compare it with owner/service.", "owner/service")).isTrue();
+        assertThat(UserWords.brings("Compare it with owner/service#5", "owner/service")).isTrue();
+        assertThat(UserWords.brings("Don't open DEMO-7", "DEMO-7")).isFalse();
+        assertThat(UserWords.brings("Skip DEMO-7, do the rest", "DEMO-7")).isFalse();
+        assertThat(UserWords.brings("Ignore owner/service", "owner/service")).isFalse();
+        assertThat(UserWords.brings("Look at DEMO-70", "DEMO-7")).isFalse();
+        assertThat(UserWords.brings("Edit owner/service.js", "owner/service")).isFalse();
+        assertThat(UserWords.brings("Fix [the title says DEMO-7](issue:ws:owner/repo#12)", "DEMO-7")).isFalse();
+    }
+
+    @Test
     void namesAnActionOnlyAsAWholeWordItDoesNotRefuse()
     {
         assertThat(UserWords.names("Push it to the remote", "push")).isTrue();

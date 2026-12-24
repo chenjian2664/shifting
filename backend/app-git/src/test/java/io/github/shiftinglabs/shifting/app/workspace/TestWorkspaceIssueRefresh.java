@@ -202,6 +202,13 @@ class TestWorkspaceIssueRefresh
                 .thenReturn(new RepositoryIssuePage(100, DIRECT, ImmutableList.of(), 0, 1, 0, false, Optional.of(NOW.minus(Duration.ofHours(5)))));
         service.refreshIssuesOlderThan("direct", Duration.ofHours(4));
         verify(issueStore).completeSync(100L, ImmutableSet.of(issue(1).id(), issue(2).id()), NOW);
+
+        // Rows that count as confidential until they are read again do not wait for the next day.
+        when(issueStore.findPage(100, DIRECT, IssueFilter.NONE, 0, 1))
+                .thenReturn(new RepositoryIssuePage(100, DIRECT, ImmutableList.of(), 0, 1, 0, false, Optional.of(NOW.minus(Duration.ofHours(3)))));
+        when(issueStore.anyMaybeConfidential(100)).thenReturn(true);
+        service.refreshIssuesOlderThan("direct", Duration.ofHours(4));
+        verify(issueStore, times(2)).completeSync(100L, ImmutableSet.of(issue(1).id(), issue(2).id()), NOW);
     }
 
     @Test

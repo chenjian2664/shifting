@@ -139,6 +139,10 @@ final class AssistantApprovals
             if (question.isEmpty() || chosen.isEmpty() || !(label.isPresent() || UserWords.inMessage(message.said(), chosen))) {
                 return refused("Pick one of the card's options", Fix.BUTTONS);
             }
+            // Only the user brings a private thing in, so their message must name it.
+            if (AssistantDecisions.BRINGS_IN.matcher(label.orElse(chosen)).matches() && !UserWords.brings(message.said(), label.orElse(chosen).substring("Open ".length()))) {
+                return refused("This opens something private; answer it on the card yourself", Fix.BUTTONS);
+            }
             // An option the message turns down, such as "the metadata table" in "not the metadata table", is not the user's answer.
             if (UserWords.saysNot(message.said(), label.orElse(chosen))) {
                 return refused("Your message says not to do that");

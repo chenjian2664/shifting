@@ -67,6 +67,7 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.nothingClosed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -98,7 +99,7 @@ class TestIssueContextBridgeResolverImpl
     private final WorkItemCatalog catalog = mock(WorkItemCatalog.class);
     private final DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
     private final IssueContextBridgeResolverImpl resolver = new IssueContextBridgeResolverImpl(tasks, sources, workspaces, issues, details, mapper, jiraSources, jira,
-            workItems, epics, beans.getBeanProvider(WorkItemCatalog.class));
+            workItems, epics, beans.getBeanProvider(WorkItemCatalog.class), nothingClosed());
     private final AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
 
     @BeforeEach

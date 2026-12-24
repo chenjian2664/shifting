@@ -588,10 +588,17 @@ class TestRelatedWorkspaceWork
                 """;
 
         assertThat(bridge.call().apply(start)).contains("RUNNING");
-        assertThat(bridge.call().apply(start)).contains("RUNNING");
+        assertThat(bridge.call().apply(start)).contains("RUNNING", pullRequestTask.title());
 
         var view = service.read(source.id().toString(), sourceTurn.id(), "pr-102");
         assertThat(view.targetTaskId()).isEqualTo(pullRequestTask.id().toString());
+        // The other task was given something private, which its title and its answer may tell.
+        PrivateItems gate = mock(PrivateItems.class);
+        when(gate.refusal(source, pullRequestTask)).thenReturn(Optional.of("It is private"));
+        var closed = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), provider(gate))
+                .resolve(source.id().toString()).orElseThrow();
+        assertThat(closed.call().apply(start)).contains("RUNNING", pullRequestTask.id().toString(), "It is private").doesNotContain(pullRequestTask.title());
+        assertThatThrownBy(() -> closed.call().apply("{\"action\":\"READ\",\"operationKey\":\"pr-102\"}")).hasMessage("It is private");
         // It was at work before the split asked, so the split did not start it.
         assertThat(service.sourceTask(pullRequestTask)).isEmpty();
         // It still has the request, with all that the task which sent it knows.
@@ -671,6 +678,8 @@ class TestRelatedWorkspaceWork
         assertThat(bridge.call().apply("""
                 {"action":"SUGGEST","operationKey":"offer","question":"Fix time-zone parsing on main","waits":true}
                 """)).contains("SUGGESTED", "\"waits\":true");
+        // Its task does not exist until the user starts it.
+        assertThat(bridge.call().apply("{\"action\":\"READ\",\"operationKey\":\"offer\"}")).contains("SUGGESTED", "Not started");
         assertThatThrownBy(() -> service.start(source.id().toString(), generated.id(), split("now")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("automated turn");
         verify(turnService, never()).start(any());

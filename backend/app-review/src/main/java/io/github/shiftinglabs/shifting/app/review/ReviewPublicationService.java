@@ -276,10 +276,11 @@ public class ReviewPublicationService
             }
             requirePromotable(finding);
             requireAcceptedReview(route, finding);
-            String text = body(finding.body().strip());
+            // An agent wrote it and can have been led to end it with a command, which the user need not see before it goes out.
+            String text = route.session().access().server().provider().withoutCommands(body(finding.body().strip()));
             if (finding.anchor().isEmpty()) {
                 // A finding about the whole pull request has no line to comment on, so it joins the review's own text, which the user edits before submitting.
-                if (draft.body().contains(body(finding.body()))) {
+                if (draft.body().contains(text)) {
                     throw new ReviewConflictException("This finding is already in your review");
                 }
                 requireReviewEditable(draft);

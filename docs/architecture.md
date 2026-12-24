@@ -1505,20 +1505,26 @@ with Google.
 gets a ticket, a page, a message, a local work item or a private repository only
 when the user named it in words they typed, picked or attached it, or the work
 came from it, as `WorkOrigins` tells. Each turn's start asks whether the task, one
-it came from, or another agent on the same pull request was given one. A yes is
-kept on the task's row, because a conversation keeps what it was told. Such a turn
+it came from, or another agent on the same pull request was given one; a review that
+reads the developer's checkout is asked too. A yes is kept on the task's row, because
+a conversation keeps what it was told. Such a turn
 starts without the host's command line, `git push` and sign-in files; every
 command is checked, memory is read and not written, and Shifting's own tools
 publish. A review in that state keeps its own orders and loses the command line
 too; a repair or a cherry-pick has none of this anyway. A turn that started without
 anything private gets nothing private: the tool refuses it until the user's next
-message, and a private page or a picked item sent into the turn is refused.
+message, and a private page or a picked item sent into the turn is refused. What a
+reviewer says that was given something private meanwhile waits for that message too.
 
 These tools ask this class: a named ticket, the host lookup for another repository
-and for an issue that only members see, work items, related projects, another
-repository's memory, and the list of watched projects. `read_issue_context` needs
-no check, since a task whose work has an Epic, links or the user's own text counts
-as holding something private from its start. A repository counts as public when the
+and for an issue that only members see, work items, linked work, another
+repository's memory, and the list of watched projects. `read_issue_context` needs no
+check for the work itself, since a task counts as holding something private when its
+work is a ticket or an item of the user's, or has their text, an Epic or a link to such
+a thing. It and `read_pull_request_context` leave out where a private repository
+mentions a public issue or pull request. The command line and the MCP servers a user
+picks are not asked: the agent's orders tell it to stay with public repositories
+there. A repository counts as public when the
 one it pushes to or the one its pull requests go to is public. The host's answer is
 kept on the repository's row with every read of it; without one, a task's own
 repository counts as public and any other as private.

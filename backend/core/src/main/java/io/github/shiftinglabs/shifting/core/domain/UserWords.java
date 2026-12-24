@@ -32,6 +32,8 @@ public final class UserWords
     // Words after one of these, in the same clause, are what the user said not to do: "push to main" in "don't push to main".
     private static final Pattern NEGATION = Pattern.compile("\\b(?:not|never|don't|dont|doesn't|didn't|can't|cannot|won't|wouldn't|shouldn't|mustn't|isn't|aren't|wasn't"
             + "|stop|avoid|without|neither|nor|except|instead of|rather than)\\b");
+    // What leaves a private thing out. Saying what does not work, as in "we can't reproduce DEMO-7", names it like any other sentence.
+    private static final Pattern LEAVES_OUT = Pattern.compile("\\b(?:not|never|don't|dont|stop|avoid|without|neither|nor|except|skip|ignore|instead of|rather than)\\b");
     // ponytail: a comma or a contrast ends the clause, so "don't push, open a PR" allows the PR, but a list after a comma ("don't push, merge
     // or tag") escapes; asking the user to confirm the words would close that.
     private static final Pattern CLAUSE_END = Pattern.compile("[,.!?;:]|\\b(?:but|then|otherwise)\\b");
@@ -78,6 +80,15 @@ public final class UserWords
         return Pattern.compile("(?<![\\w-])" + Pattern.quote(named) + "(?![\\w-])").matcher(said).find() && !negated(said, named);
     }
 
+    /** Whether the words name a private thing as a whole word, so that a task may have it, and don't say to leave it out. */
+    public static boolean brings(String words, String name)
+    {
+        String named = normal(name);
+        String said = normal(words);
+        // A file is no repository: "owner/service.js".
+        return Pattern.compile("(?<![\\w-])" + Pattern.quote(named) + "(?![\\w-]|\\.\\w)").matcher(said).find() && !negated(said, named, LEAVES_OUT);
+    }
+
     /** The text with each picked item as its ref alone, since its title is other people's. */
     public static String withoutTitles(String text)
     {
@@ -96,6 +107,11 @@ public final class UserWords
      */
     static boolean negated(String message, String words)
     {
+        return negated(message, words, NEGATION);
+    }
+
+    private static boolean negated(String message, String words, Pattern negation)
+    {
         boolean found = false;
         for (int at = message.indexOf(words); at >= 0; at = message.indexOf(words, at + 1)) {
             found = true;
@@ -105,7 +121,7 @@ public final class UserWords
             while (end.find()) {
                 clause = end.end();
             }
-            if (!NEGATION.matcher(before.substring(clause)).find()) {
+            if (!negation.matcher(before.substring(clause)).find()) {
                 return false;
             }
         }

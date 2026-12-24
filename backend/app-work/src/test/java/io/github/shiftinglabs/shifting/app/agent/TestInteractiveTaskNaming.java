@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskTitleService;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskNames;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
@@ -54,6 +55,8 @@ import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -266,6 +269,23 @@ class TestInteractiveTaskNaming
         service(Runnable::run).retry(id, typed("Yes, go on"));
 
         verify(branches).propose(id, GENERATED.branch());
+    }
+
+    @Test
+    void aMessageThatDoesNotSayWhatWasTypedNamesNoPublicBranch()
+    {
+        // As an older app sends it, with the text of a page in it.
+        SentWords old = new SentWords("Raise the limit\n\nText of “Contoso” from https://wiki.demo.example/contoso. 10 MB", Optional.empty());
+        assertThat(InteractiveTaskNaming.typed(old)).isEmpty();
+        assertThat(InteractiveTaskNaming.typed(typed("Raise the limit"))).isEqualTo("Raise the limit");
+
+        when(hosting.publishesPublicly(current.get().workspaceId().orElseThrow())).thenReturn(true);
+        when(branches.hasInitialBranch(any())).thenReturn(true);
+        when(requests.read(id)).thenReturn(ImmutableList.of(new TaskRequests.Request("turn", NOW, old, Optional.empty())));
+        when(names.generate(eq(AgentLaneId.CODEX_CLI), eq(DEFAULTS), anyString())).thenReturn(Optional.of(GENERATED));
+        service(Runnable::run).retry(id, old);
+        assertThat(current.get().title()).isEqualTo(GENERATED.title());
+        verify(branches, never()).propose(any(), any());
     }
 
     @Test

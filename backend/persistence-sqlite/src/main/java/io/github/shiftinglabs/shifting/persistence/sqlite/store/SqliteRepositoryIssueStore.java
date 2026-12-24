@@ -136,6 +136,13 @@ public class SqliteRepositoryIssueStore
 
     @Override
     @Transactional(readOnly = true)
+    public boolean anyMaybeConfidential(long repositoryId)
+    {
+        return issueRows.existsByRepositoryIdAndConfidentialIsNullAndHtmlUrlContaining(repositoryId, "/-/");
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Map<Long, Set<Integer>> findNumbersOpenedBy(String login)
     {
         ImmutableSetMultimap<Long, Integer> numbers = issueRows.findNumbersByAuthor(requireNonNull(login, "login is null")).stream()

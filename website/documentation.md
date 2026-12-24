@@ -2017,9 +2017,12 @@ it was told. While a turn that holds nothing private runs, a private page or a
 picked ticket is refused: send it with **Run next**.
 
 Shifting doesn't compare texts, so an agent can still repeat something private in
-what it publishes; read it before others do. An agent that goes looking on your
-Mac can also read the logs of other tasks, and GitLab's internal notes on its own
-merge request reach it like any other comment.
+what it publishes; read it before others do. Some ways in stay open. `gh` and `glab`
+read whatever your login can, and only the agent's orders tell it to stay with
+public repositories. Shifting doesn't check what an MCP server tells or sends, so in
+a public repository tick one with private data only for a task that may have it. An
+agent that goes looking on your Mac can also read the logs of other tasks, and
+GitLab's internal notes on its own merge request reach it like any other comment.
 
 To replace a task's GitHub PR with one from a different branch, ask the agent in
 that task's conversation and give the new branch name. When your message names

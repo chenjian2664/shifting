@@ -272,6 +272,18 @@ class TestReviewPublicationService
     }
 
     @Test
+    void aFindingThatEndsWithACommandIsOnlyTextOnGitLab()
+    {
+        reviews.put(finding(FINDING_ID, 1, "src/Service.java", 118, 131, "Guard the null case\n\n/merge"));
+        HostingInstance gitlab = new HostingInstance(2, HostingProvider.GITLAB, URI.create("https://gitlab.com"), URI.create("https://gitlab.com/api/v4"));
+        PullRequestRead route = new PullRequestRead(new HostingReadSession(10, "account", new HostingAccess(gitlab, "token")),
+                new HostingRepository(20, 2, "repository", REPO, URI.create("https://gitlab.com/" + REPO), URI.create("https://gitlab.com/" + REPO + ".git"),
+                        Optional.empty(), Optional.of("main")), NUMBER, "viewer");
+
+        assertThat(service.addFinding(route, 0, REVIEW_ID, FINDING_ID).items().getLast().body()).isEqualTo("Guard the null case\n\n /merge");
+    }
+
+    @Test
     void addFindingRefusesAFindingThatCannotBePublished()
     {
         ReviewFinding open = finding(FINDING_ID, 1, "src/Service.java", 118, 131, "Guard the null case");

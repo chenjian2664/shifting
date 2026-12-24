@@ -282,6 +282,17 @@ class TestComposerItems
     }
 
     @Test
+    void aLinkInAPickedItemsTitleAsksForNothing()
+    {
+        when(jira.searchableCachedIssues()).thenReturn(ImmutableList.of(ticket("10042", "DEMO-7", "Demo ticket", Optional.empty())));
+
+        // Whoever opened the issue wrote its title.
+        String message = "Fix [https://demo.atlassian.net/browse/DEMO-7 #12](issue:ws1:owner/repo#12)";
+        assertThat(describe(message)).doesNotContain("Demo ticket");
+        verify(jira, never()).readByKey(any(), any(), any());
+    }
+
+    @Test
     void onlyTheGivenWordsNameItems()
     {
         when(jira.cachedIssue("cloud", "10042")).thenReturn(Optional.of(ticket("10042", "DEMO-7", "Demo ticket", Optional.empty())));

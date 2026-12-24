@@ -39,6 +39,9 @@ public interface RepositoryIssueStore
 
     Optional<RepositoryIssue> findByRemoteId(long repositoryId, long issueId);
 
+    /** Whether a GitLab issue is stored that nobody read since Shifting asks which ones are for members only. It counts as one until then. */
+    boolean anyMaybeConfidential(long repositoryId);
+
     /** The numbers of the stored open issues this login opened, by repository, whatever the letter case of the login. */
     Map<Long, Set<Integer>> findNumbersOpenedBy(String login);
 

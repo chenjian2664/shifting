@@ -95,8 +95,9 @@ final class AgentSessionPolicy
         boolean cherryPick = settings.permissionPolicy() == AgentPermissionPolicy.CHERRY_PICK;
         boolean network = full && !cherryPick;
         boolean review = taskTools.review(taskId);
-        // A repair or a cherry-pick has no command line of the host and no push anyway, and keeps its own orders.
-        boolean given = full && taskTools.privateGiven(task) && settings.permissionPolicy() == AgentPermissionPolicy.AUTO;
+        // Asked of every session, for a yes is also kept for the other agents on the same change. A repair, a cherry-pick or a review in the
+        // developer's checkout has no command line of the host and no push anyway, and keeps its own orders.
+        boolean given = taskTools.privateGiven(task) && full && settings.permissionPolicy() == AgentPermissionPolicy.AUTO;
         AgentPermissionScope base = new AgentPermissionScope(settings.permissionPolicy(), access, review, given || full && taskTools.issueBound(taskId))
                 .withReviewSandboxedCommands(given);
         // Shifting's command rules lead the agent's instructions and tell Claude's own reviewer what to refuse.

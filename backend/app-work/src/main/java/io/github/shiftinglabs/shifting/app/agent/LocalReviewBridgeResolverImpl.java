@@ -22,6 +22,7 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.LocalReviewBridge;
 import io.github.shiftinglabs.shifting.app.discussion.TalkShares;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.localreview.AgentFinding;
 import io.github.shiftinglabs.shifting.app.localreview.LocalReviewService;
 import io.github.shiftinglabs.shifting.app.localreview.LocalReviewView;
@@ -53,10 +54,13 @@ public class LocalReviewBridgeResolverImpl
 
     private final ObjectProvider<LocalReviewService> services;
     private final TalkShareStore talkShares;
+    private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectMapper objectMapper;
 
-    public LocalReviewBridgeResolverImpl(ObjectProvider<LocalReviewService> services, TalkShareStore talkShares, ObjectMapper objectMapper)
+    public LocalReviewBridgeResolverImpl(ObjectProvider<LocalReviewService> services, TalkShareStore talkShares, ObjectProvider<PrivateItems> privateItems,
+            ObjectMapper objectMapper)
     {
+        this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.services = requireNonNull(services, "services is null");
         this.talkShares = requireNonNull(talkShares, "talkShares is null");
         this.objectMapper = requireNonNull(objectMapper, "objectMapper is null");
@@ -73,24 +77,37 @@ public class LocalReviewBridgeResolverImpl
         boolean development = service.readsFindings(taskId);
         return Optional.of(new LocalReviewBridge(
                 (commentId, contextOffset) -> list(taskId, service.listForAgent(taskId),
-                        development ? Optional.of(service.findingsForAgent(taskId)) : Optional.empty(), commentId, contextOffset),
+                        development ? Optional.of(refusal(taskId).isPresent() ? ImmutableList.of() : service.findingsForAgent(taskId)) : Optional.empty(),
+                        development ? refusal(taskId) : Optional.empty(), commentId, contextOffset),
                 reply -> service.replyToFindingFromAgent(taskId, reply.commentId(), reply.body(), reply.operationKey()).map(this::findingReply)
                         .orElseGet(() -> mutation(service.replyFromAgent(taskId, reply.commentId(), reply.body(), reply.operationKey()))),
                 resolution -> service.resolveFindingFromAgent(taskId, resolution.commentId(), resolution.resolved())
                         .map(finding -> json(new FindingResolution(finding.id(), finding.state(), resolvedBy(taskId, finding))))
                         .orElseGet(() -> mutation(service.resolveFromAgent(taskId, resolution.commentId(), resolution.resolved(), resolution.operationKey()))),
                 // The reviewer reads what the user shares with it through its own review tools.
-                development ? Optional.of(id -> TalkShares.read(talkShares, taskId, id).toString()) : Optional.empty(),
+                development ? Optional.of(id -> refusal(taskId).orElseGet(() -> TalkShares.read(talkShares, taskId, id).toString())) : Optional.empty(),
                 development ? LocalReviewBridge.INSTRUCTION + LocalReviewBridge.FINDINGS_INSTRUCTION : LocalReviewBridge.INSTRUCTION));
     }
 
-    private String list(String taskId, List<LocalReviewView> threads, Optional<List<AgentFinding>> findings, Optional<String> commentId, int contextOffset)
+    private Optional<String> refusal(String taskId)
+    {
+        return privateItems.getObject().refusalAlongside(taskId);
+    }
+
+    /**
+     * The user's comments and the review's findings.
+     *
+     * @param leftOut why the findings are missing, when the running turn may not have them
+     */
+    private String list(String taskId, List<LocalReviewView> threads, Optional<List<AgentFinding>> findings, Optional<String> leftOut, Optional<String> commentId,
+            int contextOffset)
     {
         checkArgument(contextOffset >= 0 && (commentId.isPresent() || contextOffset == 0), "contextOffset requires a selected comment and must be nonnegative");
         if (commentId.isPresent()) {
             Optional<LocalReviewView> selected = threads.stream().filter(value -> value.id().equals(commentId.orElseThrow())).findFirst();
             if (selected.isEmpty()) {
                 checkArgument(contextOffset == 0, "contextOffset is only available for selected code or saved learning cards");
+                checkArgument(leftOut.isEmpty(), "%s", leftOut.orElse(""));
                 return findingDetail(taskId, findings.orElse(ImmutableList.of()).stream().filter(value -> value.finding().id().equals(commentId.orElseThrow())).findFirst()
                         .orElseThrow(() -> new IllegalArgumentException("No local review comment or review finding with this id is available to this task")));
             }
@@ -144,6 +161,7 @@ public class LocalReviewBridgeResolverImpl
             }
         }
         findings.ifPresent(available -> findingSummaries(taskId, available, result));
+        leftOut.ifPresent(why -> result.put("findingsLeftOut", why));
         return json(result);
     }
 

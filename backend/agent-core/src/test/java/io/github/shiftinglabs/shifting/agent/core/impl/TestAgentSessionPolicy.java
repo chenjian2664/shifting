@@ -149,6 +149,24 @@ class TestAgentSessionPolicy
     }
 
     @Test
+    void aReviewInTheDevelopersCheckoutIsAskedToo(@TempDir Path root)
+    {
+        TaskId developer = TaskId.random();
+        TaskWorktree tree = new TaskWorktree(developer, "workspace", RepositoryIdentity.valueOf("example/repo"), root.resolve(developer.toString()),
+                "shifting/task/" + developer, "a".repeat(40));
+        AgentTask task = AgentTask.created(TaskId.random(), false, Optional.empty(), "Review", TitleSource.USER, CODEX_CLI, tree, AgentTaskDefaults.forPermission(AUTO),
+                Instant.EPOCH);
+        AtomicBoolean asked = new AtomicBoolean();
+
+        AgentSessionContext context = context(AgentTaskFixtures.toolCatalog().privateGiven(_ -> asked.compareAndSet(false, true)).build(), task);
+
+        // What it was given is kept for the developer's next turn. It has no command line of the host anyway.
+        assertThat(asked).isTrue();
+        assertThat(context.scope().holdsPrivate()).isFalse();
+        assertThat(context.scope().deniedCommands()).contains("gh", "git push");
+    }
+
+    @Test
     void aReviewThatHoldsSomethingPrivateKeepsItsOwnOrdersWithoutTheHostsCommandLine(@TempDir Path root)
     {
         TaskId id = TaskId.random();

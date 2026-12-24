@@ -370,7 +370,8 @@ public class WorkspaceIssueService
     {
         Workspace workspace = requireWorkspace(workspaces, workspaceId);
         Optional<Instant> synced = cachedPage(workspace, IssueFilter.NONE, 0, 1).syncedAt();
-        if (synced.filter(at -> at.plus(age).isAfter(clock.instant())).isEmpty()) {
+        if (synced.filter(at -> at.plus(age).isAfter(clock.instant())).isEmpty()
+                || workspaces.findHostingRepositoryId(workspaceId).filter(issues::anyMaybeConfidential).isPresent()) {
             refreshIssues(workspaceId);
         }
     }

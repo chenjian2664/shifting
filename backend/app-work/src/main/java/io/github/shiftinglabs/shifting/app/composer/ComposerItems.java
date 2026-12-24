@@ -185,7 +185,8 @@ public class ComposerItems
     public String describe(String message, String words, BiConsumer<String, AgentEventPayload.ToolActivity> reading)
     {
         Set<String> refs = new LinkedHashSet<>(picked(words));
-        refs.addAll(linkedTickets(words, reading));
+        // A picked item's title is other people's, so a link in it asks for nothing.
+        refs.addAll(linkedTickets(UserWords.withoutTitles(words), reading));
         List<String> described = refs.stream().map(this::described).flatMap(Optional::stream).collect(toImmutableList());
         if (described.isEmpty()) {
             return message;

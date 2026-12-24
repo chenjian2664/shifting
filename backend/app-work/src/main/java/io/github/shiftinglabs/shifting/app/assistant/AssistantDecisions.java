@@ -114,7 +114,7 @@ public class AssistantDecisions
     private static final Duration COMPARED = Duration.ofDays(90);
     static final Duration ANSWER_TIMES = Duration.ofDays(30);
     /** How an agent in a public repository asks for a ticket, an issue, a repository or an item of Shifting's, which only the user brings in. */
-    private static final Pattern BRINGS_IN = Pattern.compile("Open (?:#\\d+|(?:work|task):\\S+|\\S+/\\S+|[A-Za-z][A-Za-z0-9_]*-\\d+)");
+    static final Pattern BRINGS_IN = Pattern.compile("Open (?:#\\d+|(?:work|task):\\S+|\\S+/\\S+|[A-Za-z][A-Za-z0-9_]*-\\d+)");
     private static final int USER_CHARACTERS = 6000;
     private static final int AGENT_CHARACTERS = 3000;
     private static final int CARD_CHARACTERS = 4000;

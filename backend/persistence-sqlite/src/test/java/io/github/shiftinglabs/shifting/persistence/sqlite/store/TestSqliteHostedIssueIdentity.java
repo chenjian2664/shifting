@@ -67,11 +67,21 @@ class TestSqliteHostedIssueIdentity
         issues.saveSyncPage(101, ImmutableList.of(issue("https://github.com/group/repo/issues/7", "GitHub")));
         issues.saveSyncPage(102, ImmutableList.of(issue("https://gitlab.example.com/group/repo/-/issues/7", "GitLab")));
         assertThat(issues.find(102, 7).orElseThrow().confidential()).isFalse();
+        assertThat(issues.anyMaybeConfidential(102)).isFalse();
 
         // As a version that did not ask its host left them.
         entityManager.createQuery("UPDATE RepositoryIssueEntity row SET row.confidential = NULL").executeUpdate();
         entityManager.clear();
         assertThat(issues.find(101, 7).orElseThrow().confidential()).isFalse();
+        assertThat(issues.find(102, 7).orElseThrow().confidential()).isTrue();
+        assertThat(issues.anyMaybeConfidential(102)).isTrue();
+        assertThat(issues.anyMaybeConfidential(101)).isFalse();
+        // Reading them once is enough, also for one that is confidential.
+        issues.saveSyncPage(102, ImmutableList.of(new RepositoryIssue(70, 7, "GitLab", "", "alice", "", "https://gitlab.example.com/group/repo/-/issues/7", ImmutableList.of(),
+                ImmutableList.of(), 0, Instant.EPOCH, Instant.EPOCH, Optional.empty(), true)));
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(issues.anyMaybeConfidential(102)).isFalse();
         assertThat(issues.find(102, 7).orElseThrow().confidential()).isTrue();
     }
 

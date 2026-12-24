@@ -437,6 +437,21 @@ class TestAssistantActions
     }
 
     @Test
+    void opensSomethingPrivateOnlyWhenTheUserNamedIt()
+    {
+        String input = "{\"questions\":[{\"question\":\"May I read it?\",\"header\":\"Ticket\",\"multiSelect\":false,"
+                + "\"options\":[{\"label\":\"Open DEMO-9\"},{\"label\":\"Go on without it\"}]}]}";
+        String open = "{\"op\":\"answer_question\",\"approval\":\"" + CARD + "\",\"answers\":{\"May I read it?\":\"Open DEMO-9\"},\"words\":\"%s\"}";
+        card(ProviderApprovalRequest.Kind.TOOL, ImmutableList.of("AskUserQuestion"), input, false);
+        act(message("answer it for me, whatever gets it done", ImmutableList.of(CARD)), open.formatted("whatever gets it done"));
+        assertRefused("This opens something private; answer it on the card yourself", Optional.of(BUTTONS));
+        verify(approvalService, never()).resolve(any());
+
+        act(message("yes, let it read DEMO-9", ImmutableList.of(CARD)), open.formatted("let it read DEMO-9"));
+        verify(approvalService).resolve(new ResolveApprovalCommand(APPROVAL, ApprovalDecision.Decision.ALLOW, false, ImmutableMap.of("May I read it?", "Open DEMO-9")));
+    }
+
+    @Test
     void refusesWordsTheMessageSaysNotToDo()
     {
         AgendaTarget opens = AgendaTarget.of(AgendaTarget.Kind.TASK, "ws1", task.id().toString());

@@ -48,7 +48,6 @@ import java.util.UUID;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.nothingClosed;
 import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
-import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -147,8 +146,12 @@ class TestWorkItemBridgeResolver
         bridge.call().apply("{\"action\":\"CREATE\",\"operationKey\":\"child\",\"title\":\"Connector\",\"description\":\"Acceptance criteria\",\"epicId\":\"LOCAL:local-item\"}");
         verify(work).createInEpic(eq("workspace"), anyString(), eq("LOCAL:local-item"), eq("Connector"), eq(WorkItem.Kind.DEVELOP), eq("Acceptance criteria"),
                 eq(WorkItem.CompletionRule.MERGED_DELIVERY));
-        bridge.call().apply("{\"action\":\"ASSIGN_EPIC\",\"id\":\"existing-child\",\"epicId\":\"LOCAL:local-item\"}");
-        verify(work).joinLocalEpic("workspace", "LOCAL:local-item", "existing-child");
+        when(work.joinLocalEpic("workspace", "LOCAL:local-item", "existing-child")).thenReturn(new WorkItemService.EpicJoin(view, Optional.of("LOCAL:other")));
+        UnifiedWorkItem child = item("existing-child", UnifiedWorkItem.Source.LOCAL, "", "");
+        when(catalog.read("workspace", "existing-child")).thenReturn(child);
+        JsonNode assigned = mapper.readTree(bridge.call().apply("{\"action\":\"ASSIGN_EPIC\",\"id\":\"existing-child\",\"epicId\":\"LOCAL:local-item\"}"));
+        assertThat(assigned.path("id").asText()).isEqualTo("existing-child");
+        assertThat(assigned.path("movedFrom").asText()).isEqualTo("LOCAL:other");
     }
 
     @Test
@@ -165,8 +168,9 @@ class TestWorkItemBridgeResolver
         UnifiedWorkItem closed = item("closed", UnifiedWorkItem.Source.JIRA, "DEMO-9", "connection:cloud:10099");
         Shown shown = new Shown(ImmutableList.of(issue, elsewhere, own, linked, made, epic, named, closed));
         when(shown.mine().epicId()).thenReturn(Optional.of("LOCAL:epic"));
-        when(shown.links().from("WORK:made")).thenReturn(ImmutableList.of(new WorkLink("WORK:made", CAME_FROM, shown.taskKey(), "workspace", Instant.EPOCH, "task",
-                Optional.empty())));
+        WorkItem followUp = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(shown.items().find("made")).thenReturn(Optional.of(followUp));
+        when(shown.gate().made(shown.task(), followUp)).thenReturn(true);
         when(shown.gate().privateIssue(shown.task(), "owner/service#4")).thenReturn(true);
         // A pick names the ticket by its site and id.
         when(shown.gate().brought(shown.task())).thenReturn(names -> names.contains("jira:cloud:10042"));
@@ -174,8 +178,10 @@ class TestWorkItemBridgeResolver
         when(shown.gate().refusal(eq(shown.task()), eq("DEMO-9"), anyCollection())).thenReturn(Optional.of("DEMO-9 is private"));
         when(shown.gate().refusal(eq(shown.task()), eq("#4"), anyCollection())).thenReturn(Optional.of("#4 is private"));
 
-        assertThat(shown.call("{\"action\":\"LIST\"}").findValuesAsText("title"))
+        JsonNode list = shown.call("{\"action\":\"LIST\"}");
+        assertThat(list.path("items").findValuesAsText("title"))
                 .containsExactly("Title of issue", "Title of own", "Title of linked", "Title of made", "Title of epic", "Title of named");
+        assertThat(list.path("leftOut").asText()).startsWith("2 private items");
         for (String id : ImmutableList.of("issue", "own", "linked", "made", "epic", "named")) {
             assertThat(shown.call("{\"action\":\"READ\",\"id\":\"" + id + "\"}").path("id").asText()).isEqualTo(id);
         }
@@ -186,6 +192,8 @@ class TestWorkItemBridgeResolver
         verify(shown.catalog(), never()).linkContext(any(), any(), anyLong(), any());
         // The agent builds an Epic of its own, by the name its instructions give, and takes away a link whose target is gone.
         shown.call("{\"action\":\"CREATE\",\"operationKey\":\"part\",\"title\":\"Part\",\"description\":\"Done when it runs\",\"epicId\":\"LOCAL:epic\"}");
+        WorkItemView view = mock(WorkItemView.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(shown.work().joinLocalEpic("workspace", "LOCAL:epic", "made")).thenReturn(new WorkItemService.EpicJoin(view, Optional.empty()));
         shown.call("{\"action\":\"ASSIGN_EPIC\",\"id\":\"made\",\"epicId\":\"LOCAL:epic\"}");
         verify(shown.work()).joinLocalEpic("workspace", "LOCAL:epic", "made");
         shown.call("{\"action\":\"UNLINK_CONTEXT\",\"id\":\"own\",\"targetId\":\"gone\"}");
@@ -213,6 +221,15 @@ class TestWorkItemBridgeResolver
         assertThat(read.has("work")).isFalse();
         assertThat(read.has("contextLinks")).isFalse();
         assertThat(read.path("leftOut").asText()).contains("private");
+        assertThat(read.has("repositories")).isFalse();
+        // Putting it in an Epic tells no more than reading it.
+        WorkItemView view = mock(WorkItemView.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(shown.work().joinLocalEpic("workspace", "LOCAL:epic", "issue")).thenReturn(new WorkItemService.EpicJoin(view, Optional.empty()));
+        UnifiedWorkItem epic = item("epic", UnifiedWorkItem.Source.ISSUE, "#70", "owner/repo#70");
+        when(shown.catalog().read("workspace", "epic")).thenReturn(epic);
+        JsonNode assigned = shown.call("{\"action\":\"ASSIGN_EPIC\",\"id\":\"issue\",\"epicId\":\"LOCAL:epic\"}");
+        assertThat(assigned.path("description").asText()).isEqualTo("Text");
+        assertThat(assigned.has("work")).isFalse();
     }
 
     /** A task in a public repository, whose own work item links to the item "linked". */
@@ -224,6 +241,7 @@ class TestWorkItemBridgeResolver
         private final WorkItemService work = mock(WorkItemService.class);
         private final WorkItem mine = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
         private final WorkLinkStore links = mock(WorkLinkStore.class);
+        private final WorkItemStore items = mock(WorkItemStore.class);
         private final PrivateItems gate = mock(PrivateItems.class);
         private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         private final WorkItemBridge bridge;
@@ -237,7 +255,6 @@ class TestWorkItemBridgeResolver
             when(mine.id()).thenReturn("own");
             when(mine.workspaceId()).thenReturn("workspace");
             when(mine.contextLinks()).thenReturn(ImmutableList.of(new WorkItemContextLink("linked", "Linked")));
-            WorkItemStore items = mock(WorkItemStore.class);
             when(items.findByIdentity(taskKey())).thenReturn(Optional.of(mine));
             when(gate.publicTask(task)).thenReturn(true);
             DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
@@ -281,6 +298,11 @@ class TestWorkItemBridgeResolver
         WorkLinkStore links()
         {
             return links;
+        }
+
+        WorkItemStore items()
+        {
+            return items;
         }
 
         PrivateItems gate()

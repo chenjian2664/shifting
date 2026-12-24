@@ -26,6 +26,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.IssueContextBridge;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
@@ -86,14 +87,16 @@ public class IssueContextBridgeResolverImpl
     private final RepositoryIssueStore issues;
     private final RepositoryIssueDetailStore details;
     private final ObjectMapper objectMapper;
+    private final ObjectProvider<PrivateItems> privateItems;
     private final WorkItemStore workItems;
     private final EpicStore epics;
     private final ObjectProvider<WorkItemCatalog> catalog;
 
     public IssueContextBridgeResolverImpl(AgentTaskStore tasks, IssueDevelopmentStore sources, WorkspaceStore workspaces,
             RepositoryIssueStore issues, RepositoryIssueDetailStore details, ObjectMapper objectMapper, JiraIssueTaskStore jiraSources, JiraService jira,
-            WorkItemStore workItems, EpicStore epics, ObjectProvider<WorkItemCatalog> catalog)
+            WorkItemStore workItems, EpicStore epics, ObjectProvider<WorkItemCatalog> catalog, ObjectProvider<PrivateItems> privateItems)
     {
+        this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.sources = requireNonNull(sources, "sources is null");
         this.jiraSources = requireNonNull(jiraSources, "jiraSources is null");
@@ -331,7 +334,8 @@ public class IssueContextBridgeResolverImpl
         timeline.put("status", refreshedAt.map(time -> time.isBefore(latestKnownUpdate) ? "stale" : "cached").orElse("missing"));
         timeline.put("mayBeStale", true);
         refreshedAt.ifPresent(time -> timeline.put("refreshedAt", time.toString()));
-        List<PrTimelineEvent> events = detail.map(RepositoryIssueDetail::timeline).orElseGet(ImmutableList::of);
+        List<PrTimelineEvent> events = privateItems.getObject().tellable(tasks.find(TaskId.valueOf(taskId)).orElseThrow(),
+                detail.map(RepositoryIssueDetail::timeline).orElseGet(ImmutableList::of));
         List<PrTimelineEvent> recent = events.stream()
                 .sorted(Comparator.comparing(PrTimelineEvent::timestamp, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(MAXIMUM_EVENTS).collect(toImmutableList());
