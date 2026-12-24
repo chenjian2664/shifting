@@ -550,6 +550,7 @@ class ItemsFixture
         for (PullRequest pull : pulls) {
             int number = pull.number();
             when(ownership.taskIds("workspace", number)).thenReturn(ImmutableSet.of(by.id().toString()));
+            when(ownership.makers("workspace", number)).thenReturn(ImmutableSet.of(by.id().toString()));
         }
     }
 

@@ -396,7 +396,7 @@ class HostedItems
         String checks = failed == 0 ? "" : ", " + failed + (failed == 1 ? " failed check" : " failed checks");
         return new Item(WorkLink.pullRequest(repository.id(), number), ref(viewer, PULL_REQUEST, name, raw.title(), state + checks + verdicts),
                 age + unread(PARTS.entrySet().stream().filter(part -> detail.unavailableSections().contains(part.getKey())).map(Map.Entry::getValue).collect(joining(", "))),
-                !open(viewer, repository), viewer.own(repository.fullPath()) ? ownership.taskIds(viewer.workspaceId(), number) : ImmutableSet.of(),
+                !open(viewer, repository), viewer.own(repository.fullPath()) ? ownership.makers(viewer.workspaceId(), number) : ImmutableSet.of(),
                 Optional.of(repository.fullPath()),
                 ImmutableList.of("By " + raw.author() + " · " + quoted(Strings.nullToEmpty(raw.headRef())) + " into " + quoted(Strings.nullToEmpty(raw.baseRef()))
                                 + labels(raw.labels()), Strings.nullToEmpty(raw.htmlUrl()), leftOut(detail.timeline().size() - told.size())),

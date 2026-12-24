@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.items;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Maps;
 import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
@@ -189,6 +190,19 @@ class TestReviewedRequestReader
         // Neither what the agent answered nor how it named its own task.
         assertThat(read()).doesNotContain("idle connections", "ana", "Implement DEMO-7");
         verify(tasks, never()).markPrivate(any());
+    }
+
+    @Test
+    void aStrangersPullRequestWithTheNameOfATasksBranchTellsNothingOfTheTask()
+    {
+        AgentTask task = made(0);
+        ticket(task, "The largest upload is 10 MB\\.");
+        said(task, typed("The customer needs it in March"));
+        when(tasks.findIdsByGeneratedBranch("ws1", "branch-" + PULL)).thenReturn(ImmutableSet.of(task.id().toString()));
+        assertThat(read()).contains("DEMO-7", "The customer needs it in March");
+
+        pull(PULL, "Raise the limit", 5, PullRequest.Origin.OTHER);
+        assertThat(reader.read(review())).isEmpty();
     }
 
     @Test
@@ -594,8 +608,13 @@ class TestReviewedRequestReader
 
     private void pull(int number, String title, int day)
     {
+        pull(number, title, day, PullRequest.Origin.AUTHORED);
+    }
+
+    private void pull(int number, String title, int day, PullRequest.Origin origin)
+    {
         Instant at = START.plus(Duration.ofDays(day));
-        pulls.put(number, new PullRequest(number, "owner/repo", number, title, "ana", "https://github.com/owner/repo/pull/" + number, at, at, PullRequest.Origin.AUTHORED,
+        pulls.put(number, new PullRequest(number, "owner/repo", number, title, "ana", "https://github.com/owner/repo/pull/" + number, at, at, origin,
                 ImmutableList.of(), ImmutableMap.of(), false, null, null, null, ImmutableList.of(), null, 1, 1, 0, "open", null, null, null, null, at, "branch-" + number, null,
                 null, null, null));
     }

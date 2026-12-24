@@ -176,7 +176,8 @@ class ReviewedRequestReader
                 .filter(each -> WorkLink.repositoryId(each).equals(repository)).flatMap(each -> WorkLink.pullRequestNumber(each).stream()).collect(toImmutableSet());
         Optional<Instant> first = pullRequests.findByHostingRepository(repository.orElseThrow(), line).values().stream().map(PullRequest::createdAt).min(naturalOrder());
         Set<String> seen = new HashSet<>();
-        return ownership.taskIds(workspaceId, number).stream().flatMap(id -> tasks.find(TaskId.valueOf(id)).stream())
+        // Anyone can give a branch the name of a task's, and the review of theirs would be told what that task's private work was asked to do.
+        return ownership.makers(workspaceId, number).stream().flatMap(id -> tasks.find(TaskId.valueOf(id)).stream())
                 .filter(task -> counts(task, workspaceId, line) && first.filter(task.createdAt()::isBefore).isPresent())
                 .sorted(comparing(AgentTask::createdAt)).flatMap(task -> told(task, key, line, seen).stream()).collect(toImmutableList());
     }

@@ -205,24 +205,26 @@ not know shows as a link.
 `TaskPullRequestOwnership` says which tasks a pull request has, from saved links,
 assignments and branch names together, and which pull requests a task has, from its
 assignment or else its branches. Whatever runs, waits or stops for a task's pull
-request asks the second one, so nothing happens because of a saved link. The
-`work_link` table keeps six kinds of facts, each once, by the two things it joins. A
-task *works on* a pull request: saved when Shifting opens it or delivers to it, when
-the task's page looks for its pull requests, and with each pull request refresh for
-every open task, which also finds one opened by hand or right before a stop. One that
-takes another's place is saved for every task of that one. And something *came from*
-something else: a task from a Slack message, a web page that was attached, an ended
-task or the merged or closed pull request it goes on from, a ticket from an agent's
-answer, a pull request from the one it replaced or brings over as a backport. A task
-*read* what its agent opened, and each earlier task whose request or last answer its
-start list told. The user *named* what their words bring to it, and what could *not*
-be *read* stays with the reason until it opens, by its key or by its address. And a
-task was *told* something of a Jira site or a website, of which the link holds only
-the site; no screen shows it, and only the user's limits below ask for it. A start
-from an issue, a ticket, a work item, a pull request or a task that split it off stays
-in its own table. A pull request is named by its hosting repository's own row and its
-number, so a renamed repository keeps its history, and a workspace that switches
-between a fork and its upstream does not mix theirs.
+request asks the second one, so nothing happens because of a saved link. What an agent
+is told goes by fewer: on somebody else's pull request the name of its branch makes no
+task its own, since anyone can copy one. The `work_link` table keeps six kinds of
+facts, each once, by the two things it joins. A task *works on* a pull request: saved
+when Shifting opens it or delivers to it, when the task's page looks for its pull
+requests, and with each pull request refresh for every open task, which also finds one
+opened by hand or right before a stop. One that takes another's place is saved for
+every task of that one. And something *came from* something else: a task from a Slack
+message, a web page that was attached, an ended task or the merged or closed pull
+request it goes on from, a ticket from an agent's answer, a pull request from the one
+it replaced or brings over as a backport. A task *read* what its agent opened, and
+each earlier task whose request or last answer its start list told. The user *named*
+what their words bring to it, and what could *not* be *read* stays with the reason
+until it opens, by its key or by its address. And a task was *told* something of a
+Jira site or a website, of which the link holds only the site; no screen shows it, and
+only the user's limits below ask for it. A start from an issue, a ticket, a work item,
+a pull request or a task that split it off stays in its own table. A pull request is
+named by its hosting repository's own row and its number, so a renamed repository
+keeps its history, and a workspace that switches between a fork and its upstream does
+not mix theirs.
 
 Deleting a task removes its conversation, what Home and the Assistant saved of it, the
 private talks about it and its links. What only the user can end refuses that before

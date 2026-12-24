@@ -119,7 +119,7 @@ class TestOwnItems
         AgentTask other = items.saved(task("another", "Secret plan"));
         when(items.workItems.find("w9")).thenReturn(Optional.of(work("another", "w9", "Secret work", "")));
         items.read(items.pull(8, "owner/repo", 12, "Fix", "fix", ""), "See task:" + other.id());
-        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(other.id().toString()));
+        when(items.ownership.makers("workspace", 12)).thenReturn(ImmutableSet.of(other.id().toString()));
 
         for (String name : ImmutableList.of("task:" + other.id(), "work:w9", "epic:LOCAL:w9", "task:not-an-id")) {
             assertThat(items.open(name)).isEqualTo(name + " could not be read: no longer kept, or not of this repository");

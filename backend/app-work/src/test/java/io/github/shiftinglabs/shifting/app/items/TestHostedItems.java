@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.items;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.core.domain.ClosingPullRequest;
@@ -126,6 +127,16 @@ class TestHostedItems
         assertThat(items.open(asked, COMMENTS, 0)).containsSubsequence("ben", "We decided to raise it. See #44", "ana", "Oldest");
         verify(items.links, atLeastOnce()).save(link(WorkLink.task(items.task.id().toString()), READ, "ISSUE:github.com:7031", "owner/repo#31 Blank error on a large upload",
                 "https://github.com/owner/repo/issues/31"));
+    }
+
+    @Test
+    void aTaskWhoseBranchNameSomebodyElseTookDidNotWorkOnTheirPullRequest()
+    {
+        AgentTask mine = items.saved(task("workspace", "Stream uploads"));
+        items.read(items.pull(8, "owner/repo", 30, "Another try", "ana/stream", ""), "The same branch name");
+        when(items.ownership.taskIds("workspace", 30)).thenReturn(ImmutableSet.of(mine.id().toString()));
+
+        assertThat(items.open("owner/repo#30")).contains("“Another try”").doesNotContain("Worked on in", "task:");
     }
 
     @Test

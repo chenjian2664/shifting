@@ -436,7 +436,7 @@ class TestStartList
         items.kept.add(link(WorkLink.task(maker.id().toString()), CAME_FROM, ticket.key(), "DEMO-7 Uploads fail over 10 MB"));
         items.kept.add(link(WorkLink.task(maker.id().toString()), READ, WorkLink.page(WIKI), "Upload limits", WIKI));
         when(items.ownership.key("workspace", 12)).thenReturn(Optional.of(WorkLink.pullRequest(8, 12)));
-        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(maker.id().toString()));
+        when(items.ownership.makers("workspace", 12)).thenReturn(ImmutableSet.of(maker.id().toString()));
         cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
 
         Reference start = sent(SentWords.typed("Now limit it by plan"));
@@ -530,7 +530,7 @@ class TestStartList
         AgentTask maker = saved("Stream uploads", 0, "Stream them", "They stream now.", "No temporary files, the disk is slow", "They go through memory.", "Rename the setting",
                 "Renamed, as DEMO-3 asks.");
         items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
-        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(before.id().toString(), maker.id().toString()));
+        when(items.ownership.makers("workspace", 12)).thenReturn(ImmutableSet.of(before.id().toString(), maker.id().toString()));
         cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
 
         assertThat(read(sent(SentWords.typed("Now limit it by plan")))).contains("""
@@ -590,7 +590,7 @@ class TestStartList
         AgentTask before = saved("The first try", -60, "Try it", "An older one.");
         AgentTask maker = saved("Stream uploads", 0, "Stream them", "They stream now.");
         items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
-        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(before.id().toString(), maker.id().toString()));
+        when(items.ownership.makers("workspace", 12)).thenReturn(ImmutableSet.of(before.id().toString(), maker.id().toString()));
         cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
 
         assertThat(read(sent(SentWords.typed("Keep what task:" + before.id() + " did")))).contains("The user named\n- task:" + before.id(), "The user asked:\n  Try it\n",
