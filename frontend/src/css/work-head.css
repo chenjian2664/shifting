@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 /* The header over a pull request. It stays put while the page under it scrolls. On a page of its own it takes the window's row, with the work's
-   mark, repository and name, and the page's views under that; beside a task the page's tabs have the row and the header holds the title too. */
+   mark, repository and number, and the page's views under that; beside a task the page's tabs have the row and the header holds the title too. */
 .work-head { position: relative; z-index: 6; flex: none; min-width: 0; box-sizing: border-box; border-bottom: var(--divider-width) solid var(--border); background: var(--background); color: var(--foreground); }
 .work-head__row { display: flex; min-width: 0; height: var(--window-row-height); box-sizing: border-box; align-items: center; gap: var(--space-3); padding: 0 var(--space-3) 0 var(--space-4); }
 /* Beside a task it keeps to the column of cards under it. */
@@ -31,17 +31,28 @@
 .work-head__sign { position: absolute; inset: 0; place-content: center; color: var(--foreground); }
 .work-head__tools .lucide-ellipsis { transition: opacity var(--fade-in); }
 .work-head__sign ~ .lucide-ellipsis { opacity: 0; transition: none; }
+.work-head__larger { display: flex; }
 .work-head__details { position: relative; display: flex; }
 :root .work-head__status { position: absolute; pointer-events: none; top: 0; right: 0; width: auto; height: auto; border-radius: var(--radius-full); background: var(--background); }
 .work-head__status svg { width: 10px; height: 10px; }
 
-.work-head__where { display: flex; min-width: 0; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; white-space: nowrap; }
+/* Cut off, but for the ring of what stands at their edges. */
+:is(.work-head__where, .work-head__at) { display: flex; min-width: 0; overflow: clip; overflow-clip-margin: var(--space-1); align-items: center; }
+/* Its mark always stands whole, whatever the buttons beside it take. */
+.work-head__where { position: relative; min-width: 16px; flex: 1 1 0; container-type: inline-size; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; white-space: nowrap; }
 .work-head__where > * { flex: none; }
+.work-head__where > .work-head__at { flex: 0 1 auto; gap: var(--space-1-5); }
+.work-head__at > :is(.work-head__repo, .work-head__number) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.work-head__at > .work-head__repo { flex-shrink: 9999; }
 .work-head__repo { padding: 0; border: 0; background: none; color: inherit; font: inherit; }
 .work-head__repo > :not(span:last-child) { display: none; }
 button.work-head__repo { cursor: pointer; }
 button.work-head__repo:hover { color: var(--foreground); text-decoration: underline; }
-.work-head__where > .work-head__here { flex: 0 1 auto; overflow: hidden; color: var(--foreground); font-weight: var(--font-weight-medium); text-overflow: ellipsis; }
+/* The name takes the room there is, and a long repository gives way before it has less than 160px. It rises into the row once the page's own
+   title has gone under it. */
+.work-head__where > .work-head__here { max-width: max-content; flex: 1 1 160px; margin-left: var(--space-1); overflow: hidden; color: var(--foreground); font-weight: var(--font-weight-medium); text-overflow: ellipsis; }
+.work-head__here { visibility: hidden; opacity: 0; transform: translateY(4px); transition: opacity var(--fade-out), transform var(--motion-fast), visibility var(--fade-out); }
+.is-titled .work-head__here { visibility: visible; opacity: 1; transform: none; transition: opacity var(--fade-in), transform var(--motion-base), visibility 0s; }
 /* Cut off, but for the ring of what stands at its edges. */
 .work-head__lead { display: flex; min-width: 0; overflow: clip; overflow-clip-margin: var(--space-1); align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; white-space: nowrap; }
 .work-head__lead > time { flex: none; }
@@ -118,4 +129,20 @@ button.work-fact:hover { color: var(--foreground); }
 /* A narrow header gives up where it is before what it is called, and the lines changed, which the page below still shows. */
 @container (max-width: 420px) { .work-delta, .work-head__lead > :not(:first-child) { display: none; } .work-fact__copy { max-width: 100%; } }
 .work-head__row { container-type: inline-size; }
-@container (max-width: 520px) { .work-head__where > .work-head__repo { display: none; } }
+@container (max-width: 712px) {
+  .work-head__where { --one-place: 1; }
+  .work-head__larger { display: none; }
+}
+/* In the narrowest window its mark is right beside the buttons. */
+@container (max-width: 340px) { .work-head__where { margin-right: calc(-1 * var(--space-3)); } }
+/* Measured by its own room: a letter of the repository says nothing, and a part of a number names another one. */
+@container (max-width: 110px) { .work-head__at > .work-head__repo { display: none; } }
+@container (max-width: 61px) { .work-head__at { display: none; } }
+/* Without room for both, the name takes the place of where the work is, and only once that has gone, so their words never lie over each other. */
+@container style(--one-place: 1) {
+  .work-head__where > .work-head__at { position: absolute; left: calc(16px + var(--space-2)); max-width: calc(100% - 16px - var(--space-1)); transition: opacity var(--fade-in) 60ms, visibility 0s 60ms; }
+  .work-head__where > .work-head__here { margin: 0 calc(-1 * var(--space-1)) 0 0; }
+  .is-titled .work-head__at { visibility: hidden; opacity: 0; }
+  .is-titled .work-head__where > .work-head__at { transition: opacity var(--fade-out), visibility var(--fade-out); }
+  .is-titled .work-head__here { transition-delay: 60ms; }
+}

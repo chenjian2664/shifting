@@ -59,6 +59,8 @@ function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), d
     fetchPullRequestDetailByRef: (_repo, number) => ask('stored', number, () => found(number)),
     refreshPullRequestDetailByRef: (_repo, number) => ask('poll', number, () => ({ full: true as const, detail: found(number), status: null })),
     refreshAllPullRequestDetailByRef: (_repo, number) => ask('refresh', number, () => found(number)),
+    fetchPrDiffFiles: async () => [],
+    fetchPrDiffCommits: async () => [],
     recordRecentTouch: async () => {},
   } satisfies Partial<Bridge>;
   Object.defineProperty(window, 'bridge', { configurable: true, value: bridge });
@@ -120,6 +122,36 @@ export const run = () => runScenarios([
     assert(same(headerParts()) === same(waiting), `Nothing has moved: ${headerParts().join(' | ')} against ${waiting.join(' | ')}`);
     assert([...page.host.querySelectorAll<HTMLButtonElement>('.merge-button > button')].every(button => !button.disabled), 'and the buttons are on');
     closeMenu();
+  }],
+  ['The name joins the header once the title is out of sight', async () => {
+    start(); await openList();
+    const place = element('.work-head__at', page.host), name = element('.work-head__here', page.host), scroller = shown('.review-comment-scroll');
+    const seen = () => [place, name].filter(each => getComputedStyle(each).visibility === 'visible').map(each => each.className.replace('work-head__', '')).join(' and ');
+    const tools = places('.star-button', '.work-head [aria-label="More"]');
+    assert(place.textContent?.endsWith('repo#1') === true && name.textContent === 'First one' && seen() === 'at', `At the top the header says where the work is: ${seen()}`);
+    scroller.scrollTop = 20; await settle(); await settle();
+    assert(seen() === 'at', 'and so while the title is in sight');
+    scroller.scrollTop = 300;
+    await until(() => seen() === 'at and here', 'With the title gone its name shows beside it');
+    assert(places('.star-button', '.work-head [aria-label="More"]') === tools && element('.work-head__larger', page.host).checkVisibility(), 'and nothing else moves');
+    page.host.style.width = '1000px';
+    await until(() => seen() === 'here', 'Without room for both it takes that place');
+    assert(!element('.work-head__larger', page.host).checkVisibility() && await headerChoice('Open larger', page.host) !== null, 'and Open larger is in the menu');
+    closeMenu();
+    scroller.scrollTop = 0;
+    await until(() => seen() === 'at', 'Back at the top the place is back');
+    const view = (label: string) => shown(`[role="tab"][aria-label="${label}"]`).click();
+    view('Changes');
+    await until(() => seen() === 'here', 'A view without a title names it from its start');
+    view('Overview');
+    await until(() => seen() === 'at', 'and Overview has its own again');
+    // As narrow as the lists and what stands over the end of the row leave it in a window of 1100px.
+    shown('.pull-detail').style.cssText = 'width: 380px; min-width: 0'; await settle();
+    assert(place.innerText === '#1', `Without room for a letter of the repository only the number stays: ${place.innerText}`);
+    shown('.work-head__tools').style.minWidth = '300px'; await settle();
+    assert(!place.checkVisibility(), 'and never a part of it, which would be another one');
+    shown('.work-head__tools').style.minWidth = '340px'; await settle();
+    assert(shown('.work-head__where').clientWidth >= 16, `One button more, such as Submit, does not cut the mark: ${shown('.work-head__where').clientWidth} px`);
   }],
   ['A refresh from the menu turns in the place of its dots and ends in a check', async () => {
     start(); await openList();

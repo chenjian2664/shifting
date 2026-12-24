@@ -1070,9 +1070,9 @@ function PullsContent({
   const nextTask = useNextTask({ pr: selectedPr, detail, workspaceId, mine: authored || developerTask !== null || review !== null, developerTask, leave: withCodeDrafts });
   const work = usePullWork({ developerTask, review, actions: nextTask.shown ? { ...taskActions, choices: nextTask.choices } : taskActions, onOpen: target => withCodeDrafts(() => openInPlace(target, asPage)),
     ...reviewWorkspace === undefined ? {} : { reviewOpen: talkShown, onShowReview: () => setTalkOpen(true) } });
+  const openLarger = () => resizeCard(overlayRef.current?.querySelector<HTMLElement>('.pull-detail') ?? null, () => setDetailZoomed(true));
   const actions = reviewWorkspace !== undefined ? reviewWorkspace.actions : zoomLayer ? !asPage && <ZoomActions {...zoom} label="pull request details" className="work-head__action" />
-    : <Button variant="ghost" size="icon-sm" type="button" title="Open larger · Esc returns" aria-label="Zoom pull request details"
-      onClick={event => resizeCard(event.currentTarget.closest<HTMLElement>('.pull-detail'), () => setDetailZoomed(true))}><Maximize2 aria-hidden="true" /></Button>;
+    : <span className="work-head__larger"><Button variant="ghost" size="icon-sm" type="button" title="Open larger · Esc returns" aria-label="Zoom pull request details" onClick={openLarger}><Maximize2 aria-hidden="true" /></Button></span>;
   const header = selectedPr === null ? null : <PullRequestHeader key={`${selectedPr.repo.toLowerCase()}#${selectedPr.number}`} pr={selectedPr} detail={detail} workspaceId={scopedWorkspaceId}
     beside={beside} compact={scrolled || detailTab !== 'overview'} heading={detailTab === 'overview' ? heading : null}
     threads={privateThreadsChoice} refreshing={detailLoading} onRefresh={refresh} onDetailUpdate={updateSelectedDetail}
@@ -1092,7 +1092,11 @@ function PullsContent({
         if (next === 'files' && detailTab !== 'files') recordDiffOpened();
         setDetailTab(next);
       }} end={<LineDelta additions={(detail ?? selectedPr).additions} deletions={(detail ?? selectedPr).deletions} />} />}
-    choices={reviewable && authored && !reviewReady ? [{ id: 'submit', label: 'Submit review', icon: <MessageSquareCheck aria-hidden="true" />, hint: '', run: () => setReviewSheet(selectedPr.id) }] : nextTask.choices}
+    choices={[
+      // A narrow header has no room for its button.
+      ...zoomLayer || reviewWorkspace !== undefined ? [] : [{ id: 'larger', label: 'Open larger', icon: <Maximize2 aria-hidden="true" />, hint: '', run: openLarger }],
+      ...reviewable && authored && !reviewReady ? [{ id: 'submit', label: 'Submit review', icon: <MessageSquareCheck aria-hidden="true" />, hint: '', run: () => setReviewSheet(selectedPr.id) }] : nextTask.choices,
+    ]}
     taskChoices={beside ? undefined : reviewWorkspace?.choices}
     actions={beside ? undefined : actions} />;
   const askAgent = detail === null ? undefined : codeTask !== null ? async (comment: DiffAgentComment) => {

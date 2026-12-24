@@ -237,7 +237,7 @@ async function commentsUsePostResponse(): Promise<void> {
 }
 
 async function refreshSaysHowItGoes(): Promise<void> {
-  const issue: Issue = { id: 7007, epicId: 'ISSUE:github.com:7007', number: 7, title: 'Issue 7', body: 'Details', author: 'alice', authorAvatarUrl: '',
+  const issue: Issue = { id: 7007, epicId: 'ISSUE:github.com:7007', number: 7, title: 'Issue 7', body: 'Details\n\n'.repeat(60), author: 'alice', authorAvatarUrl: '',
     htmlUrl: 'https://github.com/upstream/app/issues/7', labels: [], assignees: [], commentCount: 0, createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-02T00:00:00Z' };
   let answer = Promise.withResolvers<WorkspaceIssueDetailDto>();
   const reads = issueReads(() => [issue]);
@@ -261,6 +261,10 @@ async function refreshSaysHowItGoes(): Promise<void> {
     answer = Promise.withResolvers<WorkspaceIssueDetailDto>();
     button('Try again', document).click(); answer.resolve(await reads.fetchWorkspaceIssueDetail('workspace-1', 7));
     await until(() => sign()?.querySelector('.lucide-check') !== null, 'and one that works ends in a check');
+    const name = element('.work-head__here', host), named = () => getComputedStyle(name).visibility === 'visible';
+    assert(!named() && host.querySelector('.work-head__at')?.textContent?.endsWith('app#7') === true, 'At its top the header says where the issue is');
+    element('.pull-detail__body', host).scrollTop = 300;
+    await until(named, 'Its name joins the header once the title is out of sight');
   }
   finally { flushSync(() => root.unmount()); host.remove(); }
 }

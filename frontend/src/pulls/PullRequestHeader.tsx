@@ -127,7 +127,8 @@ export default function PullRequestHeader({ pr, detail, workspaceId, threads, ch
       <RepoCrumb repo={pr.repo} size={16} radius={4} className="work-fact work-fact--repo" workspaceId={workspaceId} />
       {created !== null && <time dateTime={created} title={created}>{relativeTime(created)}</time>}
     </span> : <span className="work-head__where">
-      {mark}<RepoCrumb repo={pr.repo} label={pr.repo.slice(pr.repo.lastIndexOf('/') + 1)} size={16} className="work-head__repo" workspaceId={workspaceId} />
+      {mark}<span className="work-head__at"><RepoCrumb repo={pr.repo} label={pr.repo.slice(pr.repo.lastIndexOf('/') + 1)} size={16} className="work-head__repo" workspaceId={workspaceId} />
+        <span className="work-head__number">#{pr.number}</span></span>
       <span className="work-head__here" title={name}>{name}</span>
     </span>}
     mark={mark}

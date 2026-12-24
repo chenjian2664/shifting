@@ -479,7 +479,8 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
         <RepoCrumb repo={repository} size={16} radius={4} className="work-fact work-fact--repo" workspaceId={workspaceId} />
         {issue.createdAt !== '' && <time dateTime={issue.createdAt} title={issue.createdAt}>{relativeTime(issue.createdAt)}</time>}
       </span> : <span className="work-head__where">
-        {mark}<RepoCrumb repo={repository} label={repository.slice(repository.lastIndexOf('/') + 1)} size={16} className="work-head__repo" workspaceId={workspaceId} />
+        {mark}<span className="work-head__at"><RepoCrumb repo={repository} label={repository.slice(repository.lastIndexOf('/') + 1)} size={16} className="work-head__repo" workspaceId={workspaceId} />
+          <span className="work-head__number">#{issue.number}</span></span>
         <span className="work-head__here" title={issue.title}>{issue.title}</span>
       </span>}
       facts={<>

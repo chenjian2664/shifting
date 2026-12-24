@@ -146,7 +146,8 @@ export default function TicketPage({ location, start = false, draft, replaces, s
             event.preventDefault(); event.stopPropagation();
             if (event.key === 'Enter') saveTitle(); else setRenaming(null);
           }} />}
-        lead={<span className="work-head__where">{mark}{detail?.project != null && <span>{detail.project}</span>}<span className="work-head__here" title={issue.title}>{issue.title}</span></span>}
+        lead={<span className="work-head__where">{mark}<span className="work-head__at">{detail?.project != null && <span className="work-head__repo">{detail.project}</span>}<span className="work-head__number">{issue.key}</span></span>
+          <span className="work-head__here" title={issue.title}>{issue.title}</span></span>}
         facts={<>
           <JiraStatusButton boxed issue={issue} />
           {issue.isEpic && <EpicBadge />}

@@ -762,6 +762,13 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       await until(() => toast() === 'Couldn’t refresh. Jira is offline', 'A refresh that failed says so from the header');
       assert(page().querySelector('.work-head__sign') !== null && page().querySelector('.pull-detail__error') === null, 'and the page does not say it again');
     },
+    async 'names the ticket in the header once its title is out of sight'() {
+      await mountPreview(false, true, 'Details\n\n'.repeat(80));
+      const name = element('.work-head__here', page()), named = () => getComputedStyle(name).visibility === 'visible';
+      assert(!named() && page().querySelector('.work-head__at')?.textContent?.endsWith(jiraIssue.key) === true, 'At its top the header says which ticket it is');
+      element('.pull-detail__body', page()).scrollTop = 300;
+      await until(named, 'Its name joins the header');
+    },
     async 'shows a retryable failure and clears it on retry'() {
       await mountPreview(false, false);
       const listIssues = window.bridge.listWorkspaceJiraIssues;

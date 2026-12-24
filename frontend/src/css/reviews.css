@@ -66,9 +66,8 @@
 .rv-steps > span { margin-right: var(--space-1); font-size: 13px; line-height: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 :root .work-head__tools .rv-steps [data-slot="button"][data-size="icon-sm"] { width: 26px; height: 26px; }
 :root .work-head__tools > .rv-later[data-slot="button"][data-variant="ghost"] { margin-right: var(--space-1); color: var(--foreground); }
-/* They take room in the page's row, so a narrow one gives up the repository, then Later's word, then what the page's details and shortcuts also have. */
-.work-head__where:has(~ .work-head__tools > .rv-steps) { overflow: clip; overflow-clip-margin: var(--space-1); }
-@container (max-width: 760px) { .work-head__where:has(~ .work-head__tools > .rv-steps) > .work-head__repo { display: none; } }
+/* They take room in the page's row, so one that is not wide gives the name the repository's place, then goes Later's word, then what the page's details and shortcuts also have. */
+@container (max-width: 920px) { .work-head__where:has(~ .work-head__tools > .rv-steps) { --one-place: 1; } }
 @container (max-width: 680px) { .rv-later > span { display: none; } }
 @container (max-width: 540px) { .work-head__tools:has(> .rv-steps) > :is(.task-buttons, .star-button) { display: none; } }
 
