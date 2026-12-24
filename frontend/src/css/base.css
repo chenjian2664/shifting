@@ -541,10 +541,6 @@ samp {
   color: var(--foreground);
   outline: none;
 }
-.onboarding__input:focus {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
-}
 .onboarding__hint {
   margin: 0;
   font-size: var(--ui-font-size);
@@ -1087,6 +1083,6 @@ dialog:not([open]) { display: none; }
 :is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select):focus-visible { border-color: var(--ring); outline: var(--field-focus-halo) solid color-mix(in oklab, var(--ring) 50%, transparent); outline-offset: 0; }
 :root :is(.jira-people__input input, .jira-labels-input input, .gw-people input, .ask-search input,
   .assistant-page__search > input, .find-bar__input, .cal-sheet__text, .cmt-search input, .epic-view__new > input, .goal-search__field input,
-  .pr-people-picker input, .rc-search > input, .sgs-find input, .cir-search input, .cir-tokens > input):focus-visible { outline: none; }
+  .pr-people-picker input, .rc-search > input, .sgs-find input, .cir-search input, .cir-tokens > input, .slate-wnav-filter > input):focus-visible { outline: none; }
 :root :is(input, textarea, select)[aria-invalid='true'] { border-color: var(--destructive); outline-color: color-mix(in oklab, var(--destructive) 20%, transparent); }
 :root :is(input, textarea)::placeholder { color: var(--muted-foreground); font-weight: var(--font-weight-placeholder); opacity: 1; }

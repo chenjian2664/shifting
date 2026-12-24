@@ -177,7 +177,7 @@
 .cir-members__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); font-size: var(--font-size-sm); }
 .cir-search { display: inline-flex; align-items: center; gap: var(--space-2); width: 220px; height: var(--control-height); box-sizing: border-box; padding: 0 var(--space-2); border: 1px solid var(--input);
   border-radius: var(--control-radius); background: var(--background); color: var(--muted-foreground); }
-.cir-search:focus-within { border-color: var(--ring); outline: 2px solid var(--ring); outline-offset: 1px; }
+.cir-search:focus-within { border-color: var(--ring); outline: var(--field-focus-halo) solid color-mix(in oklab, var(--ring) 50%, transparent); }
 .cir-search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--foreground); font: inherit; font-size: var(--ui-font-size); }
 .cir-table { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .cir-member { display: grid; grid-template-columns: minmax(200px, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr) 72px 80px 56px; gap: var(--space-3); align-items: center;

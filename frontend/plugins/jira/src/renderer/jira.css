@@ -201,7 +201,6 @@ button.jira-detail__crumb:hover { color: var(--foreground); text-decoration: und
 .jira-detail .markdown-body > :first-child { margin-top: 0; }
 .jira-detail .markdown-body > :last-child { margin-bottom: 0; }
 .jira-field { box-sizing: border-box; min-width: 0; height: 28px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); font: inherit; font-size: var(--ui-font-size); }
-.jira-field:focus { border-color: var(--ring); outline: none; box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
 select.jira-field { flex: none; padding: 0 var(--space-1-5); cursor: pointer; }
 textarea.jira-field { width: 100%; height: auto; min-height: calc(4lh + 14px); max-height: 50vh; padding: var(--space-1-5) var(--space-2); line-height: 1.45; resize: vertical; field-sizing: content; }
 
@@ -293,7 +292,7 @@ textarea.jira-field { width: 100%; height: auto; min-height: calc(4lh + 14px); m
 .jira-edit__count { color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
 .jira-people { position: relative; }
 .jira-people__input { display: flex; align-items: center; gap: var(--space-2); height: 30px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); box-sizing: border-box; background: var(--background); color: var(--muted-foreground); }
-.jira-people__input:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.jira-people__input:focus-within { border-color: var(--ring); box-shadow: 0 0 0 var(--field-focus-halo) color-mix(in oklab, var(--ring) 50%, transparent); }
 .jira-people__input input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--foreground); font: inherit; font-size: var(--ui-font-size); }
 .jira-people__list { top: 34px; right: 0; z-index: 10; }
 .jira-people__option { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-sm); font-size: var(--ui-font-size); cursor: pointer; }
@@ -310,7 +309,7 @@ textarea.jira-field { width: 100%; height: auto; min-height: calc(4lh + 14px); m
 .jira-priority-option[aria-pressed=true].is-high { border-color: color-mix(in oklab, var(--warning) 40%, transparent); background: var(--warning-subtle); box-shadow: 0 0 0 1px color-mix(in oklab, var(--warning) 40%, transparent); }
 .jira-priority-option[aria-pressed=true].is-medium { border-color: color-mix(in oklab, var(--warning) 40%, transparent); background: var(--warning-subtle); box-shadow: 0 0 0 1px color-mix(in oklab, var(--warning) 40%, transparent); }
 .jira-labels-input { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-height: 30px; padding: var(--space-1) var(--space-1-5); border: 1px solid var(--border); border-radius: var(--radius-sm); box-sizing: border-box; background: var(--background); }
-.jira-labels-input:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.jira-labels-input:focus-within { border-color: var(--ring); box-shadow: 0 0 0 var(--field-focus-halo) color-mix(in oklab, var(--ring) 50%, transparent); }
 .jira-labels-input input { flex: 1; min-width: 80px; padding: var(--space-0-5); border: 0; outline: none; background: transparent; color: var(--foreground); font: inherit; font-size: var(--font-size-sm); }
 .jira-label-chip { display: inline-flex; align-items: center; max-width: 100%; gap: var(--space-1); padding-left: var(--space-2); border-radius: var(--control-radius); background: var(--muted); font-size: var(--font-size-sm); line-height: 20px; }
 .jira-label-chip button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--action-foreground); cursor: pointer; }

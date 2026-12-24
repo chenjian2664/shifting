@@ -17,7 +17,7 @@
   container-type: inline-size; container-name: rcp; }
 .rcp :is(button, input, select, textarea) { font-family: inherit; }
 .rcp button { white-space: nowrap; }
-.rcp :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.rcp :is(button, a, summary, [tabindex]):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .rcp-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* Reserve the scrollbar inside the gutter so the list stays level with the fixed heading. */
 .rcp-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: var(--space-6) calc(var(--space-6) - 9px) var(--space-6) var(--space-6); }

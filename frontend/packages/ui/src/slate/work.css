@@ -23,7 +23,7 @@
 .slate-wnav-tools { display: flex; gap: var(--space-0-5); margin-left: auto; }
 .slate-wnav-filter { display: flex; min-width: 0; height: 30px; flex: 1; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-md);
   background: var(--sidebar-accent); color: var(--muted-foreground); }
-.slate-wnav-filter:focus-within { box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }
+.slate-wnav-filter:focus-within { box-shadow: 0 0 0 var(--field-focus-halo) var(--ring); }
 .slate-wnav-filter svg { width: 14px; height: 14px; flex-shrink: 0; }
 .slate-wnav-filter input { min-width: 0; flex: 1; border: 0; outline: none; background: none; color: var(--foreground); font: inherit; font-size: 13px; }
 .slate-wnav-filter input::placeholder { color: var(--muted-foreground); }

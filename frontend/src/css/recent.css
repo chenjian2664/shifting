@@ -129,7 +129,7 @@
 }
 
 .rc-search > input::placeholder { color: var(--muted-foreground); }
-.rc-search:focus-within { border-color: var(--ring); outline: 2px solid var(--ring); outline-offset: 1px; }
+.rc-search:focus-within { border-color: var(--ring); outline: var(--field-focus-halo) solid color-mix(in oklab, var(--ring) 50%, transparent); }
 
 .rc-menu-anchor { position: relative; display: inline-flex; max-width: 100%; }
 

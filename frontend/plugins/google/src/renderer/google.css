@@ -262,7 +262,6 @@ button.gw-dots:hover { background: var(--control-hover); color: var(--foreground
 .gw-label > span, .gw-label > label { font-size: var(--ui-font-size); line-height: 20px; font-weight: var(--font-weight-medium); }
 .gw-input { height: var(--control-height); min-width: 0; padding: 0 var(--space-2-5); border: 1px solid var(--input); border-radius: var(--control-radius);
   background: light-dark(transparent, color-mix(in oklab, var(--input) 30%, transparent)); color: var(--foreground); box-shadow: var(--shadow-xs); font: inherit; font-size: var(--ui-font-size); }
-.gw-input:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
 .gw-when { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
 .gw-time { width: 104px; }
 .gw-check { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--control-height); padding: 0 var(--space-1); }

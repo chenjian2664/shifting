@@ -275,7 +275,7 @@
 .cx__more { display: flex; width: 100%; height: 26px; align-items: center; justify-content: center; gap: var(--space-1-5); border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--foreground); font: var(--control-font); cursor: pointer; }
 
 /* The app rings focus per component rather than globally. */
-:is(.sm-review, .sm-brief, .sm-center, .sm-rail, .fc) :is(a, button, summary, textarea, input):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+:is(.sm-review, .sm-brief, .sm-center, .sm-rail, .fc) :is(a, button, summary):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 /* The review's cards under its head: the head stays, the cards scroll. */
 .agr-summary.sm-cards { padding: 0; }
