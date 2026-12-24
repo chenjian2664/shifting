@@ -17,6 +17,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventService;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskEventWatcher;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -25,9 +26,6 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
-
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import static java.util.Objects.requireNonNull;
 
@@ -41,7 +39,7 @@ public class ContextBuildCoordinator
     private final ContextBuildStore builds;
     private final ObjectProvider<ContextBuildService> service;
     private final ObjectProvider<ContextSpecCheckService> checks;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("context-build-reconcile-", 0).factory());
+    private final BackgroundWorker worker = new BackgroundWorker("context-build-reconcile", log);
 
     public ContextBuildCoordinator(AgentEventService events, WorkspaceStore workspaces, ContextBuildStore builds, ObjectProvider<ContextBuildService> service,
             ObjectProvider<ContextSpecCheckService> checks)
@@ -87,17 +85,12 @@ public class ContextBuildCoordinator
         watcher.unwatch(taskId);
     }
 
-    /** Settles the turn, then lets its spec check start the next reproduction; one executor keeps them in order. */
+    /** Settles the turn, then lets its spec check start the next reproduction; one worker keeps them in order. */
     private void reconcileLater(ContextBuild build)
     {
-        executor.execute(() -> {
+        worker.run("Spec check for workspace " + build.workspaceId() + " stopped", () -> {
             service.getObject().reconcile(build.workspaceId(), build.taskId());
-            try {
-                checks.getObject().continueCheck(build.workspaceId());
-            }
-            catch (RuntimeException failure) {
-                log.warn("Spec check for workspace {} stopped: {}", build.workspaceId(), failure.toString());
-            }
+            checks.getObject().continueCheck(build.workspaceId());
         });
     }
 
@@ -105,6 +98,6 @@ public class ContextBuildCoordinator
     public void close()
     {
         watcher.close();
-        executor.shutdownNow();
+        worker.close();
     }
 }

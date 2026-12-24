@@ -66,6 +66,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceCodeSyncResult;
@@ -88,6 +89,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.stubbing.Answer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 
 import java.nio.file.Files;
@@ -121,6 +124,7 @@ import static org.mockito.Mockito.withSettings;
 
 class TestRelatedWorkspaceWork
 {
+    private static final Logger log = LoggerFactory.getLogger(TestRelatedWorkspaceWork.class);
     @TempDir
     Path repository;
     private final AppSettingsStore settings = mock(AppSettingsStore.class);
@@ -766,7 +770,7 @@ class TestRelatedWorkspaceWork
     {
         WorkspaceStore workspaces = mock(WorkspaceStore.class);
         when(workspaces.findAllRetained()).thenReturn(ImmutableList.of(warehouse));
-        return new SplitMergeFollower(workspaces, service, tasks, ownership, mock(ObjectProvider.class), Runnable::run);
+        return new SplitMergeFollower(workspaces, service, tasks, ownership, mock(ObjectProvider.class), new BackgroundWorker(Runnable::run, log));
     }
 
     private static PullRequest pullRequest(int number, String state)

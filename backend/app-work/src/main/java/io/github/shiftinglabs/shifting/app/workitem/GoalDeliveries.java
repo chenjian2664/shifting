@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.app.service.epic.EpicNextWork;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
@@ -44,9 +45,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
@@ -74,19 +72,19 @@ public class GoalDeliveries
     private final ObjectProvider<EpicNextWork> next;
     private final ObjectProvider<WorkItemCloser> closer;
     private final ObjectProvider<IssueDevelopmentService> development;
-    private final Executor executor;
+    private final BackgroundWorker worker;
 
     @Autowired
     public GoalDeliveries(WorkspaceStore workspaces, ObjectProvider<WorkItemService> work, ObjectProvider<PullRequestRefreshService> refresh, PullRequestStore pullRequests,
             PrDetailStore details, ObjectProvider<EpicNextWork> next, ObjectProvider<WorkItemCloser> closer, ObjectProvider<IssueDevelopmentService> development)
     {
         this(workspaces, work, refresh, pullRequests, details, next, closer, development,
-                Executors.newSingleThreadExecutor(Thread.ofVirtual().name("goal-deliveries-", 0).factory()));
+                new BackgroundWorker("goal-deliveries", log));
     }
 
     GoalDeliveries(WorkspaceStore workspaces, ObjectProvider<WorkItemService> work, ObjectProvider<PullRequestRefreshService> refresh, PullRequestStore pullRequests,
             PrDetailStore details, ObjectProvider<EpicNextWork> next, ObjectProvider<WorkItemCloser> closer, ObjectProvider<IssueDevelopmentService> development,
-            Executor executor)
+            BackgroundWorker worker)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.work = requireNonNull(work, "work is null");
@@ -96,14 +94,14 @@ public class GoalDeliveries
         this.next = requireNonNull(next, "next is null");
         this.closer = requireNonNull(closer, "closer is null");
         this.development = requireNonNull(development, "development is null");
-        this.executor = requireNonNull(executor, "executor is null");
+        this.worker = requireNonNull(worker, "worker is null");
     }
 
     /** Merges that happened while Shifting was stopped are recorded once it starts. */
     @EventListener(ApplicationReadyEvent.class)
     public void restore()
     {
-        executor.execute(() -> record(Optional.empty()));
+        worker.run("Merged pull requests were not recorded on their work", () -> record(Optional.empty()));
     }
 
     /** A detail refresh may show the merge of a pull request that open work links. */
@@ -111,14 +109,14 @@ public class GoalDeliveries
     public void detailRefreshed(PullRequestDetailRefreshed event)
     {
         String key = GoalItem.numberedKey(event.repo(), event.number());
-        executor.execute(() -> record(Optional.of(key)));
+        worker.run("The merge of " + key + " was not recorded on its work", () -> record(Optional.of(key)));
     }
 
     /** A list refresh says nothing about a linked pull request, so open work asks for each one it should follow. */
     @EventListener
     public void listsRefreshed(PullRequestsRefreshed event)
     {
-        executor.execute(this::follow);
+        worker.run("Open work could not follow its pull requests", this::follow);
     }
 
     void follow()
@@ -270,8 +268,6 @@ public class GoalDeliveries
     @PreDestroy
     public void close()
     {
-        if (executor instanceof ExecutorService service) {
-            service.shutdownNow();
-        }
+        worker.close();
     }
 }

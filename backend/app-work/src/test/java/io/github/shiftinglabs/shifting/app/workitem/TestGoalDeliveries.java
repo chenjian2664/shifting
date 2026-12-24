@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.app.service.epic.EpicNextWork;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.PrCheckRunState;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
@@ -33,6 +34,8 @@ import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
 import java.time.Instant;
@@ -52,6 +55,7 @@ import static org.mockito.Mockito.withSettings;
 
 class TestGoalDeliveries
 {
+    private static final Logger log = LoggerFactory.getLogger(TestGoalDeliveries.class);
     private static final Instant NOW = Instant.parse("2026-10-04T10:00:00Z");
     private static final Optional<String> EPIC = Optional.of("ISSUE:github.com:1");
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
@@ -65,7 +69,7 @@ class TestGoalDeliveries
     private final DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
     private final GoalDeliveries deliveries = new GoalDeliveries(workspaces, beans.getBeanProvider(WorkItemService.class),
             beans.getBeanProvider(PullRequestRefreshService.class), pullRequests, details, beans.getBeanProvider(EpicNextWork.class),
-            beans.getBeanProvider(WorkItemCloser.class), beans.getBeanProvider(IssueDevelopmentService.class), Runnable::run);
+            beans.getBeanProvider(WorkItemCloser.class), beans.getBeanProvider(IssueDevelopmentService.class), new BackgroundWorker(Runnable::run, log));
 
     @BeforeEach
     void setUp()

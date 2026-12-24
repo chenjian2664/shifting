@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork.WaitEnd;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
@@ -35,9 +36,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import static java.util.Objects.requireNonNull;
 
@@ -52,44 +50,44 @@ public class SplitMergeFollower
     private final AgentTaskStore tasks;
     private final TaskPullRequestOwnership ownership;
     private final ObjectProvider<PullRequestRefreshService> refresh;
-    private final Executor executor;
+    private final BackgroundWorker worker;
 
     @Autowired
     public SplitMergeFollower(WorkspaceStore workspaces, RelatedWorkspaceWork related, AgentTaskStore tasks, TaskPullRequestOwnership ownership,
             ObjectProvider<PullRequestRefreshService> refresh)
     {
-        this(workspaces, related, tasks, ownership, refresh, Executors.newSingleThreadExecutor(Thread.ofVirtual().name("split-merge-", 0).factory()));
+        this(workspaces, related, tasks, ownership, refresh, new BackgroundWorker("split-merge", log));
     }
 
     SplitMergeFollower(WorkspaceStore workspaces, RelatedWorkspaceWork related, AgentTaskStore tasks, TaskPullRequestOwnership ownership,
-            ObjectProvider<PullRequestRefreshService> refresh, Executor executor)
+            ObjectProvider<PullRequestRefreshService> refresh, BackgroundWorker worker)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.related = requireNonNull(related, "related is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.refresh = requireNonNull(refresh, "refresh is null");
-        this.executor = requireNonNull(executor, "executor is null");
+        this.worker = requireNonNull(worker, "worker is null");
     }
 
     /** Merges that happened while Shifting was stopped. */
     @EventListener(ApplicationReadyEvent.class)
     public void restore()
     {
-        executor.execute(this::check);
+        worker.run("Tasks waiting on a split could not be checked", this::check);
     }
 
     @EventListener
     public void detailRefreshed(PullRequestDetailRefreshed event)
     {
-        executor.execute(this::check);
+        worker.run("Tasks waiting on a split could not be checked", this::check);
     }
 
     /** A list refresh says nothing about a pull request that left the open list, so each one waited on is read again. */
     @EventListener
     public void listsRefreshed(PullRequestsRefreshed event)
     {
-        executor.execute(this::follow);
+        worker.run("Tasks waiting on a split could not follow it", this::follow);
     }
 
     void follow()
@@ -148,8 +146,6 @@ public class SplitMergeFollower
     @PreDestroy
     public void close()
     {
-        if (executor instanceof ExecutorService service) {
-            service.shutdownNow();
-        }
+        worker.close();
     }
 }

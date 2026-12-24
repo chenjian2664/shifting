@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workitem.GoalItemState;
 import io.github.shiftinglabs.shifting.app.workitem.GoalItemView;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
@@ -31,6 +32,8 @@ import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -51,6 +54,7 @@ import static org.mockito.Mockito.when;
 
 class TestEpicNextWork
 {
+    private static final Logger log = LoggerFactory.getLogger(TestEpicNextWork.class);
     private static final Instant NOW = Instant.parse("2026-10-21T10:00:00Z");
     private static final AgentLaneId LANE = new AgentLaneId("codex");
 
@@ -58,7 +62,8 @@ class TestEpicNextWork
     private final ModelSettingsService models = mock(ModelSettingsService.class);
     private final LaneAgents lanes = mock(LaneAgents.class);
     private final TextOnlyHelper helper = mock(TextOnlyHelper.class);
-    private final EpicNextWork next = new EpicNextWork(work, new DevelopmentModel(models, lanes, helper), Clock.fixed(NOW, ZoneOffset.UTC), Runnable::run);
+    private final EpicNextWork next = new EpicNextWork(work, new DevelopmentModel(models, lanes, helper), Clock.fixed(NOW, ZoneOffset.UTC),
+            new BackgroundWorker(Runnable::run, log));
     private final WorkItemView merged = work("merged", "epic", WorkItem.State.WORKING, ImmutableList.of(), task("old-task"), task("task"));
 
     @BeforeEach

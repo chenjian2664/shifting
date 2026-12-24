@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.app.activity.Growth;
 import io.github.shiftinglabs.shifting.app.artifact.ArtifactService;
 import io.github.shiftinglabs.shifting.app.artifact.ArtifactView;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.core.domain.Artifact;
 import io.github.shiftinglabs.shifting.core.domain.Gain;
 import io.github.shiftinglabs.shifting.core.domain.GainRecord;
@@ -46,9 +47,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -75,8 +73,7 @@ public class StoryDrafter
     private final StoryFactsReader facts;
     private final StoryWriter writer;
     private final Clock clock;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("story-drafter-", 0).factory());
-    private final AtomicBoolean drafting = new AtomicBoolean();
+    private final BackgroundWorker worker = new BackgroundWorker("story-drafter", log);
     // A change whose story failed to draft is not tried again until a restart, so a model that keeps failing costs one call per change.
     private final Set<String> tried = ConcurrentHashMap.newKeySet();
 
@@ -95,26 +92,13 @@ public class StoryDrafter
     @Scheduled(initialDelayString = "PT6M", fixedDelayString = "PT5M", scheduler = "workflowScheduler")
     public void check()
     {
-        if (!drafting.compareAndSet(false, true)) {
-            return;
-        }
-        executor.execute(() -> {
-            try {
-                draftChange();
-            }
-            catch (RuntimeException failure) {
-                log.info("A change's story could not be drafted: {}", failure.getMessage());
-            }
-            finally {
-                drafting.set(false);
-            }
-        });
+        worker.runUnlessBusy("A change's story could not be drafted", this::draftChange);
     }
 
     @PreDestroy
     public void close()
     {
-        executor.shutdownNow();
+        worker.close();
     }
 
     /** The newest change of story size that merged lately in a watched repository and has no story yet, drafted; one a pass. */
@@ -147,14 +131,7 @@ public class StoryDrafter
     /** Drafts an Epic's story from its work once the user concluded it, off the caller's thread; an Epic with a story keeps it. */
     public void epicConcluded(String workspaceId, String epicId)
     {
-        executor.execute(() -> {
-            try {
-                draftEpic(workspaceId, epicId);
-            }
-            catch (RuntimeException failure) {
-                log.info("The story of Epic {} could not be drafted: {}", epicId, failure.getMessage());
-            }
-        });
+        worker.run("The story of Epic " + epicId + " could not be drafted", () -> draftEpic(workspaceId, epicId));
     }
 
     void draftEpic(String workspaceId, String epicId)

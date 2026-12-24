@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
@@ -58,8 +59,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -98,7 +97,7 @@ public class AutoMergeService
     private final PullRequestReplacementStore replacements;
     private final AppSettingsService settings;
     private final Clock clock;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("auto-merge-", 0).factory());
+    private final BackgroundWorker worker = new BackgroundWorker("auto-merge", log);
 
     public AutoMergeService(AgentTaskStore tasks, AgentTurnStore turns, QueuedInputStore queue, AgentServingGate gate, TaskPullRequestOwnership ownership,
             PullRequestService pullRequests, CiAutofixStore ciRuns, ReviewFixService reviewFixes, AutoMergeStore store,
@@ -125,17 +124,10 @@ public class AutoMergeService
         if (!gate.isReady()) {
             return;
         }
-        executor.execute(() -> tasks.listLive().stream()
+        worker.run("Auto-merge could not check its tasks", () -> tasks.listLive().stream()
                 .filter(task -> task.interactive() && task.state() == TaskState.OPEN)
                 .filter(task -> task.defaults().developmentAutomation().filter(DevelopmentAutomation::autoMerge).isPresent())
-                .forEach(task -> {
-                    try {
-                        advance(task);
-                    }
-                    catch (RuntimeException deferred) {
-                        log.info("Auto-merge on task {} was deferred: {}", task.id(), deferred.toString());
-                    }
-                }));
+                .forEach(task -> worker.attempt("Auto-merge on task " + task.id() + " was deferred", () -> advance(task))));
     }
 
     synchronized void advance(AgentTask task)
@@ -467,7 +459,7 @@ public class AutoMergeService
     @PreDestroy
     public void close()
     {
-        executor.shutdownNow();
+        worker.close();
     }
 
     /**

@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.TaskEventWatcher;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import jakarta.annotation.PreDestroy;
@@ -35,8 +36,6 @@ import org.springframework.stereotype.Component;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 import static java.util.Objects.requireNonNull;
@@ -77,9 +76,9 @@ public class ReviewTaskObserver
     private final ObjectProvider<AgentReviewService> reviews;
     private final ObjectProvider<PullRequestRefreshService> refresh;
     private final ObjectProvider<LocalRunService> localRuns;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("review-reconcile-", 0).factory());
+    private final BackgroundWorker worker = new BackgroundWorker("review-reconcile", log);
     // Keep background remote refreshes and head-follow work off the ordered task-event queue.
-    private final ExecutorService refreshExecutor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("review-refresh-", 0).factory());
+    private final BackgroundWorker refreshes = new BackgroundWorker("review-refresh", log);
     private final Set<String> pendingRefreshes = ConcurrentHashMap.newKeySet();
 
     public ReviewTaskObserver(
@@ -110,27 +109,12 @@ public class ReviewTaskObserver
     public void onDetailRefreshed(PullRequestDetailRefreshed event)
     {
         // Closure can remove the working copy, so earlier command records must finish first.
-        executor.execute(() -> {
-            try {
-                AgentReviewService service = reviews.getObject();
-                if (!service.endIfPullRequestEnded(event.pullRequestId())) {
-                    event.headSha().ifPresent(head -> refreshExecutor.execute(() -> followHead(event.pullRequestId(), head)));
-                }
-            }
-            catch (RuntimeException failure) {
-                log.warn("Cannot follow {}#{} after its refresh: {}", event.repo(), event.number(), failure.toString());
+        String failure = "Cannot follow " + event.repo() + "#" + event.number() + " after its refresh";
+        worker.run(failure, () -> {
+            if (!reviews.getObject().endIfPullRequestEnded(event.pullRequestId())) {
+                event.headSha().ifPresent(head -> refreshes.run(failure, () -> reviews.getObject().observeHead(event.pullRequestId(), head)));
             }
         });
-    }
-
-    private void followHead(long pullRequestId, String head)
-    {
-        try {
-            reviews.getObject().observeHead(pullRequestId, head);
-        }
-        catch (RuntimeException failure) {
-            log.warn("Cannot follow pull request {} after its refresh: {}", pullRequestId, failure.toString());
-        }
     }
 
     /**
@@ -149,7 +133,7 @@ public class ReviewTaskObserver
             if (!pendingRefreshes.add(key)) {
                 continue;
             }
-            refreshExecutor.execute(() -> {
+            refreshes.run("Review " + review.id() + " could not refresh its pull request", () -> {
                 // A new list update during this read still needs one subsequent pass against its newer cache facts.
                 pendingRefreshes.remove(key);
                 try {
@@ -199,26 +183,12 @@ public class ReviewTaskObserver
 
     public void reconcileLater(String reviewId)
     {
-        executor.execute(() -> {
-            try {
-                reviews.getObject().reconcile(reviewId);
-            }
-            catch (RuntimeException failure) {
-                log.warn("Review {} reconcile failed: {}", reviewId, failure.toString());
-            }
-        });
+        worker.run("Review " + reviewId + " reconcile failed", () -> reviews.getObject().reconcile(reviewId));
     }
 
     private void checkLater(String reviewId)
     {
-        executor.execute(() -> {
-            try {
-                reviews.getObject().checkCandidates(reviewId);
-            }
-            catch (RuntimeException failure) {
-                log.warn("Review {} could not check its candidates: {}", reviewId, failure.toString());
-            }
-        });
+        worker.run("Review " + reviewId + " could not check its candidates", () -> reviews.getObject().checkCandidates(reviewId));
     }
 
     /** Whether the investigation has just saved discovery, which may hold new candidates for the checker. Never throws. */
@@ -246,27 +216,15 @@ public class ReviewTaskObserver
 
     private void runsLater(String reviewId, Consumer<LocalRunService> action)
     {
-        try {
-            executor.execute(() -> {
-                try {
-                    // Reports are parsed here, off the stream, and each row change is one short write.
-                    action.accept(localRuns.getObject());
-                }
-                catch (RuntimeException failure) {
-                    log.warn("Review {} could not mirror its agent's runs: {}", reviewId, failure.toString());
-                }
-            });
-        }
-        catch (RuntimeException rejected) {
-            log.debug("Review {} is closing; its agent's runs are not mirrored: {}", reviewId, rejected.toString());
-        }
+        // Reports are parsed on the worker, off the stream, and each row change is one short write.
+        worker.run("Review " + reviewId + " could not mirror its agent's runs", () -> action.accept(localRuns.getObject()));
     }
 
     @PreDestroy
     public void close()
     {
         watcher.close();
-        refreshExecutor.shutdownNow();
-        executor.shutdownNow();
+        refreshes.close();
+        worker.close();
     }
 }

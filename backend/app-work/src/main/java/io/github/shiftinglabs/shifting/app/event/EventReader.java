@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.recent.PrMovement;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
 import io.github.shiftinglabs.shifting.core.domain.EventRead;
@@ -66,9 +67,6 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -157,8 +155,7 @@ public class EventReader
     private final DevelopmentModel model;
     private final ObjectMapper mapper;
     private final Clock clock;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("event-reader-", 0).factory());
-    private final AtomicBoolean reading = new AtomicBoolean();
+    private final BackgroundWorker worker = new BackgroundWorker("event-reader", log);
     // A read that failed is not made again for the same newest event until a restart, so a failing model costs two calls per event.
     private final Set<String> tried = ConcurrentHashMap.newKeySet();
     // The model calls of the last day, each counted though its read later replaced or failed; a restart forgets them, so the reads stored in
@@ -217,26 +214,13 @@ public class EventReader
     @Scheduled(initialDelayString = "PT3M", fixedDelayString = "PT2M", scheduler = "workflowScheduler")
     public void check()
     {
-        if (!reading.compareAndSet(false, true)) {
-            return;
-        }
-        executor.execute(() -> {
-            try {
-                readNew();
-            }
-            catch (RuntimeException failure) {
-                log.info("New events could not be read: {}", failure.getMessage());
-            }
-            finally {
-                reading.set(false);
-            }
-        });
+        worker.runUnlessBusy("New events could not be read", this::readNew);
     }
 
     @PreDestroy
     public void close()
     {
-        executor.shutdownNow();
+        worker.close();
     }
 
     void readNew()

@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
 import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
@@ -55,9 +56,6 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
@@ -118,8 +116,7 @@ public class PickReader
     private final DevelopmentModel model;
     private final ObjectMapper mapper;
     private final Clock clock;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("pick-reader-", 0).factory());
-    private final AtomicBoolean reading = new AtomicBoolean();
+    private final BackgroundWorker worker = new BackgroundWorker("pick-reader", log);
     private final Set<String> tried = ConcurrentHashMap.newKeySet();
     // Each model call of the last day, a failed one too; a restart forgets them, so the reads stored in the day floor the count.
     private final Queue<Instant> calls = new ConcurrentLinkedQueue<>();
@@ -150,26 +147,13 @@ public class PickReader
     @Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT1M", scheduler = "workflowScheduler")
     public void check()
     {
-        if (!reading.compareAndSet(false, true)) {
-            return;
-        }
-        executor.execute(() -> {
-            try {
-                readNew();
-            }
-            catch (RuntimeException failure) {
-                log.info("Today's picks could not be read: {}", failure.getMessage());
-            }
-            finally {
-                reading.set(false);
-            }
-        });
+        worker.runUnlessBusy("Today's picks could not be read", this::readNew);
     }
 
     @PreDestroy
     public void close()
     {
-        executor.shutdownNow();
+        worker.close();
     }
 
     /** Reads the open picks whose code has no read yet, in the day's order; a day nobody opened has no list, and so no reads. */

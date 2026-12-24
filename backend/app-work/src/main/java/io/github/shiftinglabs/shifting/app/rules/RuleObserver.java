@@ -38,6 +38,7 @@ import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleDefinition;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
@@ -80,9 +81,6 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -143,8 +141,7 @@ public class RuleObserver
     private final AreaProfiles areas;
     private final AgentTaskStore tasks;
     private final AgentTurnStore turns;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("rule-observer-", 0).factory());
-    private final AtomicBoolean checking = new AtomicBoolean();
+    private final BackgroundWorker worker = new BackgroundWorker("rule-observer", log);
     private final Set<String> misses = ConcurrentHashMap.newKeySet();
     // ponytail: nothing stores when a pull request fell behind or into a conflict, or an issue was assigned, so those count only when seen
     // starting: each check keeps what was so, and the first check after a start only learns it. One that starts while Shifting is closed
@@ -189,20 +186,7 @@ public class RuleObserver
     @Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT1M", scheduler = "workflowScheduler")
     public void check()
     {
-        if (!checking.compareAndSet(false, true)) {
-            return;
-        }
-        executor.execute(() -> {
-            try {
-                observe();
-            }
-            catch (RuntimeException failure) {
-                log.warn("Rules could not be checked", failure);
-            }
-            finally {
-                checking.set(false);
-            }
-        });
+        worker.runUnlessBusy("Rules could not be checked", this::observe);
     }
 
     @EventListener({PullRequestDetailRefreshed.class, PullRequestsRefreshed.class})
@@ -214,7 +198,7 @@ public class RuleObserver
     @PreDestroy
     public void close()
     {
-        executor.shutdownNow();
+        worker.close();
     }
 
     void observe()

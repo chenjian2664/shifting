@@ -19,6 +19,7 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.app.agenda.ReadyWork;
 import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.app.workitem.GoalItemView;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
@@ -38,9 +39,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -79,7 +77,7 @@ public class EpicNextWork
     private final WorkItemService work;
     private final DevelopmentModel model;
     private final Clock clock;
-    private final Executor executor;
+    private final BackgroundWorker worker;
     // By the merged work's latest task, whose notice shows the pick.
     private final Map<String, Pick> picks = new ConcurrentHashMap<>();
     private final AtomicLong revision = new AtomicLong();
@@ -87,15 +85,15 @@ public class EpicNextWork
     @Autowired
     public EpicNextWork(WorkItemService work, DevelopmentModel model, Clock clock)
     {
-        this(work, model, clock, Executors.newSingleThreadExecutor(Thread.ofVirtual().name("epic-next-", 0).factory()));
+        this(work, model, clock, new BackgroundWorker("epic-next", log));
     }
 
-    EpicNextWork(WorkItemService work, DevelopmentModel model, Clock clock, Executor executor)
+    EpicNextWork(WorkItemService work, DevelopmentModel model, Clock clock, BackgroundWorker worker)
     {
         this.work = requireNonNull(work, "work is null");
         this.model = requireNonNull(model, "model is null");
         this.clock = requireNonNull(clock, "clock is null");
-        this.executor = requireNonNull(executor, "executor is null");
+        this.worker = requireNonNull(worker, "worker is null");
     }
 
     /**
@@ -117,14 +115,7 @@ public class EpicNextWork
     /** Picks off the caller's thread, since the model can take minutes. */
     public void merged(WorkItemView item, String pullRequest)
     {
-        executor.execute(() -> {
-            try {
-                pick(item, pullRequest);
-            }
-            catch (RuntimeException failure) {
-                log.warn("No next work was picked after work {} merged", item.id(), failure);
-            }
-        });
+        worker.run("No next work was picked after work " + item.id() + " merged", () -> pick(item, pullRequest));
     }
 
     /** Moves with every pick, which lives in memory where the database write version cannot see it. */
@@ -229,8 +220,6 @@ public class EpicNextWork
     @PreDestroy
     public void close()
     {
-        if (executor instanceof ExecutorService service) {
-            service.shutdownNow();
-        }
+        worker.close();
     }
 }

@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.app.review.MavenCommands;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.core.memory.Memory;
 import io.github.shiftinglabs.shifting.core.memory.MemorySource;
@@ -34,8 +35,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
@@ -54,7 +53,7 @@ public class RecipeChecks
 
     private final MemoryService memories;
     private final AgentEventService events;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("recipe-checks-", 0).factory());
+    private final BackgroundWorker worker = new BackgroundWorker("recipe-checks", log);
 
     public RecipeChecks(MemoryService memories, AgentEventService events)
     {
@@ -65,14 +64,7 @@ public class RecipeChecks
     /** Checks off the provider's thread, so a turn settles without waiting for it. */
     public void finished(AgentTask task, AgentTurn turn)
     {
-        executor.execute(() -> {
-            try {
-                check(task, turn);
-            }
-            catch (RuntimeException failure) {
-                log.warn("Recipes were not checked against turn {}", turn.id(), failure);
-            }
-        });
+        worker.run("Recipes were not checked against turn " + turn.id(), () -> check(task, turn));
     }
 
     void check(AgentTask task, AgentTurn turn)
@@ -142,6 +134,6 @@ public class RecipeChecks
     @PreDestroy
     public void close()
     {
-        executor.shutdownNow();
+        worker.close();
     }
 }
