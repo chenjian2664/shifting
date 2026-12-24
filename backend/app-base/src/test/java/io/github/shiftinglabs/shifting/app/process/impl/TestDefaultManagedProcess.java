@@ -64,7 +64,6 @@ class TestDefaultManagedProcess
                     ImmutableMap.of("PATH", "/usr/bin:/bin"),
                     OptionalInt.of(64),
                     64,
-                    Duration.ofSeconds(20),
                     Duration.ofMillis(100));
             ManagedProcess process = new DefaultProcessSupervisor(launches, new InMemoryLaunchIntentRecorder()).prepare(spec).start((stream, bytes) -> {});
             CountDownLatch exited = new CountDownLatch(1);

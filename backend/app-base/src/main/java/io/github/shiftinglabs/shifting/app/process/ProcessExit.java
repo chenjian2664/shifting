@@ -34,6 +34,7 @@ public record ProcessExit(int exitCode, Reason reason, TreeTermination treeTermi
     {
         EXITED,
         CANCELLED,
+        /** Never set; a launch marker on disk may still hold it. */
         TIMED_OUT
     }
 

@@ -28,7 +28,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongFunction;
@@ -93,17 +92,6 @@ final class DefaultManagedProcess
         // of Process.onExit() it would run in the common pool, or in any pool thread that helps that pool while it waits
         // on a future, and hold that thread until the consumer returns.
         Thread.ofVirtual().name("shifting-process-exit-" + payloadPid).start(this::finish);
-        if (!spec.maximumRuntime().isZero()) {
-            CompletableFuture.delayedExecutor(spec.maximumRuntime().toMillis(), TimeUnit.MILLISECONDS)
-                    .execute(() -> {
-                        // The launcher can exit while a payload descendant keeps running, so the
-                        // runtime bound follows the owned process session rather than the root.
-                        if (!sessionEmpty()
-                                && reason.compareAndSet(ProcessExit.Reason.EXITED, ProcessExit.Reason.TIMED_OUT)) {
-                            terminate();
-                        }
-                    });
-        }
     }
 
     @Override
@@ -353,11 +341,6 @@ final class DefaultManagedProcess
         catch (IOException ignored) {
             // Closing an already-exited process is complete for the caller.
         }
-    }
-
-    private boolean sessionEmpty()
-    {
-        return sessionMembers.apply(processSession).filter(List::isEmpty).isPresent();
     }
 
     /** Requests idempotent tree termination without blocking the caller for the grace period. */

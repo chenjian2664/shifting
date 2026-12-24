@@ -420,7 +420,7 @@ public class IdeRuntimeService
             Map<String, String> environment = ImmutableMap.<String, String>builder().putAll(loginShell.get())
                     .put("GOTELEMETRY", "off").buildKeepingLast();
             var prepared = supervisor.prepare(new ProcessSpec(new ProcessOwner(LaunchOwnerKind.IDE, worktree.taskId().toString()),
-                    argv, root, environment, OptionalInt.empty(), 64 * 1024, Duration.ofDays(7), Duration.ofSeconds(5)));
+                    argv, root, environment, OptionalInt.empty(), 64 * 1024, Duration.ofSeconds(5)));
             CompletableFuture<Integer> port = new CompletableFuture<>();
             StringBuilder output = new StringBuilder();
             String sessionId = UUID.randomUUID().toString();

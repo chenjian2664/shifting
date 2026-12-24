@@ -118,7 +118,6 @@ class TestDefaultProcessSupervisor
                 ImmutableMap.of(),
                 OptionalInt.of(64),
                 64,
-                Duration.ofSeconds(5),
                 Duration.ofMillis(100));
         ManagedProcess process = supervisor.prepare(spec).start(new ProcessOutputSink()
         {
@@ -156,7 +155,6 @@ class TestDefaultProcessSupervisor
                 ImmutableMap.of(),
                 OptionalInt.of(4 * 1024 * 1024),
                 64,
-                Duration.ofSeconds(10),
                 Duration.ofMillis(100));
         ManagedProcess process = supervisor.prepare(spec).start((stream, bytes) -> {
             enteredSink.countDown();
@@ -191,7 +189,6 @@ class TestDefaultProcessSupervisor
                 ImmutableMap.of(),
                 OptionalInt.empty(),
                 64,
-                Duration.ofSeconds(20),
                 Duration.ofMillis(100));
         ManagedProcess process = supervisor.prepare(spec).start((stream, bytes) -> {
             enteredSink.countDown();
@@ -239,7 +236,6 @@ class TestDefaultProcessSupervisor
                 ImmutableMap.of(),
                 OptionalInt.empty(),
                 64,
-                Duration.ofSeconds(10),
                 Duration.ofMillis(100));
         ManagedProcess process = supervisor.prepare(spec).start((stream, bytes) -> {
             enteredSink.countDown();
@@ -279,7 +275,6 @@ class TestDefaultProcessSupervisor
                 ImmutableMap.of(),
                 OptionalInt.empty(),
                 64,
-                Duration.ofSeconds(10),
                 Duration.ofMillis(100));
         ManagedProcess process = supervisor.prepare(spec).start((stream, bytes) -> {
             enteredSink.countDown();
@@ -313,7 +308,7 @@ class TestDefaultProcessSupervisor
     }
 
     @Test
-    void cancelsTheProcessTreeAndTimesOutLongRuns()
+    void cancelsTheProcessTree()
             throws Exception
     {
         StringBuilder stdout = new StringBuilder();
@@ -331,31 +326,16 @@ class TestDefaultProcessSupervisor
         assertThat(cancelledExit.treeTermination()).isEqualTo(ProcessExit.TreeTermination.VERIFIED_STOPPED);
         assertThat(awaitDead(cancelled.pid(), Duration.ofSeconds(2))).isTrue();
         assertThat(awaitDead(childPid, Duration.ofSeconds(2))).isTrue();
-
-        ProcessSpec timeoutSpec = new ProcessSpec(
-                PROBE,
-                ImmutableList.of("/bin/sh", "-c", "sleep 30"),
-                worktree,
-                ImmutableMap.of(),
-                OptionalInt.of(64),
-                64,
-                Duration.ofMillis(100),
-                Duration.ofMillis(100));
-        ManagedProcess timedOut = supervisor.prepare(timeoutSpec).start((stream, bytes) -> {});
-        ProcessExit timedOutExit = timedOut.exit().toCompletableFuture().get(15, TimeUnit.SECONDS);
-
-        assertThat(timedOutExit.reason()).isEqualTo(ProcessExit.Reason.TIMED_OUT);
-        assertThat(awaitDead(timedOut.pid(), Duration.ofSeconds(2))).isTrue();
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void unlimitedProcessRunsUntilCompletionOrCancellation(boolean cancel)
+    void processRunsUntilItExitsOrIsCancelled(boolean cancel)
             throws Exception
     {
         ProcessSpec spec = new ProcessSpec(
                 PROBE, ImmutableList.of("/bin/sh", "-c", "sleep 1"), worktree, ImmutableMap.of(), OptionalInt.empty(), 64,
-                Duration.ZERO, Duration.ofMillis(100));
+                Duration.ofMillis(100));
         ManagedProcess process = supervisor.prepare(spec).start((stream, bytes) -> {});
         try {
             assertThatThrownBy(() -> process.exit().toCompletableFuture().get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
@@ -533,7 +513,6 @@ class TestDefaultProcessSupervisor
                 ImmutableMap.of("PATH", worktree + ":/usr/bin:/bin"),
                 OptionalInt.of(1024),
                 1024,
-                Duration.ofSeconds(20),
                 Duration.ofMillis(100));
         ManagedProcess process = supervisor.prepare(spec).start(firstStdoutLine(output, childReported));
         try {
@@ -764,7 +743,6 @@ class TestDefaultProcessSupervisor
                 ImmutableMap.of("PATH", "/usr/bin:/bin"),
                 OptionalInt.empty(),
                 64 * 1024,
-                Duration.ofSeconds(10),
                 Duration.ofMillis(100)));
 
         ProcessExit exit = prepared.start((stream, bytes) -> {}).exit().toCompletableFuture().get(10, TimeUnit.SECONDS);
@@ -872,7 +850,6 @@ class TestDefaultProcessSupervisor
                 ImmutableMap.of("PATH", "/usr/bin:/bin"),
                 OptionalInt.of(64),
                 64,
-                Duration.ofSeconds(5),
                 Duration.ofMillis(100));
 
         assertThatThrownBy(() -> supervisor.prepare(spec))
@@ -907,7 +884,6 @@ class TestDefaultProcessSupervisor
                 ImmutableMap.of("PATH", "/usr/bin:/bin"),
                 OptionalInt.of(1024),
                 1024,
-                Duration.ofSeconds(20),
                 Duration.ofMillis(100));
     }
 

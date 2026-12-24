@@ -26,11 +26,10 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Complete owner, argv, environment, directory, and runtime bounds for one child process.
+ * Complete owner, argv, environment, directory, and output bounds for one child process, which runs until it exits or its owner stops it.
  *
  * <p>A present stdout capture limit bounds retained command output. An absent limit selects
  * lossless protocol streaming through a bounded queue; adapters bound individual records.
- * A zero maximum runtime leaves the process running until it exits or its owner stops it.
  */
 public record ProcessSpec(
         ProcessOwner owner,
@@ -39,7 +38,6 @@ public record ProcessSpec(
         Map<String, String> environment,
         OptionalInt stdoutCaptureLimit,
         int maximumStderrBytes,
-        Duration maximumRuntime,
         Duration cancellationGrace)
 {
     public ProcessSpec
@@ -57,8 +55,6 @@ public record ProcessSpec(
         requireNonNull(stdoutCaptureLimit, "stdoutCaptureLimit is null");
         stdoutCaptureLimit.ifPresent(limit -> checkArgument(limit > 0, "stdoutCaptureLimit is not positive"));
         checkArgument(maximumStderrBytes > 0, "maximumStderrBytes is not positive");
-        requireNonNull(maximumRuntime, "maximumRuntime is null");
-        checkArgument(!maximumRuntime.isNegative(), "maximumRuntime is negative");
         requireNonNull(cancellationGrace, "cancellationGrace is null");
         checkArgument(!cancellationGrace.isNegative(), "cancellationGrace is negative");
     }

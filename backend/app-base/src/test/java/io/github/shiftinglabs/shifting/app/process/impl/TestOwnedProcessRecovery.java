@@ -587,7 +587,6 @@ class TestOwnedProcessRecovery
                 ImmutableMap.of("PATH", "/usr/bin:/bin"),
                 OptionalInt.of(1024),
                 1024,
-                Duration.ofSeconds(30),
                 Duration.ofMillis(100));
     }
 
