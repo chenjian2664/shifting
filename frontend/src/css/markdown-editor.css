@@ -32,12 +32,9 @@
 .comment-box { display: grid; width: 100%; min-width: 0; gap: var(--space-1-5); font-size: var(--ui-font-size); line-height: 20px; container: comment-box / inline-size; }
 .comment-box__frame { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
 .comment-box__bar { display: flex; flex-wrap: wrap; background: var(--sidebar); box-shadow: inset 0 -1px var(--border); }
-.comment-box__tabs { position: relative; z-index: 1; display: flex; }
-.comment-box__tabs button { height: 28px; border: solid transparent; border-width: 0 1px; background: none; color: var(--muted-foreground); padding: 0 var(--space-4); font: var(--control-font); cursor: pointer; }
-.comment-box__tabs button:first-child { border-left: 0; }
-.comment-box__tabs button:hover { color: var(--foreground); }
-.comment-box__tabs button[aria-selected="true"] { border-color: var(--border); background: var(--card); color: var(--foreground); }
-.comment-box .comment-box__tabs button:focus-visible { outline-offset: -3px; }
+/* As high as the tools beside them, and inside the bar, which cuts off a ring around them. */
+.comment-box__tabs[data-tabs] { --tab-height: 24px; padding: var(--space-0-5); }
+.comment-box__tabs > :focus-visible { outline-offset: -2px; }
 .comment-box .pull-diff-review__toolbar { flex-wrap: nowrap; height: 28px; box-sizing: border-box; margin-left: auto; border: 0; padding: 0 var(--space-1-5); }
 .comment-box .pull-diff-review__toolbar button { height: 24px; }
 .comment-box .pull-diff-review__toolbar button:focus-visible { outline-offset: -2px; }

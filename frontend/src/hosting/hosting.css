@@ -1,7 +1,5 @@
-.hosting-tabs { display: flex; gap: var(--space-2); padding: var(--space-4); justify-content: center; }
-.hosting-tabs button { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); padding: var(--space-2) var(--space-4); cursor: pointer; }
-.hosting-tabs button[aria-pressed="true"] { color: var(--foreground); border-color: var(--foreground); }
-.hosting-tabs button svg { margin-left: var(--space-1-5); vertical-align: -2px; color: var(--success-text); }
+.hosting-tabs[data-tabs] { display: flex; width: fit-content; margin: var(--space-4) auto; }
+.hosting-tabs svg { color: var(--success-text); }
 .hosting-panel { padding: var(--space-5); max-width: 580px; margin: 0 auto; }
 .hosting-form, .hosting-accounts { display: grid; gap: var(--space-3-5); }
 .hosting-form { margin-block: var(--space-4); }

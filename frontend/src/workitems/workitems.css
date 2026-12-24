@@ -1,10 +1,3 @@
-.work-sources { display:flex; flex-direction:column; height:100%; min-height:0; }
-.work-sources__tabs { display:flex; flex:none; gap:var(--space-0-5); padding:0 var(--space-4); border-bottom:1px solid var(--border); background:var(--background); }
-.work-sources__tabs button { height:40px; padding:0 var(--space-3-5); border:0; border-bottom:2px solid transparent; background:none; color:var(--muted-foreground); font:inherit; font-size:var(--ui-font-size); font-weight:var(--font-weight-medium); cursor:pointer; }
-.work-sources__tabs button:hover { background:var(--accent); color:var(--foreground); }
-.work-sources__tabs button[aria-selected=true] { color:var(--foreground); border-bottom-color:var(--foreground); }
-.work-sources__panel { flex:1; min-height:0; }
-
 /* ── Local work items ──
    The Local tab is the issue page's list and detail pane (pulls.css, issues.css) holding work kept on this Mac; this sheet adds only what
    those sheets lack: the state colours, the form, the Development rows, the history and the push panel. */

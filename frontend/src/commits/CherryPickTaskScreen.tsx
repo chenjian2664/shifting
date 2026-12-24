@@ -304,9 +304,9 @@ function PanelHead({ execution, rounds, pull, waits, held, busy, tab, onTab, onA
           </div>
         )}
       </div>
-      <div className="cpt-tabs" role="tablist" aria-label="Cherry-pick views" onKeyDown={moveTab}>
+      <div className="cpt-tabs" data-tabs="page" role="tablist" aria-label="Cherry-pick views" onKeyDown={moveTab}>
         {tabs.map(entry => (
-          <button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id} tabIndex={tab === entry.id ? 0 : -1} className={`cpt-tab${tab === entry.id ? ' is-active' : ''}`}
+          <button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id} tabIndex={tab === entry.id ? 0 : -1}
             onClick={() => onTab(entry.id)}>
             <span className={`cpt-dot ${entry.tone}`} aria-hidden="true" />{entry.label}<span className="cpt-tab__count">{entry.count}</span>
           </button>
@@ -369,7 +369,7 @@ function CommitsTab({ execution, view, onView }: {
     <div className="cpt-commits">
       <div className="cpt-commits__bar">
         <span className="cpt-commits__summary">{commitSummary(execution)}</span>
-        <div className="cpt-seg" role="group" aria-label="Commit view">
+        <div data-tabs="choice" role="group" aria-label="Commit view">
           <button type="button" aria-pressed={view === 'interleaved'} onClick={() => onView('interleaved')}>Interleaved</button>
           <button type="button" aria-pressed={view === 'split'} onClick={() => onView('split')}>Source / agent</button>
         </div>

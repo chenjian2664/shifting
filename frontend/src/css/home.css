@@ -170,33 +170,7 @@
   margin-left: auto;
 }
 
-.atn-filters {
-  display: inline-flex;
-  gap: var(--space-0-5);
-  margin-left: var(--space-1);
-}
-
-.atn-filter {
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--control-radius);
-  background: transparent;
-  font: var(--action-font);
-  min-height: var(--control-height-sm);
-  color: var(--muted-foreground);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.atn-filter:hover {
-  background: var(--fill);
-  color: var(--foreground);
-}
-
-.atn-filter.is-active {
-  background: var(--accent);
-  color: var(--foreground);
-}
+.atn-filters { margin-left: var(--space-1); }
 
 /* Toggles sit beside the segmented tabs, so they read as checkbox chips instead. */
 .atn-toggle {

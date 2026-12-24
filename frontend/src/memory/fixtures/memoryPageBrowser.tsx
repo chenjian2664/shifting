@@ -219,7 +219,7 @@ export async function run() {
     scroll.scrollTop = 500;
     await settle();
     assert(tab('memories').getBoundingClientRect().top === top, 'Tabs stay visible while scrolling');
-    const recipes = [...view.host.querySelectorAll<HTMLButtonElement>('.mem-tab')].find(button => button.textContent?.startsWith('Recipes'));
+    const recipes = [...view.host.querySelectorAll<HTMLButtonElement>('[aria-label="Kind"] button')].find(button => button.textContent?.startsWith('Recipes'));
     assert(recipes !== undefined, 'Recipe filter exists');
     recipes.click(); await settle();
     assert(view.host.querySelectorAll('.mem-row').length === 1, 'Filter applied');

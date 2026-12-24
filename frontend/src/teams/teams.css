@@ -90,7 +90,6 @@
   color: var(--foreground); font: inherit; font-weight: var(--font-weight-medium); cursor: pointer; }
 .cir-select:hover, .cir-select[aria-expanded="true"] { background: var(--hover); }
 .cir-select > svg { flex: none; color: var(--muted-foreground); }
-.sh-page-filters .atn-filters { margin-left: 0; }
 .cir-accounts { margin: 0 var(--space-1-5) 0 0; }
 .cir-days { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--foreground); font-size: var(--ui-font-size); }
 .cir-days input { width: 56px; height: var(--control-height-sm); box-sizing: border-box; padding: 0 var(--space-2); border: 1px solid var(--input); border-radius: var(--control-radius); font: inherit; }
@@ -118,8 +117,7 @@
 .cir-coverage__actions { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
 
 @container cir-work (width < 680px) {
-  .cir-work .sh-page-tabs { flex-direction: column; align-items: stretch; gap: var(--space-1); padding-bottom: var(--space-1); }
-  .cir-work .sh-page-tabs__list { flex-wrap: wrap; gap: 0 var(--space-3); }
+  .cir-work .sh-page-tabs { flex-direction: column; align-items: stretch; gap: var(--space-1); }
   .cir-work .sh-page-tabs__tools { flex: none; align-self: stretch; }
   .cir-person-select { margin-right: auto; }
   .cir-person-filter { right: auto; left: 0; }

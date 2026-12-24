@@ -35,6 +35,7 @@
   height: 11px;
 }
 
+.epic-tabs { flex: 1; }
 .epic-tabs__progress {
   color: var(--muted-foreground);
   font-family: var(--font-mono);
@@ -184,32 +185,7 @@
   .epic-view__toolbar::after { content: ''; }
 }
 
-.epic-view__filters {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-right: auto;
-}
-
-.epic-view__filters > button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted-foreground);
-  font: var(--action-font);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.epic-view__filters > button:is(:hover, .is-active) {
-  background: var(--accent);
-  color: var(--foreground);
-}
+.epic-view__filters { margin-right: auto; }
 
 .epic-view__filters > button > span {
   color: var(--muted-foreground);
@@ -337,28 +313,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-.epic-view__kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  padding: var(--space-1-5) var(--space-2);
-}
-
-.epic-view__kinds > button {
-  padding: var(--space-0-5) var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--muted-foreground);
-  font: var(--control-font);
-  cursor: pointer;
-}
-
-.epic-view__kinds > button.is-active {
-  border-color: var(--foreground);
-  background: var(--accent);
-  color: var(--foreground);
-}
+.epic-view__kinds { padding: var(--space-1-5) var(--space-2); }
 
 .epic-view__results {
   display: flex;

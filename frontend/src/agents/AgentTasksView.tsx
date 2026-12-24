@@ -1287,7 +1287,7 @@ export function AgentTaskList({
         <div className="agt-type-tabs">
           <div className="agt-tasks-head">
             <h1>Tasks</h1>
-            <div className="agt-tabs" role="tablist" aria-label="Task lists" onKeyDown={moveTab}>
+            <div className="agt-tabs" data-tabs="choice" role="tablist" aria-label="Task lists" onKeyDown={moveTab}>
               {([
                 ['active', 'Active', tasks.length - archivedCount + items.length, undefined],
                 ['archived', 'Archived', archivedCount, 'Tasks marked complete archive after 7 days. Idle tasks archive based on their pull request status.'],
@@ -1299,7 +1299,6 @@ export function AgentTaskList({
                   aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
                   data-task-list={id}
                   title={hint}
-                  className={`agt-tab${tab === id ? ' is-active' : ''}`}
                   onClick={() => switchTab(id)}
                 >
                   {label}<span className="agt-tab__count">{count}</span>
@@ -1312,7 +1311,7 @@ export function AgentTaskList({
               </button>
             )}
           </div>
-          <div className="agt-type-tabs__list" role="tablist" aria-label="Task types" onKeyDown={moveTab}>
+          <div className="agt-type-tabs__list" data-tabs="page" role="tablist" aria-label="Task types" onKeyDown={moveTab}>
             {TYPE_TABS.map((key) => {
               const matching = shelf.filter(item => inType(item, key));
               const count = key === 'linked' ? linkedShelf.length : matching.length;
@@ -1321,7 +1320,6 @@ export function AgentTaskList({
                 type="button"
                 role="tab"
                 aria-selected={type === key} tabIndex={type === key ? 0 : -1}
-                className={`agt-type-tab${type === key ? ' is-active' : ''}`}
                 onClick={() => switchType(key)}
               >
                 <span className={`agt-type-tab__icon is-${key}`}>{key === 'linked' ? <Link2 size={14} /> : <TaskTypeIcon type={key} />}</span>

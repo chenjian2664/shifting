@@ -182,30 +182,6 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* A segmented switch for the kind. */
-.rc-seg {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-0-5);
-}
-
-.rc-seg__item {
-  min-height: var(--control-height);
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--control-radius);
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-weight: var(--font-weight-medium);
-  line-height: 20px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.rc-seg__item:hover { background: var(--hover); color: var(--foreground); }
-.rc-seg__item[aria-selected="true"] { background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--border); color: var(--foreground); }
-
 .rc-chip {
   display: inline-flex;
   flex: none;
@@ -442,52 +418,8 @@
 /* The whole head reads as the field, so the input takes no ring; base.css's field ring outranks a bare class. */
 :root .rc-palette__input:focus-visible { outline: none; }
 
-.rc-modes {
-  display: inline-flex;
-  gap: var(--space-0-5);
-  padding: var(--space-0-5);
-  background: var(--fill);
-  border-radius: var(--radius-md);
-}
-.rc-modes button {
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  font: var(--control-font);
-  color: var(--muted-foreground);
-  padding: var(--space-1) var(--space-2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.rc-modes button.is-active {
-  font-weight: 500;
-  color: var(--foreground);
-  background: var(--background);
-  box-shadow: var(--shadow-xs), 0 0 0 0.5px var(--input);
-}
-
-.rc-scopes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1-5);
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--border);
-}
-.rc-scope {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  border: none;
-  border-radius: var(--radius-full);
-  padding: var(--space-1) var(--space-2);
-  font-size: var(--font-size-sm);
-  color: var(--foreground);
-  background: var(--fill);
-  cursor: pointer;
-}
-.rc-scope.is-active { color: var(--background); background: var(--foreground); }
-.rc-scope__count { font-size: var(--font-size-sm); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.rc-scope.is-active .rc-scope__count { color: color-mix(in srgb, var(--background) 80%, transparent); }
+.rc-scopes { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); }
+.rc-scope__count { font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 
 .rc-palette__list {
   padding: var(--space-1-5);

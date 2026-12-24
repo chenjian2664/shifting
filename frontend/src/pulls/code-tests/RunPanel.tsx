@@ -316,7 +316,7 @@ export default function RunPanel({
                   aria-label="Show only failed tests" title={failedOnly ? 'Showing only failed tests — click to show all' : 'Show only failed tests'}
                   onClick={() => setFailedOnly(value => !value)}><CircleX size={14} aria-hidden="true" /></button>
                 <span className="ct-run__divider" aria-hidden="true" />
-                <div className="ct-run__subtabs" role="tablist" aria-label="Run result" onKeyDown={moveTab}>
+                <div data-tabs="page" data-size="sm" role="tablist" aria-label="Run result" onKeyDown={moveTab}>
                   {(['tests', 'details'] as const).map(tab => (
                     <button key={tab} type="button" role="tab" aria-selected={subTab === tab} tabIndex={subTab === tab ? 0 : -1} onClick={() => setSubTab(tab)}>
                       {tab === 'tests' ? 'Tests' : 'Details'}
@@ -372,7 +372,7 @@ export default function RunPanel({
                     logFollows.current.follows = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
                   }}>
                     {failure !== undefined && failureText !== '' && <>
-                      <div className="ct-run__subtabs ct-run__log-tabs" role="tablist" aria-label="Run log views" onKeyDown={moveTab}>
+                      <div className="ct-run__log-tabs" data-tabs="page" data-size="sm" role="tablist" aria-label="Run log views" onKeyDown={moveTab}>
                         <button type="button" role="tab" aria-selected={failureShown} tabIndex={failureShown ? 0 : -1} onClick={() => setShowOutput(false)}>Failure</button>
                         <button type="button" role="tab" aria-selected={!failureShown} tabIndex={!failureShown ? 0 : -1} onClick={() => setShowOutput(true)}>Output</button>
                       </div>

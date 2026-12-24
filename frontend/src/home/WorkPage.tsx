@@ -187,9 +187,9 @@ function Work({ github }: { github: boolean }) {
     <div className="mw-page">
       <header className="mw-bar">
         <h1>My work</h1>
-        <div className="upfront__tabs" role="tablist" aria-label="Where work comes from" onKeyDown={moveTab}>
+        <div data-tabs="page" role="tablist" aria-label="Where work comes from" onKeyDown={moveTab}>
           {TABS.filter(({ id }) => id !== 'jira' || !hidden || jira.connected || onJira).map(({ id, name }) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} className={`upfront__tab${tab === id ? ' is-on' : ''}`}
+            <button key={id} type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
               onClick={() => { setTab(id); setOnly(null); select(null); }}>{name}</button>
           ))}
         </div>

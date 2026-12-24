@@ -513,9 +513,9 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
       {/* The mock keeps search and selection inside the commit column. */}
       <div className="cmt-search-row">
         {(isRemote || route.length > 0) && (
-          <div className="cmt-seg" role="group" aria-label="List">
+          <div data-tabs="choice" role="group" aria-label="List">
             {([['commits', 'Commits'], ['pulls', 'Pull requests']] as const).map(([key, label]) => (
-              <button type="button" key={key} className={listMode === key ? 'is-active' : ''} aria-pressed={listMode === key}
+              <button type="button" key={key} aria-pressed={listMode === key}
                 onClick={() => setListMode(key)}>
                 {label}
               </button>
@@ -781,11 +781,10 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
         </button>
         <span className="cmt-sync-text">{syncing ? 'syncing…' : commitSyncLabel(refreshStatus)}</span>
 
-        <div className="cmt-tabs" role="group" aria-label="Commit views">
+        <div className="cmt-tabs" data-tabs="page" role="group" aria-label="Commit views">
           <button
             type="button"
             aria-pressed={screen === 'commits' && commitsView === 'changes'}
-            className={`cmt-tab${screen === 'commits' && commitsView === 'changes' ? ' is-active' : ''}${canEditTarget ? '' : ' is-disabled'}`}
             disabled={!canEditTarget}
             onClick={() => {
               if (!canEditTarget) return;
@@ -802,7 +801,6 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
           <button
             type="button"
             aria-pressed={screen === 'commits' && commitsView === 'history'}
-            className={`cmt-tab${screen === 'commits' && commitsView === 'history' ? ' is-active' : ''}`}
             onClick={() => {
               setScreen('commits');
               setCommitsView('history');
@@ -814,7 +812,6 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
           <button
             type="button"
             aria-pressed={screen === 'tasks' || screen === 'flow'}
-            className={`cmt-tab${screen === 'tasks' || screen === 'flow' ? ' is-active' : ''}`}
             onClick={() => { setScreen('tasks'); setMenu(null); }}
           >
             Cherry pick

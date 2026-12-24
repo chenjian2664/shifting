@@ -380,10 +380,10 @@ export default function TeamsPage() {
         <ContributionCard key={directory.accountId} provider={directory.server.provider} accountId={directory.accountId} login={directory.accountLogin} />
 
         <div className="sh-page-tabs">
-          <nav className="sh-page-tabs__list" role="tablist" aria-label="Circle views"
+          <nav data-tabs="page" role="tablist" aria-label="Circle views"
             onKeyDown={event => arrowFocus(event, ['ArrowLeft', 'ArrowRight'], button => setTab(TABS[Number(button.dataset.index)][0]))}>
             {TABS.map(([id, label], index) => <button key={id} type="button" role="tab" data-index={index} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
-              title={`⌘${index + 1}`} className="sh-page-tabs__tab" onClick={() => setTab(id)}>
+              title={`⌘${index + 1}`} onClick={() => setTab(id)}>
               {label}{counts[id] !== undefined && <span className="sh-page-tabs__count">{counts[id]}</span>}
             </button>)}
           </nav>
@@ -415,17 +415,17 @@ export default function TeamsPage() {
         </div>
 
         {tab !== 'needs' && <div className="sh-page-filters">
-          <div className="atn-filters" role="group" aria-label="Period">
+          <div data-tabs="page" data-size="sm" role="group" aria-label="Period">
             {PERIODS.map(value => <button key={value} type="button" aria-pressed={period === value} title={`Past ${value} days`}
-              className={`atn-filter${period === value ? ' is-active' : ''}`} onClick={() => { setPeriod(value); setLimit(100); }}>{value}d</button>)}
-            <button type="button" aria-pressed={period === 'custom'} title="Custom period, 1–90 days" className={`atn-filter${period === 'custom' ? ' is-active' : ''}`}
+              onClick={() => { setPeriod(value); setLimit(100); }}>{value}d</button>)}
+            <button type="button" aria-pressed={period === 'custom'} title="Custom period, 1–90 days"
               onClick={() => setPeriod('custom')}>Custom</button>
           </div>
           {period === 'custom' && <label className="cir-days">Past<input type="number" min={1} max={90} value={customDays} aria-label="Past days, 1 to 90"
             onChange={event => { const value = Math.round(Number(event.target.value)); if (value >= 1 && value <= 90) { setCustomDays(value); setLimit(100); } }} />days</label>}
           {tab === 'activity' && (metric === null
-            ? <div className="atn-filters" role="group" aria-label="Activity type">
-              {ACTIVITY_TYPES.map(([id, label]) => <button key={id} type="button" aria-pressed={type === id} className={`atn-filter${type === id ? ' is-active' : ''}`}
+            ? <div data-tabs="page" data-size="sm" role="group" aria-label="Activity type">
+              {ACTIVITY_TYPES.map(([id, label]) => <button key={id} type="button" aria-pressed={type === id}
                 onClick={() => { setType(id); setLimit(100); }}>{label}</button>)}
             </div>
             : <span className="cir-metric-chip">From Insights: <span className="cir-strong">{METRICS[metric]}</span>
@@ -474,9 +474,9 @@ export default function TeamsPage() {
 /** Circles belong to one account at a time; a single account needs no choice. */
 function Accounts({ directories, current, onSelect }: { directories: TeamDirectory[]; current: number; onSelect: (accountId: number) => void }) {
   if (directories.length < 2) return null;
-  return <div className="atn-filters cir-accounts" role="group" aria-label="Account">
+  return <div className="cir-accounts" data-tabs="page" data-size="sm" role="group" aria-label="Account">
     {directories.map(item => <button key={item.accountId} type="button" aria-pressed={item.accountId === current} title={item.server.webBaseUrl}
-      className={`atn-filter${item.accountId === current ? ' is-active' : ''}`} onClick={() => onSelect(item.accountId)}>
+      onClick={() => onSelect(item.accountId)}>
       {item.accountLogin} · {providerName(item.server)}
     </button>)}
   </div>;

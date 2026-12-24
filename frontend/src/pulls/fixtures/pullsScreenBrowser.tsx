@@ -1142,7 +1142,7 @@ export async function runListSearch(): Promise<string> {
     .map(row => (row.textContent ?? '').replace(/\s*#\d+$/, '').trim());
   /** The strip shows as many filters as the measured pane fits; the rest live in the ⋯ menu. */
   const pickTab = async (label: string) => {
-    const tab = () => [...host.querySelectorAll<HTMLButtonElement>('.pulls-tab')].find(entry => entry.textContent === label);
+    const tab = () => [...host.querySelectorAll<HTMLButtonElement>('.pulls-toolbar__tabs > button')].find(entry => entry.textContent === label);
     if (tab() === undefined) {
       host.querySelector<HTMLButtonElement>('.pulls-tab-more')?.click();
       await settle();
@@ -1166,8 +1166,8 @@ export async function runListSearch(): Promise<string> {
       repositoryScope={{ workspaceId: 'workspace', repository: 'owner/repo' }} />));
     render();
     await until(() => titles().length > 0, 'Open must show its pull requests by default');
-    assert(host.querySelector('.pulls-tab')?.textContent === 'Open'
-      && host.querySelector('.pulls-tab[aria-selected="true"]')?.textContent === 'Open', 'Open must be the first and initially selected tab');
+    assert(host.querySelector('.pulls-toolbar__tabs > button')?.textContent === 'Open'
+      && host.querySelector('.pulls-toolbar__tabs > [aria-selected="true"]')?.textContent === 'Open', 'Open must be the first and initially selected tab');
     assert(titles().join('|') === 'Authored by bob|Requested of bob', `Open must show all open pull requests, but found ${titles().join('|')}`);
     const more = fixtureElement<HTMLButtonElement>('.pulls-tab-more', host);
     more.click(); await settle();
@@ -1181,7 +1181,7 @@ export async function runListSearch(): Promise<string> {
       assert(hint !== null && /^⌥⌘[1-6]$/.test(hint), 'Filter hints must include Option and Command');
       window.dispatchEvent(new KeyboardEvent('keydown', { metaKey: true, altKey: true, code: `Digit${hint.at(-1)}`, cancelable: true }));
       await settle();
-      assert(host.querySelector('.pulls-tab[aria-selected="true"]')?.textContent === label, `The displayed ${hint} must select ${label}`);
+      assert(host.querySelector('.pulls-toolbar__tabs > [aria-selected="true"]')?.textContent === label, `The displayed ${hint} must select ${label}`);
     }
     await settle();
     const drawn = numberReads;

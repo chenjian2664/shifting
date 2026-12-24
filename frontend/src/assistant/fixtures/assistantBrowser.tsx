@@ -2524,7 +2524,7 @@ async function staysOnWhatTheAssistantHandled(): Promise<void> {
     element<HTMLButtonElement>('.upfront__tab.is-decide', view.host, 'The window has a Decide tab').click();
     await until(() => view.host.querySelectorAll('.handled__item').length > 0, 'The list is open by itself');
     assert(view.host.querySelector('[aria-label="All caught up"]') !== null && view.line().textContent?.includes('Hide') === true, 'It is under the card that says so');
-    assert(timers.tick() === 0 && view.host.querySelector('.upfront__tab.is-decide.is-on') !== null, 'Decide does not hand over to Today while there is something to read');
+    assert(timers.tick() === 0 && view.host.querySelector('.upfront__tab.is-decide[aria-selected="true"]') !== null, 'Decide does not hand over to Today while there is something to read');
     element<HTMLButtonElement>('.rv-line__fold', view.line(), 'It can be hidden').click();
     await settle();
     assert(view.line().querySelector('.handled__item') === null, 'Hidden, it is one line');

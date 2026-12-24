@@ -443,7 +443,7 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
           event.stopPropagation();
           setSharing(false);
         }}>
-          <span role="group" aria-label="Who to ask">
+          <span data-tabs="choice" data-size="sm" role="group" aria-label="Who to ask">
             {agents.map(agent => <button key={agent} type="button" aria-pressed={agent === to}
               onClick={() => threads.setAsk?.(threadKey, { to: agent })}>{AGENT_NAMES[agent]}</button>)}
           </span>

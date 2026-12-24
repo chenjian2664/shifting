@@ -210,7 +210,7 @@ function CommentBox({ className = '', value, repository, suggestion, preview, on
     {destination && <div className="agt-compose__to">{destination}</div>}
     <div className="comment-box__frame">
       <div className="comment-box__bar">
-        <div className="comment-box__tabs" role="tablist" aria-label="Comment" onKeyDown={event => { if (focusTab(event)) onPreviewChange(!preview); }}>
+        <div className="comment-box__tabs" data-tabs="page" role="tablist" aria-label="Comment" onKeyDown={event => { if (focusTab(event)) onPreviewChange(!preview); }}>
           {tab('Write', !preview, () => {
             onPreviewChange(false);
             requestAnimationFrame(() => textareaRef.current?.focus());

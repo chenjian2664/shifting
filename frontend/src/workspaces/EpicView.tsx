@@ -267,9 +267,9 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
         </div>
       )}
       <div className="epic-view__toolbar">
-        <div className="epic-view__filters" role="group" aria-label="Work to show">
+        <div className="epic-view__filters" data-tabs="page" data-size="sm" role="group" aria-label="Work to show">
           {SHOWN.map((value) => (
-            <button type="button" key={value} className={filter === value ? 'is-active' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+            <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
               {value === 'ALL' ? 'All' : STATE_WORDS[value]}<span>{value === 'ALL' ? shown.length : shown.filter((item) => item.state === value).length}</span>
             </button>
           ))}
@@ -291,9 +291,9 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
               value={candidates.query} onChange={(event) => candidates.setQuery(event.target.value)} />
             <IconButton label="Close Add existing" title="Close" onClick={() => setAdding(false)}><X size={14} /></IconButton>
           </label>
-          <div className="epic-view__kinds" role="group" aria-label="Kind of work to find">
+          <div className="epic-view__kinds" data-tabs="page" data-size="sm" role="group" aria-label="Kind of work to find">
             {FINDING.map(([value, label]) => (
-              <button type="button" key={value} className={finding === value ? 'is-active' : ''} aria-pressed={finding === value} onClick={() => setFinding(value)}>{value === 'ISSUE' ? `${provider} issues` : label}</button>
+              <button type="button" key={value} aria-pressed={finding === value} onClick={() => setFinding(value)}>{value === 'ISSUE' ? `${provider} issues` : label}</button>
             ))}
           </div>
           <div className="epic-view__results">

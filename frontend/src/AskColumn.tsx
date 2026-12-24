@@ -573,9 +573,9 @@ function Earlier({ conversations, current, onChoose }: { conversations: Assistan
   return <div className="ask-body"><div className="ask-in ask-history">
     <label className="ask-search"><Search size={16} aria-hidden="true" />
       <input type="search" placeholder="Search conversations" aria-label="Search conversations" value={search} onChange={event => setSearch(event.target.value)} /></label>
-    <div className="web-choices" role="group" aria-label="Show">
-      <button type="button" className="web-choices__option" aria-pressed={!all} onClick={() => setAll(false)}>About pages</button>
-      <button type="button" className="web-choices__option" aria-pressed={all} onClick={() => setAll(true)}>All</button>
+    <div className="web-choices" data-tabs="choice" role="group" aria-label="Show">
+      <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>About pages</button>
+      <button type="button" aria-pressed={all} onClick={() => setAll(true)}>All</button>
     </div>
     <div>
       {days.map(group => <div key={group.day}>

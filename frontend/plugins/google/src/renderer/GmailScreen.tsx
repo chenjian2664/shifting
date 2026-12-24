@@ -214,7 +214,7 @@ export default function GmailScreen() {
         <input aria-label="Search mail" placeholder="Search mail" value={typed} className={query ? 'is-query' : ''} onChange={event => setTyped(event.target.value)} />
         {typed && <button type="button" className="gw-clear" aria-label="Clear search" onClick={clear}><X aria-hidden="true" /></button>}
       </form>
-      <div className="gw-seg" role="group" aria-label="Show">
+      <div data-tabs="choice" role="group" aria-label="Show">
         {FILTERS.map(item => <button type="button" key={item.label} aria-pressed={filter === item.label} onClick={() => setFilter(item.label)}>{item.label}</button>)}
       </div>
     </div>

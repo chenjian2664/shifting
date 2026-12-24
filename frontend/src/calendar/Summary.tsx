@@ -89,10 +89,10 @@ export function SummaryPanel(props: SummaryProps) {
       <div className="cal-sum__head">
         <button type="button" className="cal-step" title="Back" aria-label="Back" onClick={props.onBack}><ChevronLeft size={16} aria-hidden="true" /></button>
         <h2>Summary</h2>
-        <div className="cal-seg" role="tablist" aria-label="Summary span" onKeyDown={moveTab}>
+        <div data-tabs="page" data-size="sm" role="tablist" aria-label="Summary span" onKeyDown={moveTab}>
           {SPANS.map(each => (
             <button key={each.span} type="button" role="tab" id={`${panelId}-${each.span}`} aria-controls={panelId} aria-selected={span === each.span}
-              ref={span === each.span ? props.spanTab : undefined} tabIndex={span === each.span ? 0 : -1} className="cal-seg__item" onClick={() => props.onSpan(each.span)}>
+              ref={span === each.span ? props.spanTab : undefined} tabIndex={span === each.span ? 0 : -1} onClick={() => props.onSpan(each.span)}>
               {each.label}
             </button>
           ))}

@@ -106,20 +106,6 @@ button.shared-talk__button:hover, .shared-talk__count:hover { background: var(--
 
 /* A thread's card cuts off what runs past it, so the list opens in place. */
 .pr-private-people { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1-5); padding-bottom: var(--space-1-5); }
-.pr-private-people > [role="group"] { display: flex; flex-wrap: wrap; gap: var(--space-0-5); }
-.pr-private-people > [role="group"] > button {
-  height: 28px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--muted-foreground);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--ui-font-size);
-}
-.pr-private-people > [role="group"] > button:hover { background: color-mix(in oklab, var(--muted) 70%, transparent); color: var(--foreground); }
-.pr-private-people > [role="group"] > button[aria-pressed="true"] { background: var(--muted); color: var(--foreground); }
 :is(.pr-private-people, .thread-desk .agt-compose) > .shared-talk__away { display: none; }
 :is(.pr-private-people, .thread-desk .agt-compose) > .shared-talk__panel { position: static; width: 100%; box-shadow: none; }
 

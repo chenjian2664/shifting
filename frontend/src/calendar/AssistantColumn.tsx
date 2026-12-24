@@ -82,11 +82,11 @@ export function AssistantColumn({ conversation, chat, sending, history, onHistor
         <Sparkle size={16} className="cal-ai" aria-hidden="true" />
         <h2 className="cal-talk__title">Assistant</h2>
         <span className="cal-sum__grow" />
-        <div className="cal-seg" role="tablist" aria-label="Assistant view" onKeyDown={moveTab}>
+        <div data-tabs="page" data-size="sm" role="tablist" aria-label="Assistant view" onKeyDown={moveTab}>
           <button type="button" role="tab" id={`${panelId}-chat`} aria-controls={panelId} aria-selected={!history}
-            tabIndex={history ? -1 : 0} className="cal-seg__item" onClick={() => onHistory(false)}>Chat</button>
+            tabIndex={history ? -1 : 0} onClick={() => onHistory(false)}>Chat</button>
           <button type="button" role="tab" id={`${panelId}-history`} aria-controls={panelId} aria-selected={history}
-            tabIndex={history ? 0 : -1} className="cal-seg__item" onClick={() => onHistory(true)}>History</button>
+            tabIndex={history ? 0 : -1} onClick={() => onHistory(true)}>History</button>
         </div>
         <button type="button" className="cal-step" title="New conversation" aria-label="New conversation" onClick={() => open(crypto.randomUUID())}>
           <SquarePen size={16} aria-hidden="true" />

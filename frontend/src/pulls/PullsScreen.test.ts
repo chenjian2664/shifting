@@ -400,19 +400,12 @@ describe('overflow menu', () => {
 });
 
 describe('the strip never overflows its row', () => {
-  it('marks selection without changing tab widths', () => {
-    expect(tabsMarkup('req')).toContain('aria-selected="true"');
-    expect(declarations('.pulls-tab[aria-selected=\'true\']')).toEqual(
-      expect.arrayContaining(['background: var(--accent)', 'color: var(--foreground)']),
-    );
-    expect(properties('.pulls-tab[aria-selected=\'true\']')).not.toContain('font-weight');
-    expect(declarations('.pulls-tab')).toEqual(
-      expect.arrayContaining(['flex: none', 'padding: var(--space-1) var(--space-2)', 'border-radius: var(--radius-sm)', 'font-size: var(--ui-font-size)', 'font-weight: var(--font-weight-medium)']),
-    );
+  it('marks the chosen filter as every strip of tabs does', () => {
+    expect(tabsMarkup('req')).toMatch(/data-tabs="page" role="tablist".*aria-selected="true"/);
   });
 
   it('lets only the spacer give, so the trailing buttons stay on screen', () => {
-    for (const selector of ['.pulls-toolbar__filters', '.pulls-toolbar__tabs', '.pulls-tab', '.pulls-tab-more']) {
+    for (const selector of ['.pulls-toolbar__filters', '.pulls-toolbar__tabs', '.pulls-tab-more']) {
       expect(declarations(selector), selector).toContain('flex: none');
     }
     expect(declarations('.pulls-toolbar__spacer')).toEqual(expect.arrayContaining(['flex: 1', 'min-width: 6px']));

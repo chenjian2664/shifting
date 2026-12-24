@@ -247,9 +247,7 @@ const TAB_ICONS: Record<PullTab, LucideIcon> = {
 
 /**
  * The pull-request list filters: as many tabs as the pane fits, the rest
- * behind an overflow menu. Its own component rather than the segmented
- * control the issue list still uses, because only this one has to decide how
- * many of its filters are on screen.
+ * behind an overflow menu.
  */
 export function PullFilterTabs({ tab, searching, counts, width, panelId, onSelect }: {
   tab: PullTab;
@@ -283,12 +281,11 @@ export function PullFilterTabs({ tab, searching, counts, width, panelId, onSelec
 
   return (
     <div className="pulls-toolbar__filters" ref={filters}>
-      <div className="pulls-toolbar__tabs" role="tablist" aria-label="Pull request filters" onKeyDown={moveSelection}>
+      <div className="pulls-toolbar__tabs" data-tabs="page" role="tablist" aria-label="Pull request filters" onKeyDown={moveSelection}>
         {shown.map(item => (
           <button
             key={item.key}
             id={`${panelId}-${item.key}`}
-            className="pulls-tab"
             type="button"
             role="tab"
             aria-selected={!searching && item.key === tab}
@@ -301,7 +298,7 @@ export function PullFilterTabs({ tab, searching, counts, width, panelId, onSelec
         ))}
       </div>
       <button
-        className={`pulls-tab-more${menuOpen ? ' is-open' : ''}`}
+        className="pulls-tab-more"
         type="button"
         title="More filters"
         aria-label="More filters"

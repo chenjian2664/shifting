@@ -49,13 +49,13 @@ export default function WorkspaceBar({ workspace, tab, relatedWorkspaceId, tasks
         </span>
       </span>
       <StarButton card={workspaceCard(workspace)} />
-      <nav className="ws-bar__tabs" aria-label="Workspace navigation">
+      <nav className="ws-bar__tabs" data-tabs="page" aria-label="Workspace navigation">
         {TABS.map(each => {
           const current = relatedWorkspaceId === null && (tab === each.tab || each.tab === 'issues' && tab === 'jira');
           const disabled = each.tab === 'commits' && !workspaceHasReadableCode(workspace);
           const waiting = count(each.tab);
           return (
-            <button key={each.tab} type="button" className={`ws-bar__tab${current ? ' is-on' : ''}`}
+            <button key={each.tab} type="button"
               aria-current={current ? 'page' : undefined} disabled={disabled}
               aria-label={waiting > 0 ? `${each.label}, ${waiting} need you` : each.label}
               title={disabled ? 'Available after the repository is cloned.' : each.label}

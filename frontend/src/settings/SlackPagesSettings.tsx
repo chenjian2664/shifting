@@ -153,8 +153,10 @@ export default function SlackPagesSettings() {
         </div>
         <div className="sgs-row sgs-wrap">
           <label className="sgs-find"><Search size={14} aria-hidden="true" /><input value={find} placeholder="Find a channel" aria-label="Find a channel" onChange={event => setFind(event.target.value)} /></label>
-          {(['ALL', 'MENTIONS', 'EVERY_MESSAGE', 'CATCH_UP', 'OFF'] as Filter[]).map(option => <button key={option} type="button" aria-pressed={filter === option}
-            className={`sgs-chip${filter === option ? ' is-on' : ''}`} onClick={() => setFilter(option)}>{option === 'ALL' ? 'All' : REACH[option]}<span>{counts[option]}</span></button>)}
+          <div className="sgs-filters" data-tabs="page" data-size="sm" role="group" aria-label="Channels to show">
+            {(['ALL', 'MENTIONS', 'EVERY_MESSAGE', 'CATCH_UP', 'OFF'] as Filter[]).map(option => <button key={option} type="button" aria-pressed={filter === option}
+              onClick={() => setFilter(option)}>{option === 'ALL' ? 'All' : REACH[option]}<span>{counts[option]}</span></button>)}
+          </div>
         </div>
         <div className="sgs-box sgs-table" role="table" aria-label="Channels">
           {selected.size > 0 && <div className="sgs-trow is-head">

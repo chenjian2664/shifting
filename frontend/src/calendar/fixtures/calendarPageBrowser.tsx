@@ -13,7 +13,7 @@
  */
 import { composerReads } from '../../fixtures/composerReads';
 import { flushSync } from 'react-dom';
-import { assert, button, changeInput, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
 import { runningReviewFixture } from '../../pulls/agent-review/fixtures/review';
@@ -265,7 +265,8 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
     const box = host.querySelector('.cal-ask .agt-compose__box')?.getBoundingClientRect();
     assert(box !== undefined && box.right - send.right < 24 && box.bottom - send.bottom < 24, `Send sits at the composer's bottom right: ${send.right} of ${box?.right}`);
     const [day, week] = [button('Day', host), button('Week', host)];
-    assert(getComputedStyle(day).backgroundColor !== getComputedStyle(week).backgroundColor, 'The chosen view stands out from the others');
+    assert(getComputedStyle(day).color !== getComputedStyle(week).color && parseFloat(getComputedStyle(element('[aria-label="Calendar view"]', host), '::before').width) > 0,
+      'The chosen view stands out from the others');
     assert(host.querySelector<HTMLElement>('.cal-top')?.getBoundingClientRect().height === 40, `The header is the window row's height: ${host.querySelector('.cal-top')?.getBoundingClientRect().height}`);
     button('Hide the right column', host).click();
     await until(() => host.querySelector('.cal-col') === null, 'The right column folds away');

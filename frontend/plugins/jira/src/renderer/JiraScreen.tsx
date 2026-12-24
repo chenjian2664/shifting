@@ -155,7 +155,7 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
   return <div className="jira-screen">
     <header className="jira-header">
       <h1><JiraIcon size={16} />Jira</h1>
-      <nav className="jira-tabs" aria-label="Jira views">
+      <nav data-tabs="page" aria-label="Jira views">
         <button type="button" aria-current={view === 'current' ? 'page' : undefined} onClick={() => chooseView('current')}>Open{view === 'current' && <span className="jira-tabs__count">{scopedIssues.filter(issue => issue.status.category !== 'done').length}</span>}</button>
         <button type="button" aria-current={view === 'completed' ? 'page' : undefined} onClick={() => chooseView('completed')}>Completed</button>
       </nav>
@@ -173,7 +173,7 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
       </div>
       <div className="jira-search"><Search size={14} aria-hidden="true" /><input ref={search} type="search" aria-label="Search tickets" placeholder="Search tickets" value={query} onChange={event => setQuery(event.target.value)} /><kbd aria-hidden="true">/</kbd></div>
       <span className="jira-muted jira-count-label">{count}</span>
-      {view === 'current' && <div className="jira-layout" role="group" aria-label="Ticket layout">
+      {view === 'current' && <div className="jira-layout" data-tabs="choice" role="group" aria-label="Ticket layout">
         <button type="button" aria-label="List view" title="List" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><List size={14} /></button>
         <button type="button" aria-label="Board view" title="Board" aria-pressed={layout === 'board'} onClick={() => setLayout('board')}><Columns3 size={14} /></button>
       </div>}

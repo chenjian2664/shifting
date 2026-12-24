@@ -22,10 +22,6 @@
 
 .jira-header { flex: none; display: flex; align-items: center; gap: var(--space-4); height: 52px; padding: 0 var(--space-6); border-bottom: var(--divider-width, 0.5px) solid var(--border); box-sizing: border-box; }
 .jira-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--font-size-xl); line-height: 24px; font-weight: var(--font-weight-semibold); white-space: nowrap; }
-.jira-tabs { align-self: stretch; display: flex; gap: var(--space-4); margin-left: var(--space-2); }
-.jira-tabs button { display: flex; align-items: center; gap: var(--space-1-5); margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted-foreground); font: inherit; font-weight: var(--font-weight-medium); white-space: nowrap; cursor: pointer; }
-.jira-tabs button:hover { color: var(--foreground); }
-.jira-tabs button[aria-current=page] { border-bottom-color: var(--foreground); color: var(--foreground); }
 .jira-tabs__count { padding: 0 var(--space-2); border-radius: var(--radius-full); background: var(--muted); color: var(--foreground); font-size: var(--font-size-sm); line-height: 18px; font-variant-numeric: tabular-nums; }
 .jira-header__updated { white-space: nowrap; }
 
@@ -52,10 +48,7 @@
 .jira-search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: var(--foreground); font: inherit; }
 .jira-search kbd { padding: 0 var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted-foreground); font: var(--code-font-size) var(--font-mono); }
 .jira-count-label { margin-left: auto; white-space: nowrap; }
-.jira-layout { display: flex; flex: none; padding: var(--space-0-5); gap: var(--space-0-5); border-radius: var(--radius-md); background: var(--muted); }
-.jira-layout button { display: inline-flex; align-items: center; justify-content: center; width: var(--control-height-sm); height: var(--control-height-sm); padding: 0; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--action-foreground); cursor: pointer; }
-.jira-layout button:hover { color: var(--foreground); }
-.jira-layout button[aria-pressed=true] { background: var(--background); color: var(--foreground); box-shadow: var(--shadow-xs); }
+.jira-layout > [aria-pressed] { width: var(--control-height-sm); padding: 0; }
 
 /* Menus and popovers. */
 .jira-pop { position: absolute; top: calc(100% + var(--space-1-5)); left: 0; z-index: 20; min-width: 180px; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-lg); box-sizing: border-box; background: var(--popover); box-shadow: var(--shadow-lg); animation: jira-fade 0.12s; }

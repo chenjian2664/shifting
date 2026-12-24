@@ -118,9 +118,9 @@ export default function CreateEpicDialog({ workspaceId, marked, jiraConnected, o
         <h2 id={titleId} className="sh-confirm-dialog__title">Create Epic</h2>
         <button type="button" className="create-epic__close" aria-label="Close Create Epic" title="Close (Esc)" disabled={creating} onClick={onClose}><X size={16} aria-hidden="true" /></button>
       </header>
-      <div className="create-epic__tabs" role="group" aria-label="How to create the Epic">
-        <button type="button" className={mode === 'talk' ? 'is-active' : ''} aria-pressed={mode === 'talk'} onClick={() => setMode('talk')}>Talk it through</button>
-        <button type="button" className={mode === 'manual' ? 'is-active' : ''} aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}>Create yourself</button>
+      <div className="create-epic__tabs" data-tabs="choice" role="group" aria-label="How to create the Epic">
+        <button type="button" aria-pressed={mode === 'talk'} onClick={() => setMode('talk')}>Talk it through</button>
+        <button type="button" aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}>Create yourself</button>
       </div>
       {mode === 'talk'
         ? <Talk workspaceId={workspaceId} busy={creating} onCreate={createLocal} onEdit={(draft) => {
@@ -129,9 +129,9 @@ export default function CreateEpicDialog({ workspaceId, marked, jiraConnected, o
           setMode('manual');
         }} />
         : <>
-          <div className="create-epic__sources" role="group" aria-label="Create the Epic from">
+          <div className="create-epic__sources" data-tabs="page" data-size="sm" role="group" aria-label="Create the Epic from">
             {sources.map(([value, label]) => (
-              <button type="button" key={value} className={source === value ? 'is-active' : ''} aria-pressed={source === value} onClick={() => setSource(value)}>{label}</button>
+              <button type="button" key={value} aria-pressed={source === value} onClick={() => setSource(value)}>{label}</button>
             ))}
           </div>
           {source === 'LOCAL'

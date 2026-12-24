@@ -266,10 +266,10 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
             <label><input type="checkbox" checked={switches.development} disabled={busy}
               onChange={event => saveSwitches({ reviews: switches.reviews, development: event.target.checked })} />Development tasks</label>
           </div>
-          <div className="mem-page-tabs" role="tablist" aria-label="Memory sections">
+          <div className="mem-page-tabs" data-tabs="page" role="tablist" aria-label="Memory sections">
             {TABS.map(([id, label], index) => <button type="button" key={id} id={`mem-tab-${id}`} role="tab"
               aria-selected={tab === id} aria-controls={`mem-panel-${id}`} tabIndex={tab === id ? 0 : -1}
-              className={`mem-page-tab${tab === id ? ' is-active' : ''}`} onClick={() => setTab(id)}
+              onClick={() => setTab(id)}
               onKeyDown={event => {
                 const next = event.key === 'ArrowRight' ? (index + 1) % TABS.length
                   : event.key === 'ArrowLeft' ? (index + TABS.length - 1) % TABS.length
@@ -339,9 +339,9 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
 
           {tab === 'memories' && <section className="mem-section" aria-label="Memories">
             {memories.length > 0 && <div className="mem-section__bar">
-              <div className="mem-tabs" role="group" aria-label="Kind">
+              <div data-tabs="choice" role="group" aria-label="Kind">
                 {(['ALL', ...KINDS] as MemoryKindFilter[]).map(value => <button type="button" key={value} aria-pressed={kind === value}
-                  className={`mem-tab${kind === value ? ' is-on' : ''}`} onClick={() => setKind(value)}>
+                  onClick={() => setKind(value)}>
                   {value === 'ALL' ? 'All' : KIND_LABEL[value].many} <span className="mem-muted">{value === 'ALL' ? memories.length : count(memory => memory.kind === value)}</span>
                 </button>)}
               </div>

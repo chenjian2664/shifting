@@ -58,10 +58,12 @@ html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .ide-toolbar button svg { color: var(--vscode-icon-foreground); }
 .ide-files.ct-files { width: 100%; height: 100%; background: var(--ide-bar); }
 .ide-files .ct-files__head { border-color: var(--ide-edge); }
-.ide-files .ct-scope { flex-wrap: wrap; gap: var(--space-0-5); }
-.ide-files .ct-scope button { padding: var(--space-0-5) var(--space-1-5); font: var(--control-font); color: var(--ide-fg); }
-.ide-files .ct-scope__count, .ide-language-status { font-size: var(--font-size-sm); }
-.ide-files .ct-scope button[aria-pressed='true'] { color: var(--ide-fg); background: var(--vscode-list-inactiveSelectionBackground); border-color: var(--ide-edge); }
+.ct-scope { display: flex; min-width: 0; flex: 1; flex-wrap: wrap; gap: var(--space-0-5); }
+.ct-scope button { display: inline-flex; min-width: 0; min-height: var(--control-height-sm); align-items: center; gap: var(--space-1); border: 1px solid transparent; border-radius: var(--control-radius); background: transparent; color: var(--ide-fg);
+  padding: var(--space-0-5) var(--space-1-5); font: var(--control-font); white-space: nowrap; cursor: pointer; }
+.ct-scope button[aria-pressed='true'] { border-color: var(--ide-edge); background: var(--vscode-list-inactiveSelectionBackground); }
+.ct-scope__count { flex: none; color: var(--muted-foreground); }
+.ct-scope__count, .ide-language-status { font-size: var(--font-size-sm); }
 .ide-file-actions { display: flex; gap: var(--space-2); padding: var(--space-1) var(--space-3); }
 .ide-file-actions button { display: flex; border: 0; background: transparent; color: var(--vscode-icon-foreground); cursor: pointer; padding: var(--space-0-5); }
 .ide-file-actions button:disabled { opacity: .4; cursor: default; }

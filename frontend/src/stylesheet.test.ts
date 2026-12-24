@@ -75,8 +75,26 @@ it('ends every rule behind a :has() in a class', () => {
   expect(files.flatMap(file => wideRules(readFileSync(file, 'utf8')).map(rule => `${file}: ${rule}`))).toEqual([]);
 });
 
+/** The app's own sheets. The editor's window and a report in its frame are other documents, with a look of their own. */
+const sheets = globSync('{src,packages/ui/src,plugins/*/src}/**/*.css', { exclude: ['src/ide/**', 'src/artifacts/**'] }).map(file => [file, readFileSync(file, 'utf8')]);
+
 /** Every rule that holds declarations, by its selector. */
 const rules = (css: string) => [...css.replace(/\/\*.*?\*\//gs, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+
+/**
+ * What is pointed at or chosen but filled with a color of its own, which a ground of that color hides, or a tint that is paler than what the pointer
+ * is over. A menu's rows lie on the menu, whose ground is known, and the work list marks the open task's chip in green.
+ */
+const solidFills = (css: string) => rules(css).filter(({ selector, body }) => !selector.includes('menu') && selector !== '.slate-wchip[aria-current]'
+  && /background(?:-color)?:\s*var\(--(?:fill|accent|muted|secondary|brand-subtle|info-subtle)\)/.test(body)
+  && split(selector, /,/).some(each => /:hover|\[aria-(?:selected|pressed|current|checked)|\.is-(?:on|active|selected|current|picked)\b/.test(each.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '')))).map(({ selector }) => selector);
+
+it('fills what is pointed at or chosen with a layer that shows on every ground', () => {
+  expect(solidFills('.a:hover { background: var(--accent); } .b, .a.is-on { color: red; background: var(--fill) } .a[aria-pressed="true"] { background: var(--brand-subtle); }')).toEqual(['.a:hover', '.b, .a.is-on', '.a[aria-pressed="true"]']);
+  expect(solidFills('.a:hover { background: var(--hover); } .a:not(:hover, .is-on) { background: var(--fill); } .a-menu__item:hover { background: var(--accent); }')).toEqual([]);
+
+  expect(sheets.flatMap(([file, css]) => solidFills(css).map(rule => `${file}: ${rule}`))).toEqual([]);
+});
 
 /** A control's own ring for the keyboard's place. A field lights its edge up instead. */
 const ownRings = (css: string) => rules(css).filter(({ selector, body }) => split(selector, /,/).every(each => /.:focus(?:-visible)?$/.test(each))
@@ -86,7 +104,6 @@ const ownRings = (css: string) => rules(css).filter(({ selector, body }) => spli
 const overRing = (css: string) => rules(css).filter(({ selector, body }) => /(?:^|[;\s])outline:(?!\s*(?:none|0)\s*(?:;|$))/.test(body)
   && split(selector, /,/).some(each => /\[aria-(?:selected|pressed|current|checked)|\.is-(?:on|open|active|selected|current|picked)\b/.test(each) && !each.includes(':focus-visible'))).map(({ selector }) => selector);
 
-// The editor's window and a report in its frame are other documents, with a look of their own.
 it('rings the keyboard’s place in one way', () => {
   expect(ownRings('.a:focus-visible { outline: 2px solid red; } .a, .b:focus { color: red; } .a:focus { color: red; box-shadow: 0 0 0 3px red }')).toEqual(['.a:focus-visible', '.a:focus']);
   expect(readFileSync('src/css/base.css', 'utf8')).toContain('\n:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }');
@@ -97,10 +114,7 @@ it('rings the keyboard’s place in one way', () => {
 
   expect(overRing(".a[aria-pressed='true'] { outline: 1px solid red; } .a.is-open:not(:focus-visible) { outline: 1px solid red; } .a.is-opened { outline: 1px solid red; } .a.is-on { outline: none; }")).toEqual([".a[aria-pressed='true']"]);
 
-  expect(globSync('{src,packages/ui/src,plugins/*/src}/**/*.css', { exclude: ['src/ide/**', 'src/artifacts/**'] }).flatMap(file => {
-    const css = readFileSync(file, 'utf8');
-    return [...ownRings(css), ...overRing(css)].map(rule => `${file}: ${rule}`);
-  })).toEqual([]);
+  expect(sheets.flatMap(([file, css]) => [...ownRings(css), ...overRing(css)].map(rule => `${file}: ${rule}`))).toEqual([]);
 });
 
 /** What styles any element by any other before it, as `> * + *` does. */

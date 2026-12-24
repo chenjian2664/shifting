@@ -40,7 +40,7 @@ export default function HostingOnboarding({ onSaved, embedded = false }: { onSav
     onSaved();
   }, [refresh, onSaved]);
   return <div className="hosting-onboarding">
-    <div className="hosting-tabs" aria-label="Code hosting provider">
+    <div className="hosting-tabs" data-tabs="choice" role="group" aria-label="Code hosting provider">
       {PROVIDERS.map(({ value, label }) => <button key={value} type="button" aria-pressed={provider === value} onClick={() => setProvider(value)}>
         {label}{connected.includes(value) && <Check size={14} aria-label="connected" />}
       </button>)}

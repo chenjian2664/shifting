@@ -60,7 +60,7 @@ describe('watched repository workspace UI', () => {
     expect(workspaceSidebar).toContain('aria-label="contributor/project, switch workspace"');
     expect(workspaceSidebar).toContain('aria-label="upstream/project"');
     expect(workspaceSidebar).not.toContain('contributor.png');
-    expect(bar).toContain('class="ws-bar__tab is-on" aria-current="page"');
+    expect(bar).toMatch(/aria-current="page"[^>]*>Overview</);
     expect(bar).toContain('>project</span>');
   });
 

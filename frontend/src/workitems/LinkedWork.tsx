@@ -134,7 +134,7 @@ export function CloseRuleCard({ work, source, onChanged }: {
       </div>
       <div className="wi-close__foot">
         <span className="wi-muted" role="status">{closing === null ? `${source.label} stays open until you close it.` : closing.detail}</span>
-        <div role="radiogroup" aria-label="How to close" className="wi-segmented">
+        <div data-tabs="choice" role="radiogroup" aria-label="How to close">
           {MODES.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={(rule?.mode ?? 'OFF') === value} disabled={busy}
             onClick={() => { if ((rule?.mode ?? 'OFF') !== value) void save({ mode: value }); }}>{label}</button>)}
         </div>

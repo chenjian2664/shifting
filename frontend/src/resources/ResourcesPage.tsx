@@ -62,9 +62,9 @@ export default function ResourcesPage() {
       <header className="rs-head">
         <h1>Resources</h1>
         <span className="rs-live" title="Updates every 2 seconds while this page is open"><i />Live</span>
-        <div className="rs-seg rs-tabs" role="group" aria-label="Show">
+        <div className="rs-tabs" data-tabs="choice" role="group" aria-label="Show">
           {([['shifting', 'Shifting'], ['mac', 'This Mac']] as const).map(([value, label]) => (
-            <button key={value} type="button" className={`rs-seg__button${tab === value ? ' is-on' : ''}`} aria-pressed={tab === value} onClick={() => pick(value)}>{label}</button>
+            <button key={value} type="button" aria-pressed={tab === value} onClick={() => pick(value)}>{label}</button>
           ))}
         </div>
       </header>
@@ -229,9 +229,9 @@ function ShiftingTab() {
       <section className="rs-card" aria-label="Tasks">
         <div className="rs-chead">
           <h2>Tasks</h2>
-          <div className="rs-seg" role="group" aria-label="Time worked, your time, tokens and cost over">
+          <div data-tabs="choice" role="group" aria-label="Time worked, your time, tokens and cost over">
             {PERIODS.map(item => (
-              <button key={item.value} type="button" className={`rs-seg__button${period === item.value ? ' is-on' : ''}`} aria-pressed={period === item.value}
+              <button key={item.value} type="button" aria-pressed={period === item.value}
                 onClick={() => setPeriod(item.value)}>{item.label}</button>
             ))}
           </div>

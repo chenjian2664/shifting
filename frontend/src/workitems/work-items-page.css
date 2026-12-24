@@ -24,11 +24,6 @@
 .wi-menu small { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .wi-menu hr { margin: var(--space-1-5) var(--space-1); border: 0; border-top: 1px solid var(--border); }
 
-.wi-tabs { display: flex; gap: var(--space-0-5); }
-.wi-tabs [role="tab"] { display: inline-flex; align-items: center; gap: var(--space-2); height: var(--control-height); padding: 0 var(--space-2-5); border: 0; border-radius: var(--control-radius);
-  background: transparent; color: var(--muted-foreground); font: inherit; font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); cursor: pointer; }
-.wi-tabs [role="tab"]:hover { color: var(--foreground); }
-.wi-tabs [role="tab"][aria-selected="true"] { background: var(--muted); color: var(--foreground); }
 .wi-count { padding: 0 var(--space-1-5); border-radius: var(--radius-full); background: color-mix(in oklch, var(--foreground) 8%, transparent); font-size: var(--font-size-sm); line-height: 18px;
   font-variant-numeric: tabular-nums; }
 .wi-source { display: none; min-width: 0; height: var(--control-height); padding: 0 var(--space-2); border: 0; border-radius: var(--control-radius); background: var(--muted); color: inherit; font: var(--control-font); }
@@ -41,10 +36,10 @@
 }
 @container work-heading (width < 680px) {
   .wi-tabs .wi-count { display: none; }
-  .wi-tabs [role="tab"] { padding-inline: var(--space-1-5); }
+  .wi-tabs > [role="tab"] { padding-inline: var(--space-1-5); }
 }
 @container work-heading (width < 510px) {
-  .wi-tabs { display: none; }
+  .wi-head > .wi-tabs { display: none; }
   .wi-source { display: block; }
 }
 .wi-sync .is-spinning { animation: wi-spin 1s linear infinite; }
@@ -103,11 +98,6 @@
 .wi-close__ask { display: flex; gap: var(--space-2); }
 .wi-check { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--ui-font-size); }
 .new-work .wi-check { color: var(--foreground); cursor: pointer; }
-.wi-segmented { display: inline-flex; flex-wrap: wrap; align-self: flex-start; gap: var(--space-0-5); padding: var(--space-0-5); border-radius: var(--radius-lg); background: var(--muted); }
-.wi-segmented button { display: inline-flex; align-items: center; gap: var(--space-1-5); height: var(--control-height-sm); padding: 0 var(--space-2-5); border: 0; border-radius: var(--control-radius); background: transparent;
-  color: var(--muted-foreground); font: var(--control-font); font-weight: var(--font-weight-medium); cursor: pointer; }
-.wi-segmented button:enabled:hover { color: var(--foreground); }
-.wi-segmented button[aria-checked="true"] { background: var(--background); color: var(--foreground); box-shadow: var(--shadow-xs); }
 
 /* New work: where it goes on top, what was said and the draft, the composer at the bottom. */
 .wi-detail:has(> .new-work) { overflow: hidden; }

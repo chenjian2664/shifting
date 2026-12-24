@@ -179,9 +179,9 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
                 onClick={() => setAvatar(current => ({ ...current, color }))} />;
             })}
           </div>
-          <div className="atn-filters" role="group" aria-label="Avatar shape">
+          <div data-tabs="choice" data-size="sm" role="group" aria-label="Avatar shape">
             {CIRCLE_SHAPES.map(shape => <button type="button" key={shape} aria-pressed={avatar.shape === shape}
-              className={`atn-filter${avatar.shape === shape ? ' is-active' : ''}`} onClick={() => setAvatar(current => ({ ...current, shape }))}>
+              onClick={() => setAvatar(current => ({ ...current, shape }))}>
               {shape === 'square' ? 'Square' : 'Circle'}
             </button>)}
           </div>

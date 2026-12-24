@@ -15,17 +15,13 @@
 /* ── Memory page, on the spec check page's layout (repository-context.css) ── */
 .mem-inner { gap: 0; }
 .mem-page-header { flex: none; padding: var(--space-6) var(--space-6) 0; }
-.mem-page-tabs { display: flex; flex-wrap: wrap; gap: 0 var(--space-0-5); margin-top: var(--space-3); border-bottom: 1px solid var(--border); }
-.mem-page-tab { flex: none; display: inline-flex; align-items: center; gap: var(--space-1-5); height: 36px; padding: 0 var(--space-2); border: 0;
-  border-bottom: 2px solid transparent; background: transparent; color: var(--muted-foreground); font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); cursor: pointer; }
-.mem-page-tab:hover { color: var(--foreground); background: var(--fill); }
-.mem-page-tab.is-active { border-bottom-color: var(--foreground); color: var(--foreground); }
+.mem-page-tabs { margin-top: var(--space-2); padding-bottom: var(--space-1-5); border-bottom: 1px solid var(--border); }
 .mem-page-tab__count { color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
 .mem-page-scroll { padding-top: var(--space-4); }
 .mem-panel { gap: var(--space-4); }
 .mem-panel > :is(.mem-section, .mem-learn) { margin-top: 0; }
 @container rcp (max-width: 720px) {
-  .mem-page-tab { padding-inline: var(--space-1); gap: var(--space-1); }
+  .mem-page-tabs > [role="tab"] { padding-inline: var(--space-1-5); gap: var(--space-1); }
 }
 @container rcp (max-width: 600px) {
   .mem-page-header { padding-inline: var(--space-4); }
@@ -49,13 +45,7 @@
 .mem-spec-findings { padding: var(--card-pad-y) var(--space-4); }
 .mem-spec-check .rcp-finding__hint { flex-basis: 100%; color: var(--muted-foreground); }
 
-.mem-tabs { display: inline-flex; flex-wrap: wrap; gap: var(--space-0-5); padding: var(--space-0-5); border-radius: var(--radius-md); background: var(--muted); }
-.mem-tab { display: inline-flex; align-items: center; gap: var(--space-1); border: 0; border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2);
-  font-size: var(--ui-font-size); font-weight: var(--font-weight-medium);
-  line-height: 20px; cursor: pointer; color: var(--muted-foreground); background: transparent; }
-.mem-tab .mem-muted { color: inherit; font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
-.mem-tab:hover, .mem-tab.is-on { color: var(--foreground); }
-.mem-tab.is-on { background: var(--background); box-shadow: var(--shadow-xs); }
+.mem-section__bar [aria-pressed] > .mem-muted { color: inherit; font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
 .mem-select, .mem-filter { height: var(--control-height); box-sizing: border-box; border: 1px solid var(--input); border-radius: var(--control-radius); background: var(--control); color: var(--foreground); font: var(--menu-font);
   padding: 0 var(--space-2); }
 .mem-filter { min-width: 0; flex: 1 1 160px; padding: 0 var(--space-2-5); }

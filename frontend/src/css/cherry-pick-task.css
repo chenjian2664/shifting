@@ -275,37 +275,7 @@
   gap: var(--space-2);
 }
 
-.cpt-tabs {
-  display: flex;
-  gap: var(--space-0-5);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.cpt-tab {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  height: 36px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: var(--ui-font-size);
-  font-weight: var(--font-weight-medium);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.cpt-tab:hover,
-.cpt-tab.is-active {
-  color: var(--foreground);
-}
-
-.cpt-tab.is-active { border-bottom-color: currentColor; }
+.cpt-tabs { padding-bottom: var(--space-1-5); }
 
 .cpt-tab__count {
   font-size: var(--font-size-sm);
@@ -564,31 +534,6 @@
   flex: 1;
   font-size: var(--font-size-sm);
   color: var(--muted-foreground);
-}
-
-.cpt-seg {
-  display: flex;
-  padding: var(--space-0-5);
-  border-radius: var(--radius-sm);
-  background: var(--muted);
-}
-
-.cpt-seg > button {
-  min-height: 26px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted-foreground);
-  font: var(--control-font);
-  cursor: pointer;
-}
-
-.cpt-seg > button:hover { color: var(--foreground); }
-.cpt-seg > button:focus-visible { outline-offset: -2px; }
-.cpt-seg > button[aria-pressed='true'] {
-  background: var(--background);
-  color: var(--foreground);
 }
 
 .cpt-label {

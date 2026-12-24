@@ -33,9 +33,9 @@ export function EpicTabs({ source, progress, work, onWork }: {
   onWork: (work: boolean) => void;
 }): React.JSX.Element {
   return (
-    <nav className="pull-detail__tabs epic-tabs" aria-label="Epic views">
-      <button type="button" className={`pull-detail__pr-tab is-open${work ? '' : ' is-active'}`} aria-pressed={!work} onClick={() => onWork(false)}>{source}</button>
-      <button type="button" className={work ? 'is-active' : ''} aria-pressed={work} onClick={() => onWork(true)}>
+    <nav className="epic-tabs" data-tabs="page" data-size="sm" aria-label="Epic views">
+      <button type="button" aria-pressed={!work} onClick={() => onWork(false)}>{source}</button>
+      <button type="button" aria-pressed={work} onClick={() => onWork(true)}>
         <EpicGlyph /> Work{progress !== null && <span className="epic-tabs__progress">{progress}</span>}
       </button>
     </nav>

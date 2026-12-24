@@ -251,13 +251,15 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
       <div className="ws-head">
         <h1>Workspaces</h1>
       </div>
-      <div className="ws-tabs" aria-label="Workspace views">
-        <button type="button" aria-pressed={tab === 'watched'} onClick={() => setTab('watched')}>
-          Watched {!loading && <span>{workspaces.length}</span>}
-        </button>
-        <button type="button" aria-pressed={tab === 'retired'} onClick={() => setTab('retired')}>
-          Retired {!loading && <span>{retired.length}</span>}
-        </button>
+      <div className="ws-tabs">
+        <div data-tabs="page" role="group" aria-label="Workspace views">
+          <button type="button" aria-pressed={tab === 'watched'} onClick={() => setTab('watched')}>
+            Watched {!loading && <span>{workspaces.length}</span>}
+          </button>
+          <button type="button" aria-pressed={tab === 'retired'} onClick={() => setTab('retired')}>
+            Retired {!loading && <span>{retired.length}</span>}
+          </button>
+        </div>
         {tab === 'watched' && !loading &&
           <Button type="button" className="ws-watch" onClick={() => openWatch()}>
             <Plus aria-hidden="true" />Watch a repository

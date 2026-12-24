@@ -55,7 +55,7 @@ function NarrationMenu({ narration, speed, setSpeed, still, toggleStill, open, o
           {narration.previewing ? <><Pause />Stop preview</> : <><Play />Preview voice</>}
         </button>
       </div>
-      <div className="pg-between" role="group" aria-label="Speed"><span>Speed</span><span className="pg-chips">{speeds.map(value =>
+      <div className="pg-between"><span>Speed</span><span data-tabs="choice" data-size="sm" role="group" aria-label="Speed">{speeds.map(value =>
         <button type="button" key={value} aria-pressed={value === speed} onClick={() => setSpeed(value)}>{value}×</button>)}</span></div>
       <label>Language
         <select value={choice.language} onChange={event => {

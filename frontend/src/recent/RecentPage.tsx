@@ -303,9 +303,9 @@ export default function RecentPage({ active = true, onOpenRow }: {
           </div>
         </div>
         <div className="rc-filters">
-            <span className="rc-seg" role="tablist" aria-label="Kind" onKeyDown={moveTab}>
+            <span data-tabs="page" role="tablist" aria-label="Kind" onKeyDown={moveTab}>
               {KIND_OPTIONS.map(option => (
-                <button key={option.label} type="button" role="tab" aria-selected={type === option.type} tabIndex={type === option.type ? 0 : -1} className="rc-seg__item"
+                <button key={option.label} type="button" role="tab" aria-selected={type === option.type} tabIndex={type === option.type ? 0 : -1}
                   onClick={() => pickType(option.type)}>{option.label}</button>
               ))}
             </span>

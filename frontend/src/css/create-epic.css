@@ -45,48 +45,9 @@
   color: var(--foreground);
 }
 
-.create-epic__tabs,
-.create-epic__sources {
-  flex: none;
-  display: flex;
-  gap: var(--space-1);
-}
-
-.create-epic__tabs {
-  padding: var(--space-1);
-  border-radius: var(--radius-md);
-  background: var(--muted);
-}
-
-:is(.create-epic__tabs, .create-epic__sources) > button {
-  padding: var(--space-1) var(--space-2-5);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted-foreground);
-  font-size: var(--ui-font-size);
-  font-weight: var(--font-weight-medium);
-  line-height: 20px;
-  cursor: pointer;
-}
-
-.create-epic__tabs > button {
-  flex: 1;
-}
-
-.create-epic__tabs > button.is-active {
-  background: var(--background);
-  box-shadow: var(--shadow-xs);
-  color: var(--foreground);
-}
-
-.create-epic__sources > button:is(:hover, .is-active) {
-  background: var(--accent);
-}
-
-.create-epic__sources > button.is-active {
-  color: var(--foreground);
-}
+.create-epic__tabs[data-tabs] { display: flex; }
+.create-epic__tabs > [aria-pressed] { flex: 1; }
+.create-epic__sources { flex: none; }
 
 /* The conversation scrolls; the composer stays at the bottom. */
 .create-epic__talk {

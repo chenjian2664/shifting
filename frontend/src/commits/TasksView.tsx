@@ -110,13 +110,12 @@ export default function TasksView({ workspaceId, onOpenTask, onNewCherryPick }: 
         {availability.any && <Button size="sm" type="button" className="cmt-btn-green" onClick={onNewCherryPick}>
           <Plus size={14} aria-hidden="true" />New cherry-pick
         </Button>}
-        <div className="cmt-seg" role="group" aria-label="Filter tasks">
+        <div data-tabs="choice" role="group" aria-label="Filter tasks">
           {([['all', 'All'], ['open', 'Not done'], ['done', 'Done']] as const).map(([key, label]) => (
             <button
               type="button"
               key={key}
               aria-pressed={filter === key}
-              className={filter === key ? 'is-active' : ''}
               onClick={() => { setFilter(key); setShown(PAGE_SIZE); }}
             >
               {label}

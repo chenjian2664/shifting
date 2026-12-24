@@ -53,13 +53,7 @@
 .cal-ink.is-gray { color: var(--cal-gray); }
 .cal-ink.is-dim { color: var(--cal-text3); }
 
-.cal-seg { display: inline-flex; flex: none; gap: var(--space-0-5); }
-.cal-seg__item { display: flex; align-items: center; gap: var(--space-1-5); height: var(--control-height-sm); padding: 0 var(--space-2-5); border: 0; border-radius: var(--control-radius); background: transparent;
-  color: var(--muted-foreground); font: var(--action-font); cursor: pointer; }
-.cal-seg__item:hover { color: var(--foreground); background: var(--fill); }
-.cal-seg__item[aria-selected="true"] { background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--border); color: var(--foreground); }
-.cal-top .cal-seg__item { height: var(--control-height); }
-.cal-top .cal-seg__item > svg { display: none; }
+.cal-glyph { display: none; }
 .cal-steps { display: flex; align-items: center; gap: var(--space-0-5); }
 .cal-step { width: var(--control-height-sm); height: var(--control-height-sm); border-radius: var(--control-radius); border: 0; background: transparent; color: var(--cal-text2); display: grid; place-items: center; cursor: pointer; padding: 0; }
 .cal-step:hover { background: var(--hover); }
@@ -105,7 +99,6 @@ button.cal-plan__title:hover { text-decoration: underline; }
 .cal-sheet__close { width: var(--control-height-sm); height: var(--control-height-sm); border: 0; border-radius: var(--control-radius); background: transparent; color: var(--cal-text2); display: grid; place-items: center; cursor: pointer; padding: 0; }
 .cal-sheet__close:hover { background: var(--hover); }
 .cal-sheet__space { flex: 1; }
-.cal-seg.is-waiting { opacity: 0.5; }
 .cal-sheet__confirm { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--cal-border); background: var(--cal-card);
   font-size: var(--ui-font-size); }
 .cal-sheet__confirm-icon { flex: none; color: var(--cal-text2); }
@@ -551,7 +544,7 @@ button.cal-tl__work { cursor: pointer; }
 .cal-wide { display: contents; }
 @container (max-width: 860px) {
   .cal-col, .cal-top :is(.cal-wide, .cal-label) { display: none; }
-  .cal-top .cal-seg__item > svg { display: block; }
+  .cal-glyph { display: block; }
 }
 
 @media (prefers-reduced-motion: reduce) {

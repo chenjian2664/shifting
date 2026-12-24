@@ -441,11 +441,11 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
         <h1>Calendar</h1>
         {/* The kit's buttons set their display as !important, so a narrow page hides these through their box. */}
         <span className="cal-wide"><StarButton card={{ target: { kind: 'page', page: 'calendar' }, title: 'Calendar', meta: `${VIEWS.find(each => each.view === view)?.label ?? 'Day'} view` }} /></span>
-        <div className="cal-seg" role="tablist" aria-label="Calendar view" onKeyDown={moveTab}>
+        <div data-tabs="page" role="tablist" aria-label="Calendar view" onKeyDown={moveTab}>
           {VIEWS.map(({ view: each, label, icon: Icon }) => (
             <button key={each} type="button" role="tab" id={`${panelId}-${each}`} aria-controls={panelId} aria-selected={view === each} tabIndex={view === each ? 0 : -1}
-              className="cal-seg__item" aria-label={label} title={label} onClick={() => move({ view: each })}>
-              <Icon size={14} aria-hidden="true" /><span className="cal-label">{label}</span>
+              aria-label={label} title={label} onClick={() => move({ view: each })}>
+              <Icon className="cal-glyph" size={14} aria-hidden="true" /><span className="cal-label">{label}</span>
             </button>
           ))}
         </div>

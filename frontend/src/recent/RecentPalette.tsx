@@ -241,20 +241,19 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
             onChange={event => setQuery(event.target.value)}
             onKeyDown={handleKey}
           />
-          <span className="rc-modes" role="tablist" aria-label="Search mode" onKeyDown={moveTab}>
+          <span data-tabs="choice" role="tablist" aria-label="Search mode" onKeyDown={moveTab}>
             {([['items', 'Items'], ['words', 'Words']] as const).map(([key, label]) => (
               <button key={key} type="button" role="tab" id={`${panelId}-${key}`} aria-controls={panelId} aria-selected={mode === key}
-                tabIndex={mode === key ? 0 : -1} className={mode === key ? 'is-active' : ''} onClick={() => setMode(key)}>{label}</button>
+                tabIndex={mode === key ? 0 : -1} onClick={() => setMode(key)}>{label}</button>
             ))}
           </span>
         </div>
         {mode === 'words' && (
-          <div className="rc-scopes">
+          <div className="rc-scopes" data-tabs="page" data-size="sm" role="group" aria-label="What to search">
             {SCOPES.map(([key, label]) => {
               const found = searching ? scopeCount(key) : 0;
               return (
-                <button key={key} type="button" className={`rc-scope${scope === key ? ' is-active' : ''}`} aria-pressed={scope === key}
-                  onClick={() => setScope(key)}>
+                <button key={key} type="button" aria-pressed={scope === key} onClick={() => setScope(key)}>
                   {label}
                   {found > 0 && <span className="rc-scope__count">{found === WORD_LIMIT ? `${found}+` : found}</span>}
                 </button>

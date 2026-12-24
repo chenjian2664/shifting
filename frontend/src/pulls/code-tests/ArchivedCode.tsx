@@ -98,7 +98,7 @@ export default function ArchivedCode({ host, onExit, comments, active, bridge, o
     <div className="ct-work">
       <nav className="ct-files" aria-label="Files" style={{ width: column.width }}>
         <div className="ct-files__head">
-          <div className="ct-scope" role="group" aria-label="File scope">
+          <div data-tabs="page" data-size="sm" role="group" aria-label="File scope">
             <button aria-pressed={!changed} onClick={() => setChanged(false)}>All files</button>
             <button aria-pressed={changed} onClick={() => setChanged(true)}>Changed files</button>
           </div>

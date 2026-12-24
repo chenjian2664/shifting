@@ -2659,36 +2659,6 @@ summary.agt-starting__line { cursor: pointer; }
   gap: var(--space-2);
 }
 
-.agt-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  padding: var(--space-0-5);
-  border-radius: var(--radius-md);
-  background: var(--muted);
-}
-
-.agt-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  min-height: var(--control-height-sm);
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: var(--ui-font-size);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-}
-
-.agt-tab.is-active {
-  background: var(--background);
-  color: var(--foreground);
-  box-shadow: var(--shadow-xs);
-}
-
 .agt-tab__count {
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
@@ -2708,41 +2678,7 @@ summary.agt-starting__line { cursor: pointer; }
 
 .agt-tasks-head > .agt-tabs { margin-left: auto; }
 
-.agt-type-tabs__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-0-5);
-  margin-top: var(--space-2);
-  margin-bottom: -1px;
-}
-
-.agt-type-tab {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  height: 36px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: var(--ui-font-size);
-  font-weight: var(--font-weight-medium);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.agt-tab:hover,
-.agt-type-tab:hover,
-.agt-type-tab.is-active {
-  color: var(--foreground);
-}
-
-.agt-type-tab.is-active {
-  border-bottom-color: currentColor;
-}
+.agt-type-tabs__list { margin-block: var(--space-1-5); }
 
 .agt-type-tab__icon {
   display: inline-flex;
@@ -2764,11 +2700,11 @@ summary.agt-starting__line { cursor: pointer; }
 
 @container task-types (width < 700px) {
   .agt-type-tab__icon { display: none; }
-  .agt-type-tab { gap: var(--space-1); padding-inline: var(--space-1-5); }
+  .agt-type-tabs__list > [role="tab"] { gap: var(--space-1); padding-inline: var(--space-1-5); }
 }
 
 @container task-types (width < 560px) {
-  .agt-type-tab:not(.is-active) .agt-type-tab__count { display: none; }
+  [aria-selected="false"] > .agt-type-tab__count { display: none; }
 }
 
 .agt-type-new {

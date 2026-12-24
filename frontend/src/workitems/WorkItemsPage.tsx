@@ -335,7 +335,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   return <div className="wi-page">
     <header className="wi-head">
       <h1>Work items</h1>
-      <div className="wi-tabs" role="tablist" aria-label="Source" onKeyDown={moveTab}>
+      <div className="wi-tabs" data-tabs="page" role="tablist" aria-label="Source" onKeyDown={moveTab}>
         {tabs.map(([value, name]) => <button key={value} type="button" role="tab" aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)}>
           {name}{counted && own === null && value !== 'JIRA' && count(value) > 0 && <span className="wi-count">{count(value).toLocaleString()}</span>}
         </button>)}

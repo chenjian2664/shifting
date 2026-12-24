@@ -87,7 +87,7 @@ export default function GroupChat({ topicID }: { topicID: string }) {
         onClick={event => setMenu(menu === null ? { label: 'Group', items, anchor: event.currentTarget } : null)}><Ellipsis size={16} aria-hidden="true" /></Button>
     </header>
     <nav className="chat-topics" aria-label="Topics">
-      <div className="chat-topics__all">{topicsOf(state, group).map(each => <TopicTab key={each.id} topic={each} active={each.id === topic.id} />)}</div>
+      <div className="chat-topics__all" data-tabs="page" data-size="sm">{topicsOf(state, group).map(each => <TopicTab key={each.id} topic={each} active={each.id === topic.id} />)}</div>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="New topic" title="New topic: a pull request, an issue or a subject" onClick={() => setStarting(true)}><Plus size={16} aria-hidden="true" /></Button>
     </nav>
     {error !== null && <p className="chat-error chat-head__error" role="alert">{error}</p>}

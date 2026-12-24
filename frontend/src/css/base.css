@@ -304,51 +304,19 @@ svg.lucide { stroke-width: 1.7; }
 .sh-page-tabs {
   flex: none;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--space-4);
-  margin-top: var(--space-2);
-  padding: 0 var(--space-6);
+  padding: var(--space-1-5) var(--space-6);
   border-bottom: 1px solid var(--border);
-}
-
-.sh-page-tabs__list {
-  flex: none;
-  display: flex;
-  gap: var(--space-5);
 }
 
 .sh-page-tabs__tools {
   flex: 1;
-  align-self: center;
   min-width: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1-5);
-}
-
-.sh-page-tabs__tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  margin-bottom: -1px;
-  padding: var(--space-2) 0;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: var(--ui-font-size);
-  font-weight: var(--font-weight-medium);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.sh-page-tabs__tab:hover { color: var(--foreground); }
-
-.sh-page-tabs__tab[aria-selected="true"] {
-  border-bottom-color: var(--foreground);
-  color: var(--foreground);
 }
 
 .sh-page-tabs__count {

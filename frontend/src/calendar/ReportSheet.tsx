@@ -109,10 +109,10 @@ export default function ReportSheet({ report, onClose, onWriteAgain, onSaved }: 
     <div data-soft="sheet" className="cal-sheet-side"><aside className="cal-sheet" aria-label="Report">
       <div className="cal-sheet__head">
         <button type="button" className="cal-sheet__close" title="Close" aria-label="Close" onClick={onClose}><X size={16} aria-hidden="true" /></button>
-        <div className={`cal-seg${drafting ? ' is-waiting' : ''}`} role="tablist" aria-label="Report view" onKeyDown={moveTab}>
+        <div data-tabs="page" data-size="sm" role="tablist" aria-label="Report view" onKeyDown={moveTab}>
           {([['preview', 'Preview', Eye], ['edit', 'Edit', Pencil]] as const).map(([each, label, Icon]) => (
             <button key={each} type="button" role="tab" id={`${panelId}-${each}`} aria-controls={panelId} aria-selected={mode === each}
-              tabIndex={mode === each ? 0 : -1} disabled={drafting} className="cal-seg__item" onClick={() => setMode(each)}>
+              tabIndex={mode === each ? 0 : -1} disabled={drafting} onClick={() => setMode(each)}>
               <Icon size={14} aria-hidden="true" />{label}
             </button>
           ))}

@@ -16,40 +16,15 @@
 .ws-bar__name > span { overflow: hidden; text-overflow: ellipsis; }
 .ws-bar__owner { color: var(--muted-foreground); }
 .ws-bar__repo { color: var(--foreground); font-weight: 500; }
-.ws-bar__tabs { display: flex; min-width: 0; flex-wrap: wrap; gap: var(--space-1); }
-.ws-bar__tab {
-  display: inline-flex; height: var(--control-height); align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border: 0; border-radius: var(--control-radius);
-  background: transparent; color: var(--muted-foreground); font: inherit; font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); white-space: nowrap; cursor: pointer;
-}
-.ws-bar__tab:hover:not(:disabled, .is-on) { background: var(--fill); color: var(--foreground); }
-.ws-bar__tab.is-on { background: var(--selection-fill); color: var(--foreground); }
-.ws-bar__tab:disabled { cursor: help; opacity: 0.5; }
 .ws-bar__count { padding: 0 var(--space-1-5); border-radius: var(--radius-full); background: var(--warning-subtle); color: var(--warning-text); font-size: var(--font-size-sm); font-weight: 600; line-height: 18px; }
 
 @container workspace-bar (max-width: 610px) {
-  .ws-bar__tabs { gap: var(--space-0-5); }
-  .ws-bar__tab { padding-inline: var(--space-1-5); font-size: var(--font-size-sm); }
+  .ws-bar > .ws-bar__tabs > button { padding-inline: var(--space-1-5); font-size: var(--font-size-sm); }
 }
 
-.ws-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-2) var(--space-6) var(--space-3); }
-.ws-tabs button[aria-pressed] {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1-5) var(--space-3);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: var(--ui-font-size);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-}
-.ws-tabs button[aria-pressed]:hover { background: var(--fill); color: var(--foreground); }
-.ws-tabs button[aria-pressed="true"] { background: var(--selection-fill); color: var(--foreground); }
-.ws-tabs button[aria-pressed] span { font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
-.ws-tabs .ws-watch { margin-left: auto; }
+.ws-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: var(--space-2) var(--space-6) var(--space-3); }
+.ws-tabs [aria-pressed] > span { font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.ws-watch { margin-left: auto; }
 .ws-retired-note { grid-area: status; margin: 0; font-size: var(--font-size-sm); color: var(--muted-foreground); }
 
 .ws-spacer { flex: 1; }

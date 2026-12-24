@@ -238,12 +238,11 @@ a.chat-note:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .chat-group-icon { width: 36px; height: 36px; border-radius: var(--radius-full); }
 .chat-topics { display: flex; flex: none; align-items: center; gap: var(--space-1); padding: var(--space-1-5) var(--space-4); border-bottom: 1px solid var(--border); }
 /* A tab cut off at the edge says there are more; the strip moves with a swipe, the arrow keys or Tab. */
-.chat-topics__all { display: flex; min-width: 0; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; }
-.chat-topic { display: flex; flex: none; align-items: center; gap: var(--space-1-5); max-width: 220px; height: 28px; box-sizing: border-box; padding: 0 var(--space-2-5); border-radius: var(--radius-md); color: inherit; font-size: 13px; text-decoration: none; }
-.chat-topic:hover, .chat-topic[aria-current] { background: var(--muted); }
-/* Rows and tabs that are links: the app underlines a link under the mouse. */
-:is(.chat-requests-row, .chat-note, .chat-topic):hover { text-decoration: none; }
-.chat-topic[aria-current] { font-weight: var(--font-weight-medium); }
+.chat-topics > .chat-topics__all { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.chat-topic { max-width: 220px; }
+.chat-topic:focus-visible { outline-offset: -2px; }
+/* Rows that are links: the app underlines a link under the mouse. */
+:is(.chat-requests-row, .chat-note):hover { text-decoration: none; }
 .chat-topic > svg { flex: none; color: var(--muted-foreground); }
 .chat-topic__icon { display: inline-flex; flex: none; }
 .chat-side.chat-beside { display: flex; flex: 0 1 340px; min-width: 340px; min-height: 0; flex-direction: column; overflow: hidden; padding: 0; }

@@ -20,9 +20,9 @@ export default function WebChoices<T extends string>({ label, value, options, on
   options: { value: T; label: ReactNode }[];
   onChange: (value: T) => void;
 }) {
-  return <div className="web-choices" role="group" aria-label={label}>
+  return <div className="web-choices" data-tabs="choice" role="group" aria-label={label}>
     <span className="web-choices__label" aria-hidden="true">{label}</span>
-    {options.map(option => <button key={option.value} type="button" className="web-choices__option" aria-pressed={option.value === value}
+    {options.map(option => <button key={option.value} type="button" aria-pressed={option.value === value}
       onClick={() => onChange(option.value)}>{option.label}</button>)}
   </div>;
 }

@@ -485,7 +485,7 @@ export function DiffViewer({
             aria-label={sidePane === 'comments' && comments.length > 0 ? 'Review comments' : 'Changed files'}
             style={{ width: filePane.width, flexBasis: filePane.width }}
           >
-            {comments.length > 0 && <div className="pull-side-switch" role="group" aria-label="Show in this pane">
+            {comments.length > 0 && <div className="pull-side-switch" data-tabs="choice" role="group" aria-label="Show in this pane">
               <button type="button" aria-pressed={sidePane === 'files'} onClick={() => setSidePane('files')}>
                 Files <span>{files.length}</span></button>
               <button type="button" aria-pressed={sidePane === 'comments'} onClick={() => setSidePane('comments')}>
@@ -643,7 +643,7 @@ function CommentList({ comments, filter, onFilter, current, onPick }: {
   const listed = filterComments(comments, filter);
   const files = Map.groupBy(listed, comment => comment.path);
   return <div className="pull-comment-list">
-    <div className="pull-comment-list__filters" role="group" aria-label="Show comments">
+    <div className="pull-comment-list__filters" data-tabs="page" data-size="sm" role="group" aria-label="Show comments">
       {(['open', 'resolved', 'all'] as const).map(value => <button type="button" key={value} aria-pressed={filter === value}
         onClick={() => onFilter(value)}>{FILTER_LABELS[value]} <span>{counts[value]}</span></button>)}
     </div>
