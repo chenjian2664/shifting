@@ -982,8 +982,9 @@ actions. Existing GitHub clients implement the rich contracts through adapters i
 GitLab implements them in `plugins/gitlab`. GitLab.com and company servers use the same adapter
 with configured web/API base URLs, including path prefixes and ports. Credentials
 are encrypted separately from retained object identities. Redirects cannot
-forward tokens, and native GitHub operations reject other hosting servers before
-sending credentials.
+forward tokens to another server: only GitHub's answer that a repository moved is
+followed, once and within the same API address. Native GitHub operations reject
+other hosting servers before sending credentials.
 
 Connected credentials retain whether they came from a personal token or a CLI.
 GitLab CLI owns browser authorization and OAuth refresh; its adapter supplies
@@ -1001,8 +1002,9 @@ A hosting instance is identified by provider and server coordinates. Accounts
 belong to an instance and retain the remote user ID. Repositories belong to an
 instance and retain the remote repository/project ID; namespace paths and URLs
 can change without creating a new identity. A repository's row keeps the paths it had
-before, each with when Shifting read another one. GitLab namespace paths may contain
-multiple groups.
+before, each with when Shifting read another one. A read that finds a repository moved
+stores its new path, and a link with the old one still leads to it. GitLab namespace
+paths may contain multiple groups.
 
 A task saves its repository's name, and so do the pull request it is assigned to, the
 issue it was started from, its CI repairs, cherry-picks, rebases and reviews, the

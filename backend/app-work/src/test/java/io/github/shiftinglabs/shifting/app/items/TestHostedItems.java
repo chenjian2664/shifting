@@ -471,6 +471,18 @@ class TestHostedItems
     }
 
     @Test
+    void anOldNameThatLeadsToAPrivateRepositoryStaysClosed()
+    {
+        items.publicWith();
+        HostingRepository plans = items.repository(9, "neworg/plans", PRIVATE);
+        when(items.connections.resolveRepository(any(), eq("oldorg/plans"))).thenReturn(plans);
+        items.hostIssue(items.target(plans), 5, "A secret plan", "");
+
+        assertThat(items.open("oldorg/plans#5")).isEqualTo("oldorg/plans#5 could not be read: oldorg/plans#5 is private");
+        verifyNoInteractions(items.hostIssues, items.hostRequests);
+    }
+
+    @Test
     void aRowWithoutAStateIsOpen()
     {
         PullRequest pull = items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", "");

@@ -60,7 +60,7 @@ describe('GitHub references', () => {
         fetchGitHubIssuePreview: available
           ? vi.fn().mockResolvedValue({ ...issuePreview, pullRequest: true })
           : vi.fn().mockRejectedValue(new Error('Offline')),
-        fetchPullRequestDetailByRef: vi.fn().mockResolvedValue({ title: 'Stored pull request' }),
+        fetchPullRequestDetailByRef: vi.fn().mockResolvedValue({ title: 'Stored pull request', repo: 'owner/repo' }),
         openInAppBrowser,
       },
       dispatchEvent,
@@ -75,6 +75,19 @@ describe('GitHub references', () => {
 
     expect(zoomed(dispatchEvent)).toEqual([{ kind: 'pull', repo: 'owner/repo', number: 42 }]);
     expect(openInAppBrowser).not.toHaveBeenCalled();
+  });
+
+  it('opens a pull request of a repository that moved in its new place', async () => {
+    const bridge = { fetchPullRequestDetailByRef: vi.fn().mockResolvedValue({ repo: 'new-owner/new-repo', number: 7 }), openInAppBrowser: vi.fn() };
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal('window', { bridge, dispatchEvent });
+    const reference = parseGitHubReference('https://github.com/old-owner/old-repo/pull/7');
+    if (!reference) throw new Error('Expected a GitHub reference');
+
+    await openGitHubReference(reference);
+
+    expect(bridge.fetchPullRequestDetailByRef).toHaveBeenCalledWith('old-owner/old-repo', 7, undefined, true);
+    expect(zoomed(dispatchEvent)).toEqual([{ kind: 'pull', repo: 'new-owner/new-repo', number: 7 }]);
   });
 
   it('resolves a pull URL pointing to an issue and opens the issue URL', async () => {
@@ -325,6 +338,9 @@ describe('pull request and issue links from web pages and other apps', () => {
     const found = stub(null, { repo: 'owner/repo', number: 8 });
     await openGitHubLink('https://github.com/owner/repo/pull/8', found.web);
     expect(zoomed(found.dispatchEvent)).toEqual([{ kind: 'pull', repo: 'owner/repo', number: 8 }]);
+    const moved = stub(null, { repo: 'new-owner/new-repo', number: 8 });
+    await openGitHubLink('https://github.com/owner/repo/pull/8', moved.web);
+    expect(zoomed(moved.dispatchEvent)).toEqual([{ kind: 'pull', repo: 'new-owner/new-repo', number: 8 }]);
     const missing = stub(null, null);
     await openGitHubLink('https://github.com/private/repo/pull/9', missing.web);
     expect(missing.web).toHaveBeenCalledOnce();

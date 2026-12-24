@@ -380,6 +380,22 @@ class TestHostingConnectionService
     }
 
     @Test
+    void anOldPathLeadsToItsMovedRepositoryWithoutAskingAtEveryRead()
+    {
+        HostingRepository moved = storedRepository();
+        when(repositories.findByPath(any(), eq("old/project"))).thenReturn(remoteRepository());
+        when(identities.upsertRepository(10, remoteRepository())).thenReturn(moved);
+        when(identities.findRepository(30)).thenReturn(Optional.of(moved));
+        HostingReadSession session = service.readSession(20);
+        assertThat(service.findRepository(session, "old/project")).isEmpty();
+
+        assertThat(service.resolveRepository(session, "old/project")).isEqualTo(moved);
+
+        assertThat(service.findRepository(session, "old/project")).contains(moved);
+        assertThat(service.findRepository(session, "other/project")).isEmpty();
+    }
+
+    @Test
     void searchesWithTheSelectedAccountAndRetainsServerScopedIdentities()
     {
         HostingRepository retained = storedRepository();
@@ -451,6 +467,22 @@ class TestHostingConnectionService
 
         assertThat(service.readPullRequest(service.readSession(20), 30, 7, Optional.of("old/group/project"), Optional.of("\"v1\""))).isSameAs(result);
         verify(requests).fetch(targeting(repository), eq(7), eq(Optional.empty()));
+    }
+
+    @Test
+    void aRepositoryFoundMovedByAReadIsKeptUnderItsNewPath()
+    {
+        HostingRepository known = new HostingRepository(30, 10, "99", "old/project", URI.create("https://git.company.test/code/old/project"),
+                URI.create("https://git.company.test/code/old/project.git"), Optional.empty(), Optional.empty());
+        RemoteHostingRepository moved = remoteRepository();
+        when(identities.findRepository(30)).thenReturn(Optional.of(known));
+        when(requests.fetch(targeting(known), eq(7), eq(Optional.empty()))).thenReturn(metadata());
+        when(repositories.findById(any(), eq("99"))).thenReturn(moved);
+
+        PullRequestFetch read = service.readPullRequest(service.readSession(20), 30, 7, Optional.empty(), Optional.empty());
+
+        assertThat(read.pullRequest().orElseThrow().repo()).isEqualTo(moved.fullPath());
+        verify(identities).upsertRepository(10, moved);
     }
 
     @ParameterizedTest

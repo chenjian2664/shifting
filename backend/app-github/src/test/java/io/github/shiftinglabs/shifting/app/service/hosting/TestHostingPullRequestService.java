@@ -212,6 +212,23 @@ class TestHostingPullRequestService
     }
 
     @Test
+    void afterOneReadThePathFromBeforeAMoveLeadsToTheRepository()
+    {
+        HostingReadSession session = connections.readSession(20);
+        HostingRepository repository = identities.findRepository(30).orElseThrow();
+        RemoteHostingRepository described = new RemoteHostingRepository(repository.remoteId(), repository.fullPath(), repository.webUrl(), repository.httpCloneUrl(),
+                repository.sshCloneUrl(), repository.defaultBranch(), RepositoryVisibility.PUBLIC);
+        when(identities.upsertRepository(10, described)).thenReturn(repository);
+        when(reader.fetchByPath(session.access(), "old/project", 7))
+                .thenReturn(Optional.of(new PullRequestReader.FirstRead(described, fetched("First", Optional.empty()))));
+
+        service.readWithRepository(session, "old/project", 7);
+
+        assertThat(connections.findRepository(session, "old/project")).contains(repository);
+        assertThat(service.cached(session, 30, 7)).isPresent();
+    }
+
+    @Test
     void aProviderThatDescribesNoRepositoryKeepsNothing()
     {
         when(reader.fetchByPath(any(), anyString(), anyInt())).thenReturn(Optional.empty());

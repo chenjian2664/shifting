@@ -46,7 +46,7 @@ describe('workRefNode', () => {
     beforeEach(() => {
       opened.length = 0;
       vi.stubGlobal('window', { dispatchEvent: (event: CustomEvent) => { if (event.type === ZOOM_REFERENCE) opened.push(event.detail); }, bridge: { openInAppBrowser, listJiraConnections: async () => [],
-        listWorkspaces: async () => [], fetchPullRequestDetailByRef: async () => ({ title: 'Stream uploads to disk' }) } });
+        listWorkspaces: async () => [], fetchPullRequestDetailByRef: async () => ({ title: 'Stream uploads to disk', repo: 'owner/repo' }) } });
     });
     afterEach(() => { vi.unstubAllGlobals(); });
     const open = async (ref: WorkRefDto, page: RefPage = HERE) => {

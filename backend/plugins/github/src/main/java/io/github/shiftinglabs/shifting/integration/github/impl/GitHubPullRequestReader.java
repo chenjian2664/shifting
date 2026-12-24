@@ -101,7 +101,7 @@ public final class GitHubPullRequestReader
         return new PullRequestListPage(items, response.hasNext());
     }
 
-    private static PullRequestFetch toPullRequest(HostingAccess access, String repositoryId, String fullPath, GitHubPullRequestResponse item, Optional<String> validator)
+    private static PullRequestFetch toPullRequest(HostingAccess access, String repositoryId, String knownPath, GitHubPullRequestResponse item, Optional<String> validator)
     {
         try {
             if (item.id() <= 0 || item.number() <= 0 || item.base() == null || item.base().repo() == null || item.base().repo().id() <= 0 ||
@@ -119,6 +119,9 @@ public final class GitHubPullRequestReader
             String url = HostingUrls.requireWithinBase(URI.create(checkText(item.htmlUrl(), "htmlUrl")), access.server().webBaseUrl()).toASCIIString();
             List<String> reviewers = Optional.ofNullable(item.requestedReviewers()).orElse(ImmutableList.of()).stream()
                     .map(GitHubPullRequestResponse.User::login).filter(Objects::nonNull).collect(toImmutableList());
+            // A repository that moved answers under its new path.
+            String fullPath = Optional.ofNullable(item.base().repo().fullName()).orElse(knownPath);
+            GitHubHttpClient.repositoryPath(fullPath);
             PrRawDetail detail = toPrRawDetail(fullPath, item, reviewers, state, url);
             // Name requested teams too: a member asked through one is not named, so without them this read would look like the request ended.
             FetchedPullRequest summary = new FetchedPullRequest(

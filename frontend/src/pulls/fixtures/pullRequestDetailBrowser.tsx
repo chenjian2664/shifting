@@ -193,6 +193,26 @@ export async function run(): Promise<string> {
     assert(Number(calls.length) === 14 && calls[13].opened, 'Removing the last reviewer must re-read the full detail');
     await complete(13);
     assert(source?.detail?.reviewers.length === 0, 'The removal must reach the open detail');
+    // A link can have the path from before its repository moved; the answer names the new one.
+    let moved: PullRequestDetailSource | undefined;
+    const Moved = () => {
+      moved = usePullRequestDetail({ repo: 'old-owner/old-repo', number: cached.number });
+      return <div>{moved.detail?.title}</div>;
+    };
+    flushSync(() => root.render(<Moved />));
+    await settle();
+    assert(moved?.detail?.repo === cached.repo, 'A pull request must show under the new name of its repository');
+    flushSync(() => moved?.update(cached.repo, cached.number, current => ({ ...current, title: 'Edited PR' })));
+    assert(String(host.textContent) === 'Edited PR', 'An edit must reach a pull request opened by its old path');
+    flushSync(() => moved?.replace({ ...cached, approvalCount: 1 }));
+    assert(moved?.detail?.approvalCount === 1 && String(host.textContent) === 'Edited PR', 'A write must reach it too, and keep the local edit');
+    const other = { ...cached, id: 8, number: 8, approvalCount: 2 };
+    flushSync(() => moved?.replace(other));
+    assert(Number(moved?.detail?.approvalCount) === 1, 'A write to another pull request must not replace it');
+    bridge.fetchPullRequestDetailByRef = async () => other;
+    flushSync(() => root.render(<Moved key="again" />));
+    await settle();
+    assert(moved?.detail === null, 'An answer for another number is not the pull request asked for');
     return 'Cached-first detail, separate CI/discussion cadence, immediate changes, focus re-reads, no overlap, and visibility/backoff guards';
   }
   finally {

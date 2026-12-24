@@ -153,7 +153,8 @@ export async function openGitHubReference(reference: GitHubReference, preview?: 
   const resolved = preview ?? await resolveGitHubReference(reference).catch((): null => null);
   const kind = resolved?.kind ?? reference.kind;
   if (kind === 'pull') {
-    zoomReference({ kind: 'pull', repo, number: reference.number });
+    // A repository that moved answers under its new name.
+    zoomReference({ kind: 'pull', repo: resolved?.kind === 'pull' ? resolved.detail.repo : repo, number: reference.number });
     return;
   }
   // Watched repositories can show cached and uncached issues in the same zoom.
@@ -178,7 +179,7 @@ export async function openGitHubLink(url: string, showWebPage: () => Promise<voi
   const stored = reference.kind === 'issue' ? null : await window.bridge.findStoredPullRequest(repo, number).catch((): null => null);
   const found = stored !== null ? null : await resolveGitHubReference(reference).catch((): null => null);
   const target: ZoomedReference | null = stored !== null ? { kind: 'pull', repo: stored.repo, number }
-    : found?.kind === 'pull' ? { kind: 'pull', repo, number }
+    : found?.kind === 'pull' ? { kind: 'pull', repo: found.detail.repo, number }
       : found?.kind === 'issue' && found.workspaceId !== null ? { kind: 'issue', repo, number, workspaceId: found.workspaceId } : null;
   if (target === null) return showWebPage();
   // A page beside the app stays; the pull request or issue opens on the app's side.

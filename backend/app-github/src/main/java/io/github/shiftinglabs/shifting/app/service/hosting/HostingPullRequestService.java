@@ -99,7 +99,7 @@ public class HostingPullRequestService
     public void readWithRepository(HostingReadSession session, String repositoryPath, int number)
     {
         connections.readPullRequest(session, repositoryPath, number)
-                .ifPresent(read -> save(session, connections.retainRepository(session, read.repository()).id(), number, read.request()));
+                .ifPresent(read -> save(session, connections.retainRepository(session, repositoryPath, read.repository()).id(), number, read.request()));
     }
 
     private HostingPullRequestSnapshot save(HostingReadSession session, long repositoryId, int number, PullRequestFetch fetched)

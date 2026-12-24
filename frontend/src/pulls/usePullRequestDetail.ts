@@ -132,11 +132,13 @@ export function usePullRequestDetail(
   const listeners = useRef({ onDetail, onStatus });
   listeners.current = { onDetail, onStatus };
 
-  const apply = useCallback((value: PullRequestDetailDto, requestMutationVersion?: number) => {
-    if (pullRequestKey(value) !== currentKey.current) return;
+  // Matched by the repository asked for: one that moved answers under its new name, but its numbers stay.
+  const apply = useCallback((asked: string, value: PullRequestDetailDto, requestMutationVersion?: number) => {
+    const answered = pullRequestKey({ repo: asked, number: value.number });
+    if (answered !== currentKey.current) return;
     if (requestMutationVersion !== undefined && requestMutationVersion !== mutationVersion.current) return;
     applied.current = value;
-    appliedKey.current = pullRequestKey(value);
+    appliedKey.current = answered;
     setDetail(value);
     listeners.current.onDetail?.(value);
   }, []);
@@ -207,7 +209,7 @@ export function usePullRequestDetail(
         if (cancelled) return;
         if (!checksOnly) lastDetailRefresh = Date.now();
         if (value.full) {
-          apply(value.detail, requestMutationVersion);
+          apply(repo, value.detail, requestMutationVersion);
         }
         else if (applied.current !== null && requestMutationVersion === mutationVersion.current) {
           const next = mergePullRequestDetailStatus(applied.current, value.status);
@@ -290,7 +292,7 @@ export function usePullRequestDetail(
     (known
       ? Promise.resolve()
       : bridge.fetchPullRequestDetailByRef(repo, number)
-        .then(value => { if (!cancelled) apply(value, initialMutationVersion); })
+        .then(value => { if (!cancelled) apply(repo, value, initialMutationVersion); })
         .catch(failure => { if (!cancelled) setError(errorMessage(failure)); }))
       .finally(() => {
         if (cancelled) return;
@@ -320,7 +322,7 @@ export function usePullRequestDetail(
     const request = bridge.refreshAllPullRequestDetailByRef(repo, number);
     refreshInFlight.current = request;
     try {
-      apply(await request, requestMutationVersion);
+      apply(repo, await request, requestMutationVersion);
       if (key === currentKey.current) setError(null);
     }
     catch (failure) {
@@ -335,7 +337,7 @@ export function usePullRequestDetail(
   const update = useCallback<PullDetailUpdater>((updatedRepo, updatedNumber, change) => {
     const current = applied.current;
     if (current === null
-      || pullRequestKey(current) !== currentKey.current
+      || appliedKey.current !== currentKey.current
       || current.repo.toLowerCase() !== updatedRepo.toLowerCase()
       || current.number !== updatedNumber) return;
     const next = change(current);
@@ -347,17 +349,14 @@ export function usePullRequestDetail(
   // A write returns the pull request as the provider now has it, which does not carry the reactions,
   // label edits and thread resolutions this session applied locally. Merging keeps them.
   const replace = useCallback((value: PullRequestDetailDto) => {
-    if (pullRequestKey(value) !== currentKey.current) return;
-    const current = applied.current;
-    const next = current !== null
-      && current.repo.toLowerCase() === value.repo.toLowerCase()
-      && current.number === value.number
-      ? mergePullRequestWriteDetail(current, value)
-      : value;
+    const current = appliedKey.current === currentKey.current ? applied.current : null;
+    // The row's id stays when its repository moves.
+    if (current === null ? pullRequestKey(value) !== currentKey.current : current.id !== value.id) return;
+    const next = current === null ? value : mergePullRequestWriteDetail(current, value);
     mutationVersion.current += 1;
     applied.current = next;
     setDetail(next);
   }, []);
 
-  return { detail: pullRequestKey(detail) !== key ? null : detail, loading, error, refresh, update, replace };
+  return { detail: appliedKey.current !== key ? null : detail, loading, error, refresh, update, replace };
 }

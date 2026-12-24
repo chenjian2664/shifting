@@ -2369,6 +2369,22 @@ class TestPullRequestService
     }
 
     @Test
+    void readsWatchedRepositoryPickerUsersByThePathFromBeforeAMove()
+    {
+        when(connections.findRepository(session, "old-owner/old-repo")).thenReturn(Optional.of(hostingRepository("owner/repo")));
+        when(metadata.findSnapshot(20)).thenReturn(Optional.of(pickerSnapshot()));
+        when(applicationContext.getWebServer()).thenReturn(server);
+
+        assertThat(service.listRepositoryUsers("old-owner/old-repo", PullRequestRoute.of(null, null)))
+                .extracting(RepoUser::login)
+                .containsExactly("alice", "robot[bot]");
+        // A workspace names the repository itself, so another path there is a mistake.
+        when(metadata.getSnapshot("workspace")).thenReturn(pickerSnapshot());
+        assertThatThrownBy(() -> service.listRepositoryUsers("old-owner/old-repo", PullRequestRoute.of("workspace", null)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void fetchesPickerUsersFromGitHubForUnwatchedRepository()
     {
         RepoRef repository = RepoRef.of("owner", "repo");

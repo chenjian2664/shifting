@@ -626,9 +626,10 @@ public class PullRequestService
         if (localSnapshot.isPresent()) {
             RepositoryMetadataSnapshot snapshot = localSnapshot.orElseThrow();
             String avatarBaseUrl = "http://127.0.0.1:" + ((WebServerApplicationContext) applicationContext).getWebServer().getPort() + "/api/avatars/";
+            // Without a workspace the snapshot was found by this path, which may be the one from before the repository moved.
             checkArgument(
-                    snapshot.repository().owner().equalsIgnoreCase(ref.owner())
-                            && snapshot.repository().repo().equalsIgnoreCase(ref.repo()),
+                    routing.workspaceId().isEmpty()
+                            || snapshot.repository().owner().equalsIgnoreCase(ref.owner()) && snapshot.repository().repo().equalsIgnoreCase(ref.repo()),
                     "workspace repository does not match requested repository");
             return snapshot.pickerUsers().stream()
                     .map(user -> new RepoUser(user.login(), user.avatarKey().map(avatarBaseUrl::concat).orElse(null), user.bot()))

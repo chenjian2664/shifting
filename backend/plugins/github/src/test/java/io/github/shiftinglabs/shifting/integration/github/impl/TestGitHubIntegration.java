@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.integration.github.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.sun.net.httpserver.HttpServer;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
@@ -645,6 +646,107 @@ class TestGitHubIntegration
         assertThatThrownBy(() -> integration.pullRequests().fetch(target(), 7, Optional.empty()))
                 .isInstanceOfSatisfying(HostingFailure.class, failure -> assertThat(failure.kind()).isEqualTo(INVALID_RESPONSE));
         assertThat(redirected).hasValue(0);
+    }
+
+    @Test
+    void findsAMovedRepositoryInItsNewPlace()
+    {
+        serve("/api/v3/repos/old-owner/old-name", 301, "", ImmutableMap.of("Location", access.server().apiBaseUrl() + "/repositories/42"));
+        serve("/api/v3/repositories/42", 200, REPOSITORY_RESPONSE, ImmutableMap.of());
+
+        RemoteHostingRepository found = integration.repositories().findByPath(access, "old-owner/old-name");
+
+        assertThat(found.remoteId()).isEqualTo("42");
+        assertThat(found.fullPath()).isEqualTo("shifting/shifting");
+        assertThat(request.get().path()).isEqualTo("/api/v3/repositories/42");
+        assertThat(request.get().authorization()).isEqualTo("Bearer private-token");
+    }
+
+    @Test
+    void readsARequestOfAMovedRepositoryUnderItsNewPath()
+    {
+        serve(METADATA_PATH, 301, "", ImmutableMap.of("Location", access.server().apiBaseUrl() + "/repositories/42/pulls/7"));
+        serve("/api/v3/repositories/42/pulls/7", 200, PULL_REQUEST.replace("{\"id\": 42}", "{\"id\": 42, \"full_name\": \"new-owner/new-name\"}"),
+                ImmutableMap.of("ETag", "\"v2\""));
+
+        PullRequestFetch fetched = integration.pullRequests().fetch(target(), 7, Optional.of("\"v1\""));
+
+        // An unchanged request would not say where its repository is now.
+        assertThat(request.get()).isEqualTo(new Request("/api/v3/repositories/42/pulls/7", Optional.empty(), "Bearer private-token", Optional.empty()));
+        assertThat(fetched.etag()).contains("\"v2\"");
+        assertThat(fetched.pullRequest()).hasValueSatisfying(value -> {
+            assertThat(value.repo()).isEqualTo("new-owner/new-name");
+            assertThat(value.requestedReviewers()).containsExactly("charlie", "new-owner/maintainers");
+        });
+    }
+
+    @Test
+    void readsARequestWithItsUnknownRepositoryThatMoved()
+    {
+        serve(METADATA_PATH, 301, "", ImmutableMap.of("Location", access.server().apiBaseUrl() + "/repositories/42/pulls/7"));
+        serve("/api/v3/repositories/42/pulls/7", 200,
+                PULL_REQUEST.replace("{\"id\": 42}", REPOSITORY_RESPONSE.replace("shifting/shifting", "new-owner/new-name")), ImmutableMap.of());
+
+        PullRequestReader.FirstRead read = integration.pullRequests().fetchByPath(access, "shifting/shifting", 7).orElseThrow();
+
+        assertThat(read.repository().remoteId()).isEqualTo("42");
+        assertThat(read.repository().fullPath()).isEqualTo("new-owner/new-name");
+        assertThat(read.request().pullRequest().orElseThrow().repo()).isEqualTo("new-owner/new-name");
+    }
+
+    @Test
+    void listsRequestsOfAMovedRepositoryWithTheSameQuery()
+    {
+        String query = "state=open&sort=updated&direction=desc&per_page=30&page=2";
+        serve("/api/v3/repos/shifting/shifting/pulls", 301, "", ImmutableMap.of("Location", access.server().apiBaseUrl() + "/repositories/42/pulls?" + query));
+        serve("/api/v3/repositories/42/pulls", 200, "[" + PULL_REQUEST + "]", ImmutableMap.of());
+
+        assertThat(integration.pullRequests().list(target(), true, 2, 30).items()).hasSize(1);
+        assertThat(request.get().path()).isEqualTo("/api/v3/repositories/42/pulls");
+        assertThat(request.get().query()).contains(query);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "http://localhost:PORT/api/v3/repositories/42/pulls/7",
+            "https://127.0.0.1:PORT/api/v3/repositories/42/pulls/7",
+            "http://127.0.0.1/api/v3/repositories/42/pulls/7",
+            "http://127.0.0.1:PORT@localhost:PORT/api/v3/repositories/42/pulls/7",
+            "http://127.0.0.1:PORT/repositories/42/pulls/7",
+            "http://127.0.0.1:PORT/api/v3/../../repositories/42/pulls/7",
+            "http://127.0.0.1:PORT/api/v3/%2e%2e/%2e%2e/repositories/42/pulls/7",
+            "//localhost:PORT/api/v3/repositories/42/pulls/7",
+            "not an address",
+            ""
+    })
+    void neverTakesTheTokenOutOfTheApi(String location)
+    {
+        serve(METADATA_PATH, 301, "", ImmutableMap.of("Location", location.replace("PORT", Integer.toString(server.getAddress().getPort()))));
+        AtomicInteger followed = new AtomicInteger();
+        for (String elsewhere : ImmutableList.of("/api/v3/repositories/", "/repositories/")) {
+            server.createContext(elsewhere, exchange -> {
+                followed.incrementAndGet();
+                exchange.sendResponseHeaders(204, -1);
+                exchange.close();
+            });
+        }
+
+        assertThatThrownBy(() -> integration.pullRequests().fetch(target(), 7, Optional.empty()))
+                .isInstanceOfSatisfying(HostingFailure.class, failure -> assertThat(failure.kind()).isEqualTo(INVALID_RESPONSE));
+        assertThat(followed).hasValue(0);
+    }
+
+    @Test
+    void followsAMoveOnlyOnce()
+    {
+        String moved = access.server().apiBaseUrl() + "/repositories/";
+        serve(METADATA_PATH, 301, "", ImmutableMap.of("Location", moved + "42/pulls/7"));
+        serve("/api/v3/repositories/42/pulls/7", 301, "", ImmutableMap.of("Location", moved + "43/pulls/7"));
+        serve("/api/v3/repositories/43/pulls/7", 200, PULL_REQUEST, ImmutableMap.of());
+
+        assertThatThrownBy(() -> integration.pullRequests().fetch(target(), 7, Optional.empty()))
+                .isInstanceOfSatisfying(HostingFailure.class, failure -> assertThat(failure.kind()).isEqualTo(INVALID_RESPONSE));
+        assertThat(request.get().path()).isEqualTo("/api/v3/repositories/42/pulls/7");
     }
 
     @Test

@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTransport;
+import io.github.shiftinglabs.shifting.core.hosting.HostingUrls;
 
 import java.io.IOException;
 import java.net.URI;
@@ -90,13 +91,12 @@ final class GitHubHttpClient
         checkArgument(access.server().provider() == HostingProvider.GITHUB, "wrong hosting provider");
         URI endpoint = URI.create(access.server().apiBaseUrl().toASCIIString() + "/" + path);
         try {
-            HttpRequest.Builder request = HttpRequest.newBuilder(endpoint)
-                    .timeout(Duration.ofSeconds(30))
-                    .header("Authorization", "Bearer " + access.token())
-                    .header("Accept", "application/vnd.github+json")
-                    .header("X-GitHub-Api-Version", "2022-11-28");
-            validator.ifPresent(value -> request.header("If-None-Match", value));
-            HttpResponse<byte[]> response = send(request.GET().build());
+            HttpResponse<byte[]> response = send(request(access, endpoint, validator));
+            Optional<URI> moved = movedTo(access, response);
+            if (moved.isPresent()) {
+                // Without the validator, so the answer always names the repository's new path.
+                response = send(request(access, moved.orElseThrow(), Optional.empty()));
+            }
             int status = response.statusCode();
             if (status == 429 || status == 403 && response.headers().firstValue("x-ratelimit-remaining").filter("0"::equals).isPresent()) {
                 throw new HostingFailure(RATE_LIMITED, "GitHub rate limit reached", retryAfter(response.headers()));
@@ -126,6 +126,31 @@ final class GitHubHttpClient
         }
         catch (IOException e) {
             throw new HostingFailure(INVALID_RESPONSE, "GitHub returned invalid JSON");
+        }
+    }
+
+    private static HttpRequest request(HostingAccess access, URI address, Optional<String> validator)
+    {
+        HttpRequest.Builder request = HttpRequest.newBuilder(address)
+                .timeout(Duration.ofSeconds(30))
+                .header("Authorization", "Bearer " + access.token())
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28");
+        validator.ifPresent(value -> request.header("If-None-Match", value));
+        return request.GET().build();
+    }
+
+    /** Where a moved repository's answer is now. Empty outside the API the request was for, because the request carries the account's token. */
+    private static Optional<URI> movedTo(HostingAccess access, HttpResponse<byte[]> response)
+    {
+        Optional<String> location = response.headers().firstValue("location").filter(ignored -> response.statusCode() == 301);
+        try {
+            // A list's address keeps its query, which the check of an address refuses.
+            location.ifPresent(address -> HostingUrls.requireWithinBase(URI.create(address.split("\\?", 2)[0]), access.server().apiBaseUrl()));
+            return location.map(URI::create);
+        }
+        catch (IllegalArgumentException e) {
+            return Optional.empty();
         }
     }
 

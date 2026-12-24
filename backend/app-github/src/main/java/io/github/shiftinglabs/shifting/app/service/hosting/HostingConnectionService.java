@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.service.hosting;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccount;
@@ -40,6 +42,7 @@ import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -70,6 +73,8 @@ public class HostingConnectionService
     private final List<HostingCli> clis;
     /** The CLI token each account last proved is its own, so a CLI-backed account verifies again only after its token changes. */
     private final Map<Long, String> verifiedCliTokens = new ConcurrentHashMap<>();
+    /** The repository each path led to, so a link with the path from before a move asks its host once in a few minutes, not at every read. */
+    private final Cache<RepositoryPath, Long> resolvedPaths = CacheBuilder.newBuilder().maximumSize(1000).expireAfterWrite(Duration.ofMinutes(5)).build();
 
     public HostingConnectionService(HostingIdentityStore identities, HostingCredentialStore credentials, HostingIntegrations integrations, List<HostingCli> clis)
     {
@@ -187,6 +192,10 @@ public class HostingConnectionService
     public Optional<HostingRepository> findRepository(HostingReadSession session, String fullPath)
     {
         List<HostingRepository> matches = identities.findRepositories(session.access().server(), fullPath);
+        if (matches.isEmpty()) {
+            return Optional.ofNullable(resolvedPaths.getIfPresent(new RepositoryPath(session.access().instanceId().orElseThrow(), fullPath)))
+                    .flatMap(identities::findRepository);
+        }
         if (matches.size() != 1) {
             return Optional.empty();
         }
@@ -197,12 +206,16 @@ public class HostingConnectionService
 
     public HostingRepository resolveRepository(HostingReadSession session, String fullPath)
     {
-        return retainRepository(session, integrations.of(session.access().server()).repositories().findByPath(session.access(), fullPath));
+        return retainRepository(session, fullPath, integrations.of(session.access().server()).repositories().findByPath(session.access(), fullPath));
     }
 
-    public HostingRepository retainRepository(HostingReadSession session, RemoteHostingRepository remote)
+    /** Keeps the repository its host answered this path with, which has another path when it moved. */
+    public HostingRepository retainRepository(HostingReadSession session, String askedPath, RemoteHostingRepository remote)
     {
-        return identities.upsertRepository(session.access().instanceId().orElseThrow(), remote);
+        long instanceId = session.access().instanceId().orElseThrow();
+        HostingRepository repository = identities.upsertRepository(instanceId, remote);
+        resolvedPaths.put(new RepositoryPath(instanceId, askedPath), repository.id());
+        return repository;
     }
 
     public HostingRepository resolveRepositoryById(HostingReadSession session, String remoteId)
@@ -247,6 +260,10 @@ public class HostingConnectionService
         PullRequestFetch result = integrations.of(target).pullRequests().fetch(target, number, etag);
         if (etag.isEmpty() && result.pullRequest().isEmpty() && result.detail().isEmpty()) {
             throw new HostingFailure(INVALID_RESPONSE, "Hosting provider returned an unchanged response without a validator");
+        }
+        if (result.pullRequest().filter(request -> !request.repo().equals(repository.fullPath())).isPresent()) {
+            // The repository moved since it was stored: store its new path under the same identity.
+            resolveRepositoryById(session, repository.remoteId());
         }
         return result;
     }
@@ -294,4 +311,6 @@ public class HostingConnectionService
     {
         return new HostingServer(instance.provider(), instance.webBaseUrl(), instance.apiBaseUrl());
     }
+
+    private record RepositoryPath(long instanceId, String path) {}
 }
