@@ -18,5 +18,5 @@ it('asks from the bar in front of the reader', async () => {
   const results = await runBrowserFixture<ScenarioResult[]>({ prefix: 'shifting-ask-dock-', entry: 'src/assistant/fixtures/askDockBrowser.tsx', global: 'AskDock',
     styles: true, width: 1100, height: 640 });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(4);
+  expect(results).toHaveLength(8);
 }, deadline(40_000));

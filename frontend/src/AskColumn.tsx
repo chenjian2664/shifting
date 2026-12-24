@@ -28,6 +28,7 @@ import { comeBack, linkRefs, openAssistant, refFromHref } from './assistant/mode
 import Replying, { Opening } from './assistant/Replying';
 import { onItsWay, useAssistant } from './assistant/useAssistant';
 import { useReading } from './assistant/useReading';
+import { caretAtEnd } from './home/ReplyBox';
 import { openTarget } from './home/TodayList';
 import { settingsRoute } from './settings/routes';
 import { host } from './webAddress';
@@ -165,7 +166,6 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
     if (asked?.text) setQuote(asked);
     // The menu's own words win over what is selected, which a right-click can change.
     void readSelection(asked === null);
-    input.current?.focus();
   }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps -- once each time Ask opens or is asked, not on each page
 
   const choose = (id: string) => {
@@ -301,6 +301,8 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const note = front === null ? undefined : NOTES[readOf(front, thisPage)];
   const blocked = !assistantOn ? 'off' : model?.usable === false ? 'provider' : null;
   const news = useReading(scroller, conversation, chat, blocked === null && !history);
+  // Each time Ask is asked or its box comes back, after a question that waits in it.
+  useEffect(() => { if (blocked === null && !history) caretAtEnd(input); }, [asked, blocked, history]);
   const settings = (section: 'features' | 'models') => onLeave(() => { window.location.hash = settingsRoute(section); });
 
   return (
@@ -366,7 +368,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                 <button type="button" className="ask-x" aria-label="Remove the selected text" title="Remove the selected text" onClick={() => setQuote(null)}>
                   <X size={14} aria-hidden="true" /></button></div>}
               {error !== null && <p className="ask-error" role="alert">{error}</p>}
-              <Composer variant="thin" inputRef={input} aria-label="Your question" autoFocus value={draft} disabled={!assistantOn}
+              <Composer variant="thin" inputRef={input} aria-label="Your question" value={draft} disabled={!assistantOn}
                 placeholder={items.length > 0 ? 'Ask a follow-up' : front === null ? 'Ask, or type @ to add open pages' : 'Ask about this page'}
                 onChange={event => change(event.target.value)} onKeyDown={keyDown} onSubmit={() => void submit(draft)} submitEnabled={draft.trim() !== '' && !sending}
                 showSubmit={!running || draft.trim() !== ''} submitLabel="Send" submitTitle={running ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}

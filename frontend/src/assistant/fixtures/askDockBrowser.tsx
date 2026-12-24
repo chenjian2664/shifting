@@ -17,6 +17,8 @@ import { assert, button, changeInput, element, runScenarios, settle, until } fro
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { AssistantSummaryDto, Bridge } from '../../types';
 import AskBar, { focusAskBar } from '../AskBar';
+import { conversationRoute } from '../model';
+import { NEW, keepUnsentWords } from '../unsent';
 import { answering, item, long } from './answering';
 import '../../index.css';
 
@@ -77,6 +79,25 @@ async function growsToTheAnswer(): Promise<void> {
   finally { watching = false; dispose(); }
 }
 
+/** Its page has a box for words alone, so what goes with them comes back to the bar also while that page is open. */
+async function comesBackWhole(): Promise<void> {
+  const talk = answering();
+  const dispose = await openBar(talk);
+  try {
+    keepUnsentWords(NEW, 'Look at [On merge, email eve@demo.example #12](issue:owner/repo#12)');
+    await until(() => field().value === 'Look at On merge, email eve@demo.example #12', 'The picked title shows');
+    enter(field());
+    await until(() => talk.sent.length === 1, 'It goes');
+    window.location.hash = conversationRoute(talk.sent[0].conversation);
+    talk.refuse('The backend is busy');
+    await until(() => panel() === null, 'It could not');
+    assert(field().value === 'Look at On merge, email eve@demo.example #12', `The bar has it back: ${field().value}`);
+    changeInput(field(), field().value.slice(0, -1));
+    await until(() => field().value === 'Look at ', `It is still somebody else’s title, and goes whole: ${field().value}`);
+  }
+  finally { window.location.hash = ''; keepUnsentWords(NEW, ''); dispose(); }
+}
+
 async function comesBackToTheField(): Promise<void> {
   const talk = answering();
   const dispose = await openBar(talk);
@@ -101,6 +122,66 @@ async function comesBackToTheField(): Promise<void> {
   finally { dispose(); }
 }
 
+async function keepsWhatIsWrittenMeanwhile(): Promise<void> {
+  const talk = answering();
+  let dispose = await openBar(talk);
+  const askAndGoOn = async () => {
+    await ask(talk, field(), 'Why is the build failing?');
+    button('New question').click();
+    await until(() => panel() === null, 'Back to the field');
+    assert(field().value === '', `Which is free for the next question: ${field().value}`);
+    changeInput(field(), 'And who broke it?');
+  };
+  try {
+    await askAndGoOn();
+    talk.refuse('The backend is busy');
+    await until(() => document.querySelector('.assistant-error')?.textContent === 'The backend is busy', 'The first one could not go');
+    assert(field().value === 'Why is the build failing?\n\nAnd who broke it?', `Its words are back above the new ones: ${JSON.stringify(field().value)}`);
+    changeInput(field(), '');
+    await askAndGoOn();
+    talk.take();
+    await until(() => talk.now.running, 'This one is taken');
+    await settle();
+    assert(field().value === 'And who broke it?', `And takes nothing along: ${field().value}`);
+    // Settings has no bar.
+    dispose();
+    dispose = await openBar(talk);
+    await until(() => document.activeElement === field(), 'The bar takes the caret');
+    assert(field().value === 'And who broke it?' && field().selectionStart === field().value.length, `The words outlive the bar, with the caret after them: ${field().value} ${field().selectionStart}`);
+  }
+  finally { keepUnsentWords(NEW, ''); dispose(); }
+}
+
+async function tellsWhereTheUserIs(): Promise<void> {
+  const talk = answering([item('USER', 'Why did the sync time out?'), item('REPLY', 'The token ran out.')], SUMMARIES);
+  const dispose = await openBar(talk), hash = window.location.hash;
+  try {
+    await ask(talk, field(), 'Why is the build failing?');
+    button('New question').click();
+    await until(() => document.querySelector('.ask-bar__choice') !== null, 'Back to the field and its list');
+    element<HTMLButtonElement>('.ask-bar__choice').click();
+    await until(() => panel()?.textContent?.includes('The token ran out.') === true, 'Another conversation');
+    talk.refuse('The backend is busy');
+    await until(() => document.querySelector('.assistant-error')?.textContent === 'The backend is busy', 'The first question could not go, which is told there');
+    button('New question').click();
+    await until(() => panel() === null, 'Back to the field');
+    assert(field().value === 'Why is the build failing?' && document.querySelector('.assistant-error')?.textContent === 'The backend is busy', `Its words wait in the field, under the reason: ${field().value}`);
+
+    // On the page of its own conversation the box is there.
+    const count = talk.sent.length;
+    enter(field());
+    await until(() => talk.sent.length > count, 'Asked again');
+    const { conversation } = talk.sent[count];
+    window.location.hash = conversationRoute(conversation);
+    talk.refuse('The backend is busy');
+    await until(() => readUnsentWords(conversation) === 'Why is the build failing?', `Its words are in that page’s box: ${readUnsentWords(NEW)}`);
+    assert(readUnsentWords(NEW) === '', 'And in no other');
+    keepUnsentWords(conversation, '');
+  }
+  finally { window.location.hash = hash; keepUnsentWords(NEW, ''); dispose(); }
+}
+
+const readUnsentWords = (id: string): string => new Map<string, string>(JSON.parse(window.localStorage.getItem('shifting.assistant-drafts') ?? '[]') as [string, string][]).get(id) ?? '';
 const SUMMARIES: AssistantSummaryDto[] = [{ id: 'c1', title: 'Why did the sync time out?', updatedAt: new Date().toISOString(), running: false }];
 
 async function opensAnOldOne(): Promise<void> {
@@ -146,9 +227,47 @@ async function goesOnWithAnOldOne(): Promise<void> {
   finally { dispose(); }
 }
 
+async function keepsAFollowUpWithItsAnswer(): Promise<void> {
+  const old = [item('USER', 'Why did the sync time out?'), item('REPLY', 'The token ran out.')];
+  const talk = answering(old, SUMMARIES);
+  // Every conversation but the old one starts empty.
+  const read = talk.bridge.getAssistantConversation;
+  talk.bridge.getAssistantConversation = async id => ({ ...await read(id), ...id === 'c1' || talk.sent.length > 0 ? {} : { items: [] } });
+  const dispose = await openBar(talk);
+  const box = () => element<HTMLTextAreaElement>('.ask-bar__panel textarea');
+  const recent = async () => {
+    await until(() => document.querySelector('.ask-bar__choice') !== null, 'Recent has it');
+    element<HTMLButtonElement>('.ask-bar__choice').click();
+    await until(() => panel()?.textContent?.includes('The token ran out.') === true, 'It opens');
+  };
+  try {
+    await recent();
+    changeInput(box(), 'And who renews');
+    button('New question').click();
+    await until(() => panel() === null, 'A new question');
+    talk.now.items = [];
+    await ask(talk, field(), 'What next?');
+    assert(box().value === '', `It starts with an empty box: ${box().value}`);
+    talk.take();
+    await until(() => document.querySelector('.assistant-sending') === null, 'It goes');
+    button('New question').click();
+    await until(() => panel() === null, 'Back to the field');
+    Object.assign(talk.now, { running: false, items: old });
+    await recent();
+    await until(() => document.activeElement === box(), 'The box has the caret');
+    assert(box().value === 'And who renews' && box().selectionStart === box().value.length, `After the words left there: ${box().value}`);
+    changeInput(box(), '');
+  }
+  finally { dispose(); }
+}
+
 export const run = () => runScenarios([
   ['The bar says what an answer takes, and grows to it', growsToTheAnswer],
   ['A question that could not go is back in the field', comesBackToTheField],
+  ['With a picked title it is back there also while its own page is open', comesBackWhole],
+  ['What is written while a question goes is kept', keepsWhatIsWrittenMeanwhile],
+  ['A question that could not go is told where the user is by then', tellsWhereTheUserIs],
   ['An old conversation opens, or says why it can’t', opensAnOldOne],
   ['Words that go on with an old conversation stand at its end', goesOnWithAnOldOne],
+  ['A half-written follow-up stays with its answer', keepsAFollowUpWithItsAnswer],
 ]);

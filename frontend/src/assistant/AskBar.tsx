@@ -18,15 +18,17 @@ import { IconButton } from '../cards/Card';
 import Composer, { StopButton } from '../Composer';
 import { AboutChip, ContextChip, withAbout, type About } from '../ContextChip';
 import AddWork, { AttachButton } from '../agents/AddWork';
+import { shownPicks } from '../agents/composerPicks';
 import RepositoryPicker from '../agents/RepositoryPicker';
 import RoleModel from '../agents/RoleModel';
 import { usePickedDraft } from '../agents/usePickedDraft';
 import { useTaskSuggestions } from '../agents/useTaskSuggestions';
+import { caretAtEnd } from '../home/ReplyBox';
 import { openTarget } from '../home/TodayList';
 import type { AppNotice } from '../notices/contracts';
 import { settingsRoute } from '../settings/routes';
 import type { AgendaTargetDto, AssistantIntent, AssistantItemDto, AssistantReceiptDto, AssistantSummaryDto, AssistantTargetDto } from '../types';
-import { CONVERSATIONS_ROUTE, SUGGESTION, arrivedOpen, comeBack, conversationRoute, conversationWhen, intentChoices, matchingConversations, onOpenAssistant, refLabel,
+import { CONVERSATIONS_ROUTE, SUGGESTION, arrivedOpen, conversationFromRoute, conversationRoute, conversationWhen, intentChoices, matchingConversations, onOpenAssistant, refLabel,
   takesSuggestion } from './model';
 import { dropFiles, useMessageFiles, type MessageFile } from './MessageFiles';
 import { openReceipt } from './openReceipt';
@@ -35,6 +37,7 @@ import { MAXIMUM_EXCERPT, VERBS, pointable, pointableAt, verbText, type PointTar
 import type { CardHost } from './ResultCards';
 import { Opening } from './Replying';
 import Transcript, { Digests } from './Transcript';
+import { NEW, giveBack, keepUnsentFiles, keepUnsentWords, useUnsentFiles, useUnsentWords } from './unsent';
 import { useDigests } from './useDigests';
 import { useAssistant } from './useAssistant';
 import { useReading } from './useReading';
@@ -45,12 +48,13 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 // About how long the island in assistant.css takes to fold and return to its spot.
 const FOLD_MS = 360;
 const NO_ITEMS: AssistantItemDto[] = [];
+const setDraft = (text: string): void => keepUnsentWords(NEW, text);
 
 /** ⌘J: the bar takes the caret, or gives it back when it has it with nothing typed. `only`, for ⌥Space from another app, only takes it. */
 export const focusAskBar = (only = false): void => { window.dispatchEvent(new CustomEvent<boolean>(FOCUS_EVENT, { detail: only })); };
 
-/** `lead` is what the bar says in front of the words: what they are about, and where a task starts. */
-type Outgoing = { conversation: string; text: string; lead?: string; screen: string | null; from: 'bar' | 'reply'; intent?: AssistantIntent; target?: AssistantTargetDto; files: readonly MessageFile[] };
+/** `lead` is what the bar says in front of the words: what they are about, and where a task starts. `back` puts words that could not go in their box again. */
+type Outgoing = { conversation: string; text: string; lead?: string; screen: string | null; intent?: AssistantIntent; target?: AssistantTargetDto; files: readonly MessageFile[]; back: () => void };
 
 /** A row under the bar: something to do with what it points at, or a conversation to go on with. */
 type Choice = { kind: 'verb'; verb: Verb } | { kind: 'conversation'; summary: AssistantSummaryDto };
@@ -113,10 +117,10 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const [conversation, setConversation] = useState<string>(() => crypto.randomUUID());
   const here = useRef(conversation);
   here.current = conversation;
-  const [draft, setDraft] = useState('');
-  const [reply, setReply] = useState('');
-  const [files, setFiles] = useState<readonly MessageFile[]>([]);
-  const [replyFiles, setReplyFiles] = useState<readonly MessageFile[]>([]);
+  const draft = useUnsentWords(NEW);
+  const reply = useUnsentWords(conversation);
+  const files = useUnsentFiles(NEW);
+  const replyFiles = useUnsentFiles(conversation);
   const [about, setAbout] = useState<About | null>(null);
   const [hiddenScreen, setHiddenScreen] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -143,8 +147,8 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const { digests } = useDigests(reported);
   const waitingIds = chat?.waiting ?? [];
   const picks = usePickedDraft(draft, setDraft, input);
-  const added = useMessageFiles({ files, change: setFiles, inputRef: input });
-  const replyAdded = useMessageFiles({ files: replyFiles, change: setReplyFiles, inputRef: replyInput });
+  const added = useMessageFiles({ files, change: update => keepUnsentFiles(NEW, update), inputRef: input });
+  const replyAdded = useMessageFiles({ files: replyFiles, change: update => keepUnsentFiles(conversation, update), inputRef: replyInput });
   const repository = screen === null ? null : /^(?:pr|issue):([^#]+)#/.exec(screen)?.[1] ?? (screen.startsWith('ws:') ? screen.slice(3) : null);
   const onScreenRepo = repository?.includes('/') === true ? repository : null;
   // A task command's repository list leads with the repository on screen.
@@ -174,16 +178,12 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   }, [onLeaveWebPage]);
   useEffect(() => {
     if (caret === 0) return;
-    // A task later: over a modal the bar is inert until what is under it has given way.
-    const timer = window.setTimeout(() => (input.current ?? replyInput.current)?.focus());
-    return () => window.clearTimeout(timer);
+    const box = input.current === null ? replyInput : input;
+    // A task later: over a modal the bar is inert until what is under it has given way. A box that has the caret keeps it where it is.
+    if (box.current !== document.activeElement) caretAtEnd(box);
   }, [caret]);
   // An answer takes the field's place and the caret into its follow-up; New question, or Esc there, brings the field back to ask anew.
-  useEffect(() => {
-    if (!open) return;
-    const timer = window.setTimeout(() => replyInput.current?.focus());
-    return () => window.clearTimeout(timer);
-  }, [open, conversation]);
+  useEffect(() => { if (open) caretAtEnd(replyInput); }, [open, conversation]);
   // Away, the bar rests and the answer folds; the conversation is kept.
   const putAway = useCallback((giveBack: boolean) => {
     setPointing(false);
@@ -252,35 +252,12 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     }
   }), [takeFocus]);
 
-  // A message goes once the bar reads its conversation, before anything paints, so its words are there from the first frame. The field keeps
-  // its own until they were taken, and a follow-up's words come back above what was typed since.
+  // A message goes once the bar reads its conversation, before anything paints, so its words are there from the first frame.
   useLayoutEffect(() => {
     if (outgoing === null || outgoing.conversation !== conversation) return;
     setOutgoing(null);
-    void send(outgoing.text, [], outgoing.screen, undefined, outgoing.intent, outgoing.target, outgoing.files, outgoing.lead).then(sent => {
-      if (!sent) {
-        // The field comes back with the words, over the reason they did not go, unless the user is in another conversation by now.
-        if (outgoing.from === 'bar') {
-          if (here.current !== outgoing.conversation) return;
-          setOpen(false);
-          setCaret(count => count + 1);
-        }
-        else {
-          setReply(now => comeBack(outgoing.text, now));
-          setReplyFiles(now => [...outgoing.files, ...now]);
-        }
-        return;
-      }
-      dropFiles(outgoing.files);
-      if (outgoing.from === 'bar') {
-        setDraft('');
-        setFiles([]);
-        setAbout(null);
-        setHiddenScreen(null);
-        setTarget(null);
-        setPicked(null);
-      }
-    });
+    void send(outgoing.text, [], outgoing.screen, undefined, outgoing.intent, outgoing.target, outgoing.files, outgoing.lead)
+      .then(taken => { if (taken) dropFiles(outgoing.files); else outgoing.back(); });
   }, [conversation, outgoing, send]);
 
   // The bar asks anew unless a conversation is picked to go on with; a follow-up goes from the answer's own box. A question that could not go
@@ -296,15 +273,37 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     setFailure(null);
     openedAt.current = Date.now();
     // The backend takes what the target is and shows, not the bar's own kind for it.
-    setOutgoing({ conversation: into, text, lead: withAbout(about, place), screen, from: 'bar', intent, files,
-      target: target === null ? undefined : { ref: target.ref, label: target.label, excerpt: target.excerpt } });
+    setOutgoing({ conversation: into, text, lead: withAbout(about, place), screen, intent, files,
+      target: target === null ? undefined : { ref: target.ref, label: target.label, excerpt: target.excerpt },
+      back: () => {
+        // Its own page has a box for words alone. A picked title, a file or what they are about stays whole only in the bar.
+        if (conversationFromRoute(window.location.hash) === into && files.length === 0 && (about ?? target ?? picked) === null && shownPicks(draft).picks.length === 0) {
+          giveBack(into, draft);
+          return;
+        }
+        giveBack(NEW, draft, files);
+        setAbout(now => now ?? about);
+        setHiddenScreen(now => now ?? hiddenScreen);
+        setTarget(now => now ?? target);
+        setPicked(now => now ?? picked);
+        // The field comes back with them, over the reason they did not go, unless the user is in another conversation by now.
+        if (here.current !== into) return;
+        setOpen(false);
+        setCaret(count => count + 1);
+      } });
+    setDraft('');
+    keepUnsentFiles(NEW, () => []);
+    setAbout(null);
+    setHiddenScreen(null);
+    setTarget(null);
+    setPicked(null);
   };
   const followUp = () => {
     const text = reply.trim();
     if (text === '' || sending) return;
-    setOutgoing({ conversation, text, screen, from: 'reply', files: replyFiles });
-    setReply('');
-    setReplyFiles([]);
+    setOutgoing({ conversation, text, screen, files: replyFiles, back: () => giveBack(conversation, text, replyFiles) });
+    keepUnsentWords(conversation, '');
+    keepUnsentFiles(conversation, () => []);
   };
 
   // An open the Assistant made while the user watched goes there once; read later, its receipt only offers Open.
@@ -468,7 +467,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
                   const last = files.at(-1);
                   if (last !== undefined) {
                     dropFiles([last]);
-                    setFiles(files.slice(0, -1));
+                    keepUnsentFiles(NEW, now => now.filter(file => file !== last));
                   }
                   else if (about !== null) setAbout(null);
                   else if (target !== null) setTarget(null);
@@ -550,7 +549,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
             <Composer variant="thin" inputRef={replyInput} header={replyAdded.chips} onPaste={replyAdded.paste}
               add={<AttachButton title="Add files or photos (⌘U)" enabled={!sending} onAttach={replyAdded.attach} />}
               aria-label="Ask a follow-up" placeholder="Ask a follow-up" value={reply} maxLength={16 * 1024} busy={sending}
-              onChange={event => setReply(event.target.value)} onSubmit={followUp} submitEnabled={reply.trim() !== '' && !sending} showSubmit={!stopping}
+              onChange={event => keepUnsentWords(conversation, event.target.value)} onSubmit={followUp} submitEnabled={reply.trim() !== '' && !sending} showSubmit={!stopping}
               submitLabel={busy ? 'Send after the current reply' : 'Send the follow-up'} submitTitle={busy ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}
               trailingActions={stopping && <StopButton variant="thin" label="Stop this reply" onStop={stop} />}
               end={<>

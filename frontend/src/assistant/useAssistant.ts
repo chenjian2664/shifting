@@ -182,6 +182,8 @@ export function useAssistant(open: boolean, conversation: string): Assistant {
     // It may have arrived though its answer was lost.
     const refused = failure === null || now?.items.some(each => each.key === key) === true ? undefined : failure;
     change(conversation, key, { going: undefined, ...refused === undefined ? { taken } : { refused } });
+    // The box its words are back in can be under another conversation by now.
+    if (refused && here.current !== conversation) setError({ conversation: here.current, message: refused });
     return refused === undefined;
   }, [conversation, load]);
 

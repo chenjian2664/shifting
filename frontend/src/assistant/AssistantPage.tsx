@@ -22,16 +22,18 @@ import Composer, { StopButton } from '../Composer';
 import { useRunningTasks } from '../agents/RunningTasks';
 import type { RunningTask } from '../agents/runningTaskModel';
 import { IconButton } from '../cards/Card';
+import { caretAtEnd } from '../home/ReplyBox';
 import { openTarget } from '../home/TodayList';
 import type { AppNotice } from '../notices/contracts';
 import { settingsRoute } from '../settings/routes';
 import { useHash } from '../useHash';
 import type { AgendaTargetDto, AssistantItemDto, AssistantSummaryDto } from '../types';
-import { CONVERSATIONS_ROUTE, comeBack, conversationFromRoute, conversationRoute, localDay, newShortcut } from './model';
+import { CONVERSATIONS_ROUTE, conversationFromRoute, conversationRoute, localDay, newShortcut } from './model';
 import { dropFiles, useMessageFiles, type MessageFile } from './MessageFiles';
 import { openReceipt } from './openReceipt';
 import { Opening } from './Replying';
 import Transcript from './Transcript';
+import { giveBack, keepUnsentWords, useUnsentWords } from './unsent';
 import { useAssistant } from './useAssistant';
 import { useReading } from './useReading';
 import '../css/assistant.css';
@@ -58,17 +60,21 @@ export default function AssistantPage({ notices, chatEnabled }: { notices: AppNo
  */
 function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: AppNotice[]; chatEnabled: boolean }) {
   const { view: chat, unread, conversations, error, sending, busy, send, stop, retry, refresh } = useAssistant(true, id);
-  const [draft, setDraft] = useState('');
+  const draft = useUnsentWords(id);
   const [failure, setFailure] = useState<string | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [files, setFiles] = useState<readonly MessageFile[]>([]);
   const added = useMessageFiles({ files, change: setFiles, inputRef: input });
-  // Words not sent are gone once the page is left, and so are their files.
+  // Words not sent stay with the conversation; their files go once the page is left.
   const unsent = useRef(files);
+  const left = useRef(false);
   useEffect(() => { unsent.current = files; });
-  useEffect(() => () => dropFiles(unsent.current), []);
+  useEffect(() => {
+    left.current = false;
+    return () => { left.current = true; dropFiles(unsent.current); };
+  }, []);
   const tasks = useRunningTasks();
   const items = chat?.items ?? [];
   const running = chat?.running ?? false;
@@ -79,7 +85,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
   // The first words start the conversation; the rest answer it.
   const shape = items.length === 0 ? 'fat' : 'thin';
 
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => caretAtEnd(input), []);
   useEffect(() => setAnswered(current => {
     const live = new Set([...current].filter(each => notices.some(notice => notice.id === each)));
     return live.size === current.size ? current : live;
@@ -94,12 +100,12 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
   const submit = () => {
     const text = draft.trim();
     if (!chatEnabled || text === '' || sending) return;
-    setDraft('');
+    keepUnsentWords(id, '');
     setFiles([]);
     void send(text, [], null, undefined, undefined, undefined, files).then(sent => {
-      if (sent) { dropFiles(files); return; }
-      setDraft(now => comeBack(text, now));
-      setFiles(now => [...files, ...now]);
+      if (!sent) giveBack(id, text);
+      if (sent || left.current) dropFiles(files);
+      else setFiles(now => [...files, ...now]);
     });
   };
 
@@ -131,10 +137,13 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
             {chatEnabled ? (
               <Composer variant={shape} inputRef={input} aria-label="Reply to the Assistant" placeholder={items.length === 0 ? 'Ask a question, or say what needs doing' : 'Reply or ask a follow-up'}
                 value={draft} maxLength={16 * 1024} busy={sending}
-                onChange={event => setDraft(event.target.value)} onSubmit={submit} submitEnabled={draft.trim() !== '' && !sending} showSubmit={!running || draft.trim() !== ''}
+                onChange={event => keepUnsentWords(id, event.target.value)} onSubmit={submit} submitEnabled={draft.trim() !== '' && !sending} showSubmit={!running || draft.trim() !== ''}
                 submitLabel={busy ? 'Send after the current reply' : 'Send to the Assistant'} submitTitle={busy ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}
                 header={added.chips} onPaste={added.paste} add={shape === 'thin' && attach}
-                notice={(added.error ?? error ?? failure) !== null && <p className="assistant-error" role="alert">{added.error ?? error ?? failure}</p>}
+                notice={<>
+                  {files.length > 0 && <p className="assistant-page__files" role="note">Files aren’t kept when you leave this page.</p>}
+                  {(added.error ?? error ?? failure) !== null && <p className="assistant-error" role="alert">{added.error ?? error ?? failure}</p>}
+                </>}
                 trailingActions={running && draft.trim() === '' && <StopButton variant={shape} label="Stop this reply" onStop={stop} />}
                 end={<RoleModel type="DEVELOPMENT" />}>{shape === 'fat' && attach}</Composer>
             ) : <p className="assistant-page__off">Turn on the Assistant in <a href={settingsRoute('features')}>Settings</a> to reply here.</p>}

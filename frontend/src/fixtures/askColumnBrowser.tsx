@@ -936,6 +936,12 @@ async function keepsAHalfWrittenQuestion() {
     await openAsk();
     assert(question().value === 'Is the build' && chips().length === 1 && chips()[0].includes('Nightly build'),
       `Closing Ask keeps the words, the added page and what was left out: ${question().value} · ${chips().join()}`);
+    const after = () => document.activeElement === question() && question().selectionStart === question().value.length;
+    await until(after, 'The caret is after them');
+    button('Earlier conversations').click();
+    await until(() => document.querySelector('.ask-history') !== null, 'A look at the earlier ones');
+    button('Back to the conversation').click();
+    await until(() => document.querySelector('.ask-history') === null && after(), 'And there again on the way back');
     // Esc leaves the browser, which takes the whole page away.
     press(question(), 'Escape');
     assert(browser.actions.includes('back'), 'Esc leaves the browser');

@@ -21,6 +21,7 @@ import Avatar from '../Avatar';
 import Composer from '../Composer';
 import { errorMessage } from '../errorMessage';
 import { keptMap } from '../home/keptMap';
+import { caretAtEnd } from '../home/ReplyBox';
 import MarkdownBody, { PeopleInChat } from '../pulls/MarkdownBody';
 import { REACTION_CHOICES } from '../pulls/PullReactions';
 import UserAvatar from '../UserAvatar';
@@ -220,7 +221,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
     setShown(null);
   };
 
-  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => caretAtEnd(input), []);
 
   const keep = (text: string) => {
     setDraft(text);

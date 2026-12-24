@@ -184,6 +184,28 @@ const scrollTo = async (top: number) => {
 };
 const atEnd = () => scroller().scrollHeight - scroller().clientHeight - scroller().scrollTop < 2;
 
+async function keepsUnsentWords() {
+  const discarded: string[][] = [];
+  const view = mount('#/assistant/c1', { items: { c1: homeSlow(), c3: [item('USER', 'Draft the notes'), item('REPLY', 'Here they are.')] },
+    scripted: { discardPageTextDrafts: async ids => { discarded.push([...ids]); } } });
+  const go = async (hash: string, shows: string) => { window.location.hash = hash; await until(() => pageText().includes(shows), shows); };
+  try {
+    await until(() => pageText().includes('Home waits'), 'A conversation');
+    changeInput(box(), 'Is it the cards, or');
+    element<HTMLButtonElement>('.agt-compose__add [aria-label="Add files or photos"]').click();
+    await until(() => document.querySelector('.assistant-page__files')?.textContent === 'Files aren’t kept when you leave this page.', 'Files say that they are not kept');
+    await go('#/assistant/c3', 'Here they are.');
+    assert(box().value === '', `Another conversation has words of its own: ${box().value}`);
+    assert(discarded.flat().join() === 'log-1', 'The files are let go of');
+    await go('#/assistant/c1', 'Home waits');
+    await until(() => document.activeElement === box(), 'Back there, the box has the caret');
+    assert(box().value === 'Is it the cards, or' && box().selectionStart === box().value.length, `After the words left there: ${box().value} at ${box().selectionStart}`);
+    assert(document.querySelector('.assistant-page__files') === null, 'Without the files');
+    changeInput(box(), '');
+  }
+  finally { view.dispose(); }
+}
+
 /** The page of a conversation whose Assistant does what the scenario says. */
 function talkWith(items: AssistantItemDto[] = []) {
   const talk = answering(items);
@@ -322,6 +344,17 @@ async function standsWhileYouAreAway() {
     await until(() => document.querySelector('.assistant-sending') === null && bubbles().join() === 'What changed?,Which two?', 'And is taken');
     talk.reply('The limit and its name.');
     await until(() => pageText().includes('The limit and its name.'), 'Its answer comes');
+    await talk.ask('Since when?');
+    await away();
+    talk.refuse('The backend is busy');
+    await until(() => box().value === 'Since when?', 'One that could not go is back in its box');
+    assert(document.querySelector('.assistant-error')?.textContent === 'The backend is busy' && bubbles().length === 2, 'With the reason');
+    await away();
+    assert(box().value === 'Since when?' && document.querySelector('.assistant-error') === null, 'Which is told once');
+    await talk.ask('Since when?');
+    assert(talk.sent[2].key === talk.sent[1].key, 'And goes under the same key');
+    talk.take();
+    await until(() => document.querySelector('.assistant-sending') === null, 'Once');
   }
   finally { talk.dispose(); }
 }
@@ -350,6 +383,7 @@ export const run = () => runScenarios([
   ['A reply on the page goes to that conversation', repliesInThatConversation],
   ['The list groups conversations by day, searches titles and opens one', listsConversationsByDay],
   ['⌘N starts a new conversation', startsANewConversation],
+  ['Unsent words stay with their conversation', keepsUnsentWords],
   ['A question stands there at once, and says what is read for its answer', saysWhatItReads],
   ['An answer starts at its first line, and is offered to whoever reads further up', keepsThePlaceOfTheReader],
   ['A question that could not go comes back to its box, once', givesBackWhatDidNotGo],
