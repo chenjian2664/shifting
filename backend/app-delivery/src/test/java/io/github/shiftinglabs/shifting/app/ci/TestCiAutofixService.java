@@ -72,6 +72,7 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.pr.PullRequestTimelineService;
 import io.github.shiftinglabs.shifting.app.rebase.BranchRebaseService;
 import io.github.shiftinglabs.shifting.app.rebase.StartBranchRebaseCommand;
+import io.github.shiftinglabs.shifting.app.service.ai.OutgoingPrivacy;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.ci.BoundedCiLog;
 import io.github.shiftinglabs.shifting.app.service.ci.CiLogReader;
@@ -356,7 +357,7 @@ class TestCiAutofixService
                 .contains("- Prepared local head: " + HEAD)
                 .contains("- Base: " + BASE + " (main)")
                 .contains("read_pull_request_ci", "read_ci_raw_log", "read_ci_memory")
-                .contains("Inspect outgoing files, intermediate commit versions", "proposed PR descriptions", "Complete privacy cleanup as part of the repair")
+                .contains("Inspect proposed PR descriptions and outgoing commits", OutgoingPrivacy.INSPECTION, "Complete privacy cleanup as part of the repair")
                 .contains("compile, type-check, dependency and build errors before downstream tests")
                 .contains("Do not fetch, update, or rebase")
                 .contains("Commit repairs as \"fixup! <target subject>\"")

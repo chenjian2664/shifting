@@ -41,6 +41,7 @@ import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
+import io.github.shiftinglabs.shifting.app.service.ai.OutgoingPrivacy;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
@@ -1315,8 +1316,7 @@ class TestDevelopmentFollowupCoordinator
 
         assertThat(prompt).contains("publicPublication: " + publicPublication, "do not look up repository visibility",
                 "If publicPublication=false, skip the publication privacy inspection", "If publicPublication=true, before calling the publication tool inspect",
-                BASE + ".." + HEAD, "file versions, commit messages, paths, branch name and proposed PR title/body",
-                "Use local Git/file tools and retained source context", "do not publish: report readyForDelivery=false");
+                BASE + ".." + HEAD, "proposed PR title/body", OutgoingPrivacy.INSPECTION, "do not publish: report readyForDelivery=false");
     }
 
     @Test

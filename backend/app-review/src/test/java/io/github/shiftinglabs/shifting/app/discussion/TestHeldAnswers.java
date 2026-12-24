@@ -253,8 +253,9 @@ class TestHeldAnswers
         prepare();
         answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "Drop it, or keep it?", false)), Optional.of(HEAD), Optional.of(ON));
 
-        answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"));
+        answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"), true);
 
+        assertThat(HeldAnswers.looked(row(11))).isTrue();
         assertThat(lastRound().message().text()).contains("“Drop it” for comment 11 (Drop the option?)");
         assertThat(row(11).head()).isEmpty();
         assertThat(row(11).postAt()).isPresent();
@@ -270,7 +271,8 @@ class TestHeldAnswers
         assertThat(row(11).head()).contains(LATER);
 
         // Without the change, the approved words would not be true, so the agent's own wait for the user.
-        answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"));
+        answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"), false);
+        assertThat(HeldAnswers.looked(row(11))).isFalse();
         answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "one caller still needs it", false)), Optional.of(LATER), Optional.of(ON));
         assertThat(row(11).postAt()).isEmpty();
         assertThat(row(11).reply()).contains("one caller still needs it");
@@ -281,7 +283,7 @@ class TestHeldAnswers
     void whatItMendsWaitsWithTheAnswersAndKeepsItsOwnWords()
     {
         show();
-        answers.mend(task, pr, Chore.FAILING_CHECKS, NOW, "The checks failed.", "Change only what the fix needs.", Optional.empty());
+        answers.mend(task, pr, Chore.FAILING_CHECKS, NOW, "The checks failed.", "Change only what the fix needs.", Optional.empty(), false);
         assertThat(lastRound().idempotencyKey()).startsWith(AgentTurn.HELD_PREFIX);
         assertThat(lastRound().message().text()).contains("# Fix pull request #12", "The checks failed. Hold your work here", "Change only what the fix needs.",
                 "with message set to one short sentence for the user").doesNotContain("reviewReplies");
@@ -320,7 +322,7 @@ class TestHeldAnswers
     {
         show();
         long id = NOW.getEpochSecond();
-        answers.mend(task, pr, Chore.CONFLICT, NOW, "It conflicts.", "Change only what the fix needs.", Optional.empty());
+        answers.mend(task, pr, Chore.CONFLICT, NOW, "It conflicts.", "Change only what the fix needs.", Optional.empty(), false);
         answers.ended(mended("Nothing conflicts."), Optional.of(ON), Optional.of(ON));
         assertThat(row(id).failure()).contains("The agent found nothing to change");
 
@@ -328,14 +330,14 @@ class TestHeldAnswers
         when(now.repo()).thenReturn(REPO);
         when(now.number()).thenReturn(12);
         when(now.author()).thenReturn("me");
-        answers.mend(task, pr, Chore.CONFLICT, NOW, "It conflicts.", "Change only what the fix needs.", Optional.empty());
+        answers.mend(task, pr, Chore.CONFLICT, NOW, "It conflicts.", "Change only what the fix needs.", Optional.empty(), false);
         // The host still works out whether it can merge.
         assertThat(answers.settled(task.id(), now)).hasSize(1);
         when(now.mergeable()).thenReturn(true);
         assertThat(answers.settled(task.id(), now)).isEmpty();
         assertThat(row(id).failure()).contains("The pull request no longer needs it");
 
-        answers.mend(task, pr, Chore.FAILING_CHECKS, NOW, "The checks failed.", "Change only what the fix needs.", Optional.empty());
+        answers.mend(task, pr, Chore.FAILING_CHECKS, NOW, "The checks failed.", "Change only what the fix needs.", Optional.empty(), false);
         when(now.ciStatus()).thenReturn(PullRequestDetail.CiStatus.PENDING);
         assertThat(answers.settled(task.id(), now)).hasSize(1);
         when(now.ciStatus()).thenReturn(PullRequestDetail.CiStatus.PASSING);
@@ -348,7 +350,8 @@ class TestHeldAnswers
         show();
         long id = NOW.getEpochSecond();
         HeldAnswers.Sender rule = new HeldAnswers.Sender("builtin-hand-off-chores", 7);
-        answers.mend(task, pr, Chore.FAILING_CHECKS, NOW, "The checks failed.", "Change only what the fix needs.", Optional.of(rule));
+        answers.mend(task, pr, Chore.FAILING_CHECKS, NOW, "The checks failed.", "Change only what the fix needs.", Optional.of(rule), true);
+        assertThat(HeldAnswers.looked(row(id))).isTrue();
         assertThat(row(id).postAt()).isPresent();
         assertThat(HeldAnswers.sender(row(id))).contains(rule);
         answers.askUser(task.id());
@@ -358,6 +361,10 @@ class TestHeldAnswers
         answers.change(task, id, "Not like this.");
         assertThat(row(id).postAt()).isEmpty();
         assertThat(HeldAnswers.sender(row(id))).isEmpty();
+
+        answers.mend(task, pr, Chore.FAILING_CHECKS, NOW, "The checks failed.", "Change only what the fix needs.", Optional.of(rule), false);
+        assertThat(HeldAnswers.sender(row(id))).contains(rule);
+        assertThat(HeldAnswers.looked(row(id))).isFalse();
     }
 
     private void show(PrTimelineEvent... threads)

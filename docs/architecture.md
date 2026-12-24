@@ -2369,6 +2369,14 @@ the answers' place. While answers wait, no rule merges the pull request or sends
 its task work. The phone leaves the card out, since it can't show what the click
 sends.
 
+Nobody reads the code of a fix that a rule pushes by itself, or of a change the
+user picked. Where the repository it goes to or the one its pull request targets
+is public, or the host has not said, the held turn is therefore asked to look
+through its outgoing commits for private text, in the words a draft publication
+and CI repair use. The commits go out only when the turn reports nothing left;
+otherwise the card waits for the user. A private or internal destination needs no
+look. One that became public meanwhile does, so there the card asks again.
+
 An automatic private review records its start before invoking the review service.
 An interrupted start becomes an uncertain result rather than replaying silently.
 Only a review previously started by the same rule can receive automatic updates;

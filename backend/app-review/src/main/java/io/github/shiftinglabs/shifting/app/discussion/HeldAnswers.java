@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
+import io.github.shiftinglabs.shifting.app.service.ai.OutgoingPrivacy;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
@@ -66,6 +67,11 @@ public class HeldAnswers
     // Followed by the rule that sends what it mends, where the user handed it that.
     private static final String MEND = AgentTurn.HELD_PREFIX + "mend:";
     private static final Pattern SENDS = Pattern.compile(Pattern.quote(MEND) + "([^:@]+)@(\\d+):.*");
+    // Ends the kind of a round whose agent is told to LOOK.
+    private static final String LOOKED = "looked:";
+    private static final String LOOK = "Everyone may read the repository your commits go to. Before you report, commit your work and inspect every commit that is not on "
+            + "the pull request yet, " + OutgoingPrivacy.INSPECTION + " Take what you brought in out of the commits you made in this turn. If anything sensitive is left, "
+            + "report readyForDelivery=false and say in message what kind it is, without quoting private values.";
     private static final String UNFINISHED = "The agent did not finish it";
     /** Why nothing was sent of what the user read and turned down. */
     public static final String NOT_SENT = "You did not send it";
@@ -124,6 +130,12 @@ public class HeldAnswers
     public static Optional<Sender> sender(ReviewFixReply fix)
     {
         return Optional.of(SENDS.matcher(fix.requestKey())).filter(Matcher::matches).map(key -> new Sender(key.group(1), Long.parseLong(key.group(2))));
+    }
+
+    /** Whether the agent was told to look for private text in what it commits, and to report it ready only with none left. */
+    public static boolean looked(ReviewFixReply answer)
+    {
+        return answer.requestKey().contains(":" + LOOKED);
     }
 
     /** The held answer to a comment, sent, given up or waiting. */
@@ -200,15 +212,16 @@ public class HeldAnswers
      * @param what what is wrong and what to do about it, in a sentence or two
      * @param seen when the chore was seen
      * @param sender the rule that sends the fix as soon as it is ready, where the user handed it that
+     * @param look whether the agent looks for private text first, since nobody reads the fix before everyone may
      */
-    public synchronized void mend(AgentTask task, PullRequest pr, Chore chore, Instant seen, String what, String rule, Optional<Sender> sender)
+    public synchronized void mend(AgentTask task, PullRequest pr, Chore chore, Instant seen, String what, String rule, Optional<Sender> sender, boolean look)
     {
         makeWay(task.id());
-        String key = key(sender.map(by -> MEND + by.ruleId() + "@" + by.version() + ":").orElse(MEND), task.id());
+        String key = key(sender.map(by -> MEND + by.ruleId() + "@" + by.version() + ":").orElse(MEND) + (look ? LOOKED : ""), task.id());
         Instant now = clock.instant();
         ReviewFixReply asked = ReviewFixReply.requested(task.id().toString(), pr.repo(), pr.number(), chore, seen, key, now);
-        send(task, key, untyped("# Fix pull request #" + pr.number() + "\n\n" + what + " Hold your work here for the user: they push it.\n\n" + rule + "\n\nThen "
-                + report(ImmutableList.of(asked)) + "."));
+        send(task, key, untyped("# Fix pull request #" + pr.number() + "\n\n" + what + " Hold your work here for the user: they push it.\n\n" + rule
+                + (look ? "\n\n" + LOOK : "") + "\n\nThen " + report(ImmutableList.of(asked)) + "."));
         ask(sender.isPresent() ? asked.heldUntil(now) : asked);
     }
 
@@ -248,16 +261,18 @@ public class HeldAnswers
     /**
      * Has the agent make what the user picked, and keeps the replies they approved to go out with it. A comment whose answer they have not
      * seen yet is asked about again with the others, and waits for them.
+     *
+     * @param look whether the agent looks for private text first, since nobody reads the change before everyone may
      */
-    public synchronized void changeAndSend(AgentTask task, List<Picked> picked, Map<Long, String> approved)
+    public synchronized void changeAndSend(AgentTask task, List<Picked> picked, Map<Long, String> approved, boolean look)
     {
         List<ReviewFixReply> rows = waiting(task.id());
         Set<Long> seen = rows.stream().filter(row -> row.head().isPresent()).map(ReviewFixReply::commentId).collect(toImmutableSet());
         Set<Long> changes = picked.stream().map(Picked::commentId).collect(toImmutableSet());
-        askAgain(task, PREPARE, rows, new SentWords("The user decided and approved the replies. They picked: ",
+        askAgain(task, PREPARE + (look ? LOOKED : ""), rows, new SentWords("The user decided and approved the replies. They picked: ",
                 picked.stream().map(pick -> "“" + pick.label() + "” for comment " + pick.commentId() + " (" + pick.question() + ")").collect(joining("; ")),
                 ".\n\nMake that change and nothing else, run the tests that cover it, commit it, and " + report(rows)
-                        + ". Shifting sends everything as soon as you report it ready."));
+                        + ". Shifting sends everything as soon as you report it ready." + (look ? "\n\n" + LOOK : "")));
         Instant now = clock.instant();
         waiting(task.id()).stream().filter(row -> seen.contains(row.commentId())).forEach(row -> store.update(
                 row.answered(approved.getOrDefault(row.commentId(), row.reply().orElseThrow()), row.fixed() || changes.contains(row.commentId())).heldUntil(now)));

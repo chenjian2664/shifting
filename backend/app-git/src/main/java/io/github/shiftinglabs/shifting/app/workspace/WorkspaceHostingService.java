@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.app.git.command.RepositoryUrls.isPlainHttps;
@@ -52,6 +53,8 @@ import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceException.r
 import static io.github.shiftinglabs.shifting.core.hosting.HostingFailure.Kind.MISSING_OR_INACCESSIBLE;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingPullRequestSnapshot.CONNECTED_ACCOUNT;
+import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.INTERNAL;
+import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PRIVATE;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.UNKNOWN;
 import static java.util.Objects.requireNonNull;
@@ -108,6 +111,16 @@ public class WorkspaceHostingService
     {
         RepositoryVisibility visibility = visibility(workspaceId);
         return visibility == PUBLIC || visibility == UNKNOWN;
+    }
+
+    /**
+     * Whether the host said that not everyone may read what the workspace's tasks publish. Unlike for {@link #publishesPublicly}, a repository
+     * they push to that it said nothing about is not taken for private because the one their pull requests go to is.
+     */
+    public boolean publishesPrivately(String workspaceId)
+    {
+        return workspaces.findHostingBinding(workspaceId).filter(binding -> Stream.of(binding.selectedRepositoryId(), binding.monitoredRepositoryId())
+                .map(identities::visibility).allMatch(visibility -> visibility == PRIVATE || visibility == INTERNAL)).isPresent();
     }
 
     public WorkspaceHostingBinding bind(String workspaceId, long accountId)

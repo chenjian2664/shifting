@@ -2391,6 +2391,8 @@ request:
 - When a comment asks for something only you can decide, it comes first, with two
   answers to pick from. If your pick needs a change, the agent makes it, and
   everything goes out once the tests pass. If they don't, the card comes back.
+  So it does when the repository is public and the agent isn't sure that nothing
+  private is in the change.
 - **Ask for a change** under a comment tells the agent what to do differently.
 - **Don't send** sends nothing. The commits stay in the task.
 
@@ -2419,8 +2421,9 @@ see the code. **Push** pushes the commits after five seconds, with **Undo**.
 **Don't push** leaves them in the task.
 
 Once you have pushed 10 fixes in a row as they were, Shifting asks whether to
-push them without asking. It then asks you only when the tests don't pass, or
-when replies to reviewers go out with the fix.
+push them without asking. It then asks you only when the tests don't pass, when
+replies to reviewers go out with the fix, or when the repository is public and
+the agent isn't sure that nothing private is in it.
 
 <a id="pull-request-rules"></a>
 

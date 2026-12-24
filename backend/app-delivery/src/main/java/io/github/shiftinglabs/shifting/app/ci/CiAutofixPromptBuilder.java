@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.ci;
 
+import io.github.shiftinglabs.shifting.app.service.ai.OutgoingPrivacy;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt;
 import io.github.shiftinglabs.shifting.core.ci.CiHeadSnapshot;
 
@@ -47,9 +48,9 @@ final class CiAutofixPromptBuilder
             commit order, at most one fixup immediately after each target, and a clean index/worktree
             with no rebase or conflict state.
 
-            Inspect outgoing files, intermediate commit versions, messages, paths and proposed PR descriptions
-            for credentials and private source information. Use Git and file tools as needed; keep private
-            issue/Jira/local details out of public changes, use synthetic test data and *** in quoted traces.
+            Inspect proposed PR descriptions and outgoing commits, intermediate ones too,
+            """ + OutgoingPrivacy.INSPECTION + "\n" + """
+            Keep private issue/Jira/local details out of public changes, use synthetic test data and *** in quoted traces.
             Complete privacy cleanup as part of the repair, preserve published history, and rerun affected checks.
 
             Never push, post comments, approve, merge, or call a hosting write API. Shifting verifies

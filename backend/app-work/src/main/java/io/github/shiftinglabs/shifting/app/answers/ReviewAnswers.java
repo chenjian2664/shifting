@@ -51,6 +51,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
@@ -116,6 +117,7 @@ public class ReviewAnswers
     private final DevelopmentGitInspector git;
     private final GitBrowseService browse;
     private final AgentRuleService rules;
+    private final WorkspaceHostingService hosting;
     private final Clock clock;
     private final Striped<Lock> operations = Striped.lock(16);
     private final Cache<String, Sending> sendings = CacheBuilder.newBuilder().maximumSize(20).build();
@@ -125,7 +127,8 @@ public class ReviewAnswers
 
     public ReviewAnswers(AgentTaskStore tasks, AgentTurnStore turnStore, AgentTurnService turns, AgentServingGate gate, HeldAnswers answers,
             TaskPullRequestOwnership ownership, PullRequestTaskService pullRequestTasks, PullRequestService pullRequests, PullRequestRefreshService refresh,
-            PrDetailStore details, DevelopmentGitInspector git, GitBrowseService browse, AgentRuleService rules, Clock clock)
+            PrDetailStore details, DevelopmentGitInspector git, GitBrowseService browse, AgentRuleService rules,
+            WorkspaceHostingService hosting, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turnStore = requireNonNull(turnStore, "turnStore is null");
@@ -140,6 +143,7 @@ public class ReviewAnswers
         this.git = requireNonNull(git, "git is null");
         this.browse = requireNonNull(browse, "browse is null");
         this.rules = requireNonNull(rules, "rules is null");
+        this.hosting = requireNonNull(hosting, "hosting is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -254,7 +258,8 @@ public class ReviewAnswers
      * answers that wait, so that one click sends both.
      *
      * @param seen when the chore was seen
-     * @param sends the rule, where the user handed it the push too; it then goes out by itself once its tests pass
+     * @param sends the rule, where the user handed it the push too; it then goes out by itself once its tests pass and, where everyone may read it, the agent found
+     *     nothing private in it
      */
     public Start mend(String workspaceId, PullRequest pr, Chore chore, Instant seen, String rule, Optional<RuleAuthorization> sends)
     {
@@ -268,7 +273,8 @@ public class ReviewAnswers
                         + (Boolean.FALSE.equals(pr.mergeable()) ? " It also conflicts with its base branch, so first rebase " + conflict + "." : "");
                 case CONFLICT -> "It conflicts with its base branch. Rebase " + conflict + ". Then run the tests that cover the files in conflict.";
             };
-            answers.mend(task, pr, chore, seen, what, rule, sends.map(by -> new HeldAnswers.Sender(by.ruleId(), by.ruleVersion())));
+            answers.mend(task, pr, chore, seen, what, rule, sends.map(by -> new HeldAnswers.Sender(by.ruleId(), by.ruleVersion())),
+                    sends.isPresent() && !hosting.publishesPrivately(workspaceId));
             return new Given(task.id(), seen.getEpochSecond(), chore == Chore.CONFLICT ? "its conflict with " + route.baseBranch() : "its failing checks");
         });
     }
@@ -682,7 +688,7 @@ public class ReviewAnswers
             if (!picked.isEmpty()) {
                 requireFree(task);
                 requireFits(task, pr);
-                answers.changeAndSend(tasks.require(task.id()), picked, replies);
+                answers.changeAndSend(tasks.require(task.id()), picked, replies, !hosting.publishesPrivately(task.workspaceId().orElseThrow()));
                 return new Sent(0, 0, 0, true);
             }
             try {
@@ -836,7 +842,7 @@ public class ReviewAnswers
             return;
         }
         // They approved what they read, to go out once the tests of the change pass. With anything else in it, they look first.
-        if (!ready.stream().allMatch(this::approved) || tested(id, ready, State.READY).filter(ReviewAnswers::passed).isEmpty()) {
+        if (!ready.stream().allMatch(row -> approved(task, row)) || tested(id, ready, State.READY).filter(ReviewAnswers::passed).isEmpty()) {
             answers.askUser(id);
             return;
         }
@@ -849,10 +855,15 @@ public class ReviewAnswers
         }
     }
 
-    /** Whether it may go out by itself: the user approved it, or handed that to the rule that asked for it, which still stands as they left it. */
-    private boolean approved(ReviewFixReply row)
+    /**
+     * Whether it may go out by itself: the user approved it, or handed that to the rule that asked for it, which still stands as they left it.
+     * Either way nobody read the change itself, so where everyone may read it, the agent has looked for private text. A repository can become
+     * public meanwhile.
+     */
+    private boolean approved(AgentTask task, ReviewFixReply row)
     {
-        return row.postAt().isPresent() && HeldAnswers.sender(row).map(rule -> rules.authorization(rule.ruleId(), rule.version()).isPresent()).orElse(true);
+        return row.postAt().isPresent() && HeldAnswers.sender(row).map(rule -> rules.authorization(rule.ruleId(), rule.version()).isPresent()).orElse(true)
+                && (HeldAnswers.looked(row) || hosting.publishesPrivately(task.workspaceId().orElseThrow()));
     }
 
     /**

@@ -57,6 +57,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
@@ -126,11 +127,12 @@ class TestReviewAnswers
     private final DevelopmentGitInspector git = mock(DevelopmentGitInspector.class);
     private final GitBrowseService browse = mock(GitBrowseService.class);
     private final AgentRuleService rules = mock(AgentRuleService.class);
+    private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
     private final Clock clock = mock(Clock.class);
     private final InMemoryReviewFixStore store = new InMemoryReviewFixStore();
     private final HeldAnswers held = new HeldAnswers(turns, new ReviewCommentReader(pullRequestStore, details), store, pullRequests, mock(CommentWordsService.class), clock);
     private final ReviewAnswers answers = new ReviewAnswers(tasks, turnStore, turns, gate, held, ownership, pullRequestTasks, pullRequests,
-            mock(PullRequestRefreshService.class), details, git, browse, rules, clock);
+            mock(PullRequestRefreshService.class), details, git, browse, rules, hosting, clock);
     private final AgentTask task = task(AutomationLevel.DRAFT_PR);
     private final PullRequest pr = pullRequest();
     private final List<AgentTurn> history = new ArrayList<>();
@@ -387,6 +389,41 @@ class TestReviewAnswers
         verify(pullRequests).replyToReviewComment(REPO, 12, 10, "dropped");
         verify(pullRequests).replyToReviewComment(REPO, 12, 20, "it is on purpose");
         assertThat(answers.working()).isEmpty();
+    }
+
+    @Test
+    void aPickedChangeNobodyReadsIsLookedAtForPrivateTextUnlessItsRepositoryIsPrivate()
+    {
+        ReviewThreadReply dropped = new ReviewThreadReply(11, "I removed it", true);
+        ReviewThreadReply purpose = new ReviewThreadReply(21, "on purpose", false);
+        approve();
+        assertThat(asked.getLast().message().text()).contains("inspect every commit that is not on the pull request yet", "private source information",
+                "report readyForDelivery=false");
+        local = NEXT;
+        finish(new DevelopmentResultReport(false, Optional.of("The new test may name a customer."), ImmutableList.of(dropped, purpose), Optional.empty(),
+                Optional.of(new TestRun(TestRun.Result.PASSED, Optional.empty()))));
+        answers.checkAll();
+        nothingSent();
+        assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.FAILED);
+        assertThat(answers.view(task).orElseThrow().problem()).contains("The new test may name a customer.");
+
+        // Its repository became public while the agent worked without a look.
+        when(hosting.publishesPrivately(WORKSPACE)).thenReturn(true);
+        approve();
+        assertThat(asked.getLast().message().text()).doesNotContain("private source");
+        when(hosting.publishesPrivately(WORKSPACE)).thenReturn(false);
+        local = NEXT;
+        finish(passed(dropped, purpose));
+        answers.checkAll();
+        nothingSent();
+        assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.READY);
+
+        when(hosting.publishesPrivately(WORKSPACE)).thenReturn(true);
+        approve();
+        local = NEXT;
+        finish(passed(dropped, purpose));
+        answers.checkAll();
+        verify(git).pushDevelopmentHead(any(), any(), eq(NEXT), eq(Optional.of(ON)));
     }
 
     @Test
@@ -709,6 +746,58 @@ class TestReviewAnswers
         answers.checkAll();
         assertThat(answers.asking().get(task.id().toString()).answers()).isEqualTo(2);
         verify(git, times(1)).pushDevelopmentHead(any(), any(), any(), any());
+    }
+
+    @Test
+    void aRulesOwnPushToARepositoryEveryoneMayReadIsLookedAtForPrivateTextFirst()
+    {
+        // Its host said public, or nothing yet.
+        RuleAuthorization rule = new RuleAuthorization("fixes", "Fix failing checks and conflicts", 4);
+        when(rules.authorization("fixes", 4)).thenReturn(Optional.of(rule));
+        answers.mend(WORKSPACE, pr, Chore.FAILING_CHECKS, now, "Change only what the fix needs.", Optional.of(rule));
+        assertThat(Iterables.getOnlyElement(asked).message().text()).contains("inspect every commit that is not on the pull request yet", "private source information",
+                "report readyForDelivery=false");
+
+        // It found something that it cannot settle, so nothing goes out, also after the user has it go on.
+        local = HEAD;
+        finish(new DevelopmentResultReport(false, Optional.of("The test data may name a customer."), ImmutableList.of(), Optional.empty(),
+                Optional.of(new TestRun(TestRun.Result.PASSED, Optional.empty()))));
+        answers.checkAll();
+        nothingSent();
+        assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.FAILED);
+        assertThat(answers.view(task).orElseThrow().problem()).contains("The test data may name a customer.");
+        answers.again(task);
+        finish(mended(TestRun.Result.PASSED));
+        answers.checkAll();
+        nothingSent();
+        assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.READY);
+
+        // With nothing left to settle it goes out by itself.
+        mendedAndReady(now.plusSeconds(100), Optional.of(rule));
+        verify(git).pushDevelopmentHead(any(), any(), eq(HEAD), eq(Optional.of(ON)));
+
+        // What the user pushes themself, they read.
+        remote = ON;
+        mendedAndReady(now.plusSeconds(200), Optional.empty());
+        assertThat(asked.getLast().message().text()).doesNotContain("private source");
+    }
+
+    @Test
+    void aRulesOwnPushToAPrivateRepositoryNeedsNoLookUnlessItBecamePublicMeanwhile()
+    {
+        RuleAuthorization rule = new RuleAuthorization("fixes", "Fix failing checks and conflicts", 4);
+        when(rules.authorization("fixes", 4)).thenReturn(Optional.of(rule));
+        when(hosting.publishesPrivately(WORKSPACE)).thenReturn(true);
+        mendedAndReady(now, Optional.of(rule));
+        assertThat(Iterables.getOnlyElement(asked).message().text()).doesNotContain("private source");
+        verify(git).pushDevelopmentHead(any(), any(), eq(HEAD), eq(Optional.of(ON)));
+
+        remote = ON;
+        when(hosting.publishesPrivately(WORKSPACE)).thenReturn(true, false);
+        mendedAndReady(now.plusSeconds(100), Optional.of(rule));
+        verify(git, times(1)).pushDevelopmentHead(any(), any(), any(), any());
+        assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.READY);
+        assertThat(answers.send(task, click(HEAD))).isEqualTo(new ReviewAnswers.Sent(2, 0, 0, false));
     }
 
     @Test

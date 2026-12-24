@@ -50,6 +50,7 @@ import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URI;
@@ -155,6 +156,17 @@ class TestWorkspaceHostingService
         // On GitLab only people who are signed in read an internal one.
         when(identities.visibility(31)).thenReturn(RepositoryVisibility.INTERNAL);
         assertThat(service.publishesPublicly("workspace")).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PRIVATE,PRIVATE,true", "PRIVATE,INTERNAL,true", "PUBLIC,PRIVATE,false", "PRIVATE,PUBLIC,false", "UNKNOWN,PRIVATE,false", "PRIVATE,UNKNOWN,false"})
+    void publishesPrivatelyOnlyOnceTheHostSaidSoOfTheForkAndItsUpstream(RepositoryVisibility fork, RepositoryVisibility upstream, boolean expected)
+    {
+        assertThat(service.publishesPrivately("workspace")).isFalse();
+        service.bind("workspace", 20);
+        when(identities.visibility(30)).thenReturn(fork);
+        when(identities.visibility(31)).thenReturn(upstream);
+        assertThat(service.publishesPrivately("workspace")).isEqualTo(expected);
     }
 
     @Test

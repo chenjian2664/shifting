@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
 import io.github.shiftinglabs.shifting.app.service.ai.AgentAttribution;
+import io.github.shiftinglabs.shifting.app.service.ai.OutgoingPrivacy;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
@@ -730,9 +731,8 @@ public class DevelopmentFollowupCoordinator
 
                 Use this flag; do not look up repository visibility through GitHub, GitLab, gh, browsers or APIs.
                 If publicPublication=false, skip the publication privacy inspection; both destinations are non-public.
-                If publicPublication=true, before calling the publication tool inspect outgoing history %s..%s,
-                including file versions, commit messages, paths, branch name and proposed PR title/body, for credentials
-                and private source information. Use local Git/file tools and retained source context as needed.
+                If publicPublication=true, before calling the publication tool inspect proposed PR title/body and outgoing history %s..%s,
+                %s
                 If anything sensitive is unresolved, do not publish: report readyForDelivery=false and explain without
                 quoting private values. Leave code/history cleanup for a development turn; this turn cannot edit them.
 
@@ -757,7 +757,7 @@ public class DevelopmentFollowupCoordinator
                 otherwise report readiness.
                 """.formatted(quote(baseline.worktree().canonicalWorktree().toString()), quote(baseline.worktree().generatedBranch()), local.headSha(),
                         route.baseRepository().fullName(), quote(route.baseBranch()), route.headRepository().fullName(), quote(route.headBranch()),
-                        publicPublication, prInstruction, route.baseSha(), local.headSha(), DevelopmentTools.PUBLISH_TOOL_NAME);
+                        publicPublication, prInstruction, route.baseSha(), local.headSha(), OutgoingPrivacy.INSPECTION, DevelopmentTools.PUBLISH_TOOL_NAME);
     }
 
     private static String quote(String value)
