@@ -86,7 +86,7 @@
 .cir-menu__note { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-2) var(--space-0-5); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .cir-person-filter { top: calc(100% + var(--space-1)); right: 0; width: 290px; max-height: 340px; }
 .cir-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; box-sizing: border-box;
-  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--primary-foreground); }
+  border: 1px solid var(--muted-foreground); border-radius: var(--radius-sm); background: var(--background); color: var(--primary-foreground); }
 .cir-check.is-on { border-color: var(--foreground); background: var(--primary); }
 
 /* ── Tab tools and filter bar ── */

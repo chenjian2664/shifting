@@ -133,16 +133,19 @@
     width: 16px;
     height: 16px;
     margin: 0;
-    border: 1px solid var(--input);
+    /* As strong as the dot of Slate's own choice, since an unticked box is nothing but its edge. */
+    border: 1px solid var(--muted-foreground);
     border-radius: 4px;
     background-color: var(--control);
     box-shadow: var(--shadow-xs);
     vertical-align: -3px;
     appearance: none;
     place-content: center;
+    transition: border-color var(--motion-fast);
   }
 
   :where(input[type='radio']) { border-radius: 50%; }
+  :where(input:is([type='checkbox'], [type='radio']):hover:not(:disabled)) { border-color: var(--foreground); }
   :where(input:is([type='checkbox'], [type='radio']):is(:checked, :indeterminate)) { border-color: var(--primary); background-color: var(--primary); }
   :where(input:is([type='checkbox'], [type='radio']):disabled) { opacity: 0.5; }
   :where(input[type='checkbox']:checked)::before {

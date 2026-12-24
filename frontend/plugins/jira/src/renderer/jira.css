@@ -307,7 +307,7 @@ button.jira-value:enabled:is(:hover, [aria-expanded="true"]) { border-color: var
 .jira-list-menu.is-tools { right: 0; left: auto; width: 232px; }
 .jira-list-menu hr { height: 1px; margin: var(--space-1) calc(-1 * var(--space-1)); border: 0; background: var(--border); }
 .jira-list-menu__in { padding-left: var(--space-4); }
-.jira-checkbox { display: grid; flex: none; place-items: center; width: 16px; height: 16px; box-sizing: border-box; border: 1px solid var(--input); border-radius: 4px; }
+.jira-checkbox { display: grid; flex: none; place-items: center; width: 16px; height: 16px; box-sizing: border-box; border: 1px solid var(--muted-foreground); border-radius: 4px; }
 [aria-checked="true"] > .jira-checkbox { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
 
 /* The list: what changed first, then the rest by status. */
