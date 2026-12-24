@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingVersion;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestFetch;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestListPage;
+import io.github.shiftinglabs.shifting.core.hosting.PullRequestReader;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
@@ -196,9 +197,12 @@ public class HostingConnectionService
 
     public HostingRepository resolveRepository(HostingReadSession session, String fullPath)
     {
-        HostingAccess access = session.access();
-        RemoteHostingRepository remote = integrations.of(access.server()).repositories().findByPath(access, fullPath);
-        return identities.upsertRepository(access.instanceId().orElseThrow(), remote);
+        return retainRepository(session, integrations.of(session.access().server()).repositories().findByPath(session.access(), fullPath));
+    }
+
+    public HostingRepository retainRepository(HostingReadSession session, RemoteHostingRepository remote)
+    {
+        return identities.upsertRepository(session.access().instanceId().orElseThrow(), remote);
     }
 
     public HostingRepository resolveRepositoryById(HostingReadSession session, String remoteId)
@@ -216,6 +220,12 @@ public class HostingConnectionService
         requireNonNull(etag, "etag is null");
         HostingRepository repository = repository(repositoryId);
         return readPullRequest(session, repository, number, repositoryPath.filter(repository.fullPath()::equals).isPresent() ? etag : Optional.empty());
+    }
+
+    /** Reads a request with its repository, known only by its path; empty where the provider's answer for a request doesn't describe that. */
+    public Optional<PullRequestReader.FirstRead> readPullRequest(HostingReadSession session, String repositoryPath, int number)
+    {
+        return integrations.of(session.access().server()).pullRequests().fetchByPath(session.access(), repositoryPath, number);
     }
 
     public PullRequestListPage listPullRequests(HostingReadSession session, long repositoryId, boolean openOnly, int page, int pageSize)

@@ -856,6 +856,22 @@ public class PullRequestService
     }
 
     /**
+     * {@link #prepareRead(PullRequestRoute, String, int)} for a request whose detail is read next. GitHub's answer for a request describes its
+     * repository too, so a repository nothing here knows is read with the request rather than before it.
+     */
+    public PullRequestRead prepareDetailRead(PullRequestRoute routing, String repo, int number)
+    {
+        if (routing.workspaceId().isPresent() || store.findIdByRepoAndNumber(repo, number).isPresent()) {
+            return prepareRead(routing, repo, number);
+        }
+        HostingReadSession session = routing.accountId().isPresent() ? connections.readSession(routing.accountId().getAsLong()) : credentialService.captureHostingRead();
+        if (connections.findRepository(session, repo).isEmpty()) {
+            requests.readWithRepository(session, repo, number);
+        }
+        return requestRead(session, repo, number);
+    }
+
+    /**
      * The route for a read of stored data alone. A workspace's comes from its binding without contacting the provider, so no card waits
      * for that; one whose stored repository has another path, as after a rename, is verified as {@link #prepareRead} does.
      */
@@ -1066,7 +1082,10 @@ public class PullRequestService
         boolean awaited = missing && !policy.warm();
         Optional<CompletableFuture<StoredPrDetail>> firstDiscussion = Optional.empty();
         if (metadataDue) {
-            HostingPullRequestSnapshot fetched = refreshMetadata(route, policy.force() || missingCoordinates || missingHead);
+            // An unknown repository was read with this metadata a moment ago.
+            HostingPullRequestSnapshot fetched = cachedMetadata
+                    .filter(cached -> awaited && !policy.force() && !expired(Optional.of(cached.validatedAt()), policy.freshness(), now))
+                    .orElseGet(() -> refreshMetadata(route, policy.force() || missingCoordinates || missingHead));
             row = rows.observe(route, fetched.pullRequest().withViewerOrigin(login).withInboxReviewRequest(contents(route).reviewRequested(route.target(), route.number(), login)));
             PrRawDetail raw = fetched.detail();
             full |= previous.filter(value -> !value.raw().equals(raw)).isPresent();

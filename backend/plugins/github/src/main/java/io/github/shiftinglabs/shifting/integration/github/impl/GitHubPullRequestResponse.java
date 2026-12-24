@@ -63,8 +63,5 @@ record GitHubPullRequestResponse(
     record Head(String sha, String ref) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Base(String sha, String ref, Repository repo) {}
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    record Repository(long id) {}
+    record Base(String sha, String ref, GitHubRepositoryResponse repo) {}
 }

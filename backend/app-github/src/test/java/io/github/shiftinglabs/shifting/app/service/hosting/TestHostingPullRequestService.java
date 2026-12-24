@@ -32,6 +32,8 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestFetch;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestListPage;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestReader;
+import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.store.HostingCredentialStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.HostingPullRequestStore;
@@ -186,6 +188,38 @@ class TestHostingPullRequestService
         assertThat(validated.detail()).isEqualTo(first.detail());
         assertThat(validated.etag()).contains("v2");
         verify(reader).fetch(any(), eq(7), eq(Optional.of("v1")));
+    }
+
+    @Test
+    void keepsARequestAndItsUnknownRepositoryFromOneRead()
+    {
+        HostingReadSession session = connections.readSession(20);
+        HostingRepository repository = identities.findRepository(30).orElseThrow();
+        RemoteHostingRepository described = new RemoteHostingRepository(repository.remoteId(), repository.fullPath(), repository.webUrl(), repository.httpCloneUrl(),
+                repository.sshCloneUrl(), repository.defaultBranch(), RepositoryVisibility.PUBLIC);
+        when(identities.upsertRepository(10, described)).thenReturn(repository);
+        when(reader.fetchByPath(session.access(), "team/project", 7))
+                .thenReturn(Optional.of(new PullRequestReader.FirstRead(described, fetched("First", Optional.of("v1")))));
+
+        service.readWithRepository(session, "team/project", 7);
+
+        assertThat(service.cached(session, 30, 7)).hasValueSatisfying(kept -> {
+            assertThat(kept.pullRequest()).isEqualTo(fetched("First", Optional.of("v1")).pullRequest().orElseThrow().withViewerOrigin("alice"));
+            assertThat(kept.etag()).contains("v1");
+            assertThat(kept.validatedAt()).isEqualTo(NOW);
+        });
+        verify(reader, never()).fetch(any(), anyInt(), any());
+    }
+
+    @Test
+    void aProviderThatDescribesNoRepositoryKeepsNothing()
+    {
+        when(reader.fetchByPath(any(), anyString(), anyInt())).thenReturn(Optional.empty());
+
+        service.readWithRepository(connections.readSession(20), "team/project", 7);
+
+        assertThat(cache).isEmpty();
+        verify(identities, never()).upsertRepository(anyLong(), any());
     }
 
     @Test

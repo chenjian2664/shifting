@@ -166,7 +166,7 @@ public class PullRequestController
     public PullRequestDetail detail(@RequestParam("repo") String repo, @RequestParam("number") int number,
             @RequestParam(value = "preview", defaultValue = "false") boolean preview, PullRequestRoute route)
     {
-        PullRequestRead read = pullRequests.prepareRead(route, repo, number);
+        PullRequestRead read = pullRequests.prepareDetailRead(route, repo, number);
         return preview ? pullRequests.previewPullRequestDetail(read) : pullRequests.openPullRequestDetail(read);
     }
 

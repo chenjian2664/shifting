@@ -3118,6 +3118,69 @@ class TestPullRequestService
     }
 
     @Test
+    void aFirstReadInAnUnknownRepositoryAsksForThePullRequestOnce()
+    {
+        cacheDetail(null, PrDetailFreshness.unknown());
+        when(store.findIdByRepoAndNumber("owner/repo", 7)).thenReturn(Optional.empty());
+        when(connections.findRepository(session, "owner/repo")).thenReturn(Optional.empty());
+        doAnswer(invocation -> {
+            when(connections.findRepository(session, "owner/repo")).thenReturn(Optional.of(hostingRepository("owner/repo")));
+            when(requests.cached(session, 20, 7)).thenReturn(Optional.of(snapshot(pullRequest())));
+            return null;
+        }).when(requests).readWithRepository(session, "owner/repo", 7);
+        when(actions.refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq("head"), anyList(), any(), any()))
+                .thenReturn(new PrCheckRunsFetch(ImmutableList.of(), Optional.empty(), Optional.empty()));
+
+        assertThat(service.previewPullRequestDetail(service.prepareDetailRead(PullRequestRoute.of(null, null), "owner/repo", 7)).body()).isEqualTo("body");
+
+        verify(requests).readWithRepository(session, "owner/repo", 7);
+        verify(connections, never()).resolveRepository(any(), anyString());
+        verify(requests, never()).refresh(any(), anyLong(), anyInt(), anyBoolean());
+        verify(accounts).fetchViewerCanWrite("pat", RepoRef.of("owner", "repo"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"known repository", "stored request", "workspace"})
+    void onlyAFirstReadInAnUnknownRepositoryReadsItWithTheRequest(String variant)
+    {
+        PullRequestRoute routing = PullRequestRoute.of(variant.equals("workspace") ? "workspace" : null, null);
+        if (variant.equals("workspace")) {
+            workspaceRoute();
+        }
+        if (variant.equals("stored request")) {
+            when(store.findIdByRepoAndNumber("owner/repo", 7)).thenReturn(Optional.of(12L));
+            when(connections.findRepository(session, "owner/repo")).thenReturn(Optional.empty());
+        }
+
+        assertThat(service.prepareDetailRead(routing, "owner/repo", 7)).isEqualTo(service.prepareRead(routing, "owner/repo", 7));
+
+        verify(requests, never()).readWithRepository(any(), anyString(), anyInt());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"30, false, 0", "90, false, 1", "30, true, 1"})
+    void aFirstReadReusesOnlyMetadataReadAMomentAgo(long ageSeconds, boolean warm, int reads)
+    {
+        cacheDetail(null, PrDetailFreshness.unknown());
+        HostingPullRequestSnapshot read = snapshot(pullRequest());
+        when(requests.cached(session, 20, 7)).thenReturn(Optional.of(new HostingPullRequestSnapshot(read.request(), read.accountId(), read.credentialScope(),
+                read.pullRequest(), read.detail(), read.etag(), Instant.now().minusSeconds(ageSeconds))));
+        lenient().when(requests.refresh(session, 20, 7, false)).thenReturn(read);
+        when(actions.refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq("head"), anyList(), any(), any()))
+                .thenReturn(new PrCheckRunsFetch(ImmutableList.of(), Optional.empty(), Optional.empty()));
+
+        if (warm) {
+            service.warmDetail("owner/repo", 7, Duration.ofMinutes(10));
+        }
+        else {
+            service.previewPullRequestDetail(service.prepareRead("owner/repo", 7));
+        }
+
+        verify(requests, times(reads)).refresh(session, 20, 7, false);
+        verify(gitHub).fetchPrIssueComments("pat", PullRequestRef.of("owner", "repo", 7));
+    }
+
+    @Test
     void missingDetailReturnsGitHubNotFound()
     {
         ResponseStatusException notFound = new ResponseStatusException(HttpStatus.NOT_FOUND, "Pull request does not exist");

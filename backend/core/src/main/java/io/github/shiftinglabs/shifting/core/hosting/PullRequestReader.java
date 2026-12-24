@@ -15,6 +15,8 @@ package io.github.shiftinglabs.shifting.core.hosting;
 
 import java.util.Optional;
 
+import static java.util.Objects.requireNonNull;
+
 public interface PullRequestReader
 {
     /** One-based pages of repository requests, ordered by most recently updated first. */
@@ -22,4 +24,19 @@ public interface PullRequestReader
 
     /** The validator belongs to this account, repository and request; it is never a cross-account cache key. */
     PullRequestFetch fetch(HostingTarget target, int number, Optional<String> validator);
+
+    /** Reads a request of a repository known only by its path, when the provider's answer for a request describes its repository too. */
+    default Optional<FirstRead> fetchByPath(HostingAccess access, String repositoryPath, int number)
+    {
+        return Optional.empty();
+    }
+
+    record FirstRead(RemoteHostingRepository repository, PullRequestFetch request)
+    {
+        public FirstRead
+        {
+            requireNonNull(repository, "repository is null");
+            requireNonNull(request, "request is null");
+        }
+    }
 }

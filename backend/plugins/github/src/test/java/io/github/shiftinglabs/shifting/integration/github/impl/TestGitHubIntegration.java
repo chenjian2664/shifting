@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.core.hosting.PullRequestContentReader;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestDiscovery;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestFetch;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestListPage;
+import io.github.shiftinglabs.shifting.core.hosting.PullRequestReader;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestWriter;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryMetadataReader;
@@ -320,6 +321,31 @@ class TestGitHubIntegration
             assertThat(value.changedFiles()).isEqualTo(2);
             assertThat(value.commits()).contains(4);
         });
+    }
+
+    @Test
+    void readsARequestWithTheRepositoryItsAnswerDescribes()
+    {
+        serve(METADATA_PATH, 200, PULL_REQUEST.replace("{\"id\": 42}", REPOSITORY_RESPONSE), ImmutableMap.of("ETag", "\"v1\""));
+        serve("/api/v3/repos/shifting/shifting", 200, REPOSITORY_RESPONSE, ImmutableMap.of());
+
+        PullRequestReader.FirstRead read = integration.pullRequests().fetchByPath(access, "shifting/shifting", 7).orElseThrow();
+
+        assertThat(request.get().path()).isEqualTo(METADATA_PATH);
+        assertThat(request.get().authorization()).isEqualTo("Bearer private-token");
+        // One answer says what the two reads of their own would.
+        assertThat(read.repository()).isEqualTo(integration.repositories().findByPath(access, "shifting/shifting"));
+        assertThat(read.request()).isEqualTo(integration.pullRequests().fetch(target(), 7, Optional.empty()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "{}", "{\"id\": 42}"})
+    void rejectsAnAnswerThatDoesNotDescribeItsRepository(String described)
+    {
+        serve(METADATA_PATH, 200, PULL_REQUEST.replace("{\"id\": 42}", described), ImmutableMap.of());
+
+        assertThatThrownBy(() -> integration.pullRequests().fetchByPath(access, "shifting/shifting", 7))
+                .isInstanceOfSatisfying(HostingFailure.class, failure -> assertThat(failure.kind()).isEqualTo(INVALID_RESPONSE));
     }
 
     @Test

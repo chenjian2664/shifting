@@ -151,7 +151,7 @@ class TestPullRequestRefreshControllers
                 .perform(get("/prs/detail").queryParam("repo", "owner/repo").queryParam("number", "7").queryParam("preview", String.valueOf(preview)))
                 .andExpect(status().isOk());
 
-        verify(pullRequests).prepareRead(PullRequestRoute.of(null, null), "owner/repo", 7);
+        verify(pullRequests).prepareDetailRead(PullRequestRoute.of(null, null), "owner/repo", 7);
         if (preview) {
             verify(pullRequests).previewPullRequestDetail(read("owner/repo", 7));
         }
@@ -797,6 +797,7 @@ class TestPullRequestRefreshControllers
     {
         PullRequestService service = mock(PullRequestService.class);
         when(service.prepareRead(any(PullRequestRoute.class), anyString(), anyInt())).thenAnswer(call -> read(call.getArgument(1), call.getArgument(2)));
+        when(service.prepareDetailRead(any(PullRequestRoute.class), anyString(), anyInt())).thenAnswer(call -> read(call.getArgument(1), call.getArgument(2)));
         when(service.prepareStoredRead(any(PullRequestRoute.class), anyString(), anyInt())).thenAnswer(call -> read(call.getArgument(1), call.getArgument(2)));
         // The rows are built from the cached reads stubbed in each test.
         when(service.attention(any())).thenCallRealMethod();

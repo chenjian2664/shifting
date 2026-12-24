@@ -68,6 +68,7 @@ class TestGitHubTransportErrors
                 new HostingRepository(1, 1, "1", "owner/repo", URI.create("https://github.com/owner/repo"),
                         URI.create("https://github.com/owner/repo.git"), Optional.empty(), Optional.of("main")), 7, "contributor");
         when(pullRequests.prepareRead(PullRequestRoute.of(null, null), "owner/repo", 7)).thenReturn(route);
+        when(pullRequests.prepareDetailRead(PullRequestRoute.of(null, null), "owner/repo", 7)).thenReturn(route);
         when(pullRequests.openPullRequestDetail(route)).thenThrow(new ResourceAccessException("Operation timed out"));
         when(refresh.refreshDetail(route)).thenThrow(new ResourceAccessException("Operation timed out"));
         when(refresh.refreshAllDetail(route)).thenThrow(new ResourceAccessException("Operation timed out"));

@@ -95,6 +95,23 @@ public class HostingPullRequestService
         snapshots.evictRepository(repositoryId, number);
     }
 
+    /** Keeps a request read with its repository, so neither is asked for alone; where the provider can't read both at once, nothing happens. */
+    public void readWithRepository(HostingReadSession session, String repositoryPath, int number)
+    {
+        connections.readPullRequest(session, repositoryPath, number)
+                .ifPresent(read -> save(session, connections.retainRepository(session, read.repository()).id(), number, read.request()));
+    }
+
+    private HostingPullRequestSnapshot save(HostingReadSession session, long repositoryId, int number, PullRequestFetch fetched)
+    {
+        FetchedPullRequest summary = fetched.pullRequest().orElseThrow().withViewerOrigin(connections.account(session).login());
+        if (summary.number() != number) {
+            throw new HostingFailure(INVALID_RESPONSE, "Hosting response identifies another request");
+        }
+        return snapshots.save(session.accountId(), repositoryId, session.credentialScope(),
+                summary, fetched.detail().orElseThrow(), fetched.etag(), clock.instant());
+    }
+
     public HostingPullRequestSnapshot refresh(HostingReadSession session, long repositoryId, int number, boolean force)
     {
         Optional<HostingPullRequestSnapshot> previous = cached(session, repositoryId, number);
@@ -109,12 +126,7 @@ public class HostingPullRequestService
                         .orElseThrow(() -> new HostingFailure(INVALID_RESPONSE, "Hosting response has no matching cached metadata"));
                 fetched = new PullRequestFetch(Optional.of(unchanged.pullRequest()), fetched.etag().or(unchanged::etag), Optional.of(unchanged.detail()));
             }
-            FetchedPullRequest summary = fetched.pullRequest().orElseThrow().withViewerOrigin(connections.account(session).login());
-            if (summary.number() != number) {
-                throw new HostingFailure(INVALID_RESPONSE, "Hosting response identifies another request");
-            }
-            return snapshots.save(session.accountId(), repositoryId, session.credentialScope(),
-                    summary, fetched.detail().orElseThrow(), fetched.etag(), clock.instant());
+            return save(session, repositoryId, number, fetched);
         }
         catch (HostingFailure failure) {
             if (failure.kind() == AUTHENTICATION_REQUIRED || failure.kind() == FORBIDDEN || failure.kind() == MISSING_OR_INACCESSIBLE) {

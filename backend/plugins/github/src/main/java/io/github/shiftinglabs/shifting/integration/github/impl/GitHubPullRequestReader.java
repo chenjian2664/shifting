@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
+import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTransport;
@@ -24,6 +25,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingUrls;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestFetch;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestListPage;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestReader;
+import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 
 import java.net.URI;
 import java.util.Arrays;
@@ -56,17 +58,32 @@ public final class GitHubPullRequestReader
     public PullRequestFetch fetch(HostingTarget target, int number, Optional<String> validator)
     {
         requireNonNull(target, "target is null");
+        GitHubHttpClient.Response<GitHubPullRequestResponse> response = read(target.access(), target.repository().fullPath(), number, validator);
+        return response.body().map(item -> toPullRequest(target.access(), target.repository().remoteId(), target.repository().fullPath(), item, response.validator()))
+                .orElseGet(() -> new PullRequestFetch(Optional.empty(), response.validator()));
+    }
+
+    @Override
+    public Optional<FirstRead> fetchByPath(HostingAccess access, String repositoryPath, int number)
+    {
+        GitHubHttpClient.Response<GitHubPullRequestResponse> response = read(access, repositoryPath, number, Optional.empty());
+        return response.body().map(item -> {
+            GitHubRepositoryResponse described = Optional.ofNullable(item.base()).map(GitHubPullRequestResponse.Base::repo)
+                    .orElseThrow(() -> new HostingFailure(INVALID_RESPONSE, "GitHub returned invalid pull request metadata"));
+            RemoteHostingRepository repository = GitHubConnectionClient.repository(access, described, Optional.empty());
+            return new FirstRead(repository, toPullRequest(access, repository.remoteId(), repository.fullPath(), item, response.validator()));
+        });
+    }
+
+    private GitHubHttpClient.Response<GitHubPullRequestResponse> read(HostingAccess access, String repositoryPath, int number, Optional<String> validator)
+    {
         checkArgument(number > 0, "number must be positive");
         GitHubHttpClient.Response<GitHubPullRequestResponse> response = http.get(
-                target.access(), GitHubHttpClient.repositoryPath(target.repository().fullPath()) + "/pulls/" + number, GitHubPullRequestResponse.class, validator);
-        if (response.body().isEmpty()) {
-            return new PullRequestFetch(Optional.empty(), response.validator());
-        }
-        GitHubPullRequestResponse item = response.body().orElseThrow();
-        if (item.number() != number) {
+                access, GitHubHttpClient.repositoryPath(repositoryPath) + "/pulls/" + number, GitHubPullRequestResponse.class, validator);
+        if (response.body().filter(item -> item.number() != number).isPresent()) {
             throw new HostingFailure(INVALID_RESPONSE, "GitHub returned another pull request");
         }
-        return toPullRequest(target, item, response.validator());
+        return response;
     }
 
     @Override
@@ -79,15 +96,16 @@ public final class GitHubPullRequestReader
                 "&sort=updated&direction=desc&per_page=" + pageSize + "&page=" + page;
         GitHubHttpClient.Response<GitHubPullRequestResponse[]> response = http.get(target.access(), path, GitHubPullRequestResponse[].class, Optional.empty());
         List<FetchedPullRequest> items = Arrays.stream(response.body().orElseThrow())
-                .map(item -> toPullRequest(target, item, Optional.empty()).pullRequest().orElseThrow()).collect(toImmutableList());
+                .map(item -> toPullRequest(target.access(), target.repository().remoteId(), target.repository().fullPath(), item, Optional.empty()).pullRequest().orElseThrow())
+                .collect(toImmutableList());
         return new PullRequestListPage(items, response.hasNext());
     }
 
-    private static PullRequestFetch toPullRequest(HostingTarget target, GitHubPullRequestResponse item, Optional<String> validator)
+    private static PullRequestFetch toPullRequest(HostingAccess access, String repositoryId, String fullPath, GitHubPullRequestResponse item, Optional<String> validator)
     {
         try {
             if (item.id() <= 0 || item.number() <= 0 || item.base() == null || item.base().repo() == null || item.base().repo().id() <= 0 ||
-                    !Long.toString(item.base().repo().id()).equals(target.repository().remoteId())) {
+                    !Long.toString(item.base().repo().id()).equals(repositoryId)) {
                 throw new HostingFailure(INVALID_RESPONSE, "GitHub returned invalid pull request metadata");
             }
             checkText(item.title(), "title");
@@ -98,13 +116,13 @@ public final class GitHubPullRequestReader
                 case "open", "closed" -> item.mergedAt() == null ? item.state() : "merged";
                 default -> throw new HostingFailure(INVALID_RESPONSE, "GitHub returned an invalid pull request state");
             };
-            String url = HostingUrls.requireWithinBase(URI.create(checkText(item.htmlUrl(), "htmlUrl")), target.access().server().webBaseUrl()).toASCIIString();
+            String url = HostingUrls.requireWithinBase(URI.create(checkText(item.htmlUrl(), "htmlUrl")), access.server().webBaseUrl()).toASCIIString();
             List<String> reviewers = Optional.ofNullable(item.requestedReviewers()).orElse(ImmutableList.of()).stream()
                     .map(GitHubPullRequestResponse.User::login).filter(Objects::nonNull).collect(toImmutableList());
-            PrRawDetail detail = toPrRawDetail(target.repository().fullPath(), item, reviewers, state, url);
+            PrRawDetail detail = toPrRawDetail(fullPath, item, reviewers, state, url);
             // Name requested teams too: a member asked through one is not named, so without them this read would look like the request ended.
             FetchedPullRequest summary = new FetchedPullRequest(
-                    item.id(), target.repository().fullPath(), item.number(), detail.title(), detail.author(), detail.htmlUrl(), detail.createdAt(), detail.updatedAt(),
+                    item.id(), fullPath, item.number(), detail.title(), detail.author(), detail.htmlUrl(), detail.createdAt(), detail.updatedAt(),
                     OTHER, detail.labels(), detail.labelColors(), detail.draft(), detail.state(), item.closedAt(), detail.mergedAt(), detail.requestedReviewers(),
                     detail.mergeable(), detail.mergeableState(), detail.headRef());
             return new PullRequestFetch(Optional.of(summary), validator, Optional.of(detail));

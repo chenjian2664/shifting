@@ -116,7 +116,7 @@ public final class GitHubConnectionClient
         return repository(access, repository, expectedId);
     }
 
-    private static RemoteHostingRepository repository(HostingAccess access, GitHubRepositoryResponse repository, Optional<String> expectedId)
+    static RemoteHostingRepository repository(HostingAccess access, GitHubRepositoryResponse repository, Optional<String> expectedId)
     {
         try {
             checkArgument(repository.id() != null && repository.id() > 0, "repository id must be positive");
