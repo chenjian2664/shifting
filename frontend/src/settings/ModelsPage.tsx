@@ -92,7 +92,7 @@ export function effortAfterModelChange(
 }
 
 export function typeLabel(type: AgentModelType): string {
-  return type === 'DEVELOPMENT' ? 'Development' : type === 'REVIEW' ? 'Review' : 'Browser';
+  return { DEVELOPMENT: 'Development', REVIEW: 'Review', BROWSER: 'Browser', MESSAGES: 'Messages' }[type];
 }
 
 /**

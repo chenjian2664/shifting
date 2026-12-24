@@ -178,6 +178,7 @@ describe('models page', () => {
   });
 
   it('names every agent type and no longer offers a main model', () => {
+    expect([...markup.matchAll(/aria-label="(\w+) model"/g)].map(name => name[1])).toEqual(['Development', 'Review', 'Browser', 'Messages']);
     expect(markup).toContain('Task turns, the Assistant and CI Autofix');
     expect(markup).toContain('Review');
     expect(markup).toContain('Ask about this page, in the browser');
