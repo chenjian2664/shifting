@@ -75,7 +75,7 @@ class TestCompanionAttentionReader
     private final AgentApprovalStore approvals = mock(AgentApprovalStore.class);
     private final AppNoticeService notices = mock(AppNoticeService.class);
     private final PullDecisions pullDecisions = mock(PullDecisions.class);
-    private final CompanionHomeReader home = mock(CompanionHomeReader.class);
+    private final CompanionHomeTaskCards taskCards = mock(CompanionHomeTaskCards.class);
     private final InMemoryAppSettingsStore settings = new InMemoryAppSettingsStore();
 
     @Test
@@ -223,14 +223,14 @@ class TestCompanionAttentionReader
         AgentAttention delivered = result("Opened a pull request", Optional.empty());
         when(source.decisions(any(), any(), any(), eq(201))).thenReturn(ImmutableList.of(answered, pending));
         when(source.results(any(), any(), eq(201))).thenReturn(ImmutableList.of(delivered));
-        when(home.decisionVerdict(any())).thenReturn(Optional.of("Claude wants to run the catalog tests."));
-        when(home.resultVerdict(any())).thenReturn("Draft PR owner/repo#58 is ready: checks pass.");
+        when(taskCards.decisionVerdict(any())).thenReturn(Optional.of("Claude wants to run the catalog tests."));
+        when(taskCards.resultVerdict(any())).thenReturn("Draft PR owner/repo#58 is ready: checks pass.");
         Index index = reader().current();
         assertThat(index.entries()).extracting(Entry::verdict).containsExactly(Optional.of("Claude wants to run the catalog tests."), Optional.empty(),
                 Optional.of("Draft PR owner/repo#58 is ready: checks pass."));
-        verify(home).decisionVerdict(pending.id());
+        verify(taskCards).decisionVerdict(pending.id());
         // A verdict the card cannot give leaves the entry without one, not the snapshot without the entry.
-        when(home.decisionVerdict(any())).thenThrow(new IllegalStateException("unreadable card"));
+        when(taskCards.decisionVerdict(any())).thenThrow(new IllegalStateException("unreadable card"));
         assertThat(reader().current().entries()).hasSize(3);
         assertThat(MAPPER.writeValueAsString(reader().current().entries().getFirst())).doesNotContain("verdict");
     }
@@ -282,7 +282,7 @@ class TestCompanionAttentionReader
                 .delivered(deliveries.getOrDefault(task, AssistantReport.Delivery.ANNOUNCE), "The turn delivered its work.")).collect(toImmutableList()))
                 .when(notices).taskAlerts(any());
         when(pullDecisions.quiet(any())).thenAnswer(call -> call.getArgument(0));
-        return new CompanionAttentionReader(source, approvals, workspaces, notices, new HomeNotices(notices, settings, Clock.fixed(NOW, ZoneOffset.UTC)), home,
+        return new CompanionAttentionReader(source, approvals, workspaces, notices, new HomeNotices(notices, settings, Clock.fixed(NOW, ZoneOffset.UTC)), taskCards,
                 pullDecisions, MAPPER,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }

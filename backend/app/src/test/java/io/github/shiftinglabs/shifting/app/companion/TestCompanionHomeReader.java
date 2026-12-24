@@ -150,6 +150,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.TreeMap;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
@@ -202,9 +203,13 @@ class TestCompanionHomeReader
     private final HomeNotices home = new HomeNotices(notices, settings, Clock.fixed(NOW, ZoneOffset.UTC));
     private final WorkItemCloser closer = mock(WorkItemCloser.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
-    private final CompanionHomeReader reader = new CompanionHomeReader(agenda, recaps, log, threads, home, digests, reviewFixes, approvals, delegated, tasks, turns, running,
-            issueTasks, jiraTasks, reviewStore, workItems, watchdog, taskReader, pullService, pullRequests, details, workspaces, identities, credentials, closer,
-            new PullDecisions(agenda, home, running, digests, tasks, turns, ownership, reviewStore), MAPPER, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final CompanionHomeSubjects subjects = new CompanionHomeSubjects(tasks, issueTasks, jiraTasks, reviewStore, workItems, pullRequests, details, workspaces, identities);
+    private final CompanionHomeTaskCards taskCards = new CompanionHomeTaskCards(subjects, digests, reviewFixes, approvals, delegated, tasks, turns, reviewStore, watchdog,
+            taskReader, pullService, pullRequests, credentials, MAPPER, clock);
+    private final CompanionHomeReader reader = new CompanionHomeReader(agenda, recaps, log, threads, home, running,
+            new PullDecisions(agenda, home, running, digests, tasks, turns, ownership, reviewStore), subjects, taskCards,
+            new CompanionHomeQueueCards(subjects, pullService, issueTasks, closer, credentials), MAPPER, clock);
     private final AgentTurn turn = mock(AgentTurn.class, withSettings().mockMaker(MockMakers.INLINE));
 
     @BeforeEach
@@ -261,7 +266,7 @@ class TestCompanionHomeReader
         assertThat(shown.id()).isEqualTo("decision:" + APPROVAL.toLowerCase());
         assertThat(shown.kind()).isEqualTo("approval");
         assertThat(shown.verdict()).isEqualTo("Claude wants to rebuild the shared cache.");
-        assertThat(reader.decisionVerdict(APPROVAL.toLowerCase())).contains(shown.verdict());
+        assertThat(taskCards.decisionVerdict(APPROVAL.toLowerCase())).contains(shown.verdict());
         assertThat(shown.command()).contains("rm -rf ~/Library/Caches/sample");
         assertThat(shown.facts()).extracting(Fact::icon).containsExactly("shield-off", "trash-2", "globe");
         assertThat(shown.facts()).extracting(Fact::tone).containsExactly("risk", "risk", "warn");
@@ -307,8 +312,12 @@ class TestCompanionHomeReader
         List<Option> offered = reader.offered("decision:" + APPROVAL.toLowerCase()).orElseThrow();
         assertThat(offered).extracting(Option::id).containsExactly("choice.1", "choice.0", "dismiss", "answer");
         assertThat(offered.getLast().act()).contains(new Decide(ApprovalId.valueOf(APPROVAL).toString(), true, false, ImmutableMap.of("Keep the retry limit at 3?", "")));
-        // A decision the Mac no longer waits on is gone.
+        // A decision the Mac no longer waits on is gone, and so is one whose time ran out.
         when(turn.state()).thenReturn(TurnState.COMPLETED);
+        assertThat(reader.offered("decision:" + APPROVAL.toLowerCase())).isEmpty();
+        when(turn.state()).thenReturn(TurnState.RUNNING);
+        when(approvals.find(any())).thenReturn(Optional.of(AgentApproval.pending(
+                new ApprovalRequest(ApprovalId.valueOf(APPROVAL), TaskId.valueOf(TASK), TurnId.valueOf(TURN), card, NOW.minusSeconds(3600)))));
         assertThat(reader.offered("decision:" + APPROVAL.toLowerCase())).isEmpty();
     }
 
@@ -485,7 +494,7 @@ class TestCompanionHomeReader
         assertThat(checks.id()).isEqualTo("result:" + TURN);
         assertThat(checks.kind()).isEqualTo("failed");
         assertThat(checks.verdict()).isEqualTo("Checks failed on #52: ManifestReaderIT.");
-        assertThat(reader.resultVerdict(finished)).isEqualTo(checks.verdict());
+        assertThat(taskCards.resultVerdict(finished)).isEqualTo(checks.verdict());
         assertThat(checks.facts()).containsExactly(new Fact("circle-x", "1 check failing", "risk", false), new Fact("file-diff", "+420 −30 · 6 files", "neutral", false));
         assertThat(checks.options()).extracting(Option::id).containsExactly("fixChecks", "rerunChecks");
         assertThat(((Words) checks.options().getFirst().act().orElseThrow()).text()).contains("Checks are failing on PR #52. Read their logs and fix them.");
@@ -655,7 +664,7 @@ class TestCompanionHomeReader
         assertThat(submitted.verdict()).isEqualTo("Review submitted");
         assertThat(submitted.options()).isEmpty();
         assertThat(submitted.findings()).isEmpty();
-        assertThat(reader.resultVerdict(finished)).isEqualTo(submitted.verdict());
+        assertThat(taskCards.resultVerdict(finished)).isEqualTo(submitted.verdict());
 
         when(digests.digest(any())).thenReturn(reviewDigest(theirs, findings, "b".repeat(40), Optional.of(NOW)));
         Card moved = reader.home().cards().getFirst();
@@ -1159,6 +1168,37 @@ class TestCompanionHomeReader
         assertThat(needs.options()).extracting(Option::id).containsExactly("mergeBase", "rebase");
         assertThat(needs.options().get(1).confirm().orElseThrow().button()).isEqualTo("Rebase");
         assertThat(needs.options().get(1).act()).contains(new Pull("rebase", "workspace", "owner/repo", 41, Optional.empty()));
+
+        // GitLab only rebases, and either waits behind an agent at work on the pull request.
+        when(workspace.provider()).thenReturn(HostingProvider.GITLAB);
+        when(pullService.listAttentionCandidates()).thenReturn(ImmutableList.of(stored(47, false, "behind")));
+        when(pullService.findWorkspace(47)).thenReturn(Optional.of(workspace));
+        assertThat(reader.home().cards().getFirst().options()).extracting(Option::id).containsExactly("rebase");
+        when(running.current()).thenReturn(ImmutableList.of(review(RunningTask.Status.RUNNING, NOW)));
+        assertThat(reader.home().cards()).isEmpty();
+    }
+
+    /** The byte budget cuts from the end, so what an agent waits on comes first and news last. */
+    @Test
+    void decidePutsTheAgentsCardsFirstAndNewsLast()
+    {
+        AgendaView.Item ask = item("issue:owner/repo#64", "asked", "open", AgendaTarget.issue("owner/repo", 64, "workspace"), "open", Optional.empty());
+        AgendaView.Item news = item("issue:owner/repo#65", "asked", "open", AgendaTarget.issue("owner/repo", 65, "workspace"), "fyi", Optional.empty());
+        when(agenda.today(Optional.empty())).thenReturn(day(ImmutableList.of(), ImmutableList.of(people(news), people(ask)), ImmutableMap.of()));
+        when(notices.alerts()).thenReturn(ImmutableList.of(finished(FIRST, "44444444-4444-4444-8444-444444444444", NOW),
+                notice("failure:" + TURN, AppNotice.Kind.FAILURE, Optional.empty())));
+
+        assertThat(reader.home().cards()).extracting(Card::id).containsExactly("notice:failure:" + TURN, "pick:" + ask.ref(), "result:" + FIRST, "pick:" + news.ref());
+    }
+
+    @Test
+    void twoTasksOnOnePullRequestAskOnce()
+    {
+        when(notices.alerts()).thenReturn(Stream.of(TASK, "44444444-4444-4444-8444-444444444444").map(task -> new AppNotice("failed:" + task, AppNotice.Kind.FAILURE, task,
+                "workspace", Optional.of(TURN), Optional.empty(), "Reader", Optional.of("owner/repo#41"), Optional.empty(), Optional.empty(), Optional.empty(),
+                "The agent stopped", "owner/repo", "codex", Optional.empty(), NOW, Optional.empty())).collect(toImmutableList()));
+
+        assertThat(reader.home().cards()).hasSize(1);
     }
 
     @Test

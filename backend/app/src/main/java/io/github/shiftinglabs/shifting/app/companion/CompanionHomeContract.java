@@ -19,12 +19,17 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.InWorkspace;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.With;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.text;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -59,7 +64,8 @@ public final class CompanionHomeContract
     }
 
     /**
-     * One card of the Decide queue: a decision or ask that needs the user, a result to decide, a next step, or news.
+     * One card of the Decide queue: a decision or ask that needs the user, a result to decide, a next step, or news. It keeps no more than
+     * the phone shows of each.
      *
      * @param kind question, approval, mention, reply, failed, stuck, review, outdated, draft, delivered or fyi for an agent's card; close for
      *     work whose linked pull requests and tasks are done and whose close rule asks first; for an
@@ -82,19 +88,27 @@ public final class CompanionHomeContract
      * @param parts what the card's Context opens to, in order
      * @param answer a question card's answer in the phone user's own words, which the phone offers as a text field; never sent
      */
+    @Builder(builderMethodName = "", toBuilder = true, access = AccessLevel.PACKAGE)
     public record Card(String id, String kind, Subject subject, List<Subject> links, @JsonProperty("taskID") Optional<String> taskId, Optional<Long> deadline,
             Optional<Long> since, String verdict, Optional<String> command, List<Fact> facts, List<Option> options, Optional<Option> dismiss, List<String> context,
             Optional<String> asked, Optional<String> draft, @JsonProperty("reviewID") Optional<String> review, List<Finding> findings, Optional<String> thread,
             Optional<PullFacts> pull, Optional<String> group, Optional<String> size, Optional<String> by, List<Later> later, List<Part> parts,
             @JsonIgnore Optional<Option> answer)
     {
+        static final int OPTIONS = 3;
+        static final int CONTEXT = 6;
+        private static final int FACTS = 3;
+
         public Card
         {
             links = ImmutableList.copyOf(links);
-            facts = ImmutableList.copyOf(facts);
-            options = ImmutableList.copyOf(options);
+            verdict = text(verdict, 400);
+            command = command.map(line -> text(line, 4096));
+            facts = facts.stream().limit(FACTS).collect(toImmutableList());
+            options = options.stream().limit(OPTIONS).collect(toImmutableList());
             requireNonNull(dismiss, "dismiss is null");
-            context = ImmutableList.copyOf(context);
+            context = context.stream().filter(line -> !line.isBlank()).limit(CONTEXT).map(line -> text(line, 1000)).collect(toImmutableList());
+            draft = draft.map(words -> text(words, 4000));
             findings = ImmutableList.copyOf(findings);
             requireNonNull(group, "group is null");
             requireNonNull(size, "size is null");
@@ -102,6 +116,14 @@ public final class CompanionHomeContract
             later = ImmutableList.copyOf(later);
             parts = ImmutableList.copyOf(parts);
             requireNonNull(answer, "answer is null");
+        }
+
+        /** A card with nothing yet but what it is about and its words; the builder names whatever else it shows. */
+        static CardBuilder saying(String id, String kind, Subject subject, String verdict)
+        {
+            return new Card(id, kind, subject, ImmutableList.of(), Optional.empty(), Optional.empty(), Optional.empty(), verdict, Optional.empty(), ImmutableList.of(),
+                    ImmutableList.of(), Optional.empty(), ImmutableList.of(), Optional.empty(), Optional.empty(), Optional.empty(), ImmutableList.of(), Optional.empty(),
+                    Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), ImmutableList.of(), ImmutableList.of(), Optional.empty()).toBuilder();
         }
     }
 
@@ -120,7 +142,7 @@ public final class CompanionHomeContract
 
         Option option()
         {
-            return new Option(id, label, done, Optional.empty(), false, Optional.of(act));
+            return Option.of(id, label, done, act);
         }
     }
 
@@ -186,11 +208,29 @@ public final class CompanionHomeContract
      * @param opens the phone opens the subject itself and sends nothing; on a pick's Merge, the phone merges it itself
      * @param act what the Mac does on the tap; never sent
      */
-    public record Option(String id, String label, String done, Optional<Confirm> confirm, boolean opens, @JsonIgnore Optional<Act> act)
+    public record Option(String id, String label, String done, @With(AccessLevel.PACKAGE) Optional<Confirm> confirm, boolean opens, @JsonIgnore Optional<Act> act)
     {
         public Option
         {
             requireNonNull(act, "act is null");
+        }
+
+        /** An option the Mac takes on the tap. */
+        static Option of(String id, String label, String done, Act act)
+        {
+            return new Option(id, label, done, Optional.empty(), false, Optional.of(act));
+        }
+
+        /** An option the phone takes itself. */
+        static Option onPhone(String id, String label, String done)
+        {
+            return new Option(id, label, done, Optional.empty(), true, Optional.empty());
+        }
+
+        /** Keeps the card off the phone's Home. */
+        static Option dismiss(String cardId)
+        {
+            return of("dismiss", "Dismiss", "Dismissed", new Hide(cardId, true));
         }
     }
 
@@ -243,7 +283,7 @@ public final class CompanionHomeContract
      * @param thread the Assistant conversation the pick's asks go to, once it has one
      */
     public record Pick(String id, String reason, boolean upNext, Subject subject, List<Subject> links, Optional<String> size, Optional<Long> since, String title,
-            String why, Option primary, boolean less, Optional<String> thread)
+            String why, Option primary, boolean less, @With(AccessLevel.PACKAGE) Optional<String> thread)
     {
         public Pick
         {

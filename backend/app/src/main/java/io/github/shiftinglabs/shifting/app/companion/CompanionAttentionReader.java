@@ -68,20 +68,20 @@ public class CompanionAttentionReader
     private final WorkspaceStore workspaces;
     private final AppNoticeService notices;
     private final HomeNotices homeNotices;
-    private final CompanionHomeReader home;
+    private final CompanionHomeTaskCards taskCards;
     private final PullDecisions pullDecisions;
     private final ObjectMapper mapper;
     private final Clock clock;
 
     public CompanionAttentionReader(AgentAttentionStore source, AgentApprovalStore approvals, WorkspaceStore workspaces, AppNoticeService notices, HomeNotices homeNotices,
-            CompanionHomeReader home, PullDecisions pullDecisions, ObjectMapper mapper, Clock clock)
+            CompanionHomeTaskCards taskCards, PullDecisions pullDecisions, ObjectMapper mapper, Clock clock)
     {
         this.source = requireNonNull(source, "source is null");
         this.approvals = requireNonNull(approvals, "approvals is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.notices = requireNonNull(notices, "notices is null");
         this.homeNotices = requireNonNull(homeNotices, "homeNotices is null");
-        this.home = requireNonNull(home, "home is null");
+        this.taskCards = requireNonNull(taskCards, "taskCards is null");
         this.pullDecisions = requireNonNull(pullDecisions, "pullDecisions is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
@@ -168,9 +168,9 @@ public class CompanionAttentionReader
     {
         try {
             if (row.kind() == AgentAttention.Kind.RESULT) {
-                return Optional.ofNullable(reaching.get(row.taskId().toString())).map(home::resultVerdict).filter(verdict -> !verdict.isBlank());
+                return Optional.ofNullable(reaching.get(row.taskId().toString())).map(taskCards::resultVerdict).filter(verdict -> !verdict.isBlank());
             }
-            return row.outcome().isEmpty() && row.occurredAt().plus(AgentApprovalHandler.WAIT).isAfter(now) ? home.decisionVerdict(row.id()) : Optional.empty();
+            return row.outcome().isEmpty() && row.occurredAt().plus(AgentApprovalHandler.WAIT).isAfter(now) ? taskCards.decisionVerdict(row.id()) : Optional.empty();
         }
         catch (RuntimeException unreadable) {
             return Optional.empty();
