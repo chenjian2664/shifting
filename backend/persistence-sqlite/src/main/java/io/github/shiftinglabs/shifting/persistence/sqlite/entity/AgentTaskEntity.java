@@ -173,6 +173,9 @@ public class AgentTaskEntity
         AgentTaskEntity entity = new AgentTaskEntity();
         entity.id = task.id().toString();
         entity.version = task.version();
+        // Only here: when the repository is renamed the row gets the new name, and a copy read before must not bring the old one back.
+        entity.repositoryOwner = task.repository().owner();
+        entity.repositoryName = task.repository().name();
         entity.updateFrom(task);
         return entity;
     }
@@ -187,8 +190,6 @@ public class AgentTaskEntity
         title = task.title();
         titleSource = task.titleSource();
         laneId = task.laneId().toString();
-        repositoryOwner = task.repository().owner();
-        repositoryName = task.repository().name();
         worktree = task.worktree().toString();
         worktreeOwnerTaskId = task.taskWorktree().filter(value -> !value.taskId().equals(task.id())).map(value -> value.taskId().toString()).orElse(null);
         generatedBranch = task.taskWorktree().map(TaskWorktree::generatedBranch).orElse(null);

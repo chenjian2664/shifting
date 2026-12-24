@@ -88,6 +88,14 @@ final class E2eGitRepository
         }
     }
 
+    /** The same repository as its host calls it after a rename. The clone still has the old address, until a sync gives it the new one. */
+    E2eGitRepository renamed(String name)
+    {
+        PullRequestRef renamed = PullRequestRef.of(pullRequest.owner(), name, pullRequest.number());
+        git(worktree, "config", RoutedGitCommandRunner.ROUTE_CONFIG, RoutedGitCommandRunner.route(bareRemote, "https://github.com/" + renamed.repoFullName() + ".git"));
+        return new E2eGitRepository(renamed, bareRemote, worktree, baseSha, initialHeadSha);
+    }
+
     PullRequestRef pullRequest()
     {
         return pullRequest;

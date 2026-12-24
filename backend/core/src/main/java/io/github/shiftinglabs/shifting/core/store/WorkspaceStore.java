@@ -72,7 +72,7 @@ public interface WorkspaceStore
      */
     Workspace createHosted(Workspace workspace, long accountId, long selectedRepositoryId, Optional<Long> upstreamRepositoryId);
 
-    /** Saves an existing workspace without changing its watch-list membership. */
+    /** Saves an existing workspace without changing its watch-list membership. After its repository was renamed, the names saved with its tasks change too. */
     Workspace save(Workspace workspace);
 
     /** Purges workspace-owned data after tasks are removed, retaining independently referenced repository data. */

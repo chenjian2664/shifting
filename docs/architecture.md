@@ -997,6 +997,13 @@ instance and retain the remote repository/project ID; namespace paths and URLs
 can change without creating a new identity. GitLab namespace paths may contain
 multiple groups.
 
+A task saves its repository's name, and so do the pull request it is assigned to and
+its CI repairs, cherry-picks, rebases and reviews. Their steps compare it with the
+workspace's, so nothing acts on another repository. When a sync finds that a
+repository was renamed, the workspace and that saved work take the new name in one
+write. A name that another repository has stays as it is: a workspace that switched
+between a fork and its upstream goes on refusing the work it began for the other one.
+
 PRs and MRs from every provider use the `pull_requests` table, keyed by local
 hosting repository ID and request number. A repository is identified by its
 remote ID and a number is never reused inside it, so no request ID is kept: one

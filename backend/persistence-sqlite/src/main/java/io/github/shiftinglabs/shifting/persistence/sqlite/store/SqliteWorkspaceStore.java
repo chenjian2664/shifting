@@ -46,16 +46,18 @@ public class SqliteWorkspaceStore
 {
     private final WorkspaceJpaRepository repository;
     private final SqliteWorkspacePurge purge;
+    private final SqliteRepositoryNames names;
     private final SqliteCompanionSources sources;
     private final HostingAccountJpaRepository hostingAccounts;
     private final HostingInstanceJpaRepository hostingInstances;
     private final HostingRepositoryJpaRepository hostingRepositories;
 
-    public SqliteWorkspaceStore(WorkspaceJpaRepository repository, SqliteWorkspacePurge purge, HostingAccountJpaRepository hostingAccounts,
+    public SqliteWorkspaceStore(WorkspaceJpaRepository repository, SqliteWorkspacePurge purge, SqliteRepositoryNames names, HostingAccountJpaRepository hostingAccounts,
             HostingInstanceJpaRepository hostingInstances, HostingRepositoryJpaRepository hostingRepositories, SqliteCompanionSources sources)
     {
         this.repository = requireNonNull(repository, "repository is null");
         this.purge = requireNonNull(purge, "purge is null");
+        this.names = requireNonNull(names, "names is null");
         this.sources = requireNonNull(sources, "sources is null");
         this.hostingAccounts = requireNonNull(hostingAccounts, "hostingAccounts is null");
         this.hostingInstances = requireNonNull(hostingInstances, "hostingInstances is null");
@@ -187,8 +189,11 @@ public class SqliteWorkspaceStore
     {
         WorkspaceEntity entity = repository.findById(workspace.id())
                 .orElseThrow(() -> new IllegalArgumentException("Workspace not found: " + workspace.id()));
+        Workspace previous = entity.toDomain();
         entity.updateFrom(workspace);
-        return repository.saveAndFlush(entity).toDomain();
+        Workspace saved = repository.saveAndFlush(entity).toDomain();
+        names.follow(previous, saved);
+        return saved;
     }
 
     @Override

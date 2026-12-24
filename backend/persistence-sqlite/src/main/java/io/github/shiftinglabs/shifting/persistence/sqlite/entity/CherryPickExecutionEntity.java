@@ -181,6 +181,14 @@ public class CherryPickExecutionEntity
         CherryPickExecutionEntity entity = new CherryPickExecutionEntity();
         entity.id = execution.id().toString();
         entity.version = execution.version();
+        // Only here: when a repository is renamed the row gets the new name, and a copy read before must not bring the old one back.
+        Workspace workspace = execution.workspace();
+        entity.repositoryOwner = workspace.repository().owner();
+        entity.repositoryName = workspace.repository().repo();
+        entity.physicalRepositoryOwner = workspace.physicalRepository().owner();
+        entity.physicalRepositoryName = workspace.physicalRepository().repo();
+        entity.sourceRepositoryOwner = workspace.sourceRepository().map(RepoRef::owner).orElse(null);
+        entity.sourceRepositoryName = workspace.sourceRepository().map(RepoRef::repo).orElse(null);
         entity.updateFrom(execution);
         return entity;
     }
@@ -192,13 +200,7 @@ public class CherryPickExecutionEntity
         Range range = execution.range();
         startIdempotencyKey = execution.startIdempotencyKey();
         workspaceId = workspace.workspaceId();
-        repositoryOwner = workspace.repository().owner();
-        repositoryName = workspace.repository().repo();
-        physicalRepositoryOwner = workspace.physicalRepository().owner();
-        physicalRepositoryName = workspace.physicalRepository().repo();
         sourceRemote = workspace.sourceRemote();
-        sourceRepositoryOwner = workspace.sourceRepository().map(RepoRef::owner).orElse(null);
-        sourceRepositoryName = workspace.sourceRepository().map(RepoRef::repo).orElse(null);
         targetRemote = workspace.targetRemote();
         targetBranch = workspace.targetBranch();
         localTargetBranch = workspace.localTargetBranch();
@@ -212,8 +214,11 @@ public class CherryPickExecutionEntity
         pushedRemote = execution.delivery().map(Delivery::pushRemote).orElse(null);
         pushedHead = execution.delivery().map(Delivery::head).orElse(null);
         pushedSha = execution.delivery().map(Delivery::sha).orElse(null);
-        providerPullRequestNumber = execution.delivery().flatMap(Delivery::pullRequestNumber).orElse(null);
-        providerPullRequestUrl = execution.delivery().flatMap(Delivery::pullRequestUrl).orElse(null);
+        // A pull request is recorded once. Its address has the repository's name in it, so it changes only with that.
+        if (providerPullRequestNumber == null) {
+            providerPullRequestNumber = execution.delivery().flatMap(Delivery::pullRequestNumber).orElse(null);
+            providerPullRequestUrl = execution.delivery().flatMap(Delivery::pullRequestUrl).orElse(null);
+        }
         previewId = range.previewId().orElse(null);
         sourceBaseSha = range.sourceBaseSha();
         sourceTipSha = range.sourceTipSha();

@@ -38,10 +38,13 @@ import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.agent.LookUpTools;
 import io.github.shiftinglabs.shifting.app.agent.runtime.CliLane;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.CiMemoryService;
 import io.github.shiftinglabs.shifting.app.ci.RoutedGitCommandRunner;
+import io.github.shiftinglabs.shifting.app.context.ContextBuild;
+import io.github.shiftinglabs.shifting.app.context.ContextBuildStore;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
@@ -124,6 +127,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tools;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -239,6 +244,17 @@ class TestCiAutofixEndToEnd
 
     @Autowired
     private PullRequestTaskStore assignments;
+
+    @Autowired
+    private LookUpTools lookUp;
+
+    @Autowired
+    private ContextBuildStore contextBuilds;
+
+    /** The app's own sync, which the fixture's primary one stands in for. */
+    @Autowired
+    @Qualifier("workspaceProvisioningService")
+    private WorkspaceProvisioningService provisioning;
 
     private CiAutofixE2eHarness harness;
 
@@ -430,6 +446,63 @@ class TestCiAutofixEndToEnd
         turns.stopRuntime(task, turns.stopImpact(task).generation());
     }
 
+    @Test
+    void anOlderTaskWorksOnAfterItsRepositoryWasRenamed()
+            throws Exception
+    {
+        CiAutofixE2eHarness.Fixture before = harness.createFixture("renamed");
+        TaskId task = pullRequestTask(before);
+        agent.bind(before.repository().pullRequest());
+        enqueuePush(before, "first.txt");
+        turns.start(new StartAgentTurnCommand(task, typed("Make the first change."), ImmutableList.of(), "before-the-rename"));
+        CiAutofixRun watching = awaitSettled(task);
+        assertThat(watching.attempts()).isEmpty();
+        contextBuilds.save(Optional.empty(), contextBuild(before));
+
+        String name = before.repository().pullRequest().repo() + "-now";
+        CiAutofixE2eHarness.Fixture renamed = harness.rename(before, name, connections);
+        PullRequestRef pr = renamed.repository().pullRequest();
+        assertThat(provisioning.synchronizeCode(renamed.workspaceId()).successful()).isTrue();
+        assertThat(workspaces.findById(renamed.workspaceId()).orElseThrow().selectedRepository().fullName()).isEqualTo(pr.repoFullName());
+        assertThat(contextBuilds.find(renamed.workspaceId()).orElseThrow().physicalRepository()).hasToString(pr.repoFullName());
+
+        // The CI run that was already watching goes on, and starts its repair in the task's checkout.
+        harness.scriptTestFailure(renamed, renamed.repository().remoteHead());
+        agent.bind(pr);
+        agent.enqueueCompleted(pr, "Repaired the check.", worktree -> E2eGitRepository.commitFile(worktree, "repair.txt"));
+        CiAutofixRun repaired = harness.driveUntil(watching.id(), run -> run.attempts().stream().anyMatch(attempt -> attempt.pushedSha().isPresent()), 50);
+        assertThat(repaired.attempts().getLast().pushedSha()).contains(renamed.repository().remoteHead());
+        assertThat(repaired.scope().pullRequest()).isEqualTo(pr);
+
+        String opened = tools(lookUp, attended(task.toString())).get("look_up").call("{\"action\":\"OPEN\"}");
+        assertThat(opened).contains("Pull request task", "#" + pr.number()).doesNotContain("could not be read");
+
+        enqueuePush(renamed, "second.txt");
+        turns.start(new StartAgentTurnCommand(task, typed("Make the second change."), ImmutableList.of(), "after-the-rename"));
+        CiAutofixRun next = awaitSettled(task);
+        assertThat(turnStore.list(task)).extracting(AgentTurn::state).containsOnly(TurnState.COMPLETED);
+        assertThat(next.id()).as("the second push gets a CI run of its own").isNotEqualTo(watching.id());
+        assertThat(next.status()).isEqualTo(CiAutofixRun.Status.ACTIVE);
+        assertThat(next.expectedRemoteHead()).isEqualTo(renamed.repository().remoteHead());
+        turns.stopRuntime(task, turns.stopImpact(task).generation());
+    }
+
+    @Test
+    void aTaskForThePullRequestOfARepositoryItsWorkspaceLeftIsStillRefused()
+    {
+        CiAutofixE2eHarness.Fixture fixture = harness.createFixture("moved");
+        TaskId task = pullRequestTask(fixture);
+        agent.bind(fixture.repository().pullRequest());
+
+        harness.watchUpstream(fixture);
+
+        // The upstream can have another pull request with the same number.
+        assertThatThrownBy(() -> turns.start(new StartAgentTurnCommand(task, typed("Go on."), ImmutableList.of(), "after-the-move")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Assigned pull request workspace changed");
+        assertThat(agent.turns()).isEmpty();
+    }
+
     /** An open task that was started from the fixture's pull request. */
     private TaskId pullRequestTask(CiAutofixE2eHarness.Fixture fixture)
     {
@@ -450,6 +523,24 @@ class TestCiAutofixEndToEnd
                 AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO).withDevelopmentAutomation(automation), "pull-request-task-" + id, Optional.empty(), false));
         assignments.insert(new PullRequestTask(id.toString(), fixture.workspaceId(), pr.repoFullName(), pr.number(), "The pull request as the task began"));
         return id;
+    }
+
+    private ContextBuild contextBuild(CiAutofixE2eHarness.Fixture fixture)
+    {
+        PullRequestRef pr = fixture.repository().pullRequest();
+        return new ContextBuild(1, "request", "sha256:" + "0".repeat(64), fixture.workspaceId(), TaskId.random().toString(), RepositoryIdentity.valueOf(pr.repoFullName()), 1,
+                RepoRef.of(pr.owner(), pr.repo()), fixture.repository().baseSha(), "fold", ScriptedAgent.LANE.value(), AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO),
+                clock.instant(), ContextBuild.Capture.empty(), new ContextBuild.Fold("fold"));
+    }
+
+    /** The agent's next turn commits a file and pushes it to the pull request, where a check then fails. */
+    private void enqueuePush(CiAutofixE2eHarness.Fixture fixture, String file)
+    {
+        agent.enqueueCompleted(fixture.repository().pullRequest(), "Added " + file + ".", worktree -> {
+            E2eGitRepository.commitFile(worktree, file);
+            E2eGitRepository.routedGit(worktree, "push", "origin", "HEAD:refs/heads/" + E2eGitRepository.HEAD_REF);
+            harness.scriptTestFailure(fixture, fixture.repository().remoteHead());
+        });
     }
 
     /** Waits until the task's turn and automation finished, and returns its latest CI run. */

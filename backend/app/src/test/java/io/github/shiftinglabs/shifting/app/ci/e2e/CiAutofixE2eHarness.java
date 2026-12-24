@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.scheduler.WorkflowMonitorJob;
+import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
@@ -50,6 +51,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
+import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 import io.github.shiftinglabs.shifting.core.store.HostingCredentialStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
@@ -74,6 +76,9 @@ import java.util.function.Predicate;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
 import static java.lang.Math.toIntExact;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 
 final class CiAutofixE2eHarness
         implements AutoCloseable
@@ -147,6 +152,28 @@ final class CiAutofixE2eHarness
         seedWorkspace(workspaceId, name, number, repository);
         long prId = seedPullRequest(number, repository);
         return new Fixture(workspaceId, prId, repository, number * 10 + 1, number * 10 + 2);
+    }
+
+    /** The fixture after its repository was renamed on the host, which gives the new name for the same id from now on. */
+    Fixture rename(Fixture fixture, String name, HostingConnectionService connections)
+    {
+        E2eGitRepository repository = fixture.repository().renamed(name);
+        long repositoryId = workspaces.findById(fixture.workspaceId()).orElseThrow().selectedRepositoryId();
+        doAnswer(_ -> hostedRepository(repositoryId, repository.pullRequest().repoFullName())).when(connections).resolveRepositoryById(any(), eq(Long.toString(repositoryId)));
+        return new Fixture(fixture.workspaceId(), fixture.prId(), repository, fixture.workflowRunId(), fixture.jobId());
+    }
+
+    /** The workspace goes on from its repository's own pull requests to those of an upstream, as when the user picks the fork workflow for it. */
+    void watchUpstream(Fixture fixture)
+    {
+        Workspace workspace = workspaces.findById(fixture.workspaceId()).orElseThrow();
+        WorkspaceHostingBinding binding = workspaces.findHostingBinding(workspace.id()).orElseThrow();
+        RepoRef upstream = RepoRef.of("upstream", workspace.selectedRepository().repo());
+        long upstreamId = NEXT_PR_ID.incrementAndGet();
+        HostingRepository hosted = hostedRepository(upstreamId, upstream.fullName());
+        workspaces.save(workspace.withRepositoryRouting(workspace.selectedRepository(), Optional.of(upstreamId), Optional.of(upstream), upstreamId, upstream,
+                workspace.defaultBranch(), workspace.originCloneUrl(), hosted.defaultBranch(), Optional.of(hosted.httpCloneUrl().toString()), clock.instant()));
+        workspaces.bindHosting(workspace.id(), binding.accountId(), binding.selectedRepositoryId(), Optional.of(hosted.id()));
     }
 
     void scriptFailingCi(Fixture fixture, boolean blockAgent)

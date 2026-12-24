@@ -130,6 +130,9 @@ public class BranchRebaseEntity
         BranchRebaseEntity entity = new BranchRebaseEntity();
         entity.id = rebase.id().toString();
         entity.version = rebase.version();
+        // Only here: when the repository is renamed the row gets the new name, and a copy read before must not bring the old one back.
+        entity.repositoryOwner = rebase.repository().owner();
+        entity.repositoryName = rebase.repository().repo();
         entity.updateFrom(rebase);
         return entity;
     }
@@ -139,8 +142,6 @@ public class BranchRebaseEntity
         checkArgument(id.equals(rebase.id().toString()), "rebase identity changed");
         startIdempotencyKey = rebase.startIdempotencyKey();
         agentTaskId = rebase.agentTaskId();
-        repositoryOwner = rebase.repository().owner();
-        repositoryName = rebase.repository().repo();
         worktree = rebase.worktree().toString();
         workBranch = rebase.workBranch();
         baseBranch = rebase.baseBranch();

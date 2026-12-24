@@ -206,6 +206,15 @@ public class CiAutofixRunEntity
         entity.id = run.id().toString();
         entity.version = run.version();
         entity.activeBranchSlot = activeBranchSlot;
+        // Only here: when a repository is renamed the row gets the new name, and a copy read before must not bring the old one back.
+        Scope scope = run.scope();
+        entity.repositoryOwner = scope.pullRequest().owner();
+        entity.repositoryName = scope.pullRequest().repo();
+        boolean sameRepository = scope.headRepository().fullName().equalsIgnoreCase(scope.pullRequest().repoFullName());
+        entity.forkRepositoryOwner = sameRepository ? null : scope.headRepository().owner();
+        entity.forkRepositoryName = sameRepository ? null : scope.headRepository().repo();
+        entity.physicalRepositoryOwner = scope.physicalRepository().owner();
+        entity.physicalRepositoryName = scope.physicalRepository().repo();
         entity.updateFrom(run);
         return entity;
     }
@@ -215,15 +224,8 @@ public class CiAutofixRunEntity
         checkArgument(id.equals(run.id().toString()), "run identity changed");
         Scope scope = run.scope();
         startIdempotencyKey = run.startIdempotencyKey();
-        repositoryOwner = scope.pullRequest().owner();
-        repositoryName = scope.pullRequest().repo();
-        boolean sameRepository = scope.headRepository().fullName().equalsIgnoreCase(scope.pullRequest().repoFullName());
-        forkRepositoryOwner = sameRepository ? null : scope.headRepository().owner();
-        forkRepositoryName = sameRepository ? null : scope.headRepository().repo();
         pullRequestNumber = scope.pullRequest().number();
         workspaceId = scope.workspaceId();
-        physicalRepositoryOwner = scope.physicalRepository().owner();
-        physicalRepositoryName = scope.physicalRepository().repo();
         author = scope.author();
         headRef = scope.headRef();
         baseRef = scope.baseRef();

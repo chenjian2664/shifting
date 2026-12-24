@@ -26,12 +26,12 @@ public interface PullRequestTaskStore
     /** The newest conversation for this PR; earlier conversations keep their own assignment and context. */
     Optional<PullRequestTask> find(String workspaceId, String repo, int number);
 
-    /** All conversations assigned to a pull request with this number, including those preceding the current task, each with the repository's path then. */
+    /** All conversations assigned to a pull request with this number, including those preceding the current task, each with its repository's path. */
     List<PullRequestTask> findAll(String workspaceId, int number);
 
     Optional<PullRequestTask> findByTaskId(String taskId);
 
-    /** The pull request that each of these tasks is assigned to, if any, with the repository's path then. */
+    /** The pull request that each of these tasks is assigned to, if any, with its repository's path. */
     Map<String, PullRequestRef> findAssigned(String workspaceId, Set<String> taskIds);
 
     void insert(PullRequestTask assignment);

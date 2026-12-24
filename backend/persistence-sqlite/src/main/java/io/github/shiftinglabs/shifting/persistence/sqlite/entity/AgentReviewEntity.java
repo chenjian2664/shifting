@@ -106,6 +106,8 @@ public class AgentReviewEntity
         AgentReviewEntity entity = new AgentReviewEntity();
         entity.id = review.id();
         entity.version = review.version();
+        // Only here: when the repository is renamed the row gets the new name, and a copy read before must not bring the old one back.
+        entity.repo = review.repo();
         entity.updateFrom(review);
         return entity;
     }
@@ -113,7 +115,6 @@ public class AgentReviewEntity
     public void updateFrom(AgentReview review)
     {
         workspaceId = review.workspaceId();
-        repo = review.repo();
         number = review.number().isPresent() ? review.number().getAsInt() : null;
         sourceTaskId = review.sourceTaskId().orElse(null);
         pullRequestId = review.pullRequestId().isPresent() ? review.pullRequestId().getAsLong() : null;
