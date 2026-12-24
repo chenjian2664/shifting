@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.core.domain.Activity;
 import io.github.shiftinglabs.shifting.core.domain.Gain;
 import io.github.shiftinglabs.shifting.core.domain.PrReviewState;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.store.ActivityStore;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
@@ -27,9 +28,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -94,30 +93,25 @@ public class Gains
     {
         Optional<String> viewer = credentials.cachedLogin();
         String subject = pr.repo() + "#" + pr.number();
-        int changed = pr.additions() + pr.deletions();
-        Duration open = Duration.between(pr.createdAt(), pr.mergedAt());
-        Collection<PrReviewState> reviews = details.find(pr.id()).map(detail -> (Collection<PrReviewState>) detail.reviews()).orElse(ImmutableList.of());
+        List<PrReviewState> reviews = details.find(pr.id()).map(StoredPrDetail::reviews).orElse(ImmutableList.of());
         if (mine(pr, viewer)) {
-            int rounds = Effort.rounds(reviews, pr.author());
-            int repairs = Effort.repairs(pullRequests.findCheckRepairs(pr.id()), pr.mergedAt());
-            return Optional.of(new Gain(Gain.Kind.SHIPPED, pr.mergedAt(), subject, pr.title(), Optional.of(pr.repo()), Effort.change(changed, rounds, open, repairs),
-                    Optional.of(new Gain.Facts(changed, open.toDays(), rounds, repairs)), Optional.empty()));
+            Gain.Facts facts = Effort.facts(pr, pr.mergedAt(), reviews, pullRequests.findCheckRepairs(pr.id()));
+            return Optional.of(new Gain(Gain.Kind.SHIPPED, pr.mergedAt(), subject, pr.title(), Optional.of(pr.repo()), Effort.change(facts), Optional.of(facts), Optional.empty()));
         }
+        int changed = pr.additions() + pr.deletions();
         int reviewed = viewer.map(login -> Effort.reviewedBy(reviews, login)).orElse(0);
         return reviewed == 0 ? Optional.empty() : Optional.of(new Gain(Gain.Kind.UNBLOCKED, pr.mergedAt(), subject, pr.title(), Optional.of(pr.repo()),
-                Effort.review(changed, reviewed), Optional.of(new Gain.Facts(changed, open.toDays(), reviewed, 0)), Optional.ofNullable(pr.author())));
+                Effort.review(changed, reviewed), Optional.of(new Gain.Facts(changed, Duration.between(pr.createdAt(), pr.mergedAt()).toDays(), reviewed, 0)),
+                Optional.ofNullable(pr.author())));
     }
 
     private Gain shipped(Activity activity)
     {
         return pullRequest(activity.subject()).map(pr -> {
-            int changed = pr.additions() + pr.deletions();
-            Instant merged = Optional.ofNullable(pr.mergedAt()).orElse(activity.at());
-            Duration open = Duration.between(pr.createdAt(), merged);
-            int rounds = details.find(pr.id()).map(detail -> Effort.rounds(detail.reviews(), pr.author())).orElse(0);
-            int repairs = Effort.repairs(pullRequests.findCheckRepairs(pr.id()), merged);
-            return new Gain(Gain.Kind.SHIPPED, activity.at(), activity.subject(), activity.title(), activity.repository(), Effort.change(changed, rounds, open, repairs),
-                    Optional.of(new Gain.Facts(changed, open.toDays(), rounds, repairs)), Optional.empty());
+            List<PrReviewState> reviews = details.find(pr.id()).map(StoredPrDetail::reviews).orElse(ImmutableList.of());
+            Gain.Facts facts = Effort.facts(pr, Optional.ofNullable(pr.mergedAt()).orElse(activity.at()), reviews, pullRequests.findCheckRepairs(pr.id()));
+            return new Gain(Gain.Kind.SHIPPED, activity.at(), activity.subject(), activity.title(), activity.repository(), Effort.change(facts), Optional.of(facts),
+                    Optional.empty());
         }).orElseGet(() -> plain(activity, Gain.Kind.SHIPPED));
     }
 

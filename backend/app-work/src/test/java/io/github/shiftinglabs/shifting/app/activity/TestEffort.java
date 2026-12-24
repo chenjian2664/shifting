@@ -14,7 +14,9 @@
 package io.github.shiftinglabs.shifting.app.activity;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.core.domain.Gain;
 import io.github.shiftinglabs.shifting.core.domain.PrReviewState;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -28,10 +30,10 @@ class TestEffort
     @Test
     void harderWorkWeighsMore()
     {
-        assertThat(Effort.change(1, 0, Duration.ofHours(3), 0)).isEqualTo(1);
-        assertThat(Effort.change(640, 2, Duration.ofDays(11), 1)).isEqualTo(3 + 2 + 2 + 1);
-        // Failed checks fixed count two at most.
-        assertThat(Effort.change(5000, 3, Duration.ofDays(40), 5)).isEqualTo(4 + 3 + 3 + 2);
+        assertThat(Effort.change(new Gain.Facts(1, 0, 0, 0))).isEqualTo(1);
+        assertThat(Effort.change(new Gain.Facts(640, 11, 2, 1))).isEqualTo(3 + 2 + 2 + 1);
+        // Review rounds after the first count three at most, failed checks fixed two.
+        assertThat(Effort.change(new Gain.Facts(5000, 40, 6, 5))).isEqualTo(4 + 3 + 3 + 2);
         assertThat(Effort.review(120, 2)).isEqualTo(1 + 2);
         assertThat(Effort.review(640, 1)).isEqualTo(2 + 1);
     }
@@ -42,12 +44,25 @@ class TestEffort
         List<PrReviewState> reviews = ImmutableList.of(review("riley", "c1"), review("riley", "c2"), review("sam", "c2"), review("me", "c3"), review("riley", "c4"),
                 review("riley", "c5"), review("riley", "c6"), new PrReviewState(9L, "ci-bot", "", true, "COMMENTED", Instant.EPOCH, "", "", "c7"));
 
-        // Five commits reviewed by others make four rounds after the first, kept to three; the author and bots do not count.
-        assertThat(Effort.rounds(reviews, "me")).isEqualTo(3);
+        // Five commits reviewed by others make four rounds after the first; the author and bots do not count.
+        assertThat(Effort.rounds(reviews, "me")).isEqualTo(4);
         assertThat(Effort.rounds(reviews.subList(0, 3), "me")).isEqualTo(1);
         assertThat(Effort.reviewedBy(reviews, "Riley")).isEqualTo(3);
         assertThat(Effort.reviewedBy(reviews, "sam")).isEqualTo(1);
         assertThat(Effort.reviewedBy(reviews, "alex")).isZero();
+    }
+
+    @Test
+    void saysWhatAChangeTookUntilItEndedWhoeverMadeIt()
+    {
+        Instant opened = Instant.parse("2026-12-01T09:00:00Z");
+        Instant closed = opened.plus(Duration.ofDays(3));
+        PullRequest pr = new PullRequest(40, "owner/repo", 40, "Read the upload limit from the settings", "ana", "https://github.com/owner/repo/pull/40", opened, closed,
+                PullRequest.Origin.OTHER, ImmutableList.of(), null, false, null, null, null, ImmutableList.of(), null, 100, 20, 0, "closed", closed, null, null, null, null, null,
+                null, null, null, null);
+
+        assertThat(Effort.facts(pr, closed, ImmutableList.of(review("ben", "c1"), review("cleo", "c2"), review("ana", "c3")),
+                ImmutableList.of(opened.plus(Duration.ofDays(1)), closed.plus(Duration.ofHours(1))))).isEqualTo(new Gain.Facts(120, 3, 1, 1));
     }
 
     private static PrReviewState review(String login, String commit)

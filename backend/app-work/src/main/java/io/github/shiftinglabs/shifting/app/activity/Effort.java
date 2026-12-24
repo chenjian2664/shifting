@@ -14,7 +14,9 @@
 package io.github.shiftinglabs.shifting.app.activity;
 
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
+import io.github.shiftinglabs.shifting.core.domain.Gain;
 import io.github.shiftinglabs.shifting.core.domain.PrReviewState;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -26,12 +28,23 @@ import java.util.Objects;
  * first, days open and failed checks fixed. A one-line fix merged the same day is 1; an area's first merged change adds two more where
  * the area is known.
  */
-final class Effort
+public final class Effort
 {
     static final int MAXIMUM_ROUNDS = 3;
     static final int MAXIMUM_REPAIRS = 2;
 
     private Effort() {}
+
+    /**
+     * What a pull request took until it ended, whoever made it.
+     *
+     * @param fixes when failed checks passed again, as the app saw it
+     */
+    public static Gain.Facts facts(PullRequest pr, Instant ended, Collection<PrReviewState> reviews, Collection<Instant> fixes)
+    {
+        return new Gain.Facts(pr.additions() + pr.deletions(), Duration.between(pr.createdAt(), ended).toDays(), rounds(reviews, pr.author()),
+                (int) fixes.stream().filter(at -> at.isBefore(ended)).count());
+    }
 
     /** 1 under 50 changed lines, 2 under 300, 3 under 1,000, otherwise 4: the size a pick shows, S to XL. */
     static int size(int changedLines)
@@ -40,9 +53,8 @@ final class Effort
     }
 
     /** 0 within two days of opening, 1 within seven, 2 within 30, otherwise 3. */
-    static int days(Duration open)
+    static int days(long days)
     {
-        long days = open.toDays();
         if (days < 2) {
             return 0;
         }
@@ -52,12 +64,12 @@ final class Effort
         return days < 30 ? 2 : 3;
     }
 
-    /** Review rounds after the first, at most three: each commit that people other than the author reviewed is one round. */
+    /** Review rounds after the first: each commit that people other than the author reviewed is one round. */
     static int rounds(Collection<PrReviewState> reviews, String author)
     {
         long reviewed = reviews.stream().filter(review -> !review.bot() && review.login() != null && !review.login().equalsIgnoreCase(author))
                 .map(PrReviewState::commitId).filter(Objects::nonNull).distinct().count();
-        return (int) Math.min(MAXIMUM_ROUNDS, Math.max(0, reviewed - 1));
+        return (int) Math.max(0, reviewed - 1);
     }
 
     /** The commits one reviewer reviewed, at most three. */
@@ -68,16 +80,10 @@ final class Effort
         return (int) Math.min(MAXIMUM_ROUNDS, reviewed);
     }
 
-    /** The failed checks fixed before the merge, of those {@code fixes} the app saw. */
-    static int repairs(Collection<Instant> fixes, Instant merged)
+    /** A merged change of the user's own; review rounds after the first add at most three, and failed checks fixed before the merge at most two. */
+    static int change(Gain.Facts facts)
     {
-        return (int) fixes.stream().filter(at -> at.isBefore(merged)).count();
-    }
-
-    /** A merged change of the user's own; failed checks fixed before the merge add at most two. */
-    static int change(int changedLines, int rounds, Duration open, int repairs)
-    {
-        return size(changedLines) + rounds + days(open) + Math.min(MAXIMUM_REPAIRS, repairs);
+        return size(facts.changedLines()) + Math.min(MAXIMUM_ROUNDS, facts.rounds()) + days(facts.daysOpen()) + Math.min(MAXIMUM_REPAIRS, facts.repairs());
     }
 
     /** A review of a change that merged: half the change's size, rounded up, and the rounds the reviewer reviewed. */

@@ -109,24 +109,23 @@ public class Finishes
         Optional<String> viewer = credentials.cachedLogin();
         boolean mine = pr.mine(viewer);
         int lines = pr.additions() + pr.deletions();
-        Duration open = Duration.between(pr.createdAt(), pr.mergedAt());
-        int rounds = Effort.rounds(reviews, pr.author());
         if (!mine) {
             int reviewed = viewer.map(login -> Effort.reviewedBy(reviews, login)).orElse(0);
             if (reviewed == 0) {
                 return Optional.empty();
             }
             int effort = Effort.review(lines, reviewed);
-            return Optional.of(new Finish("review", effort, lines, reviewed, 0, open.toDays(), Optional.ofNullable(pr.author()),
+            return Optional.of(new Finish("review", effort, lines, reviewed, 0, Duration.between(pr.createdAt(), pr.mergedAt()).toDays(), Optional.ofNullable(pr.author()),
                     area.map(key -> growth(key, pr, Gain.Kind.UNBLOCKED, effort, false)), ImmutableList.of()));
         }
         String subject = pr.repo() + "#" + pr.number();
         boolean first = area.map(key -> gains.all().stream().noneMatch(record -> record.area().equals(key) && record.gain().kind() == Gain.Kind.SHIPPED
                 && !record.gain().subject().equals(subject))).orElse(false);
         List<Instant> fixes = pullRequests.findCheckRepairs(pr.id()).stream().filter(at -> at.isBefore(pr.mergedAt())).collect(toImmutableList());
-        int effort = Effort.change(lines, rounds, open, fixes.size());
+        Gain.Facts facts = Effort.facts(pr, pr.mergedAt(), reviews, fixes);
+        int effort = Effort.change(facts);
         int total = effort + (first ? FIRST_MERGE : 0);
-        return Optional.of(new Finish("shipped", total, lines, rounds, fixes.size(), open.toDays(), Optional.empty(),
+        return Optional.of(new Finish("shipped", total, lines, facts.rounds(), facts.repairs(), facts.daysOpen(), Optional.empty(),
                 area.map(key -> growth(key, pr, Gain.Kind.SHIPPED, effort, first)),
                 total >= STORY ? story(pr, reviews, fixes) : ImmutableList.of()));
     }
