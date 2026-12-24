@@ -38,6 +38,8 @@ type PullState = WorkItemData['state'];
 const MODE_KEY = 'shifting.work-nav-mode';
 // Settings' old row style lives on here: Single line reads as Compact, Full and Detailed as Detailed.
 const DENSITY_KEY = 'shifting.sidebar-row-style';
+/** What the user picks in a row's menu can take this long to change the list. */
+const PICKED_MS = 4_000;
 const SECTIONS = [{ id: 'pinned', title: 'Pinned' }, { id: 'working', title: 'Working' }, { id: 'focus', title: 'Focus' }];
 const TASK_KIND = { TASK: 'code', REVIEW: 'review', CI_FIX: 'fix', CHERRY_PICK: 'task' } as const satisfies Record<RunningTask['kind'], WorkTask['kind']>;
 /** A task's part in the pull request it works on: its chip's name, and where the work it started came from. */
@@ -131,6 +133,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   const closeMenu = useCallback(() => setMenu(null), []);
   // What hangs from a row goes with the list when that is hidden, and does not come back with it.
   useEffect(() => () => { setMenu(null); setRenaming(null); }, []);
+  const pickedAt = useRef(-PICKED_MS);
   // The row whose menu opened last, which Rename puts its field over.
   const menuRow = useRef<HTMLElement | null>(null);
   const pinnedItems = usePinnedItems();
@@ -352,7 +355,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   return <div className="work-list" onContextMenu={fromRow}
     onKeyDown={event => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') fromRow(event); }}>
     <WorkNav ready={tasksRead && focus !== null} items={[...pinned, ...working, ...focused]} sections={SECTIONS} mode={mode} density={density} filter={filter} onFilterChange={setFilter}
-      folded={folded} onFold={fold}
+      folded={folded} onFold={fold} menuOf={menu?.id} hold={menu !== null || renaming !== null ? true : performance.now() - pickedAt.current < PICKED_MS ? false : undefined}
       onModeChange={next => { setMode(next); saveView(MODE_KEY, next); }} onDensityChange={next => { setDensity(next); saveView(DENSITY_KEY, next); }}
       onSelect={item => rows.get(item.id)?.open()} onSelectTask={task => rows.get(task.id ?? '')?.open()}
       onMore={(item, event) => {
@@ -362,7 +365,8 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     {(error ?? deletion.error) !== null && <p role="alert" className="work-list__error">{error ?? deletion.error}</p>}
     {[...reads].map(([id, pull]) => <StoredPull key={id} id={id} {...pull} onRead={onRead} />)}
     {[...owners].map(owner => <OwnerAvatar key={owner} owner={owner} onRead={onAvatar} />)}
-    <RowMenu menu={open === undefined || menu === null ? null : { label: open.label, items: open.menu, anchor: menu.anchor }} onClose={closeMenu} />
+    <RowMenu menu={open === undefined || menu === null ? null : { label: open.label, anchor: menu.anchor,
+      items: open.menu.map(item => item === 'separator' ? item : { ...item, run: () => { pickedAt.current = performance.now(); item.run(); } }) }} onClose={closeMenu} />
     {renaming !== null && <RenameField key={renaming.task.id} title={renaming.task.title} anchor={renaming.anchor}
       onRename={title => act(() => renameTask(renaming.task, title))} onClose={() => setRenaming(null)} />}
     {deletion.dialog}

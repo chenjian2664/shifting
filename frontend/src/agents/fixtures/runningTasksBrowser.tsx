@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { createRoot } from 'react-dom/client';
-import { assert, button, changeInput, element, press, settle, textButton } from '../../fixtures/harness';
+import { assert, button, changeInput, element, press, settle, textButton, until } from '../../fixtures/harness';
 import { TaskResultReader } from '../RunningTasks';
 import type { RunningTask } from '../runningTaskModel';
 import { OPEN_AS_PAGE } from '../../workListOpening';
@@ -74,7 +74,7 @@ export async function run() {
   root.render(<RunningTasks />);
   await settle();
   assert(working() === null && !host.textContent?.includes('Working'), 'Empty sidebar should hide Working');
-  const refresh = async () => { window.dispatchEvent(new Event('focus')); await settle(); };
+  const refresh = async () => { window.dispatchEvent(new Event('focus')); await settle(); await until(() => host.querySelector('[data-leaving]') === null, 'What is gone has faded'); };
   snapshot = [task]; await refresh();
   const row = () => rowOf('task:one');
   assert(dotOf('task:one') === 'running', 'Running task should appear');
@@ -92,7 +92,7 @@ export async function run() {
   assert(hash() === '#/workspaces/ws-1' && lastPage() === taskPage('one'), `From another workspace it leaves you there (${hash()})`);
   const heading = element<HTMLButtonElement>('.slate-wnav-ghead', working() ?? host);
   assert(heading.textContent === 'Working1', `Sidebar heading should say Working and count its items (${heading.textContent})`);
-  heading.click(); await settle(); assert(row() === null, 'Section should collapse');
+  heading.click(); await until(() => row() === null, 'Section should collapse');
   heading.click(); await settle(); assert(row() !== null, 'Section should expand');
   now += 60_000;
   const eightHours = 8 * 60 * 60 * 1000;

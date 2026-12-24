@@ -28,7 +28,7 @@
 .slate-wnav-filter svg { width: 14px; height: 14px; flex-shrink: 0; }
 .slate-wnav-filter input { min-width: 0; flex: 1; border: 0; outline: none; background: none; color: var(--foreground); font: inherit; font-size: 13px; }
 .slate-wnav-filter input::placeholder { color: var(--muted-foreground); }
-.slate-wnav-body { display: grid; align-content: start; gap: var(--space-2-5); padding: var(--space-0-5) var(--space-2) var(--space-4); overflow: auto; }
+.slate-wnav-body { --row-surface: var(--sidebar); position: relative; display: grid; align-content: start; gap: var(--space-2-5); padding: var(--space-0-5) var(--space-2) var(--space-4); overflow: auto; }
 .slate-wnav-ghead { display: flex; width: 100%; height: 26px; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm);
   background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); text-align: left; cursor: pointer; }
 .slate-wnav-ghead:hover { color: var(--foreground); }
@@ -79,12 +79,13 @@
   border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; opacity: 0; pointer-events: none; }
 :is(.slate-witem-more, .slate-witem-dot):hover { background: var(--hover); color: var(--sidebar-foreground); }
 .slate-witem-more svg { width: 16px; height: 16px; }
-.slate-witem-row:is(:hover, :focus-within) > .slate-witem-more { opacity: 1; pointer-events: auto; }
+/* Its button stays while the pointer is in its menu. */
+.slate-witem-row:is(:hover, :focus-within, [data-open]) > .slate-witem-more { opacity: 1; pointer-events: auto; }
 /* The … button takes the status dot's place; an item without one keeps its dot. */
-.slate-witem-row:has(> .slate-witem-more):is(:hover, :focus-within) > .slate-witem-main > .slate-wstatus { visibility: hidden; }
+.slate-witem-row:has(> .slate-witem-more):is(:hover, :focus-within, [data-open]) > .slate-witem-main > .slate-wstatus { visibility: hidden; }
 /* With neither in it, the status column (16px and its gap) and half the row's padding go to the text. Chips and a task's dot are placed against that
    column, so their rows keep it. */
-.slate-witem-row:not([data-chips], :hover, :focus-within, :has(> .slate-witem-dot)) .slate-witem-body:has(+ .slate-wstatus:empty) { margin-right: calc(-16px - var(--space-2-5) - var(--space-1)); }
+.slate-witem-row:not([data-chips], :hover, :focus-within, [data-open], :has(> .slate-witem-dot)) .slate-witem-body:has(+ .slate-wstatus:empty) { margin-right: calc(-16px - var(--space-2-5) - var(--space-1)); }
 
 /* An item's own tasks are borderless chips at the end of its meta row, one fixed width each; hover fills them, and the open task's is green. Its meta text
    stops short of them: the text ends 34px from the row's right edge (padding, status column and gap) while the chips end 8px from it, so it gives
@@ -106,7 +107,7 @@
 /* A compact row's dot for one of its tasks is a chip of the dot alone, over the status column; it stays on hover, with the … button beside it. */
 .slate-witem-dot { position: absolute; top: var(--space-1); right: var(--space-1); width: 24px; height: 22px; border-radius: var(--radius-sm); }
 .slate-witem-dot ~ .slate-witem-more { right: 28px; }
-.slate-witem-row:has(> .slate-witem-dot ~ .slate-witem-more):is(:hover, :focus-within) .slate-witem-title { padding-right: var(--space-5); }
+.slate-witem-row:has(> .slate-witem-dot ~ .slate-witem-more):is(:hover, :focus-within, [data-open]) .slate-witem-title { padding-right: var(--space-5); }
 /* The work an item started sits under it at the same size, set in by the indent alone. */
 .slate-witem-kids { display: grid; gap: var(--space-0-5); margin: var(--space-0-5) 0 0; padding: 0 0 0 var(--space-6); list-style: none; }
 

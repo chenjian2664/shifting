@@ -263,7 +263,7 @@ describe('global pinned items', () => {
     for (const markup of [render(null), render(WORKSPACE), render({ ...WORKSPACE, id: 'ws-2' })]) {
       expect(workTitles(markup, 'Pinned')).toEqual([pull.title, task.title]);
       expect(markup).toContain(`aria-label="More actions for ${pull.title}"`);
-      expect(markup).toContain('<section class="slate-wnav-group" aria-label="Pinned"><button type="button" class="slate-wnav-ghead" aria-expanded="true">');
+      expect(markup).toContain('<section class="slate-wnav-group" aria-label="Pinned"><button type="button" class="slate-wnav-ghead" data-row="sec:pinned" aria-expanded="true">');
     }
     setPinned(pull, false);
     expect(loadPinned()).toEqual([task]);

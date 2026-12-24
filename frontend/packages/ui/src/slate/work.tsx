@@ -19,6 +19,7 @@ import { cn } from 'cn';
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, CircleDot, CodeXml, Ellipsis, Eye, FileText, Flag, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest,
   GitPullRequestClosed, GitPullRequestDraft, Hash, Link as LinkIcon, ListChecks, ListFilter, Mail, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, TriangleAlert, User,
   Wrench, X, type LucideIcon } from 'lucide-react';
+import { useListMotion, useStillRows } from '../lists';
 import { useMenu } from '../useMenu';
 import { Button } from './button';
 import { Spinner } from './spinner';
@@ -165,10 +166,11 @@ function UrgentDot({ urgent: { status, item, task }, onSelect, onSelectTask }: {
 }
 
 /** One pull request or task in the work nav: its own tasks as chips on the meta row, and the work it started indented under it. */
-export function WorkItem({ item, density = 'detailed', showRepo = true, nested = false, onSelect, onSelectTask, onMore }: {
+export function WorkItem({ item, density = 'detailed', showRepo = true, nested = false, menuOf, onSelect, onSelectTask, onMore }: {
   item: WorkItemData; density?: 'detailed' | 'compact'; showRepo?: boolean; /** Under another item, where a task with no pull request shows as its branch. */ nested?: boolean;
   onSelect?: (item: WorkItemData) => void; onSelectTask?: (task: WorkTask) => void;
-  /** Shows the … button; the app opens its own menu. */ onMore?: (item: WorkItemData, event: MouseEvent<HTMLButtonElement>) => void }) {
+  /** Shows the … button; the app opens its own menu. */ onMore?: (item: WorkItemData, event: MouseEvent<HTMLButtonElement>) => void;
+  /** The item whose menu is open, by id. */ menuOf?: string }) {
   const compact = density === 'compact';
   const [Icon, tone]: [LucideIcon, string] = item.kind === 'pr' ? PR[item.state ?? 'open']
     : item.kind === 'task' ? [nested ? GitBranch : TASK[item.taskKind ?? 'task'], 'muted'] : [OTHER[item.kind][0], 'muted'];
@@ -191,8 +193,9 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
   // An open task marks its whole row, and its chip says which task it is.
   const marked = item.selected || item.tasks?.some(task => task.selected);
   const running = item.status === 'running' || item.tasks?.some(task => task.status === 'running');
-  return <li className="slate-witem" data-id={item.id} data-density={compact ? 'compact' : 'detailed'} data-selected={marked ? '' : undefined}>
-    <div className="slate-witem-row" data-chips={chips.length > 0 ? '' : undefined} style={chips.length > 0 ? { '--chips': chips.length, '--count': count?.length } as CSSProperties : undefined}>
+  const menuOpen = menuOf === item.id;
+  return <li className="slate-witem" data-id={item.id} data-row={nested ? undefined : item.id} data-density={compact ? 'compact' : 'detailed'} data-selected={marked ? '' : undefined}>
+    <div className="slate-witem-row" data-chips={chips.length > 0 ? '' : undefined} data-open={menuOpen ? '' : undefined} style={chips.length > 0 ? { '--chips': chips.length, '--count': count?.length } as CSSProperties : undefined}>
       <RowLink href={item.href} onSelect={onSelect && (() => onSelect(item))} className="slate-witem-main" current={item.selected}>
         <span className="slate-witem-icon" data-tone={tone} role="img" aria-label={item.kind === 'pr' ? `${item.state ?? 'open'} pull request` : OTHER[item.kind][1]}><Icon /></span>
         <span className="slate-witem-body">
@@ -203,11 +206,11 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
         <WorkStatus status={dot === null ? item.status : null} checks={item.checks} />
       </RowLink>
       {dot !== null && <UrgentDot urgent={dot} onSelect={onSelect} onSelectTask={onSelectTask} />}
-      {onMore && <button type="button" className="slate-witem-more" aria-label={`More actions for ${item.title}`} aria-haspopup="menu" onClick={event => onMore(item, event)}><Ellipsis /></button>}
+      {onMore && <button type="button" className="slate-witem-more" aria-label={`More actions for ${item.title}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={event => onMore(item, event)}><Ellipsis /></button>}
       {chips.length > 0 && <span className="slate-wchips">{chips.map((task, index) => <TaskChip key={task.id ?? index} task={task} count={count} onSelect={onSelectTask} />)}</span>}
     </div>
     {children.length > 0 && <ul className="slate-witem-kids" aria-label="Sub-tasks">{children.map(child => <WorkItem key={child.id} item={child} density={density} nested
-      onSelect={onSelect} onSelectTask={onSelectTask} onMore={onMore} />)}</ul>}
+      menuOf={menuOf} onSelect={onSelect} onSelectTask={onSelectTask} onMore={onMore} />)}</ul>}
   </li>;
 }
 
@@ -226,13 +229,15 @@ type Group = { id: string; title: string; repo?: Repo; items: WorkItemData[] };
 
 /** The left nav's work: a quiet header with filter and view tucked into icons, then groups by the chosen mode. `/` opens the filter. */
 export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 'sections', onModeChange, density: chosenDensity, defaultDensity = 'detailed', onDensityChange,
-  filter, onFilterChange, folded: chosenFolds, onFold, onSelect, onSelectTask, onMore, title, ready = true, globalShortcut = true, 'aria-label': label, className, style }: {
+  filter, onFilterChange, folded: chosenFolds, onFold, hold, menuOf, onSelect, onSelectTask, onMore, title, ready = true, globalShortcut = true, 'aria-label': label, className, style }: {
     items: WorkItemData[]; sections?: { id: string; title: string }[]; mode?: Mode; defaultMode?: Mode; onModeChange?: (mode: Mode) => void;
     density?: Density; defaultDensity?: Density; onDensityChange?: (density: Density) => void;
     /** Controls the filter's text; the nav then shows `items` as given, so the app filters them its own way. */ filter?: string; onFilterChange?: (filter: string) => void;
     /** The folded groups, by id. */ folded?: readonly string[]; onFold?: (group: string) => void;
+    /** True keeps every row in its place, as while a row's menu is open; false lets what the user changed there move them at once. */ hold?: boolean;
     onSelect?: (item: WorkItemData) => void; onSelectTask?: (task: WorkTask) => void;
     /** Shows each item's … button; the app opens its own menu. */ onMore?: (item: WorkItemData, event: MouseEvent<HTMLButtonElement>) => void;
+    /** The item whose menu is open, by id. */ menuOf?: string;
     title?: ReactNode; /** False until the items were read: an empty list then says nothing. */ ready?: boolean; /** False keeps `/` to when focus is inside the nav. */ globalShortcut?: boolean; 'aria-label'?: string; className?: string; style?: CSSProperties }) {
   const [ownMode, setOwnMode] = useState(defaultMode);
   const mode = chosenMode ?? ownMode;
@@ -250,6 +255,7 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
   const folded = chosenFolds ?? ownFolds;
   const fold = (group: string) => { setOwnFolds(folded.includes(group) ? folded.filter(each => each !== group) : [...folded, group]); onFold?.(group); };
   const root = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -282,12 +288,15 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
   } else {
     groups = sections.map(section => ({ id: `sec:${section.id}`, title: section.title, items: shown.filter(item => item.section === section.id) }));
   }
-  groups = groups.filter(group => group.items.length > 0);
+  // Words typed, another way to group and another density are another list, which stands at once.
+  const view = [mode, density, query].join('\n');
+  const drawn = useStillRows(body, groups.filter(group => group.items.length > 0), { keyOf: item => item.id, view, hold });
+  useListMotion(body, view);
 
   const close = () => { setQuery(''); setFiltering(false); };
   const choice = (name: string, chosen: boolean, pick: () => void) => <button key={name} type="button" role="menuitemradio" aria-checked={chosen} className="slate-menu__item"
     onClick={() => { setViewing(false); pick(); }}><span className="slate-menu__check">{chosen && <Check aria-hidden="true" />}</span>{name}</button>;
-  const view = <>
+  const viewButton = <>
     <Button variant="ghost" size="icon-sm" aria-label="View options" aria-haspopup="menu" aria-expanded={viewing} onClick={() => setViewing(!viewing)}><SlidersHorizontal /></Button>
     {viewing && <div ref={viewMenu} className="slate-wnav-view slate-menu" data-soft="menu" role="menu" aria-label="View options">
       <div className="slate-menu__heading">Group by</div>
@@ -309,21 +318,21 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
       {query !== '' && <span className="slate-wnav-q">“{query}”</span>}
       <span className="slate-wnav-tools">
         <Button variant="ghost" size="icon-sm" aria-label="Filter work (/)" title="Filter (/)" onClick={() => setFiltering(true)}><ListFilter /></Button>
-        {view}
+        {viewButton}
       </span>
     </div>;
   return <nav ref={root} aria-label={label ?? 'Work'} data-slot="work-nav" data-mode={mode} data-density={density} className={cn('slate-wnav', className)} style={style}>
     {head}
-    <div className="slate-wnav-body">
-      {groups.length > 0 ? groups.map(group => {
+    <div className="slate-wnav-body" ref={body}>
+      {drawn.length > 0 ? drawn.map(group => {
         const isFolded = folded.includes(group.id);
         return <section key={group.id} className="slate-wnav-group" aria-label={group.title}>
-          <button type="button" className="slate-wnav-ghead" aria-expanded={!isFolded} onClick={() => fold(group.id)}>
+          <button type="button" className="slate-wnav-ghead" data-row={group.id} aria-expanded={!isFolded} onClick={() => fold(group.id)}>
             {mode === 'repo' && <RepoMark repo={group.repo} size={16} decorative />}<span className="slate-wnav-gtitle">{group.title}</span>
             <span className="slate-wnav-gcount">{group.items.length}</span><ChevronDown className="slate-wnav-gchev" />
           </button>
           {!isFolded && <ul className="slate-wnav-list">{group.items.map(item => <WorkItem key={item.id} item={item} density={density} showRepo={mode !== 'repo'}
-            onSelect={onSelect} onSelectTask={onSelectTask} onMore={onMore} />)}</ul>}
+            menuOf={menuOf} onSelect={onSelect} onSelectTask={onSelectTask} onMore={onMore} />)}</ul>}
         </section>;
       }) : ready && <p className="slate-wnav-empty">{query !== '' ? `Nothing matches “${query}”.` : 'No work yet.'}</p>}
     </div>

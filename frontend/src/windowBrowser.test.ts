@@ -29,4 +29,9 @@ testBrowserScenarios([{
   expected: 7,
   timeout: 90_000,
   fixture: { prefix: 'shifting-work-list-', entry: 'src/fixtures/workListSlideBrowser.tsx', global: 'WorkListSlide', styles: true, width: 1460, height: 800, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
+}, {
+  name: 'holds the work list still under a hand',
+  expected: 3,
+  timeout: 60_000,
+  fixture: { prefix: 'shifting-work-rows-', entry: 'src/fixtures/workRowsBrowser.tsx', global: 'WorkRows', styles: true, width: 1460, height: 900, timeoutMs: 40_000 },
 }]);
