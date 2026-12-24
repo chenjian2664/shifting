@@ -359,6 +359,27 @@ async function standsWhileYouAreAway() {
   finally { talk.dispose(); }
 }
 
+async function triesAFailedAnswerAgain() {
+  const talk = answering([item('USER', 'What changed?'), item('FAILURE', 'The provider did not answer.')]);
+  let asked = 0;
+  const went = Promise.withResolvers<{ itemId: string }>();
+  const view = mount('#/assistant/c1', { tasks: [], scripted: { ...talk.bridge, retryAssistant: () => { asked++; return went.promise; } } });
+  const retry = () => [...document.querySelectorAll<HTMLButtonElement>('.assistant-failure button')].find(each => each.textContent === 'Retry');
+  try {
+    await until(() => retry() !== undefined, 'A failed answer can be tried again');
+    retry()?.click();
+    await settle();
+    retry()?.click();
+    await settle();
+    assert(asked === 1 && retry()?.ariaBusy === 'true', `Once: ${asked}`);
+    talk.now.running = true;
+    went.resolve({ itemId: 'u1' });
+    await until(() => retry() === undefined && document.querySelector('.assistant-replying__time')?.textContent === '0:00', 'It is being answered, counted from now');
+    assert(document.querySelector('.assistant-error') === null, 'With nothing to complain about');
+  }
+  finally { view.dispose(); }
+}
+
 async function saysWhenItCannotBeRead() {
   const talk = answering(homeSlow());
   talk.now.failing = 'The backend did not answer';
@@ -388,6 +409,7 @@ export const run = () => runScenarios([
   ['An answer starts at its first line, and is offered to whoever reads further up', keepsThePlaceOfTheReader],
   ['A question that could not go comes back to its box, once', givesBackWhatDidNotGo],
   ['A question on its way stands there when you come back', standsWhileYouAreAway],
+  ['A failed answer is tried again once', triesAFailedAnswerAgain],
   ['A conversation that could not be read says so', saysWhenItCannotBeRead],
 ]);
 

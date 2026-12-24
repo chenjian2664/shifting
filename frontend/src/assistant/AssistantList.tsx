@@ -115,8 +115,8 @@ function Line({ id, row, timed, onOpen }: { id: string; row: AssistantRowDto | u
   );
 }
 
-/** A button on a card, which acts at once; `busy` is what it reads while it acts. */
-type CardAction = { text: string; busy: string; label: string; title?: string; icon: ReactNode; danger?: boolean; disabled?: boolean; run: () => Promise<void> };
+/** A button on a card, which acts at once. */
+type CardAction = { text: string; label: string; title?: string; icon: ReactNode; danger?: boolean; disabled?: boolean; run: () => Promise<void> };
 
 /**
  * The user's own buttons on a card, each doing what the item's own page does: a task's Complete task while it is open, enabled once it
@@ -126,7 +126,7 @@ type CardAction = { text: string; busy: string; label: string; title?: string; i
 function cardActions(row: AssistantRowDto, onComplete: Complete, onPull: Pull): CardAction[] | null {
   if (row.kind === 'TASK' && row.state !== null && OPEN_PHASES.includes(row.state)) {
     const idle = row.state === 'idle';
-    return [{ text: 'Complete task', busy: 'Completing…', label: `Complete task “${row.title}”`, title: idle ? undefined : 'Available when the task is idle',
+    return [{ text: 'Complete task', label: `Complete task “${row.title}”`, title: idle ? undefined : 'Available when the task is idle',
       icon: <CircleCheck aria-hidden="true" />, disabled: !idle, run: () => onComplete(row.target) }];
   }
   if (row.kind !== 'PULL' || (row.state !== 'open' && row.state !== 'draft')) return null;
@@ -134,12 +134,12 @@ function cardActions(row: AssistantRowDto, onComplete: Complete, onPull: Pull): 
   const pull = (action: PullAction) => () => onPull(row.target, action, row.head);
   const actions: CardAction[] = [];
   if (row.state === 'open' && !row.mine && !row.youApproved) {
-    actions.push({ text: 'Approve', busy: 'Approving…', label: `Approve ${name}`, icon: <Check aria-hidden="true" />, run: pull('approve') });
+    actions.push({ text: 'Approve', label: `Approve ${name}`, icon: <Check aria-hidden="true" />, run: pull('approve') });
   }
-  if (row.state === 'open') actions.push({ text: 'Merge', busy: 'Merging…', label: `Merge ${name}`, icon: <GitMerge aria-hidden="true" />, run: pull('merge') });
-  actions.push({ text: 'Comment', busy: 'Comment', label: `Comment on ${name}`, icon: <MessageSquare aria-hidden="true" />, run: pull('comment') });
+  if (row.state === 'open') actions.push({ text: 'Merge', label: `Merge ${name}`, icon: <GitMerge aria-hidden="true" />, run: pull('merge') });
+  actions.push({ text: 'Comment', label: `Comment on ${name}`, icon: <MessageSquare aria-hidden="true" />, run: pull('comment') });
   if (row.mine) {
-    actions.push({ text: 'Close', busy: 'Closing…', label: `Close ${name}`, title: 'Close pull request', icon: <GitPullRequestClosed aria-hidden="true" />, danger: true,
+    actions.push({ text: 'Close', label: `Close ${name}`, title: 'Close pull request', icon: <GitPullRequestClosed aria-hidden="true" />, danger: true,
       run: pull('close') });
   }
   return actions;
@@ -199,9 +199,8 @@ function ItemCard({ id, row, onOpen, onComplete, onPull }: { id: string; row: As
       ) : (
         <div className="assistant-item-card__foot" role="group" aria-label={`Actions for ${row.title}`}>
           {actions.map(action => (
-            <CardButton key={action.text} text={busy === action.text ? action.busy : action.text} label={action.label} title={action.title}
-              icon={busy === action.text ? <Spinner /> : action.icon} danger={action.danger}
-              disabled={action.disabled === true || busy !== null} onClick={() => act(action)} />
+            <CardButton key={action.text} text={action.text} label={action.label} title={action.title} icon={action.icon} danger={action.danger}
+              pending={busy === action.text} disabled={action.disabled === true || busy !== null && busy !== action.text} onClick={() => act(action)} />
           ))}
         </div>
       )}
@@ -210,18 +209,19 @@ function ItemCard({ id, row, onOpen, onComplete, onPull }: { id: string; row: As
 }
 
 /** A text button on a card; it never opens the card it sits on. */
-function CardButton({ text, label, title, icon, danger = false, disabled = false, onClick }: {
+function CardButton({ text, label, title, icon, danger = false, pending, disabled = false, onClick }: {
   text: string;
   label: string;
   title?: string;
   icon?: ReactNode;
   danger?: boolean;
+  pending?: boolean;
   disabled?: boolean;
   onClick: () => void;
 }) {
   return (
     <Button variant="ghost" size="sm" type="button" className={`sh-button sh-button--ghost assistant-card-button${danger ? ' is-danger text-destructive' : ''}`} aria-label={label} title={title}
-      disabled={disabled} onClick={event => { event.stopPropagation(); onClick(); }}>
+      pending={pending} disabled={disabled} onClick={event => { event.stopPropagation(); onClick(); }}>
       {icon}{text}
     </Button>
   );

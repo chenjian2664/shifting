@@ -13,7 +13,7 @@
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Bell, BellRing, Check, ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleDot, CodeXml, MessageCircleQuestion, Undo2 } from 'lucide-react';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Spinner, WaitButton } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import BotFace from '../BotFace';
 import { WrongDecision } from '../agents/AgentConversation';
@@ -121,8 +121,8 @@ function Said({ icon, more, children }: { icon: ReactNode; more?: string; childr
   return <p className="handled__said" role="status">{icon}<span>{children}{more !== undefined && <small> {more}</small>}</span></p>;
 }
 
-const UndoButton = ({ disabled, onClick }: { disabled: boolean; onClick: () => void }) =>
-  <Button variant="outline" size="sm" type="button" disabled={disabled} onClick={onClick}><Undo2 size={14} aria-hidden="true" />Undo</Button>;
+const UndoButton = ({ busy, onClick }: { busy: boolean; onClick: () => Promise<void> | void }) =>
+  <WaitButton variant="outline" size="sm" busy={busy} onClick={onClick}><Undo2 size={14} aria-hidden="true" />Undo</WaitButton>;
 
 /** One thing the Assistant decided, or a rule of the user's did by itself: what it was about, what it did and what came of it, and, for what it may still do alone, a way to be asked instead. */
 function DidRow({ row, now }: { row: AssistantDidDto; now: number }) {
@@ -150,8 +150,8 @@ function DidRow({ row, now }: { row: AssistantDidDto; now: number }) {
       {stopped !== null && <Said icon={<Check size={16} aria-hidden="true" />} more="It asks when you have done it yourself often enough.">{NEXT[stopped.id] ?? 'The next one comes to you.'}</Said>}
       <Acts about={row} said="which you handled for me" error={error}
         end={stopped === null && <a className="handled__rule" href={settingsRoute('rules')} title="The rule it acted on">{row.rule}</a>}>
-        {stopped !== null ? <UndoButton disabled={busy} onClick={() => void run(async () => { await window.bridge.turnOnAgentRule(stopped.id, stopped.step, stopped.version); setStopped(null); })} />
-          : acts !== null && <Button variant="outline" size="sm" type="button" disabled={busy} title={`Turn “${row.rule}” off`} onClick={() => stop(acts)}>Stop doing this</Button>}
+        {stopped !== null ? <UndoButton busy={busy} onClick={() => run(async () => { await window.bridge.turnOnAgentRule(stopped.id, stopped.step, stopped.version); setStopped(null); })} />
+          : acts !== null && <Button variant="outline" size="sm" type="button" pending={busy} title={`Turn “${row.rule}” off`} onClick={() => stop(acts)}>Stop doing this</Button>}
         {row.decided && (row.wrong ? <span className="handled__note">Marked wrong</span> : <WrongDecision target={{ approvalId: row.id }} />)}
       </Acts>
     </Row>
@@ -194,18 +194,18 @@ function QuietRow({ row, now }: { row: AssistantQuietDto; now: number }) {
       await window.bridge.setPrMonitored(pull.id, next, route);
       window.dispatchEvent(new CustomEvent('shifting:pr-monitor-changed'));
     } : null;
-  const change = (next: boolean) => {
+  const change = (next: boolean): Promise<void> | void => {
     if (tell === null) return;
     // The row opens on what the click did, with its Undo.
     if (next) setOpen(true);
-    void run(async () => { await tell(next); setChanged(next); });
+    return run(async () => { await tell(next); setChanged(next); });
   };
   return (
     <Row title={row.title} place={where(row.key)} why={row.why} at={row.at} now={now} open={open || error !== null} onOpen={setOpen}
       icon={kind === 'ISSUE' ? <Mark icon={CircleDot} tone={row.state?.toLowerCase() === 'closed' ? 'merged' : 'open'} label="Issue" />
         : row.state === null ? <Mark icon={CodeXml} tone="quiet" label="Task" /> : <PullMark state={row.state as WorkPr['state']} />}
       bell={tell !== null && <IconButton label={told ? 'You will be told' : 'Tell me next time'} title={told ? 'You will be told. Click to stop' : 'Tell me next time'} tone={told ? 'active' : undefined}
-        disabled={busy} onClick={() => change(!told)}>{told ? <BellRing size={16} aria-hidden="true" /> : <Bell size={16} aria-hidden="true" />}</IconButton>}>
+        disabled={busy} onClick={() => void change(!told)}>{told ? <BellRing size={16} aria-hidden="true" /> : <Bell size={16} aria-hidden="true" />}</IconButton>}>
       {kind === 'PULL' ? <PullWords row={row} /> : row.what !== row.why && <p>{row.what}</p>}
       {row.checked.length + row.notChecked.length > 0 && <ul className="handled__checks">
         {row.checked.map(line => <li key={line}><CircleCheck size={14} className="is-good" role="img" aria-label="Checked" />{line}</li>)}
@@ -214,8 +214,8 @@ function QuietRow({ row, now }: { row: AssistantQuietDto; now: number }) {
       {told && tell !== null && <Said icon={<BellRing size={16} aria-hidden="true" />} more={kind === 'TASK' ? 'The Assistant also remembers this for similar tasks.' : undefined}>
         {kind === 'TASK' ? 'You will be told each time this task finishes.' : `You will be told about new activity on #${number}.`}</Said>}
       <Acts about={row} said="which you said needs nothing from me" error={error}>
-        {tell !== null && (told ? <UndoButton disabled={busy} onClick={() => change(false)} />
-          : <Button variant="outline" size="sm" type="button" disabled={busy} onClick={() => change(true)}><Bell size={14} aria-hidden="true" />Tell me next time</Button>)}
+        {tell !== null && (told ? <UndoButton busy={busy} onClick={() => change(false)} />
+          : <WaitButton variant="outline" size="sm" busy={busy} onClick={() => change(true)}><Bell size={14} aria-hidden="true" />Tell me next time</WaitButton>)}
       </Acts>
     </Row>
   );
@@ -264,7 +264,7 @@ function AnsweringRow({ row, now, onStopped }: { row: AssistantAnsweringDto; now
       <div className="handled__row is-working">
         <span className="handled__icon">{stopped ? <CircleDashed size={16} role="img" aria-label="Stopped" /> : <Spinner size={16} label="In progress" />}</span>
         <span className="handled__title"><button type="button" className="handled__open" title={row.title} onClick={() => openTarget(row.target)}>{row.title}</button> <small>{where(row.key)}</small></span>
-        <span className="handled__bell"><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={change}>{stopped ? 'Start again' : 'Stop'}</Button></span>
+        <span className="handled__bell"><Button variant="ghost" size="sm" type="button" pending={busy} onClick={change}>{stopped ? 'Start again' : 'Stop'}</Button></span>
         <time dateTime={row.at} title={new Date(row.at).toLocaleString()}>{relativeTime(row.at, { now, suffix: false })}</time>
         <span className="handled__why">{answeringWhy(row)}</span>
       </div>

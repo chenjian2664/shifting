@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading, Spinner, TimelineItem, WorkLineage } from '@shifting/ui/slate';
+import { Button, Loading, Spinner, TimelineItem, WaitButton, WorkLineage } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import {
   Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListChecks, ListTodo, MessageCircle,
@@ -557,9 +557,9 @@ export function ActionBar({ primary: given, secondary = [], onAsk, asking = fals
   const clear = onClear === undefined ? undefined : scope?.clear ?? onClear;
   const markRead = scope?.fyi === true && given == null && clear !== undefined;
   const primary: CardAction | null | undefined = markRead ? { id: 'read', label: 'Mark read', icon: Check, run: async () => clear() } : given;
-  const click = (action: CardAction) => {
+  const click = (action: CardAction): Promise<void> | void => {
     if (scope !== null && !OPENS.has(action.id)) scope.hold(action.id === 'read' ? READ_WORDS : heldWords(action), action.run);
-    else if (action.confirm === undefined) void run(action.run);
+    else if (action.confirm === undefined) return run(action.run);
     else setConfirming(action);
   };
   const dismiss = clear === undefined || markRead ? undefined : scope === null ? clear : () => scope.hold(DISMISS_WORDS, async () => clear());
@@ -568,9 +568,7 @@ export function ActionBar({ primary: given, secondary = [], onAsk, asking = fals
       <TriangleAlert size={14} className="assistant-actions__warn" aria-hidden="true" />
       <span className="assistant-actions__ask">{confirming.confirm}</span>
       <Button variant="outline" size="sm" type="button" className="assistant-button" disabled={busy} onClick={() => setConfirming(null)}>Cancel</Button>
-      <Button size="sm" type="button" className="assistant-button is-primary" disabled={busy} onClick={() => void run(confirming.run).then(() => setConfirming(null))}>
-        {confirming.label}
-      </Button>
+      <WaitButton size="sm" className="assistant-button is-primary" onClick={() => run(confirming.run).then(() => setConfirming(null))}>{confirming.label}</WaitButton>
       {error !== null && <div className="assistant-card__fail" role="alert">{error}</div>}
     </div>;
   }
@@ -579,8 +577,13 @@ export function ActionBar({ primary: given, secondary = [], onAsk, asking = fals
   const button = (action: CardAction, main: boolean) => {
     const Icon = action.icon;
     const away = !main && opens(action);
-    return <Button variant={main ? 'default' : scope === null ? 'outline' : 'ghost'} size="sm" key={action.id} type="button" className={`assistant-button${main ? ' is-primary' : ''}`} data-action={action.id} disabled={busy || action.blocked !== undefined}
-      title={action.blocked} onClick={() => click(action)}>
+    const looks = { size: 'sm', className: `assistant-button${main ? ' is-primary' : ''}`, 'data-action': action.id, title: action.blocked } as const;
+    // On Home the card itself says what waits or runs.
+    if (scope === null) {
+      return <WaitButton key={action.id} variant={main ? 'default' : 'outline'} {...looks} busy={busy} disabled={action.blocked !== undefined} onClick={() => click(action)}>
+        {Icon !== undefined && <Icon size={14} aria-hidden="true" />}{action.label}</WaitButton>;
+    }
+    return <Button key={action.id} variant={main ? 'default' : 'ghost'} type="button" {...looks} disabled={busy || action.blocked !== undefined} onClick={() => void click(action)}>
       {Icon !== undefined && !away && <Icon size={14} aria-hidden="true" />}{action.label}{away && <ArrowUpRight size={14} aria-hidden="true" />}
     </Button>;
   };
@@ -588,7 +591,7 @@ export function ActionBar({ primary: given, secondary = [], onAsk, asking = fals
   const acts = scope === null ? [] : shown.filter(action => !opens(action));
   const others = scope === null ? [] : more.map((action): MoreChoice => {
     const Icon = action.icon;
-    return { id: action.id, label: action.label, icon: Icon === undefined ? undefined : <Icon size={14} aria-hidden="true" />, hint: '', run: () => click(action) };
+    return { id: action.id, label: action.label, icon: Icon === undefined ? undefined : <Icon size={14} aria-hidden="true" />, hint: '', run: () => void click(action) };
   });
   return <ActionRow error={error}
     start={<>
@@ -738,15 +741,13 @@ export function Choices({ options, label, value, recommended = 0, disabled, who 
  * link, and `children`, such as a reply box, on a line of their own under the text.
  */
 export function ReceiptRow({ receipt, extra, children }: { receipt: Receipt; extra?: ReactNode; children?: ReactNode }) {
-  const { busy, error, run } = useAsyncAction();
+  const { error, run } = useAsyncAction();
   const Icon = receipt.icon;
   const { link, undo } = receipt;
   return <div className={`assistant-receipt${receipt.tone === undefined ? '' : ` is-${receipt.tone}`}`} data-card={receipt.noticeId}>
     <Icon className="assistant-receipt__icon" size={14} aria-hidden="true" />
     <span className="assistant-receipt__text" title={`${receipt.lead} · ${receipt.rest}`}><span className="assistant-receipt__lead">{receipt.lead}</span> · {receipt.rest}</span>
-    {undo !== undefined && <Button variant="outline" size="sm" type="button" className="assistant-button" disabled={busy} onClick={() => void run(undo)}>
-      <Undo2 size={12} aria-hidden="true" />Undo
-    </Button>}
+    {undo !== undefined && <WaitButton variant="outline" size="sm" className="assistant-button" onClick={() => run(undo)}><Undo2 size={12} aria-hidden="true" />Undo</WaitButton>}
     {extra}
     {link !== undefined && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={link.open}>{link.label}{link.external === true && <ArrowUpRight size={12} aria-hidden="true" />}</Button>}
     {error !== null && <span className="assistant-error" role="alert">{error}</span>}
@@ -1017,15 +1018,15 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
     // The answer stands whether or not its receipt is kept, so a lost receipt never brings the card back.
     return resolved.then(() => conversation === null ? undefined : window.bridge.recordAssistantAnswer(conversation, id).catch((): void => undefined)).then(onAnswered);
   };
-  const decide: ApprovalDecider = (id, decision, answers) => {
+  const decide = (id: string, decision: Parameters<ApprovalDecider>[1], answers?: Parameters<ApprovalDecider>[2]): Promise<void> => {
     setError(null);
     setAnswering(true);
-    void resolve(id, decision, answers).catch((cause: unknown) => setError(errorMessage(cause))).finally(() => setAnswering(false));
+    return resolve(id, decision, answers).catch((cause: unknown) => setError(errorMessage(cause))).finally(() => setAnswering(false));
   };
   // Through Home's hold when the card is in its Up front window; a failure there shows on the held row.
   const answer = (words: HoldWords, id: string, decision: Parameters<ApprovalDecider>[1], answers?: Parameters<ApprovalDecider>[2], subject?: Partial<HoldSubject>) => {
-    if (scope === null) decide(id, decision, answers);
-    else void act(words, () => resolve(id, decision, answers), { ...subject, resolutionId: `resolved:${id}` });
+    if (scope === null) return decide(id, decision, answers);
+    void act(words, () => resolve(id, decision, answers), { ...subject, resolutionId: `resolved:${id}` });
   };
   const agent = laneLabel(notice.laneId);
   const source = decisionSource(notice);
@@ -1043,7 +1044,7 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
     const reply = own !== '' ? own : single?.options[at]?.label;
     const send = (label: string) => {
       if (single === null || allow === undefined) return;
-      answer(sentWords(label), approval.approvalId, allow, { [single.question]: label }, answered(single.options.map(option => option.label), label, Math.max(suggested, 0)));
+      void answer(sentWords(label), approval.approvalId, allow, { [single.question]: label }, answered(single.options.map(option => option.label), label, Math.max(suggested, 0)));
     };
     const verdict = single === null ? `${agent} has ${plural(questions.length, 'question')} before it goes on.` : single.question;
     const kind = notice.reviewId === null ? TASK : REVIEW;
@@ -1113,10 +1114,10 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
       </> : undefined}
       actions={approval !== undefined && decisions.length > 0
         ? <ActionRow start={!small && <ViewConversation onOpen={onOpen} />}
-          end={ordered.map(choice => <Button variant={choice.decision === 'ALLOW' ? 'default' : scope === null ? 'outline' : 'ghost'} size="sm" key={choice.offered} type="button" className={`assistant-button${choice.decision === 'ALLOW' ? ' is-primary' : ''}`} disabled={answering}
+          end={ordered.map(choice => <WaitButton variant={choice.decision === 'ALLOW' ? 'default' : scope === null ? 'outline' : 'ghost'} size="sm" key={choice.offered} className={`assistant-button${choice.decision === 'ALLOW' ? ' is-primary' : ''}`} busy={answering}
             aria-label={`${nameOf(choice)}: ${approval.title}`} onClick={() => answer(decisionWords(choice.decision, choice.label), approval.approvalId, choice.decision)}>
             {choice.decision === 'ALLOW' && <Check size={14} aria-hidden="true" />}{nameOf(choice)}
-          </Button>)} /> : undefined}>
+          </WaitButton>)} /> : undefined}>
       {approval === undefined && <Loading className="p-0 text-xs">Loading…</Loading>}
       {scope === null && raw}
       {suggestion?.pick === 'ALLOW' && <EvidenceLine icon={Sparkle}>
@@ -1506,7 +1507,7 @@ export function Options({ options, label, busy, onPick }: { options: string[]; l
 
 /** An offer that applies to the task, kept apart from the answer: one click sends the task the words for its own tool. */
 export function OfferLine({ notice, offer, commits }: { notice: AppNotice; offer: 'PUSH' | 'CLOSE'; commits: number | null }) {
-  const { busy, error, run } = useAsyncAction();
+  const { error, run } = useAsyncAction();
   const [key] = useState(() => crypto.randomUUID());
   const { anyway, send } = useTaskAnswer(notice, error !== null);
   const { label, words, icon: Icon } = OFFERED[offer];
@@ -1516,11 +1517,11 @@ export function OfferLine({ notice, offer, commits }: { notice: AppNotice; offer
   return <div className="assistant-offer">
     <GitCommitHorizontal size={14} aria-hidden="true" />
     <span>{text}</span>
-    <Button variant="outline" size="sm" type="button" className="assistant-button" disabled={busy} onClick={() => void run(async () => {
+    <WaitButton variant="outline" size="sm" className="assistant-button" onClick={() => run(async () => {
       await send(words, key);
       settleCard({ noticeId: notice.id, icon: Icon, lead: offer === 'PUSH' ? `Asked to push ${branch}` : 'Asked to close the pull request', rest: notice.title,
         link: { label: 'Open task', open: () => void window.bridge.openAppNotice(notice.id) } });
-    })}><Icon size={14} aria-hidden="true" />{anyway ? 'Send anyway' : label}</Button>
+    })}><Icon size={14} aria-hidden="true" />{anyway ? 'Send anyway' : label}</WaitButton>
     {error !== null && <div className="assistant-card__fail" role="alert">{error}</div>}
   </div>;
 }

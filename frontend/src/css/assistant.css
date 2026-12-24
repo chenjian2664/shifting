@@ -270,10 +270,10 @@
   font: var(--action-font);
 }
 
-.assistant-card > .assistant-actions :is(.assistant-button, .assistant-text-button) > svg { color: var(--muted-foreground); }
+.assistant-card > .assistant-actions :is(.assistant-button, .assistant-text-button) svg { color: var(--muted-foreground); }
 .assistant-card > .assistant-actions .assistant-text-button.is-icon { width: 30px; justify-content: center; padding: 0; }
 .assistant-card > .assistant-actions .assistant-button.is-primary { padding: 0 var(--space-3); border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
-.assistant-card > .assistant-actions .assistant-button.is-primary > svg { color: inherit; }
+.assistant-card > .assistant-actions .assistant-button.is-primary svg { color: inherit; }
 .assistant-card > .assistant-actions :is(.assistant-button:not(.is-primary, .is-boxed), .assistant-text-button):hover:not(:disabled) { border-color: var(--muted-foreground); }
 
 /* A long message: one line peeks past the headline, then opens to the whole text, which scrolls past 200px. */

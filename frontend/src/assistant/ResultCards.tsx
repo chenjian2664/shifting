@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, TimelineQuote } from '@shifting/ui/slate';
+import { Button, TimelineQuote, WaitButton } from '@shifting/ui/slate';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, BellOff, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, CircleX, EyeOff, FileSearch, FlaskConical, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListChecks, ListTodo, LoaderCircle, MessageCircleQuestion, MessageSquare, MessageSquareReply, PackageCheck, RotateCw, ShieldCheck, ShieldX, Terminal, TriangleAlert, Wrench, X, type LucideIcon } from 'lucide-react';
@@ -579,9 +579,10 @@ function FindingBox({ finding, full, acts, onOpenAt, repository, workspaceId }: 
   const [walkthrough, setWalkthrough] = useState(false);
   const { busy, error, setError, run: perform } = useAsyncAction();
   const [editing, setEditing] = useState<{ act: FindingAct; text: string } | null>(null);
-  const run = (act: FindingAct) => {
-    if (act.edit !== undefined) { setError(null); setEditing({ act, text: act.edit }); return; }
-    void perform(() => act.run(''));
+  const run = (act: FindingAct): Promise<void> | void => {
+    if (act.edit === undefined) return perform(() => act.run(''));
+    setError(null);
+    setEditing({ act, text: act.edit });
   };
   // The box stays open with the user's words when sending fails.
   const send = async (act: FindingAct, text: string) => {
@@ -617,7 +618,7 @@ function FindingBox({ finding, full, acts, onOpenAt, repository, workspaceId }: 
         outgoing={where === null ? 'Posts a comment on the pull request' : `Posts a review comment on ${where.short}`}
         onChange={text => setEditing({ ...editing, text })} onSubmit={() => send(editing.act, editing.text)} onCancel={() => setEditing(null)} />
       : acts.length > 0 && <div className="assistant-finding__actions">
-        {acts.map(act => <Button variant="outline" size="sm" key={act.id} type="button" className="assistant-button is-small" disabled={busy} onClick={() => run(act)}><act.icon size={12} aria-hidden="true" />{act.label}</Button>)}
+        {acts.map(act => <WaitButton variant="outline" size="sm" key={act.id} className="assistant-button is-small" busy={busy} onClick={() => run(act)}><act.icon size={12} aria-hidden="true" />{act.label}</WaitButton>)}
       </div>}
     {error !== null && <div className="assistant-card__fail" role="alert">{error}</div>}
   </div>;

@@ -13,10 +13,10 @@
  */
 import { useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent,
   type ReactNode } from 'react';
-import { Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, AtSign, Bot, Check, Copy, FileText, GitPullRequest, Globe, History, ListChecks, Lock, MessageSquare, Play, Plug, Power,
   Quote, Search, Settings, SquarePen, TriangleAlert, X } from 'lucide-react';
+import { Failure, Loading, Spinner, WaitButton } from '@shifting/ui/slate';
 import BotFace from './BotFace';
 import { renderMarkdown } from './agents/markdown';
 import { JiraIcon } from '@shifting/jira/renderer';
@@ -287,11 +287,11 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
     }
   };
 
-  // Which button is starting a task: its pages are read first, and until then another click starts nothing.
-  const [starting, setStarting] = useState<string | null>(null);
-  const startTask = (from: string, words: string, pages: AskedPage[]) => {
-    setStarting(from);
-    return onStartTask(words, pages).finally(() => setStarting(null));
+  // A start reads its pages first, and until then another click starts nothing.
+  const [starting, setStarting] = useState(false);
+  const startTask = (words: string, pages: AskedPage[]) => {
+    setStarting(true);
+    return onStartTask(words, pages).finally(() => setStarting(false));
   };
 
   const items = chat?.items ?? [];
@@ -391,7 +391,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                     {!thisPage && <button type="button" className="ask-link" onClick={() => setThisPage(true)}>Add page text</button>}</div>}
                 </>}
                 end={<RoleModel type="BROWSER" />}>
-                {draft.trim() !== '' && <button type="button" className="agt-compose__chip" title="Starts a task on your words instead of asking" disabled={starting !== null} onClick={() => {
+                {draft.trim() !== '' && <WaitButton variant="ghost" size="sm" className="agt-compose__chip font-normal" title="Starts a task on your words instead of asking" busy={starting} onClick={() => {
                   const asked = ticket && !omitTicket ? noteBlock('The ticket I asked about', ticket.key) : null;
                   const pages: AskedPage[] = [
                     // On its own, since the page it was marked on need not be the one in front now.
@@ -400,8 +400,8 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                     ...added.map(each => forTask(each, 'The page I added')),
                   ];
                   // The words stay in this box until the task's has them; with more typed meanwhile, all of them stay.
-                  void startTask('words', [draft.trim(), asked].filter(Boolean).join('\n\n'), pages).then(started => { if (started && unsent?.draft === draft) unsent = null; });
-                }}>{starting === 'words' ? <Spinner /> : <Play size={16} aria-hidden="true" />}Start a task</button>}
+                  return startTask([draft.trim(), asked].filter(Boolean).join('\n\n'), pages).then(started => { if (started && unsent?.draft === draft) unsent = null; });
+                }}><Play className="size-3.5" aria-hidden="true" />Start a task</WaitButton>}
               </Composer>
             </div>
           </>}
@@ -462,10 +462,10 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
   conversation: string;
   tabs: InAppBrowserTab[];
   onLeave: (go: () => void) => void;
-  /** Which button is starting a task, an answer's by the answer's id; null when none is. */
-  starting: string | null;
-  onStartTask: (from: string, draft: string, pages: AskedPage[]) => void;
-  onRetry: () => void;
+  /** Some button is starting a task. */
+  starting: boolean;
+  onStartTask: (draft: string, pages: AskedPage[]) => Promise<boolean>;
+  onRetry: () => unknown;
   onSettings: () => void;
 }) {
   const [copied, setCopied] = useState<string | null>(null);
@@ -515,8 +515,8 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
               kind: 'jira', connectionId: ticket.connectionId, cloudId: ticket.cloudId, issueId, start: true,
               browserNotes: { conversationId: conversation, questionId: original.id, replyId: item.id },
             }))}><Bot size={14} aria-hidden="true" />Start task for {ticket.key}</button>
-            : <button type="button" className="sh-button" disabled={starting !== null} onClick={() => onStartTask(item.id, draft, pages())}>
-              {starting === item.id ? <Spinner /> : <Bot size={14} aria-hidden="true" />}Start a task with this</button>}
+            : <WaitButton variant="outline" size="sm" className="sh-button" busy={starting} onClick={() => onStartTask(draft, pages())}>
+              <Bot size={14} aria-hidden="true" />Start a task with this</WaitButton>}
           <button type="button" className="sh-button sh-button--ghost" onClick={() => void navigator.clipboard.writeText(item.text).then(() => setCopied(item.id), () => {})}>
             {copied === item.id ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied === item.id ? 'Copied' : 'Copy'}</button>
         </div>
@@ -524,7 +524,7 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
     }
     if (item.kind === 'FAILURE') return <div key={item.id} className="ask-failure" role="status"><TriangleAlert size={14} aria-hidden="true" /><span className="ask-grow">{item.text}</span>
       {item.notReady && <button type="button" className="sh-button" onClick={onSettings}>Open Settings</button>}
-      {!running && item.id === last && <button type="button" className="sh-button" onClick={onRetry}>Retry</button>}</div>;
+      {!running && item.id === last && <WaitButton variant="outline" size="sm" className="sh-button" onClick={onRetry}>Retry</WaitButton>}</div>;
     // Lists, drafts, offers, receipts and task reports have their buttons in the Assistant itself.
     return <div key={item.id} className="ask-elsewhere"><MessageSquare size={14} aria-hidden="true" /><span className="ask-grow ask-cut">{item.text}</span>
       <button type="button" className="ask-link" onClick={() => onLeave(() => openAssistant({ conversation }))}>Open in the Assistant</button></div>;

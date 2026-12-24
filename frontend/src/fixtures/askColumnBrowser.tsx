@@ -286,10 +286,10 @@ async function startsATask() {
     await settle();
     button('Start a task').click();
     await settle();
-    assert(button('Start a task').disabled && button('Start a task').querySelector('.slate-spinner') !== null, 'While the pages are read the button shows it');
+    await until(() => button('Start a task').querySelector('.slate-spinner') !== null, 'While the pages are read the button shows it');
     button('Start a task').click();
     slow.resolve(false);
-    await until(() => !button('Start a task').disabled, 'The button is back when nothing could start');
+    await until(() => button('Start a task').ariaDisabled === null, 'The button is back when nothing could start');
     assert(waiting.tasks.length === 1, 'Another click meanwhile starts nothing');
     await closeAsk();
     await openAsk();
@@ -308,7 +308,7 @@ async function startsATask() {
     changeInput(question(), 'Fix the release and the docs');
     await settle();
     reading.resolve(true);
-    await until(() => !button('Start a task').disabled, 'The task has the words of the click');
+    await until(() => button('Start a task').ariaDisabled === null, 'The task has the words of the click');
     assert(longer.tasks[0].draft === 'Fix the release', `It started with ${longer.tasks[0].draft}`);
     await closeAsk();
     await openAsk();

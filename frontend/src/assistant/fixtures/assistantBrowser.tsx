@@ -1400,7 +1400,11 @@ async function actsOnAPullRequestFromItsCard(): Promise<void> {
     press('Merge #31377');
     await settle();
     const merging = [...(card('#31377')?.querySelectorAll<HTMLButtonElement>('.assistant-item-card__foot button') ?? [])];
-    assert(merging.some(button => button.textContent === 'Merging…') && merging.every(button => button.disabled), 'While it merges, the button says so and none can be pressed');
+    assert(merging.find(button => button.textContent === 'Merge')?.getAttribute('aria-busy') === 'true' && merging.every(button => button.disabled || button.textContent === 'Merge'), 'While it merges, its button waits and the others are off');
+    const asked = steps.length;
+    press('Merge #31377');
+    await settle();
+    assert(steps.length === asked, `A second press asks for nothing more: ${JSON.stringify(steps.slice(asked))}`);
     release();
     await settle();
     // Read again after the merge, so a queued merge is stored and its card in Decide leaves.

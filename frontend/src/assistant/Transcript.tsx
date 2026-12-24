@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Spinner, WaitButton } from '@shifting/ui/slate';
 import { Fragment, createContext, useContext, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { AlarmClock, ArrowDown, ArrowUpRight, Ban, CalendarCheck, CalendarClock, CalendarPlus, CheckCheck, CircleCheck, CircleDot, Clock, Crosshair, EyeOff, Flag, GitBranch, GitCompareArrows, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListEnd, ListPlus, Mail, MessageSquare, MessageSquarePlus, MessageSquareReply, Pencil, Play, RefreshCw, RotateCw, ScrollText, Send, ShieldCheck, SquareLibrary, SquarePlus, Tag, TriangleAlert, Undo2, UserPlus, Wrench, type LucideIcon } from 'lucide-react';
 import BotFace from '../BotFace';
@@ -74,7 +74,7 @@ export default function Transcript({ conversation, chat, notices, chatEnabled, t
   onShow: (target: AgendaTargetDto) => void;
   onOpenReceipt: (receipt: AssistantReceiptDto) => void;
   onSettings: (section: SettingsSection) => void;
-  onRetry: () => void;
+  onRetry: () => unknown;
   onRefresh: () => void;
   onAnswered: (noticeId: string) => void;
   onOpenNotice: (noticeId: string) => void;
@@ -96,9 +96,8 @@ export default function Transcript({ conversation, chat, notices, chatEnabled, t
   const offersAnswered = answeredOffers(items);
   // A reminder the Assistant set keeps Undo until its removal's receipt is in.
   const undone = new Set(items.flatMap(item => item.key?.startsWith(UNDONE_KEY) === true ? [item.key.slice(UNDONE_KEY.length)] : []));
-  const undoReminder = (item: AssistantItemDto) => {
-    void window.bridge.undoAssistantReminder(item.conversationId, item.id).then(onRefresh, (failure: unknown) => onFailure(errorMessage(failure)));
-  };
+  const undoReminder = (item: AssistantItemDto) =>
+    window.bridge.undoAssistantReminder(item.conversationId, item.id).then(onRefresh, (failure: unknown) => onFailure(errorMessage(failure)));
   // Reply links carry refs, so they open where the item's work lives instead of as a web page.
   const openLink = (event: ReactMouseEvent) => {
     const anchor = event.target instanceof Element ? event.target.closest('a') : null;
@@ -194,7 +193,7 @@ function Entry({ item, fresh, waiting, rows, drafts, offersAnswered, model, retr
   /** The model the assistant answers with, as the composer names it. */
   model: string | null;
   retryable: boolean;
-  onRetry: () => void;
+  onRetry: () => unknown;
   onSettings: (section: SettingsSection) => void;
   onOpen: (target: AgendaTargetDto) => void;
   onComplete: (target: AgendaTargetDto) => Promise<void>;
@@ -228,7 +227,7 @@ function Entry({ item, fresh, waiting, rows, drafts, offersAnswered, model, retr
       <span>{item.text}</span>
       <span className="assistant-spacer" />
       {item.notReady && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={() => onSettings('models')}>Open Settings</Button>}
-      {retryable && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={onRetry}><RotateCw size={12} aria-hidden="true" />Retry</Button>}
+      {retryable && <WaitButton variant="outline" size="sm" className="assistant-button" onClick={onRetry}><RotateCw size={12} aria-hidden="true" />Retry</WaitButton>}
     </div>
   );
 }
@@ -297,7 +296,7 @@ function Receipt({ item, ended, onOpen, onSettings, onUndo }: {
   onOpen: (receipt: AssistantReceiptDto) => void;
   onSettings: (section: SettingsSection) => void;
   /** Takes back what it did, as a reminder the Assistant set; absent once taken back. */
-  onUndo?: () => void;
+  onUndo?: () => unknown;
 }) {
   const receipt = item.receipt;
   if (receipt === null) return null;
@@ -316,7 +315,7 @@ function Receipt({ item, ended, onOpen, onSettings, onUndo }: {
       {turnId !== null && !ended && <StopButton turnId={turnId} />}
       {fix === 'SETTINGS' && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={() => onSettings('features')}>Settings</Button>}
       {(outcome === 'DONE' || fix === 'OPEN') && (target !== null || page !== null) && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={() => onOpen(receipt)}>Open</Button>}
-      {onUndo !== undefined && <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={onUndo}><Undo2 size={12} aria-hidden="true" />Undo</Button>}
+      {onUndo !== undefined && <WaitButton variant="outline" size="sm" className="assistant-button" onClick={onUndo}><Undo2 size={12} aria-hidden="true" />Undo</WaitButton>}
     </div>
   );
 }

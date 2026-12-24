@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUp, ArrowUpRight, ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, EyeOff, Files, GitBranch, GitCommitHorizontal,
   GitPullRequest, Lock, MessageSquareReply, Pencil, RefreshCw, Send, TriangleAlert, Upload, Wrench, X, type LucideIcon } from 'lucide-react';
-import { Button, Choice, ChoiceGroup, CodeRef, DiffStat, Failure, Loading, Spinner, TimelineQuote } from '@shifting/ui/slate';
+import { Button, Choice, ChoiceGroup, CodeRef, DiffStat, Failure, Loading, Spinner, TimelineQuote, WaitButton } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
 import { plainLine, renderMarkdown } from '../agents/markdown';
@@ -158,22 +158,26 @@ function Row({ icon: Icon, tip, tone, text, opened = text, under, aside, childre
   </li>;
 }
 
+/** Hands the user's words on, and gives a promise where they go at once. */
+type Say = (said: string) => Promise<void> | void;
+
 /** A way to have the agent change what it prepared, in the user's words. */
-function AskForChange({ busy, disabled, onAsk }: { /** The agent is at something else now. */ busy: boolean; disabled: boolean; onAsk: (said: string) => void }) {
+function AskForChange({ busy, disabled, onAsk }: { /** The agent is at something else now. */ busy: boolean; disabled: boolean; onAsk: Say }) {
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState('');
-  const tell = () => { if (said.trim() !== '') onAsk(said.trim()); };
+  const { busy: telling, run } = useAsyncAction();
+  const tell = () => { if (said.trim() !== '' && !disabled) void run(() => onAsk(said.trim())); };
   return asking
     ? <form className="answer-row__ask" onSubmit={event => { event.preventDefault(); tell(); }}>
       <AnswerField toAgent value={said} label="What should change?" placeholder="What should change?" maxLength={MAXIMUM_WORDS} disabled={disabled} onChange={setSaid} onEnter={tell} />
       <Button variant="ghost" size="icon-sm" type="button" aria-label="Cancel" title="Cancel" onClick={() => { setAsking(false); setSaid(''); }}><X aria-hidden="true" /></Button>
-      <Button size="icon-sm" type="submit" aria-label="Tell the agent" title="Tell the agent" disabled={disabled || said.trim() === ''}><ArrowUp aria-hidden="true" /></Button>
+      <Button size="icon-sm" type="submit" aria-label="Tell the agent" title="Tell the agent" pending={telling} disabled={said.trim() === '' || disabled && !telling}><ArrowUp aria-hidden="true" /></Button>
     </form>
     : <div className="answer-row__acts"><Button variant="ghost" size="sm" type="button" disabled={disabled || busy} title={busy ? BUSY : undefined} onClick={() => setAsking(true)}><Pencil size={14} aria-hidden="true" />Ask for a change</Button></div>;
 }
 
 /** What the agent mended, in its own words, with the code it changed for it. */
-function FixRow({ fix, files, busy, disabled, onAsk }: { fix: AnswerFixDto; files: readonly AnswerChangeDto[]; busy: boolean; disabled: boolean; onAsk: (said: string) => void }) {
+function FixRow({ fix, files, busy, disabled, onAsk }: { fix: AnswerFixDto; files: readonly AnswerChangeDto[]; busy: boolean; disabled: boolean; onAsk: Say }) {
   const { wrong, mended } = CHORES[fix.chore];
   if (!fix.ready) return <Row icon={null} tip="Being fixed" text={wrong} under={<span className="answer-row__note">Being fixed, ready in a few minutes</span>} />;
   return <Row icon={CircleCheck} tip="Fixed" tone="good" text={fix.said === null ? mended : headWords(plainLine(fix.said))} aside={files.length === 0 ? undefined : <FilesStat files={files} />}>
@@ -195,7 +199,7 @@ function AnswerRow({ answer, repo, passed, several, busy, reply, disabled, onRep
   reply: string;
   disabled: boolean;
   onReply: (text: string) => void;
-  onAsk: (said: string) => void;
+  onAsk: Say;
 }) {
   const where = place(answer);
   const who = withPeople(answer.author, [answer.author]);
@@ -290,9 +294,9 @@ export function useReviewAnswers(notice: AppNotice, { onOpen, onClear }: { onOpe
   // By task, so the user's words outlive a newer answer that joins the card.
   const card = `${ANSWERS_NOTICE}${taskId}`;
   const [words, setWords] = useKept(card, 'words', NO_WORDS);
-  const act = (says: HoldWords, run: HeldRun) => {
-    if (scope === null) void atOnce(async () => { await run(); });
-    else scope.hold(says, run);
+  const act = (says: HoldWords, run: HeldRun): Promise<void> | void => {
+    if (scope === null) return atOnce(async () => { await run(); });
+    scope.hold(says, run);
   };
   const open = <Button variant={scope === null ? 'outline' : 'ghost'} size="sm" type="button" className="assistant-button" onClick={onOpen}>Open task<ArrowUpRight size={14} aria-hidden="true" /></Button>;
   // Settled elsewhere, or back with the agent; the notice goes with the next read.
@@ -317,10 +321,10 @@ export function useReviewAnswers(notice: AppNotice, { onOpen, onClear }: { onOpe
   // Only code waits, and no words to a reviewer.
   const alone = view.answers.length === 0;
   const drawn = { ...ask, question: ask.text, since: view.since, said: about(view), people, threads: new Set(view.answers.map(answer => answer.threadId)) };
-  const button = (label: string, onClick: () => void, title: string) =>
-    <Button variant={scope === null ? 'outline' : 'ghost'} size="sm" type="button" className="assistant-button" disabled={off} title={title} onClick={onClick}>{label}</Button>;
-  const main = (label: string, Icon: LucideIcon, onClick: () => void, title?: string, blocked = false) =>
-    <Button size="sm" type="button" className="assistant-button is-primary" disabled={off || blocked} title={title} onClick={onClick}><Icon size={14} aria-hidden="true" />{label}</Button>;
+  const button = (label: string, onClick: () => Promise<void> | void, title: string) =>
+    <WaitButton variant={scope === null ? 'outline' : 'ghost'} size="sm" className="assistant-button" busy={off} title={title} onClick={onClick}>{label}</WaitButton>;
+  const main = (label: string, Icon: LucideIcon, onClick: () => Promise<void> | void, title?: string, blocked = false) =>
+    <WaitButton size="sm" className="assistant-button is-primary" busy={off} disabled={blocked} title={title} onClick={onClick}><Icon size={14} aria-hidden="true" />{label}</WaitButton>;
   const keep = () => act({ pending: `Nothing is ${alone ? 'pushed' : 'sent'}`, done: `Nothing was ${alone ? 'pushed' : 'sent'}.${view.commits > 0 ? ' The commit stays in the task.' : ''}`, icon: EyeOff, tone: 'muted' },
     async () => { await window.bridge.keepReviewAnswers(taskId, workspaceId); done(); });
   const no = button(alone ? 'Don’t push' : 'Don’t send', keep, `${alone ? 'Push' : 'Send'} nothing and drop ${work(view)}`);
@@ -348,7 +352,7 @@ export function useReviewAnswers(notice: AppNotice, { onOpen, onClear }: { onOpe
     const click: AnswersClickDto = { head: view.head ?? '', replies: Object.fromEntries(ready.map(answer => [answer.commentId, replyOf(answer).trim()])),
       picked: Object.fromEntries(deciding.map(answer => [answer.commentId, pickOf(answer)])) };
     const posts = `${view.commits > 0 ? 'posting' : 'Posting'} ${replyCount(ready.length)}`;
-    act(changing ? { pending: 'Telling the agent to make the change', done: 'The agent makes the change. Then it pushes and replies.', icon: Send }
+    return act(changing ? { pending: 'Telling the agent to make the change', done: 'The agent makes the change. Then it pushes and replies.', icon: Send }
       : { pending: [view.commits > 0 && `Pushing ${pushes(view)}`, ready.length > 0 && posts].filter(Boolean).join(' and '), done: 'Sent', icon: Send },
     async () => {
       const sent = await window.bridge.sendReviewAnswers(taskId, workspaceId, click);

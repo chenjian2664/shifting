@@ -183,6 +183,30 @@ async function asksForAnotherChange(): Promise<void> {
   finally { shown.dispose(); }
 }
 
+/** A click stays where it was pressed until it went, and one that could not go leaves the words to send again. */
+async function waitsWhereItWasPressed(): Promise<void> {
+  const shown = await card('task-waits', view('task-waits'));
+  const push = () => button('Push and reply', shown.host);
+  const answer = Promise.withResolvers<never>();
+  let asked = 0;
+  window.bridge.sendReviewAnswers = () => { asked++; return answer.promise; };
+  try {
+    await shown.open('Can the wait stop');
+    changeInput(shown.reply('riley'), 'my own words');
+    await settle();
+    push().click();
+    await settle();
+    push().click();
+    await settle();
+    assert(asked === 1 && push().ariaBusy === 'true' && !push().disabled, 'It waits in its place, and a second press sends nothing');
+    assert(button('Don’t send', shown.host).disabled && shown.reply('riley').readOnly, 'The other answer is off, and the words stand still');
+    answer.reject(new Error('The branch moved'));
+    await until(() => shown.host.querySelector('[role="alert"]')?.textContent === 'The branch moved', `It says why it did not go: ${shown.text()}`);
+    assert(push().ariaBusy === null && shown.reply('riley').value === 'my own words' && !shown.reply('riley').readOnly, 'The words are there to send again');
+  }
+  finally { shown.dispose(); }
+}
+
 /** Neither a failed test nor a push by someone else leaves anything a click could send. */
 async function offersNoPushWhileNothingFits(): Promise<void> {
   const failed = await card('task-failed', view('task-failed', { state: 'FAILED', head: null, tests: { result: 'FAILED', failing: 'TestMirrorClient.retriesOnce' } }), 'FAILED');
@@ -389,6 +413,7 @@ const SCENARIOS: Parameters<typeof runScenarios>[0] = [
   ['an empty reply is held back', holdsAnEmptyReplyBack],
   ['a question only the user can answer leads, and its answers each have their own reply', asksWhatOnlyTheUserCanAnswer],
   ['another change goes to the agent in the user’s words', asksForAnotherChange],
+  ['a pressed button waits in its place, and a failure leaves the words', waitsWhereItWasPressed],
   ['a prepared fix is one row in the agent’s words and one click', pushesAPreparedFix],
   ['a fix goes out with the answers beside it, and the card says that the branch was moved', sendsAFixWithTheAnswers],
   ['a failed test or a push by someone else leaves nothing to push', offersNoPushWhileNothingFits],

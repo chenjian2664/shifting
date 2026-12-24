@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
 import { AlarmClock, ArrowRight, Calendar, Check, Clock, GitPullRequest, Mail, Users, Video } from 'lucide-react';
 import { clock24 } from '../calendar/day';
@@ -177,10 +177,10 @@ export default function CalendarOfferCard({ item, answered, onAnswered }: { item
       )}
       {error !== null && <p className="assistant-error" role="alert">{error}</p>}
       <div className="assistant-cal-offer__actions">
-        <Button size="sm" type="button" disabled={busy || !ready} onClick={() => void send()}>{busy ? 'Sending…' : action}</Button>
+        <WaitButton size="sm" busy={busy} disabled={!ready} onClick={send}>{action}</WaitButton>
         {(offer.kind !== 'EVENT' || editor !== null) && !editing && <Button size="sm" variant="outline" type="button" disabled={busy} onClick={edit}>Edit</Button>}
         <span className="assistant-cal-grow" />
-        <Button size="sm" variant="ghost" type="button" className="assistant-cal-quiet" disabled={busy} onClick={() => void answer({ send: false })}>Cancel</Button>
+        <WaitButton size="sm" variant="ghost" className="assistant-cal-quiet" busy={busy} onClick={() => answer({ send: false })}>Cancel</WaitButton>
       </div>
     </section>
   </>;
