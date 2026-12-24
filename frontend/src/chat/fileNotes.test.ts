@@ -97,5 +97,5 @@ it('shows a log’s first lines, and none of what isn’t words', () => {
 });
 
 it('names a file as the server takes it', () => {
-  expect(['Screenshot 10.08.png', '../../run.sh', 'gnp.\u202eexe', ' \n'].map(nameOf)).toEqual(['Screenshot 10.08.png', '....run.sh', 'gnp.exe', 'file']);
+  expect(['Screenshot 10.08.png', '../../run.sh', 'gnp.\u202eexe', 'gpj.\u200f.\u061cexe', ' \n'].map(nameOf)).toEqual(['Screenshot 10.08.png', '....run.sh', 'gnp.exe', 'gpj..exe', 'file']);
 });

@@ -412,8 +412,9 @@ enum ChatFileNotes {
   /// A file's name as the server takes it: no path, nothing that can't be read, and no marks that turn the reading order around, by
   /// which a program can pass for a picture.
   static func name(_ given: String) -> String {
+    let turning = "\u{061C}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}".unicodeScalars
     let kept = given.unicodeScalars.filter {
-      $0 != "/" && $0 != "\\" && $0.properties.generalCategory != .control && !(0x202A ... 0x202E).contains($0.value) && !(0x2066 ... 0x2069).contains($0.value)
+      $0 != "/" && $0 != "\\" && $0.properties.generalCategory != .control && !turning.contains($0)
     }
     let name = cut(String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespacesAndNewlines), to: ChatLimits.fileName)
     return name.isEmpty ? "file" : name

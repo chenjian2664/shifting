@@ -299,7 +299,7 @@ export const MOST_SMALL = 256 * 1024;
 /** Of what a file says, in its message. */
 export const MOST_START = 1000;
 /** What a file's name can't have: a path, what can't be read, and marks that turn the reading order around, by which a program can pass for a picture. */
-export const UNNAMEABLE = /[/\\\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu;
+export const UNNAMEABLE = /[/\\\p{Cc}\p{Cs}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 export const CHAT_CODE = /^[A-Za-z0-9_-]{22}$/;
 /** Messages in no thread come after every one asked for from here. */
 export const NEWEST = Number.MAX_SAFE_INTEGER;

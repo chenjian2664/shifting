@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.remote.server;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.File;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.ListFiles;
@@ -64,6 +65,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
@@ -456,6 +458,12 @@ class TestChatFiles
         // Once it's in a message its small picture stays as they saw it.
         assertThat(ask(jane.pass, "PUT", picture.id() + "/small", new byte[] {1}).statusCode()).isEqualTo(200);
         assertThat(sam.get(picture.id(), "/small").body()).isEqualTo(PNG);
+        // Nor is one a picture that opens as something else once it's saved.
+        for (Map.Entry<String, Boolean> name : ImmutableMap.of("Photo.JPG", true, "holiday", true, "holiday.png.dmg", false).entrySet()) {
+            File sent = jane.sends("a.png", PNG);
+            Chats.Handled handled = jane.says(talk, "", new File(sent.id(), name.getKey(), sent.size(), sent.picture(), Optional.empty()));
+            assertThat(heard(handled, sam).getFirst().files().getFirst().picture().isPresent()).as(name.getKey()).isEqualTo(name.getValue());
+        }
     }
 
     @Test

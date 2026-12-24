@@ -143,7 +143,8 @@ class TestExamples
         assertThat(MAPPER.readValue(send.replace("Looks good. Can we ship it in 1.8?", ""), ServerFrame.class)).isInstanceOf(Chat.class);
         assertThatThrownBy(() -> MAPPER.readValue(send.replace("Looks good. Can we ship it in 1.8?", "").replace("\"files\"", "\"pictures\""), ServerFrame.class))
                 .isInstanceOf(IOException.class);
-        for (String name : List.of("", " ", "../ci-retry.log", "logs\\\\ci-retry.log", "ci\\nretry.log", "ci-\\u202egol.exe", "x".repeat(ChatFrame.MAX_FILE_NAME + 1))) {
+        for (String name : List.of("", " ", "../ci-retry.log", "logs\\\\ci-retry.log", "ci\\nretry.log", "ci-\\u202egol.exe",
+                "gpj.\\u200f.exe", "gpj.\\u061c.exe", "x".repeat(ChatFrame.MAX_FILE_NAME + 1))) {
             assertThatThrownBy(() -> MAPPER.readValue(send.replace("ci-retry.log", name), ServerFrame.class)).isInstanceOf(IOException.class)
                     .hasMessageContaining("Invalid file name");
         }

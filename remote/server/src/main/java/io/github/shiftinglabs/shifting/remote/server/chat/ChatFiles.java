@@ -103,7 +103,9 @@ public class ChatFiles
     /** A file that no message names goes after this long. */
     static final long UNNAMED = 24 * 3_600_000L;
     private static final String SMALL = ".small";
-    /** What apps draw, by how it starts and whatever its name says: PNG, JPEG, GIF and WebP. */
+    /** A picture's name: it ends as one, or says nothing about what it is. */
+    private static final Pattern PICTURE_NAME = Pattern.compile("(?i)[^.]*|.*\\.(a?png|jpe?g|jpe|jfif|gif|webp)");
+    /** What apps draw, by how it starts: PNG, JPEG, GIF and WebP. */
     private static final Pattern PICTURE = Pattern.compile("\u0089PNG\r\n\u001a\n.*|\u00ff\u00d8\u00ff.*|GIF8[79]a.*|RIFF.{4}WEBP", Pattern.DOTALL);
 
     private final ChatFileRepository files;
@@ -277,8 +279,8 @@ public class ChatFiles
     }
 
     /**
-     * Puts files that are {@link #here} in a message. One that says it's a picture and isn't goes as any other file, and once their first
-     * words are {@link #MOST_WORDS too many}, the rest go without theirs.
+     * Puts files that are {@link #here} in a message. One that says it's a picture and isn't, or whose name says it's something else once
+     * it's saved, goes as any other file, and once their first words are {@link #MOST_WORDS too many}, the rest go without theirs.
      */
     void attach(ChatMessageEntity message, List<File> named)
     {
@@ -286,7 +288,8 @@ public class ChatFiles
         for (int place = 0; place < named.size(); place++) {
             File file = named.get(place);
             ChatFileEntity kept = files.findById(file.id().toString()).orElseThrow();
-            boolean picture = file.picture().isPresent() && kept.getSmallSize() > 0 && isPicture(path(kept.getId())) && isPicture(path(kept.getId() + SMALL));
+            boolean picture = file.picture().isPresent() && PICTURE_NAME.matcher(file.name()).matches() && kept.getSmallSize() > 0 &&
+                    isPicture(path(kept.getId())) && isPicture(path(kept.getId() + SMALL));
             left -= file.words().map(words -> words.start().length()).orElse(0);
             kept.attach(message, place, left < 0 ? file.withoutWords() : file, picture);
         }

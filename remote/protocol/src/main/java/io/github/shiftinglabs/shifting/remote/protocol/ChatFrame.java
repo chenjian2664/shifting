@@ -558,7 +558,8 @@ public sealed interface ChatFrame
         /** A path, what can't be read, or marks that turn the reading order around, by which a program can pass for a picture. */
         private static boolean isMisleading(int point)
         {
-            return point == '/' || point == '\\' || isUnreadable(point) || point >= 0x202A && point <= 0x202E || point >= 0x2066 && point <= 0x2069;
+            return point == '/' || point == '\\' || isUnreadable(point) || point == 0x061C || point == 0x200E || point == 0x200F ||
+                    point >= 0x202A && point <= 0x202E || point >= 0x2066 && point <= 0x2069;
         }
 
         /** Its size in pixels. */

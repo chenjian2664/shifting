@@ -428,7 +428,7 @@ struct ChatFileNotesTests {
     }
     #expect(ChatFileNotes.words(text("words\0more")) == nil && ChatFileNotes.words(Data([0xFF, 0xFE, 65, 66])) == nil)
     #expect(ChatText.plain("a\u{07}b\tc\n[INFO] d") == "ab\tc\n[INFO] d")
-    #expect(["Screenshot 10.08.png", "../../run.sh", "gnp.\u{202E}exe", " \n"].map(ChatFileNotes.name) == ["Screenshot 10.08.png", "....run.sh", "gnp.exe", "file"])
+    #expect(["Screenshot 10.08.png", "../../run.sh", "gnp.\u{202E}exe", "gpj.\u{200F}.\u{061C}exe", " \n"].map(ChatFileNotes.name) == ["Screenshot 10.08.png", "....run.sh", "gnp.exe", "gpj..exe", "file"])
   }
 
   /// A drawn picture as a camera would hand it over: turned on its side, with a place unless it's `nowhere`.
