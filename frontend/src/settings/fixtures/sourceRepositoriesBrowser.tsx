@@ -14,7 +14,7 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { StartItemDialog } from '../../agents/StartItemDialog';
 import { PREVIEW_CATALOG } from '../../agents/fixtures/previewBridge';
-import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, element, press, runScenarios, settle, until } from '../../fixtures/harness';
 import type { Bridge, SourceLimitDto, SourceTaskDto, WorkspaceDto } from '../../types';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { JiraSites, WebsitesCard } from '../SourceRepositories';
@@ -33,7 +33,7 @@ let limits: SourceLimitDto[] | null;
 let tasks: SourceTaskDto[];
 let failing: string | null;
 let tasksFail: boolean;
-/** Holds back each read until it settles. */
+/** Holds back each read, and removing a website, until it settles. */
 let answer: Promise<void>;
 const writes: string[] = [];
 
@@ -67,6 +67,7 @@ export async function mount(saved: SourceLimitDto[] | null, read: SourceTaskDto[
     },
     removeSourceLimit: async (_kind, id) => {
       writes.push(`remove ${id}`);
+      await answer;
       limits = (limits ?? []).filter(line => line.id !== id);
       return limits;
     },
@@ -239,9 +240,18 @@ export async function run() {
       assert(writes[0].endsWith('"workspaceIds":["service"]}'), 'The one that is gone is no longer counted');
       button('Edit demo.example').click();
       await until(() => document.querySelector('dialog .setw-repos') !== null, 'The repositories load');
-      button('Remove').click();
+      const removing = Promise.withResolvers<void>(); answer = removing.promise;
+      press(button('Remove')); await settle();
+      press(button('Remove')); press(button('Save')); await settle();
+      assert(button('Remove').getAttribute('aria-busy') === 'true' && button('Save').disabled && button('Save').getAttribute('aria-busy') !== 'true' && button('Cancel').disabled,
+        'The pressed button waits, and the others are only off');
+      removing.reject(new Error('The backend is starting'));
+      await until(() => document.querySelector('dialog [role=alert]')?.textContent === 'The backend is starting', 'What was not removed says why where it was asked');
+      assert(rows().some(row => row.startsWith('demo.example')) && !button('Save').disabled, 'and can still be changed');
+      answer = Promise.resolve();
+      press(button('Remove'));
       await until(() => !rows().some(row => row.startsWith('demo.example')), 'Its row goes');
-      assert(writes[1] === 'remove demo.example', 'Removing a website opens it again');
+      assert(writes.slice(1).join() === 'remove demo.example,remove demo.example', `Removing a website opens it again: ${writes.join()}`);
     },
     async 'a ticket starts only where its site is open'() {
       const dialog = (ref: string) => <StartItemDialog key={ref} itemRef={ref} title="Uploads fail over 10 MB" onCancel={() => {}} onStart={() => {}} />;

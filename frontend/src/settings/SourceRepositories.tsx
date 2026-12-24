@@ -13,7 +13,7 @@
  */
 import { jiraSiteDomain, type JiraSite } from '@shifting/jira/contracts';
 import { plural } from '@shifting/ui/displayText';
-import { Button, Failure } from '@shifting/ui/slate';
+import { Button, Failure, WaitButton } from '@shifting/ui/slate';
 import { Globe, ListChecks, Ticket } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -157,7 +157,7 @@ function SourceDialog({ source, saved, onSaved, onClose }: {
   return <Dialog title={source?.name ?? 'Add a website'} confirmLabel={source === null ? 'Add website' : 'Save'}
     pending={busy} error={error} confirmDisabled={repositories === null || id === '' || !all && chosen.length === 0}
     destructive={kind === 'WEB' && source !== null
-      ? <Button variant="ghost" type="button" className="setw-btn is-quiet" title="Every repository may use it again" disabled={busy} onClick={() => void remove()}>Remove</Button> : undefined}
+      ? <WaitButton variant="ghost" className="setw-btn is-quiet" title="Every repository may use it again" busy={busy} onClick={remove}>Remove</WaitButton> : undefined}
     onConfirm={() => void save()} onCancel={onClose}>
     <div className="setw-source">
       {source !== null ? source.detail !== null && <div className="setw-row-sub">{source.detail}</div>

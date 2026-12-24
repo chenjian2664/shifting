@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure, WaitButton } from '@shifting/ui/slate';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   BellOff, Check, ChevronRight, CircleCheck, CircleSlash, Clock, Eye, MessageCircleQuestion, Minus, Pencil, PencilLine, Plus, ShieldCheck, Sunrise, Trash2, Undo2, X, type LucideIcon,
@@ -26,7 +26,7 @@ import type {
   AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentRuleVerdict, AgentSkillDto, AgentSkillInput, AgentSkillScope, AssistantDecisionLevel,
   AssistantDecisionRecordDto,
 } from '../types';
-import { AddAction, Badge, Dialog, Segmented, SettingsCard, SettingsRow, Toggle, type SegmentedOption } from './primitives';
+import { AddAction, Badge, Dialog, SaveButton, Segmented, SettingsCard, SettingsRow, Toggle, type SegmentedOption } from './primitives';
 import { settingsRoute } from './routes';
 import { Unread } from './Unread';
 import { useKept, useSettingsGroup, type Kept, type Known } from './saves';
@@ -138,15 +138,14 @@ function askedToTurnOn(): string | null {
  * Every rule, by what it is for: what Shifting does for the user, what it only watches them do by hand until it asks, what makes a pull
  * request good, and how agents should work. Each of the first two has a switch and can be removed; nobody has to write one.
  */
-export default function RulesPage({ rules, skills, workspaces, error, onSkillSave, onSkillToggle, onSkillRemove }: {
+export default function RulesPage({ rules, skills, workspaces, onSkillSave, onSkillToggle, onSkillRemove }: {
   rules: Kept<AgentRuleDto[]>;
   skills: Kept<AgentSkillDto[]>;
   /** The watched repositories, null until they are read. A pull request rule can apply to one alone; keep the array stable, since a new one reads the rules again. */
   workspaces: Known<RuleWorkspace[]>;
-  error: string | null;
   onSkillSave: (input: AgentSkillInput, id: string) => Promise<unknown>;
   onSkillToggle: (skill: AgentSkillDto, enabled: boolean) => Promise<unknown>;
-  onSkillRemove: (skill: AgentSkillDto) => void;
+  onSkillRemove: (skill: AgentSkillDto) => Promise<unknown>;
 }) {
   const [adding, setAdding] = useState<RuleKind | null>(null);
   const standards = useKept(async () => Object.fromEntries(await Promise.all((workspaces.value ?? []).map(async each => [each.id, await window.bridge.getBriefRules(each.id)] as const))), workspaces.value);
@@ -168,19 +167,6 @@ export default function RulesPage({ rules, skills, workspaces, error, onSkillSav
     window.history.replaceState(null, '', settingsRoute('rules'));
   };
   const [editing, setEditing] = useState<AgentRuleDto | 'new' | null>(null);
-  const [runs, setRuns] = useState<AgentRuleRunDto[]>([]);
-  // The record of the rule whose box is open, so a slow read for a box since closed does not fill the next one.
-  const opened = useRef<string | null>(null);
-  const edit = (rule: AgentRuleDto) => {
-    opened.current = rule.id;
-    setRuns([]);
-    setEditing(rule);
-    window.bridge.getAgentRuleRuns(rule.id).then(read => { if (opened.current === rule.id) setRuns(read); }, () => undefined);
-  };
-  const close = () => {
-    opened.current = null;
-    setEditing(null);
-  };
   // A rule removed in this visit stays where it was, with its Undo.
   const [justRemoved, setJustRemoved] = useState<readonly string[]>([]);
   const [allWatched, setAllWatched] = useState(false);
@@ -202,8 +188,7 @@ export default function RulesPage({ rules, skills, workspaces, error, onSkillSav
     if (rule.removed) {
       return <SettingsRow key={id} icon={<Trash2 size={16} aria-hidden="true" />}
         title={<span className="setw-rule-gone" role="status">Removed “{label}”. It won’t do this or ask again.</span>}>
-        {save => <Button variant="outline" type="button" autoFocus onClick={() => save(() => rules.keep(() => window.bridge.restoreAgentRule(id)), 'Not brought back.')}>
-          <Undo2 aria-hidden="true" />Undo</Button>}
+        <SaveButton variant="outline" autoFocus unsaved="Not brought back." onClick={() => rules.keep(() => window.bridge.restoreAgentRule(id))}><Undo2 aria-hidden="true" />Undo</SaveButton>
       </SettingsRow>;
     }
     const { icon: Icon } = ruleJob(rule);
@@ -216,21 +201,18 @@ export default function RulesPage({ rules, skills, workspaces, error, onSkillSav
     };
     const stopped = why(rule);
     return <SettingsRow key={id} icon={<Icon size={16} aria-hidden="true" />} subtitle={says(rule)}
-      title={<button type="button" className="setw-rule-open" aria-haspopup="dialog" onClick={() => edit(rule)}>{name}</button>}>
-      {save => <>
-        {stopped !== null ? <Button variant="outline" type="button" onClick={() => save(() => rules.keep(() => window.bridge.turnOnAgentRule(id, 'KEEP', version)))}>{stopped.keep}</Button>
-          : isOn ? <span className="setw-rule-far">{lately(rule)}</span> : <InRow rule={rule} />}
-        {rule.able && <Toggle on={isOn} label={label} onChange={turn} />}
-        <Button variant="ghost" size="icon" type="button" aria-label={`Remove ${label}`} title="Remove this rule"
-          onClick={() => { setJustRemoved(ids => [...ids, id]); save(() => rules.keep(() => window.bridge.removeAgentRule(id)), 'Not removed.'); }}><Trash2 aria-hidden="true" /></Button>
-      </>}
+      title={<button type="button" className="setw-rule-open" aria-haspopup="dialog" onClick={() => setEditing(rule)}>{name}</button>}>
+      {stopped !== null ? <SaveButton variant="outline" onClick={() => rules.keep(() => window.bridge.turnOnAgentRule(id, 'KEEP', version))}>{stopped.keep}</SaveButton>
+        : isOn ? <span className="setw-rule-far">{lately(rule)}</span> : <InRow rule={rule} />}
+      {rule.able && <Toggle on={isOn} label={label} onChange={turn} />}
+      <SaveButton variant="ghost" size="icon" aria-label={`Remove ${label}`} title="Remove this rule" unsaved="Not removed."
+        onClick={() => { setJustRemoved(ids => [...ids, id]); return rules.keep(() => window.bridge.removeAgentRule(id)); }}><Trash2 aria-hidden="true" /></SaveButton>
     </SettingsRow>;
   };
 
   return (
     <div className="setw-page setw-rules">
       <h1>Rules</h1>
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
 
       <section aria-label="On">
         <div className="setw-section"><span className="setw-section-title">On</span><span className="setw-section-note">Shifting does these for you</span></div>
@@ -257,8 +239,7 @@ export default function RulesPage({ rules, skills, workspaces, error, onSkillSav
               const { icon: Icon } = ruleJob(rule);
               return <SettingsRow key={rule.id} icon={<Icon size={16} aria-hidden="true" />} title={ruleLabel(rule)}
                 subtitle={rule.saidNo ? 'You said no twice.' : rule.builtIn ? 'Came with Shifting' : rule.found ? 'Found in your work' : says(rule)}>
-                {save => <Button variant="ghost" type="button" onClick={() => save(() => rules.keep(() => window.bridge.watchAgentRule(rule.id)), 'Not brought back.')}>
-                  <Undo2 aria-hidden="true" />Bring back</Button>}
+                <SaveButton variant="ghost" unsaved="Not brought back." onClick={() => rules.keep(() => window.bridge.watchAgentRule(rule.id))}><Undo2 aria-hidden="true" />Bring back</SaveButton>
               </SettingsRow>;
             })}
           </SettingsCard>
@@ -305,16 +286,15 @@ export default function RulesPage({ rules, skills, workspaces, error, onSkillSav
         onSaved={kind => { void { act: rules, good: standards, work: skills }[kind].read(); }} />}
       {instruction !== null && <InstructionDialog skill={instruction} onCancel={() => setInstruction(null)}
         onSave={async input => { await onSkillSave(input, instruction.id); setInstruction(null); }}
-        onRemove={() => { setInstruction(null); onSkillRemove(instruction); }} />}
+        onRemove={async () => { await onSkillRemove(instruction); setInstruction(null); }} />}
       {looking !== null && <TurnOnRule rule={looking} onCancel={closeLook}
         onTurnOn={async () => { await rules.keep(() => window.bridge.turnOnAgentRule(looking.id, 'TURN_ON', looking.version)); closeLook(); }} />}
 
       {editing !== null && (
         <RuleDialog
           rule={editing === 'new' ? null : editing}
-          runs={editing === 'new' ? [] : runs}
-          onCancel={close}
-          onSave={async text => { await rules.keep(() => editing === 'new' ? window.bridge.addAgentRule(text) : window.bridge.updateAgentRule(editing.id, text)); close(); }}
+          onCancel={() => setEditing(null)}
+          onSave={async text => { await rules.keep(() => editing === 'new' ? window.bridge.addAgentRule(text) : window.bridge.updateAgentRule(editing.id, text)); setEditing(null); }}
         />
       )}
     </div>
@@ -333,6 +313,7 @@ function AssistantSwitches() {
       <SettingsRow icon={<behavior.icon size={16} aria-hidden="true" />} title={behavior.title} subtitle={behavior.subtitle}>
         <Toggle on={value[behavior.key]} label={behavior.title} onChange={next => change({ [behavior.key]: next })} />
       </SettingsRow>
+      {behavior.key === 'decideForMe' && value.decideForMe && decisions.value === null && decisions.error !== null && <Unread {...decisions} what="how far it goes for each kind" line />}
       {behavior.key === 'decideForMe' && value.decideForMe && records.length > 0 && <div className="setw-decide-kinds">
         {records.map(record => {
           const name = DECISION_KINDS[record.kind] ?? record.kind;
@@ -363,9 +344,8 @@ function RuleSays({ rule }: { rule: AgentRuleDefinitionDto }) {
 }
 
 /** One rule: what it says and its record. Only one the user wrote opens as text to change; the words of the others are Shifting's. */
-function RuleDialog({ rule, runs, onSave, onCancel }: {
+function RuleDialog({ rule, onSave, onCancel }: {
   rule: AgentRuleDto | null;
-  runs: AgentRuleRunDto[];
   onSave: (text: string) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -376,11 +356,12 @@ function RuleDialog({ rule, runs, onSave, onCancel }: {
   // A reply to an older text would describe what is no longer in the box, so only the latest text's reply is shown.
   const latest = useRef(text);
   const { busy, error, run } = useAsyncAction();
+  const { value: runs, error: unread, read } = useKept<AgentRuleRunDto[]>(async () => rule === null ? [] : window.bridge.getAgentRuleRuns(rule.id));
   const ready = !busy && text.trim() !== '';
   const check = () => {
     setProblem(null);
     const asked = text;
-    window.bridge.checkAgentRule(asked).then(
+    return window.bridge.checkAgentRule(asked).then(
       definition => { if (latest.current === asked) setChecked(definition); },
       (cause: unknown) => { if (latest.current === asked) { setChecked(null); setProblem(errorMessage(cause)); } },
     );
@@ -411,7 +392,7 @@ function RuleDialog({ rule, runs, onSave, onCancel }: {
           onChange={event => { latest.current = event.target.value; setText(event.target.value); setChecked(null); setProblem(null); }}
         />
         <div className="setw-rule-actions">
-          <Button variant="outline" type="button" className="setw-btn" disabled={!ready} onClick={check}>Check rule</Button>
+          <WaitButton variant="outline" className="setw-btn" disabled={!ready} onClick={check}>Check rule</WaitButton>
         </div>
         {problem !== null && <div className="setw-error" role="alert">{problem}</div>}
         {checked !== null && <div className="setw-rule-check" role="status" aria-label="What the rule says">
@@ -419,7 +400,8 @@ function RuleDialog({ rule, runs, onSave, onCancel }: {
           <RuleSays rule={checked} />
         </div>}
       </>}
-      {rule !== null && runs.length > 0 && (
+      {runs === null && unread !== null && <Failure line className="px-0" title="Couldn’t load its record" why={unread} onRetry={read} />}
+      {rule !== null && runs !== null && runs.length > 0 && (
         <div className="setw-rule-record" aria-label="Record">
           <div className="setw-rule-record-title">Since {shortDate(rule.recordSince)}</div>
           {runs.map(run => {
@@ -511,8 +493,7 @@ function StandardDialog({ standard, onChanged, onClose }: { standard: Standard; 
   const change = (lines: (saved: string[]) => string[]) => run(async () => { await changeStandards(standard.workspaceId, standard.everywhere, lines); onChanged(); });
   const save = () => { void change(lines => ruleLines(lines.map(line => line === standard.text ? text.trim() : line).join('\n'))); };
   return <Dialog title="Edit rule" confirmLabel="Save rule" pending={busy} error={error} confirmDisabled={text.trim() === ''} onConfirm={save} onCancel={onClose}
-    destructive={<Button variant="destructive" type="button" className="setw-btn is-danger" disabled={busy}
-      onClick={() => { void change(lines => lines.filter(line => line !== standard.text)); }}>Remove rule</Button>}>
+    destructive={<WaitButton variant="destructive" className="setw-btn is-danger" busy={busy} onClick={() => change(lines => lines.filter(line => line !== standard.text))}>Remove rule</WaitButton>}>
     <div className="setw-field-label">Rule</div>
     <input aria-label="Rule" value={text} disabled={busy} maxLength={1000} onChange={event => setText(event.target.value)} />
     <div className="setw-dialog-hint">Applies to {standard.everywhere ? 'every repository' : standard.scope}. Counts from the next brief you write.</div>
@@ -523,7 +504,7 @@ function InstructionDialog({ skill, onSave, onCancel, onRemove }: {
   skill: AgentSkillDto;
   onSave: (input: AgentSkillInput) => Promise<void>;
   onCancel: () => void;
-  onRemove: () => void;
+  onRemove: () => Promise<void>;
 }) {
   const [text, setText] = useState(skill.instructions);
   const [scope, setScope] = useState<AgentSkillScope>(skill.scope);
@@ -538,7 +519,7 @@ function InstructionDialog({ skill, onSave, onCancel, onRemove }: {
   </Dialog>;
   return <Dialog title="Edit rule" confirmLabel="Save rule" pending={busy} error={error} confirmDisabled={text.trim() === ''} onCancel={onCancel}
     onConfirm={() => void run(() => onSave({ name, instructions: text.trim(), enabled: skill.enabled, scope }))}
-    destructive={<Button variant="destructive" type="button" className="setw-btn is-danger" disabled={busy} onClick={onRemove}>Remove rule</Button>}>
+    destructive={<WaitButton variant="destructive" className="setw-btn is-danger" busy={busy} onClick={() => run(onRemove)}>Remove rule</WaitButton>}>
     <div className="setw-field-label">Instruction</div>
     <textarea aria-label="Instruction" rows={5} maxLength={20000} value={text} disabled={busy} onChange={event => setText(event.target.value)} />
     <div className="setw-field-label">Who follows it</div>

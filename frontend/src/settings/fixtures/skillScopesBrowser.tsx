@@ -55,10 +55,10 @@ function Harness({ initial }: { initial: AgentSkillDto[] }) {
     setSkills(store.skills);
   };
   return (
-    <RulesPage rules={kept<AgentRuleDto[]>([])} skills={{ ...kept(skills), read: () => window.bridge.getAgentSkills().then(setSkills) }} workspaces={kept(NO_WORKSPACES)} error={null}
+    <RulesPage rules={kept<AgentRuleDto[]>([])} skills={{ ...kept(skills), read: () => window.bridge.getAgentSkills().then(setSkills) }} workspaces={kept(NO_WORKSPACES)}
       onSkillSave={save}
       onSkillToggle={(skill, enabled) => save({ ...skill, enabled }, skill.id)}
-      onSkillRemove={skill => { store.skills = store.skills.filter(existing => existing.id !== skill.id); setSkills(store.skills); }} />
+      onSkillRemove={async skill => { store.skills = store.skills.filter(existing => existing.id !== skill.id); setSkills(store.skills); }} />
   );
 }
 

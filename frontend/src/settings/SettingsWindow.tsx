@@ -354,10 +354,9 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
               rules={rules}
               skills={skills}
               workspaces={{ ...workspaces, value: ruleWorkspaces }}
-              error={error}
               onSkillSave={(input, id) => skills.keep(() => window.bridge.updateAgentSkill(id, input))}
               onSkillToggle={(skill, enabled) => skills.keep(() => window.bridge.updateAgentSkill(skill.id, { ...skill, enabled }))}
-              onSkillRemove={skill => { skills.keep(() => window.bridge.removeAgentSkill(skill.id)).catch(report); }}
+              onSkillRemove={skill => skills.keep(() => window.bridge.removeAgentSkill(skill.id))}
             />
           )}
           {section === 'gitlab' && <GitLabSettings />}

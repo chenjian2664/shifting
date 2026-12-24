@@ -130,7 +130,7 @@ function installBridge(initial: AgentRuleDto[], refuses: string | null) {
 /** The shell's own save wiring around the real page, with a backend that answers at once. */
 function Harness({ skills }: { skills: AgentSkillDto[] }) {
   const rules = useKept(() => window.bridge.getAgentRules());
-  return <RulesPage rules={rules} skills={kept(skills)} workspaces={kept(WORKSPACES)} onSkillSave={async () => {}} onSkillToggle={async () => {}} onSkillRemove={() => {}} error={null} />;
+  return <RulesPage rules={rules} skills={kept(skills)} workspaces={kept(WORKSPACES)} onSkillSave={async () => {}} onSkillToggle={async () => {}} onSkillRemove={async () => {}} />;
 }
 
 function fixture(initial: AgentRuleDto[] = ALL, skills: AgentSkillDto[] = [], refuses: string | null = null) {
