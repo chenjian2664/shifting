@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Multimaps;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRows;
@@ -205,6 +206,18 @@ public class TaskPullRequestOwnership
     public void cameFrom(String workspaceId, int number, String sourceWorkspaceId, int source)
     {
         key(workspaceId, number).flatMap(key -> link(key, CAME_FROM, workspaceId, sourceWorkspaceId, source, clock.instant())).ifPresent(links::save);
+    }
+
+    /**
+     * Saves that a new task goes on from the workspace's pull request, which the box it was sent from names. Any other name is left out, since a
+     * fork and its upstream use the same numbers. {@link #names} is for saved paths: it takes one that nobody knows for an earlier name.
+     */
+    public void cameFrom(TaskId task, String workspaceId, String repo, int number)
+    {
+        find(workspaceId, number)
+                .filter(pr -> pr.repo().equalsIgnoreCase(repo) || repository(workspaceId).fullName().equalsIgnoreCase(repo))
+                .flatMap(pr -> link(WorkLink.task(task.toString()), CAME_FROM, workspaceId, workspaceId, pr.number(), clock.instant()))
+                .ifPresent(links::save);
     }
 
     private void worksOn(String taskId, String workspaceId, int number)

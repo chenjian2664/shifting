@@ -51,8 +51,9 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * What the user's work came from: what a start carried, and what that came from in turn, back to the first. A start from an issue, a ticket, a
- * work item, a pull request or a task that split it off is read from where that start is kept. One from a Slack message or an ended task, a
- * ticket made from an answer, a web page that was attached, and a pull request that goes on from another have a saved link.
+ * work item, a pull request or a task that split it off is read from where that start is kept. One from a Slack message, an ended task or a
+ * pull request that has ended, a ticket made from an answer, a web page that was attached, and a pull request that goes on from another have a
+ * saved link.
  */
 @Component
 public class WorkOrigins

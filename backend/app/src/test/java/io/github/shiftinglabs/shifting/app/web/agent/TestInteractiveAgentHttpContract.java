@@ -131,12 +131,14 @@ class TestInteractiveAgentHttpContract
                 "Review the pull request",
                 Optional.of("Review the pull request"), "codex",
                 new InteractiveAgentHttpContract.TaskDefaults(Optional.of("gpt-5.6-codex"), Optional.of("high"), "AUTO", Optional.empty(), Optional.empty(), Optional.empty()),
-                "create-key", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()));
+                "create-key", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(new InteractiveAgentHttpContract.GoesOnFrom("owner/repo", 12))));
 
         assertThat(request.fieldNames()).toIterable()
                 .containsExactlyInAnyOrder("taskId", "workspaceId", "message", "typed", "laneId", "defaults", "idempotencyKey", "developmentAutomation", "issueSource",
                         "jiraSource",
-                        "workItemId", "itemSettings", "browserNotes");
+                        "workItemId", "itemSettings", "browserNotes", "cameFrom");
+        assertThat(request.path("cameFrom").fieldNames()).toIterable().containsExactlyInAnyOrder("repo", "number");
         assertThat(request.toString())
                 .doesNotContain("worktree")
                 .doesNotContain("repository")
@@ -174,12 +176,13 @@ class TestInteractiveAgentHttpContract
                 defaults, "key", Optional.empty(),
                 Optional.of(new IssueSourceInput(7, 7, Instant.EPOCH, Optional.empty())),
                 Optional.of(new JiraSourceInput("connection", "cloud", "10001", "APP-7", source.title(), source.body(), Instant.EPOCH, Optional.empty())),
-                Optional.empty(), Optional.empty(), Optional.empty()))
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("only one issue source");
         assertThatThrownBy(() -> new InteractiveAgentHttpContract.CreateTaskRequest(
                 TaskId.random().toString(), "workspace", "Implement", Optional.of("Implement"), "codex",
                 defaults, "key", Optional.empty(),
-                Optional.of(new IssueSourceInput(7, 7, Instant.EPOCH, Optional.empty())), Optional.empty(), Optional.of("work-item"), Optional.empty(), Optional.empty()))
+                Optional.of(new IssueSourceInput(7, 7, Instant.EPOCH, Optional.empty())), Optional.empty(), Optional.of("work-item"), Optional.empty(), Optional.empty(),
+                Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("from its source");
     }
 
@@ -267,7 +270,7 @@ class TestInteractiveAgentHttpContract
     {
         var defaults = new InteractiveAgentHttpContract.TaskDefaults(Optional.of("model"), Optional.empty(), "AUTO", Optional.empty(), Optional.empty(), Optional.empty());
         return new InteractiveAgentHttpContract.CreateTaskRequest(TaskId.random().toString(), "workspace", "Investigate", Optional.of("Investigate"), "codex", defaults, "key",
-                Optional.empty(), Optional.empty(), source, Optional.empty(), Optional.empty(), notes);
+                Optional.empty(), Optional.empty(), source, Optional.empty(), Optional.empty(), notes, Optional.empty());
     }
 
     @Test
@@ -279,7 +282,7 @@ class TestInteractiveAgentHttpContract
                 "Task",
                 Optional.of("Task"), "codex",
                 new InteractiveAgentHttpContract.TaskDefaults(Optional.empty(), Optional.empty(), "AUTO", Optional.empty(), Optional.empty(), Optional.empty()),
-                "create-key", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()))
+                "create-key", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("model");
         assertThatThrownBy(() -> new InteractiveAgentHttpContract.CreateTaskRequest(
@@ -288,7 +291,7 @@ class TestInteractiveAgentHttpContract
                 "Task",
                 Optional.of("Task"), "codex",
                 new InteractiveAgentHttpContract.TaskDefaults(Optional.of("gpt-5.6-codex"), Optional.empty(), "CI_AUTOFIX", Optional.empty(), Optional.empty(), Optional.empty()),
-                "create-key", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()))
+                "create-key", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("AUTO");
     }

@@ -112,6 +112,7 @@ class TestPrivateItems
 {
     private static final Instant NOW = Instant.parse("2026-12-23T09:00:00Z");
     private static final List<String> TICKET = ImmutableList.of("DEMO-7", "jira:cloud:10042", WorkLink.jira("cloud", "10042"));
+    private static final String OPEN_FINDINGS = "Added here: “2 open findings”. Not my words.\n```\nsrc/limits.ts R12 · High · The limit is read once\n```";
 
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final AgentReviewStore reviews = mock(AgentReviewStore.class);
@@ -421,6 +422,62 @@ class TestPrivateItems
                 NOW)));
         assertThat(items.refusalAlongside(other.id().toString())).isPresent();
         assertThat(items.given(other)).isTrue();
+    }
+
+    @Test
+    void theNextTaskHoldsWhatTheLastRoundOfItsPullRequestWasGiven()
+    {
+        AgentTask maker = task("public");
+        AgentTask reviewer = task("public");
+        AgentTask ownReviewer = task("public");
+        AgentTask unrelated = task("public");
+        when(ownership.taskIds("public", 12)).thenReturn(ImmutableSet.of(maker.id().toString()));
+        when(reviews.listReviews("public")).thenReturn(ImmutableList.of(
+                openReview("ofPull", "public", "owner/repo", OptionalInt.of(12), reviewer.id().toString(), Optional.empty(), NOW),
+                // The review of the task's own change began before there was a pull request.
+                openReview("ofTask", "public", "owner/repo", OptionalInt.empty(), ownReviewer.id().toString(), Optional.of(maker.id().toString()), NOW),
+                openReview("other", "public", "owner/repo", OptionalInt.of(13), unrelated.id().toString(), Optional.empty(), NOW)));
+        wentOn(task, WorkLink.pullRequest(8, 12));
+        said(task, typed("Limit it by plan").followedBy("\n\n" + OPEN_FINDINGS));
+        AgentTask followUp = task("public");
+        when(origins.of(WorkLink.task(followUp.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from(WorkLink.task(task.id().toString()))));
+        tasks.markPrivate(unrelated.id());
+        assertThat(items.holds(task)).isFalse();
+
+        for (AgentTask given : ImmutableList.of(maker, reviewer, ownReviewer)) {
+            doReturn(true).when(tasks).markedPrivate(given.id());
+            assertThat(items.holds(task)).isTrue();
+            assertThat(items.holds(followUp)).isTrue();
+            doReturn(false).when(tasks).markedPrivate(given.id());
+        }
+
+        // A repository that this one was forked from has a pull request with the same number.
+        doReturn(true).when(tasks).markedPrivate(maker.id());
+        wentOn(task, WorkLink.pullRequest(10, 12));
+        assertThat(items.holds(task)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {OPEN_FINDINGS, "Added here: “1 open thread”. Not my words.\n```\nsrc/limits.ts:R12 · ben: the customer hit this\n```"})
+    void whatWasOpenOnAPullRequestIsPrivateWhenNothingSaysOnWhichOne(String open)
+    {
+        SentWords message = typed("Limit it by plan").followedBy("\n\n" + open);
+        assertThat(items.given(task)).isFalse();
+        // The user took the pull request out of the box, or the box moved to another repository.
+        assertThatThrownBy(() -> items.checkSteer(task, message)).isInstanceOf(AgentConflictException.class);
+        said(task, message);
+        assertThat(items.given(task)).isTrue();
+
+        AgentTask next = task("public");
+        wentOn(next, WorkLink.pullRequest(8, 12));
+        said(next, message);
+        assertThat(items.given(next)).isFalse();
+    }
+
+    private void wentOn(AgentTask task, String pullRequest)
+    {
+        String key = WorkLink.task(task.id().toString());
+        when(links.from(key)).thenReturn(ImmutableList.of(new WorkLink(key, CAME_FROM, pullRequest, "public", NOW, "owner/repo#12 Raise the limit", Optional.empty())));
     }
 
     @Test

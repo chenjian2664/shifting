@@ -86,9 +86,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -272,6 +274,30 @@ class TestAgentTaskHttpApi
         assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(refused.getBody().path("message").asText()).contains("Reopen the work item");
         assertThat(get("/agent/tasks/" + refusedLaunch.get("taskId") + "?workspaceId=" + workspaceId).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void theNextTaskKeepsThePullRequestItGoesOnFromAndAnyOtherNameIsNoError()
+            throws Exception
+    {
+        saveListed(REPOSITORY, ImmutableList.of(fetchedPullRequest(12, "raise-the-limit")));
+        String next = goOnFrom(ImmutableMap.of("repo", REPOSITORY, "number", 12));
+        assertThat(links.from(next)).extracting(WorkLink::kind, WorkLink::to, WorkLink::workspaceId, WorkLink::title).containsExactly(
+                tuple(CAME_FROM, WorkLink.pullRequest(workspaces.findHostingRepositoryId(workspaceId).orElseThrow(), 12), workspaceId, REPOSITORY + "#12 PR 12"));
+
+        for (Map<String, Object> other : ImmutableList.<Map<String, Object>>of(ImmutableMap.of("repo", "owner/elsewhere", "number", 12),
+                ImmutableMap.of("repo", REPOSITORY, "number", 99), ImmutableMap.of())) {
+            assertThat(links.from(goOnFrom(other))).isEmpty();
+        }
+    }
+
+    private String goOnFrom(Map<String, Object> pullRequest)
+            throws Exception
+    {
+        ResponseEntity<JsonNode> response = post("/agent/tasks",
+                ImmutableMap.<String, Object>builder().putAll(createTaskBody("codex", "test-model", "Limit it by plan")).put("cameFrom", pullRequest).buildOrThrow(), null);
+        assertThat(response.getStatusCode()).as("create response: %s", response.getBody()).isEqualTo(HttpStatus.CREATED);
+        return WorkLink.task(response.getBody().required("id").asText());
     }
 
     @Test

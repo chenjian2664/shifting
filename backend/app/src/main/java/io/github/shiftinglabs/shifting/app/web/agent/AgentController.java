@@ -343,6 +343,8 @@ public class AgentController
                 request.workItemId(),
                 uploads,
                 files);
+        // Before the start, since a stop right after it would lose what the task goes on from.
+        request.cameFrom().ifPresent(pull -> ownership.cameFrom(taskId, request.workspaceId(), pull.repo(), pull.number()));
         AgentTask task;
         try {
             task = request.itemSettings().map(item -> itemStarter.startConfigured(start, item)).orElseGet(() -> taskStarter.start(start));

@@ -292,6 +292,35 @@ class TestTaskPullRequestOwnership
     }
 
     @Test
+    void aNewTaskGoesOnFromThePullRequestThatItsBoxNames()
+    {
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pullRequest(7, "merged", PullRequest.Origin.AUTHORED)));
+
+        ownership.cameFrom(taskId, "workspace", "Owner/Repo", 7);
+
+        assertThat(saved).containsExactly(new WorkLink(WorkLink.task(taskId.toString()), CAME_FROM, WorkLink.pullRequest(42, 7), "workspace", NOW, "owner/repo#7 Task",
+                Optional.of("https://github.com/owner/repo/pull/7")));
+        // It is a new round: the pull request keeps the tasks that worked on it.
+        assertThat(ownership.taskIds("workspace", 7)).isEmpty();
+    }
+
+    @Test
+    void anyOtherNameInTheBoxIsLeftOut()
+    {
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pullRequest(7, "merged", PullRequest.Origin.AUTHORED)));
+
+        for (String repo : ImmutableList.of("upstream/repo", "nobody/knows", "no path", "../..", "", "owner/repo#7")) {
+            ownership.cameFrom(taskId, "workspace", repo, 7);
+        }
+        ownership.cameFrom(taskId, "workspace", null, 7);
+        ownership.cameFrom(taskId, "workspace", "owner/repo", 8);
+        ownership.cameFrom(taskId, "workspace", "owner/repo", 0);
+        ownership.cameFrom(taskId, "removed", "owner/repo", 7);
+
+        assertThat(saved).isEmpty();
+    }
+
+    @Test
     void onlyAnAssignedPullRequestOlderThanTheTaskIsWhatItStartedFrom()
     {
         when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "owner/repo", 7, "context")));

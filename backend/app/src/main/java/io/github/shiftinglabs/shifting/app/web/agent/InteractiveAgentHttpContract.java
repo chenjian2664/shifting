@@ -265,6 +265,9 @@ final class InteractiveAgentHttpContract
         }
     }
 
+    /** The pull request the user goes on from with a new task, as its page names it. One that the workspace does not have is no error. */
+    record GoesOnFrom(String repo, int number) {}
+
     /** The first message creates the task and supplies its provisional title; there is no title field. */
     record CreateTaskRequest(
             String taskId,
@@ -279,7 +282,8 @@ final class InteractiveAgentHttpContract
             Optional<JiraSourceInput> jiraSource,
             Optional<String> workItemId,
             Optional<ItemTaskStarter.ItemSettings> itemSettings,
-            Optional<BrowserNotes> browserNotes)
+            Optional<BrowserNotes> browserNotes,
+            Optional<GoesOnFrom> cameFrom)
     {
         CreateTaskRequest
         {
@@ -287,6 +291,7 @@ final class InteractiveAgentHttpContract
             requireNonNull(issueSource, "issueSource is null");
             requireNonNull(jiraSource, "jiraSource is null");
             requireNonNull(browserNotes, "browserNotes is null");
+            requireNonNull(cameFrom, "cameFrom is null");
             checkArgument(browserNotes.isEmpty() || jiraSource.isPresent(), "Browser notes require a Jira ticket");
             checkArgument(issueSource.isEmpty() || jiraSource.isEmpty(), "Choose only one issue source");
             requireNonNull(workItemId, "workItemId is null");

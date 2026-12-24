@@ -77,6 +77,7 @@ import java.util.stream.Stream;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Position.DOWNSTREAM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
@@ -95,6 +96,8 @@ public class PrivateItems
     private static final Pattern PAGES = Pattern.compile("(?m)^(?:Text|Picture) of “");
     private static final int ADDRESS = 2000;
     private static final Pattern GOOGLE = Pattern.compile("\\((?:Gmail message|Google Calendar event) \\S+\\)");
+    /** What was still open on the pull request that the user went on from: its findings, and its threads. */
+    private static final Pattern OPEN_POINTS = Pattern.compile("Added here: “\\d+ open (?:finding|thread)s?”");
     // What everyone sees of a public repository. Its settings, security advisories and draft releases are not among it, and a GitLab issue may be
     // confidential. Each folder matches in one way only: other people write what stands here, and a turn waits for the answer.
     private static final Pattern REPOSITORY_PAGE = Pattern.compile("/(\\w[\\w.-]*+(?:/(?=[.-]*+\\w)[\\w.-]++)+?)/?"
@@ -315,7 +318,7 @@ public class PrivateItems
      */
     public void checkSteer(AgentTask task, SentWords words)
     {
-        if (!closed(task) && (attached(words) || picksPrivate(task, words.words()))) {
+        if (!closed(task) && (attached(task, words) || picksPrivate(task, words.words()))) {
             throw new AgentConflictException("This is private and the repository is public. Send it with Run next, so that it starts a turn that cannot publish by itself.");
         }
     }
@@ -344,7 +347,7 @@ public class PrivateItems
                 || linked.list(task.id().toString()).stream().anyMatch(link -> knownPrivate(link.repo()))
                 || line.stream().anyMatch(this::told)
                 || read(task).anyMatch(link -> readPrivate(task, link))
-                || alongside(task).anyMatch(tasks::markedPrivate);
+                || Stream.concat(alongside(task), lastRounds(task, line)).anyMatch(tasks::markedPrivate);
     }
 
     /** What the other thing of a saved link goes by: its own key, and its name. */
@@ -405,6 +408,31 @@ public class PrivateItems
                 .map(each -> TaskId.valueOf(each.taskId()));
     }
 
+    /**
+     * The tasks and the reviewers of the pull requests that the user went on from, whose findings and answers come along with the work. Read
+     * from stored rows only, as {@link #alongside} is.
+     */
+    private Stream<TaskId> lastRounds(AgentTask task, List<AgentTask> line)
+    {
+        String workspaceId = task.workspaceId().orElseThrow();
+        Optional<Long> repository = workspaces.findHostingRepositoryId(workspaceId);
+        return line.stream().flatMap(this::wentOnFrom).filter(link -> WorkLink.repositoryId(link.to()).equals(repository))
+                .flatMap(link -> WorkLink.pullRequestNumber(link.to()).stream())
+                .flatMap(number -> {
+                    Set<String> made = ownership.taskIds(workspaceId, number);
+                    // The review of a task's own change may not name the pull request that came of it.
+                    return Stream.concat(made.stream(), reviews.listReviews(workspaceId).stream()
+                            .filter(each -> each.number().equals(OptionalInt.of(number)) || each.sourceTaskId().filter(made::contains).isPresent()).map(AgentReview::taskId));
+                })
+                .map(TaskId::valueOf);
+    }
+
+    /** The pull request that the user went on from with this task. A task that was started on one works on that one, and has no such link. */
+    private Stream<WorkLink> wentOnFrom(AgentTask task)
+    {
+        return links.from(WorkLink.task(task.id().toString())).stream().filter(link -> link.kind() == CAME_FROM && WorkLink.repositoryId(link.to()).isPresent());
+    }
+
     /** The task's messages; empty once its log is gone. */
     private Optional<List<SentWords>> messages(AgentTask task)
     {
@@ -429,7 +457,7 @@ public class PrivateItems
     {
         return messages(task).map(messages -> {
             List<String> words = words(task, messages);
-            return messages.stream().anyMatch(message -> attached(message) || picksPrivate(task, message.words())) || namesPrivate(task, words)
+            return messages.stream().anyMatch(message -> attached(task, message) || picksPrivate(task, message.words())) || namesPrivate(task, words)
                     || backports(task, words).anyMatch(workspaceId -> hosting.visibility(workspaceId) != PUBLIC);
         }).orElse(true);
     }
@@ -481,14 +509,16 @@ public class PrivateItems
     }
 
     /** Whether something private stands beside the user's words: a page, what Ask answered, a mail, a Slack message or the Assistant's notes. */
-    private boolean attached(SentWords message)
+    private boolean attached(AgentTask task, SentWords message)
     {
         // A message from before messages said what was typed is one text.
         String beside = message.typed().isPresent() ? message.beside() : message.text();
         List<String> pages = AttachedPage.addresses(beside);
         // Ask looks at tickets, tasks and other repositories for its answer, wherever it was asked.
         return message.hasNotes() || beside.contains("Added here: “What Ask answered”") || beside.contains("<slack-messages>") || GOOGLE.matcher(beside).find()
-                || pages.size() < PAGES.matcher(beside).results().count() || !pages.stream().allMatch(this::publicPage);
+                || pages.size() < PAGES.matcher(beside).results().count() || !pages.stream().allMatch(this::publicPage)
+                // Without the pull request beside them, nobody can tell whose they are and what their reviewer was given.
+                || OPEN_POINTS.matcher(beside).find() && wentOnFrom(task).findAny().isEmpty();
     }
 
     /** Whether the page is one of a repository that anyone can read, such as an issue there, or of a domain that the user opened to every repository. */
