@@ -62,12 +62,16 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
@@ -81,10 +85,12 @@ import static io.github.shiftinglabs.shifting.app.service.settings.SourceAccess.
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Position.DOWNSTREAM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.UNKNOWN;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.toCollection;
 
 /**
  * What may reach a task whose repository is public. A ticket, a page, a message, a local work item or a private repository gets there only when
@@ -98,6 +104,8 @@ public class PrivateItems
     private static final Pattern PAGES = Pattern.compile("(?m)^(?:(?:Text|Picture) of “|Added here: “What I marked on the page”)");
     private static final Pattern LINKS = Pattern.compile("(?m)^Added here: “\\d+ links? on ");
     private static final int ADDRESS = 2000;
+    /** More pull requests than any real chain of rounds has; it only bounds the reads. */
+    private static final int ROUNDS = 20;
     private static final Pattern GOOGLE = Pattern.compile("\\((?:Gmail message|Google Calendar event) \\S+\\)");
     /** What was still open on the pull request that the user went on from: its findings, and its threads. */
     private static final Pattern OPEN_POINTS = Pattern.compile("Added here: “\\d+ open (?:finding|thread)s?”");
@@ -294,7 +302,7 @@ public class PrivateItems
     public Optional<String> hearAlongside(String taskId)
     {
         AgentTask task = tasks.find(TaskId.valueOf(taskId)).orElseThrow();
-        if (!closed(task) && alongside(task).anyMatch(tasks::markedPrivate)) {
+        if (!closed(task) && alongside(task).anyMatch(other -> wasGiven(task, other))) {
             return Optional.of("The reviewer of this change was given something private, so what it says opens with the user's next message: this turn can still publish by "
                     + "itself. End the turn and say that you need it.");
         }
@@ -321,14 +329,20 @@ public class PrivateItems
         if (!publicTask(task)) {
             return _ -> true;
         }
-        List<WorkLink> from = from(task);
-        List<AgentTask> line = line(task, from);
+        Line line = line(task);
         List<AgentTask> started = splits.started(task);
-        List<String> words = line.stream().flatMap(each -> words(each, messages(each).orElse(ImmutableList.of())).stream()).collect(toImmutableList());
-        Set<String> known = Stream.of(from.stream().flatMap(PrivateItems::names), backports(task, words).map(this::repository),
+        List<String> words = new ArrayList<>();
+        List<String> downstream = new ArrayList<>();
+        for (AgentTask each : line.tasks()) {
+            List<String> own = words(each, messages(each).orElse(ImmutableList.of()));
+            words.addAll(own);
+            // The projects downstream of the repository in which the user said it, as told() asks too.
+            backports(each, own).map(this::repository).forEach(downstream::add);
+        }
+        Set<String> known = Stream.of(line.from().stream().flatMap(PrivateItems::names), downstream.stream(),
                         // Anything else may have been open to everyone when it was read, and private since.
-                        read(task).filter(link -> link.to().startsWith("JIRA:")).flatMap(PrivateItems::names),
-                        Stream.concat(line.stream(), started.stream()).filter(each -> !each.id().equals(task.id()))
+                        read(task.id().toString()).filter(link -> link.to().startsWith("JIRA:")).flatMap(PrivateItems::names),
+                        Stream.concat(line.tasks().stream(), started.stream()).filter(each -> !each.id().equals(task.id()))
                                 .flatMap(each -> Stream.concat(Stream.of(WorkLink.task(each.id().toString())), each.workspaceId().stream().map(this::repository))),
                         linked.list(task.id().toString()).stream().map(TaskPullRequestLink::repo))
                 .flatMap(names -> names)
@@ -371,17 +385,24 @@ public class PrivateItems
         if (tasks.markedPrivate(task.id())) {
             return true;
         }
-        List<WorkLink> from = from(task);
-        List<AgentTask> line = line(task, from);
+        Line line = line(task);
+        List<AgentTask> all = line.tasks();
         // Nobody has read an unknown repository as public yet; only the task's own counts as public until then, which is the careful side there.
-        return from.stream().anyMatch(link -> fromPrivate(task, link))
-                || line.stream().anyMatch(each -> tasks.markedPrivate(each.id()) || workHolds(each))
-                || Stream.concat(line.stream(), splits.started(task).stream()).flatMap(each -> each.workspaceId().stream())
+        return line.from().stream().anyMatch(link -> fromPrivate(task, link))
+                || all.stream().anyMatch(each -> tasks.markedPrivate(each.id()) || workHolds(each))
+                || Stream.concat(all.stream(), all.stream().flatMap(each -> splits.started(each).stream())).flatMap(each -> each.workspaceId().stream())
                         .anyMatch(workspaceId -> !task.workspaceId().equals(Optional.of(workspaceId)) && hosting.visibility(workspaceId) != PUBLIC)
-                || linked.list(task.id().toString()).stream().anyMatch(link -> knownPrivate(link.repo()))
-                || line.stream().anyMatch(this::told)
-                || read(task).anyMatch(link -> readPrivate(task, link))
-                || Stream.concat(alongside(task), lastRounds(task, line)).anyMatch(tasks::markedPrivate);
+                || line.ids().stream().flatMap(id -> linked.list(id).stream()).anyMatch(link -> knownPrivate(link.repo()))
+                || all.stream().anyMatch(this::told)
+                || line.ids().stream().flatMap(this::read).anyMatch(link -> readPrivate(task, link))
+                || Stream.concat(alongside(task), line.rounds().stream().flatMap(number -> workers(task, number))).distinct()
+                        .filter(other -> !line.ids().contains(other.toString())).anyMatch(other -> wasGiven(task, other));
+    }
+
+    /** Whether another agent was given something private, also while the repository was private and nothing was marked. */
+    private boolean wasGiven(AgentTask task, TaskId other)
+    {
+        return tasks.markedPrivate(other) || tasks.find(other).filter(this::told).isPresent() || read(other.toString()).anyMatch(link -> readPrivate(task, link));
     }
 
     /** What the other thing of a saved link goes by: its own key, and its name. */
@@ -390,9 +411,9 @@ public class PrivateItems
         return Stream.concat(Stream.of(link.to()), LookUp.name(link.to(), link.title()).stream());
     }
 
-    private Stream<WorkLink> read(AgentTask task)
+    private Stream<WorkLink> read(String taskId)
     {
-        return links.from(WorkLink.task(task.id().toString())).stream().filter(link -> link.kind() == READ);
+        return links.from(WorkLink.task(taskId)).stream().filter(link -> link.kind() == READ);
     }
 
     /** Whether not everyone reads what the agent opened. While the repository was private it could walk to any ticket, issue or pull request. */
@@ -403,18 +424,47 @@ public class PrivateItems
                 || key.startsWith("ISSUE:") && (privateKey(task, key) || !isPublic(task, HostedItems.Named.of(LookUp.name(key, link.title()).orElseThrow()).path()));
     }
 
-    private List<WorkLink> from(AgentTask task)
+    private List<WorkLink> from(String taskId)
     {
-        return origins.of(WorkLink.task(task.id().toString()), Optional.empty());
+        return origins.of(WorkLink.task(taskId), Optional.empty());
     }
 
-    /** The task, the one whose work it reviews, the one whose request it carries out, and every task it came from. */
-    private List<AgentTask> line(AgentTask task, List<WorkLink> from)
+    /**
+     * Whose words and sources count for a task: its own, those of the one whose work it reviews, of the one whose request it carries out, of every
+     * task it came from, and of those that made a pull request which one of these went on from, back to the first round. The user started the next
+     * round from all of the last one.
+     *
+     * @param ids all of them, with those that were deleted since
+     * @param tasks those that are still there
+     * @param from what all of them came from
+     * @param rounds the numbers of the pull requests they went on from, with the ones too far back to follow
+     */
+    private record Line(Set<String> ids, List<AgentTask> tasks, List<WorkLink> from, Set<Integer> rounds) {}
+
+    private Line line(AgentTask task)
     {
-        Stream<String> others = Stream.concat(reviews.findReviewByTask(task.id().toString()).flatMap(AgentReview::sourceTaskId).stream(),
-                from.stream().flatMap(link -> WorkLink.taskId(link.to()).stream()));
-        return Stream.of(Stream.of(task), splits.requester(task).stream(), others.flatMap(id -> tasks.find(TaskId.valueOf(id)).stream())).flatMap(each -> each).distinct()
-                .collect(toImmutableList());
+        List<WorkLink> from = new ArrayList<>(from(task.id().toString()));
+        Set<String> ids = Stream.of(Stream.of(task.id().toString()), splits.requester(task).stream().map(other -> other.id().toString()),
+                        reviews.findReviewByTask(task.id().toString()).flatMap(AgentReview::sourceTaskId).stream(), taskIds(from)).flatMap(each -> each)
+                .collect(toCollection(LinkedHashSet::new));
+        Set<Integer> rounds = new LinkedHashSet<>();
+        Queue<Integer> open = new ArrayDeque<>();
+        ids.stream().flatMap(id -> lastRounds(task, id)).filter(rounds::add).forEach(open::add);
+        for (int round = 0; round < ROUNDS && !open.isEmpty(); round++) {
+            for (String maker : ownership.makers(task.workspaceId().orElseThrow(), open.remove())) {
+                if (ids.add(maker)) {
+                    List<WorkLink> before = from(maker);
+                    from.addAll(before);
+                    Stream.concat(Stream.of(maker), taskIds(before).filter(ids::add)).flatMap(id -> lastRounds(task, id)).filter(rounds::add).forEach(open::add);
+                }
+            }
+        }
+        return new Line(ids, ids.stream().flatMap(id -> tasks.find(TaskId.valueOf(id)).stream()).collect(toImmutableList()), from, rounds);
+    }
+
+    private static Stream<String> taskIds(List<WorkLink> from)
+    {
+        return from.stream().flatMap(link -> WorkLink.taskId(link.to()).stream());
     }
 
     /** The user's tasks whose change this one reviews. */
@@ -443,21 +493,27 @@ public class PrivateItems
     }
 
     /**
-     * The tasks and the reviewers of the pull requests that the user went on from, whose findings and answers come along with the work. Read
-     * from stored rows only, as {@link #alongside} is.
+     * The tasks and the reviewers of a pull request that the user went on from, whose findings and answers come along with the work. Read from
+     * stored rows only, as {@link #alongside} is.
      */
-    private Stream<TaskId> lastRounds(AgentTask task, List<AgentTask> line)
+    private Stream<TaskId> workers(AgentTask task, int number)
     {
-        String workspaceId = task.workspaceId().orElseThrow();
-        Optional<Long> repository = workspaces.findHostingRepositoryId(workspaceId);
-        return line.stream().flatMap(this::wentOnFrom).filter(link -> WorkLink.repositoryId(link.to()).equals(repository))
-                .flatMap(link -> WorkLink.pullRequestNumber(link.to()).stream()).flatMap(number -> held.workers(workspaceId, number)).map(TaskId::valueOf);
+        return held.workers(task.workspaceId().orElseThrow(), number).map(TaskId::valueOf);
     }
 
-    /** The pull request that the user went on from with this task. A task that was started on one works on that one, and has no such link. */
-    private Stream<WorkLink> wentOnFrom(AgentTask task)
+    /** The pull requests in the task's own repository that the user went on from with one of its line, by their numbers. */
+    private Stream<Integer> lastRounds(AgentTask task, String id)
     {
-        return links.from(WorkLink.task(task.id().toString())).stream().filter(link -> link.kind() == CAME_FROM && WorkLink.repositoryId(link.to()).isPresent());
+        Optional<Long> repository = workspaces.findHostingRepositoryId(task.workspaceId().orElseThrow());
+        return wentOnFrom(id).filter(link -> WorkLink.repositoryId(link.to()).equals(repository)).flatMap(link -> WorkLink.pullRequestNumber(link.to()).stream());
+    }
+
+    /** A task that was started on a pull request works on that one, also when its start was saved like this as it was deleted. */
+    private Stream<WorkLink> wentOnFrom(String taskId)
+    {
+        List<WorkLink> saved = links.from(WorkLink.task(taskId));
+        Set<String> worksOn = saved.stream().filter(link -> link.kind() == WORKS_ON).map(WorkLink::to).collect(toImmutableSet());
+        return saved.stream().filter(link -> link.kind() == CAME_FROM && WorkLink.repositoryId(link.to()).isPresent() && !worksOn.contains(link.to()));
     }
 
     /** The task's messages; empty once its log is gone. */
@@ -550,7 +606,7 @@ public class PrivateItems
                 // Links whose page was taken out.
                 || AttachedPage.in(message.text()).stream().filter(page -> page.linkCount() > 0).count() < LINKS.matcher(beside).results().count()
                 // Without the pull request beside them, nobody can tell whose they are and what their reviewer was given.
-                || OPEN_POINTS.matcher(beside).find() && wentOnFrom(task).findAny().isEmpty();
+                || OPEN_POINTS.matcher(beside).find() && wentOnFrom(task.id().toString()).findAny().isEmpty();
     }
 
     /**
@@ -604,13 +660,12 @@ public class PrivateItems
     /** Whether the user's words name something private, as far as what is stored can tell; a tool finds out about the rest. */
     private boolean namesPrivate(AgentTask task, List<String> messages)
     {
-        Optional<String> own = task.workspaceId().map(this::repository);
         String said = UserWords.withoutTitles(String.join("\n", messages));
-        return !JiraTicketReference.linked(connections, said).isEmpty() || Stream.concat(JiraTicketReference.named(connections, jira, said).stream(),
-                        workspaces.findAll().stream().filter(other -> hosting.visibility(other.id()) != PUBLIC).map(other -> other.monitoredRepository().fullName())
-                                .filter(name -> own.filter(name::equalsIgnoreCase).isEmpty()))
-                .distinct()
-                .anyMatch(name -> messages.stream().anyMatch(words -> UserWords.brings(words, name)));
+        Predicate<String> named = name -> messages.stream().anyMatch(words -> UserWords.brings(words, name));
+        // Only of the few that are named it matters whether they are public.
+        return !JiraTicketReference.linked(connections, said).isEmpty() || JiraTicketReference.named(connections, jira, said).stream().anyMatch(named)
+                || workspaces.findAll().stream().filter(other -> named.test(other.monitoredRepository().fullName()) && !own(task, other.monitoredRepository().fullName()))
+                        .anyMatch(other -> hosting.visibility(other.id()) != PUBLIC);
     }
 
     /** The user's {@code @backport} names every project that their settings put downstream of this one. */

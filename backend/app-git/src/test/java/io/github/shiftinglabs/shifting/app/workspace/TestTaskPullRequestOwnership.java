@@ -203,6 +203,26 @@ class TestTaskPullRequestOwnership
     }
 
     @Test
+    void aCopiedBranchNameMakesNobodysWorkOfAStrangersPullRequest()
+    {
+        String assigned = TaskId.random().toString();
+        when(assignments.findAll("workspace", 7)).thenReturn(ImmutableList.of(new PullRequestTask(assigned, "workspace", "owner/repo", 7, "context")));
+        when(tasks.findIdsByGeneratedBranch("workspace", worktree.generatedBranch())).thenReturn(ImmutableSet.of(taskId.toString()));
+        PullRequest strangers = pullRequest(7, "closed", PullRequest.Origin.OTHER);
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(strangers));
+        // A refresh saves it for the task all the same.
+        ownership.found(task, ImmutableList.of(strangers));
+        assertThat(ownership.taskIds("workspace", 7)).containsExactlyInAnyOrder(assigned, taskId.toString());
+        assertThat(ownership.makers("workspace", 7)).containsExactly(assigned);
+        // Whose this one is, nobody knows yet.
+        saved.add(new WorkLink(WorkLink.task(taskId.toString()), WORKS_ON, WorkLink.pullRequest(42, 8), "workspace", NOW, "owner/repo#8 Task", Optional.empty()));
+        assertThat(ownership.makers("workspace", 8)).isEmpty();
+
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pullRequest(7, "closed", PullRequest.Origin.AUTHORED)));
+        assertThat(ownership.makers("workspace", 7)).containsExactlyInAnyOrder(assigned, taskId.toString());
+    }
+
+    @Test
     void anAssignmentCountsUnderTheRepositorysEarlierNameButNotUnderAnotherRepositorys()
     {
         String renamed = TaskId.random().toString();

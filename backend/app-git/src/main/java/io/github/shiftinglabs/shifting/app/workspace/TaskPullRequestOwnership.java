@@ -201,9 +201,24 @@ public class TaskPullRequestOwnership
                 .filter(link -> link.kind() == WORKS_ON)
                 .flatMap(link -> WorkLink.taskId(link.from()).stream())
                 .forEach(found::add));
-        assignments.findAll(workspaceId, number).stream().filter(assigned -> names(workspaceId, assigned.repo())).map(PullRequestTask::taskId).forEach(found::add);
+        assignedTasks(workspaceId, number).forEach(found::add);
         find(workspaceId, number).map(PullRequest::headRef).ifPresent(branch -> found.addAll(tasks.findIdsByGeneratedBranch(workspaceId, branch)));
         return found.build();
+    }
+
+    /**
+     * The tasks whose work the pull request is, deleted ones too, for what goes on to the next task. Anyone can give a pull request the name of a
+     * task's branch, so where it is not the user's own only a task that the user put on it counts.
+     */
+    public Set<String> makers(String workspaceId, int number)
+    {
+        return find(workspaceId, number).filter(pr -> pr.origin() == PullRequest.Origin.AUTHORED).isPresent() ? taskIds(workspaceId, number)
+                : assignedTasks(workspaceId, number).collect(toImmutableSet());
+    }
+
+    private Stream<String> assignedTasks(String workspaceId, int number)
+    {
+        return assignments.findAll(workspaceId, number).stream().filter(assigned -> names(workspaceId, assigned.repo())).map(PullRequestTask::taskId);
     }
 
     /**

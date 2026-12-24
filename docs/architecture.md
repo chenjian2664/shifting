@@ -1701,11 +1701,14 @@ with Google.
 `PrivateItems` keeps what is not public out of public repositories. A task there gets
 a ticket, a page, a message, a local work item or a private repository only when the
 user named it in words they typed, picked or attached it, or the work came from it, as
-`WorkOrigins` tells. Each turn's start asks whether the task, one it came from,
-another agent on the same pull request, or a task or a review of the pull request the
-user went on from was given one, or whether it read one while its repository was
-private. Open findings and threads in a message that names no such pull request count
-as private, since nothing says whose they are. A page's links and the text the user
+`WorkOrigins` tells. When the user goes on from a pull request, the tasks that made it
+come along with what they came from, back to the first round. Of one that is not the
+user's own, only a task that they put on it does, since anyone can give a branch the
+name of a task's. Each turn's start asks whether the task, one it came from, another
+agent on the same pull request, or a task or a review of the pull request the user
+went on from was given one, or whether it read one while its repository was private.
+Open findings and threads in a message that names no such pull request count as
+private, since nothing says whose they are. A page's links and the text the user
 marked on a page are as private as the page. A review that reads the developer's
 checkout is asked too. A yes is kept on the task's row, because a conversation keeps
 what it was told. Such a turn starts without the host's command line, `git push` and

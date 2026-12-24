@@ -88,7 +88,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.stream.IntStream;
 
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
@@ -96,6 +98,7 @@ import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openRevi
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.TOLD;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PRIVATE;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.UNKNOWN;
@@ -470,6 +473,162 @@ class TestPrivateItems
         assertThat(items.holds(task)).isFalse();
     }
 
+    @Test
+    void theNextTaskMayReadTheRoundsBeforeItAndWhatTheyCameFrom()
+    {
+        AgentTask first = task("public");
+        AgentTask second = task("public");
+        AgentTask unrelated = task("public");
+        String ticket = WorkLink.jira("cloud", "10042");
+        made(first, 12);
+        made(second, 15);
+        when(origins.of(WorkLink.task(first.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from(ticket)));
+        doReturn(true).when(tasks).markedPrivate(first.id());
+        doReturn(true).when(tasks).markedPrivate(unrelated.id());
+        wentOn(second, WorkLink.pullRequest(8, 12));
+        wentOn(task, WorkLink.pullRequest(8, 15));
+        assertThat(items.holds(task)).isTrue();
+        // Nothing of it opens in a turn that can still publish by itself.
+        assertThat(items.refusal(task, first)).hasValueSatisfying(why -> assertThat(why).contains("opens with the user's next message"));
+
+        assertThat(items.given(task)).isTrue();
+        assertThat(items.refusal(task, first)).isEmpty();
+        assertThat(items.refusal(task, second)).isEmpty();
+        assertThat(items.brought(task).test(ImmutableList.of(ticket))).isTrue();
+        assertThat(items.refusal(task, unrelated)).isPresent();
+
+        // What a round came from is known also once its task is deleted.
+        doReturn(Optional.empty()).when(tasks).find(first.id());
+        doReturn(false).when(tasks).markedPrivate(first.id());
+        AgentTask third = task("public");
+        wentOn(third, WorkLink.pullRequest(8, 15));
+        assertThat(items.given(third)).isTrue();
+        assertThat(items.brought(third).test(ImmutableList.of(ticket))).isTrue();
+
+        // A repository that this one was forked from has a pull request with the same number.
+        wentOn(task, WorkLink.pullRequest(10, 15));
+        assertThat(items.brought(task).test(ImmutableList.of(ticket))).isFalse();
+    }
+
+    @Test
+    void whatTheLastRoundReadWhileTheRepositoryWasPrivateKeepsTheNextOneFromPublishing()
+    {
+        AgentTask maker = task("public");
+        made(maker, 12);
+        String key = WorkLink.task(maker.id().toString());
+        when(links.from(key)).thenReturn(ImmutableList.of(new WorkLink(key, READ, WorkLink.jira("cloud", "10042"), "public", NOW, "DEMO-7 Uploads fail", Optional.empty())));
+        wentOn(task, WorkLink.pullRequest(8, 12));
+
+        assertThat(items.given(task)).isTrue();
+        assertThat(items.refusal(task, maker)).isEmpty();
+    }
+
+    @Test
+    void whatTheLastRoundSplitOffOrWasLinkedToKeepsTheNextOneFromPublishing()
+    {
+        AgentTask maker = task("public");
+        made(maker, 12);
+        wentOn(task, WorkLink.pullRequest(8, 12));
+        assertThat(items.holds(task)).isFalse();
+
+        AgentTask split = task("private");
+        when(splits.started(maker)).thenReturn(ImmutableList.of(split));
+        assertThat(items.holds(task)).isTrue();
+        when(splits.started(maker)).thenReturn(ImmutableList.of());
+        assertThat(items.holds(task)).isFalse();
+
+        when(linked.list(maker.id().toString())).thenReturn(ImmutableList.of(new TaskPullRequestLink(maker.id().toString(), "owner/service", 5, NOW)));
+        assertThat(items.holds(task)).isTrue();
+    }
+
+    @Test
+    void whatAReviewerWasGivenWhileTheRepositoryWasPrivateComesWithItsFindings()
+    {
+        AgentTask reviewer = task("public");
+        // Nothing was marked then.
+        said(reviewer, typed("Does this do what DEMO-7 asks?"));
+        when(reviews.listReviews("public")).thenReturn(ImmutableList.of(openReview("review", "public", "owner/repo", OptionalInt.of(12), reviewer.id().toString(), Optional.empty(),
+                NOW)));
+        wentOn(task, WorkLink.pullRequest(8, 12));
+        assertThat(items.holds(task)).isTrue();
+
+        AgentTask developer = task("public");
+        PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pull.number()).thenReturn(12);
+        when(ownership.linkedPullRequest(developer)).thenReturn(Optional.of(pull));
+        assertThat(items.hearAlongside(developer.id().toString())).isPresent();
+        assertThat(items.holds(developer)).isTrue();
+    }
+
+    @Test
+    void deletingATaskOpensNoMoreThanItHad()
+    {
+        AgentTask maker = task("public");
+        String ticket = WorkLink.jira("cloud", "10042");
+        when(origins.of(WorkLink.task(maker.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from(ticket)));
+        made(maker, 7);
+        // It was started on #7, which its own table said until it was deleted, and it made #20.
+        String deleted = TaskId.random().toString();
+        when(ownership.makers("public", 20)).thenReturn(ImmutableSet.of(deleted));
+        String key = WorkLink.task(deleted);
+        when(links.from(key)).thenReturn(ImmutableList.of(new WorkLink(key, WORKS_ON, WorkLink.pullRequest(8, 7), "public", NOW, "owner/repo#7 Raise the limit", Optional.empty()),
+                new WorkLink(key, CAME_FROM, WorkLink.pullRequest(8, 7), "public", NOW, "owner/repo#7 Raise the limit", Optional.empty())));
+        wentOn(task, WorkLink.pullRequest(8, 20));
+
+        assertThat(items.brought(task).test(ImmutableList.of(ticket))).isFalse();
+    }
+
+    @Test
+    void aCircleOfPullRequestsEnds()
+    {
+        AgentTask maker = task("public");
+        made(maker, 12);
+        wentOn(maker, WorkLink.pullRequest(8, 12));
+        wentOn(task, WorkLink.pullRequest(8, 12));
+
+        assertThat(items.holds(task)).isFalse();
+        verify(ownership).makers("public", 12);
+    }
+
+    @Test
+    void aChainEndsAtItsRoundsAndNotAtTheTasksOfOne()
+    {
+        String ticket = WorkLink.jira("cloud", "10042");
+        AgentTask first = task("public");
+        when(origins.of(WorkLink.task(first.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from(ticket)));
+        made(first, 11);
+        List<AgentTask> many = IntStream.range(0, 30).mapToObj(_ -> task("public")).toList();
+        when(ownership.makers("public", 12)).thenReturn(many.stream().map(each -> each.id().toString()).collect(toImmutableSet()));
+        wentOn(many.getLast(), WorkLink.pullRequest(8, 11));
+        wentOn(task, WorkLink.pullRequest(8, 12));
+        assertThat(items.brought(task).test(ImmutableList.of(ticket))).isTrue();
+
+        // #125 went on from #124, and so on down to #101. The five first rounds are too far back.
+        AgentTask next = task("public");
+        AgentTask last = next;
+        List<AgentTask> makers = new ArrayList<>();
+        for (int number = 125; number > 100; number--) {
+            wentOn(last, WorkLink.pullRequest(8, number));
+            last = task("public");
+            made(last, number);
+            makers.add(last);
+        }
+        when(origins.of(WorkLink.task(last.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from(ticket)));
+        assertThat(items.brought(next).test(ImmutableList.of(ticket))).isFalse();
+        assertThat(items.brought(next).test(ImmutableList.of(WorkLink.task(makers.get(19).id().toString())))).isTrue();
+        // The findings on the last one it follows may be of the round after that.
+        assertThat(items.holds(next)).isFalse();
+        doReturn(true).when(tasks).markedPrivate(makers.get(20).id());
+        assertThat(items.holds(next)).isTrue();
+    }
+
+    private void made(AgentTask task, int number)
+    {
+        ImmutableSet<String> makers = ImmutableSet.of(task.id().toString());
+        when(ownership.taskIds("public", number)).thenReturn(makers);
+        when(ownership.makers("public", number)).thenReturn(makers);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {OPEN_FINDINGS, "Added here: “1 open thread”. Not my words.\n```\nsrc/limits.ts:R12 · ben: the customer hit this\n```"})
     void whatWasOpenOnAPullRequestIsPrivateWhenNothingSaysOnWhichOne(String open)
@@ -801,6 +960,16 @@ class TestPrivateItems
         assertThat(items.given(task)).isTrue();
         assertThat(items.tellable(task)).accepts("private");
         assertThat(items.refusal(task, "owner/service")).isEmpty();
+
+        // Said in another repository, they name the projects behind that one.
+        when(hosting.visibility("library")).thenReturn(PUBLIC);
+        when(relationships.related("library")).thenReturn(ImmutableList.of());
+        AgentTask asked = task("library");
+        said(asked, typed("@backport this pull request"));
+        AgentTask split = task("public");
+        when(origins.of(WorkLink.task(split.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from(WorkLink.task(asked.id().toString()))));
+        assertThat(items.given(split)).isFalse();
+        assertThat(items.tellable(split)).rejects("private");
     }
 
     @Test
