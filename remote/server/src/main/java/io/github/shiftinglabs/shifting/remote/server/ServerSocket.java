@@ -157,8 +157,8 @@ public class ServerSocket
     /** Characters that may wait to go out to one device; past them it isn't reading. Its envelopes wait in its mailbox, all but the one that's on its way. */
     private static final int MOST_UNSENT = 8 * 1024 * 1024;
     /** The same for everyone's, at a byte each an eighth of the memory: past that, a device may have only a few waiting. */
-    private static final long MOST_UNSENT_IN_ALL = Runtime.getRuntime().maxMemory() / 8;
-    private static final int FEW_UNSENT = 256 * 1024;
+    static final long MOST_UNSENT_IN_ALL = Runtime.getRuntime().maxMemory() / 8;
+    static final int FEW_UNSENT = 256 * 1024;
     /** How often every connected device is checked though nothing changed, for what runs out by itself, such as a phone's note. It reads all about everyone. */
     private static final Duration FULL_PASS = Duration.ofMinutes(10);
     /** How often what's over is deleted, and what was deleted leaves the disk. */
@@ -166,7 +166,7 @@ public class ServerSocket
     private static final Executor SENDERS = Executors.newVirtualThreadPerTaskExecutor();
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
     /** The characters waiting to go out to all devices. */
-    private static final AtomicLong UNSENT = new AtomicLong();
+    static final AtomicLong UNSENT = new AtomicLong();
     private static final Logger log = LoggerFactory.getLogger(ServerSocket.class);
     private static final ObjectMapper MAPPER = JsonContracts.mapper();
     /** In ASCII: Linux's Foundation hands a device a frame in pieces, and stops the device's process on a piece that splits a character. */
@@ -1271,16 +1271,12 @@ public class ServerSocket
     /** A frame goes out after those before it, and this never waits for the device. One that has stopped reading is cut off. */
     private static void send(Connection connection, String text)
     {
-        if (connection.closing || !mayWait(connection, text.length())) {
-            return;
+        if (!connection.closing && mayWait(connection, text.length())) {
+            connection.outgoing.execute(() -> write(connection, text));
         }
-        connection.outgoing.execute(() -> {
-            write(connection, text);
-            gone(connection, text.length());
-        });
     }
 
-    /** Counts characters that wait for a device until they're {@link #gone}. False, and it's cut off, once they're too many: it isn't reading. */
+    /** Counts characters that wait for a device until {@link #write} is done with them. False, and it's cut off, once they're too many: it isn't reading. */
     private static boolean mayWait(Connection connection, int characters)
     {
         long theirs = connection.unsent.addAndGet(characters);
@@ -1308,11 +1304,10 @@ public class ServerSocket
             return false;
         }
         write(connection, text);
-        gone(connection, text.length());
         return true;
     }
 
-    /** Waits until the device's network has taken the text, so only its own queue may call this. */
+    /** Waits until the device's network has taken the text, so only its own queue may call this, after {@link #mayWait} has counted it. */
     private static void write(Connection connection, String text)
     {
         try {
@@ -1320,6 +1315,9 @@ public class ServerSocket
         }
         catch (IOException | IllegalStateException failed) {
             close(connection, CloseReason.CloseCodes.GOING_AWAY);
+        }
+        finally {
+            gone(connection, text.length());
         }
     }
 

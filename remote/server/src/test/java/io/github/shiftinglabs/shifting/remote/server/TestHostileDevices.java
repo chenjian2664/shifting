@@ -24,6 +24,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ConnectGitHub;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.DeleteAccount;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Envelope;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.GitHubConnected;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Manage;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.PushToken;
@@ -243,6 +244,30 @@ class TestHostileDevices
         }
         assertThat(slow.closeCode()).isEqualTo(1001);
         assertThat(sam.closing()).isNotDone();
+    }
+
+    @Test
+    void devicesThatReadNothingHaveOnlySoMuchWaitingTogether()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        List<TestDevice> phones = ImmutableList.of(phoneOf(jane), phoneOf(jane));
+        for (TestDevice phone : phones) {
+            phone.connect(port).greet(TestServerSocket.HOST);
+            phone.caughtUp();
+        }
+        // As if other people's had all there is: whoever has much to get is cut off, and little still comes.
+        ServerSocket.UNSENT.addAndGet(ServerSocket.MOST_UNSENT_IN_ALL);
+        try {
+            jane.send(jane.envelope(UUID.randomUUID(), phones.getFirst(), new byte[ServerSocket.FEW_UNSENT]));
+            assertThat(phones.getFirst().closeCode()).isEqualTo(1013);
+            Envelope little = jane.envelope(UUID.randomUUID(), phones.getLast(), new byte[1_000]);
+            jane.send(little);
+            assertThat(phones.getLast().next()).isInstanceOfSatisfying(Envelope.class, came -> assertThat(came.id()).isEqualTo(little.id()));
+        }
+        finally {
+            ServerSocket.UNSENT.addAndGet(-ServerSocket.MOST_UNSENT_IN_ALL);
+        }
     }
 
     @Test
