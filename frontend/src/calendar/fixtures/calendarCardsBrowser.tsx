@@ -59,6 +59,7 @@ async function open({ assistantOn = false } = {}) {
     readGoogleEvent: async (_profile, _calendar, id) => { await answer; return detail(id); },
     answerGoogleInvite: (_profile, _calendar, id, reply) => send(`answer ${id} ${reply}`),
     deleteReminder: id => send(`delete ${id}`),
+    startAgentReview: async (_workspace, repo, number) => { await send(`review ${repo}#${number}`); throw new Error('No review here'); },
     saveReminder: async draft => { await send(`save ${draft.title}`); return { ...REMINDER, ...draft }; },
     getAssistantConversation: async id => ({ id, model: null, running: false, waiting: [], items: [], rows: {}, assessing: 0 }),
     listAssistantConversations: async () => [], listCalendarConversations: async () => [],
@@ -188,13 +189,24 @@ async function holdsAQuestion(): Promise<void> {
     await page.key('Escape');
     assert(page.named() === 'Retro' && page.host.textContent?.includes('Going?') === true, 'Escape takes the question back first');
     await page.press(button('Yes', page.host));
-    const go = page.hold();
-    await page.press(button('Send reply', page.host));
+    let go = page.hold();
+    const send = button('Send reply', page.host);
+    await page.press(send);
+    await page.press(send);
+    assert(document.activeElement === send, 'The button keeps the keyboard while it waits');
     await page.beside();
     await page.key('Escape');
-    assert(page.named() === 'Retro' && page.calls.join() === 'answer retro ACCEPTED', 'While the answer is on its way the card stays');
+    assert(page.named() === 'Retro' && page.calls.join() === 'answer retro ACCEPTED', `While the answer is on its way the card stays, and it goes once: ${page.calls.join()}`);
+    assert(send.getAttribute('aria-busy') === 'true' && button('Close', page.card() as HTMLElement).disabled, 'Its button waits in place and nothing else closes the card');
+    await page.press(button('Event', page.host));
+    await page.key('Escape');
+    assert(page.form() === null && page.named() === 'Retro', 'A new event begun meanwhile leaves that card where it is');
+    go('Google did not answer.');
+    await until(() => page.host.querySelector('.gw-pop [role="alert"]')?.textContent === 'Google did not answer.', 'which says that it failed');
+    go = page.hold();
+    await page.press(send);
     go();
-    await until(() => page.card() === null, 'and closes once Google took it');
+    await until(() => page.card() === null && page.calls.length === 2, 'and closes once Google took it');
 
     await page.press(page.on(REMINDER.title));
     await until(() => page.named() === REMINDER.title, 'The reminder opens');
@@ -204,8 +216,29 @@ async function holdsAQuestion(): Promise<void> {
     assert(page.host.textContent?.includes('Delete this reminder?') === true, 'Its question holds as well');
     await page.key('Escape');
     assert(page.named() === REMINDER.title && page.host.textContent?.includes('Delete this reminder?') === false, 'and Escape keeps the reminder');
+    button('Delete reminder', page.host).click();
+    await settle();
+    go = page.hold();
+    await page.press(button('Delete', page.host));
     await page.key('Escape');
-    assert(page.card() === null && page.calls.length === 1, 'before it closes the card');
+    assert(button('Delete', page.host).getAttribute('aria-busy') === 'true' && button('Keep', page.host).disabled && button('Close', page.card() as HTMLElement).disabled, 'A delete under way holds the card as well');
+    go('Shifting is not connected.');
+    await until(() => page.host.querySelector('.cal-rempop [role="alert"]') !== null && !button('Keep', page.host).disabled, 'and says that it failed');
+    await page.key('Escape');
+    await page.key('Escape');
+    assert(page.card() === null && page.calls.length === 3, 'before Escape closes the card');
+
+    await page.press(page.on(PICK.title));
+    await until(() => page.named() === PICK.title, 'The pick opens');
+    go = page.hold();
+    await page.press(button('Review', page.host));
+    await page.beside();
+    await page.key('Escape');
+    assert(page.named() === PICK.title && button('Review', page.host).ariaBusy === 'true' && page.calls.at(-1) === 'review owner/repo#34', 'A pick’s own step holds its card as well');
+    go('Shifting is not connected.');
+    await until(() => page.host.querySelector('.cal-plan__pick [role="alert"]')?.textContent === 'Shifting is not connected.', 'to say why it did not begin');
+    await page.beside();
+    await until(() => page.card() === null, 'After that a press beside closes it');
   }
   finally { page.dispose(); }
 }
@@ -234,7 +267,7 @@ async function keepsTheWordsOfAReminder(): Promise<void> {
     assert(page.said() === null, 'Escape that only ends a word being composed asks nothing');
     await page.press(note());
     await page.key('Escape');
-    assert(page.said() === 'Discard this reminder?' && focused() === 'Keep', `With words in it, it asks first: ${page.said()}, ${focused()}`);
+    assert(page.said() === 'Discard this reminder?' && focused() === 'Keep' && button('Close', page.form() as HTMLElement).disabled, `With words in it, it asks first: ${page.said()}, ${focused()}`);
     for (let presses = 0; presses < 5; presses++) await page.key('Escape');
     assert(page.said() === null && title().value === 'Call the bank' && document.activeElement === note(), 'However often Escape is pressed, the words stay, and the caret where it was');
     await hands.press(20, 400);
@@ -254,6 +287,13 @@ async function keepsTheWordsOfAReminder(): Promise<void> {
     page.cover(false);
     await settle();
     assert(page.form()?.matches(':modal') === true && title().value === 'Call the bank', 'and comes back with its words');
+    const go = page.hold();
+    await page.press(button('Save reminder', page.host));
+    const save = button('Save reminder', page.host);
+    assert(save.getAttribute('aria-busy') === 'true' && button('Cancel', page.host).disabled, 'Saving waits in its place');
+    await page.key('Escape');
+    go('Shifting is not connected.');
+    await until(() => save.getAttribute('aria-busy') === null && page.form() !== null && title().value === 'Call the bank', 'One that is not saved stays open with its words');
     await page.press(button('Cancel', page.host));
     await page.press(button('Discard', page.host));
     assert(page.form() === null && document.activeElement === button('Reminder', page.host), 'Discard closes it and gives the keyboard back');

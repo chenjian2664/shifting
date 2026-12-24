@@ -60,18 +60,19 @@ export function ReminderPopover({ reminder, from, now, onClose, onEdit, onChange
   reminder: ReminderDto; from: HTMLElement; now: Date; onClose: () => void; onEdit: () => void; onChanged: () => void;
 }) {
   const [deleting, setDeleting] = useState(false);
-  const [running, setRunning] = useState(false);
+  const [running, setRunning] = useState<'done' | 'snooze' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const run = (action: Promise<unknown>) => {
-    setRunning(true);
+  const run = (which: 'done' | 'snooze' | 'delete', action: Promise<unknown>) => {
+    setRunning(which);
     setError(null);
-    action.then(() => { onChanged(); onClose(); }, (failure: unknown) => { setError(errorMessage(failure)); setRunning(false); });
+    action.then(() => { onChanged(); onClose(); }, (failure: unknown) => { setError(errorMessage(failure)); setRunning(null); });
   };
+  const waits = (which: typeof running) => ({ pending: running === which, disabled: running !== null && running !== which });
   const repeat = REPEATS.find(each => each.repeat === reminder.repeat);
   const alarm = ALARMS.find(each => each.minutes === reminder.alarmMinutes);
   return (
-    <GridCard label={reminder.title} className=" cal-rempop" from={from} held={deleting || running} onClose={onClose}
-      onEscape={() => { if (!deleting && !running) onClose(); else if (!running) setDeleting(false); }}>
+    <GridCard label={reminder.title} className=" cal-rempop" from={from} held={deleting} busy={running !== null} onClose={onClose}
+      onEscape={deleting ? () => setDeleting(false) : onClose}>
       <div className="cal-rempop__title"><AlarmClock size={16} aria-hidden="true" /><span>{reminder.title}</span></div>
       <div className="cal-muted cal-small">
         {weekdayDate(isoDay(new Date(reminder.at)))} · {clock24(reminder.at)}{alarm !== undefined && alarm.minutes > 0 ? ` · alarm ${alarm.label}` : ''}
@@ -82,19 +83,19 @@ export function ReminderPopover({ reminder, from, now, onClose, onEdit, onChange
       {deleting ? (
         <div className="cal-rempop__actions">
           <span className="cal-small">Delete this reminder{reminder.repeat === 'NEVER' ? '' : ' and every time it repeats'}?</span>
-          <Button size="sm" variant="destructive" type="button" onClick={() => run(window.bridge.deleteReminder(reminder.id))}>Delete</Button>
-          <Button size="sm" variant="ghost" type="button" onClick={() => setDeleting(false)}>Keep</Button>
+          <Button size="sm" variant="destructive" type="button" {...waits('delete')} onClick={() => run('delete', window.bridge.deleteReminder(reminder.id))}>Delete</Button>
+          <Button size="sm" variant="ghost" type="button" disabled={running !== null} onClick={() => setDeleting(false)}>Keep</Button>
         </div>
       ) : (
         <div className="cal-rempop__actions">
           {reminder.doneAt === null ? (
-            <Button size="sm" type="button" onClick={() => run(window.bridge.reminderDone(reminder.id))}><Check size={14} aria-hidden="true" />Done</Button>
+            <Button size="sm" type="button" {...waits('done')} onClick={() => run('done', window.bridge.reminderDone(reminder.id))}><Check size={14} aria-hidden="true" />Done</Button>
           ) : <span className="cal-muted cal-small">Done</span>}
           {ringing(reminder, now) && (
-            <Button size="sm" variant="outline" type="button" onClick={() => run(window.bridge.snoozeReminder(reminder.id))}>Snooze 10 min</Button>
+            <Button size="sm" variant="outline" type="button" {...waits('snooze')} onClick={() => run('snooze', window.bridge.snoozeReminder(reminder.id))}>Snooze 10 min</Button>
           )}
-          <Button size="sm" variant="ghost" type="button" onClick={onEdit}>Edit</Button>
-          <Button size="icon-sm" variant="ghost" type="button" className="cal-rempop__delete" aria-label="Delete reminder" title="Delete reminder" onClick={() => setDeleting(true)}>
+          <Button size="sm" variant="ghost" type="button" disabled={running !== null} onClick={onEdit}>Edit</Button>
+          <Button size="icon-sm" variant="ghost" type="button" className="cal-rempop__delete" disabled={running !== null} aria-label="Delete reminder" title="Delete reminder" onClick={() => setDeleting(true)}>
             <Trash2 aria-hidden="true" />
           </Button>
         </div>
@@ -149,7 +150,7 @@ export function ReminderForm({ reminder, day, now, onClose, onSaved }: {
         <div className="cal-dialog__head">
           <AlarmClock size={16} className="cal-ink is-yellow" aria-hidden="true" />
           <h2 id="cal-rem-heading">{reminder === null ? 'New reminder' : 'Edit reminder'}</h2>
-          <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" onClick={leave}><X size={14} aria-hidden="true" /></button>
+          <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" disabled={saving || question !== false} onClick={leave}><X size={14} aria-hidden="true" /></button>
         </div>
         <label className="cal-field">
           <span className="cal-field__label">What</span>
@@ -189,7 +190,7 @@ export function ReminderForm({ reminder, day, now, onClose, onSaved }: {
         <div className="cal-dialog__actions" onClickCapture={onePress}>
           {question || <>
             <Button variant="ghost" size="sm" type="button" disabled={saving} onClick={leave}>Cancel</Button>
-            <Button size="sm" type="submit" disabled={!ready || saving}><Bell size={14} aria-hidden="true" />{saving ? 'Saving…' : 'Save reminder'}</Button>
+            <Button size="sm" type="submit" pending={saving} disabled={!ready}><Bell size={14} aria-hidden="true" />Save reminder</Button>
           </>}
         </div>
       </form>

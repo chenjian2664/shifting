@@ -52,8 +52,10 @@ export function ReportCopyButton({ text, quiet = false }: { text: string; quiet?
  * A span's report over the Calendar's grid: the Assistant's summary over lists read from the record, as it will read or as Markdown to change.
  * Copy as Markdown copies what is shown; nothing is sent anywhere. A change saves as it is typed.
  */
-export default function ReportSheet({ report, onClose, onWriteAgain, onSaved }: {
+export default function ReportSheet({ report, asking, onClose, onWriteAgain, onSaved }: {
   report: WeeklyReportDto;
+  /** Whether a fresh draft was just asked for and is not begun yet. */
+  asking: boolean;
   onClose: () => void;
   /** Drafts the week afresh, replacing its text. */
   onWriteAgain: () => Promise<void>;
@@ -113,7 +115,7 @@ export default function ReportSheet({ report, onClose, onWriteAgain, onSaved }: 
           ))}
         </div>
         <span className="cal-sheet__space" />
-        <Button size="sm" variant="ghost" type="button" disabled={drafting} title="Draft it fresh from the record" onClick={writeAgain}>
+        <Button size="sm" variant="ghost" type="button" pending={asking} disabled={drafting} title="Draft it fresh from the record" onClick={writeAgain}>
           <RotateCcw size={14} aria-hidden="true" />Write again
         </Button>
         <ReportCopyButton text={text} />

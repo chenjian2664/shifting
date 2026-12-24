@@ -267,7 +267,8 @@ button.cal-plan__title:hover { text-decoration: underline; }
 .cal-pickpop:focus-visible { outline: none; }
 .cal-pickpop__close { position: absolute; top: var(--space-2); right: var(--space-2); display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--cal-text2); cursor: pointer; }
-.cal-pickpop__close:hover { background: var(--hover); }
+.cal-pickpop__close:hover:not(:disabled) { background: var(--hover); }
+.cal-pickpop__close:disabled { opacity: 0.5; cursor: default; }
 
 /* An open reminder: what and when, its link and note, then its actions. */
 .cal-rempop { display: flex; flex-direction: column; gap: var(--space-1-5); }

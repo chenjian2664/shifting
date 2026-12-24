@@ -103,8 +103,13 @@ function useReport(span: ReportSpan, start: string, open: boolean) {
     return () => window.clearInterval(timer);
   }, [drafting, again]);
   const keep = useCallback((value: WeeklyReportDto) => keepRead(value.span, value.start, value), [keepRead]);
-  const write = (which: ReportSpan, first: string) => window.bridge.writeReport(which, first).then(written => { keep(written); return written; });
-  return { report, keep, write };
+  const [asked, setAsked] = useState<string | null>(null);
+  const write = (which: ReportSpan, first: string) => {
+    const key = `${which}:${first}`;
+    setAsked(key);
+    return window.bridge.writeReport(which, first).then(keep).finally(() => setAsked(now => now === key ? null : now));
+  };
+  return { report, asking: asked === `${span}:${start}`, keep, write };
 }
 
 function useViewer(): string | null {
@@ -316,7 +321,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const step = view === 'day' ? 'day' : view;
   const sheetView = shownReport !== null && (
     <ReportSheet key={`${shownReport.span}:${shownReport.start}:${shownReport.draftedAt}:${shownReport.drafting}`} report={shownReport} onClose={() => setSheet(false)}
-      onWriteAgain={() => reports.write(shownReport.span, shownReport.start).then(() => undefined)} onSaved={reports.keep} />
+      asking={reports.asking} onWriteAgain={() => reports.write(shownReport.span, shownReport.start)} onSaved={reports.keep} />
   );
   // What the Calendar shows goes with a message sent from it, so the Assistant knows the view and the day.
   const screen = `calendar:${view}:${cursor}`;
@@ -380,7 +385,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   }, []);
   const side = column === 'assistant' ? <AssistantColumn conversation={conversation} chat={assistant.view} sending={assistant.sending} history={history} onHistory={setHistory}
     onOpen={setConversation} onBack={() => { setColumn('day'); setHistory(false); }} onRetry={assistant.retry} onRefresh={assistant.refresh} /> : summary ? (
-    <SummaryPanel span={view} from={span.from} to={span.to} label={spanLabel(view, cursor)} today={today} now={now} report={reports.report} known={data.known} days={spanDays}
+    <SummaryPanel span={view} from={span.from} to={span.to} label={spanLabel(view, cursor)} today={today} now={now} report={reports.report} asking={reports.asking} known={data.known} days={spanDays}
       meetings={meetings.value?.meetings ?? []} reminders={shownReminders} subjects={subjects} making={making} onBack={() => { setColumn('day'); setSheet(false); }}
       spanTab={spanTab} onSpan={which => { focusSpan.current = which !== view; move({ view: which }); }}
       onWrite={() => write(view, span.from)} onOpenReport={() => setSheet(true)} onMakeStory={makeStory} />

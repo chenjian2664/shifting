@@ -64,6 +64,8 @@ export type SummaryProps = {
   onBack: () => void;
   spanTab: RefObject<HTMLButtonElement | null>;
   onSpan: (span: ReportSpan) => void;
+  /** Whether a draft was just asked for and is not begun yet. */
+  asking: boolean;
   /** Drafts the span's report on the user's click. */
   onWrite: () => void;
   onOpenReport: () => void;
@@ -106,7 +108,7 @@ export function SummaryPanel(props: SummaryProps) {
             <Sparkle size={14} className="cal-ai" aria-hidden="true" /><span className="cal-small cal-ai">AI summary</span>
             <span className="cal-sum__grow" /><span className="cal-small cal-muted">{label}</span>
           </div>
-          <Bullets span={span} started={from <= today} report={report} onWrite={props.onWrite} />
+          <Bullets span={span} started={from <= today} report={report} asking={props.asking} onWrite={props.onWrite} />
           {counts.length > 0 && (
             <div className="cal-sum__counts" style={{ '--n': counts.length } as CSSProperties}>
               {counts.map(count => {
@@ -146,13 +148,13 @@ export function SummaryPanel(props: SummaryProps) {
 const once = (rows: CalendarFinishedDto[]): CalendarFinishedDto[] => [...new Map(rows.map(row => [row.subject ?? row.title, row])).values()];
 
 /** The summary as it reads in the report now, or where it stands while there is none to read. */
-function Bullets({ span, started, report, onWrite }: { span: ReportSpan; started: boolean; report: WeeklyReportDto | null | undefined; onWrite: () => void }) {
+function Bullets({ span, started, report, asking, onWrite }: Pick<SummaryProps, 'span' | 'report' | 'asking' | 'onWrite'> & { started: boolean }) {
   if (report === undefined) return <div className="cal-report__skel"><span style={{ width: '92%' }} /><span style={{ width: '70%' }} /></div>;
   if (report === null) {
     return started ? (
       <div className="cal-sum__none">
         <span className="cal-small cal-muted">No summary of this {span} yet.</span>
-        <Button size="sm" variant="outline" type="button" onClick={onWrite}><Sparkle aria-hidden="true" />Summarize</Button>
+        <Button size="sm" variant="outline" type="button" pending={asking} onClick={onWrite}><Sparkle aria-hidden="true" />Summarize</Button>
       </div>
     ) : <span className="cal-small cal-muted">This {span} hasn’t started yet.</span>;
   }
@@ -168,10 +170,10 @@ function Actions({ report, known, subjects, making, onOpenReport, onMakeStory }:
     <div className="cal-sum__actions">
       {ready && <Button size="sm" type="button" title="Read the report, change it, or write it again" onClick={onOpenReport}><FileText aria-hidden="true" />Open report</Button>}
       {ready && <ReportCopyButton text={report.text} quiet />}
-      <Button size="sm" variant="ghost" type="button" className="cal-quiet" disabled={making || subjects.length === 0}
-        title={subjects.length > 0 ? 'Draft a story page in Artifacts from this work: its timeline, what you asked and decided, and what you learned'
+      <Button size="sm" variant="ghost" type="button" className="cal-quiet" pending={making} disabled={subjects.length === 0}
+        title={making ? 'Writing the story' : subjects.length > 0 ? 'Draft a story page in Artifacts from this work: its timeline, what you asked and decided, and what you learned'
           : known ? 'Nothing finished here to tell yet' : undefined} onClick={onMakeStory}>
-        <BookOpen aria-hidden="true" />{making ? 'Writing the story…' : 'Make a story'}
+        <BookOpen aria-hidden="true" />Make a story
       </Button>
     </div>
   );

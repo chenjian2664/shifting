@@ -56,7 +56,7 @@ function sheet(initial: WeeklyReportDto) {
     shown = value;
     flushSync(() => fixture.root.render(
       <div className="cal-page" style={{ height: 640 }}>
-        <ReportSheet key={`${value.span}:${value.start}:${value.draftedAt}:${value.drafting}`} report={value} onClose={() => { closed++; }}
+        <ReportSheet key={`${value.span}:${value.start}:${value.draftedAt}:${value.drafting}`} report={value} asking={false} onClose={() => { closed++; }}
           onWriteAgain={async () => { again++; }} onSaved={saved => draw(saved)} />
       </div>));
   };

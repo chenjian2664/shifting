@@ -241,9 +241,10 @@ export function UntimedChips({ day, data, meetings, showWork, onOpenPick, style 
 export function PickPopover({ card, data, onClose, onMark, onStart }: {
   card: { ref: string; from: HTMLElement } | null; data: CalendarData; onClose: () => void;
 } & Pick<DayViewProps, 'onMark' | 'onStart'>) {
+  const [busy, setBusy] = useState(false);
   const picked = card === null ? undefined : data.agenda?.items.find(item => item.ref === card.ref);
   return card === null || picked === undefined ? null
-    : <GridCard key={card.ref} label={picked.title} from={card.from} onClose={onClose}><PlanPick item={picked} viewer={data.viewer} onMark={onMark} onStart={onStart} /></GridCard>;
+    : <GridCard key={card.ref} label={picked.title} from={card.from} busy={busy} onClose={onClose}><PlanPick item={picked} viewer={data.viewer} onMark={onMark} onStart={onStart} onBusy={setBusy} /></GridCard>;
 }
 
 /** The hour labels down the grid's left edge. */
@@ -312,10 +313,15 @@ function Ink({ icon: Icon, size = 15 }: { icon: LucideIcon; size?: number }) {
 
 const STATUS_TEXT: Partial<Record<AgendaItemDto['status'], string>> = { done: 'Done', tomorrow: 'Moved to tomorrow', less: 'You’ll see fewer like this' };
 
-export function PlanPick({ item, viewer, onMark, onStart }: { item: AgendaItemDto; viewer: string | null } & Pick<DayViewProps, 'onMark' | 'onStart'>) {
+export function PlanPick({ item, viewer, onMark, onStart, onBusy }: {
+  item: AgendaItemDto; viewer: string | null;
+  /** Hears whether its step is on its way, which may still be refused here. */
+  onBusy?: (busy: boolean) => void;
+} & Pick<DayViewProps, 'onMark' | 'onStart'>) {
   const open = item.status === 'open';
   const key = pickKey(item.target, 'global', item.where);
   const step = usePickStep(item, key, openTarget, onStart);
+  useEffect(() => onBusy?.(step.starting), [onBusy, step.starting]);
   const opensPull = item.target.kind === 'PULL' && step.opens && !step.opensReview && step.action !== 'reply';
   const Primary = opensPull ? ArrowUpRight : step.icon;
   return (
@@ -333,13 +339,13 @@ export function PlanPick({ item, viewer, onMark, onStart }: { item: AgendaItemDt
       )}
       {open ? (
         <div className="cal-plan__actions">
-          <Button size="sm" type="button" title={opensPull ? `Open ${key}` : step.title} disabled={step.starting || step.rerunning} onClick={step.run}>
-            {step.starting || step.rerunning ? <Spinner /> : <Primary size={14} aria-hidden="true" />}
+          <Button size="sm" type="button" title={opensPull ? `Open ${key}` : step.title} pending={step.starting} disabled={step.rerunning} onClick={step.run}>
+            {step.rerunning ? <Spinner /> : <Primary size={14} aria-hidden="true" />}
             {step.rerunning ? 'Rerunning checks' : opensPull ? 'Open PR' : step.label}
           </Button>
-          <Button size="sm" variant="outline" type="button" onClick={() => onMark(item.ref, 'DONE')}><Check size={14} aria-hidden="true" />Done</Button>
-          <Button size="sm" variant="ghost" type="button" onClick={() => onMark(item.ref, 'TOMORROW')}>Tomorrow</Button>
-          <Button size="sm" variant="ghost" type="button" onClick={() => onMark(item.ref, 'LESS')}>Less like this</Button>
+          <Button size="sm" variant="outline" type="button" disabled={step.starting} onClick={() => onMark(item.ref, 'DONE')}><Check size={14} aria-hidden="true" />Done</Button>
+          <Button size="sm" variant="ghost" type="button" disabled={step.starting} onClick={() => onMark(item.ref, 'TOMORROW')}>Tomorrow</Button>
+          <Button size="sm" variant="ghost" type="button" disabled={step.starting} onClick={() => onMark(item.ref, 'LESS')}>Less like this</Button>
         </div>
       ) : (
         <div className="cal-plan__status">

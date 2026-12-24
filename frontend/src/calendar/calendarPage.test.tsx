@@ -195,12 +195,12 @@ describe('the Calendar page', () => {
 
   it('gives each pick its next step, or its Undo once closed here', () => {
     const [review, start] = [pick(2215, 'review', 'L'), pick(2198, 'start', 'L')];
-    expect(planPick(review)).toContain('>Review</button>');
-    expect(planPick(start)).toContain('>Start</button>');
+    expect(planPick(review)).toContain('>Review</span>');
+    expect(planPick(start)).toContain('>Start</span>');
     expect(planPick(start)).toContain('>Done</button>');
     expect(planPick(start)).toContain('Less like this');
     expect(planPick(pick(409, 'reply', null, 'done'))).toContain('Undo');
-    expect(planPick({ ...review, workspaceId: null, target: { ...review.target, workspaceId: null } })).toContain('>Open PR</button>');
+    expect(planPick({ ...review, workspaceId: null, target: { ...review.target, workspaceId: null } })).toContain('>Open PR</span>');
   });
 
   it('calls a coming day empty only once the plan was read', () => {

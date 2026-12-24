@@ -33,16 +33,19 @@ const account = (profile: string, email: string, state: GoogleAccount['state'] =
   ({ profile, accountId: `people/${profile.slice(-1)}`, email, name: 'Jamie Lee', state, problem });
 const ready = (accounts: GoogleAccount[] = []): GoogleStatus => ({ connector: { state: 'READY', step: 0, failure: null }, accounts, signIn: null });
 
+/** What a change of the accounts waits for before it is answered. */
+let beforeAct: Promise<void>;
+
 async function mount(initial: GoogleStatus) {
   root?.unmount();
   document.body.innerHTML = '<div id="root" style="height:100vh;overflow:auto;padding:40px 32px"></div>';
   status = structuredClone(initial);
-  calls = [];
+  calls = []; beforeAct = Promise.resolve();
   const answer = () => structuredClone(status);
   const bridge: Partial<Bridge> = {
     getGoogleStatus: async () => answer(),
     installGoogleConnector: async () => { calls.push('install'); status.connector = { state: 'INSTALLING', step: 1, failure: null }; return answer(); },
-    addGoogleAccount: async () => { calls.push('add'); status.signIn = { profile: null, state: 'WAITING', message: null }; return answer(); },
+    addGoogleAccount: async () => { calls.push('add'); await beforeAct; status.signIn = { profile: null, state: 'WAITING', message: null }; return answer(); },
     reconnectGoogleAccount: async profile => { calls.push(`reconnect ${profile}`); status.signIn = { profile, state: 'WAITING', message: null }; return answer(); },
     removeGoogleAccount: async profile => { calls.push(`remove ${profile}`); status.accounts = status.accounts.filter(item => item.profile !== profile); return answer(); },
     cancelGoogleSignIn: async () => { calls.push('cancel'); status.signIn = null; return answer(); },
@@ -103,12 +106,14 @@ let sent: GoogleOutgoingMail[];
 let sendFailure: string | null;
 /** What sending a mail waits for before Gmail answers. */
 let beforeSend: Promise<void>;
+/** What opening a file waits for. */
+let beforeFile: Promise<void>;
 
 async function mountGmail(page: GoogleMailPage | null = { mail: ROWS, nextPageToken: 'next' }, ask: { askAbout?: AskAboutGoogle; askBlocked?: string } = {}) {
   root?.unmount();
   document.body.innerHTML = '<div id="root" style="height:100vh"></div>';
   status = ready([account(ONE, 'jamie@example.com'), account(TWO, 'jamie.lee@example.org')]);
-  calls = []; searches = []; sent = []; sendFailure = null; beforeSend = Promise.resolve();
+  calls = []; searches = []; sent = []; sendFailure = null; beforeSend = Promise.resolve(); beforeFile = Promise.resolve();
   const bridge: Partial<Bridge> = {
     getGoogleStatus: async () => structuredClone(status),
     searchGoogleMail: async (profile, query, token) => {
@@ -122,7 +127,7 @@ async function mountGmail(page: GoogleMailPage | null = { mail: ROWS, nextPageTo
     archiveGoogleMail: async (_profile, id) => { calls.push(`archive ${id}`); },
     markGoogleMailUnread: async (_profile, id) => { calls.push(`unread ${id}`); },
     sendGoogleMail: async (_profile, mail) => { await beforeSend; if (sendFailure) throw new Error(sendFailure); sent.push(mail); },
-    openGoogleAttachment: async (_profile, _id, attachment) => { calls.push(`open ${attachment}`); },
+    openGoogleAttachment: async (_profile, _id, attachment) => { calls.push(`open ${attachment}`); await beforeFile; },
     saveGoogleAttachment: async (_profile, _id, attachment) => { calls.push(`save ${attachment}`); return true; },
     openExternal: async url => { calls.push(`external ${url}`); },
   };
@@ -286,7 +291,13 @@ export async function run() {
     async 'adds an account through the browser and cancels the wait'() {
       await mount(ready());
       assert(text().includes('No account. Add one to see Gmail and Calendar here.'), 'No account says what to do first');
-      button('Add account').click(); await settle(); await settle();
+      let go = () => {};
+      beforeAct = new Promise(resolve => { go = resolve; });
+      const add = button('Add account');
+      add.click(); await settle();
+      add.click(); await settle();
+      assert(calls.join() === 'add' && add.ariaBusy === 'true' && !add.disabled && button('Repair').disabled, `Add account waits in its place, and asks once: ${calls.join()}`);
+      go(); await settle(); await settle();
       assert(calls.includes('add') && text().includes('Waiting for Google in your browser'), 'Add account waits on the browser');
       assert(button('Add account').disabled, 'A second sign-in cannot start');
       button('Cancel').click(); await settle(); await settle();
@@ -341,7 +352,14 @@ export async function run() {
       assert(/img-src data: https: http:/.test(element<HTMLIFrameElement>('.gw-html').srcdoc), 'Show images allows them');
       assert((window as unknown as { hacked?: boolean }).hacked !== true, 'Nothing in the mail ran');
       assert(text().includes('2 attachments') && text().includes('184 KB'), 'Attachments show name and size');
-      button('Open release-notes-2026-12-thursday-final.pdf').click(); await settle();
+      let fetched = () => {};
+      beforeFile = new Promise(resolve => { fetched = resolve; });
+      const open = button('Open release-notes-2026-12-thursday-final.pdf');
+      open.click(); await settle();
+      assert(open.getAttribute('aria-busy') === 'true' && button('Save run.command').getAttribute('aria-busy') === null, 'A file waits on its own button while it is fetched');
+      open.click();
+      fetched(); await settle();
+      assert(open.getAttribute('aria-busy') === null && calls.filter(call => call === 'open a1').length === 1, 'and is fetched once');
       assert(![...document.querySelectorAll('button')].some(item => item.getAttribute('aria-label') === 'Open run.command'), 'A file that could run is saved, not opened');
       button('Save run.command').click(); await settle();
       assert(calls.includes('open a1') && calls.includes('save a2'), 'Open and Save name their attachment');
@@ -453,7 +471,11 @@ export async function run() {
         button('Review and send').click(); await settle();
         let go = () => {};
         beforeSend = new Promise(resolve => { go = resolve; });
-        button('Send').click(); await settle();
+        const send = button('Send');
+        send.click(); await settle();
+        send.click(); await settle();
+        assert(send.getAttribute('aria-busy') === 'true' && !send.disabled && send.textContent === 'Send' && button('Edit').disabled && button('Back to editing').disabled,
+          'Send waits in its place, and the ways back to editing are off');
         await openRow('Design review');
         button('Reply').click(); await settle();
         await write('The second answer');
@@ -485,6 +507,7 @@ export async function run() {
       await openRow('Design review');
       sendFailure = null;
       button('Try again').click(); await settle(); await settle();
+      assert(sent.map(mail => mail.inReplyTo).join() === 'm3,m3', `Pressed twice, each was sent once: ${sent.length}`);
       assert(sent.at(-1)?.body.startsWith('The first answer') === true && notSent() === '' && marks().join() === 'Your reply is not sent yet' && writing()?.value === 'The second answer', 'From the list it goes again as well');
       button('Discard').click(); await settle();
 

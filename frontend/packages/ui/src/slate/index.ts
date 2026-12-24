@@ -30,6 +30,7 @@ export * from './skeleton';
 export * from './spinner';
 export * from './state-badge';
 export * from './textarea';
+export * from './wait-button';
 export * from './wait-mark';
 export * from './waiting';
 export * from './work';

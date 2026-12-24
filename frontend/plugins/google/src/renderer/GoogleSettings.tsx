@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner, WaitButton } from '@shifting/ui/slate';
 import { Ban, Check, ChevronRight, Plug, Plus, RefreshCw, TriangleAlert, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { CONNECTOR_STEPS, type GoogleAccount, type GoogleSignIn } from '../contracts';
@@ -40,7 +40,7 @@ export default function GoogleSettings() {
   const ready = connector.state === 'READY';
   const signingIn = signIn !== null && (signIn.state === 'CHECKING' || signIn.state === 'WAITING');
   const failureLines = connector.failure?.split('\n') ?? [];
-  const cancel = <Button variant="outline" size="sm" type="button" onClick={() => { void act(bridge.cancelGoogleSignIn); }}>Cancel</Button>;
+  const cancel = <WaitButton variant="outline" size="sm" onClick={() => act(bridge.cancelGoogleSignIn)}>Cancel</WaitButton>;
   return <div className="setw-page gw-settings">
     <h1>Google Workspace</h1>
     {error && <div className="setw-error" role="alert">{error}</div>}
@@ -65,13 +65,13 @@ export default function GoogleSettings() {
         </div>
         {ready && <>
           <span className="gw-installed" title="Installed in ~/.gemini/extensions/google-workspace"><Check aria-hidden="true" />Installed</span>
-          <Button variant="ghost" size="sm" type="button" className="gw-quiet" disabled={busy}
-            title="Reinstall the connector's packages in place. Accounts stay signed in." onClick={() => { void act(bridge.installGoogleConnector); }}>Repair</Button>
+          <WaitButton variant="ghost" size="sm" className="gw-quiet" busy={busy}
+            title="Reinstall the connector's packages in place. Accounts stay signed in." onClick={() => act(bridge.installGoogleConnector)}>Repair</WaitButton>
         </>}
-        {connector.state === 'MISSING' && <Button size="sm" type="button" disabled={busy} onClick={() => { void act(bridge.installGoogleConnector); }}>Install</Button>}
-        {connector.state === 'FAILED' && <Button variant="outline" size="sm" type="button" disabled={busy} onClick={() => { void act(bridge.installGoogleConnector); }}>
+        {connector.state === 'MISSING' && <WaitButton size="sm" busy={busy} onClick={() => act(bridge.installGoogleConnector)}>Install</WaitButton>}
+        {connector.state === 'FAILED' && <WaitButton variant="outline" size="sm" busy={busy} onClick={() => act(bridge.installGoogleConnector)}>
           <RefreshCw aria-hidden="true" />Retry
-        </Button>}
+        </WaitButton>}
       </div>
       {connector.state === 'FAILED' && connector.failure && <div className="gw-failure">
         <pre className={allLines ? '' : 'is-folded'}>{connector.failure}</pre>
@@ -89,7 +89,7 @@ export default function GoogleSettings() {
       </div>}
       {ready && accounts.length === 0 && !signIn && <div className="setw-row gw-row-tall">
         <span className="gw-muted gw-grow">No account. Add one to see Gmail and Calendar here.</span>
-        <Button size="sm" type="button" disabled={busy} onClick={() => { void act(bridge.addGoogleAccount); }}><Plus aria-hidden="true" />Add account</Button>
+        <WaitButton size="sm" busy={busy} onClick={() => act(bridge.addGoogleAccount)}><Plus aria-hidden="true" />Add account</WaitButton>
       </div>}
       {accounts.map(account => {
         const waiting = signingIn && signIn?.profile === account.profile;
@@ -104,8 +104,8 @@ export default function GoogleSettings() {
             {account.state === 'EXPIRED' && <span className="gw-tag is-warn" title="Google ended this sign-in. Reconnect to read mail and calendars again.">
               <TriangleAlert aria-hidden="true" />Expired</span>}
             {account.state === 'BLOCKED' && <span className="gw-tag is-warn" title="Google refused this account's data by policy."><Ban aria-hidden="true" />Blocked</span>}
-            <Button variant={account.state === 'EXPIRED' ? 'outline' : 'ghost'} size="sm" type="button" className={account.state === 'EXPIRED' ? '' : 'gw-quiet'}
-              disabled={busy || !ready} onClick={() => { void act(() => bridge.reconnectGoogleAccount(account.profile)); }}>Reconnect</Button>
+            <WaitButton variant={account.state === 'EXPIRED' ? 'outline' : 'ghost'} size="sm" className={account.state === 'EXPIRED' ? '' : 'gw-quiet'}
+              busy={busy} disabled={!ready} onClick={() => act(() => bridge.reconnectGoogleAccount(account.profile))}>Reconnect</WaitButton>
             <Button variant="ghost" size="sm" type="button" className="gw-quiet" disabled={busy} onClick={() => { setError(null); setRemoving(account); }}>Remove</Button>
           </>}
         </div>;
@@ -120,7 +120,7 @@ export default function GoogleSettings() {
       </div>}
       {signIn && !signingIn && <SignInResult signIn={signIn} accounts={accounts} onDismiss={() => { void act(bridge.dismissGoogleSignIn); }} />}
       {ready && (accounts.length > 0 || signIn !== null) && <div className="setw-row gw-add-row">
-        <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { void act(bridge.addGoogleAccount); }}><Plus aria-hidden="true" />Add account</Button>
+        <WaitButton variant="ghost" size="sm" busy={busy} onClick={() => act(bridge.addGoogleAccount)}><Plus aria-hidden="true" />Add account</WaitButton>
       </div>}
     </section>
 

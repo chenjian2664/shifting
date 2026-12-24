@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Failure, RefreshButton, Skeleton } from '@shifting/ui/slate';
+import { Button, Failure, RefreshButton, Skeleton, WaitButton } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
 import {
   Archive, Check, ChevronDown, Download, Ellipsis, EyeOff, File, FileImage, Forward, Inbox, Mail, MailPlus, Paperclip, PenLine, Reply, ReplyAll, Search,
@@ -54,7 +54,8 @@ export default function GmailScreen() {
   const [query, setQuery] = useState('');
   const key = account ? `${account.profile}\n${searchQuery(filter, query)}` : '';
   const [page, setPage] = useState<GoogleMailPage | null>(() => pages.get(key) ?? null);
-  const [loading, setLoading] = useState(false);
+  // The whole list, or the page after what it shows.
+  const [loading, setLoading] = useState<'list' | 'next' | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [message, setMessage] = useState<GoogleMessage | null>(null);
@@ -76,7 +77,7 @@ export default function GmailScreen() {
     if (!account) return true;
     const current = ++generation.current;
     const cacheKey = key;
-    setLoading(true);
+    setLoading(pageToken === '' ? 'list' : 'next');
     if (user) setListError(null);
     try {
       const next = await bridge.searchGoogleMail(account.profile, searchQuery(filter, query), pageToken);
@@ -91,7 +92,7 @@ export default function GmailScreen() {
       if (current === generation.current && (user || !pages.has(cacheKey))) setListError(errorText(cause, 'Gmail could not be read.'));
       return false;
     } finally {
-      if (current === generation.current) setLoading(false);
+      if (current === generation.current) setLoading(null);
     }
   }, [account, bridge, filter, key, query]);
 
@@ -275,7 +276,7 @@ export default function GmailScreen() {
     </div>
 
     <div className="gw-panes">
-      <section className="gw-list" aria-label="Messages" aria-busy={loading}>
+      <section className="gw-list" aria-label="Messages" aria-busy={loading !== null}>
         <div className="gw-refused">{notSent}</div>
         {listError && <div className="gw-list-error" role="alert"><span className="gw-wrap">{listError}</span>
           {/ended|Reconnect/.test(listError) ? <a className="gw-link" href={host.settingsUrl}>Settings</a>
@@ -294,7 +295,7 @@ export default function GmailScreen() {
         {rows.length > 0 && <ul className="gw-rows">
           {rows.map(row => <MailRow key={row.id} row={row} on={row.id === selected} left={unsent(row.id)} onOpen={() => pickRow(row)} onStar={() => star(row)} />)}
         </ul>}
-        {page?.nextPageToken && <div className="gw-next"><Button variant="outline" size="sm" type="button" disabled={loading}
+        {page?.nextPageToken && <div className="gw-next"><Button variant="outline" size="sm" type="button" pending={loading === 'next'} disabled={loading === 'list'}
           onClick={() => { void load(true, page.nextPageToken ?? ''); }}>Next page</Button></div>}
       </section>
 
@@ -425,7 +426,10 @@ function QuoteToggle({ open, onToggle }: { open: boolean; onToggle: () => void }
 function Attachments({ files, profile, messageId }: { files: GoogleAttachment[]; profile: string; messageId: string }) {
   const { bridge } = useGoogleHost();
   const [error, setError] = useState<string | null>(null);
-  const run = (action: () => Promise<unknown>) => { setError(null); action().catch(cause => setError(errorText(cause, 'The attachment could not be opened.'))); };
+  const run = (action: () => Promise<unknown>, otherwise: string) => async () => {
+    setError(null);
+    try { await action(); } catch (cause) { setError(errorText(cause, otherwise)); }
+  };
   return <div className="gw-files">
     <span className="gw-cap">{files.length === 1 ? '1 attachment' : `${files.length} attachments`}</span>
     <div className="gw-file-list">
@@ -433,10 +437,10 @@ function Attachments({ files, profile, messageId }: { files: GoogleAttachment[];
         <span className={`gw-tile ${file.type === 'application/pdf' ? 'is-bad' : file.type.startsWith('image/') ? 'is-info' : ''}`}>
           {file.type.startsWith('image/') ? <FileImage aria-hidden="true" /> : <File aria-hidden="true" />}</span>
         <span className="gw-file-text"><span className="gw-cut" title={file.name}>{file.name}</span><span className="gw-cap">{fileSize(file.size)}</span></span>
-        {OPENABLE_ATTACHMENT.test(file.name) && <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label={`Open ${file.name}`} title="Open"
-          onClick={() => run(() => bridge.openGoogleAttachment(profile, messageId, file.id))}><SquareArrowOutUpRight aria-hidden="true" /></Button>}
-        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label={`Save ${file.name}`} title="Save"
-          onClick={() => run(() => bridge.saveGoogleAttachment(profile, messageId, file.id))}><Download aria-hidden="true" /></Button>
+        {OPENABLE_ATTACHMENT.test(file.name) && <WaitButton variant="ghost" size="icon-sm" className="gw-quiet" aria-label={`Open ${file.name}`} title="Open"
+          onClick={run(() => bridge.openGoogleAttachment(profile, messageId, file.id), 'The attachment could not be opened.')}><SquareArrowOutUpRight aria-hidden="true" /></WaitButton>}
+        <WaitButton variant="ghost" size="icon-sm" className="gw-quiet" aria-label={`Save ${file.name}`} title="Save"
+          onClick={run(() => bridge.saveGoogleAttachment(profile, messageId, file.id), 'The attachment could not be saved.')}><Download aria-hidden="true" /></WaitButton>
       </div>)}
     </div>
     {error && <p className="gw-sm gw-bad" role="alert">{error}</p>}

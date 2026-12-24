@@ -28,13 +28,17 @@ export function useOpenCard(span: string) {
 }
 
 /** A small card over the grid for the thing on it that opened it. */
-export function GridCard({ label, className = '', children, onClose, ...behavior }: {
-  label: string; className?: string; children: ReactNode;
+export function GridCard({ label, className = '', busy = false, held = false, children, onClose, onEscape = onClose, ...behavior }: {
+  label: string;
+  className?: string;
+  /** Something it was asked to do is under way; it stays, to say if that fails. */
+  busy?: boolean;
+  children: ReactNode;
 } & Parameters<typeof useGridCard>[0]) {
-  const card = useGridCard({ covered: useContext(LayerCovered), onClose, ...behavior });
+  const card = useGridCard({ covered: useContext(LayerCovered), onClose, onEscape: () => { if (!busy) onEscape(); }, held: held || busy, ...behavior });
   return (
     <div ref={card} className={`cal-pickpop${className} slate-menu`} data-soft="popover" role="dialog" aria-label={label} tabIndex={-1}>
-      <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" onClick={onClose}><X size={14} aria-hidden="true" /></button>
+      <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" disabled={busy} onClick={onClose}><X size={14} aria-hidden="true" /></button>
       {children}
     </div>
   );

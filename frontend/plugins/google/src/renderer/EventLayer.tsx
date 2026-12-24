@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Loading, Spinner, Textarea } from '@shifting/ui/slate';
+import { Button, Loading, Textarea } from '@shifting/ui/slate';
 import { AlignLeft, Check, CircleHelp, Clock, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, useRef, type FormEvent, type KeyboardEvent } from 'react';
 import type { GoogleAccount, GoogleCalendar, GoogleEvent, GoogleEventDetail, GoogleEventDraft, GoogleReply } from '../contracts';
@@ -151,13 +151,13 @@ function EventPopover({ open, covered, onClose, onReview, onReply, onDelete, onE
       <span className="gw-sw" style={{ '--c': open.color } as CSSProperties} aria-hidden="true" />
       <span className="gw-cap gw-cut gw-grow">{open.calendar}</span>
       {detail?.editable && <>
-        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Edit event" title="Edit event" onClick={onEdit}><Pencil aria-hidden="true" /></Button>
-        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Delete event" title="Delete event" onClick={() => onReview({ kind: 'delete' })}>
+        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Edit event" title="Edit event" disabled={writing} onClick={onEdit}><Pencil aria-hidden="true" /></Button>
+        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Delete event" title="Delete event" disabled={writing} onClick={() => onReview({ kind: 'delete' })}>
           <Trash2 aria-hidden="true" /></Button>
       </>}
       {detail?.link && <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Open in Google Calendar" title="Open in Google Calendar"
         onClick={() => { if (detail.link) void host.openExternal(detail.link); }}><SquareArrowOutUpRight aria-hidden="true" /></Button>}
-      <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Close" title="Close" onClick={onClose}><X aria-hidden="true" /></Button>
+      <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Close" title="Close" disabled={writing} onClick={onClose}><X aria-hidden="true" /></Button>
     </div>
     <div className="gw-pop-body">
       <h3>{event.title || '(no title)'}</h3>
@@ -200,14 +200,14 @@ function EventPopover({ open, covered, onClose, onReview, onReply, onDelete, onE
         <span className="gw-stack-2"><span>Reply {REPLY_WORD[review.reply]} to {event.title || 'this event'}</span>
           <span className="gw-sub">{detail.organizer.name || detail.organizer.email || 'The organiser'} sees your reply. Other guests see it in the guest list.</span></span></div>
       <div className="gw-pop-buttons"><Button variant="outline" size="sm" type="button" disabled={writing} onClick={() => onReview(null)}>Cancel</Button>
-        <Button size="sm" type="button" disabled={writing} onClick={() => onReply(review.reply)}>{writing && <Spinner />}Send reply</Button></div>
+        <Button size="sm" type="button" pending={writing} onClick={() => onReply(review.reply)}>Send reply</Button></div>
     </div>}
     {review?.kind === 'delete' && <div className="gw-pop-foot gw-pop-review">
       <div className="gw-line gw-top"><span className="gw-tile is-bad"><Trash2 aria-hidden="true" /></span>
         <span className="gw-stack-2"><span>Delete {event.title || 'this event'}?</span>
           <span className="gw-sub">{when(event)}.{others > 0 ? ` Google doesn't email your ${others === 1 ? 'guest' : `${others} guests`} about it.` : ''}</span></span></div>
       <div className="gw-pop-buttons"><Button variant="outline" size="sm" type="button" disabled={writing} onClick={() => onReview(null)}>Cancel</Button>
-        <Button variant="destructive" size="sm" type="button" disabled={writing} onClick={onDelete}>{writing && <Spinner />}Yes, delete event</Button></div>
+        <Button variant="destructive" size="sm" type="button" pending={writing} onClick={onDelete}>Yes, delete event</Button></div>
     </div>}
     {!review && detail && (invite ? <div className="gw-pop-foot">
       <span className="gw-muted">Going?</span>
@@ -269,7 +269,7 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
   return <div className="gw-scrim" data-soft="dialog" onMouseDown={press => { if (press.target === press.currentTarget) press.preventDefault(); }}>
     <dialog open className="gw-dialog" aria-label={title} tabIndex={-1} onKeyDown={keys}><form onSubmit={submit}>
       <div className="gw-dialog-head"><h3>{title}</h3>
-        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Close" disabled={dialog.saving} onClick={leave}><X aria-hidden="true" /></Button></div>
+        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Close" disabled={dialog.saving || question !== false} onClick={leave}><X aria-hidden="true" /></Button></div>
       {!dialog.review ? <div className="gw-dialog-body">
         <label className="gw-label"><span>Title</span><input ref={begins} className="gw-input" aria-label="Title" value={form.title} autoFocus onChange={change => set({ title: change.target.value })} /></label>
         <div className="gw-when">
@@ -309,8 +309,7 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
       <div className="gw-dialog-foot" onClickCapture={onePress}>
         {question || (dialog.review ? <>
           <Button ref={begins} variant="outline" size="sm" type="button" disabled={dialog.saving} onClick={edit}>Edit</Button>
-          <Button size="sm" type="submit" disabled={dialog.saving}>{dialog.saving && <Spinner />}
-            {editing ? 'Save' : form.guests.length ? 'Save and invite' : 'Save'}</Button>
+          <Button size="sm" type="submit" pending={dialog.saving}>{!editing && form.guests.length > 0 ? 'Save and invite' : 'Save'}</Button>
         </> : <>
           <Button variant="ghost" size="sm" type="button" className="gw-quiet" onClick={leave}>Cancel</Button>
           <Button size="sm" type="submit" disabled={!valid}>Review</Button>
