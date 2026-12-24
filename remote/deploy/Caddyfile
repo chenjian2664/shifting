@@ -16,5 +16,8 @@
 	header Strict-Transport-Security max-age=31536000
 	reverse_proxy server:8080 {
 		request_buffers 16KB
+		# While the server starts again, whoever comes waits here and is let in at once, instead of trying again later.
+		lb_try_duration 40s
+		lb_try_interval 1s
 	}
 }
