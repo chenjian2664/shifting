@@ -16,7 +16,6 @@
 .started-with__name.is-unread > span { white-space: normal; overflow-wrap: anywhere; }
 :is(a, button).started-with__name { cursor: pointer; }
 :is(a, button).started-with__name:hover > :first-child { text-decoration: underline; text-underline-offset: 3px; }
-.started-with__name:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .started-with__facts { min-width: 0; max-width: 300px; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
 :root .started-with__row > [data-slot="button"] { margin: calc(-1 * var(--space-0-5)) 0; font-weight: var(--font-weight-regular); }
 @container (max-width: 480px) {

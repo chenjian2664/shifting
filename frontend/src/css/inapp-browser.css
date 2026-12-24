@@ -20,6 +20,7 @@
   background: var(--scrim);
   cursor: default;
 }
+.inapp-browser__backdrop:focus-visible { outline-offset: -2px; }
 .inapp-browser {
   position: relative;
   width: 100%;
@@ -224,6 +225,7 @@
 .downloads-panel__row:hover { background: var(--hover); }
 .downloads-panel__file { position: relative; display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; padding: var(--space-1-5) var(--space-2); text-align: left; }
 .downloads-panel__file:disabled { cursor: default; opacity: 1; }
+.downloads-panel__file:focus-visible { outline-offset: -2px; }
 .downloads-panel__name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-size); }
 .downloads-panel__status { color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .downloads-panel__row.is-interrupted .downloads-panel__status { color: var(--destructive); }
@@ -455,7 +457,7 @@
 .zoom-card.is-full .pull-detail__header--tabs { padding-block: var(--space-1); }
 .zoom-card.is-full .agt-screen-head.is-topbar { height: var(--window-row-height); min-height: var(--window-row-height); }
 .browser-rail button { font: inherit; color: inherit; border: 0; cursor: pointer; background: transparent; }
-.browser-rail button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.browser-rail button:focus-visible { outline-offset: -2px; }
 .browser-rail__action { display: flex; align-items: center; justify-content: center; gap: var(--space-3); min-height: 32px; border-radius: var(--left-nav-row-radius); flex-shrink: 0; }
 /* Named, every row in the column has the places' own padding, gap and type, so icons and names line up down the column. */
 .browser-rail.is-expanded :is(.browser-rail__action, .browser-rail__page) { justify-content: flex-start; gap: var(--left-nav-row-gap); padding: var(--left-nav-row-padding); font-size: var(--ui-font-size); }

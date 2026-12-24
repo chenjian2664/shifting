@@ -240,8 +240,7 @@
 
 .rc-chip[aria-checked="true"] .rc-check { border-color: var(--primary); background: var(--primary); }
 
-:is(.rc-tool, .rc-chip, .rc-seg__item):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.rc-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+:is(.rc-row, .rc-item):focus-visible { outline-offset: -2px; }
 
 /* The scroller runs the window's width; its days stand in Home's 912px, centred. */
 .rc-stream {

@@ -29,7 +29,7 @@ function ItemGroup({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 const itemVariants = cva(
-  "group/item flex flex-wrap items-center rounded-md border border-transparent text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [a]:transition-colors [a]:hover:bg-(--hover)",
+  "group/item flex flex-wrap items-center rounded-md border border-transparent text-sm transition-colors duration-100 focus-visible:-outline-offset-2 [a]:transition-colors [a]:hover:bg-(--hover)",
   {
     variants: {
       variant: {

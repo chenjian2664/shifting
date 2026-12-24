@@ -66,7 +66,7 @@ button.tb-split:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .tb-view:hover:not([aria-disabled="true"], [aria-selected="true"]) { color: var(--foreground); background: var(--hover); }
 .tb-view[aria-selected="true"] { color: var(--foreground); background: var(--selection-fill); }
 .tb-view[aria-disabled="true"] { opacity: 0.4; cursor: default; }
-.tb-view:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent); }
+.tb-view:focus-visible { outline-offset: -2px; }
 /* Slate's work status on an icon button's corner: a spinner while it runs, a red dot when it failed. */
 :root .tb-status { position: absolute; top: var(--space-1); right: var(--space-1); width: auto; height: auto; border-radius: var(--radius-full); background: var(--background); }
 .tb-status svg { width: 10px; height: 10px; }

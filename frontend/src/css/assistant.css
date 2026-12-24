@@ -321,7 +321,7 @@
 }
 
 .assistant-drawer__head:hover { background: var(--hover); }
-.assistant-drawer__head:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.assistant-drawer__head:focus-visible { outline-offset: -2px; }
 .assistant-drawer__chevron { flex: none; color: var(--muted-foreground); }
 .assistant-drawer__label { flex: none; color: var(--foreground); }
 .assistant-drawer__peek { min-width: 0; flex: 1; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
@@ -373,7 +373,6 @@
 
 .assistant-choice:hover:not(:disabled) { border-color: var(--muted-foreground); }
 .assistant-choice:disabled { cursor: default; opacity: 0.6; }
-.assistant-choice:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .assistant-choice__icon { flex: none; }
 .assistant-choice__label { min-width: 0; margin-right: auto; }
 .assistant-choice__tag { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
@@ -561,20 +560,6 @@
   border-radius: 50%;
   background: conic-gradient(currentColor var(--left), color-mix(in oklab, currentColor 22%, transparent) 0);
   mask: radial-gradient(circle, transparent 3.5px, #000 4px);
-}
-
-.assistant-text-button:focus-visible,
-.assistant-option:focus-visible,
-.assistant-path:focus-visible,
-.assistant-check:focus-visible,
-.assistant-fold-toggle:focus-visible,
-.assistant-finding-row:focus-visible,
-.assistant-more:focus-visible,
-.assistant-walk__head:focus-visible,
-.assistant-done__head:focus-visible,
-.assistant-done__row:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }
 
 /* A reset that forgets what the user set: the word in red, still a plain button. */
@@ -1463,12 +1448,6 @@
   color: var(--muted-foreground);
 }
 
-.assistant-draft__title:focus-visible,
-.assistant-draft__body:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 .assistant-draft__error {
   display: flex;
   align-items: flex-start;
@@ -1509,11 +1488,6 @@
   opacity: 0.7;
 }
 
-.assistant-draft .assistant-button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 /* Open work item is a secondary action beside Create issue: a borderless text button. */
 .sh-button.assistant-draft__open {
   height: 28px;
@@ -1537,7 +1511,7 @@
 .assistant-rule-receipt { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .assistant-rule-receipt summary { font: var(--control-font); cursor: pointer; }
 .assistant-rule-receipt summary svg { display: inline; vertical-align: -2px; margin-right: var(--space-1); }
-.assistant-rule-receipt summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: var(--radius-sm); }
+.assistant-rule-receipt summary:focus-visible { border-radius: var(--radius-sm); }
 .assistant-rule-receipt ul { margin: var(--space-1-5) 0 0; padding-left: var(--space-5); }
 .assistant-draft > .assistant-card__state { padding: var(--card-pad-y) var(--space-3) var(--space-1-5); margin-bottom: 0; }
 
@@ -1825,7 +1799,7 @@
   -webkit-app-region: no-drag;
 }
 .ask-bar:not(.is-focused) > .ask-bar__island:hover { border-color: var(--muted-foreground); }
-.ask-bar__island:has(> .ask-bar__field.is-resting:focus-visible) { box-shadow: 0 0 0 var(--field-focus-halo) color-mix(in oklab, var(--ring) 30%, transparent); }
+.ask-bar__island:has(> .ask-bar__field.is-resting:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
 .ask-bar.is-focused:not(.is-closing) > .ask-bar__island {
   top: var(--island-top);
   left: calc(50vw - var(--island-open) / 2);
@@ -1932,6 +1906,7 @@
 .ask-bar__choice > svg { flex: none; color: var(--muted-foreground); }
 .ask-bar__choice:hover, .ask-bar__section > button:hover { background: var(--hover); color: var(--foreground); }
 .ask-bar__choice.is-chosen { background: var(--selection-fill); }
+:is(.ask-bar__choice, .ask-bar__section > button):focus-visible { outline-offset: -2px; }
 .ask-bar__choice-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask-bar__choice-meta { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .ask-bar .is-spinning { animation: sh-spin 1.6s linear infinite; }

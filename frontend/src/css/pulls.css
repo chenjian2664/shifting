@@ -289,7 +289,6 @@
 @media (hover: hover) {
   .pull-card:not(:hover, :focus-within) > .pull-card__monitor:not(.is-active, [aria-busy='true']) { opacity: 0; }
 }
-.pull-card__monitor:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pull-card__monitor[aria-busy='true'] { cursor: wait; }
 .pull-card__monitor:disabled:not([aria-busy='true']) { cursor: default; color: var(--muted-foreground); }
 
@@ -579,7 +578,6 @@
 .pull-detail__changes-toolbar .pull-changes__files-toggle,
 .pull-detail__changes-toolbar .pull-changes__bulk-toggle { order: -1; gap: var(--space-1); padding: 0 var(--space-1-5); }
 .pull-detail__tabs button:disabled { opacity: .5; cursor: default; }
-.pull-detail__tabs button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pull-detail__body[hidden], .agt-panel__flush > [hidden] { display: none; }
 .agt-panel__flush > .pull-detail__changes { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .agt-panel__flush > .pull-detail__changes[hidden] { display: none; }
@@ -834,7 +832,6 @@
 .pr-reactions { display: flex; flex-wrap: wrap; align-items: center; line-height: 1.4; gap: var(--space-1-5); padding: 0 var(--space-4) var(--card-pad-y); }
 .pr-reactions > span:not(.pr-reaction-error), .pr-reaction { display: inline-flex; min-height: 26px; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--card); padding: var(--space-1) var(--space-2); color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); }
 .pr-reaction { cursor: pointer; }
-.pr-reaction:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pr-reaction:disabled { cursor: wait; opacity: 0.55; }
 .pr-reaction-error { max-width: 240px; color: var(--destructive); font-size: var(--ui-font-size); line-height: 1.3; }
 .pr-reaction-picker { position: relative; display: inline-grid; color: var(--muted-foreground); }
@@ -943,7 +940,6 @@
 .lrc__action.is-primary:hover:not(:disabled) { background: color-mix(in oklab, var(--primary) 90%, transparent); }
 .lrc__action.is-primary:disabled { background: var(--muted); color: var(--muted-foreground); }
 .lrc__error { color: var(--destructive); font-size: var(--font-size-sm); }
-.lrc :is(summary, button):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .lrc > summary:focus-visible { outline-offset: -2px; }
 .pr-local-review__note { margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .lrc__foot:has(> .pr-local-review__progress) { position: relative; isolation: isolate; }
@@ -961,6 +957,7 @@
 /* Private threads: a task's own notes with the agent on a GitHub comment, never posted. */
 .pr-ask-agent { display: inline-flex; height: 32px; flex: none; align-items: center; gap: var(--space-1-5); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); padding: 0 var(--space-2); font: var(--control-font); cursor: pointer; white-space: nowrap; }
 .pr-ask-agent:hover:not(:disabled) { background: var(--hover); }
+.pr-ask-agent:focus-visible { outline-offset: -2px; }
 .pr-ask-agent:disabled { opacity: 0.5; cursor: default; }
 .pr-private-chip { display: inline-flex; height: 28px; flex: none; align-items: center; gap: var(--space-1-5); border: 1px solid color-mix(in oklab, var(--success) 40%, transparent); border-radius: var(--radius-full); background: var(--success-subtle); color: var(--success-text); padding: 0 var(--space-2-5); font: var(--action-font); cursor: pointer; white-space: nowrap; }
 .pr-private-chip.is-resolved { border-color: color-mix(in oklab, var(--success) 40%, transparent); background: var(--success-subtle); color: var(--success-text); }
@@ -968,6 +965,7 @@
 .pr-private-chip__check { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 50%; background: var(--success); color: var(--success-foreground); font-size: var(--font-size-sm); }
 .pr-thread-comment:has(.pr-private-tab) { position: relative; }
 .pr-private-tab { position: absolute; z-index: 1; top: var(--space-2-5); right: 0; bottom: var(--space-2-5); width: 6px; border: 0; border-radius: var(--radius-sm) 0 0 var(--radius-sm); background: var(--label-green); padding: 0; cursor: pointer; transition: width 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, top 0.18s ease, bottom 0.18s ease; }
+.pr-private-tab:focus-visible { --ring: var(--primary-foreground); outline-offset: -2px; }
 .pr-private-tab:is(:hover, :focus-visible) { top: var(--space-1); bottom: var(--space-1); width: 30px; background: color-mix(in oklab, var(--primary) 90%, transparent); box-shadow: var(--shadow-md); }
 .pr-private-forward { border-bottom: 1px solid var(--border); background: var(--fill); padding: var(--card-pad-y) var(--space-3); }
 .pr-private-card > .pr-private-forward { border-bottom: 0; }
@@ -1053,7 +1051,6 @@
 .pr-mention-list__empty { color: var(--muted-foreground); padding: var(--space-2); font-size: var(--ui-font-size); }
 .pr-command-suggestion { margin: 0 var(--space-3) var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-1); background: var(--background); }
 .pr-command-suggestion button { display: flex; width: 100%; flex-wrap: wrap; gap: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-sm); padding: var(--space-2); background: var(--accent); color: var(--foreground); text-align: left; font: inherit; font-size: var(--ui-font-size); cursor: pointer; }
-.pr-command-suggestion button:focus-visible { outline: 2px solid var(--ring); }
 .pr-command-suggestion button span { color: var(--muted-foreground); }
 .pr-command-suggestion [role="alert"] { display: block; padding: var(--space-2); color: var(--destructive); font-size: var(--ui-font-size); }
 @keyframes pr-mention-in { from { opacity: 0; transform: translateY(-4px); } }
@@ -1064,8 +1061,6 @@
 .pull-changes__toolbar button.is-active { background: var(--selection-fill); color: var(--foreground); }
 .pull-changes__toolbar .pull-changes__files-toggle,
 .pull-changes__toolbar .pull-changes__bulk-toggle { width: auto; gap: var(--space-2); padding: 0 var(--space-2); font: inherit; font-weight: 500; white-space: nowrap; }
-.pull-changes__toolbar .pull-changes__files-toggle:focus-visible,
-.pull-changes__toolbar .pull-changes__bulk-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .pull-changes__totals { display: inline-flex; margin-left: auto; gap: var(--space-2); font-family: var(--font-mono); font-size: var(--font-size-sm); font-weight: 600; }
 .pull-changes__totals span:first-child { color: var(--success-text); }
 .pull-changes__totals span:last-child { color: var(--destructive); }
@@ -1086,7 +1081,7 @@
 .pull-file-tree__folder > details > summary:hover,
 .pull-file-tree__file:hover { background: var(--hover); }
 .pull-file-tree__folder > details > summary:focus-visible,
-.pull-file-tree__file:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.pull-file-tree__file:focus-visible { outline-offset: -2px; }
 .pull-file-tree__file.is-active { background: var(--selection-fill); color: var(--foreground); }
 .pull-file-tree__file.is-active .pull-file-tree__label { font-weight: var(--font-weight-medium); }
 .pull-file-tree__chevron,
@@ -1153,7 +1148,7 @@
 .pull-diff-code .is-line { position: sticky; z-index: 1; left: 0; width: 48px; min-width: 48px; border-right: 1px solid var(--border); background: var(--fill); color: var(--muted-foreground); padding: 0 var(--space-1-5); font-size: var(--pr-code-font-size); text-align: right; user-select: none; }
 .pull-diff-code .is-line + .is-line { left: 48px; }
 .pull-diff-code .is-line button { width: 100%; border: 0; background: transparent; color: inherit; padding: 0; font: inherit; text-align: right; }
-.pull-diff-code .is-line button:focus-visible { outline-offset: 0; }
+.pull-diff-code .is-line button:focus-visible { outline-offset: -2px; }
 .pull-diff-code .is-line button:hover { color: var(--foreground); text-decoration: underline; }
 .pull-diff-code .is-source { position: relative; white-space: pre; }
 .pull-diff-code .is-source > span { display: inline-block; width: 17px; user-select: none; }
@@ -1163,7 +1158,6 @@
 .pull-diff-code .pull-diff-code__add-comment { position: sticky; top: auto; left: 84px; float: left; margin: -2px -2px -2px -22px; transform: none; }
 .pull-diff-code tr:hover .pull-diff-code__add-comment,
 .pull-diff-code__add-comment:focus-visible { pointer-events: auto; opacity: 1; }
-.pull-diff-code__add-comment:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pull-diff-code tr.is-add .is-source { background: var(--diff-add); }
 .pull-diff-code tr.is-add .is-line { border-color: var(--diff-add-num); background: var(--diff-add-num); color: var(--foreground); }
 .pull-diff-code tr.is-del .is-source { background: var(--diff-del); }
@@ -1266,11 +1260,11 @@
 .pull-commit-picker > summary::-webkit-details-marker { display: none; }
 .pull-commit-picker > summary:hover,
 .pull-commit-picker[open] > summary { background: var(--hover); color: var(--foreground); }
-.pull-commit-picker > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .pull-detail.is-zoomed .pull-detail__tabs button { min-height: 34px; padding: var(--space-1-5) var(--space-3); }
 /* The toolbar, not the picker, contains the menu, so a narrow pane shrinks it instead of pushing it past the edge; the anchor keeps it under the button. */
 .pull-commit-picker__menu { position: absolute; z-index: 6; position-anchor: --commit-picker; top: calc(anchor(bottom) + var(--space-1-5)); left: anchor(left); right: var(--space-3); max-width: 640px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--popover); box-shadow: var(--shadow-lg); -webkit-app-region: no-drag; user-select: text; }
 /* An open message takes the pane's width and never re-wraps, so a line longer than a project's limit (72 or 120 columns) stays visible as one line. */
+.pull-commit-picker__all:focus-visible { outline-offset: -2px; }
 .pull-commit-picker__menu:has(.pull-commit-picker__body) { max-width: none; }
 .pull-commit-picker .pull-commit-picker__all { display: grid; width: 100%; height: auto; min-height: 52px; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); border: 0; border-radius: 0; background: transparent; color: var(--foreground); padding: var(--space-2-5) var(--space-4); font-size: var(--ui-font-size); text-align: left; }
 .pull-commit-picker .pull-commit-picker__all:hover { background: var(--hover); }
@@ -1284,17 +1278,14 @@
 .pull-commit-picker__actions button:hover { background: var(--hover); }
 .pull-commit-picker__actions button.is-primary { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
 .pull-commit-picker__actions button.is-primary:hover { background: color-mix(in oklab, var(--primary) 90%, transparent); }
-.pull-commit-picker__actions button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pull-commit-picker__row { display: grid; min-height: 44px; grid-template-columns: 24px 14px 62px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); cursor: pointer; color: var(--foreground); padding: var(--space-2) var(--space-4); font-size: var(--ui-font-size); }
 .pull-commit-picker__row:hover { background: var(--hover); }
 .pull-commit-picker__row input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); cursor: pointer; }
-.pull-commit-picker__row input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pull-commit-picker__row code { color: var(--muted-foreground); font-family: var(--font-mono); font-size: var(--font-size-sm); }
 .pull-commit-picker__row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pull-commit-picker__row time { color: var(--muted-foreground); white-space: nowrap; }
 .pull-commit-picker .pull-commit-picker__disclosure,
 .pull-commit-picker .pull-commit-picker__disclosure:hover { width: 14px; height: 28px; border: 0; border-radius: 0; background: transparent; color: var(--muted-foreground); padding: 0; }
-.pull-commit-picker__disclosure:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pull-commit-picker__disclosure svg { transition: transform 120ms ease; }
 .pull-commit-picker__disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
 /* Expanded rows pin every cell to the first 28px line, where the collapsed row centers them, so a wrapped title does not move them. */
@@ -1550,7 +1541,6 @@
 }
 .pull-detail__view[aria-selected="true"] { background: var(--muted); color: var(--foreground); }
 .pull-detail__view:hover:not([aria-disabled="true"]) { color: var(--foreground); }
-.pull-detail__view:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .pull-detail__view[aria-disabled="true"] { opacity: .65; cursor: default; }
 @container (max-width: 420px) {
   .pull-detail__view { padding-inline: var(--space-1-5); }

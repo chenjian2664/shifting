@@ -237,6 +237,8 @@
  * A reading column, centred inside a full-width scroller so the scrollbar stays at the pane edge.
  * Transcript prose is unreadable stretched across a wide window.
  */
+.agt-transcript:focus-visible { outline-offset: -2px; }
+
 .agt-transcript > * {
   width: 100%;
   max-width: 760px;
@@ -258,7 +260,7 @@
 }
 summary.agt-starting__line { cursor: pointer; }
 .agt-starting__line::-webkit-details-marker { display: none; }
-.agt-starting__line:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: var(--radius-sm); }
+.agt-starting__line:focus-visible { border-radius: var(--radius-sm); }
 .agt-starting[open] > .agt-starting__line .chev { transform: rotate(90deg); }
 .agt-starting__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agt-starting__time { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
@@ -367,7 +369,6 @@ summary.agt-starting__line { cursor: pointer; }
   cursor: pointer;
 }
 .agt-plan-chip:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
-.agt-plan-chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 
 /* An automation pill takes the room of a title. When even the short pills do not fit, what it is doing now takes a second line. */
 @container (max-width: 640px) {
@@ -557,17 +558,10 @@ summary.agt-starting__line { cursor: pointer; }
   cursor: pointer;
 }
 
-.agt-compose__reference[href]:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
-
 .agt-compose__hint {
   padding: var(--space-1) var(--space-3-5);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
-}
-
-:is(.agt-type-new, .agt-tab, .agt-type-tab, .agt-type-chip, .agt-type-tile, .agt-start):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
 }
 
 /*
@@ -2043,13 +2037,6 @@ summary.agt-starting__line { cursor: pointer; }
   height: 14px;
 }
 
-.agt-image-button:focus-visible,
-.agt-draft__remove:focus-visible,
-.agt-image-viewer button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 3px;
-}
-
 /* Always dark, so a picture stands out in either theme. */
 .agt-image-viewer {
   display: flex;
@@ -2297,11 +2284,6 @@ summary.agt-starting__line { cursor: pointer; }
 .agt-headbtn:disabled {
   color: var(--muted-foreground);
   cursor: not-allowed;
-}
-
-.agt-panel :is(.pull-detail__tabs button, .pull-detail__header-actions button, .agt-panel__row, .agt-nopr__check):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
 }
 
 /* The diff brings its own toolbar and scroller, so it fills the frame instead of a second one. */
@@ -2849,7 +2831,6 @@ summary.agt-starting__line { cursor: pointer; }
 
 .agt-selbar button:enabled:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .agt-selbar button.is-danger:enabled:hover { color: var(--destructive); background: var(--destructive-subtle); }
-.agt-selbar button:focus-visible, .agt-archive-info summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 
 .agt-selbar__btn:disabled {
   opacity: 0.4;
@@ -3037,7 +3018,7 @@ button:is(.agt-type-chip, .agt-type-tile):hover {
 .agt-item-source > strong { flex-shrink: 0; max-width: 65%; font-weight: 500; }
 .agt-item-source > strong, .agt-item-source__title { overflow: hidden; text-overflow: ellipsis; }
 button.agt-item-source:hover { color: var(--foreground); text-decoration: underline; }
-button.agt-item-source:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+button.agt-item-source:focus-visible { border-radius: var(--radius-sm); }
 
 .agt-item-card__needs {
   min-width: 0;
@@ -3514,6 +3495,10 @@ button.agt-item-source:focus-visible { outline: 2px solid var(--ring); outline-o
   text-align: left;
 }
 
+/* The card cuts off a ring around the button, and the preview covers one inside it. */
+.agt-card:has(> .agt-card__open:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.agt-card__open:focus-visible { outline: none; }
+
 .agt-card__thumb {
   position: relative;
   height: var(--thumb-h, 148px);
@@ -3618,7 +3603,7 @@ button.agt-item-source:focus-visible { outline: 2px solid var(--ring); outline-o
 .agt-work-request__epic > svg + span { flex: none; }
 .agt-work-request__epic > a { color: var(--brand-text); text-decoration: none; }
 .agt-work-request a:hover { text-decoration: underline; }
-.agt-work-request a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: var(--radius-sm); }
+.agt-work-request a:focus-visible { border-radius: var(--radius-sm); }
 .agt-work-request > .agt-user__files { margin-top: var(--space-3); }
 
 .agt-local-review { margin: var(--space-4) 0; min-width: 0; }
@@ -3642,7 +3627,7 @@ button.agt-item-source:focus-visible { outline: 2px solid var(--ring); outline-o
 .agt-instruction__toggle > svg { width: 14px; height: 14px; transition: transform 0.18s; }
 .agt-instruction__toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
 .agt-instruction__open:focus-visible,
-.agt-instruction__toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; border-radius: var(--radius-sm); }
+.agt-instruction__toggle:focus-visible { outline-offset: -2px; }
 .agt-instruction__icon { flex: none; width: 14px; height: 14px; color: var(--muted-foreground); }
 .agt-instruction__icon.lucide-git-pull-request { width: 16px; height: 16px; color: var(--success-text); }
 .agt-instruction__action { flex: none; max-width: 70%; font-size: var(--ui-font-size); }
@@ -3662,7 +3647,6 @@ button.agt-item-source:focus-visible { outline: 2px solid var(--ring); outline-o
 .agt-instruction__link > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .agt-instruction__link > svg { flex: none; width: 14px; height: 14px; }
 .agt-instruction__link:hover > span { text-decoration: underline; }
-.agt-instruction__link:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .agt-instruction__meta { padding: var(--card-pad-y) var(--space-3) 0; color: var(--muted-foreground); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .agt-instruction__meta code { font: var(--code-font-size) var(--font-mono); color: var(--foreground); }
 
@@ -3883,14 +3867,6 @@ button.agt-disc-mark:hover {
   font-size: var(--font-size-sm);
 }
 
-/* No global focus ring, so every control here carries its own. */
-.agt-disc-pill:focus-visible,
-.agt-disc-inert__fix:focus-visible,
-.agt-disc-pop button:focus-visible {
-  outline: 2px solid var(--disc-bl);
-  outline-offset: 2px;
-}
-
 /* The reply-count rows: the quietest thing on the screen, tucked into the paragraph gap. */
 .agt-disc-rows {
   display: flex;
@@ -3949,7 +3925,7 @@ button.agt-disc-mark:hover {
 .agt-disc-row:focus-visible {
   background: var(--selection-fill);
 }
-.agt-disc-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.agt-disc-row:focus-visible { outline-offset: -2px; }
 
 .agt-disc-row__glyph {
   flex: none;
@@ -4035,6 +4011,7 @@ button.agt-disc-mark:hover {
   background: none; padding: var(--card-pad-y) var(--space-3); cursor: pointer; align-items: flex-start;
   white-space: normal; font: inherit;
 }
+.agt-disc-card__head:focus-visible { outline-offset: -2px; }
 .agt-disc-card__rail {
   width: 2px; align-self: stretch; flex: none; border-radius: 1px;
   background: var(--disc-markbd); min-height: 26px;
@@ -4075,7 +4052,7 @@ button.agt-disc-mark:hover {
 .agt-disc-card__body { padding: 0 var(--space-3) var(--card-pad-y); }
 .agt-disc-card__source { margin: 0 var(--space-3-5) var(--space-3); color: var(--disc-fg2); font-size: var(--font-size-sm); }
 .agt-disc-card__source > summary { width: fit-content; cursor: pointer; }
-.agt-disc-card__source > summary:focus-visible { outline: 2px solid var(--disc-bl); outline-offset: 3px; border-radius: var(--radius-sm); }
+.agt-disc-card__source > summary:focus-visible { border-radius: var(--radius-sm); }
 .agt-disc-card__source > blockquote { margin: var(--space-2) 0 0; padding-left: var(--space-2-5); border-left: 2px solid var(--disc-bd); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .agt-disc-card__messages { display: flex; flex-direction: column; gap: var(--space-0-5); }
@@ -4127,8 +4104,6 @@ button.agt-disc-mark:hover {
   flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: var(--space-1);
   font-size: var(--font-size-sm); color: var(--disc-fg3);
 }
-.agt-disc-card button:focus-visible,
-.agt-disc-fail button:focus-visible { outline: 2px solid var(--disc-bl); outline-offset: 2px; }
 
 /* What an agent remembered, with Undo, shown even while its activity group is folded. */
 .agt-remembered { flex-wrap: wrap; }

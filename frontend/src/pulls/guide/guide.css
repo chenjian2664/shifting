@@ -21,8 +21,8 @@
 .pg :where(.pg-icon, .pg-link, .pg-row, .pg-idea__words, .pg-chips button, .pg-steps button, .pg-code__file, .pg-mark, .pg-corner) {
   appearance: none; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.pg button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .pg button:disabled { opacity: .5; cursor: default; }
+.pg :is(.pg-corner, .pg-code__file):focus-visible { outline-offset: -2px; }
 .pg code { font-family: var(--font-mono); font-size: var(--code-font-size); }
 .pg-quiet { color: var(--muted-foreground); }
 .pg-note { font-size: var(--font-size-sm); line-height: 16px; }
@@ -203,7 +203,8 @@
 
 .pg-ask { position: absolute; z-index: 80; right: var(--space-4); bottom: var(--space-3); display: flex; width: min(560px, 100% - 32px); max-height: calc(100% - 24px); flex-direction: column; gap: var(--space-2); box-sizing: border-box; padding: var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--popover); box-shadow: var(--shadow-lg); }
 .pg-asked { font-weight: var(--font-weight-medium); }
-.pg-answer { display: flex; min-height: 0; flex-direction: column; align-items: flex-start; gap: var(--space-2); overflow: auto; line-height: 21px; }
+/* With room for the ring of what lies at its edges, which a box that scrolls would cut. */
+.pg-answer { display: flex; min-height: 0; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: calc(-1 * var(--space-1)); padding: var(--space-1); overflow: auto; line-height: 21px; }
 
 .pg-foot { flex: none; border-top: 1px solid var(--border); anchor-scope: --pg-language, --pg-controls; }
 .pg-foot__row { display: grid; height: 52px; box-sizing: border-box; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: 0 var(--space-3); anchor-name: --pg-controls; }
@@ -232,7 +233,6 @@
   border: 1px solid var(--input); border-radius: var(--control-radius); background: var(--control); color: var(--foreground);
 }
 .pg-narration select:hover:enabled { background-image: linear-gradient(var(--hover) 0 0); }
-.pg-narration select:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .pg-narration p { font-size: var(--font-size-sm); line-height: 1.5; color: var(--action-foreground); margin: 0; }
 .pg-narration .pg-still { display: flex; align-items: center; gap: var(--space-2); font: var(--control-font); }
 .pg-still input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }

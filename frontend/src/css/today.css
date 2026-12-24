@@ -77,11 +77,6 @@
   color: var(--foreground);
 }
 
-.today-fact--button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 .today-fact.is-dim {
   color: var(--muted-foreground);
 }
@@ -174,7 +169,7 @@
 }
 
 .pick-row:hover { background: var(--hover); }
-.pick-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.pick-row:focus-visible { outline-offset: -2px; }
 .pick-row__main { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); }
 .pick-row__title { overflow: hidden; font-size: var(--ui-font-size); line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .pick-row__sub { overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
@@ -304,12 +299,6 @@
 
 /* Fold stays 20px so the kind line keeps its height. */
 .assistant-card.is-pick .assistant-card__side > .card-iconbtn { width: 20px; height: 20px; margin-right: calc(-1 * var(--space-1)); }
-
-.pick-open:focus-visible,
-.pick-number:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
 
 /* The reason's tile: a tinted square and its icon, which say why without a side line. */
 .pick-tile {
@@ -801,11 +790,6 @@
   line-height: 18px;
   resize: none;
   field-sizing: content;
-}
-
-.done-lesson__input:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }
 
 .done-lesson__actions {

@@ -40,6 +40,7 @@
 .comment-box .comment-box__tabs button:focus-visible { outline-offset: -3px; }
 .comment-box .pull-diff-review__toolbar { flex-wrap: nowrap; height: 28px; box-sizing: border-box; margin-left: auto; border: 0; padding: 0 var(--space-1-5); }
 .comment-box .pull-diff-review__toolbar button { height: 24px; }
+.comment-box .pull-diff-review__toolbar button:focus-visible { outline-offset: -2px; }
 .comment-box__words { padding: var(--space-1-5); }
 .comment-box .agt-compose__input { --field-pad-y: 8px; --field-pad-x: 12px; min-height: 76px; max-height: 60vh; border: 1px solid var(--input); border-radius: var(--radius-sm); resize: vertical; }
 .comment-box .agt-compose__input.agt-compose__input:focus { border-color: var(--ring); outline: var(--field-focus-halo) solid color-mix(in oklab, var(--ring) 50%, transparent); }
@@ -66,8 +67,5 @@
 }
 .markdown-framed:has(> .comment-box) { border: 0; background: none; padding: 0; }
 .is-review-composer .markdown-framed:has(> .comment-box) { padding-left: var(--space-3); }
-
-/* The app rings focus per component, not globally. */
-.pull-diff-review button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 .sr-only { position: absolute; overflow: hidden; width: 1px; height: 1px; margin: -1px; border: 0; padding: 0; clip-path: inset(50%); white-space: nowrap; }

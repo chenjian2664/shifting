@@ -28,7 +28,7 @@
 .slate-wnav-filter input { min-width: 0; flex: 1; border: 0; outline: none; background: none; color: var(--foreground); font: inherit; font-size: 13px; }
 .slate-wnav-filter input::placeholder { color: var(--muted-foreground); }
 .slate-wnav-body { display: grid; align-content: start; gap: var(--space-2-5); padding: var(--space-0-5) var(--space-2) var(--space-4); overflow: auto; }
-.slate-wnav-ghead { display: flex; width: 100%; height: 26px; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); outline: none;
+.slate-wnav-ghead { display: flex; width: 100%; height: 26px; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm);
   background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); text-align: left; cursor: pointer; }
 .slate-wnav-ghead:hover { color: var(--foreground); }
 .slate-wnav-gtitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -52,11 +52,11 @@
 .slate-witem { font-weight: var(--font-weight-regular); }
 .slate-witem-row { position: relative; container-type: inline-size; }
 .slate-witem-main { display: grid; width: 100%; grid-template-columns: 16px minmax(0, 1fr) 16px; align-items: start; column-gap: var(--space-2-5); padding: var(--space-1-5) var(--space-2); border: 0;
-  border-radius: var(--radius-md); outline: none; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+  border-radius: var(--radius-md); background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .slate-witem[data-density='compact'] > .slate-witem-row > .slate-witem-main { padding-top: 5px; padding-bottom: 5px; }
 .slate-witem-main:hover, .slate-wchip:hover { background: var(--hover); }
 .slate-witem[data-selected] > .slate-witem-row > .slate-witem-main { background: color-mix(in oklab, var(--sidebar-foreground) 12%, var(--sidebar)); }
-:is(.slate-witem-main, .slate-witem-more, .slate-wnav-ghead):focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+:is(.slate-witem-main, .slate-witem-more, .slate-wchip, .slate-wnav-ghead):focus-visible { outline-offset: -2px; }
 .slate-witem-icon { display: flex; padding-top: var(--space-0-5); color: var(--muted-foreground); }
 .slate-witem-icon svg { width: 16px; height: 16px; }
 :is(.slate-witem-icon, .slate-lin-icon)[data-tone='success'] { color: var(--success-text); }
@@ -86,7 +86,7 @@
 .slate-ring { flex: none; fill: none; stroke: color-mix(in oklch, var(--muted-foreground) 38%, transparent); stroke-width: 2.25; }
 .slate-ring-passed { stroke: var(--success-text); }
 .slate-witem-more { position: absolute; top: 5px; right: var(--space-1); display: inline-flex; width: 24px; height: 22px; align-items: center; justify-content: center; padding: 0; border: 0;
-  border-radius: var(--radius-sm); outline: none; background: none; color: var(--muted-foreground); cursor: pointer; opacity: 0; pointer-events: none; }
+  border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; opacity: 0; pointer-events: none; }
 :is(.slate-witem-more, .slate-witem-dot):hover { background: var(--hover); color: var(--sidebar-foreground); }
 .slate-witem-more svg { width: 16px; height: 16px; }
 .slate-witem-row:is(:hover, :focus-within) > .slate-witem-more { opacity: 1; pointer-events: auto; }
@@ -102,10 +102,9 @@
 .slate-wchips { position: absolute; right: var(--space-2); bottom: var(--space-1-5); display: flex; gap: var(--space-1-5); }
 .slate-witem-row[data-chips] .slate-witem-meta { box-sizing: border-box; height: 24px; padding-block: var(--space-1); padding-right: calc(var(--chips) * 62px - 24px); }
 .slate-wchip { display: inline-flex; width: 56px; height: 24px; align-items: center; justify-content: center; gap: var(--space-1-5); padding: 0; border: 0;
-  border-radius: var(--radius-md); outline: none; background: none; color: var(--muted-foreground); font: inherit; text-decoration: none; cursor: pointer; }
+  border-radius: var(--radius-md); background: none; color: var(--muted-foreground); font: inherit; text-decoration: none; cursor: pointer; }
 .slate-wchip > svg { width: 16px; height: 16px; }
 .slate-wchip[aria-current] { background: var(--brand-subtle); color: var(--brand-text); }
-.slate-wchip:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 /* The count widens its chip by its own width, which the row's text gives up too; a narrower row keeps its number and shows the ring alone. */
 .slate-wchip-count { display: none; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 @container (min-width: 300px) {
@@ -145,10 +144,9 @@
 .slate-lineage-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-0-5) var(--space-1-5); margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 .slate-lineage-inline .slate-lin-label { font-size: 13px; line-height: 20px; }
 .slate-lin-chip { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); margin-left: calc(-1 * var(--space-1-5)); padding: var(--space-0-5) var(--space-1-5); border: 0;
-  border-radius: var(--radius-sm); outline: none; background: none; color: var(--foreground); font: inherit; font-size: 13px; line-height: 20px; text-align: left; text-decoration: none; cursor: pointer; }
+  border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; font-size: 13px; line-height: 20px; text-align: left; text-decoration: none; cursor: pointer; }
 .slate-lineage-inline .slate-lin-chip { max-width: 320px; margin-left: 0; padding: 0 var(--space-1); }
 .slate-lin-chip:hover { background: var(--hover); }
-.slate-lin-chip:focus-visible { box-shadow: 0 0 0 2px color-mix(in oklch, var(--ring) 60%, transparent); }
 .slate-lin-chip[data-current], span.slate-lin-chip { cursor: default; }
 .slate-lin-icon { display: flex; flex-shrink: 0; color: var(--muted-foreground); }
 .slate-lin-icon svg { width: 14px; height: 14px; }
@@ -195,8 +193,8 @@
 .slate-lin-row-more:hover { background: var(--hover); color: var(--foreground); }
 .slate-lin-row-fold { min-width: 28px; height: 28px; justify-content: center; gap: var(--space-1-5); padding: 0 var(--space-1-5); color: inherit; }
 .slate-lin-row-fold:hover { background: var(--hover); }
-/* A ring as wide as the line leaves room for, so one line does not cut it. */
-.slate-lin-row :is(.slate-lin-chip, .slate-lin-row-more, .slate-lin-row-fold):focus-visible { outline: 2px solid var(--ring); outline-offset: 0; box-shadow: none; }
+/* One line would cut a ring around them. */
+.slate-lin-row-items[data-one-line] :is(.slate-lin-chip, .slate-lin-row-more):focus-visible { outline-offset: -2px; }
 .slate-lin-row-fold > svg { flex: none; color: var(--muted-foreground); }
 .slate-lin-row-fold > svg:last-child { transition: transform .15s ease-out; }
 .slate-lin-row-fold[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }

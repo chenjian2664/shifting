@@ -36,7 +36,8 @@
 button.work-head__repo { cursor: pointer; }
 button.work-head__repo:hover { color: var(--foreground); text-decoration: underline; }
 .work-head__where > .work-head__here { flex: 0 1 auto; overflow: hidden; color: var(--foreground); font-weight: var(--font-weight-medium); text-overflow: ellipsis; }
-.work-head__lead { display: flex; min-width: 0; overflow: hidden; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; white-space: nowrap; }
+/* Cut off, but for the ring of what stands at its edges. */
+.work-head__lead { display: flex; min-width: 0; overflow: clip; overflow-clip-margin: var(--space-1); align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; white-space: nowrap; }
 .work-head__lead > time { flex: none; }
 
 /* The two tasks. The mark says there is one, and moves while its agent works. */
@@ -81,7 +82,7 @@ button.work-fact:hover { color: var(--foreground); }
 .work-sum { display: inline-flex; height: 24px; align-items: center; gap: var(--space-1); padding: 0 var(--space-1-5); border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
 .work-sum:hover { background: var(--hover); color: var(--foreground); }
 .work-sum > svg { width: 14px; height: 14px; }
-:is(.work-fact, .work-fact__copy, .work-sum, .work-live, .work-head__repo):focus-visible { border-radius: var(--radius-sm); outline: 2px solid var(--ring); outline-offset: 1px; }
+:is(.work-fact, .work-fact__copy, .work-sum, .work-live, .work-head__repo):focus-visible { border-radius: var(--radius-sm); }
 
 /* How much something holds, after its name. */
 .work-count { display: inline-flex; min-width: 20px; height: 20px; box-sizing: border-box; align-items: center; justify-content: center; padding: 0 var(--space-1-5); border-radius: var(--radius-full); background: var(--muted); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); line-height: 16px; }

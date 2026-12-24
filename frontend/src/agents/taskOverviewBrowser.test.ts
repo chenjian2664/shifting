@@ -26,6 +26,12 @@ it('switches tasks with the keyboard and isolates Escape', async () => {
       window.webContents.sendInputEvent({ type: 'keyUp', keyCode });
       await new Promise(resolve => setTimeout(resolve, 30));
     });`,
+    // :focus-visible needs a focused window, which a hidden fixture window never is.
+    body: `
+      window.webContents.debugger.attach('1.3');
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      const results = await window.webContents.executeJavaScript('taskOverview.run()');
+    `,
   });
   expect(results).toEqual([
     { name: 'switches tasks with the keyboard and isolates Escape' },

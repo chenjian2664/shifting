@@ -93,8 +93,6 @@
 .agt-compose__chip:enabled:is(:hover, [aria-expanded="true"]):not([aria-pressed="true"]) { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .agt-compose__chip[aria-pressed="true"] { background-image: linear-gradient(var(--selection-fill) 0 0); color: var(--foreground); }
 .agt-compose__chip:disabled { opacity: 0.5; cursor: default; }
-.agt-compose__chip:focus-visible,
-.agt-send:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 /* In a narrow column the quieter buttons keep only their icons, so the row stays one line. */
 @container thin (max-width: 600px) { .agt-compose__word:not(.is-last) { display: none; } }
 @container thin (max-width: 460px) { .agt-compose__word { display: none; } }

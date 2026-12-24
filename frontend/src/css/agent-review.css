@@ -233,11 +233,5 @@
   .agr-error { margin: var(--space-3-5) var(--space-4) 0; }
 }
 
-/* The app rings focus per component rather than globally; these are this pane's controls. */
-:is(.agr-pane, .agr-empty, .agr-composer) :is(a, button, summary, textarea):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 /* The shared diff editor and the embedded agent composer draw their own focus on the enclosing card. */
 :is(.pull-diff-review textarea, .agt-compose .agt-compose__input):focus-visible { outline: 0; }

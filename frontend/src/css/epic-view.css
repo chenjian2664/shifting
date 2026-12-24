@@ -812,14 +812,7 @@
   margin-top: var(--space-2);
 }
 
-:is(.epic-view__link, .epic-view__sync, .epic-view__tool, .epic-view__quiet, .epic-view__add, .epic-view__filters > button, .epic-view__kinds > button, .epic-proposal__text,
-  .epic-proposal > input, .epic-row__accept, .epic-row__wait, .epic-view__dropped > summary):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-
 .epic-row__task { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; cursor: pointer; }
 .epic-row__task > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .epic-row__task > span:last-child { color: var(--muted-foreground); }
 .epic-row__task:hover { text-decoration: underline; }
-.epic-row__task:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

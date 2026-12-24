@@ -4822,14 +4822,13 @@ async function listsUpdates(): Promise<void> {
     buttonIn(card, 'Older updates')?.click();
     await settle();
     assert(texts().length === 6 && buttonIn(card, 'Older updates') === undefined, `Older updates shows the rest: ${texts().length}`);
-    const width = card.scrollWidth <= card.clientWidth;
-    assert(width, 'Nothing in it runs sideways');
+    const middle = element<HTMLElement>('.home-updates__body', card, 'Updates has its middle');
+    assert(middle.scrollWidth <= middle.clientWidth, 'Nothing in it runs sideways');
     // Opened, Approved by me shows every row: the card grows with them, with no scroll of its own.
     const before = element<HTMLElement>('.upfront__body', view.host, 'The window has its frame').getBoundingClientRect().height;
     element<HTMLButtonElement>('.home-updates__approved', card, 'Approved by me folds under the updates').click();
     await settle();
     const list = element<HTMLElement>('[aria-label="Approved by me, waiting to merge"]', card, 'Approved by me opens');
-    const middle = element<HTMLElement>('.home-updates__body', card, 'Updates has its middle');
     const frame = element<HTMLElement>('.upfront__body', view.host, 'The window has its frame').getBoundingClientRect();
     assert(list.querySelectorAll('.item-row').length === 4 && list.clientHeight >= list.scrollHeight - 1 && list.clientHeight > 100
       && middle.scrollHeight <= middle.clientHeight + 1 && frame.height > before,

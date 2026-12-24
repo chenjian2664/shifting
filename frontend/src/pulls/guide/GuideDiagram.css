@@ -23,7 +23,6 @@
 }
 .guide-diagram[data-hypothesis] { --gd-ink: var(--warning-text); }
 .guide-diagram button { appearance: none; font: inherit; box-sizing: border-box; cursor: pointer; }
-.guide-diagram button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .guide-diagram button[data-dim] { opacity: .38; }
 .guide-diagram button[data-dim]:is(:focus-visible, :hover) { opacity: 1; }
 
@@ -79,7 +78,7 @@
   background-color: var(--gd-tint);
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--gd-ink) 10%, transparent), var(--shadow-sm);
 }
-.gd-node[data-active]:hover, .gd-node[aria-pressed='true'] { outline: 1px solid var(--gd-ink); }
+.gd-node:is([data-active]:hover, [aria-pressed='true']):not(:focus-visible) { outline: 1px solid var(--gd-ink); }
 .guide-diagram[data-hypothesis] .gd-node[data-active] { border-style: dashed; }
 .gd-id {
   display: flex;

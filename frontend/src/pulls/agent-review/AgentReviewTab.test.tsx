@@ -463,12 +463,6 @@ describe('styles', () => {
     expect(declarations('.rh .sm-menu-host')).toEqual(['position: static']);
   });
 
-  it('rings its links and buttons, and leaves its fields to the app’s thinner ring', () => {
-    const ring = declarations(':is(.sm-review, .sm-brief, .sm-center, .sm-rail, .fc) :is(a, button, summary):focus-visible');
-    expect(ring).toContain('outline: 2px solid var(--ring)');
-    expect(ring).toContain('outline-offset: 2px');
-  });
-
   it('stops the spinner for a reader who asked for less motion', () => {
     expect(shared).toContain('@media (prefers-reduced-motion: reduce) { .agr-spinner { animation: none; } }');
   });

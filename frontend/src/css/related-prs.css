@@ -21,7 +21,7 @@
 .rel-row { display: flex; width: calc(100% + var(--space-4)); min-height: 28px; box-sizing: border-box; align-items: center; gap: var(--space-2); margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .rel-row:hover:not(:disabled, .is-current) { background: var(--hover); }
 .rel-row.is-current { background: var(--selection-fill); }
-.rel-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent); }
+.rel-row:focus-visible { outline-offset: -2px; }
 .rel-row__icon { flex: none; width: 16px; height: 16px; }
 .rel-row__num { flex: 0 1 auto; min-width: 40px; max-width: 50%; overflow: hidden; color: var(--muted-foreground); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .rel-row__title { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }

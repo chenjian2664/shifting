@@ -51,6 +51,8 @@ describe('medals', () => {
   it('opens a medal on where and when it was earned, the newest first', () => {
     const html = cards('first');
     expect(html).toContain('Your first finished work in an area.');
+    // An outline written on the card itself would hide the keyboard's ring.
+    expect(html).not.toContain('outline');
     expect(html.indexOf('plugin/catalog</span><span class="medal-open__key">#34')).toBeLessThan(
       html.indexOf('plugin/storage</span><span class="medal-open__title">Evict stale snapshots</span><span class="medal-open__key">#5'));
     // A row whose item opens in the app is a button that says what it opens; one that does not stays a plain row.

@@ -56,6 +56,8 @@ async function keyboardSwitching(): Promise<void> {
     assert(host.querySelectorAll('[title="New task (⇧⌘N)"]').length === 1, 'The switcher offers one New task action');
     await window.overviewKey('Left');
     assert(active() === 'Open task: First task', 'Left selects the previous task');
+    const ringed = [...host.querySelectorAll('.agt-card')].map(card => getComputedStyle(card).outlineStyle);
+    assert(ringed.join() === 'solid,none', 'and rings its card, which cuts off a ring of its own button');
     await window.overviewKey('Enter');
     assert(opened === 'task-0', 'Enter opens the focused task through its button');
     await window.overviewKey('Right');

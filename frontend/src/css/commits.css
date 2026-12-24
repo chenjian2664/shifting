@@ -557,7 +557,6 @@
 /* Deliberately no hover state: the button only reacts once it has copied. */
 .cmt-commit-sha.is-copied,
 .cmt-commit-sha.is-copied > svg { color: var(--success-text); }
-.cmt-commit-sha:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 .cmt-inline-editor { padding: var(--space-2-5) var(--space-3); background: var(--fill); border-top: 1px solid var(--border); }
 

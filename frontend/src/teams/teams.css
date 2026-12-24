@@ -12,12 +12,7 @@
 .cir-anchor { position: relative; }
 .cir-mono { font-family: var(--font-mono); }
 
-:is(.cir-iconbtn, .cir-switcher__button, .cir-people, .cir-select, .cir-status, .cir-more, .cir-link, .cir-tile, .cir-count,
-  .cir-cell, .cir-person-link, .cir-metric, .cir-with, .cir-need, .cir-recent__row, .cir-tag, .cir-menu__item, .cir-template, .cir-suggestion,
-  .cir-token__x, .cir-back, .cir-metric-chip button):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
+:is(.cir-menu__item, .cir-person-link, .cir-cell, .cir-with, .cir-need, .cir-recent__row):focus-visible { outline-offset: -2px; }
 .cir-link { display: inline-flex; align-items: center; gap: var(--space-1); height: var(--control-height-sm); padding: 0 var(--space-1-5); border: 0; border-radius: var(--control-radius); background: transparent;
   color: var(--foreground); font: inherit; font-size: var(--ui-font-size); white-space: nowrap; cursor: pointer; }
 .cir-link:hover { background: var(--hover); }
@@ -316,14 +311,13 @@
 .cir-field > input { height: var(--control-height); padding-block: 0; }
 .cir-field > textarea { resize: vertical; }
 .cir-field > input.is-invalid { border-color: color-mix(in oklab, var(--destructive) 40%, transparent); }
-.cir-field > :is(input, textarea):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
 .cir-field__error { color: var(--destructive); }
 .cir-help { color: var(--muted-foreground); line-height: 16px; }
 .cir-avatar-field { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3-5); font-weight: 400; }
 .cir-swatches { display: flex; gap: var(--space-2); }
 .cir-swatch { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; }
 .cir-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--border), 0 0 0 4px var(--foreground); }
-.cir-swatch:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+.cir-swatch:focus-visible { outline-offset: 4px; }
 .cir-tokens { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); min-height: 36px; box-sizing: border-box; padding: var(--space-1) var(--space-1-5); border: 1px solid var(--input);
   border-radius: var(--radius-md); font-weight: 400; }
 .cir-tokens:focus-within { border-color: var(--ring); }

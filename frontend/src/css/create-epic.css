@@ -188,6 +188,7 @@
   text-align: center;
 }
 
+/* With room for the ring of what lies at their edges, which a box that scrolls would cut. */
 .create-epic__form,
 .create-epic__picker {
   flex: 1 1 auto;
@@ -195,6 +196,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  margin: calc(-1 * var(--space-1));
+  padding: var(--space-1);
   overflow-y: auto;
 }
 

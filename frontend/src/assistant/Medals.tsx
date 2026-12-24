@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { StoryButton, storyOf } from '../artifacts/StoryButton';
@@ -54,7 +54,7 @@ export function MedalCards({ medals, levels, opened, onOpen }: {
           return (
             <button key={medal.kind} type="button" role="listitem" className={`medal-card${on ? ' is-open' : ''}`} aria-pressed={on}
               title={`${MEDALS[medal.kind].name}${medal.earned.length > 1 ? ` ×${medal.earned.length}` : ''}: ${medal.earned.map(each => `${areaFolder(each.area)} ${shortDay(each.at)}`).join(', ')}. ${MEDALS[medal.kind].about}`}
-              style={{ background: tint(medal.kind, on ? 22 : 12), borderColor: `color-mix(in oklab, ${medalHue(medal.kind)} 40%, var(--border))`, outlineColor: on ? medalHue(medal.kind) : 'transparent' }}
+              style={{ background: tint(medal.kind, on ? 22 : 12), borderColor: `color-mix(in oklab, ${medalHue(medal.kind)} 40%, var(--border))`, '--hue': medalHue(medal.kind) } as CSSProperties}
               onClick={() => onOpen(on ? null : medal.kind)}>
               {Date.parse(latest.at) > seen && <span className="medal-card__new">New</span>}
               <Medal kind={medal.kind} size={60} />

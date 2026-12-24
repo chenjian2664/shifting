@@ -60,10 +60,6 @@
 .cal-seg__item[aria-selected="true"] { background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--border); color: var(--foreground); }
 .cal-top .cal-seg__item { height: var(--control-height); }
 .cal-top .cal-seg__item > svg { display: none; }
-.cal-page :is(.cal-seg__item, .cal-step, .cal-source, .cal-mini__day, .cal-row, .cal-chip, .cal-fold__head, .cal-history__row, .cal-week__day, .cal-mcell__day, .cal-tl__head, .cal-tl__work,
-  .cal-tl__row, .cal-tl__more):focus-visible {
-  outline: 2px solid var(--ring); outline-offset: 1px;
-}
 .cal-steps { display: flex; align-items: center; gap: var(--space-0-5); }
 .cal-step { width: var(--control-height-sm); height: var(--control-height-sm); border-radius: var(--control-radius); border: 0; background: transparent; color: var(--cal-text2); display: grid; place-items: center; cursor: pointer; padding: 0; }
 .cal-step:hover { background: var(--hover); }
@@ -88,7 +84,6 @@ button.cal-plan__title:hover { text-decoration: underline; }
 .cal-plan__pick > .cal-note { margin-top: 0; }
 .cal-plan__actions > button { min-width: 0; height: auto; min-height: 32px; white-space: normal; }
 .cal-plan__status { display: flex; gap: var(--space-2); align-items: center; font-size: var(--font-size-sm); color: var(--cal-text3); }
-.cal-plan__undo:focus-visible, .cal-report__retry:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .cal-plan__undo { all: unset; cursor: pointer; display: flex; align-items: center; gap: var(--space-1); color: var(--cal-text2); font: var(--control-font); }
 .cal-avatar { flex: none; border-radius: 50%; object-fit: cover; }
 .cal-recap__lesson { line-height: 19px; color: var(--foreground); text-wrap: pretty; }

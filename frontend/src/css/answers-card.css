@@ -27,11 +27,11 @@
   border: 0; border-radius: var(--radius-lg); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--ui-font-size); line-height: 22px; text-align: start; }
 button.answer-row__head { cursor: pointer; }
 button.answer-row__head:hover .answer-row__comment { color: var(--foreground); }
+/* An open row's words are dark already, so a fill answers the pointer. */
 .answer-row.is-open > button.answer-row__head:hover { background: var(--hover); }
-button.answer-row__head:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+button.answer-row__head:focus-visible { outline-offset: -2px; }
 .answer-row__icon { display: inline-flex; height: 22px; align-items: center; }
 .answer-row__icon.is-good { color: var(--success-text); }
-.answer-row__icon.is-running > svg { animation: slate-spin 1s linear infinite; }
 .answer-row__words { display: flex; min-width: 0; flex-direction: column; }
 .answer-row__comment { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .answer-row.is-open .answer-row__comment { color: var(--foreground); overflow-wrap: anywhere; white-space: normal; }
@@ -73,5 +73,4 @@ button.answer-row__head:focus-visible { outline: 2px solid var(--ring); outline-
 .answers-page > .decision-timeline > .slate-tl-item.decision-box { margin: 0; }
 .answers-page > .decision-timeline::before { content: none; }
 
-@media (prefers-reduced-motion: reduce) { .answer-row__icon.is-running > svg { animation: none; } }
 @container upfront (width < 560px) { .answer-row__place > code { display: none; } }

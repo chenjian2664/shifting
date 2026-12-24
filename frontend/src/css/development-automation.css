@@ -59,6 +59,7 @@ button.agt-auto-pill__label { display: flex; align-items: center; gap: var(--spa
 }
 .agt-auto-pill__stop span { width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
 .agt-auto-pill__stop:disabled { cursor: default; opacity: 0.45; }
+.agt-auto-pill > button:focus-visible { outline-offset: -2px; }
 
 .agt-auto-card {
   position: absolute;
@@ -145,7 +146,7 @@ label.agt-auto-card__row:has(:focus-visible) { outline: 2px solid var(--ring); o
 }
 .agt-auto-slider input::-webkit-slider-thumb { width: 36px; height: 30px; appearance: none; }
 .agt-auto-slider input:disabled { cursor: not-allowed; }
-.agt-auto-slider:has(input:focus-visible) .agt-auto-slider__knob { box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent); }
+.agt-auto-slider:has(input:focus-visible) .agt-auto-slider__knob { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 .agt-auto-slider.is-locked { background: var(--fill); }
 .agt-auto-slider.is-locked .agt-auto-slider__fill { background: var(--muted-foreground); }

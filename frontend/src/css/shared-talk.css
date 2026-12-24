@@ -48,6 +48,7 @@ button.shared-talk__button:hover, .shared-talk__count:hover { background: var(--
 
 .shared-talk__panel > p { margin: 0; padding: var(--space-2-5) var(--space-3) var(--space-1); color: var(--muted-foreground); }
 .shared-talk__list { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2-5); overflow-y: auto; }
+:is(.shared-talk__list, .shared-talk__count):focus-visible { outline-offset: -2px; }
 .shared-talk__panel > .shared-talk__list { max-height: min(220px, 40vh); padding: var(--space-1-5) var(--space-3) var(--space-3); }
 .shared-talk__panel.is-off > .shared-talk__list { opacity: 0.5; }
 .shared-talk__list > div { display: flex; min-width: 0; flex-direction: column; }

@@ -44,8 +44,6 @@
 
 .upfront__tab:hover { background: var(--fill); color: var(--foreground); }
 .upfront__tab.is-on { background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--border); color: var(--foreground); }
-.upfront__bar :is(.upfront__tab, .upfront__undo, .upfront__handoff):focus-visible,
-.upfront-next:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .upfront__tab-count { font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .upfront__tab-dot { width: 6px; height: 6px; border-radius: var(--radius-sm); background: var(--warning); }
 
@@ -226,7 +224,7 @@
   font: inherit;
   text-align: left;
 }
-.upfront-held__row:focus-visible, button.upfront-list__row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.upfront-held__row:focus-visible, button.upfront-list__row:focus-visible { outline-offset: -2px; }
 .upfront-held__row:hover:enabled { background: var(--hover); }
 
 .upfront-held__row {
@@ -299,7 +297,6 @@
 
 .hold-status__undo > svg { color: var(--muted-foreground); }
 .hold-status__undo:hover { border-color: var(--muted-foreground); background: var(--hover); }
-.hold-status__undo:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 :is(.upfront, .answers-page) :is(.card-acting, .hold-status) > .hold-status__undo { order: -1; }
 .hold-status__bar { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; }
 .hold-status__bar > span { display: block; width: 100%; height: 2px; background: var(--info); transform-origin: left center; animation: upfront-drain 5000ms linear forwards; }
@@ -575,9 +572,10 @@
 }
 .decision-card__bar-line { display: flex; min-height: var(--space-8); align-items: center; gap: var(--space-2-5); }
 .decision-card__bar-line > :not(.decision-card__bar-title) { flex: none; margin-top: 0; }
-.decision-card__bar-title { min-width: 0; flex: 1; overflow: hidden; font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
-/* Asked for whole, long words scroll in place rather than cover the card. */
-.decision-card__bar-ask { display: flex; min-width: 0; max-height: 40vh; align-items: flex-start; gap: var(--space-2-5); overflow-y: auto; }
+/* Cut off, but for the ring of the title when it is a button. */
+.decision-card__bar-title { min-width: 0; flex: 1; overflow: clip; overflow-clip-margin: var(--space-1); font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+/* Asked for whole, long words scroll in place rather than cover the card, with room for the ring of a name at the edge. */
+.decision-card__bar-ask { display: flex; min-width: 0; max-height: 40vh; align-items: flex-start; gap: var(--space-2-5); margin: calc(-1 * var(--space-1)); padding: var(--space-1); overflow-y: auto; }
 .decision-card__bar-ask > .decision-card__ask-words { font-size: 13px; line-height: 20px; }
 .decision-card__about { display: flex; flex-direction: column; gap: var(--space-1); }
 .decision-card__title { display: flex; min-width: 0; align-items: flex-start; gap: var(--space-2-5); }
@@ -593,7 +591,6 @@
 .decision-card__open { max-width: 100%; overflow: hidden; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; text-overflow: ellipsis; cursor: pointer; }
 :is(.is-decision, .is-request, .is-sheet) .decision-card__open { font-weight: inherit; }
 .decision-card__open:hover { text-decoration: underline; text-underline-offset: 3px; }
-.decision-card__open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .decision-card__facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-3); padding-left: calc(16px + var(--space-2-5));
   color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 .decision-card__facts .is-add { color: var(--success-text); }

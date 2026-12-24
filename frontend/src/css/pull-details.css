@@ -35,7 +35,7 @@ button.pull-details__row { cursor: pointer; }
 button.pull-details__row:disabled { opacity: .5; cursor: default; }
 .pull-details__row:hover:not(:disabled, [aria-current="true"]) { background: var(--hover); }
 .pull-details__row[aria-current="true"] { background: var(--selection-fill); }
-.pull-details__row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent); }
+.pull-details__row:focus-visible { outline-offset: -2px; }
 .pull-details__row.is-tall { align-items: flex-start; padding-block: var(--space-1-5); }
 .pull-details__row.is-tall > .pull-details__state { margin-top: var(--space-0-5); }
 .pull-details__row small { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
@@ -91,7 +91,6 @@ button.pull-details__row:disabled { opacity: .5; cursor: default; }
 
 .pull-details__form { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-block: var(--space-1); }
 :is(.pull-details__form, .page-add) input { min-width: 0; height: 28px; flex: 1; box-sizing: border-box; padding: 0 var(--space-2); border: 1px solid var(--input); border-radius: var(--control-radius); background: var(--background); color: var(--foreground); font: inherit; }
-:is(.pull-details__form, .page-add) input:focus { outline: none; border-color: var(--ring); box-shadow: 0 0 0 var(--field-focus-halo) var(--ring); }
 :root .pull-details__form [data-slot="button"] { height: 28px; }
 .pull-details__form > .pull-details__error { flex: 1 1 100%; }
 

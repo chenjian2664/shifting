@@ -119,6 +119,8 @@ async function reachable(names: string[]): Promise<void> {
     if (!(focused instanceof HTMLElement) || !line().contains(focused)) continue;
     seen.push(focused.textContent ?? '');
     assert(inside(box(focused), box(line())), `“${focused.textContent}” has the focus out of sight`);
+    const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(focused);
+    assert(outlineStyle === 'solid' && (line().dataset.oneLine === undefined || parseFloat(outlineWidth) + parseFloat(outlineOffset) <= 0), `One line cuts the ring of “${focused.textContent}”`);
     if (focused.matches('.slate-lin-chip')) {
       await until(() => focused.parentElement?.querySelector('.slate-lin-card') != null, `“${focused.textContent}” has no preview`);
       const card = box(element('.slate-lin-card', focused.parentElement ?? undefined));

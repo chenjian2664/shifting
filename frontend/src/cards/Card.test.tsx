@@ -55,11 +55,7 @@ describe('card base', () => {
       + '<div class="item-row__meta">alice authored</div>Latest</div>2d</div>');
   });
 
-  it('rings every focusable part of a card, since the app has no global focus ring', () => {
-    for (const selector of [':is(.card, .card-row):focus-visible', ':is(.card-iconbtn, .item-person):focus-visible']) {
-      const start = css.indexOf(`${selector} {`);
-      expect(start, `${selector} is missing from cards.css`).toBeGreaterThan(-1);
-      expect(css.slice(start, css.indexOf('}', start))).toContain('outline: 2px solid var(--ring)');
-    }
+  it('turns a card’s ring inside, where a list would cut it off', () => {
+    expect(css).toContain(':is(.card, .card-row):focus-visible { outline-offset: -2px; }');
   });
 });

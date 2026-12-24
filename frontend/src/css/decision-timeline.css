@@ -27,7 +27,8 @@
 /* A description's headings are its sections here, not a page's. */
 :is(.activity-cards__list, .mw-about) .slate-tl-quote-text > .markdown-body :is(h1, h2, h3, h4) { margin: var(--space-2) 0 var(--space-1); padding: 0; border: 0; font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); line-height: 20px; }
 :is(.activity-cards__list, .mw-about) .slate-tl-quote-text > .markdown-body > :first-child { margin-top: 0; }
-.activity-thread { min-width: 0; outline: none; }
+.activity-thread { min-width: 0; }
+.activity-thread:focus-visible { outline: none; }
 /* A name in a card's head is green and opens the person's profile; the user's own reads as You. Its activity writes names as a timeline does. */
 .person-login { font-weight: inherit; }
 .person-login:not(.is-you) { color: var(--brand-text); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
@@ -36,7 +37,6 @@
 .opened-size { font-size: var(--font-size-sm); }
 .opened-size > button { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
 .opened-size > button:hover { text-decoration: underline; text-underline-offset: 3px; }
-.opened-size > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 /* What only the user sees, among what everyone does. */
 .only-you { display: inline-flex; height: 20px; align-items: center; color: var(--muted-foreground); }
 
@@ -44,5 +44,4 @@
 .moved-thread { display: flex; min-height: 32px; align-items: center; gap: var(--space-2-5); padding: var(--space-1) var(--space-3); border: 1px dashed var(--border);
   border-radius: var(--radius-lg); background: transparent; color: var(--foreground); font: inherit; font-size: var(--font-size-sm); text-align: left; cursor: pointer; }
 .moved-thread:hover { background: var(--hover); }
-.moved-thread:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .moved-thread > :last-child { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); }

@@ -45,8 +45,7 @@
 .linked-card__pr-icon.is-merged { margin-top: 0; color: var(--merged-text); }
 .linked-card__pr { flex: 1 1 auto; min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--brand-text); font: inherit; font-size: var(--ui-font-size); line-height: 1.4; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .linked-card.is-merged .linked-card__pr { display: block; min-width: 60px; -webkit-line-clamp: unset; font-size: var(--ui-font-size); white-space: nowrap; text-overflow: ellipsis; }
-.linked-card__pr:hover { text-decoration: underline; }
-.linked-card__pr:focus-visible { outline: none; text-decoration: underline; box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent); }
+.linked-card__pr:is(:hover, :focus-visible) { text-decoration: underline; }
 .linked-card__pr-facts { display: flex; flex: none; align-items: center; gap: var(--space-2); margin-top: 1px; }
 .linked-card__title { color: var(--foreground); font-size: var(--ui-font-size); line-height: 1.4; overflow-wrap: anywhere; }
 .linked-card__body { padding-left: var(--space-6); color: var(--muted-foreground); }

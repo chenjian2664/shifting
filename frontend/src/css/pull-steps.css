@@ -37,7 +37,6 @@ header + .pull-step__form { margin-top: 0; padding-top: 0; border-top: 0; }
 .pull-step__field > span { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .pull-step__field > :is(input, select) { width: 100%; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 var(--space-2); border: 1px solid var(--input); border-radius: var(--control-radius); background: transparent; color: var(--foreground); font: inherit; }
 [data-theme='green-dark'] .pull-step__field > :is(input, select) { background: color-mix(in oklab, var(--input) 30%, transparent); }
-.pull-step__field > :is(input, select):focus { outline: none; border-color: var(--ring); box-shadow: 0 0 0 var(--field-focus-halo) var(--ring); }
 .pull-step__field > [data-slot="textarea"] { max-height: 240px; box-sizing: border-box; overflow-wrap: anywhere; }
 .pull-step__pair { display: grid; gap: var(--space-2); grid-template-columns: 1fr 1fr; }
 .pull-step__check { display: flex; align-items: center; gap: var(--space-2); }

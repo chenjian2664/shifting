@@ -4,7 +4,8 @@
 .home-week__when { min-width: 0; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
 .home-week__line { margin: calc(-1 * var(--space-3)) 0 0; color: var(--foreground); text-wrap: pretty; }
 .home-week__body { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-4); }
-.home-week__talk { min-height: 0; flex: 1 1 0; overflow-y: auto; }
+/* With room for its conversation's ring, which a box that scrolls would cut. */
+.home-week__talk { min-height: 0; flex: 1 1 0; margin: calc(-1 * var(--space-1)); padding: var(--space-1); overflow-y: auto; }
 .home-week__section { display: flex; min-width: 0; flex: none; flex-direction: column; gap: var(--space-2); }
 .home-week__label { display: flex; min-width: 0; min-height: 20px; align-items: center; gap: var(--space-2); margin: 0; color: var(--action-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); line-height: 16px; }
 .home-week__cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -102,8 +103,6 @@
 .home-week__next:hover { text-decoration: underline; text-underline-offset: 3px; }
 .home-week__why { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; text-wrap: pretty; }
 .home-week__foot { display: flex; min-width: 0; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-
-.home-week :is(.home-week__repo, .home-week__cell, .home-week__square, .home-week__work, .home-week__link, .home-week__clear, .home-week__next):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 
 @container week (max-width: 640px) {
   .home-week__split, .home-week__tail { grid-template-columns: minmax(0, 1fr); }

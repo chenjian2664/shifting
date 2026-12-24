@@ -22,6 +22,5 @@
 /* Buttons the PR surfaces share: one primary at most, the rest plain; quiet ones are text toggles such as Show more. */
 .sh-quiet { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); min-height: var(--control-height-sm); margin-left: calc(-1 * var(--space-1)); padding: 0 var(--space-1); border: 0; border-radius: var(--control-radius); background: none; color: var(--action-foreground); font: var(--control-font); cursor: pointer; }
 .sh-quiet:hover { color: var(--foreground); }
-.sh-quiet:focus-visible { outline: 2px solid var(--ring); outline-offset: 0; }
 .sh-quiet > svg { width: 14px; height: 14px; }
 .sh-quiet[aria-expanded="true"] > svg { transform: rotate(180deg); }

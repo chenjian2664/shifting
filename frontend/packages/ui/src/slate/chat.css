@@ -38,18 +38,16 @@
 .slate-msg-body ul { margin: var(--space-1) 0 0; padding-left: var(--space-5); list-style: disc; }
 .slate-msg-body li { margin: var(--space-0-5) 0; }
 
-.slate-msg-link { display: inline-flex; align-items: center; gap: var(--space-1-5); margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); outline: none; background: none;
+.slate-msg-link { display: inline-flex; align-items: center; gap: var(--space-1-5); margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none;
   color: var(--muted-foreground); font: inherit; font-size: 13px; font-weight: var(--font-weight-medium); line-height: 20px; cursor: pointer; }
 .slate-msg-link:hover { color: var(--foreground); }
-.slate-msg-link:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }
 .slate-msg-link svg { width: 16px; height: 16px; }
 .slate-msg-more { padding: var(--space-1) var(--msg-px, var(--space-5)) var(--space-1) calc(var(--msg-px, var(--space-5)) + var(--space-11)); }
 
 .slate-msg-action { display: inline-flex; height: 28px; min-width: 28px; align-items: center; justify-content: center; gap: var(--space-1-5); padding: 0 var(--space-1-5); border: 0;
-  border-radius: var(--radius-sm); outline: none; background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium);
+  border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium);
   line-height: 16px; white-space: nowrap; cursor: pointer; }
 .slate-msg-action:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
-.slate-msg-action:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }
 .slate-msg-action svg { width: 16px; height: 16px; flex-shrink: 0; }
 
 .slate-msg-divider { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--msg-px, var(--space-5)) var(--space-1-5); color: var(--muted-foreground);
@@ -69,17 +67,15 @@
 .slate-msg-toolbar { display: flex; align-items: center; gap: var(--space-0-5); padding: var(--space-0-5); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--popover); box-shadow: var(--shadow-sm); }
 
 .slate-reactions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.slate-reaction { display: inline-flex; align-items: center; gap: var(--space-1); height: 24px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-full); outline: none;
+.slate-reaction { display: inline-flex; align-items: center; gap: var(--space-1); height: 24px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-full);
   background: var(--background); color: var(--foreground); font: inherit; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; line-height: 16px; cursor: pointer; }
 .slate-reaction:hover { border-color: var(--muted-foreground); }
 .slate-reaction[aria-pressed="true"] { border-color: var(--foreground); background-image: linear-gradient(var(--selection-fill) 0 0); }
-.slate-reaction:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }
 .slate-reaction-emoji { font-size: 14px; line-height: 1; }
 
-.slate-thread { display: inline-flex; align-items: center; gap: var(--space-2); height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--radius-md); outline: none; background: none;
+.slate-thread { display: inline-flex; align-items: center; gap: var(--space-2); height: 28px; margin-left: -6px; padding: 0 6px; border: 0; border-radius: var(--radius-md); background: none;
   color: var(--muted-foreground); font: inherit; font-size: 13px; line-height: 20px; cursor: pointer; }
 .slate-thread:hover { background: var(--background); box-shadow: inset 0 0 0 1px var(--border); }
-.slate-thread:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }
 .slate-thread-avatars { display: inline-flex; }
 .slate-thread-avatars > * { border-radius: var(--radius-full); box-shadow: 0 0 0 2px var(--background); }
 .slate-thread-avatars > :where(:not(:first-child)) { margin-left: calc(-1 * var(--space-1)); }
@@ -102,11 +98,11 @@
 /* The row under it turns the icon's own color. */
 .slate-convo:is(:hover, [aria-current]) .slate-chavatar { background: var(--background); }
 
-.slate-convo { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: var(--space-2-5); padding: var(--space-2) var(--space-2-5); border-radius: var(--radius-md); outline: none;
+.slate-convo { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: var(--space-2-5); padding: var(--space-2) var(--space-2-5); border-radius: var(--radius-md);
   color: inherit; text-decoration: none; }
 .slate-convo:hover { background: var(--hover); text-decoration: none; }
 .slate-convo[aria-current="page"] { background: var(--selection-fill); }
-.slate-convo:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }
+.slate-convo:focus-visible { outline-offset: -2px; }
 .slate-convo-avatar { display: flex; }
 .slate-convo-main { display: grid; min-width: 0; gap: 1px; }
 .slate-convo-top, .slate-convo-bottom { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); }

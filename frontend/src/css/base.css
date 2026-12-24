@@ -98,11 +98,6 @@
   cursor: pointer;
 }
 
-:is(.user-avatar-trigger, .user-name-trigger):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 .user-profile-card {
   position: fixed;
   z-index: 1000;
@@ -117,7 +112,6 @@
   line-height: 1.4;
 }
 
-.user-profile-card:focus { outline: 2px solid var(--ring); outline-offset: 2px; }
 .user-profile-card header { display: flex; align-items: center; gap: var(--space-3); }
 .user-profile-card header > span { display: flex; min-width: 0; flex-direction: column; }
 .user-profile-card header strong { overflow: hidden; font-size: var(--font-size-title); text-overflow: ellipsis; white-space: nowrap; }
@@ -231,12 +225,6 @@ svg.lucide { stroke-width: 1.7; }
 }
 
 .sh-button:active:not(:disabled) { background-image: linear-gradient(var(--press) 0 0); }
-
-.sh-button:focus-visible,
-.sh-input:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
 
 .sh-button:disabled {
   cursor: not-allowed;
@@ -361,11 +349,6 @@ svg.lucide { stroke-width: 1.7; }
 .sh-page-tabs__tab[aria-selected="true"] {
   border-bottom-color: var(--foreground);
   color: var(--foreground);
-}
-
-.sh-page-tabs__tab:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
 }
 
 .sh-page-tabs__count {
@@ -754,8 +737,6 @@ samp {
 .app-sidebar__history svg { width: 16px; height: 16px; }
 .app-sidebar__toggle:hover,
 .app-sidebar__history button:hover:not(:disabled) { background: var(--hover); }
-.app-sidebar__toggle:focus-visible,
-.app-sidebar__history button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .app-sidebar__history button:disabled { color: var(--muted-foreground); cursor: default; }
 
 .app-sidebar__nav {
@@ -888,7 +869,6 @@ samp {
 }
 .pin-button:hover { color: var(--foreground); }
 .pin-button.is-pinned { color: var(--foreground); }
-.pin-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
 .app-sidebar__brand {
   padding: var(--space-3) var(--left-nav-row-inset) var(--space-1);
@@ -913,7 +893,7 @@ samp {
 }
 
 .app-sidebar__ws-head:hover { background: var(--hover); }
-.app-sidebar__ws-head:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.app-sidebar__ws-head:focus-visible { outline-offset: -2px; }
 
 .app-sidebar__ws-name {
   font-size: var(--ui-font-size);
@@ -982,7 +962,7 @@ samp {
 .app-sidebar__empty { padding: var(--space-2-5) var(--space-3); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 
 /* Sidebar rows are focusable controls, and this family rings them individually. */
-.app-sidebar__item:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.app-sidebar__item:focus-visible { outline-offset: -2px; }
 
 .find-bar {
   position: fixed;
@@ -1059,8 +1039,11 @@ samp {
 }
 
 ::selection { background: color-mix(in oklab, var(--brand) 28%, transparent); }
-/* Solid, since a link or row has no border to turn the ring's color as Slate's controls do. */
+/* The one ring for the keyboard's place: solid, and off the control, so a filled one shows it too. A row its list would cut turns it inside with
+   outline-offset: -2px. */
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* On a toast, light where the page is dark, and over a picture the ring takes the color of the words there. */
+:is(.sh-toast, .chat-ring) { --ring: currentColor; }
 input, textarea, select { accent-color: var(--primary); }
 
 /* Class layout rules must not reveal a closed native dialog. */

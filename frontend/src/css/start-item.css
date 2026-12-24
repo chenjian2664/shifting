@@ -50,11 +50,6 @@
   background: var(--background);
 }
 
-.start-item select:focus-visible, .start-item input:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
 .start-item__updates {
   border-top: 1px solid var(--border);
   padding-top: var(--space-4);

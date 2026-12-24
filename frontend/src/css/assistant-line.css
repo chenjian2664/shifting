@@ -23,7 +23,8 @@
 .handled__row > :not(.handled__hit, .handled__bell) { pointer-events: none; }
 .handled__hit { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: pointer; }
 .handled__icon { display: inline-flex; grid-area: 1 / 1 / 3; justify-content: center; }
-.handled__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Cut off, but for the ring of the title when it is a button. */
+.handled__title { overflow: clip; overflow-clip-margin: var(--space-1); text-overflow: ellipsis; white-space: nowrap; }
 .handled__title > span { color: var(--foreground); }
 .handled__title > small { font-size: 13px; }
 .handled__why { grid-area: 2 / 2; font-size: 13px; overflow-wrap: anywhere; text-wrap: pretty; }
@@ -59,7 +60,7 @@
 .handled__rule { padding: 0 var(--space-2); text-decoration: none; }
 .handled__rule:hover { color: var(--foreground); text-decoration: underline; }
 .handled__error { color: var(--destructive-text); }
-:is(.handled__hit, .handled__open, .handled__rule, .handled__line > .rv-line__first):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+:is(.handled__hit, .handled__rule, .handled__line > .rv-line__first):focus-visible { outline-offset: -2px; }
 
 /* The days before, behind their own fold. */
 .handled > .home-fold { border-top: 1px solid var(--border); }

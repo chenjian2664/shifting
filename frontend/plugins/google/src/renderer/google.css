@@ -68,9 +68,7 @@
   font-family: var(--font-sans); font-size: var(--ui-font-size); line-height: 20px; }
 .gw-page :where(h1, h2, h3, p, ul, dl, dd) { margin: 0; padding: 0; list-style: none; }
 .gw-page :where(button) { font: inherit; color: inherit; }
-.gw-page :is(.gw-clear, .gw-seg button, .gw-mi, .gw-star, .gw-link, .gw-recipients, .gw-dots, .gw-chip button):focus-visible {
-  outline: 2px solid var(--ring); outline-offset: 1px; }
-.gw-page :is(.gw-thread-row, .gw-thread-fold):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.gw-page :is(.gw-thread-row, .gw-thread-fold):focus-visible { outline-offset: -2px; }
 .gw-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 56px; padding: var(--space-2-5) var(--space-5); }
 .gw-head h1 { font-size: var(--font-size-xl); line-height: 28px; font-weight: 600; }
 .gw-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-6) var(--space-3); }
@@ -131,7 +129,7 @@
 .gw-row > .gw-person { grid-row: span 3; margin-top: var(--space-0-5); }
 .gw-row > :not(.gw-hit) { position: relative; pointer-events: none; }
 .gw-hit { position: absolute; inset: 0; z-index: 0; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
-.gw-hit:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.gw-hit:focus-visible { outline-offset: -2px; }
 .gw-on-top { pointer-events: auto; z-index: 1; }
 .gw-line { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
 .gw-udot { width: 8px; height: 8px; flex: none; border-radius: var(--radius-full); background: var(--info-text); }
@@ -210,7 +208,6 @@ button.gw-dots:hover { background: var(--hover); color: var(--foreground); }
 .gw-under__people { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2-5) 13px 0; cursor: default; }
 .gw-message { min-height: 188px; padding: var(--space-1-5) var(--space-2); margin-inline: calc(-1 * var(--space-2)); border: 0; border-radius: var(--control-radius); background: transparent; color: var(--foreground); box-shadow: none; font: inherit;
   line-height: 22px; resize: none; field-sizing: content; }
-.gw-page .gw-message:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .gw-review { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--card-pad-y) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); }
 .gw-quote-line { margin-top: var(--space-1); padding-left: var(--space-3); border-left: 2px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .gw-sendfail { display: flex; align-items: flex-start; gap: var(--space-3); }

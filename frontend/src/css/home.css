@@ -193,8 +193,6 @@
   color: var(--foreground);
 }
 
-.atn-filter:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-
 .atn-filter.is-active {
   background: var(--accent);
   color: var(--foreground);
@@ -919,8 +917,6 @@
   cursor: pointer;
 }
 
-.atn-head__link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-
 /* What was handled this session, opened from the head: each line its state and a way to bring it back. */
 .atn-tray {
   display: flex;
@@ -957,7 +953,6 @@
   cursor: pointer;
 }
 
-.atn-tray__title:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .atn-tray__key { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .atn-tray__state { flex: none; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
 

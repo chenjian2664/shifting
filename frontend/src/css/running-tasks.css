@@ -19,8 +19,6 @@
 .work-list .slate-wnav-body { padding-right: 0; scrollbar-gutter: stable; }
 .work-list .slate-wnav-body::-webkit-scrollbar { width: 7px; }
 .work-list .slate-wnav-body::-webkit-scrollbar-thumb { border-width: 1px; }
-/* The nav draws its own focus ring, so the app's outline would double it. */
-.work-list :focus-visible { outline: none; }
 .work-list__error { margin: 0; padding: var(--space-1) var(--space-3-5) var(--space-2); color: var(--destructive); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 /* A row's menu sits in the top layer, held under what opened it; with no room below it opens upward. */
 .work-menu { position: fixed; inset: auto; margin: 0; position-anchor: --work-menu; top: calc(anchor(bottom) + var(--space-0-5)); right: anchor(right); position-try-fallbacks: flip-block; }

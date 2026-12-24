@@ -124,6 +124,7 @@
 .mw-title > h2 { flex: 1; min-width: 0; }
 :root .mw-title > [data-slot="button"] { width: 24px; height: 24px; flex: none; color: var(--muted-foreground); opacity: 0; }
 :root :is(.mw-title:hover, .mw-title:focus-within) > [data-slot="button"] { opacity: 1; }
+.mw-title > [data-slot="button"]:focus-visible { outline-offset: -2px; }
 
 /* What stops a pull request, with the button that fixes it. */
 .mw-stuck { margin-top: var(--space-3); padding: var(--space-1-5) var(--space-1-5) var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); }
@@ -179,7 +180,7 @@
 .mw-line.is-link { width: calc(100% + var(--space-4)); margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
 .mw-line.is-link:hover { background: var(--hover); }
 
-.mw-page :is(.mw-filter__off, .mw-group__head, .mw-row__hit, .mw-line.is-link, .mw-link):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+.mw-page :is(.mw-group__head, .mw-row__hit, .mw-line.is-link):focus-visible { outline-offset: -2px; }
 
 @container my-work (max-width: 960px) {
   .mw-panel { width: 360px; }
@@ -194,6 +195,5 @@
 .mw-home__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-left: calc(-1 * var(--space-2)); font-size: var(--ui-font-size); line-height: 20px; }
 .mw-home__line > a { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 32px; padding: 0 var(--space-2); border-radius: var(--radius-md); color: var(--muted-foreground); text-decoration: none; white-space: nowrap; }
 .mw-home__line > a:hover { background: var(--hover); }
-.mw-home__line > a:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
 .mw-home__line b { color: var(--foreground); font-weight: 500; font-variant-numeric: tabular-nums; }
 .mw-home__line > a.is-all { margin-left: auto; padding-right: 0; color: var(--foreground); }

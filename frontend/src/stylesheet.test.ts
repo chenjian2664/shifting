@@ -75,6 +75,34 @@ it('ends every rule behind a :has() in a class', () => {
   expect(files.flatMap(file => wideRules(readFileSync(file, 'utf8')).map(rule => `${file}: ${rule}`))).toEqual([]);
 });
 
+/** Every rule that holds declarations, by its selector. */
+const rules = (css: string) => [...css.replace(/\/\*.*?\*\//gs, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+
+/** A control's own ring for the keyboard's place. A field lights its edge up instead. */
+const ownRings = (css: string) => rules(css).filter(({ selector, body }) => split(selector, /,/).every(each => /.:focus(?:-visible)?$/.test(each))
+  && /(?:^|[;\s])(?:outline|box-shadow):(?!\s*(?:none|0)\s*(?:;|$))/.test(body) && !body.includes('--field-focus-halo')).map(({ selector }) => selector);
+
+/** What is chosen and has an outline of its own, which would take the ring's place. */
+const overRing = (css: string) => rules(css).filter(({ selector, body }) => /(?:^|[;\s])outline:(?!\s*(?:none|0)\s*(?:;|$))/.test(body)
+  && split(selector, /,/).some(each => /\[aria-(?:selected|pressed|current|checked)|\.is-(?:on|open|active|selected|current|picked)\b/.test(each) && !each.includes(':focus-visible'))).map(({ selector }) => selector);
+
+// The editor's window and a report in its frame are other documents, with a look of their own.
+it('rings the keyboard’s place in one way', () => {
+  expect(ownRings('.a:focus-visible { outline: 2px solid red; } .a, .b:focus { color: red; } .a:focus { color: red; box-shadow: 0 0 0 3px red }')).toEqual(['.a:focus-visible', '.a:focus']);
+  expect(readFileSync('src/css/base.css', 'utf8')).toContain('\n:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }');
+  expect(ownRings(':focus-visible { outline: 2px solid red; } .a:focus-visible { outline-offset: -2px; } .a:focus { outline: none; } input:focus { outline: var(--field-focus-halo) solid red; }')).toEqual([]);
+
+  // The fields of a step's form have no edge of their own to light up.
+  expect(readFileSync('src/css/pull-steps.css', 'utf8')).not.toContain(':focus');
+
+  expect(overRing(".a[aria-pressed='true'] { outline: 1px solid red; } .a.is-open:not(:focus-visible) { outline: 1px solid red; } .a.is-opened { outline: 1px solid red; } .a.is-on { outline: none; }")).toEqual([".a[aria-pressed='true']"]);
+
+  expect(globSync('{src,packages/ui/src,plugins/*/src}/**/*.css', { exclude: ['src/ide/**', 'src/artifacts/**'] }).flatMap(file => {
+    const css = readFileSync(file, 'utf8');
+    return [...ownRings(css), ...overRing(css)].map(rule => `${file}: ${rule}`);
+  })).toEqual([]);
+});
+
 /** What styles any element by any other before it, as `> * + *` does. */
 const afterAny = (css: string): string[] => css.replace(/\/\*.*?\*\//gs, '').match(/[^{};]*(?<![\w-])\*\s*[+~]\s*(?:\*|:(?!is\(|where\())[^{};]*(?=\{)/g)?.map(rule => rule.trim()) ?? [];
 

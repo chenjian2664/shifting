@@ -177,9 +177,7 @@ textarea.jira-field { width: 100%; height: auto; min-height: calc(4lh + 14px); m
 .jira-people__option[aria-selected=true] { background: var(--selection-fill); }
 .jira-people__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-/* This page styles its own focus: the app has no global ring. */
-:is(.jira-tabs button, .jira-link, .jira-chip-button, .jira-layout button, .jira-menu__item, .jira-parent, .jira-status-button, .jira-value, .jira-fold, .jira-field-row__pin, .jira-news__hit, .jira-news__kind, button.jira-news__head, .jira-news__waiting button,
-  .jira-part__row, :is(.jira-screen, .jira-launch) .sh-iconbtn):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+:is(.jira-menu__item, .jira-fold, .jira-news__hit, .jira-news__head, .jira-part__row):focus-visible { outline-offset: -2px; }
 
 /* Development and workspace dialogs over a ticket. */
 .jira-launch { color: var(--foreground); width: min(760px, 100%); max-height: 90vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-2xl); padding: var(--space-3) var(--space-6); background: var(--card); box-shadow: var(--shadow-xl); }

@@ -37,10 +37,7 @@
   background-image: linear-gradient(var(--selection-fill) 0 0);
 }
 
-:is(.card, .card-row):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-}
+:is(.card, .card-row):focus-visible { outline-offset: -2px; }
 
 /* A card's actions stay hidden until the pointer or focus is inside it, then take an age's place. */
 .card-actions {
@@ -108,11 +105,6 @@
 .card-iconbtn:disabled {
   opacity: 0.35;
   cursor: not-allowed;
-}
-
-:is(.card-iconbtn, .item-person):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
 }
 
 /* A short label in a tone, or a plain outline for where an item stands. */

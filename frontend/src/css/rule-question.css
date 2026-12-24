@@ -23,7 +23,6 @@
 /* The rules to start with, on the card that offers several. */
 .rule-ask > .setw-card { margin: var(--space-1) 0 0; }
 .rule-ask > .assistant-actions { margin: var(--space-1) 0 0; }
-:is(.rule-ask__did, .rule-ask__cases button):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 
 /* On Home, a card of its own at the end of what waits: the rule's name, then its question. */
 .rule-card { display: flex; flex-direction: column; gap: var(--space-3); }

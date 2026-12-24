@@ -103,7 +103,7 @@ button.home-plan__step:hover { background: var(--hover); }
 /* Mixed over the card, which in dark is lighter than the page. */
 .home-plan__step.is-on, .home-plan__step.is-on:hover { background: var(--selection-fill); }
 .home-plan__step.is-on > small { color: var(--foreground); }
-.home-plan :is(.home-plan__bar, .home-plan__step):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+.home-plan :is(.home-plan__bar, .home-plan__step):focus-visible { outline-offset: -2px; }
 .home-plan__node { display: grid; width: 18px; height: 18px; box-sizing: border-box; place-items: center; margin-top: 1px; border-radius: 50%; }
 .home-plan__node > svg { width: 11px; height: 11px; stroke-width: 2.5; }
 .is-past > .home-plan__node { background: var(--muted); color: var(--foreground); }
@@ -114,7 +114,6 @@ button.home-plan__step:hover { background: var(--hover); }
 
 .home-plan__title { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .home-plan__title:hover { text-decoration: underline; text-underline-offset: 3px; }
-.home-plan__title:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 /* An area to make an aim of. */
 .home-plan__idea { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); }

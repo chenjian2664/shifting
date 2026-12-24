@@ -22,7 +22,7 @@
 .rv-line__fold { display: inline-flex; flex: none; height: 32px; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md); background: none;
   color: var(--muted-foreground); font: inherit; white-space: nowrap; cursor: pointer; }
 .rv-line__fold:hover { background: var(--hover); }
-:is(.rv-line__fold, .rv-row, .rv-yours__words):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+:is(.rv-line__fold, .rv-row, .rv-yours__words):focus-visible { outline-offset: -2px; }
 
 /* The same line opened: every review, a row each. */
 .rv-box { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); }
@@ -67,7 +67,7 @@
 :root .work-head__tools .rv-steps [data-slot="button"][data-size="icon-sm"] { width: 26px; height: 26px; }
 :root .work-head__tools > .rv-later[data-slot="button"][data-variant="ghost"] { margin-right: var(--space-1); color: var(--foreground); }
 /* They take room in the page's row, so a narrow one gives up the repository, then Later's word, then what the page's details and shortcuts also have. */
-.work-head__where:has(~ .work-head__tools > .rv-steps) { overflow: hidden; }
+.work-head__where:has(~ .work-head__tools > .rv-steps) { overflow: clip; overflow-clip-margin: var(--space-1); }
 @container (max-width: 760px) { .work-head__where:has(~ .work-head__tools > .rv-steps) > .work-head__repo { display: none; } }
 @container (max-width: 680px) { .rv-later > span { display: none; } }
 @container (max-width: 540px) { .work-head__tools:has(> .rv-steps) > :is(.task-buttons, .star-button) { display: none; } }

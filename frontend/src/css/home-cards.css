@@ -22,7 +22,6 @@
 
 /* A comment in its diff: both numbers, marked where the comment covers the line. It scrolls in place, both ways. */
 .comment-excerpt { min-height: 60px; max-height: 148px; box-sizing: border-box; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); position: relative; }
-.comment-excerpt:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 :is(.comment-excerpt, .chat-embed__code) > .pull-diff-scroll { overflow: visible; }
 .comment-excerpt .pull-diff-code { font-size: var(--font-size-sm); line-height: 18px; }
 .comment-excerpt .pull-diff-code__line-column { width: 38px; }
@@ -150,7 +149,6 @@
 .card-thread { position: relative; display: flex; min-width: 0; flex-direction: column; gap: var(--space-3); overflow-x: hidden; overflow-y: auto; }
 /* Brought into view on Home's page, the newest stops above the card's pinned buttons and the composer. */
 .card-thread > * { flex: none; scroll-margin-bottom: calc(var(--home-composer, 0px) + var(--space-20)); }
-.card-thread:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .card-thread__asked { display: flex; max-width: 80%; flex-direction: column; align-self: flex-end; align-items: flex-end; gap: var(--space-1); }
 .card-thread__quoted { max-width: 100%; overflow: hidden; color: var(--muted-foreground); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .card-thread__bubble { padding: var(--space-1-5) var(--space-3); border-radius: var(--radius-xl); background: var(--muted); line-height: 22px; overflow-wrap: anywhere; white-space: pre-line; }
@@ -169,7 +167,6 @@
 .card-thread__spin > * { transform-box: view-box; transform-origin: center; animation: sh-spin 1.6s linear infinite; }
 
 .home-chat { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-3); overflow-x: hidden; overflow-y: auto; }
-.home-chat:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .home-chat > * { flex: none; }
 
 /* A finished review's private comments in its Decide card: the list's head, its finding cards, then the talk about the whole review. */
@@ -252,7 +249,8 @@
 /* Updates (Updates.tsx): the newest in full, then a line each. */
 .home-updates { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-4); font-size: var(--ui-font-size); line-height: 20px; }
 .home-updates__since { min-width: 0; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
-.home-updates__body, .home-updates__talk { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-3); overflow-x: hidden; overflow-y: auto; }
+/* With room for the ring of what lies at their edges, which a box that scrolls would cut. */
+.home-updates__body, .home-updates__talk { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-3); margin: calc(-1 * var(--space-2)); padding: var(--space-2); overflow-x: hidden; overflow-y: auto; }
 /* Nothing in the scrolling middle shrinks, so a list that clips its corners, such as Approved by me, keeps its height. */
 .home-updates__body > * { flex: none; }
 .home-updates__body > .upfront-note:only-child { margin: auto; }
@@ -316,7 +314,7 @@
   text-align: left;
 }
 :is(.home-fold__row, .home-fold__end):hover { background: var(--hover); color: var(--foreground); }
-:is(.home-fold__row, .home-fold__end):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+:is(.home-fold__row, .home-fold__end):focus-visible { outline-offset: -2px; }
 /* The words start where the fold's name does. */
 .home-fold__description > .markdown-body { padding: 0; }
 .home-fold__icon { flex: none; color: var(--muted-foreground); }
