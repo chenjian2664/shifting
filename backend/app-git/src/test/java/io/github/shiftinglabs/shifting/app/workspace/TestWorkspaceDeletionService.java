@@ -137,6 +137,18 @@ class TestWorkspaceDeletionService
     }
 
     @Test
+    void deletesAFirstCloneThatWasCutShort()
+            throws IOException
+    {
+        Files.move(paths.repository(workspace), paths.workspace(WORKSPACE_ID).resolve(ManagedWorkspaceGit.UNFINISHED_CLONE));
+
+        delete();
+
+        verify(workspaces).delete(WORKSPACE_ID);
+        assertThat(paths.workspace(WORKSPACE_ID)).doesNotExist();
+    }
+
+    @Test
     void requiresConfirmationAndExactRepositoryNameBeforeInspectingOrDeletingTasks()
     {
         assertThatThrownBy(() -> service.delete(WORKSPACE_ID, false, REPOSITORY.fullName())).isInstanceOf(WorkspaceException.class);
@@ -275,6 +287,11 @@ class TestWorkspaceDeletionService
         assertThat(unexpected).hasContent("keep");
 
         Files.delete(unexpected);
+        delete();
+
+        assertThat(paths.workspace(WORKSPACE_ID)).doesNotExist();
+
+        Files.createFile(Files.createDirectory(paths.workspace(WORKSPACE_ID)).resolve(ManagedWorkspaceGit.OWNERSHIP_FILE));
         delete();
 
         assertThat(paths.workspace(WORKSPACE_ID)).doesNotExist();

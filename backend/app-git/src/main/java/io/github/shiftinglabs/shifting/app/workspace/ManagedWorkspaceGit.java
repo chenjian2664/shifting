@@ -16,6 +16,8 @@ package io.github.shiftinglabs.shifting.app.workspace;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.io.MoreFiles;
+import com.google.common.io.RecursiveDeleteOption;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner.Result;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
@@ -32,13 +34,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -53,6 +56,7 @@ public class ManagedWorkspaceGit
     private static final Duration NETWORK_TIMEOUT = Duration.ofMinutes(10);
     private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(30);
     static final String OWNERSHIP_FILE = ".shifting-workspace";
+    static final String UNFINISHED_CLONE = "repository.part";
 
     private final WorkspacePaths paths;
     private final GitCommandRunner git;
@@ -189,21 +193,30 @@ public class ManagedWorkspaceGit
             Path realRoot = root.toRealPath();
             if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) {
                 Files.createDirectory(directory);
-                Files.writeString(marker, ownership(workspace), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             }
-            if (Files.isSymbolicLink(directory)
-                    || !directory.toRealPath().getParent().equals(realRoot)
-                    || !Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)
+            if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS) || !directory.toRealPath().getParent().equals(realRoot)) {
+                throw unknownDirectory();
+            }
+            if (unmarked(directory)) {
+                Files.writeString(marker, ownership(workspace), StandardCharsets.UTF_8);
+            }
+            if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)
                     || !Files.readString(marker, StandardCharsets.UTF_8).equals(ownership(workspace))) {
                 throw unknownDirectory();
             }
             return paths.repository(workspace);
         }
         catch (IOException failure) {
-            throw new Failure(
-                    "Managed workspace directory could not be prepared. Check permissions and retry.",
-                    "Preparing workspace directory failed: " + failure.getMessage(),
-                    failure);
+            throw unprepared(failure);
+        }
+    }
+
+    /** Whether a workspace directory still waits for its marker. A full disk can leave it with an empty one and nothing else. */
+    static boolean unmarked(Path directory)
+            throws IOException
+    {
+        try (Stream<Path> entries = Files.list(directory)) {
+            return entries.allMatch(entry -> entry.endsWith(OWNERSHIP_FILE) && Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS) && entry.toFile().length() == 0);
         }
     }
 
@@ -219,13 +232,25 @@ public class ManagedWorkspaceGit
 
     private void cloneRepository(Workspace workspace, Path repository, Map<String, String> environment)
     {
-        Result result = git.run(
-                repository.getParent(),
-                NETWORK_TIMEOUT,
-                environment,
-                ImmutableList.of("clone", "--origin", "origin", workspace.originCloneUrl(), repository.getFileName().toString()));
-        requireGitSuccess(result, "clone");
-        requireGitSuccess(git.run(repository, "remote", "set-url", "origin", workspace.originCloneUrl()), "record origin routing");
+        // Git keeps the folder of a clone that stops while it writes the files, and that folder passes for a checkout.
+        // So a clone gets the checkout's name only once it is complete.
+        Path unfinished = repository.resolveSibling(UNFINISHED_CLONE);
+        try {
+            if (Files.exists(unfinished, LinkOption.NOFOLLOW_LINKS)) {
+                MoreFiles.deleteRecursively(unfinished, RecursiveDeleteOption.ALLOW_INSECURE);
+            }
+            Result result = git.run(
+                    repository.getParent(),
+                    NETWORK_TIMEOUT,
+                    environment,
+                    ImmutableList.of("clone", "--origin", "origin", workspace.originCloneUrl(), UNFINISHED_CLONE));
+            requireGitSuccess(result, "clone");
+            requireGitSuccess(git.run(unfinished, "remote", "set-url", "origin", workspace.originCloneUrl()), "record origin routing");
+            Files.move(unfinished, repository, StandardCopyOption.ATOMIC_MOVE);
+        }
+        catch (IOException failure) {
+            throw unprepared(failure);
+        }
     }
 
     private void validateCheckout(Workspace workspace, Path repository)
@@ -426,6 +451,14 @@ public class ManagedWorkspaceGit
         if (!result.successful()) {
             throw new Failure("Git failed while attempting to " + action + ". Check access and retry.", "Git " + action + " failed: " + result.output().strip());
         }
+    }
+
+    private static Failure unprepared(IOException failure)
+    {
+        return new Failure(
+                "Managed workspace directory could not be prepared. Check permissions and retry.",
+                "Preparing workspace directory failed: " + failure.getMessage(),
+                failure);
     }
 
     private static Failure unknownDirectory()

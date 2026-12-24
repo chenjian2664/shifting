@@ -40,6 +40,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.net.URI;
@@ -198,6 +199,84 @@ class TestWorkspaceProvisioningService
                 .filter(line -> line.contains(" clone ")))
                 .hasSize(1);
         assertThat(store.findAll()).singleElement().extracting(Workspace::id).isEqualTo(workspace.id());
+    }
+
+    @Test
+    void clonesAgainAfterAStopLeftOnlySomeFiles()
+            throws IOException
+    {
+        Remote origin = remote("origin");
+        Files.writeString(origin.source().resolve(".gitattributes"), "README.md filter=stop\n", StandardCharsets.UTF_8);
+        Files.writeString(origin.source().resolve("later.txt"), "later", StandardCharsets.UTF_8);
+        git(origin.source(), "add", ".");
+        git(origin.source(), "commit", "-m", "more files");
+        git(origin.source(), "push", origin.bare().toUri().toString(), "main");
+        GitCommandRunner git = routedGit(ImmutableMap.of(ORIGIN_URL, origin.bare()), temporary.resolve("git-commands.log"));
+        GitCommandRunner stopped = new GitCommandRunner()
+        {
+            @Override
+            public Result run(Path directory, Duration timeout, Map<String, String> environment, List<String> arguments)
+            {
+                // Git writes the files in order and waits for this filter, which sends it the signal that a quit sends.
+                return git.run(directory, timeout, environment, ImmutableList.<String>builder()
+                        .add("-c", "filter.stop.smudge=kill -TERM $PPID; exec sleep 5")
+                        .addAll(arguments)
+                        .build());
+            }
+        };
+        InMemoryWorkspaceStore store = new InMemoryWorkspaceStore();
+        Workspace workspace = store.create(workspace("cut-short", false));
+        Path repository = directPath(workspace);
+
+        assertThat(service(store, stopped).synchronizeCode(workspace.id()).successful()).isFalse();
+        assertThat(repository.getParent()).isDirectoryRecursivelyContaining("glob:**/.gitattributes");
+
+        assertThat(service(store, git).synchronizeCode(workspace.id()).successful()).isTrue();
+        assertThat(repository.resolve("later.txt")).hasContent("later");
+        assertThat(git(repository, "status", "--porcelain")).isEmpty();
+        assertThat(repository.resolveSibling(ManagedWorkspaceGit.UNFINISHED_CLONE)).doesNotExist();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void marksADirectoryThatAFullDiskLeftUnmarked(boolean emptyMarker)
+            throws IOException
+    {
+        Remote origin = remote("origin");
+        InMemoryWorkspaceStore store = new InMemoryWorkspaceStore();
+        Workspace workspace = store.create(workspace("unmarked", false));
+        Path marker = Files.createDirectories(directPath(workspace).getParent()).resolve(ManagedWorkspaceGit.OWNERSHIP_FILE);
+        if (emptyMarker) {
+            Files.createFile(marker);
+        }
+
+        assertThat(service(store, routedGit(ImmutableMap.of(ORIGIN_URL, origin.bare()), temporary.resolve("git-commands.log")))
+                .synchronizeCode(workspace.id()).successful()).isTrue();
+
+        assertThat(marker).hasContent(ManagedWorkspaceGit.ownership(workspace));
+        assertThat(directPath(workspace).resolve("README.md")).exists();
+    }
+
+    @Test
+    void neverMarksADirectoryWithFilesOrBehindALink()
+            throws IOException
+    {
+        InMemoryWorkspaceStore store = new InMemoryWorkspaceStore();
+        Workspace filled = store.create(workspace("filled", false));
+        Path directory = Files.createDirectories(directPath(filled).getParent());
+        Path marker = Files.createFile(directory.resolve(ManagedWorkspaceGit.OWNERSHIP_FILE));
+        Path kept = Files.writeString(directory.resolve("keep.txt"), "keep", StandardCharsets.UTF_8);
+        Workspace linked = store.create(workspace("linked", true));
+        Path outside = Files.createDirectory(temporary.resolve("outside"));
+        Files.createSymbolicLink(directPath(linked).getParent(), outside);
+        WorkspaceProvisioningService service = service(store, new GitCommandRunner());
+
+        assertThat(service.synchronizeCode(filled.id()).successful()).isFalse();
+        assertThat(service.synchronizeCode(linked.id()).successful()).isFalse();
+
+        assertThat(marker).isEmptyFile();
+        assertThat(kept).hasContent("keep");
+        assertThat(outside).isEmptyDirectory();
     }
 
     @Test

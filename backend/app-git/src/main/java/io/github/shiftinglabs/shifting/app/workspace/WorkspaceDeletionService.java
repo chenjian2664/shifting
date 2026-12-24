@@ -151,18 +151,14 @@ public class WorkspaceDeletionService
         if (!directory.toRealPath().getParent().equals(paths.root().toRealPath())) {
             throw unsafeDirectory();
         }
-        Path marker = directory.resolve(ManagedWorkspaceGit.OWNERSHIP_FILE);
-        if (Files.notExists(marker, NOFOLLOW_LINKS) && ownedTasks.isEmpty()) {
-            try (var children = Files.list(directory)) {
-                if (children.findAny().isEmpty()) {
-                    return;
-                }
-            }
+        if (ownedTasks.isEmpty() && ManagedWorkspaceGit.unmarked(directory)) {
+            return;
         }
+        Path marker = directory.resolve(ManagedWorkspaceGit.OWNERSHIP_FILE);
         if (!Files.isRegularFile(marker, NOFOLLOW_LINKS) || !Files.readString(marker).equals(ManagedWorkspaceGit.ownership(workspace))) {
             throw unsafeDirectory();
         }
-        Set<String> knownEntries = ImmutableSet.of(ManagedWorkspaceGit.OWNERSHIP_FILE, "repository", "worktrees");
+        Set<String> knownEntries = ImmutableSet.of(ManagedWorkspaceGit.OWNERSHIP_FILE, ManagedWorkspaceGit.UNFINISHED_CLONE, "repository", "worktrees");
         try (var children = Files.list(directory)) {
             if (children.anyMatch(child -> !knownEntries.contains(child.getFileName().toString()))) {
                 throw unsafeDirectory();
@@ -215,7 +211,7 @@ public class WorkspaceDeletionService
             return;
         }
         Path marker = directory.resolve(ManagedWorkspaceGit.OWNERSHIP_FILE);
-        for (Path owned : ImmutableList.of(paths.repository(workspace), paths.worktrees(workspace.id()))) {
+        for (Path owned : ImmutableList.of(directory.resolve(ManagedWorkspaceGit.UNFINISHED_CLONE), paths.repository(workspace), paths.worktrees(workspace.id()))) {
             if (Files.notExists(owned, NOFOLLOW_LINKS)) {
                 continue;
             }
