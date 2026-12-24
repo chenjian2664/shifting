@@ -182,7 +182,7 @@ button.chat-quote:enabled { cursor: pointer; }
 .chat-memo__who { position: relative; display: flex; }
 .chat-memo__who > button { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); line-height: 16px; cursor: pointer; }
 .chat-memo__who > button:is(:hover, [aria-expanded="true"]) { color: var(--foreground); }
-.chat-memo__devices { position: absolute; top: calc(100% + var(--space-4)); left: calc(-1 * var(--space-1)); z-index: 8; display: flex; width: min(372px, calc(100vw - 48px)); box-sizing: border-box; flex-direction: column; gap: var(--space-2-5); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--popover); box-shadow: var(--shadow-lg); font-size: 13px; line-height: 19px; }
+.slate-menu.chat-memo__devices { position: absolute; top: calc(100% + var(--space-4)); left: calc(-1 * var(--space-1)); z-index: 8; display: flex; width: min(372px, calc(100vw - 48px)); flex-direction: column; gap: var(--space-2-5); padding: var(--space-4); font-size: 13px; line-height: 19px; }
 .chat-memo__devices :is(h3, p, ul) { margin: 0; }
 .chat-memo__devices > h3 { font-size: var(--ui-font-size); font-weight: var(--font-weight-semibold); line-height: 20px; }
 .chat-memo__devices > ul { display: flex; flex-direction: column; gap: var(--space-1-5); padding: 0; list-style: none; font-size: var(--ui-font-size); line-height: 20px; }
@@ -229,10 +229,9 @@ a.chat-note:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .chat-note > span:only-child { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 8; }
 .chat-note--row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .chat-note--row > span:first-child { flex: 1 1 240px; }
-.tb-menu.chat-reactions { flex-direction: row; width: auto; }
-.tb-menu.chat-reactions:not(:popover-open) { display: none; }
-.tb-menu.chat-reactions > button { width: 32px; justify-content: center; padding: 0; font-size: 16px; }
-.tb-menu.chat-reactions > button[aria-checked="true"] { background: var(--muted); }
+.work-menu.chat-reactions { display: flex; width: auto; }
+.chat-reactions > .slate-menu__item { width: 32px; justify-content: center; padding: 0; font-size: 16px; }
+.chat-reactions > .slate-menu__item[aria-checked="true"] { background: var(--selection-fill); }
 
 /* A group: its topics in one strip, and beside the chat a thread or who is in it. */
 .chat-group-icon { width: 36px; height: 36px; border-radius: var(--radius-full); }

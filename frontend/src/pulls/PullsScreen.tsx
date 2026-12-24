@@ -34,7 +34,7 @@ import type { NavigationMode } from '../navigationHistory';
 import { useRecentTouch } from '../recent/useRecentTouch';
 import { say } from '../said';
 import type { AgentTaskDto, Bridge, HostingCapabilitiesDto, HostingServerDto, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, PullRequestDetailDto, PullRequestDto, PullRequestPageDto, PullRequestTaskLink, PullRequestViewer } from '../types';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import UserAvatar from '../UserAvatar';
 import { useModalDialog } from '../useModalDialog';
 import { useResizablePane } from '../useResizablePane';
@@ -264,7 +264,7 @@ export function PullFilterTabs({ tab, searching, counts, width, panelId, onSelec
   const shown = PULL_TABS.filter(item => visible.includes(item.key));
   const hidden = PULL_TABS.filter(item => !visible.includes(item.key));
 
-  const filters = usePopoverDismiss(() => setMenuOpen(false), false, menuOpen);
+  const menu = useMenu(() => setMenuOpen(false), true);
 
   const moveSelection = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const target = tabKeyTarget(event.key, shown.findIndex(item => item.key === tab), shown.length);
@@ -280,7 +280,7 @@ export function PullFilterTabs({ tab, searching, counts, width, panelId, onSelec
   };
 
   return (
-    <div className="pulls-toolbar__filters" ref={filters}>
+    <div className="pulls-toolbar__filters">
       <div className="pulls-toolbar__tabs" data-tabs="page" role="tablist" aria-label="Pull request filters" onKeyDown={moveSelection}>
         {shown.map(item => (
           <button
@@ -309,7 +309,7 @@ export function PullFilterTabs({ tab, searching, counts, width, panelId, onSelec
         <Ellipsis size={16} aria-hidden="true" />
       </button>
       {menuOpen && (
-        <div className="pulls-filter-menu" role="menu" aria-label="More filters">
+        <div ref={menu} className="pulls-filter-menu slate-menu" data-soft="menu" role="menu" aria-label="More filters">
           {hidden.map(item => {
             const index = PULL_TABS.indexOf(item);
             const Glyph = TAB_ICONS[item.key];
@@ -317,18 +317,18 @@ export function PullFilterTabs({ tab, searching, counts, width, panelId, onSelec
             return (
               <button
                 key={item.key}
-                className="pulls-filter-menu__item"
+                className="slate-menu__item"
                 type="button"
                 role="menuitemradio"
                 aria-checked={checked}
                 onClick={() => pick(item.key)}
               >
-                <Glyph className="pulls-filter-menu__glyph" size={14} aria-hidden="true" />
-                <span className="pulls-filter-menu__label">{item.label}</span>
+                <Glyph aria-hidden="true" />
+                <span className="slate-menu__label">{item.label}</span>
                 {/* Counts live here rather than on the tabs: the menu has the
                     room to show them whole. */}
-                <span className="pulls-filter-menu__count">{counts[index]}</span>
-                <span className="pulls-filter-menu__key" aria-hidden="true">{FILTER_SHORTCUTS[index].hint}</span>
+                <span className="slate-menu__note">{counts[index]}</span>
+                <span className="slate-menu__note" aria-hidden="true">{FILTER_SHORTCUTS[index].hint}</span>
               </button>
             );
           })}

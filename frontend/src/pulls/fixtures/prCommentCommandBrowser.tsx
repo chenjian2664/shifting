@@ -102,7 +102,7 @@ export async function run(): Promise<string> {
     assert(option() === null && editor().value === '/tes', 'Escape dismisses without editing');
     await type('/te'); editor().setSelectionRange(0, 0); await key('Enter');
     assert(option() === null && editor().value === '/te', 'Moving the caret away stops command acceptance');
-    const mentions = () => [...host.querySelectorAll('[aria-label="Mention someone"] [role="option"] strong')].map(item => item.textContent);
+    const mentions = () => [...host.querySelectorAll('[aria-label="Mention someone"] [role="option"] .slate-menu__label')].map(item => item.textContent);
     await type('Thanks @al');
     assert(mentions().join() === 'alice,albert', 'Mentions list participants, then the repository\'s people, by login prefix and without bots');
     await type('Thanks @b');

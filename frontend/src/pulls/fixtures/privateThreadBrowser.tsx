@@ -400,7 +400,7 @@ async function sharesOneTalk(): Promise<string> {
         `${width}: the list opens in place, over the words and within the thread: ${edge?.left},${edge?.right},${edge?.bottom} in ${inside.left},${inside.right},${box.top}`);
       const [agent] = asked();
       const track = fixtureElement<HTMLElement>('.shared-talk__track', host, 'The switch shows').getBoundingClientRect();
-      assert(getComputedStyle(agent).borderTopWidth === '0px' && track.width === 22 && host.querySelector('.shared-talk__away')?.getClientRects().length === 0,
+      assert(getComputedStyle(agent).borderTopWidth === '0px' && track.width === 22,
         `${width}: its buttons and switch have their own styles here: ${getComputedStyle(agent).borderTopWidth} ${track.width}`);
     }
     host.style.width = '900px';

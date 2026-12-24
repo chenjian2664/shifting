@@ -19,9 +19,9 @@
 .pull-details.is-over { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; max-width: 100%; box-shadow: var(--shadow-lg); }
 .pull-details > :where(:not(:first-child)) { margin-top: var(--space-6); }
 .pull-details__picker { position: relative; }
-.pull-details__picker > .pr-people-picker { top: 32px; right: 0; left: auto; width: 100%; }
+.pull-details__picker > .slate-menu.pr-people-picker { top: 32px; right: 0; left: auto; width: 100%; }
 dd > .pull-details__picker { width: 100%; }
-dd > .pull-details__picker > .pr-people-picker { width: 288px; }
+dd > .pull-details__picker > .slate-menu.pr-people-picker { width: 288px; }
 
 .pull-details__section { min-width: 0; }
 .pull-details__section > header { display: flex; height: 28px; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1); }

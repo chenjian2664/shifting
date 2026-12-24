@@ -589,8 +589,8 @@ summary.agt-starting__line { cursor: pointer; }
  * In a composer a card opens over the row its button is in, starting at that button but never past the composer's edges, so a
  * wrapped row or a narrow column cannot push it out of the pane.
  */
-.agt-compose :is(.agt-picker, .agt-auto) { position: static; min-width: 0; }
-.agt-compose :is(.agt-picker, .agt-auto) > button[aria-expanded="true"] { anchor-name: --composer-list; }
+.agt-compose :is(.agt-picker, .agt-auto) { position: static; min-width: 0; anchor-scope: --composer-list; }
+.agt-compose :is(.agt-picker, .agt-auto) > button[aria-expanded] { anchor-name: --composer-list; }
 .agt-compose :is(.agt-picker__card, .agt-auto-card) {
   --list-width: 300px;
   right: auto;
@@ -606,41 +606,12 @@ summary.agt-starting__line { cursor: pointer; }
   position: absolute;
   right: 0;
   bottom: calc(100% + var(--space-2));
-  width: 300px;
-  padding: var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  background: var(--popover);
-  box-shadow: var(--shadow-xl);
   z-index: 30;
-}
-
-.agt-picker__row {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  font: var(--menu-font);
-  color: var(--foreground);
-  text-align: left;
-  cursor: pointer;
-}
-
-.agt-picker__row:hover {
-  background: var(--hover);
-}
-
-.agt-picker__row:disabled {
-  color: var(--muted-foreground);
-  cursor: not-allowed;
+  width: 300px;
 }
 
 .agt-repo-button > span { min-width: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 .agt-compose .agt-add-card { --list-width: 240px; }
-:is(.agt-repo-card, .agt-add-card) .agt-picker__row { gap: var(--space-2-5); }
 
 .agt-provider-picker__card {
   right: auto;
@@ -656,28 +627,18 @@ summary.agt-starting__line { cursor: pointer; }
   border-top: 1px solid var(--border);
 }
 
-.agt-provider-picker__card .agt-picker__row {
-  gap: var(--space-2-5);
-}
+/* It has no check of its own: the marks at the ends say which ones are ready. */
+.agt-provider-picker__card .slate-menu__item[aria-pressed="true"]:not([data-lit]) { background: var(--hover); }
 
-.agt-provider-picker__card .agt-picker__row.is-current {
-  background: var(--selection-fill);
-}
-
-.agt-provider-picker__status {
-  flex: none;
-  margin-left: auto;
-}
-
-.agt-provider-picker__status.is-ok { color: var(--success-text); }
-.agt-provider-picker__status.is-danger { color: var(--destructive); }
+.slate-menu__item > .agt-provider-picker__status.is-ok { color: var(--success-text); }
+.slate-menu__item > .agt-provider-picker__status.is-danger { color: var(--destructive); }
 
 .agt-provider-picker__remedy {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-2);
-  padding: 0 var(--space-3) var(--space-2);
+  padding: 0 var(--space-2) var(--space-2);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
   line-height: 1.35;
@@ -691,56 +652,6 @@ summary.agt-starting__line { cursor: pointer; }
   flex: none;
   padding: var(--space-1) var(--space-2);
   font: var(--menu-font);
-}
-
-.agt-picker__check {
-  margin-left: auto;
-  color: var(--foreground);
-}
-
-.agt-picker__heading {
-  padding: var(--space-1-5) var(--space-3) var(--space-1);
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-}
-
-.agt-picker__item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2-5);
-  width: 100%;
-  padding: var(--space-2-5) var(--space-3);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  font: var(--menu-font);
-  color: var(--foreground);
-  text-align: left;
-  cursor: pointer;
-}
-
-.agt-picker__item:hover {
-  background: var(--hover);
-}
-
-.agt-picker__item:disabled {
-  color: var(--muted-foreground);
-  cursor: default;
-}
-
-.agt-picker__value {
-  margin-left: auto;
-  color: var(--muted-foreground);
-}
-
-.agt-picker__item .chev {
-  color: var(--muted-foreground);
-}
-
-.agt-picker__single {
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
 }
 
 /* Inside the task screen the dock inherits the screen's padding. */
@@ -1891,21 +1802,18 @@ summary.agt-starting__line { cursor: pointer; }
 @keyframes agt-plan-light { to { background-position: 80px 0, 0 0; } }
 
 /* Its steps, over the conversation and as wide as the longest one needs. */
-.agt-auto-row__now .agt-plan-pop { right: 0; left: auto; }
-.agt-plan-pop {
+.slate-menu.agt-plan-pop {
   position: absolute;
   bottom: calc(100% + var(--space-1-5));
   left: 0;
   z-index: 5;
-  box-sizing: border-box;
   width: max-content;
   max-width: 100%;
   max-height: min(324px, 50vh);
-  margin: 0;
+  padding: var(--card-pad-y) var(--space-3);
   overflow-y: auto;
-  background: var(--popover);
-  box-shadow: var(--shadow-md);
 }
+.agt-auto-row__now .slate-menu.agt-plan-pop { right: 0; left: auto; }
 
 /* Images share the same preview control in the composer and transcript. */
 .agt-image-button {

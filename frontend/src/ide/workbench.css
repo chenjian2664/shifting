@@ -87,7 +87,7 @@ html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .ide-workbench .part.panel > .title .composite-bar-container { display: none; }
 
 /* The run, terminal and file panels take the editor theme's colors. Review cards keep the app's in every theme. */
-.ide-workbench:is(.is-dark, [data-theme='GitHub Light']) :is([class^='ct-'], [class*=' ct-']):not(.ct-inline-card, .ct-inline-card *) { --foreground: var(--ide-fg); --background: var(--ide-bg); --card: var(--ide-bg); --muted: var(--ide-bar); --accent: var(--ide-bar); --border: var(--ide-edge); --input: var(--ide-edge); }
+.ide-workbench:is(.is-dark, [data-theme='GitHub Light']) :is([class^='ct-'], [class*=' ct-']):not(.ct-inline-card, .ct-inline-card *) { --foreground: var(--ide-fg); --background: var(--ide-bg); --card: var(--ide-bg); --muted: var(--ide-bar); --accent: var(--ide-bar); --selection-fill: color-mix(in oklab, var(--ide-fg) 12%, transparent); --border: var(--ide-edge); --input: var(--ide-edge); }
 .ide-workbench.is-dark :is([class^='ct-'], [class*=' ct-']):not(.ct-inline-card, .ct-inline-card *) { --background: #2b2b2b; --popover: #3c3f41; --muted-foreground: #a9b2bf; }
 .ide-workbench.is-dark { --brand-text: #6da5d9; --ring: #6da5d9; }
 .ide-workbench[data-theme='GitHub Dark'] :is([class^='ct-'], [class*=' ct-']):not(.ct-inline-card, .ct-inline-card *) { --background: var(--ide-bg); --popover: var(--ide-bar); --muted-foreground: var(--vscode-descriptionForeground); }
@@ -117,7 +117,7 @@ html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .ide-bottom > .ct-terminal { flex: 1; min-height: 0; }
 
 .ide-workbench.is-dark :is(.ct-run, .ct-run__body, .ct-run__tree, .ct-run__log, .ct-run__details, .ct-run__row, .ct-history, .ct-run__note) { background: var(--ide-bg); color: var(--ide-fg); border-color: var(--ide-edge); }
-.ide-workbench.is-dark :is(.ct-run__header, .ct-run__toolbar, .ct-run__tab, .ct-history__head, .ct-run__class) { background: var(--ide-bar); color: var(--ide-fg); border-color: var(--ide-edge); }
+.ide-workbench.is-dark :is(.ct-run__header, .ct-run__toolbar, .ct-run__tab, .ct-run__class) { background: var(--ide-bar); color: var(--ide-fg); border-color: var(--ide-edge); }
 
 /* These menus belong to the embedded editor; retain its primary Run and split actions. */
 .ide-editor .editor-actions .action-item:has(> .monaco-dropdown > .dropdown-label > .codicon-toolbar-more),

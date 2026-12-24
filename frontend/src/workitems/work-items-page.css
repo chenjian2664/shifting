@@ -5,7 +5,6 @@
 .wi-head__actions { display: flex; align-items: center; justify-content: flex-end; flex: 1; gap: var(--space-2); white-space: nowrap; container: work-actions / inline-size; }
 .wi-muted { color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .wi-mono { font-family: var(--font-mono); }
-.wi-ai { color: var(--brand-text); }
 .wi-error { margin: var(--space-2) 0; color: var(--destructive); font-size: var(--ui-font-size); }
 .wi-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); margin: var(--space-8) var(--space-4); color: var(--muted-foreground); text-align: center; }
 
@@ -16,13 +15,9 @@
 .wi-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--foreground); font: inherit; font-size: var(--ui-font-size); text-overflow: ellipsis; }
 
 .wi-new { position: relative; }
-.wi-menu { position: absolute; z-index: 20; top: calc(100% + var(--space-1-5)); right: 0; width: 300px; padding: var(--space-1-5); border: 1px solid var(--border); border-radius: var(--radius-lg);
-  background: var(--popover); box-shadow: var(--shadow-md); }
-.wi-menu button { display: flex; align-items: center; gap: var(--space-2-5); width: 100%; height: var(--control-height); padding: 0 var(--space-2-5); border: 0; border-radius: var(--control-radius);
-  background: transparent; color: var(--popover-foreground); font: var(--menu-font); text-align: left; cursor: pointer; }
-.wi-menu button:hover, .wi-menu button:focus-visible { background: var(--accent); outline: none; }
-.wi-menu small { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.wi-menu hr { margin: var(--space-1-5) var(--space-1); border: 0; border-top: 1px solid var(--border); }
+.wi-menu { position: absolute; z-index: 20; top: calc(100% + var(--space-1-5)); right: 0; width: 300px; }
+.wi-menu .wi-ai { color: var(--brand-text); }
+.wi-menu .slate-menu__item { white-space: nowrap; }
 
 .wi-count { padding: 0 var(--space-1-5); border-radius: var(--radius-full); background: color-mix(in oklch, var(--foreground) 8%, transparent); font-size: var(--font-size-sm); line-height: 18px;
   font-variant-numeric: tabular-nums; }
@@ -53,15 +48,14 @@
   border: 1px solid transparent; border-radius: var(--control-radius); background: transparent; color: var(--muted-foreground); font: var(--control-font); white-space: nowrap; cursor: pointer; }
 .wi-chip > svg { flex: none; }
 .wi-more { anchor-name: --wi-filters; }
-.wi-chip:hover, .wi-more:has(+ :popover-open) { background: var(--hover); color: var(--foreground); }
+.wi-chip:hover, .wi-more[aria-expanded="true"] { background: var(--hover); color: var(--foreground); }
 .wi-chip.is-on, .wi-more { border-color: var(--input); color: var(--foreground); }
 .wi-options .wi-chip.is-on { min-width: 0; background: var(--selection-fill); }
 .wi-options:not([popover]) .is-on .wi-chip__name { display: none; }
 .wi-chip:not(button):focus-within { border-color: var(--ring); box-shadow: 0 0 0 var(--field-focus-halo) color-mix(in oklch, var(--ring) 50%, transparent); }
 .wi-chip select { position: absolute; inset: 0; width: 100%; opacity: 0; font: inherit; cursor: pointer; }
 .wi-chip__value { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-.wi-options[popover] { position: fixed; position-anchor: --wi-filters; inset: auto; top: calc(anchor(bottom) + var(--space-1-5)); right: anchor(right); margin: 0; width: 280px; padding: var(--space-1-5);
-  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); box-shadow: var(--shadow-md); }
+.wi-options[popover] { position: fixed; position-anchor: --wi-filters; inset: auto; top: calc(anchor(bottom) + var(--space-1-5)); right: anchor(right); margin: 0; width: 280px; }
 .wi-options[popover] .wi-chip { display: flex; gap: var(--space-2); border: 0; color: var(--foreground); }
 .wi-options[popover] .wi-chip__name { margin-right: auto; }
 .wi-options[popover] .wi-chip__value { color: var(--muted-foreground); }

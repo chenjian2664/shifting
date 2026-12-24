@@ -18,7 +18,7 @@ import Avatar from '../Avatar';
 import { SourceIcon } from '../cards/Card';
 import { openActivityLink } from '../githubReference';
 import { itemRelation } from '../home/AttentionRow';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { activityVerb, METRICS, type Metric } from './activity';
 import { providerName } from '../pulls/PullRequestWorkspace';
@@ -146,15 +146,14 @@ function CirclesMenu({ member, circles, busy, onToggle, onClose }: {
   onToggle: (circle: TeamCircle, add: boolean) => void;
   onClose: () => void;
 }) {
-  const host = usePopoverDismiss(onClose, true);
-  return <div ref={host} className="cir-popover cir-menu" role="menu" aria-label="Circles for this person">
+  return <div ref={useMenu(onClose, true)} className="cir-person__menu cir-popover slate-menu" data-soft="menu" role="menu" aria-label="Circles for this person">
     {circles.map(circle => {
       const on = circle.members.some(person => person.remoteId === member.remoteId);
-      return <button type="button" key={circle.id} role="menuitemcheckbox" aria-checked={on} disabled={busy} className="cir-menu__item" onClick={() => onToggle(circle, !on)}>
+      return <button type="button" key={circle.id} role="menuitemcheckbox" aria-checked={on} disabled={busy} className="slate-menu__item" onClick={() => onToggle(circle, !on)}>
         <span className={`cir-check${on ? ' is-on' : ''}`} aria-hidden="true">{on && <Check size={12} />}</span>
-        <span className="cir-ellipsis">{circle.name}</span>
+        <span className="slate-menu__label">{circle.name}</span>
       </button>;
     })}
-    <div className="cir-menu__note">Changes apply immediately. They aren’t notified.</div>
+    <div className="slate-menu__about">Changes apply immediately. They aren’t notified.</div>
   </div>;
 }

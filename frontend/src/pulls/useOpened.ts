@@ -14,8 +14,7 @@
 import { useRef } from 'react';
 
 /**
- * Whether a menu was opened yet. A long conversation has hundreds of menus, so each is built when it first opens; then it stays,
- * to fade out as it closes.
+ * Whether a menu was opened yet. A long conversation has hundreds of menus, so each is built when it first opens; then it stays.
  */
 export function useOpened(open: boolean): boolean {
   const opened = useRef(false);

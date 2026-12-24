@@ -13,6 +13,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Check, CornerDownRight, SlidersHorizontal, Workflow, X } from 'lucide-react';
+import { useMenu } from '@shifting/ui/useMenu';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import BotFace from '../BotFace';
 import AddWork from '../agents/AddWork';
@@ -51,6 +52,7 @@ function AskBox({ target, caret }: {
   const { id } = target;
   const draft = useAskDraft(id);
   const [sharing, setSharing] = useState(false);
+  const dismissShare = usePopoverDismiss(() => setSharing(false));
   const [dictating, setDictating] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   // A card's buttons on Home stop just above this box, however tall its words make it.
@@ -146,7 +148,7 @@ function AskBox({ target, caret }: {
             onPick={({ mention }) => { keepDraft(id, { to: mention, text: named === null ? draft.text : withoutName(draft.text) }); focusComposer(); }} />}
           end={offer !== null && offer.total > 0 && <ShareButton offer={offer} off={draft.alone} open={sharing} onToggle={() => setSharing(now => !now)} />} />
         {sharing && offer !== null && offer.messages.length > 0
-          && <SharePanel offer={offer} off={draft.alone} onOff={alone => keepDraft(id, { alone })} onClose={() => setSharing(false)} />}
+          && <SharePanel ref={dismissShare} offer={offer} off={draft.alone} onOff={alone => keepDraft(id, { alone })} onClose={() => setSharing(false)} />}
       </div>
     </div>
   );
@@ -157,29 +159,25 @@ type Person = { mention: CardAgent['mention'] | null; who: Answerer; detail: str
 /** Who answers, as one button. Its list also holds what the app keeps for every message: the model it runs on, and how far a new task goes on its own. */
 function WhoAnswers({ people, who, onPick }: { people: readonly Person[]; who: Answerer; onPick: (person: Person) => void }) {
   const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const list = usePopoverDismiss(event => {
-    setOpen(false);
-    if (event.type === 'keydown') trigger.current?.focus();
-  }, true, open);
+  const menu = useMenu(() => setOpen(false), true);
   const id = useId();
-  useEffect(() => { if (open) list.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus(); }, [open, list]);
   const type = who === REVIEWER ? 'REVIEW' : 'DEVELOPMENT';
   return (
     <div className="agt-picker">
-      <button ref={trigger} type="button" className="agt-compose__chip" aria-label={`Who to ask: ${who.name}`} title="Who to ask" aria-haspopup="dialog"
+      <button type="button" className="agt-compose__chip" aria-label={`Who to ask: ${who.name}`} title="Who to ask" aria-haspopup="dialog"
         aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(now => !now)}>
         <BotFace who={who.face} size={16} /><span className="agt-compose__word is-last">{who.name}</span><Chevron open size={12} />
       </button>
-      {open && <div ref={list} id={id} className="agt-picker__card home-ask__who" role="dialog" aria-label="Who to ask">
+      {open && <div ref={menu} id={id} className="agt-picker__card home-ask__who slate-menu" data-soft="menu" role="dialog" aria-label="Who to ask">
         {people.map(person => (
-          <button key={person.who.name} type="button" className="agt-picker__row" aria-pressed={person.who === who} title={person.detail}
+          <button key={person.who.name} type="button" className="slate-menu__item" aria-pressed={person.who === who} title={person.detail}
             onClick={() => { setOpen(false); onPick(person); }}>
-            <BotFace who={person.who.face} size={16} /><span>{person.who.name}</span>
-            {person.mention !== null && <span className="agt-picker__value">@{person.mention}</span>}
-            {person.who === who && <Check size={14} className="agt-picker__check" aria-hidden="true" />}
+            <BotFace who={person.who.face} size={16} /><span className="slate-menu__label">{person.who.name}</span>
+            {person.mention !== null && <span className="slate-menu__note">@{person.mention}</span>}
+            <span className="slate-menu__check">{person.who === who && <Check aria-hidden="true" />}</span>
           </button>
         ))}
+        <hr className="slate-menu__line" />
         <div className="home-ask__run"><SlidersHorizontal size={16} aria-hidden="true" /><span>Model</span><RoleModel key={type} type={type} /></div>
         <div className="home-ask__run"><Workflow size={16} aria-hidden="true" /><span>New tasks</span><DefaultAutomation /></div>
       </div>}

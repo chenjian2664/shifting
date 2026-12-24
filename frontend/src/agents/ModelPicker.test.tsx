@@ -64,9 +64,9 @@ describe('model picker', () => {
       <ModelPickerCard view="models" models={MODELS} provider="Codex" selectedModel="gpt-5.6-sol" selectedEffort="low" onSelect={() => {}} onView={() => {}} />);
     expect(list).toContain('role="listbox"');
     // The lane heads its list, as the reference harness heads its models with the provider's name.
-    expect(list).toContain('<div class="agt-picker__heading">Codex</div>');
-    expect(list).toMatch(/<button[^>]*class="agt-picker__row is-current"[^>]*aria-selected="true"[^>]*>5\.6 Sol<svg[^>]*class="lucide lucide-check agt-picker__check"/);
-    expect(list).toContain('>5.3 Codex Spark</button>');
+    expect(list).toContain('<div class="slate-menu__heading">Codex</div>');
+    expect(list).toMatch(/<button[^>]*class="slate-menu__item"[^>]*aria-selected="true"[^>]*><span[^>]*>5\.6 Sol<\/span><span class="slate-menu__check"><svg[^>]*class="lucide lucide-check"/);
+    expect(list).toContain('>5.3 Codex Spark</span><span class="slate-menu__check"></span></button>');
     expect(list).not.toContain('Reliable.');
   });
 
@@ -74,17 +74,17 @@ describe('model picker', () => {
     const menu = renderToStaticMarkup(
       <ModelPickerCard view="menu" models={MODELS} selectedModel="gpt-5.6-sol" selectedEffort="medium" onSelect={() => {}} onView={() => {}} />);
     expect(menu).toContain('role="menu"');
-    expect(menu).toMatch(/<button type="button" role="menuitem" class="agt-picker__item"><span>Model<\/span><span class="agt-picker__value">5\.6 Sol<\/span><svg[^>]*class="[^"]*chev"/);
-    expect(menu).toMatch(/<span>Effort<\/span><span class="agt-picker__value">Medium<\/span>/);
+    expect(menu).toMatch(/<button type="button" role="menuitem" class="slate-menu__item"><span class="slate-menu__label">Model<\/span><span class="slate-menu__note">5\.6 Sol<\/span><svg[^>]*class="[^"]*chev"/);
+    expect(menu).toMatch(/<span class="slate-menu__label">Effort<\/span><span class="slate-menu__note">Medium<\/span>/);
     expect(menu).not.toContain('type="range"');
   });
 
   it('lists the effort levels of the chosen model with the current one checked', () => {
     const efforts = renderToStaticMarkup(
       <ModelPickerCard view="effort" models={MODELS} selectedModel="gpt-5.6-sol" selectedEffort="medium" onSelect={() => {}} onView={() => {}} />);
-    expect(efforts).toContain('<div class="agt-picker__heading">Effort</div>');
-    expect(efforts).toMatch(/class="agt-picker__row is-current"[^>]*aria-selected="true"[^>]*>Medium<svg[^>]*class="lucide lucide-check agt-picker__check"/);
-    expect(efforts).toContain('>Extra high</button>');
+    expect(efforts).toContain('<div class="slate-menu__heading">Effort</div>');
+    expect(efforts).toMatch(/class="slate-menu__item"[^>]*aria-selected="true"[^>]*><span[^>]*>Medium<\/span><span class="slate-menu__check"><svg[^>]*class="lucide lucide-check"/);
+    expect(efforts).toContain('>Extra high</span><span class="slate-menu__check"></span></button>');
     expect(efforts.match(/role="option"/g)).toHaveLength(5);
   });
 });

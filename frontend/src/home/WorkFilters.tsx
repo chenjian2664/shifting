@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { MenuItem, Popover } from '@shifting/jira/renderer';
 import { shortDate } from '@shifting/ui/displayText';
@@ -49,12 +49,12 @@ function dateText({ days, from, to }: Narrow): string | null {
 function FilterMenu({ name, any, value, onClear, children }: { name: string; any: string; value: string | null; onClear: () => void; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => { setOpen(false); button.current?.focus(); }, []);
+  const close = () => setOpen(false);
   return (
     <div className="jira-anchor">
       <button ref={button} type="button" className={`jira-chip-button${value === null ? '' : ' is-on'}`} aria-label={`${name}: ${value ?? any}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(now => !now)}>
         <span className="jira-chip-button__value">{value ?? any}</span>{value === null && <ChevronDown size={14} aria-hidden="true" />}</button>
-      {value !== null && <button type="button" className="mw-filter__off" aria-label={any} title={any} onClick={() => { onClear(); close(); }}><X size={14} aria-hidden="true" /></button>}
+      {value !== null && <button type="button" className="mw-filter__off" aria-label={any} title={any} onClick={() => { onClear(); close(); button.current?.focus(); }}><X size={14} aria-hidden="true" /></button>}
       {open && <Popover label={name} className="mw-filter__menu" onClose={close}>{children(close)}</Popover>}
     </div>
   );
@@ -68,7 +68,7 @@ export function StatusFilter({ groups, rows, only, onOnly }: { groups: GroupView
       {close => <>
         <MenuItem selected={only === null} onPick={() => { onOnly(null); close(); }}>Any status</MenuItem>
         {counted.filter(({ id, count }) => count > 0 || id === only).map(({ id, name, mark, count }) => (
-          <MenuItem key={id} selected={id === only} onPick={() => { onOnly(id); close(); }}>{mark}<span>{name}</span>{id !== only && <small>{count}</small>}</MenuItem>
+          <MenuItem key={id} selected={id === only} onPick={() => { onOnly(id); close(); }}>{mark}<span className="slate-menu__label">{name}</span>{id !== only && <span className="slate-menu__note">{count}</span>}</MenuItem>
         ))}
       </>}
     </FilterMenu>
@@ -82,7 +82,7 @@ export function DateFilter({ narrow, onNarrow }: { narrow: Narrow; onNarrow: (ne
   return (
     <FilterMenu name="Last changed" any="Any time" value={dateText(narrow)} onClear={() => onNarrow({ ...narrow, ...ANY_TIME })}>
       {close => <>
-        <div className="jira-menu__title">Last changed</div>
+        <div className="slate-menu__heading">Last changed</div>
         {[{ days: null, label: 'Any time' }, ...DATES].map(({ days, label }) => (
           <MenuItem key={label} selected={narrow.days === days && (days !== null || dateText(narrow) === null)} onPick={() => { onNarrow({ ...narrow, ...ANY_TIME, days }); close(); }}>{label}</MenuItem>
         ))}
@@ -97,7 +97,7 @@ export function RepositoryFilter({ rows, narrow, onNarrow }: { rows: WorkRow[]; 
   return (
     <FilterMenu name="Repository" any="All repositories" value={narrow.repo === '' ? null : repoName(narrow.repo)} onClear={() => onNarrow({ ...narrow, repo: '' })}>
       {close => ['', ...repos].map(repo => (
-        <MenuItem key={repo} selected={repo === narrow.repo} onPick={() => { onNarrow({ ...narrow, repo }); close(); }}><span className="mw-cut">{repo === '' ? 'All repositories' : repo}</span></MenuItem>
+        <MenuItem key={repo} selected={repo === narrow.repo} onPick={() => { onNarrow({ ...narrow, repo }); close(); }}>{repo === '' ? 'All repositories' : repo}</MenuItem>
       ))}
     </FilterMenu>
   );

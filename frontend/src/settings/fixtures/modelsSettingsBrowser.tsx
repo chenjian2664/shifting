@@ -201,14 +201,15 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         try {
           const model = element<HTMLButtonElement>('button[aria-label="Development model"]', view.host);
           const press = async (key: string) => {
+            document.documentElement.dataset.by = 'keys';
             document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
             await settle();
           };
           model.focus(); await press('ArrowDown');
-          const options = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]:enabled')];
+          const options = [...view.host.querySelectorAll<HTMLButtonElement>('[role="listbox"] .slate-menu__item:enabled')];
           assert(options.length > 1 && document.activeElement?.getAttribute('aria-selected') === 'true', 'The menu opens on the current model');
           await press('End');
-          assert(document.activeElement === options.at(-1), 'End reaches the final selectable model');
+          assert(document.activeElement === options.at(-1), 'End reaches the last row, which adds an API key');
           await press('ArrowDown');
           assert(document.activeElement === options[0], 'Down wraps to the first choice');
           await press('Escape');

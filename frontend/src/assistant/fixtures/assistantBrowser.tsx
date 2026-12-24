@@ -26,7 +26,7 @@ import { HOLD_MS, LINGER_MS } from '../../home/hold';
 import { forgetReminder } from '../../reviews/useReviews';
 import { AGENDA_CHANGED, useTodayAgenda, type TodayAgenda } from '../../home/useTodayAgenda';
 import '../../index.css';
-import { changeInput, controlTimers, element, runScenarios, until, showPage } from '../../fixtures/harness';
+import { changeInput, controlTimers, element, press as pressOn, runScenarios, until, showPage } from '../../fixtures/harness';
 import type { WorkItemDto } from '../../workitems/contracts';
 import { previewTask } from '../../agents/fixtures/previewBridge';
 import { uploadLine } from '../../agents/pageBlocks';
@@ -514,10 +514,10 @@ async function offersWhatEnterDoes(): Promise<void> {
     // A repository picked under the box is said in front of a task's words.
     await write('drop the old cache');
     element<HTMLButtonElement>('.ask-bar__field .agt-compose__under [aria-label^="Repository"]', view.host, 'The repository is a button under the box').click();
-    const repositories = () => view.host.querySelector('.agt-repo-card');
+    const repositories = () => view.host.querySelector('[aria-label="Choose a repository"][role="listbox"]');
     const gateway = () => [...repositories()?.querySelectorAll('button') ?? []].find(each => each.textContent?.includes('acme/gateway'));
     await until(() => gateway() !== undefined, 'It lists the watched repositories');
-    press(element('.agt-repo-card button', view.host, 'The list has its rows'), 'Escape');
+    press(element('[aria-label="Choose a repository"] [role="option"]', view.host, 'The list has its rows'), 'Escape');
     await settle();
     assert(repositories() === null && view.host.querySelector('.ask-bar__field textarea') !== null, 'Esc closes the list, and the bar stays');
     element<HTMLButtonElement>('.ask-bar__field .agt-compose__under [aria-label^="Repository"]', view.host, 'The button stays').click();
@@ -2634,7 +2634,7 @@ const askPeople = (host: ParentNode) => {
   const button = whoButton(host);
   if (button === null) return [...host.querySelectorAll<HTMLButtonElement>('.home-ask__people > button')];
   if (button.getAttribute('aria-expanded') === 'false') flushSync(() => button.click());
-  return [...host.querySelectorAll<HTMLButtonElement>('.home-ask__who > .agt-picker__row')];
+  return [...host.querySelectorAll<HTMLButtonElement>('.home-ask__who > .slate-menu__item')];
 };
 const personName = (person: HTMLElement) => (person.querySelector('span') ?? person).textContent;
 const askNames = (host: ParentNode) => {
@@ -4116,7 +4116,7 @@ async function fitsWhatIsShared(): Promise<void> {
         && lists.every(list => list.scrollWidth <= list.clientWidth + 1 && (panel.contains(list) ? list.clientHeight <= 224 && list.scrollHeight > list.clientHeight
           : list.scrollHeight <= list.clientHeight + 1)),
         `${width}: before it is sent, the list scrolls in place, and after, only the conversation does: ${[edge.left, edge.right, box.left, box.right].map(Math.round).join()} ${lists.map(list => `${list.scrollWidth}/${list.clientWidth} ${list.clientHeight}`).join(' | ')}`);
-      const past = [...view.host.querySelectorAll<HTMLElement>('.assistant-home__box *:not(.shared-talk__away)')].filter(node => node.getClientRects().length > 0
+      const past = [...view.host.querySelectorAll<HTMLElement>('.assistant-home__box *')].filter(node => node.getClientRects().length > 0
         && node.getBoundingClientRect().right > box.right + 1 && !hasClippedParent(node, view.host)).slice(0, 3).map(node => `${node.tagName}.${node.className}`);
       const bar = shareNote(view.host)?.getBoundingClientRect();
       const send = element<HTMLElement>('.assistant-home .agt-send', view.host, 'The composer can send').getBoundingClientRect();
@@ -5343,17 +5343,20 @@ async function picksWhoAnswersInTheLine(): Promise<void> {
     for (const width of ['1136px', '440px']) {
       view.host.style.maxWidth = width;
       await settle();
-      button().click();
+      pressOn(button(), 'keys');
       await until(() => list()?.querySelectorAll('.home-ask__run .agt-compose__chip').length === 3, 'The list has the provider, the model and the automation');
       const rows = [...list()?.children ?? []].map(row => Math.round(row.getBoundingClientRect().top));
       assert(document.activeElement?.getAttribute('aria-pressed') === 'true' && personName(document.activeElement as HTMLElement) === 'Assistant', 'It opens on the one who answers');
       for (const name of ['Provider: ', 'Model and effort', 'Automation: ']) {
-        element<HTMLButtonElement>(`.home-ask__run [aria-label^="${name}"]`, view.host, `The list has ${name}`).click();
+        const chip = element<HTMLButtonElement>(`.home-ask__run [aria-label^="${name}"]`, view.host, `The list has ${name}`);
+        chip.click();
         await settle();
         const card = element<HTMLElement>('.home-ask__run :is(.agt-picker__card, .agt-auto-card)', view.host, `${name} opens its choices`).getBoundingClientRect();
         const edge = view.host.getBoundingClientRect();
         assert(card.left >= edge.left && card.right <= edge.right && card.top >= 0 && card.height > 40, `${width}: ${name} stays inside: ${[card.left, card.right, card.top, edge.left, edge.right].map(Math.round).join()}`);
         assert([...list()?.children ?? []].map(row => Math.round(row.getBoundingClientRect().top)).join() === rows.join(), 'The list does not move for it');
+        chip.click();
+        await settle();
       }
       button().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       await settle();

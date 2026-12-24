@@ -72,9 +72,8 @@ export function JiraFieldControl({ at, issue: listed, field: own, bare = false, 
   const issue = store.issue(listed);
   const field = detail?.fields.find(each => each.id === own.id) ?? own;
   const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
   const name = fieldName(field);
-  const close = () => { setOpen(false); button.current?.focus(); };
+  const close = () => setOpen(false);
   const change = (values: JiraChoice[]) => store.change(at, field, values);
   const text = field.values.map(value => value.name).join(', ');
   const show = () => {
@@ -86,7 +85,7 @@ export function JiraFieldControl({ at, issue: listed, field: own, bare = false, 
   if (!field.editable && field.control !== 'JIRA') return <span className="jira-value is-fixed"><FieldValue field={field} detail={detail} issue={issue} bare={bare} /></span>;
   if (open && TYPED.has(field.control)) return <TypedField field={field} onSave={values => { setOpen(false); if (values !== null) change(values); }} />;
   return <div className="jira-anchor">
-    <button ref={button} type="button" className={`jira-value${was === null ? '' : ' is-fresh'}${bare ? ' is-bare' : ''}`} aria-label={`${name}: ${text === '' ? 'none' : text}`} aria-haspopup={TYPED.has(field.control) || field.control === 'JIRA' ? undefined : 'dialog'}
+    <button type="button" className={`jira-value${was === null ? '' : ' is-fresh'}${bare ? ' is-bare' : ''}`} aria-label={`${name}: ${text === '' ? 'none' : text}`} aria-haspopup={TYPED.has(field.control) || field.control === 'JIRA' ? undefined : 'dialog'}
       aria-expanded={field.control === 'JIRA' ? undefined : open} title={hint ?? (field.control === 'JIRA' ? `Change ${name} in Jira` : `Change ${name.toLowerCase()}${bare && text !== '' ? `: ${text}` : ''}`)} disabled={disabled} onClick={show}>
       <FieldValue field={field} detail={detail} issue={issue} bare={bare} />
       {was !== null && was !== '' && <s>{was}</s>}
@@ -172,11 +171,11 @@ function FieldMenu({ at, field, detail, issue, onChange }: { at: JiraLocation; f
     <div className="jira-field-menu__choices">
       {matches.slice(0, FIRST_CHOICES).map(choice => <MenuItem key={choice.id} selected={picked(choice.id)} onPick={() => toggle(choice)}>
         {people ? <JiraAvatar person={person(choice.id, choice.name, detail, issue)} /> : field.id === 'priority' && <JiraPriorityMark name={choice.name} />}
-        <span className="jira-cut">{choice.name}</span>{choice.note !== undefined && choice.note !== '' && !picked(choice.id) && <small>{choice.note}</small>}</MenuItem>)}
-      {field.control === 'LABELS' && label !== '' && !picked(label) && <MenuItem onPick={addLabel}><span className="jira-cut">Add “{label}”</span></MenuItem>}
-      {empties && needle === '' && <MenuItem onPick={() => onChange([])}><span className="jira-dim">{people ? 'No one' : field.control === 'SPRINT' ? 'Backlog' : 'None'}</span></MenuItem>}
-      {choices === null ? <p className="jira-menu__empty">Loading…</p> : matches.length === 0 && field.control !== 'LABELS' && !(empties && needle === '') && <p className="jira-menu__empty">{error ?? (needle === '' ? 'Jira offers nothing to choose here.' : `Nothing matches “${words.trim()}”`)}</p>}
-      {matches.length > FIRST_CHOICES && <p className="jira-menu__empty">{matches.length - FIRST_CHOICES} more: type to find them</p>}
+        <span className="slate-menu__label">{choice.name}</span>{choice.note !== undefined && choice.note !== '' && !picked(choice.id) && <span className="slate-menu__note">{choice.note}</span>}</MenuItem>)}
+      {field.control === 'LABELS' && label !== '' && !picked(label) && <MenuItem onPick={addLabel}><span className="slate-menu__label">Add “{label}”</span></MenuItem>}
+      {empties && needle === '' && <MenuItem onPick={() => onChange([])}><span className="slate-menu__label jira-dim">{people ? 'No one' : field.control === 'SPRINT' ? 'Backlog' : 'None'}</span></MenuItem>}
+      {choices === null ? <p className="slate-menu__about">Loading…</p> : matches.length === 0 && field.control !== 'LABELS' && !(empties && needle === '') && <p className="slate-menu__about">{error ?? (needle === '' ? 'Jira offers nothing to choose here.' : `Nothing matches “${words.trim()}”`)}</p>}
+      {matches.length > FIRST_CHOICES && <p className="slate-menu__about">{matches.length - FIRST_CHOICES} more: type to find them</p>}
     </div>
   </>;
 }
@@ -260,6 +259,6 @@ export function JiraFields({ at, issue, lookedAt = null, disabled = false, whole
     {first.map(row)}
     {others.length > 0 && <>{needle === '' && fold(`${others.length} more field${others.length === 1 ? '' : 's'}`, more, () => setMore(!more))}{(more || needle !== '') && others.map(row)}</>}
     {blank.length > 0 && <>{needle === '' && fold(`${blank.length} empty field${blank.length === 1 ? '' : 's'}`, empty, () => setEmpty(!empty))}{(empty || needle !== '') && blank.map(row)}</>}
-    {needle !== '' && matching.length === 0 && <p className="jira-menu__empty">No field matches “{words.trim()}”</p>}
+    {needle !== '' && matching.length === 0 && <p className="slate-menu__about">No field matches “{words.trim()}”</p>}
   </section>;
 }

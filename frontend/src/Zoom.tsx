@@ -107,7 +107,7 @@ export function useZoom(onClose: () => void, open = true): ZoomControls & { card
 
 /** The backdrop that dims the page under a card; full screen covers that page itself. */
 export function ZoomScrim({ onClose }: { onClose: () => void }) {
-  return <div className="zoom-scrim" onMouseDown={onClose} />;
+  return <div className="zoom-scrim" data-dismiss="" onMouseDown={onClose} />;
 }
 
 /** The layer's own controls, wearing the button chrome of whichever header bar draws them. */

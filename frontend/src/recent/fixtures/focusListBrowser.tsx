@@ -21,7 +21,7 @@ import { refreshRunningTasks } from '../../agents/RunningTasks';
 import { WorkList } from '../../WorkList';
 import { OPEN_AS_PAGE } from '../../workListOpening';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
-import { assert, button, changeInput, element, runScenarios, settle, textButton, until, workChipName, workRow } from '../../fixtures/harness';
+import { assert, button, changeInput, element, press, runScenarios, settle, textButton, until, workChipName, workRow } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import '../../index.css';
 
@@ -182,7 +182,7 @@ async function rowMenus() {
     assert(group('Pinned') === null, 'Pinned stays out of the list while nothing is pinned');
     const inset = (selector: string) => element(selector, group('Focus') ?? document).getBoundingClientRect().left;
     assert(inset('.slate-witem-icon') === inset('.slate-wnav-gtitle'), `Focus's heading and its row icons line up: ${inset('.slate-witem-icon')}`);
-    more('Cache Parquet footers').click(); await settle();
+    press(more('Cache Parquet footers'), 'keys'); await settle();
     assert(choices() === 'Pin|Open on GitHub|Copy link|Remove from list', `A pull request's menu: ${choices()}`);
     assert(document.activeElement?.textContent === 'Pin', `The open menu takes focus: ${document.activeElement?.textContent}`);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();

@@ -330,7 +330,7 @@ export function SplitWaitPills({ taskId, links }: { taskId: string | undefined; 
 function SplitWaitPill({ work }: { work: LinkedWorkspaceWorkDto }) {
   const { busy, error, setError, run } = useAsyncAction();
   const { open, toggle, close, host } = useHoverPopover();
-  const popover = usePopoverDismiss<HTMLDivElement>(() => { setError(null); close(); }, true, open || error !== null);
+  const dismiss = usePopoverDismiss(() => { setError(null); close(); }, true);
   const end = (action: 'continue' | 'stop') => run(async () => {
     await (action === 'continue' ? window.bridge.continueLinkedWork : window.bridge.stopWaitingLinkedWork)(work.sourceWorkspaceId, work.linkId);
     linkedWorkChanged();
@@ -344,7 +344,7 @@ function SplitWaitPill({ work }: { work: LinkedWorkspaceWorkDto }) {
         <span aria-hidden="true" />
       </button>
     </span>
-    {(open || error !== null) && <div ref={popover} className="work-live-pop agt-wait-pop" role="dialog" aria-label="Waiting">
+    {(open || error !== null) && <div ref={dismiss} className="work-live-pop agt-wait-pop slate-menu" data-soft="popover" role="dialog" aria-label="Waiting">
       <p>This task continues when {what} merges.</p>
       {error && <p role="alert" className="is-error">{error}</p>}
       <Button variant="outline" size="xs" type="button" disabled={busy} title="Run this task again now, without waiting for the merge"

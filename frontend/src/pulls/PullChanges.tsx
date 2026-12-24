@@ -685,39 +685,33 @@ export function CommitPicker({ commits, range, onChange }: {
   range: CommitRange;
   onChange: (range: CommitRange) => void;
 }) {
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const [draftRange, setDraftRange] = useState<CommitRange>(range);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
 
   useEffect(() => setDraftRange(range), [commits, range]);
 
-  const pickerRef = usePopoverDismiss<HTMLDetailsElement>(event => {
-    if (pickerRef.current) pickerRef.current.open = false;
-    if (event.type === 'keydown') pickerRef.current?.querySelector<HTMLElement>('summary')?.focus();
-  }, false, pickerOpen);
-  const closePicker = () => {
-    if (!pickerRef.current) return;
-    pickerRef.current.open = false;
-    pickerRef.current.querySelector<HTMLElement>('summary')?.focus();
-  };
+  const close = () => setOpen(false);
+  const dismiss = usePopoverDismiss(close, true);
 
   if (commits.length === 0) return null;
   const selectedCount = range === null ? commits.length : range.end - range.start + 1;
 
   return (
-    <details className="pull-commit-picker" ref={pickerRef}
-      onToggle={event => {
-        setPickerOpen(event.currentTarget.open);
-        if (event.currentTarget.open) setDraftRange(range);
-        else setExpanded(new Set());
-      }}>
-      <summary aria-label={`Choose commits, ${selectedCount} selected`} aria-description={range === null ? undefined : `${commits.length} commits in total`}>
+    <div className="pull-commit-picker">
+      <button type="button" aria-expanded={open} aria-label={`Choose commits, ${selectedCount} selected`} aria-description={range === null ? undefined : `${commits.length} commits in total`}
+        onClick={() => {
+          setOpen(!open);
+          if (open) return;
+          setDraftRange(range);
+          setExpanded(new Set());
+        }}>
         <GitCommitHorizontal size={16} aria-hidden="true" />
         <span>Commits</span>
         <span>{range === null ? selectedCount : `${selectedCount} of ${commits.length}`}</span>
         <ChevronDown size={14} aria-hidden="true" />
-      </summary>
-      <div className="pull-commit-picker__menu">
+      </button>
+      <div ref={open ? dismiss : undefined} className="pull-commit-picker__menu slate-menu" data-soft="popover" hidden={!open}>
         <button
           type="button"
           className="pull-commit-picker__all"
@@ -736,11 +730,11 @@ export function CommitPicker({ commits, range, onChange }: {
           {commits.map((commit, index) => {
             const selected = draftRange !== null && index >= draftRange.start && index <= draftRange.end;
             const { subject, body } = splitCommitMessage(commit.message);
-            const open = body !== '' && expanded.has(commit.sha);
+            const unfolded = body !== '' && expanded.has(commit.sha);
             const age = relativeTime(commit.authoredAt);
             return (
               <Fragment key={commit.sha}>
-                <label className={`pull-commit-picker__row${selected ? ' is-selected' : ''}${open ? ' is-expanded' : ''}`}
+                <label className={`pull-commit-picker__row${selected ? ' is-selected' : ''}${unfolded ? ' is-expanded' : ''}`}
                   title={subject}>
                   <input
                     type="checkbox"
@@ -753,8 +747,8 @@ export function CommitPicker({ commits, range, onChange }: {
                     <button
                       type="button"
                       className="pull-commit-picker__disclosure"
-                      aria-expanded={open}
-                      aria-label={open ? 'Hide message' : 'Show message'}
+                      aria-expanded={unfolded}
+                      aria-label={unfolded ? 'Hide message' : 'Show message'}
                       onClick={() => setExpanded(current => {
                         const next = new Set(current);
                         if (!next.delete(commit.sha)) next.add(commit.sha);
@@ -768,20 +762,20 @@ export function CommitPicker({ commits, range, onChange }: {
                   <span>{subject}</span>
                   {commit.authoredAt && <time dateTime={commit.authoredAt}>{age}</time>}
                 </label>
-                {open && <pre className="pull-commit-picker__body">{body}</pre>}
+                {unfolded && <pre className="pull-commit-picker__body">{body}</pre>}
               </Fragment>
             );
           })}
         </div>
         <div className="pull-commit-picker__actions">
-          <button type="button" onClick={closePicker}>Cancel</button>
+          <button type="button" onClick={close}>Cancel</button>
           <button type="button" className="is-primary" onClick={() => {
             if (draftRange?.start !== range?.start || draftRange?.end !== range?.end) onChange(draftRange);
-            closePicker();
+            close();
           }}>Save</button>
         </div>
       </div>
-    </details>
+    </div>
   );
 }
 

@@ -13,7 +13,7 @@
  */
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { Paperclip, Plus } from 'lucide-react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { PICKS } from './useTaskSuggestions';
 
 /** ⌘U adds files while the caret is in the composer that has `button`. */
@@ -54,10 +54,7 @@ export default function AddWork({ draft, inputRef, onDraftChange, onAttach, disa
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   useAttachKey(trigger, disabled ? undefined : onAttach);
-  const ref = usePopoverDismiss(event => {
-    setOpen(false);
-    if (event.type === 'keydown') trigger.current?.focus();
-  }, true, open);
+  const menu = useMenu(() => setOpen(false), true);
   const id = useId();
   const add = (word: string) => {
     setOpen(false);
@@ -72,15 +69,15 @@ export default function AddWork({ draft, inputRef, onDraftChange, onAttach, disa
     });
   };
   const name = onAttach === undefined ? 'Add work' : 'Add files or work';
-  return <div className="agt-picker">
+  return <div className="agt-picker" onMouseDown={event => event.stopPropagation()}>
     <button ref={trigger} type="button" className="agt-compose__chip is-icon" aria-label={name} aria-haspopup="menu"
       title={`Add ${onAttach === undefined ? '' : 'files, photos, '}a pull request, issue, ticket or work item`} aria-expanded={open} aria-controls={open ? id : undefined}
       disabled={disabled} onClick={() => setOpen(now => !now)}><Plus size={16} aria-hidden="true" /></button>
-    {open && <div ref={ref} id={id} className="agt-picker__card agt-add-card" role="menu" aria-label={name}>
-      {onAttach !== undefined && <button type="button" role="menuitem" className="agt-picker__row" onClick={() => { setOpen(false); onAttach(); }}>
-        <Paperclip size={16} aria-hidden="true" /><span>Add files or photos</span><span className="agt-picker__value">⌘U</span></button>}
-      {Object.entries(PICKS).map(([word, pick]) => <button key={word} type="button" role="menuitem" className="agt-picker__row" onClick={() => add(word)}>
-        {pick.icon}<span>{pick.label}</span><span className="agt-picker__value">{word}:</span></button>)}
+    {open && <div ref={menu} id={id} className="agt-picker__card agt-add-card slate-menu" data-soft="menu" role="menu" aria-label={name}>
+      {onAttach !== undefined && <button type="button" role="menuitem" className="slate-menu__item" onClick={() => { setOpen(false); onAttach(); }}>
+        <Paperclip aria-hidden="true" /><span className="slate-menu__label">Add files or photos</span><span className="slate-menu__note">⌘U</span></button>}
+      {Object.entries(PICKS).map(([word, pick]) => <button key={word} type="button" role="menuitem" className="slate-menu__item" onClick={() => add(word)}>
+        {pick.icon}<span className="slate-menu__label">{pick.label}</span><span className="slate-menu__note">{word}:</span></button>)}
     </div>}
   </div>;
 }

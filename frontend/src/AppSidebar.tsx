@@ -16,6 +16,7 @@ import {
   Activity, Bot, ChevronLeft, ChevronRight, ChevronsUpDown, CircleUser, Cloud, Gauge, Globe, KeyRound, FolderGit2, Keyboard, ListChecks, MessageSquare, PanelLeft,
   ScrollText, Search, Settings, Plug, Server, Smartphone, Sparkle, Sun, Tags, ToggleRight, TriangleAlert, X,
 } from 'lucide-react';
+import { useMenu } from '@shifting/ui/useMenu';
 import { JiraIcon } from '@shifting/jira/renderer';
 import { GoogleMark } from '@shifting/google/renderer';
 import { SlackMark } from './slack/SlackMark';
@@ -264,11 +265,10 @@ function WorkspaceSwitcher({ workspace }: { workspace: WorkspaceDto }) {
     window.bridge.listWorkspaces().then(list => { if (live) setAll(list); }).catch(() => { if (live) setAll(null); });
     return () => { live = false; };
   }, [open]);
+  const menu = useMenu(() => setOpen(false), true);
   const go = (hash: string) => { setOpen(false); window.location.hash = hash; };
   return (
-    <div className="app-sidebar__picker app-sidebar__switcher"
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}
-      onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+    <div className="app-sidebar__picker app-sidebar__switcher">
       <button type="button" className="app-sidebar__ws-head" aria-haspopup="listbox" aria-expanded={open}
         aria-label={`${workspace.name}, switch workspace`} title={workspace.localRepositoryPath} onClick={() => setOpen(value => !value)}>
         <HostMark className="app-sidebar__label" gitlab={workspace.hostingServer.provider === 'GITLAB'} />
@@ -277,17 +277,17 @@ function WorkspaceSwitcher({ workspace }: { workspace: WorkspaceDto }) {
         <ChevronsUpDown className="app-sidebar__fold" size={14} aria-hidden="true" />
       </button>
       {open && (
-        <div className="setw-menu is-left is-full" role="listbox" aria-label="Workspaces">
+        <div ref={menu} className="app-sidebar__workspaces slate-menu" data-soft="menu" role="listbox" aria-label="Workspaces">
           {(all ?? [workspace]).map(candidate => (
-            <button type="button" key={candidate.id} role="option" aria-selected={candidate.id === workspace.id} className="setw-menu-item"
+            <button type="button" key={candidate.id} role="option" aria-selected={candidate.id === workspace.id} className="slate-menu__item"
               onClick={() => go(workspaceRoute(candidate.id))}>
-              <RepoAvatar github={candidate.hostingServer.provider !== 'GITLAB'} owner={candidate.monitoredOwner} repo={candidate.monitoredRepo} size={19} />
-              <span className="setw-menu-label">{candidate.name}</span>
+              <RepoAvatar github={candidate.hostingServer.provider !== 'GITLAB'} owner={candidate.monitoredOwner} repo={candidate.monitoredRepo} size={16} />
+              <span className="slate-menu__label">{candidate.name}</span>
             </button>
           ))}
-          <button type="button" role="option" aria-selected={false} className="setw-menu-item" onClick={() => go('#/workspaces')}>
-            <FolderGit2 size={16} aria-hidden="true" />
-            <span className="setw-menu-label">All workspaces</span>
+          <button type="button" role="option" aria-selected={false} className="slate-menu__item" onClick={() => go('#/workspaces')}>
+            <FolderGit2 aria-hidden="true" />
+            <span className="slate-menu__label">All workspaces</span>
           </button>
         </div>
       )}

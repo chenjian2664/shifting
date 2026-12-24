@@ -369,21 +369,21 @@ export default function ReviewFindingCard({
             {closeMenu => {
               const pick = (action: () => void) => () => { closeMenu(); action(); };
               return <>
-                {actions.onNavigate !== undefined && (lines !== null || fromChanges) && <button type="button" role="menuitem" className="sm-menu__i"
-                  onClick={pick(() => actions.onNavigate?.(finding))}><Code size={14} aria-hidden="true" />{fromChanges ? 'Open in Summary' : 'View in Changes'}</button>}
-                <button type="button" role="menuitem" className="sm-menu__i" disabled={!canEdit} title={editReason} onClick={pick(edit)}>
-                  <Pencil size={14} aria-hidden="true" />Edit text before posting</button>
-                <button type="button" role="menuitem" className="sm-menu__i" disabled={!canPost}
+                {actions.onNavigate !== undefined && (lines !== null || fromChanges) && <button type="button" role="menuitem" className="slate-menu__item"
+                  onClick={pick(() => actions.onNavigate?.(finding))}><Code aria-hidden="true" />{fromChanges ? 'Open in Summary' : 'View in Changes'}</button>}
+                <button type="button" role="menuitem" className="slate-menu__item" disabled={!canEdit} title={editReason} onClick={pick(edit)}>
+                  <Pencil aria-hidden="true" />Edit text before posting</button>
+                <button type="button" role="menuitem" className="slate-menu__item" disabled={!canPost}
                   title={postReason ?? `Posts this comment on GitHub as ${viewerLogin || 'you'}`} onClick={pick(postNow)}>
-                  <ArrowUpRight size={14} aria-hidden="true" />Post now</button>
-                <div className="sm-menu__sep" />
-                {actions.onRequestFix !== undefined && <button type="button" role="menuitem" className="sm-menu__i" disabled={actionsDisabled || finding.state !== 'OPEN'}
+                  <ArrowUpRight aria-hidden="true" />Post now</button>
+                <hr className="slate-menu__line" />
+                {actions.onRequestFix !== undefined && <button type="button" role="menuitem" className="slate-menu__item" disabled={actionsDisabled || finding.state !== 'OPEN'}
                   title={disabledReason ?? (finding.state !== 'OPEN' ? 'Only an open finding can be sent to the developer' : 'Asks the developing agent to fix this')}
-                  onClick={pick(() => openComposer('fix', 'Please investigate and address this finding.'))}><Wrench size={14} aria-hidden="true" />Request fix</button>}
-                {finding.state === 'OPEN' && <button type="button" role="menuitem" className="sm-menu__i is-narrow-only" disabled={actionsDisabled} title={disabledReason}
-                  onClick={pick(() => openComposer('resolve', ''))}><CircleCheck size={14} aria-hidden="true" />Resolve…</button>}
-                <button type="button" role="menuitem" className="sm-menu__i" title="Copies this finding and its discussion as text" onClick={pick(copy)}>
-                  <Copy size={14} aria-hidden="true" />Copy conversation</button>
+                  onClick={pick(() => openComposer('fix', 'Please investigate and address this finding.'))}><Wrench aria-hidden="true" />Request fix</button>}
+                {finding.state === 'OPEN' && <button type="button" role="menuitem" className="slate-menu__item is-narrow-only" disabled={actionsDisabled} title={disabledReason}
+                  onClick={pick(() => openComposer('resolve', ''))}><CircleCheck aria-hidden="true" />Resolve…</button>}
+                <button type="button" role="menuitem" className="slate-menu__item" title="Copies this finding and its discussion as text" onClick={pick(copy)}>
+                  <Copy aria-hidden="true" />Copy conversation</button>
               </>;
             }}
           </MenuButton>

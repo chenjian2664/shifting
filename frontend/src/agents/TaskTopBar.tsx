@@ -14,7 +14,7 @@
 import { CircleQuestionMark, ListChecks, MessagesSquare, Network, Plus, X } from 'lucide-react';
 import { Button, Spinner, WorkStatus } from '@shifting/ui/slate';
 import { useCallback, useState, type ReactNode } from 'react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { errorMessage } from '../errorMessage';
 import { MoreMenu, type MoreChoice } from '../home/MoreMenu';
 import { moveTab } from '../tabNavigation';
@@ -107,17 +107,17 @@ export function AddPage({ choices, onOpen }: {
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const close = useCallback(() => { setOpen(false); setText(''); setError(null); }, []);
-  const popover = usePopoverDismiss<HTMLDivElement>(close, true, open);
+  const menu = useMenu(close, true);
   const submit = () => {
     onOpen(text.trim()).then(known => { if (known) close(); else setError('Paste a link, or owner/repo#123.'); }, failure => setError(errorMessage(failure)));
   };
   return <span className="page-tabs__add">
     <Button variant="ghost" size="icon-sm" type="button" aria-label="Open a page" title="Open a page" aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (open) close(); else setOpen(true); }}><Plus aria-hidden="true" /></Button>
-    {open && <div ref={popover} className="page-add" role="dialog" aria-label="Open a page">
-      {choices.map(choice => <button key={choice.id} type="button" className="pull-details__row" title={choice.title} onClick={() => { close(); choice.run(); }}>
-        <span className="pull-details__state">{choice.icon}</span><span className="pull-details__name">{choice.label}</span></button>)}
+    {open && <div ref={menu} className="page-add slate-menu" data-soft="menu" role="dialog" aria-label="Open a page">
+      {choices.map(choice => <button key={choice.id} type="button" className="slate-menu__item" title={choice.title} onClick={() => { close(); choice.run(); }}>
+        <span className="slate-menu__icon">{choice.icon}</span><span className="slate-menu__label">{choice.label}</span></button>)}
       <form onSubmit={event => { event.preventDefault(); if (text.trim() !== '') submit(); }}>
-        <input autoFocus={choices.length === 0} aria-label="Link or number" placeholder="Paste a link, or owner/repo#123" value={text} onChange={event => { setText(event.target.value); setError(null); }} />
+        <input type="text" autoFocus={choices.length === 0} aria-label="Link or number" placeholder="Paste a link, or owner/repo#123" value={text} onChange={event => { setText(event.target.value); setError(null); }} />
       </form>
       {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
     </div>}

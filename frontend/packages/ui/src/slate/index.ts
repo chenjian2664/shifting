@@ -13,6 +13,7 @@
  */
 
 // The Slate design system: shadcn/ui's components (license in frontend/licenses) and Slate's own state-badge, label-chip, prose, activity, question, chat and work pieces.
+import './menu.css';
 export * from './activity';
 export * from './badge';
 export * from './button';

@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { spendKey } from '@shifting/ui/usePopoverDismiss';
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 
 /** Whether a field takes words now, which a choice, a file and one that is off or only shows something don't. */
@@ -42,8 +43,10 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
     // What is there already is replaced by typing.
     if (words instanceof HTMLInputElement) words.select();
     // Its owner alone takes a dialog away. On an Escape soon after another the browser would, whatever the owner answers, so just then it may not.
+    // Held down, it answers this dialog alone, not the card behind it too. Heard first, since the owner may take the dialog away at once.
     const closedBy = dialog.getAttribute('closedby');
     const keep = () => {
+      spendKey();
       dialog.setAttribute('closedby', 'none');
       setTimeout(() => { if (closedBy === null) dialog.removeAttribute('closedby'); else dialog.setAttribute('closedby', closedBy); });
     };

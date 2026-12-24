@@ -36,7 +36,7 @@
 .sm-rail > .sm-cnt { height: auto; flex-direction: column; gap: var(--space-0-5); padding: var(--space-1); }
 
 /* Shared parts. */
-.sm-ib, .sm-ibc, .sm-tl, .sm-cnt, .sm-fold, .sm-pick, .rh__round, .bb__ver, .fc-act, .sm-menu__i { font: inherit; cursor: pointer; }
+.sm-ib, .sm-ibc, .sm-tl, .sm-cnt, .sm-fold, .sm-pick, .rh__round, .bb__ver, .fc-act { font: inherit; cursor: pointer; }
 .sm-ib { position: relative; display: inline-grid; width: 28px; height: 28px; flex: none; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-foreground); padding: 0; }
 .sm-ib:hover:not(:disabled, .is-on) { background: var(--hover); color: var(--foreground); }
 .sm-ib.is-on { background: var(--selection-fill); color: var(--foreground); }
@@ -72,18 +72,9 @@
 .sm-queued { display: inline-flex; align-items: center; gap: var(--space-1); border-radius: var(--radius-full); background: var(--fill); color: var(--muted-foreground); padding: 1px var(--space-2); font-size: var(--font-size-sm); white-space: nowrap; }
 .sm-menu-host { position: relative; display: inline-flex; flex: none; }
 /* A menu hangs from the right edge of its button, so in the review column it never reaches over the brief. */
-.sm-menu { position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: 4; min-width: 220px; max-width: min(320px, calc(100vw - 24px)); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--popover); box-shadow: var(--shadow-md); padding: var(--space-1); }
+.sm-menu { position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: 4; min-width: 220px; max-width: min(320px, calc(100vw - 24px)); }
 .sm-menu.is-left { right: auto; left: 0; }
 .sm-menu.is-up { top: auto; bottom: calc(100% + var(--space-1)); }
-.sm-menu__i { display: flex; width: 100%; min-height: 28px; align-items: center; gap: var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--foreground); padding: var(--space-1) var(--space-2); font: var(--menu-font); text-align: left; text-decoration: none; }
-.sm-menu__i:hover:not(:disabled) { background: var(--fill); }
-.sm-menu__i:disabled { color: var(--muted-foreground); cursor: default; }
-.sm-menu__i.is-danger { color: var(--destructive); }
-.sm-menu__i > svg { flex: none; }
-.sm-menu__check { display: inline-grid; width: 14px; flex: none; color: var(--foreground); }
-.sm-menu__meta { flex: none; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
-.sm-menu__sep { height: 1px; margin: var(--space-1) 0; background: var(--border); }
-.sm-menu > .sm-label { display: block; padding: var(--space-1-5) var(--space-2) var(--space-1); }
 .sm-error { color: var(--destructive); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 
 /* Review head: two rows that stay above the review column's scroll. */
@@ -163,10 +154,10 @@
 @container brief (max-width: 599px) { .bb__ver > .sm-mono { display: none; } }
 .sm-drawer { flex: none; border-bottom: 1px solid var(--border); background: var(--background); padding: var(--space-1-5) var(--space-2); }
 
-.sm-drawer .sm-menu__i:hover { background: var(--hover); }
-.sm-drawer .sm-menu__i.is-current { background: var(--selection-fill); }
-.sm-drawer .sm-menu__i > span:nth-child(2) { width: 24px; }
-.sm-drawer .sm-menu__i > .sm-mono { width: 64px; font-size: var(--code-font-size); }
+.sm-drawer > .slate-menu__item:hover { background: var(--hover); }
+.sm-drawer > .slate-menu__item[aria-selected="true"] { background: var(--selection-fill); }
+.sm-drawer > .slate-menu__item > span:nth-child(2) { width: 24px; }
+.sm-drawer > .slate-menu__item > .sm-mono { width: 64px; font-size: var(--code-font-size); }
 .sm-drawer.is-failed { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-2) var(--space-1-5) var(--space-3-5); font-size: var(--font-size-sm); }
 .sm-writing { display: flex; width: 100%; max-width: 680px; flex: 1; flex-direction: column; gap: var(--space-3); margin: 0 auto; padding: var(--space-7) var(--space-8); }
 .sm-failed { display: flex; max-width: 360px; flex-direction: column; align-items: center; gap: var(--space-2); margin: auto; padding: var(--space-6); text-align: center; }
@@ -186,9 +177,8 @@
 .sm-pick:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
 .sm-unwatched { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-3); font-size: var(--ui-font-size); }
 /* The pickers the start row borrows keep their menus and take the row's quiet look. */
-.sm-start__ctl :is(.pull-commit-picker > summary, .agt-compose__chip, .agt-picker__chip) { min-height: 24px; border: 0; background: transparent; color: var(--muted-foreground); padding: 0 var(--space-1-5); font-size: var(--font-size-sm); font-weight: 400; }
-.sm-start__ctl .pull-commit-picker > summary:hover { background: var(--hover); color: var(--foreground); }
-.sm-start__ctl .pull-commit-picker__menu { text-align: left; }
+.sm-start__ctl :is(.pull-commit-picker > button, .agt-compose__chip, .agt-picker__chip) { min-height: 24px; border: 0; background: transparent; color: var(--muted-foreground); padding: 0 var(--space-1-5); font-size: var(--font-size-sm); font-weight: 400; }
+.sm-start__ctl .pull-commit-picker > button:hover { background: var(--hover); color: var(--foreground); }
 /* The row, not each picker, holds a picker's menu: it opens under the row and within its width, so a narrow pane never cuts it. */
 .sm-row.is-start, .sm-start .sm-row { position: relative; }
 .sm-start__ctl > .agt-picker { position: static; }
@@ -261,7 +251,7 @@
 .sm-check { display: inline-flex; align-items: center; gap: var(--space-1-5); margin-right: auto; color: var(--foreground); font-size: var(--font-size-sm); }
 .cx__more.is-narrow-only, .cx__more > .is-narrow-only { display: none; }
 /* In a narrow card, Resolve moves into the menu. */
-.fc .sm-menu__i.is-narrow-only { display: none; }
+.fc .slate-menu__item.is-narrow-only { display: none; }
 @container finding (max-width: 439px) {
   .fc__body, .fc__sub { padding-right: var(--space-3); padding-left: var(--space-3); }
   .fc__foot { padding-left: var(--space-1); }
@@ -269,7 +259,7 @@
   .fc-act.is-wide-only, .cx__more > .is-wide-only, .cx.is-folded tr:nth-child(n + 7) { display: none; }
   .cx__more.is-narrow-only { display: flex; }
   .cx__more > .is-narrow-only { display: inline; }
-  .fc .sm-menu__i.is-narrow-only { display: flex; }
+  .fc .slate-menu__item.is-narrow-only { display: flex; }
 }
 
 /* The code a finding is about: Changes' own rows in a frame. */

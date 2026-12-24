@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Check, FolderGit2 } from 'lucide-react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { Chevron } from '../Chevron';
 import RepoAvatar from '../RepoAvatar';
 
@@ -29,11 +29,7 @@ export default function RepositoryPicker({ selected, none, disabled = false, onS
 }) {
   const [open, setOpen] = useState(false);
   const [choices, setChoices] = useState<RepositoryChoice[] | null>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const ref = usePopoverDismiss(event => {
-    setOpen(false);
-    if (event.type === 'keydown') trigger.current?.focus();
-  }, true, open);
+  const menu = useMenu(() => setOpen(false), true);
   const id = useId();
   useEffect(() => {
     if (!open) return;
@@ -44,7 +40,6 @@ export default function RepositoryPicker({ selected, none, disabled = false, onS
   }, [open]);
   const pick = (choice: RepositoryChoice | null) => {
     setOpen(false);
-    trigger.current?.focus();
     onSelect(choice);
   };
   const mark = (name: string, size: number) => {
@@ -52,18 +47,18 @@ export default function RepositoryPicker({ selected, none, disabled = false, onS
     return <RepoAvatar owner={owner} repo={repo} size={size} />;
   };
   return <div className="agt-picker" onMouseDown={event => event.stopPropagation()}>
-    <button ref={trigger} type="button" className="agt-compose__chip agt-repo-button" aria-label={`Repository: ${selected ?? none ?? 'none'}`} title={selected ?? none}
-      aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled} onClick={() => setOpen(now => !now)}>
+    <button type="button" className="agt-compose__chip agt-repo-button" aria-label={`Repository: ${selected ?? none ?? 'none'}`} title={selected ?? none}
+      aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled} onClick={() => setOpen(now => !now)}>
       {selected === null ? <FolderGit2 size={16} aria-hidden="true" /> : mark(selected, 16)}<span>{selected ?? none}</span><Chevron open size={12} />
     </button>
-    {open && <div ref={ref} id={id} className="agt-picker__card agt-repo-card" role="dialog" aria-label="Choose a repository">
-      {none !== undefined && <button type="button" className="agt-picker__row" onClick={() => pick(null)}>
-        <FolderGit2 size={16} aria-hidden="true" /><span>{none}</span>{selected === null && <Check size={16} className="agt-picker__check" aria-label="Chosen" />}
+    {open && <div ref={menu} id={id} className="agt-picker__card slate-menu" data-soft="menu" role="listbox" aria-label="Choose a repository">
+      {none !== undefined && <button type="button" role="option" aria-selected={selected === null} className="slate-menu__item" onClick={() => pick(null)}>
+        <FolderGit2 aria-hidden="true" /><span className="slate-menu__label">{none}</span><span className="slate-menu__check">{selected === null && <Check aria-hidden="true" />}</span>
       </button>}
-      {choices === null ? <div className="agt-picker__single" role="status">Loading repositories…</div>
-        : choices.length === 0 ? <div className="agt-picker__single">No watched repositories.</div>
-          : choices.map(choice => <button key={choice.id} type="button" className="agt-picker__row" onClick={() => pick(choice)}>
-            {mark(choice.name, 16)}<span>{choice.name}</span>{choice.name === selected && <Check size={16} className="agt-picker__check" aria-label="Chosen" />}
+      {choices === null ? <div className="slate-menu__about" role="status">Loading repositories…</div>
+        : choices.length === 0 ? <div className="slate-menu__about">No watched repositories.</div>
+          : choices.map(choice => <button key={choice.id} type="button" role="option" aria-selected={choice.name === selected} className="slate-menu__item" onClick={() => pick(choice)}>
+            {mark(choice.name, 16)}<span className="slate-menu__label">{choice.name}</span><span className="slate-menu__check">{choice.name === selected && <Check aria-hidden="true" />}</span>
           </button>)}
     </div>}
   </div>;

@@ -15,7 +15,7 @@
 import { createRoot } from 'react-dom/client';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { prDetail } from '../../pulls/fixtures/pullRequest';
-import { assert, changeInput, settle, until, element } from '../../fixtures/harness';
+import { assert, changeInput, press, settle, until, element } from '../../fixtures/harness';
 import type { Bridge } from '../../types';
 import type { EpicRecordDto, HostingProviderName, IssueCard, WorkDraftReply, WorkDraftRequest, WorkItemDto, UnifiedWorkItem, WorkItemContextLink } from '../contracts';
 import type { JiraConnection } from '../../jira/contracts';
@@ -332,7 +332,7 @@ export async function run() {
   button('Draft with agent').click();
   await until(() => selectedTab() === 'All' && document.activeElement?.getAttribute('aria-label') === 'Describe the work',
     'Draft with agent opens its page with the caret in the composer');
-  button('New').click(); await settle();
+  press(button('New'), 'keys'); await settle();
   assert(document.activeElement === button('Draft with agent'), 'New starts at the first action');
   document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
   assert(document.activeElement === button('GitHub issueexample-org/example-repo'), 'The menu supports arrow keys');

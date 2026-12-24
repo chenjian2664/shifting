@@ -17,7 +17,7 @@ import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { jiraIssueLocation, type JiraField, type JiraIssue } from '../contracts';
 import { useJiraHost } from './host';
-import { JiraStatusMark, MenuItem, Popover, StatusPill } from './parts';
+import { JiraStatusMark, MenuItem, Popover } from './parts';
 import { STATUS, useJiraTicketStates, type JiraTransition } from './ticketStore';
 
 /** A ticket's status, which moves it in Jira. A move that asks for something asks in the same menu. */
@@ -50,15 +50,15 @@ export function JiraStatusButton({ issue: listed, disabled = false, boxed = fals
       <JiraStatusMark issue={issue} /><span>{issue.status.name}</span>{sending.has(STATUS) ? <Spinner size={12} /> : <ChevronDown size={12} aria-hidden="true" />}</button>
     {open && <Popover label="Change status" className="jira-status-menu" onClose={() => show(false)}>{transition
       ? <form className="jira-transition-form" onSubmit={event => { event.preventDefault(); const payload = transitionPayload(transition.fields, fields); show(false); store.move(at, transition, payload); }}>
-        <div className="jira-menu__title">Jira asks before {transition.to.name}</div>
+        <div className="slate-menu__heading">Jira asks before {transition.to.name}</div>
         {transition.fields.some(value => value.required && !supportedTransitionField(value)) && <p className="jira-notice">This move needs fields that must be completed in Jira. <button type="button" className="jira-link" onClick={() => { void host.openInAppBrowser(issue.url); }}>Open in Jira</button></p>}
         {transition.fields.filter(supportedTransitionField).map(value => <TransitionField key={value.id} field={value} value={fields[value.id] ?? ''} onChange={text => setFields(current => ({ ...current, [value.id]: text }))} />)}
         <div className="jira-form-actions"><Button variant="ghost" size="sm" type="button" className="jira-btn" onClick={back}>Back</Button>
           <Button size="sm" type="submit" className="jira-btn is-primary" disabled={transition.fields.some(value => value.required && (!supportedTransitionField(value) || !fields[value.id]))}>{transition.name}</Button></div>
       </form>
-      : <><div className="jira-menu__title">Move in Jira to</div>
-        {moves.map(value => <MenuItem key={value.id} onPick={() => choose(value)}><StatusPill status={value.to} />{value.name !== value.to.name && <span className="jira-muted">{value.name}</span>}</MenuItem>)}
-        {moves.length === 0 && <p className="jira-menu__empty">{loading || detail === null && error === null ? 'Loading…' : error ?? 'Jira offers no moves here.'}</p>}</>}
+      : <><div className="slate-menu__heading">Move in Jira to</div>
+        {moves.map(value => <MenuItem key={value.id} onPick={() => choose(value)}><JiraStatusMark issue={{ status: value.to }} /><span>{value.to.name}</span>{value.name !== value.to.name && <span className="jira-muted">{value.name}</span>}</MenuItem>)}
+        {moves.length === 0 && <p className="slate-menu__about">{loading || detail === null && error === null ? 'Loading…' : error ?? 'Jira offers no moves here.'}</p>}</>}
     </Popover>}
   </div>;
 }

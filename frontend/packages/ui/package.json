@@ -11,6 +11,7 @@
     "./relativeTime": "./dist/relativeTime.js",
     "./CopyLinkButton": "./dist/CopyLinkButton.js",
     "./usePopoverDismiss": "./dist/usePopoverDismiss.js",
+    "./useMenu": "./dist/useMenu.js",
     "./soft": "./dist/soft.js",
     "./cards": "./dist/cards.js",
     "./cards.css": "./dist/cards.css",
@@ -35,6 +36,9 @@
       ],
       "usePopoverDismiss": [
         "dist/usePopoverDismiss.d.ts"
+      ],
+      "useMenu": [
+        "dist/useMenu.d.ts"
       ],
       "cards": [
         "dist/cards.d.ts"

@@ -189,6 +189,20 @@ const scenarios: Record<string, () => Promise<void>> = {
     assert(dialog.getAttribute('closedby') === 'any', 'and a press beside it still asks too');
     await gone();
   },
+  async 'takes one press of Escape, however long it is held'() {
+    const heard: string[] = [], hear = (event: KeyboardEvent) => { heard.push(event.key); };
+    await open(question('Delete it?'));
+    await window.pressKey('Escape');
+    await until(() => shown() === null, 'Escape closes it');
+    window.addEventListener('keydown', hear);
+    try {
+      await window.pressKey('Escape', ['isAutoRepeat']);
+      assert(heard.length === 0, 'A card behind it does not hear the key that closed it while that stays down');
+      await window.pressKey('Escape');
+      assert(heard.join() === 'Escape', 'and hears the next one');
+    }
+    finally { window.removeEventListener('keydown', hear); }
+  },
   async 'leaves a picture of itself, in its own shape'() {
     for (const dialog of [question('Delete it?'), <Dialog key="wide" wide title="Add a rule" confirmLabel="Save" onConfirm={close} onCancel={close}><p style={{ height: 200 }}>Words</p></Dialog>, <Sheet key="sheet" />]) {
       const box = await open(dialog), sheet = box.dataset.soft === 'sheet';

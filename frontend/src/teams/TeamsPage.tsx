@@ -20,6 +20,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import Toast from '../Toast';
 import { providerName, PullRequestWorkspaceProvider } from '../pulls/PullRequestWorkspace';
 import { errorMessage } from '../errorMessage';
+import { useMenu } from '@shifting/ui/useMenu';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { ago } from '@shifting/ui/relativeTime';
 import { ACTIVITY_TYPES, METRICS, membersOf, people, type ActivityType, type Metric } from './activity';
@@ -92,7 +93,7 @@ function saveAccount(accountId: number): void {
   catch { /* The page opens on the first account instead. */ }
 }
 
-/** Moves focus through a list of buttons with the arrow keys, as the circle menu and the views do. */
+/** Moves focus through a list of buttons with the arrow keys, as the views do. */
 function arrowFocus(event: ReactKeyboardEvent<HTMLElement>, keys: [string, string], select?: (button: HTMLButtonElement) => void): void {
   if (event.key !== keys[0] && event.key !== keys[1]) return;
   const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > button')];
@@ -490,27 +491,26 @@ function Switcher({ circles, current, needsOf, onSelect, onCreate, onClose }: {
   onCreate: () => void;
   onClose: () => void;
 }) {
-  const host = usePopoverDismiss(onClose, true);
   const row = (circle: TeamCircle | null) => {
     const name = circle?.name ?? 'All circles';
     const selected = (current?.id ?? null) === (circle?.id ?? null);
     const needs = needsOf(circle ? [circle] : circles);
-    return <button type="button" role="menuitemradio" aria-checked={selected} key={circle?.id ?? 'all'} title={name} className="cir-menu__item"
+    return <button type="button" role="menuitemradio" aria-checked={selected} key={circle?.id ?? 'all'} title={name} className="slate-menu__item"
       onClick={() => onSelect(circle?.id ?? null)}>
       <CircleIcon avatar={circle?.avatar ?? ALL_CIRCLES} size="dot" />
-      <span className="cir-stack"><span className="cir-menu__name">{name}</span>
-        <span className="cir-menu__meta">{circle ? `${people(circle.members.length)} · ${scopeShort(circle)}` : 'Everyone across your circles'}</span></span>
-      {needs > 0 && <span className="cir-muted" title={`${needs} ${needs === 1 ? 'needs' : 'need'} you`}>{needs}</span>}
-      <span className="cir-menu__check">{selected && <Check size={14} aria-hidden="true" />}</span>
+      <span className="slate-menu__label">{name}
+        <span className="cir-switcher__meta">{circle ? `${people(circle.members.length)} · ${scopeShort(circle)}` : 'Everyone across your circles'}</span></span>
+      {needs > 0 && <span className="slate-menu__note" title={`${needs} ${needs === 1 ? 'needs' : 'need'} you`}>{needs}</span>}
+      <span className="slate-menu__check">{selected && <Check aria-hidden="true" />}</span>
     </button>;
   };
-  return <div ref={host} className="cir-popover cir-menu cir-switcher__menu" role="menu" aria-label="Circles" onKeyDown={event => arrowFocus(event, ['ArrowUp', 'ArrowDown'])}>
-    <div className="cir-label">Circles</div>
+  return <div ref={useMenu(onClose, true)} className="cir-switcher__menu cir-popover slate-menu" data-soft="menu" role="menu" aria-label="Circles">
+    <div className="slate-menu__heading">Circles</div>
     {row(null)}
     {circles.map(row)}
-    <span className="cir-menu__rule" aria-hidden="true" />
-    <button type="button" role="menuitem" className="cir-menu__item" onClick={onCreate}><Plus size={14} aria-hidden="true" />New circle</button>
-    <div className="cir-menu__note"><LockKeyhole size={12} aria-hidden="true" />Private to you · no one is notified</div>
+    <hr className="slate-menu__line" />
+    <button type="button" role="menuitem" className="slate-menu__item" onClick={onCreate}><Plus aria-hidden="true" />New circle</button>
+    <div className="slate-menu__about cir-switcher__private"><LockKeyhole size={12} aria-hidden="true" />Private to you · no one is notified</div>
   </div>;
 }
 
@@ -520,17 +520,16 @@ function PersonFilter({ members, selected, onSelect, onClose }: {
   onSelect: (id: number | null) => void;
   onClose: () => void;
 }) {
-  const host = usePopoverDismiss(onClose, true);
-  return <div ref={host} className="cir-popover cir-menu cir-person-filter" role="listbox" aria-label="Filter by person">
-    <button type="button" role="option" aria-selected={selected === null} className="cir-menu__item" onClick={() => onSelect(null)}>
-      <span className="cir-menu__check">{selected === null && <Check size={14} aria-hidden="true" />}</span>
-      <Users size={16} aria-hidden="true" /><span>Everyone</span><span className="cir-muted">{people(members.length)}</span>
+  return <div ref={useMenu(onClose, true)} className="cir-person-filter cir-popover slate-menu" data-soft="menu" role="listbox" aria-label="Filter by person">
+    <button type="button" role="option" aria-selected={selected === null} className="slate-menu__item" onClick={() => onSelect(null)}>
+      <span className="slate-menu__check">{selected === null && <Check aria-hidden="true" />}</span>
+      <span className="slate-menu__icon"><Users aria-hidden="true" /></span><span className="slate-menu__label">Everyone</span><span className="slate-menu__note">{people(members.length)}</span>
     </button>
-    {members.map(member => <button type="button" role="option" key={member.remoteId} aria-selected={selected?.remoteId === member.remoteId} className="cir-menu__item"
+    {members.map(member => <button type="button" role="option" key={member.remoteId} aria-selected={selected?.remoteId === member.remoteId} className="slate-menu__item"
       onClick={() => onSelect(member.remoteId)}>
-      <span className="cir-menu__check">{selected?.remoteId === member.remoteId && <Check size={14} aria-hidden="true" />}</span>
-      <Avatar login={member.login} avatarUrl={member.avatarUrl} size={20} /><span className="cir-ellipsis">{member.login}</span>
-      <span className="cir-muted cir-ellipsis">{member.name !== member.login ? member.name : ''}</span>
+      <span className="slate-menu__check">{selected?.remoteId === member.remoteId && <Check aria-hidden="true" />}</span>
+      <Avatar login={member.login} avatarUrl={member.avatarUrl} size={20} /><span className="slate-menu__label">{member.login}</span>
+      <span className="slate-menu__note cir-ellipsis">{member.name !== member.login ? member.name : ''}</span>
     </button>)}
   </div>;
 }
@@ -542,9 +541,8 @@ function CoveragePopover({ coverage, refreshError, refreshing, onRefresh, onClos
   onRefresh: () => void;
   onClose: () => void;
 }) {
-  const host = usePopoverDismiss(onClose, true);
   const errors = [...(coverage?.errors ?? []), ...(refreshError ? [refreshError] : [])];
-  return <div ref={host} className="cir-popover cir-coverage" role="dialog" aria-label="Observed activity">
+  return <div ref={usePopoverDismiss(onClose, true)} className="cir-coverage cir-popover slate-menu" data-soft="popover" role="dialog" aria-label="Observed activity">
     <div className="cir-strong">Observed activity</div>
     {coverage && <p>{coverage.lastRefreshedAt ? `Last refreshed ${ago(coverage.lastRefreshedAt)}.` : 'Not collected yet.'} {coverage.membersScanned} of {coverage.memberCount} people
       and {coverage.repositoriesScanned} of {coverage.repositoryCount} repositories scanned in the latest pass.</p>}

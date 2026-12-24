@@ -44,10 +44,9 @@ function useSearched<T>(words: string, find: (words: string) => Promise<T[]>): {
 
 function Menu({ label, name, className, children }: { label: string; name: string; className?: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const close = () => { setOpen(false); button.current?.focus(); };
+  const close = () => setOpen(false);
   return <div className="jira-anchor">
-    <button ref={button} type="button" className="jira-chip-button" aria-label={`${label}: ${name}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(now => !now)}><span className="jira-chip-button__value">{name}</span><ChevronDown size={14} aria-hidden="true" /></button>
+    <button type="button" className="jira-chip-button" aria-label={`${label}: ${name}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(now => !now)}><span className="jira-chip-button__value">{name}</span><ChevronDown size={14} aria-hidden="true" /></button>
     {open && <Popover label={label} className={`jira-list-menu ${className ?? ''}`} onClose={close}>{children(close)}</Popover>}
   </div>;
 }
@@ -78,19 +77,19 @@ function WhereMenu({ tickets, close }: { tickets: JiraTickets; close: () => void
   const pick = (where: JiraWhere) => { choose(now => ({ ...now, where })); close(); };
   const on = (where: JiraWhere) => where.kind === listed.where.kind && whereName(where) === whereName(listed.where);
   const sprint = (value: JiraSprint) => <MenuItem key={value.id} selected={listed.where.kind === 'sprint' && listed.where.sprint.id === value.id} onPick={() => pick({ kind: 'sprint', sprint: value })}>
-    <span className="jira-cut">{value.name}</span><small>{sprintNote(value)}</small></MenuItem>;
+    <span className="slate-menu__label">{value.name}</span><span className="slate-menu__note">{sprintNote(value)}</span></MenuItem>;
   const wide = (kind: keyof typeof WIDE) => <MenuItem selected={on({ kind })} onPick={() => pick({ kind })}>{WIDE[kind]}</MenuItem>;
   const named = sprints.filter(value => value.name.toLowerCase().includes(needle)).slice(0, 12);
   return <>
     {!looking && <>{wide('active')}
       <div className="jira-list-menu__in">{mySprints.map(sprint)}{listed.where.kind === 'sprint' && !mySprints.some(each => listed.where.kind === 'sprint' && each.id === listed.where.sprint.id) && sprint(listed.where.sprint)}</div>
-      <hr />{wide('backlog')}{wide('any')}<hr /></>}
+      <hr className="slate-menu__line" />{wide('backlog')}{wide('any')}<hr className="slate-menu__line" /></>}
     <Find label="Find another sprint or board" value={words} onChange={setWords} />
     {looking && <div className="jira-field-menu__choices">
-      {named.length > 0 && <div className="jira-menu__title">Sprints</div>}{named.map(sprint)}
-      {boards.length > 0 && <div className="jira-menu__title">Boards</div>}
-      {boards.map(board => <MenuItem key={board.id} selected={listed.where.kind === 'board' && listed.where.board.id === board.id} onPick={() => pick({ kind: 'board', board })}><span className="jira-cut">{board.name}</span></MenuItem>)}
-      {named.length === 0 && boards.length === 0 && <p className="jira-menu__empty">{searching ? 'Looking…' : needle.length < 2 ? 'Type two letters or more' : `Nothing is named “${words.trim()}”`}</p>}
+      {named.length > 0 && <div className="slate-menu__heading">Sprints</div>}{named.map(sprint)}
+      {boards.length > 0 && <div className="slate-menu__heading">Boards</div>}
+      {boards.map(board => <MenuItem key={board.id} selected={listed.where.kind === 'board' && listed.where.board.id === board.id} onPick={() => pick({ kind: 'board', board })}><span className="slate-menu__label">{board.name}</span></MenuItem>)}
+      {named.length === 0 && boards.length === 0 && <p className="slate-menu__about">{searching ? 'Looking…' : needle.length < 2 ? 'Type two letters or more' : `Nothing is named “${words.trim()}”`}</p>}
     </div>}
   </>;
 }
@@ -107,21 +106,21 @@ function TeamMenu({ tickets, close }: { tickets: JiraTickets; close: () => void 
   const others = found.filter(each => !people.some(person => person.accountId === each.accountId));
   const count = (id: string) => issues.filter(issue => issue.assignee?.accountId === id).length;
   if (team.group !== null) {
-    return <><div className="jira-menu__title">Everyone in {team.group.name}</div><MenuItem onPick={() => { change({ group: null }); close(); }}>Use who shares my sprints instead</MenuItem></>;
+    return <><div className="slate-menu__heading">Everyone in {team.group.name}</div><MenuItem onPick={() => { change({ group: null }); close(); }}>Use who shares my sprints instead</MenuItem></>;
   }
   return <>
-    <div className="jira-menu__title">Everyone with a ticket in your active sprints</div>
+    <div className="slate-menu__heading">Everyone with a ticket in your active sprints</div>
     <div className="jira-field-menu__choices">{people.map(person => {
       const on = !team.out.includes(person.accountId);
-      return <button key={person.accountId} type="button" role="checkbox" aria-checked={on} className="jira-menu__item" onClick={() => change({ out: on ? [...team.out, person.accountId] : team.out.filter(id => id !== person.accountId) })}>
-        <span className="jira-checkbox" aria-hidden="true">{on && <Check size={12} />}</span><JiraAvatar person={person} /><span className="jira-cut">{person.displayName}{person.accountId === viewer ? ' (you)' : ''}</span>{on && count(person.accountId) > 0 && <small>{count(person.accountId)}</small>}</button>;
+      return <button key={person.accountId} type="button" role="checkbox" aria-checked={on} className="slate-menu__item" onClick={() => change({ out: on ? [...team.out, person.accountId] : team.out.filter(id => id !== person.accountId) })}>
+        <span className="jira-checkbox" aria-hidden="true">{on && <Check size={12} />}</span><JiraAvatar person={person} /><span className="slate-menu__label">{person.displayName}{person.accountId === viewer ? ' (you)' : ''}</span>{on && count(person.accountId) > 0 && <span className="slate-menu__note">{count(person.accountId)}</span>}</button>;
     })}</div>
-    {people.length === 0 && <p className="jira-menu__empty">You have no ticket in an active sprint. Add people here instead.</p>}
-    <hr />
+    {people.length === 0 && <p className="slate-menu__about">You have no ticket in an active sprint. Add people here instead.</p>}
+    <hr className="slate-menu__line" />
     <Find label="Add someone else" value={words} onChange={setWords} />
-    {others.map(person => <MenuItem key={person.accountId} onPick={() => { change({ added: [...team.added, person], out: team.out.filter(id => id !== person.accountId) }); setWords(''); }}><JiraAvatar person={person} /><span className="jira-cut">{person.displayName}</span></MenuItem>)}
-    {words.trim().length >= 2 && others.length === 0 && <p className="jira-menu__empty">{searching ? 'Looking…' : `No one is named “${words.trim()}”`}</p>}
-    {words === '' && teams.length > 0 && (groups ? <><div className="jira-menu__title">Teams your tickets name</div>{teams.map(group => <MenuItem key={group.id} onPick={() => { change({ group }); close(); }}><span className="jira-cut">{group.name}</span></MenuItem>)}</>
+    {others.map(person => <MenuItem key={person.accountId} onPick={() => { change({ added: [...team.added, person], out: team.out.filter(id => id !== person.accountId) }); setWords(''); }}><JiraAvatar person={person} /><span className="slate-menu__label">{person.displayName}</span></MenuItem>)}
+    {words.trim().length >= 2 && others.length === 0 && <p className="slate-menu__about">{searching ? 'Looking…' : `No one is named “${words.trim()}”`}</p>}
+    {words === '' && teams.length > 0 && (groups ? <><div className="slate-menu__heading">Teams your tickets name</div>{teams.map(group => <MenuItem key={group.id} onPick={() => { change({ group }); close(); }}><span className="slate-menu__label">{group.name}</span></MenuItem>)}</>
       : <MenuItem onPick={() => setGroups(true)}>Use a Jira team instead</MenuItem>)}
   </>;
 }
@@ -156,10 +155,10 @@ export function JiraListTools({ tickets }: { tickets: JiraTickets }) {
     <div className="jira-anchor">
       <Button variant="ghost" size="icon-sm" type="button" aria-label="More for Jira" title="More" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(now => !now)}><Ellipsis aria-hidden="true" /></Button>
       {open && <Popover label="More for Jira" className="jira-list-menu is-tools" onClose={close}>
-        {sites.length > 1 && <><div className="jira-menu__title">Site</div>{sites.map(value => <MenuItem key={value.key} selected={value.connection.id === connection.id && value.site.id === site.id} onPick={() => { close(); tickets.chooseSite({ connectionId: value.connection.id, cloudId: value.site.id }); }}>
-          <span className="jira-cut">{jiraSiteDomain(value.site)}</span><small className="jira-cut">{jiraAccountLabel(value.connection)}</small></MenuItem>)}<hr /></>}
-        <MenuItem onPick={() => { close(); void host.openInAppBrowser(board === null ? base : `${base}/secure/RapidBoard.jspa?rapidView=${board}`); }}><ExternalLink size={14} aria-hidden="true" />Open {board === null ? '' : 'the board '}in Jira</MenuItem>
-        <MenuItem onPick={() => { close(); window.location.hash = host.settingsUrl; }}><Settings size={14} aria-hidden="true" />Manage accounts</MenuItem>
+        {sites.length > 1 && <><div className="slate-menu__heading">Site</div>{sites.map(value => <MenuItem key={value.key} selected={value.connection.id === connection.id && value.site.id === site.id} onPick={() => { close(); tickets.chooseSite({ connectionId: value.connection.id, cloudId: value.site.id }); }}>
+          <span className="slate-menu__label">{jiraSiteDomain(value.site)}</span><span className="slate-menu__note">{jiraAccountLabel(value.connection)}</span></MenuItem>)}<hr className="slate-menu__line" /></>}
+        <MenuItem onPick={() => { close(); void host.openInAppBrowser(board === null ? base : `${base}/secure/RapidBoard.jspa?rapidView=${board}`); }}><ExternalLink aria-hidden="true" />Open {board === null ? '' : 'the board '}in Jira</MenuItem>
+        <MenuItem onPick={() => { close(); window.location.hash = host.settingsUrl; }}><Settings aria-hidden="true" />Manage accounts</MenuItem>
       </Popover>}
     </div>
   </>;

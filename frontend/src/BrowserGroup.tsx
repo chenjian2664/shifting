@@ -14,7 +14,7 @@
 import { moveTab } from './tabNavigation';
 import { useEffect, useState, type DragEvent } from 'react';
 import { Button, Spinner } from '@shifting/ui/slate';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { ChevronDown, Columns2, Ellipsis, EyeOff, FolderPlus, Layers, LogIn, Pencil, Plus, Radio, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PageIcon } from './BrowserTiles';
@@ -100,7 +100,7 @@ export function GroupRail({ group, activeId, menuOf, onMenuOf: setMenuOf, removi
   onError: (message: string) => void;
 }) {
   const { space, pages, loose } = group;
-  const menuHost = usePopoverDismiss<HTMLDivElement>(() => setMenuOf(null), true, menuOf !== null);
+  const menu = useMenu(() => setMenuOf(null), true);
   const full = pages.length >= GROUP_PAGE_LIMIT;
   // ponytail: the group's own menu (rename, beside the app, remove) stays on its row in the app rail.
   return <nav className="group-rail" aria-label={`${space.name} pages`}>
@@ -120,10 +120,10 @@ export function GroupRail({ group, activeId, menuOf, onMenuOf: setMenuOf, removi
             onContextMenu={event => { event.preventDefault(); setMenuOf(tab.id); }}>
             <PageMark tab={tab} />
           </button>
-          {menuOf === tab.id && <div ref={menuHost} className="page-menu group-rail__menu" role="menu" aria-label={name}>
-            <div className="page-menu__heading" role="presentation">Type</div>
+          {menuOf === tab.id && <div ref={menu} className="group-rail__menu page-menu slate-menu" data-soft="menu" role="menu" aria-label={name}>
+            <div className="slate-menu__heading" role="presentation">Type</div>
             <TypeItems tab={tab} run={run} onDone={() => setMenuOf(null)} />
-            <div className="page-menu__sep" role="separator" />
+            <hr className="slate-menu__line" />
             <MenuItem icon={<Trash2 size={14} />} label="Remove from group" onSelect={() => { setMenuOf(null); setRemoving(tab); }} />
           </div>}
         </span>;
@@ -149,7 +149,7 @@ export function GroupRail({ group, activeId, menuOf, onMenuOf: setMenuOf, removi
 /** A Slack page's type and how it stands, at the end of the address bar; it opens the page's Type choice. */
 export function TypeChip({ tab, open, onOpen, run }: { tab: InAppBrowserTab; open: boolean; onOpen: (open: boolean) => void; run: (action: Promise<void>) => void }) {
   const state = groupPageState(tab);
-  const host = usePopoverDismiss<HTMLDivElement>(() => onOpen(false), true, open);
+  const menu = useMenu(() => onOpen(false), true);
   const label = PAGE_TYPES[tab.type].label;
   return <span className="type-chip__host">
     <button type="button" className={`type-chip${open ? ' is-open' : ''}`} aria-haspopup="menu" aria-expanded={open}
@@ -159,7 +159,7 @@ export function TypeChip({ tab, open, onOpen, run }: { tab: InAppBrowserTab; ope
       <span className="type-chip__words">{label}{state !== null && <span className="type-chip__state">· {STATE_LABEL[state]}</span>}</span>
       <ChevronDown size={12} aria-hidden="true" />
     </button>
-    {open && <div ref={host} className="page-menu type-chip__menu" role="menu" aria-label="Type"><TypeItems tab={tab} run={run} onDone={() => onOpen(false)} /></div>}
+    {open && <div ref={menu} className="type-chip__menu page-menu slate-menu" data-soft="menu" role="menu" aria-label="Type"><TypeItems tab={tab} run={run} onDone={() => onOpen(false)} /></div>}
   </span>;
 }
 
@@ -352,15 +352,15 @@ export function GroupCards({ groups, onOpen }: { groups: BrowserGroup[]; onOpen:
 export function AddToGroup({ page, groups, onAdded }: { page: RecentWebPage; groups: BrowserGroup[]; onAdded: (action: Promise<void>) => void }) {
   const [open, setOpen] = useState(false);
   const [making, setMaking] = useState(false);
-  const menuHost = usePopoverDismiss<HTMLDivElement>(() => setOpen(false), true, open);
+  const menu = useMenu(() => setOpen(false), true);
   return <span className="web-recent__add" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
     <Button variant="ghost" size="sm" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Add ${page.title || page.url} to a group`}
       onClick={() => setOpen(!open)}><FolderPlus size={14} aria-hidden="true" />Add to group</Button>
-    {open && <div ref={menuHost} className="page-menu" role="menu" aria-label="Add to group">
+    {open && <div ref={menu} className="web-recent__menu page-menu slate-menu" data-soft="menu" role="menu" aria-label="Add to group">
       {groups.map(({ space, pages }) => <MenuItem key={space.id} icon={<GroupTile pages={pages} />} label={space.name}
         detail={`${pages.length} of ${GROUP_PAGE_LIMIT}`} disabled={pages.length >= GROUP_PAGE_LIMIT}
         onSelect={() => { setOpen(false); onAdded(window.bridge.addBrowserGroupPage(space.id, page.url, typeFor(page.url))); }} />)}
-      {groups.length > 0 && <div className="page-menu__sep" role="separator" />}
+      {groups.length > 0 && <hr className="slate-menu__line" />}
       <MenuItem icon={<Plus size={14} />} label="New group…" disabled={groups.length >= GROUP_LIMIT}
         detail={groups.length >= GROUP_LIMIT ? `${GROUP_LIMIT} is the most` : undefined} onSelect={() => { setOpen(false); setMaking(true); }} />
     </div>}
@@ -402,9 +402,7 @@ export function GroupRow({ group, active, expanded, onOpen, onBeside, onError, o
   };
   const [menu, setMenu] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const menuHost = usePopoverDismiss<HTMLDivElement>(() => setMenu(false), true, menu);
-  // The column cuts off whatever is wider than itself, so the menu opens in the top layer, beside the row.
-  useEffect(() => { if (menu) menuHost.current?.showPopover(); }, [menu, menuHost]);
+  const choices = useMenu(() => setMenu(false), true);
   const rename = useRenameDraft(space.name, name => void window.bridge.renameBrowserSpace(space.id, name).catch(cause => onError(message(cause, 'Unable to rename the group.'))));
   const { signedOut, unread, ring } = groupState(pages);
   const tip = [space.name, `${pages.length} of ${GROUP_PAGE_LIMIT} pages`, ...unread.map(tab => `${groupPageName(tab)}: ${unreadOf(tab)} new`),
@@ -419,12 +417,13 @@ export function GroupRow({ group, active, expanded, onOpen, onBeside, onError, o
         <span className={`browser-rail__icon group-row__icon${ring}`}><GroupTile pages={pages} /></span>
         {expanded && <span className="browser-rail__label">{space.name}</span>}
       </button>}
-    {expanded && !rename.editing && <button type="button" className="browser-rail__tool" aria-label={`${space.name} group menu`} aria-expanded={menu}
+    {expanded && !rename.editing && <button type="button" className="browser-rail__tool" aria-label={`${space.name} group menu`} aria-haspopup="menu" aria-expanded={menu}
       onClick={() => setMenu(open => !open)}><Ellipsis size={14} /></button>}
-    {menu && <div ref={menuHost} className="page-menu group-menu" role="menu" popover="manual" aria-label={`${space.name} group`}>
+    {/* The column cuts off whatever is wider than itself, so the menu opens in the top layer, beside the row. */}
+    {menu && <div ref={choices} className="group-menu slate-menu" data-soft="menu" role="menu" popover="manual" aria-label={`${space.name} group`}>
       <MenuItem icon={<Columns2 size={14} />} label="Open beside the app" disabled={pages.length === 0} onSelect={() => { setMenu(false); onBeside(); }} />
       <MenuItem icon={<Pencil size={14} />} label="Rename" onSelect={() => { setMenu(false); rename.start(); }} />
-      <div className="page-menu__sep" role="separator" />
+      <hr className="slate-menu__line" />
       <MenuItem icon={<Trash2 size={14} />} label="Remove group" disabled={pages.length > 0}
         detail={pages.length > 0 ? `Remove its ${pages.length === 1 ? 'page' : `${pages.length} pages`} first` : undefined}
         onSelect={() => { setMenu(false); setRemoving(true); }} />

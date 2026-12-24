@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { CircleAlert, CircleMinus, Lock, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { useCallback, useState, type ReactNode } from 'react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useState, type ReactNode } from 'react';
+import { useMenu } from '@shifting/ui/useMenu';
 
 export type TileTone = 'info' | 'ok' | 'bad' | 'warn' | 'orange' | 'neutral';
 
@@ -64,12 +64,12 @@ export function MenuButton({ button, label, title, up = false, left = false, wid
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  const menu = usePopoverDismiss(close, true, open);
+  const close = () => setOpen(false);
+  const menu = useMenu(close, true);
   return <span className="sm-menu-host">
     <button type="button" className={button.className} aria-label={label} title={title} aria-haspopup="menu" aria-expanded={open}
       onClick={() => { if (!open) onOpen?.(); setOpen(!open); }}>{button.content}</button>
-    {open && <div ref={menu} className={`sm-menu${up ? ' is-up' : ''}${left ? ' is-left' : ''}`} role="menu" style={width === undefined ? undefined : { width }}>
+    {open && <div ref={menu} className={`sm-menu slate-menu${up ? ' is-up' : ''}${left ? ' is-left' : ''}`} data-soft="menu" role="menu" aria-label={label} style={width === undefined ? undefined : { width }}>
       {children(close)}
     </div>}
   </span>;

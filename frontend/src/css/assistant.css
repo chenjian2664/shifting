@@ -1535,12 +1535,9 @@
 /* Who answers, and under a line what runs for every message. Its rows keep their height while their choices are read, so none moves under
    the pointer. */
 .agt-compose .home-ask__who { --list-width: 320px; max-height: none; overflow: visible; }
-.home-ask__who > .agt-picker__row { gap: var(--space-2-5); }
-.home-ask__who .agt-picker__value + .agt-picker__check { margin-left: 0; }
-.home-ask__run { display: flex; min-width: 0; min-height: 36px; align-items: center; justify-content: flex-end; padding-left: var(--space-3); color: var(--foreground); font: var(--menu-font); }
+.home-ask__run { display: flex; min-width: 0; min-height: 36px; align-items: center; justify-content: flex-end; padding-left: var(--space-2); color: var(--foreground); font: var(--menu-font); }
 .home-ask__run > svg { flex: none; color: var(--muted-foreground); }
-.home-ask__run > span { flex: 1; margin-left: var(--space-2-5); white-space: nowrap; }
-.agt-picker__row + .home-ask__run { margin-top: var(--space-1); border-top: 1px solid var(--border); padding-top: var(--space-1); }
+.home-ask__run > span { flex: 1; margin-left: var(--space-2); white-space: nowrap; }
 /* A choice opens beside the list, or over it where there is no room beside it. */
 .agt-compose .home-ask__run :is(.agt-picker__card, .agt-auto-card) { right: calc(100% + var(--space-1-5)); bottom: -1px; left: auto; max-width: none; }
 @container thin (max-width: 680px) {

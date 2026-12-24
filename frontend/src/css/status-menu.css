@@ -24,10 +24,8 @@ button.status-menu__button:is(:hover, [aria-expanded="true"]):not(:disabled) { b
 button.status-menu__button:disabled { opacity: .6; cursor: default; }
 .status-menu__button > svg { width: 14px; height: 14px; flex: none; }
 .status-menu__button > svg:nth-child(3) { margin-right: -2px; }
-.status-menu__list { position: absolute; z-index: 30; top: calc(100% + var(--space-1)); left: 0; width: 192px; box-sizing: border-box; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); box-shadow: var(--shadow-md); color: var(--foreground); }
-.status-menu__check, .status-menu__mark { display: grid; width: 16px; height: 16px; flex: none; place-items: center; color: var(--muted-foreground); }
-.status-menu__check > svg, .status-menu__mark > svg { width: 16px; height: 16px; }
+.status-menu__list { position: absolute; z-index: 30; top: calc(100% + var(--space-1)); left: 0; width: 192px; }
 .status-menu__mark.is-open { color: var(--success-text); }
 .status-menu__mark.is-merged { color: var(--merged-text); }
 .status-menu__mark.is-closed { color: var(--closed); }
-.status-menu > .pr-people-picker { top: calc(100% + var(--space-1)); width: 384px; }
+.status-menu > .slate-menu.pr-people-picker { top: calc(100% + var(--space-1)); width: 384px; }

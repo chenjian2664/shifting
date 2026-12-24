@@ -13,9 +13,9 @@
  */
 import { Button, SegmentedControl } from '@shifting/ui/slate';
 import { Check, ChevronDown, Plus, X } from 'lucide-react';
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useId, useRef, useState } from 'react';
 import { useConfirm, useModalDialog } from '../useModalDialog';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { formatMinuteOfDay, MINUTE_OPTIONS } from './model';
 import '../css/confirm-dialog.css';
 
@@ -51,10 +51,7 @@ export type PillOption = {
   description?: string;
 };
 
-/**
- * Button plus popover list with tick marks. Closing on any outside mousedown is
- * how every other menu in this app behaves, so the same listener is used here.
- */
+/** A button that says what is chosen, and its list with tick marks. */
 export function SelectPill({ value, label, icon, options, ariaLabel, quiet, disabled, wide, align, footer, onSelect }: {
   value: string;
   label: string;
@@ -69,93 +66,65 @@ export function SelectPill({ value, label, icon, options, ariaLabel, quiet, disa
   onSelect: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-
-  const trigger = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
-  const wrap = usePopoverDismiss(event => {
-    if (event.type === 'keydown') close();
-    else setOpen(false);
-  }, false, open);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    trigger.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const selected = list.current?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]:enabled');
-    (selected ?? list.current?.querySelector<HTMLButtonElement>('[role="option"]:enabled'))?.focus();
-  }, [open]);
+  const menu = useMenu(() => setOpen(false), true);
+  // The list hangs from the button, so a button half out of view comes into it first.
+  const show = (button: HTMLButtonElement) => { button.scrollIntoView({ block: 'nearest', inline: 'nearest' }); setOpen(true); };
 
   let lastGroup: string | undefined;
   return (
-    <div className="setw-pill-wrap" ref={wrap} onBlur={event => {
-      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }}>
+    <div className="setw-pill-wrap">
       <button
-        ref={trigger}
         type="button"
         aria-haspopup="listbox"
         aria-controls={open ? listId : undefined}
         onKeyDown={event => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
           event.preventDefault();
-          setOpen(true);
+          show(event.currentTarget);
         }}
         className={`setw-pill${quiet === true ? ' is-quiet' : ''}`}
         aria-label={ariaLabel}
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen(current => !current)}
+        onClick={event => { if (open) setOpen(false); else show(event.currentTarget); }}
       >
         {icon}
         <span className="setw-pill-label">{label}</span>
         <ChevronDown size={12} color="var(--muted-foreground)" />
       </button>
       {open && (
-        <div className={`setw-menu${wide === true ? ' is-wide' : ''}${align === 'left' ? ' is-left' : ''}`}
-          ref={list} id={listId} role="listbox" aria-label={ariaLabel}
-          onKeyDown={event => {
-            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-            const choices = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]:enabled')];
-            const at = choices.findIndex(choice => choice === event.target);
-            if (at < 0) return;
-            event.preventDefault();
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1
-              : at + (event.key === 'ArrowDown' ? 1 : -1);
-            choices[(next + choices.length) % choices.length].focus();
-          }}>
+        <div className={`setw-menu slate-menu${wide === true ? ' is-wide' : ''}${align === 'left' ? ' is-left' : ''}`} data-soft="menu"
+          ref={menu} id={listId} role="listbox" aria-label={ariaLabel}>
           {options.map(option => {
             const heading = option.group !== undefined && option.group !== lastGroup
-              ? <div className="setw-menu-group" key={`${option.group}-heading`}>{option.group}</div>
+              ? <div className="slate-menu__heading">{option.group}</div>
               : null;
             lastGroup = option.group;
             return (
-              <div key={option.value}>
+              <Fragment key={option.value}>
                 {heading}
                 <button
                   type="button"
                   role="option"
                   tabIndex={-1}
                   aria-selected={option.value === value}
-                  className="setw-menu-item"
+                  className="slate-menu__item"
                   disabled={option.disabled}
                   title={option.disabledReason}
-                  onClick={() => { onSelect(option.value); close(); }}
+                  onClick={() => { onSelect(option.value); setOpen(false); }}
                 >
                   {option.icon}
-                  <span className="setw-menu-label">{option.label}
+                  <span className="slate-menu__label">{option.label}
                     {option.description !== undefined && <span className="setw-menu-desc">{option.description}</span>}</span>
-                  {option.note !== undefined && <span className="setw-menu-note">{option.note}</span>}
-                  <span className="setw-menu-tick">{option.value === value ? <Check size={12} /> : null}</span>
+                  {option.note !== undefined && <span className="slate-menu__note">{option.note}</span>}
+                  <span className="slate-menu__check">{option.value === value && <Check aria-hidden="true" />}</span>
                 </button>
-              </div>
+              </Fragment>
             );
           })}
           {footer !== undefined && <>
-            <div className="setw-menu-divider" />
+            <hr className="slate-menu__line" />
             <div onClick={() => setOpen(false)} role="presentation">{footer}</div>
           </>}
         </div>

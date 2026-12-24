@@ -271,8 +271,8 @@ export async function runArchivedCodeScenarios(): Promise<{ name: string; error?
     assert(!host.querySelector('.ct-run__mode') && !host.querySelector('[aria-label="Debug tests"]'), 'There is one Run results panel');
     const historyButton = fixtureElement<HTMLButtonElement>('.ct-run__history', panel(), 'History button must remain available');
     flushSync(() => historyButton.click()); await settle();
-    assert(panel().querySelectorAll('.ct-history__row').length === 4, 'Run history retains all previous execution results');
-    const previous = [...panel().querySelectorAll<HTMLButtonElement>('.ct-history__row')].find(button => button.textContent?.includes('#1'));
+    assert(panel().querySelectorAll('.ct-history .slate-menu__item').length === 4, 'Run history retains all previous execution results');
+    const previous = [...panel().querySelectorAll<HTMLButtonElement>('.ct-history .slate-menu__item')].find(button => button.textContent?.includes('#1'));
     assert(previous, 'The oldest run remains selectable'); previous.click(); await settle();
     assert(panel().querySelector('[role="treeitem"]')?.textContent?.includes('run-oldTest'), 'Passing tests are visible by default');
     const readsBeforeRefresh = historyReads;

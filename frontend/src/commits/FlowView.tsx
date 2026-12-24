@@ -104,7 +104,7 @@ export default function FlowView({
     return () => { active = false; };
   }, [workspaceId, setError]);
 
-  const prPopover = usePopoverDismiss(() => setPrPanel(false), false, prPanel);
+  const dismiss = usePopoverDismiss(() => setPrPanel(false), true);
 
   const items: FlowItem[] = useMemo(() => preview.commits.map(commit => {
     const already = commit.alreadyOnTarget;
@@ -235,12 +235,12 @@ export default function FlowView({
             placeholder="Filter commits by title…"
             onChange={event => setFilter(event.target.value)}
           />
-          <div ref={prPopover} className="cmt-pr-skip" onMouseDown={event => event.stopPropagation()}>
+          <div className="cmt-pr-skip">
             <button type="button" aria-expanded={prPanel} onClick={() => setPrPanel(open => !open)}>
               Skip by pull request <span className="cmt-pr-skip-count">{skippedPrs.size}</span>
             </button>
             {prPanel && (
-              <div className="cmt-pr-panel">
+              <div ref={dismiss} className="cmt-pr-panel slate-menu" data-soft="popover">
                 <div className="cmt-pr-panel-search">
                   <input
                     value={prSearch}

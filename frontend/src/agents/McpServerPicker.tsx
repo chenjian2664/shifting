@@ -33,18 +33,14 @@ export default function McpServerPicker({ workspaceId, laneId, selected, onChang
     onOpenChange?.(next);
   };
   const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const ref = usePopoverDismiss(event => {
-    setOpen(false);
-    if (event.type === 'keydown') trigger.current?.focus();
-  }, true, open);
+  const dismiss = usePopoverDismiss(() => setOpen(false), true);
   return <div className="agt-picker" onMouseDown={e => e.stopPropagation()}>
-    <button ref={trigger} type="button" className="agt-compose__chip agt-mcp-chip" aria-label={`MCP servers, ${selected.length} selected`}
+    <button type="button" className="agt-compose__chip agt-mcp-chip" aria-label={`MCP servers, ${selected.length} selected`}
       title={selected.length === 0 ? 'MCP servers' : `MCP servers: ${selected.length} on`} aria-haspopup="dialog"
       aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled} onClick={() => setOpen(!open)}>
       <Plug size={16} aria-hidden="true" />{selected.length > 0 && selected.length}
     </button>
-    {open && <div ref={ref} id={id} role="dialog" aria-label="MCP servers for this task" className="agt-picker__card agt-mcp-picker">
+    {open && <div ref={dismiss} id={id} role="dialog" aria-label="MCP servers for this task" className="agt-picker__card agt-mcp-picker slate-menu" data-soft="popover">
       <PickerCard workspaceId={workspaceId} laneId={laneId} selected={selected} onChange={onChange} disabled={disabled} />
     </div>}
   </div>;

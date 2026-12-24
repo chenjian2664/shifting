@@ -24,26 +24,17 @@
 button.shared-talk__button, .shared-talk__count { cursor: pointer; }
 button.shared-talk__button:hover, .shared-talk__count:hover { background: var(--hover); color: var(--foreground); }
 
-.shared-talk__away { position: fixed; z-index: 5; inset: 0; padding: 0; border: 0; background: transparent; cursor: default; }
-
 /* Under the box it belongs to, which is the nearest one with a position. */
-.shared-talk__panel {
+.slate-menu.shared-talk__panel {
   position: absolute;
   z-index: 6;
   top: calc(100% + var(--space-1-5));
   right: var(--space-3);
   display: flex;
   width: min(400px, calc(100% - 24px));
-  box-sizing: border-box;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--popover);
-  box-shadow: var(--shadow-xl);
-  color: var(--foreground);
-  font-size: var(--ui-font-size);
+  padding: 0;
   line-height: 22px;
-  text-align: left;
 }
 
 .shared-talk__panel > p { margin: 0; padding: var(--space-2-5) var(--space-3) var(--space-1); color: var(--muted-foreground); }
@@ -106,7 +97,6 @@ button.shared-talk__button:hover, .shared-talk__count:hover { background: var(--
 
 /* A thread's card cuts off what runs past it, so the list opens in place. */
 .pr-private-people { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1-5); padding-bottom: var(--space-1-5); }
-:is(.pr-private-people, .thread-desk .agt-compose) > .shared-talk__away { display: none; }
 :is(.pr-private-people, .thread-desk .agt-compose) > .shared-talk__panel { position: static; width: 100%; box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -300,7 +300,6 @@ describe('agent task layout', () => {
 
   it('positions the composer picker by surface, and names models the short way', () => {
     expect(declarations('.agt-picker__card')).toContain('bottom: calc(100% + var(--space-2))');
-    expect(declarations('.agt-picker__card')).toContain('border-radius: var(--radius-xl)');
     // Every page docks its composer at the bottom, so the pickers open upward everywhere.
     expect(declarations('.agt-dock')).toEqual(expect.arrayContaining(['position: sticky', 'bottom: 0']));
     expect(displayModelName('GPT-5.6-Sol')).toBe('5.6 Sol');

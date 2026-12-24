@@ -1,0 +1,38 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Every menu and list of choices has this box and these rows. What is a menu's own, such as its width or a search field, stays in its own styles.
+   How it comes and goes is in css/motion.css; what its keys and the pointer do is in useMenu.ts, which lights one row at a time. */
+.slate-menu { box-sizing: border-box; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); box-shadow: var(--shadow-lg);
+  color: var(--popover-foreground); font: var(--menu-font); text-align: left; }
+/* It takes the keyboard when it opens; its lit row shows where that is. */
+.slate-menu:focus-visible, .slate-menu__item:focus-visible { outline: none; }
+.slate-menu__item { display: flex; width: 100%; min-height: 32px; box-sizing: border-box; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-1-5) var(--space-2); border: 0;
+  border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.slate-menu__item[data-lit] { background: var(--selection-fill); }
+.slate-menu__item:is(:disabled, [aria-disabled='true']) { opacity: 0.5; cursor: default; }
+.slate-menu__icon { display: grid; width: 16px; flex: none; place-items: center; }
+.slate-menu__icon, .slate-menu__item > svg { color: var(--muted-foreground); }
+.slate-menu__item > svg, :is(.slate-menu__icon, .slate-menu__check) > svg { width: 16px; height: 16px; flex: none; }
+.slate-menu__item.is-danger, .slate-menu__item.is-danger > svg { color: var(--destructive-text); }
+/* The words of a row give way before its note does, though never all of them; its icon never does. */
+.slate-menu__label { min-width: calc-size(max-content, min(size, 6em)); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The quieter words at a row's end: a count, a key, where it goes. */
+.slate-menu__note { min-width: 0; overflow: hidden; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+/* What is chosen has a check; the others keep its room, so their words line up. */
+.slate-menu__check { display: grid; width: 16px; height: 16px; flex: none; place-items: center; }
+.slate-menu__heading { padding: var(--space-1-5) var(--space-2) var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.slate-menu__line { height: 1px; flex: none; margin: var(--space-1) calc(-1 * var(--space-1)); border: 0; background: var(--border); }
+/* Words about the list itself: that it loads, that it is empty, who sees it. */
+.slate-menu__about { margin: 0; padding: var(--space-1-5) var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }

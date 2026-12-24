@@ -85,13 +85,13 @@ export default function ReviewHead({ state, primary, rounds, round, onRound, tot
         button={{ className: 'rh__round', content: <>{shown < 0 ? 'All rounds' : `Round ${shown + 1}`}<ChevronDown size={12} aria-hidden="true" /></> }}>
         {close => {
           const item = (id: string, label: string, sha: string, meta: string, current: boolean) => <button key={id} type="button" role="menuitemradio" aria-checked={current}
-            className="sm-menu__i" onClick={() => { close(); onRound(id); }}>
-            <span className="sm-menu__check">{current && <Check size={14} aria-hidden="true" />}</span>
-            <span>{label}</span><span className="sm-mono sm-dim">{sha}</span><span className="sm-menu__meta">{meta}</span>
+            className="slate-menu__item" onClick={() => { close(); onRound(id); }}>
+            <span className="slate-menu__check">{current && <Check aria-hidden="true" />}</span>
+            <span>{label}</span><span className="sm-mono sm-dim">{sha}</span><span className="slate-menu__note">{meta}</span>
           </button>;
           return <>
             {item('all', 'All rounds', '', String(total), shown < 0)}
-            <div className="sm-menu__sep" />
+            <hr className="slate-menu__line" />
             {rounds.map((entry, index) => item(index === rounds.length - 1 ? 'last' : entry.id, `Round ${index + 1}`, entry.headSha.slice(0, 7),
               `${entry.when} · ${entry.count}`, index === shown)).reverse()}
           </>;

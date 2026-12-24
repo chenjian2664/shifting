@@ -581,15 +581,10 @@
 /* Click-to-unfold commits popover. Anchored to the cell's viewport
    coords (position:fixed) and clamped to stay inside the window in
    YearInCodeHeatmap.tsx. */
-.home-heatmap__popover {
+.slate-menu.home-heatmap__popover {
   position: fixed;
   z-index: 70;
-  background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
   padding: 0;
-  max-height: 320px;
   display: flex;
   flex-direction: column;
   overflow: hidden;

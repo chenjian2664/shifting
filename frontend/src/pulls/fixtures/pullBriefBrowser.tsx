@@ -161,8 +161,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         element<HTMLButtonElement>('.bb__ver', host).click(); await settle();
         const drawer = element('.sm-drawer', host).getBoundingClientRect();
         assert(drawer.bottom <= element('.sm-rect', host).getBoundingClientRect().top + 1 && element('.sm-rect', host).getBoundingClientRect().top > rect.top, 'Versions push the page down');
-        assert([...host.querySelectorAll('.sm-drawer .sm-menu__meta')].map(each => each.textContent).join() === 'Not good,Good', 'Each version tells its own verdict');
-        element<HTMLButtonElement>('.sm-drawer .sm-menu__i:last-child', host).click(); await settle();
+        assert([...host.querySelectorAll('.sm-drawer .slate-menu__note')].map(each => each.textContent).join() === 'Not good,Good', 'Each version tells its own verdict');
+        element<HTMLButtonElement>('.sm-drawer .slate-menu__item:last-child', host).click(); await settle();
         await until(() => page.shown.at(-1)?.[0]?.pageId === 'v1', 'Picking a version loads it');
         assert(element('.bb__ver', host).textContent?.includes('older') === true && element('.sm-verdict', host).textContent === 'Good', 'An older version says so, with its own verdict');
         button('Read the brief in the whole area', host).click(); await settle();

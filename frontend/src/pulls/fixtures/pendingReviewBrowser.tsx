@@ -248,7 +248,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(await staged(), 'A background detail refresh must keep the staged review');
 
     const range = fixtureElement<HTMLInputElement>('[aria-label="Select two: two"]', host, 'The diff must offer its commit picker');
-    fixtureElement<HTMLElement>('.pull-commit-picker > summary', host).click(); await settle();
+    fixtureElement<HTMLElement>('.pull-commit-picker > button', host).click(); await settle();
     range.click();
     await settle();
     textButton('Save', fixtureElement('.pull-commit-picker__actions', host)).click(); await settle();

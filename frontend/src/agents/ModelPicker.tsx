@@ -13,11 +13,11 @@
  */
 
 import { Check, Zap } from 'lucide-react';
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Chevron } from '../Chevron';
 import { displayModelName, effortLabel } from '../settings/model';
 import type { ModelOptionDto } from '../types';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 
 type PickerView = 'menu' | 'models' | 'effort';
 
@@ -41,22 +41,11 @@ export function ModelPicker({ models, selectedModel, selectedEffort, selectedSer
   const current = models.find((model) => model.id === selectedModel);
   const fastTier = current?.serviceTiers?.find((tier) => tier.name.toLowerCase() === 'fast');
   const fast = fastTier !== undefined && selectedServiceTier === fastTier.id;
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const pickerRef = usePopoverDismiss(event => {
-    setOpen(false);
-    if (event.type === 'keydown') triggerRef.current?.focus();
-  }, false, open);
+  const menu = useMenu(() => setOpen(false), true);
   const cardId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    const first = pickerRef.current?.querySelector<HTMLButtonElement>('.agt-picker__card [aria-selected="true"]')
-      ?? pickerRef.current?.querySelector<HTMLButtonElement>('.agt-picker__card button:not(:disabled)');
-    first?.focus();
-  }, [open, view, pickerRef]);
-
   return (
-    <div ref={pickerRef} className="agt-picker" onMouseDown={(event) => event.stopPropagation()}>
+    <div className="agt-picker" onMouseDown={(event) => event.stopPropagation()}>
       {fastTier !== undefined && (
         <button
           type="button"
@@ -71,7 +60,6 @@ export function ModelPicker({ models, selectedModel, selectedEffort, selectedSer
         </button>
       )}
       <button
-        ref={triggerRef}
         type="button"
         className="agt-compose__chip agt-picker__chip"
         aria-label={ariaLabel}
@@ -98,6 +86,7 @@ export function ModelPicker({ models, selectedModel, selectedEffort, selectedSer
       </button>
       {open && (
         <ModelPickerCard
+          ref={menu}
           view={view}
           models={models}
           provider={provider}
@@ -114,7 +103,8 @@ export function ModelPicker({ models, selectedModel, selectedEffort, selectedSer
 }
 
 /** The floating card itself, one of three views; split out so each view can be rendered on its own. */
-export function ModelPickerCard({ view, models, provider = '', selectedModel, selectedEffort, selectedServiceTier = null, cardId, onSelect, onView }: {
+export function ModelPickerCard({ ref, view, models, provider = '', selectedModel, selectedEffort, selectedServiceTier = null, cardId, onSelect, onView }: {
+  ref?: React.Ref<HTMLDivElement>;
   view: PickerView;
   models: ModelOptionDto[];
   provider?: string;
@@ -126,16 +116,17 @@ export function ModelPickerCard({ view, models, provider = '', selectedModel, se
   onView: (view: PickerView) => void;
 }): React.JSX.Element {
   const current = models.find((model) => model.id === selectedModel);
+  const card = { ref, id: cardId, className: 'agt-picker__card slate-menu', 'data-soft': 'menu' };
   if (view === 'models' || current === undefined) {
     return (
-      <div id={cardId} className="agt-picker__card" role="listbox" aria-label="Models">
-        {provider !== '' && <div className="agt-picker__heading">{provider}</div>}
+      <div {...card} role="listbox" aria-label="Models">
+        {provider !== '' && <div className="slate-menu__heading">{provider}</div>}
         {models.map((model) => (
           <button
             type="button"
             role="option"
             key={model.id}
-            className={`agt-picker__row${model.id === selectedModel ? ' is-current' : ''}`}
+            className="slate-menu__item"
             aria-selected={model.id === selectedModel}
             onClick={() => {
               // A change of model keeps the effort when the new model offers it, else takes its default.
@@ -147,8 +138,8 @@ export function ModelPickerCard({ view, models, provider = '', selectedModel, se
               onView('menu');
             }}
           >
-            {displayModelName(model.name)}
-            {model.id === selectedModel && <Check className="agt-picker__check" size={14} aria-hidden="true" />}
+            <span className="slate-menu__label">{displayModelName(model.name)}</span>
+            <span className="slate-menu__check">{model.id === selectedModel && <Check aria-hidden="true" />}</span>
           </button>
         ))}
       </div>
@@ -156,38 +147,38 @@ export function ModelPickerCard({ view, models, provider = '', selectedModel, se
   }
   if (view === 'effort') {
     return (
-      <div id={cardId} className="agt-picker__card" role="listbox" aria-label={`Effort for ${displayModelName(current.name)}`}>
-        <div className="agt-picker__heading">Effort</div>
+      <div {...card} role="listbox" aria-label={`Effort for ${displayModelName(current.name)}`}>
+        <div className="slate-menu__heading">Effort</div>
         {current.efforts.map((effort) => (
           <button
             type="button"
             role="option"
             key={effort}
-            className={`agt-picker__row${effort === selectedEffort ? ' is-current' : ''}`}
+            className="slate-menu__item"
             aria-selected={effort === selectedEffort}
             onClick={() => {
               onSelect(current.id, effort, selectedServiceTier);
               onView('menu');
             }}
           >
-            {effortLabel(effort)}
-            {effort === selectedEffort && <Check className="agt-picker__check" size={14} aria-hidden="true" />}
+            <span className="slate-menu__label">{effortLabel(effort)}</span>
+            <span className="slate-menu__check">{effort === selectedEffort && <Check aria-hidden="true" />}</span>
           </button>
         ))}
-        {current.efforts.length === 0 && <div className="agt-picker__single">This model has no effort setting.</div>}
+        {current.efforts.length === 0 && <div className="slate-menu__about">This model has no effort setting.</div>}
       </div>
     );
   }
   return (
-    <div id={cardId} className="agt-picker__card" role="menu" aria-label="Model and effort">
-      <button type="button" role="menuitem" className="agt-picker__item" onClick={() => onView('models')}>
-        <span>Model</span>
-        <span className="agt-picker__value">{displayModelName(current.name)}</span>
+    <div {...card} role="menu" aria-label="Model and effort">
+      <button type="button" role="menuitem" className="slate-menu__item" onClick={() => onView('models')}>
+        <span className="slate-menu__label">Model</span>
+        <span className="slate-menu__note">{displayModelName(current.name)}</span>
         <Chevron size={12} />
       </button>
-      <button type="button" role="menuitem" className="agt-picker__item" disabled={current.efforts.length === 0} onClick={() => onView('effort')}>
-        <span>Effort</span>
-        <span className="agt-picker__value">{selectedEffort === undefined ? 'None' : effortLabel(selectedEffort)}</span>
+      <button type="button" role="menuitem" className="slate-menu__item" disabled={current.efforts.length === 0} onClick={() => onView('effort')}>
+        <span className="slate-menu__label">Effort</span>
+        <span className="slate-menu__note">{selectedEffort === undefined ? 'None' : effortLabel(selectedEffort)}</span>
         <Chevron size={12} />
       </button>
     </div>

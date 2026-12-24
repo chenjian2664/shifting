@@ -16,7 +16,6 @@ import { ArrowDown, Check, Copy, Download, Ellipsis, Flag, ImagePlus, MessagesSq
 import { CHAT_PAGE, MOST_PINS, MOST_TEXT, NEWEST, type ChatConversation, type ChatFile, type ChatMessage, type ChatPin, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { badgeCount, clock, plural } from '@shifting/ui/displayText';
 import { Button, Message, MessageAction, MessageActions, MessageDivider, MessageList, Reaction, Reactions, Spinner, SystemMessage, ThreadSummary } from '@shifting/ui/slate';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { AttachButton } from '../agents/AddWork';
 import Avatar from '../Avatar';
 import Composer from '../Composer';
@@ -26,7 +25,7 @@ import MarkdownBody, { PeopleInChat } from '../pulls/MarkdownBody';
 import { REACTION_CHOICES } from '../pulls/PullReactions';
 import UserAvatar from '../UserAvatar';
 import { fileSize } from '../WebDownloads';
-import { RowMenu, useAnchoredPopover, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
+import { RowMenu, useMenuUnder, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
 import { AskedDialog, type Asked } from './AskedDialog';
 import { useChat, useChatAct } from './chatStore';
 import { copyPicture, FileIcon, FileName, MessageFiles, sharedFile, SmallPicture, useCovered } from './Files';
@@ -518,10 +517,8 @@ const MessageRow = memo(MessageRowView, (one, next) => one.row.message === next.
 
 /** GitHub's reactions in a row over the page; the one you chose takes it back. */
 function ReactionMenu({ anchor, mine, onPick, onClose }: { anchor: HTMLElement; mine: string | undefined; onPick: (emoji: string, on: boolean) => void; onClose: () => void }) {
-  const popup = usePopoverDismiss<HTMLDivElement>(event => { if (event.type !== 'pointerdown' || !anchor.contains(event.target as Node)) onClose(); }, false, true);
-  useAnchoredPopover(popup, anchor, 'button');
-  return <div ref={popup} className="tb-menu work-menu chat-reactions" role="menu" aria-label="Choose a reaction" popover="manual">
-    {REACTION_CHOICES.map(([content, emoji, label]) => <button key={content} type="button" role="menuitemcheckbox" aria-checked={emoji === mine} aria-label={label} title={label}
+  return <div ref={useMenuUnder(anchor, onClose)} className="work-menu chat-reactions slate-menu" data-soft="menu" role="menu" aria-orientation="horizontal" aria-label="Choose a reaction" popover="manual">
+    {REACTION_CHOICES.map(([content, emoji, label]) => <button key={content} type="button" role="menuitemcheckbox" className="slate-menu__item" aria-checked={emoji === mine} aria-label={label} title={label}
       onClick={() => { onClose(); onPick(emoji, emoji !== mine); }}>{emoji}</button>)}
   </div>;
 }

@@ -118,7 +118,7 @@ describe('PullOverview', () => {
   it('keeps what merging waits on behind the header\'s button, which says when it is stuck', () => {
     const html = mergeBoxMarkup({ ...detail(), viewerCanWrite: true });
     expect(html).toMatch(/<button [^>]*class="[^"]*is-stuck[^>]* title="1 check failing"/);
-    expect(html).toMatch(/<section class="merge-box" role="dialog" aria-label="Merge" hidden="">/);
+    expect(html).toMatch(/<section class="merge-box slate-menu" data-soft="popover" role="dialog" aria-label="Merge" hidden="">/);
     expect(html).toContain('1 of 2 checks failed');
     expect(html).toContain('No conflicts with main');
     expect(html).toMatch(/<button [^>]*\bsh-btn[^>]* disabled="" title="1 check failing"[^>]*>Merge when ready<\/button>/);
@@ -352,7 +352,7 @@ describe('PullOverview', () => {
     expect(html).toContain('<button type="button" class="pr-reaction is-active" aria-pressed="true" aria-label="Add or remove thumbs up reaction"');
     expect(html).toContain('title="Add or remove eyes reaction"');
     expect(html).toContain('<span>❤️ 1</span>');
-    expect(html).toContain('role="menuitemcheckbox" class="is-active" aria-checked="true" aria-label="Add or remove thumbs up reaction"');
+    expect(html).toContain('role="menuitemcheckbox" class="slate-menu__item" aria-checked="true" aria-label="Add or remove thumbs up reaction"');
   });
 
   it('names the commit author without a picture, linking only a GitHub user', () => {
@@ -1338,7 +1338,7 @@ describe('PullOverview', () => {
   it('does not fetch a remote fallback when a cached picker avatar is missing', () => {
     const html = renderToStaticMarkup(<MetadataPicker ariaLabel="reviewers" placeholder="Search users..."
       query="" setQuery={() => {}} options={[{ key: 'alice', label: 'alice', login: 'alice', avatarUrl: null, selected: false }]}
-      loading={false} updating={false} loadingText="Loading…" emptyText="No users" onToggle={() => {}} />);
+      loading={false} updating={false} loadingText="Loading…" emptyText="No users" onToggle={() => {}} onClose={() => {}} />);
 
     expect(html).toContain('avatar--fallback');
     expect(html).not.toContain('github.com');

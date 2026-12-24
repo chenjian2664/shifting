@@ -14,7 +14,7 @@
 
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { ListChecks } from 'lucide-react';
-import { useCallback, useEffect, useId, type CSSProperties } from 'react';
+import { useEffect, useId, type CSSProperties } from 'react';
 import { useHoverPopover } from '../ReferenceCard';
 import { PlanSteps } from './AgentConversation';
 import type { PlanStep } from './transcript';
@@ -30,13 +30,13 @@ export function PlanButton({ steps, state, repository }: { steps: PlanStep[]; st
   const { open, toggle, close, host: hovered } = useHoverPopover();
   const id = useId();
   // It stays open while the person types or reads, so only Escape or the button closes it.
-  const host = usePopoverDismiss(useCallback(event => { if (event.type === 'keydown') close(); }, [close]), false, open);
+  const dismiss = usePopoverDismiss(event => event.type === 'keydown' && close(), true);
   const done = steps.filter(step => step.state === 'COMPLETED').length;
   const current = state === 'still' ? undefined : steps.find(step => step.state === 'IN_PROGRESS');
   const label = `Plan: ${done} of ${steps.length} done${current === undefined ? '' : `. ${current.text}`}`;
   useEffect(() => {
-    if (open) host.current?.querySelector('.is-in-progress')?.scrollIntoView({ block: 'nearest' });
-  }, [open, done, host]);
+    if (open) document.getElementById(id)?.querySelector('.is-in-progress')?.scrollIntoView({ block: 'nearest' });
+  }, [open, done, id]);
   return <span className="agt-plan-host" {...hovered}>
     <button type="button" className="agt-plan-chip" aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={toggle}>
@@ -44,7 +44,7 @@ export function PlanButton({ steps, state, repository }: { steps: PlanStep[]; st
       <span className={`agt-plan-line is-${state}${steps.length > MOST_PIECES ? ' is-long' : ''}`}
         style={{ '--steps': steps.length, '--done': done } as CSSProperties} />
     </button>
-    {open && <div ref={host} id={id} className="agt-plan agt-plan-pop" role="group" aria-label="Plan">
+    {open && <div ref={dismiss} id={id} className="agt-plan-pop slate-menu" data-soft="popover" role="group" aria-label="Plan">
       <PlanSteps steps={steps} historical={state !== 'running'} repository={repository} />
     </div>}
   </span>;

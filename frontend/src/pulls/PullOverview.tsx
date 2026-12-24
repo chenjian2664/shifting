@@ -38,7 +38,7 @@ import type {
   PullTimelineCommentDto,
   PullTimelinePayloadDto,
 } from '../types';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import UserAvatar, { PersonLogin } from '../UserAvatar';
 import BetterWordsButton from './BetterWordsButton';
 import CodeExcerpt, { type ReviewCommentLine } from './CodeExcerpt';
@@ -1065,29 +1065,30 @@ function CardActionsMenu({ actions }: { actions: CardActions }) {
   const opened = useOpened(open);
   const { share, asking } = useShareToChat();
 
-  const root = usePopoverDismiss(() => setOpen(false), false, open);
+  const close = () => setOpen(false);
+  const menu = useMenu(close, true);
 
   const copy = (value: string, what?: string) => {
-    setOpen(false);
+    close();
     void copied(value, what);
   };
 
   return (
-    <div ref={root} className={`pr-card-actions${open ? ' is-open' : ''}`}>
+    <div className={`pr-card-actions${open ? ' is-open' : ''}`}>
       <button type="button" className="pr-card-actions__trigger" aria-label="More actions"
         aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(value => !value)}><Ellipsis size={16} aria-hidden="true" /></button>
-      {opened && <div className="pr-card-actions__menu" role="menu" aria-label="Comment actions">
-        {actions.onEdit && <button type="button" role="menuitem" onClick={() => {
+      {opened && <div ref={open ? menu : undefined} className="pr-card-actions__menu slate-menu" data-soft="menu" role="menu" aria-label="Comment actions" hidden={!open}>
+        {actions.onEdit && <button type="button" role="menuitem" className="slate-menu__item" onClick={() => {
           actions.onEdit?.();
-          setOpen(false);
-        }}><Pencil size={16} aria-hidden="true" />{actions.editLabel ?? 'Edit'}</button>}
-        <button type="button" role="menuitem" onClick={() => copy(actions.link)}><Link size={16} aria-hidden="true" />Copy link</button>
-        <button type="button" role="menuitem" onClick={() => copy(actions.markdown, 'Markdown copied')}><Copy size={16} aria-hidden="true" />Copy Markdown</button>
+          close();
+        }}><Pencil aria-hidden="true" />{actions.editLabel ?? 'Edit'}</button>}
+        <button type="button" role="menuitem" className="slate-menu__item" onClick={() => copy(actions.link)}><Link aria-hidden="true" />Copy link</button>
+        <button type="button" role="menuitem" className="slate-menu__item" onClick={() => copy(actions.markdown, 'Markdown copied')}><Copy aria-hidden="true" />Copy Markdown</button>
         {/* A chat draws a review comment with its lines; any other comment would show only its pull request. */}
-        {share !== null && /#discussion_r\d+$/.test(actions.link) && <button type="button" role="menuitem" onClick={() => { setOpen(false); share(actions.link, actions.markdown); }}>
-          <MessageSquareShare size={16} aria-hidden="true" />Share to chat</button>}
-        {actions.onQuote && <button type="button" role="menuitem" onClick={() => { actions.onQuote?.(); setOpen(false); }}>
-          <Quote size={16} aria-hidden="true" />Quote reply</button>}
+        {share !== null && /#discussion_r\d+$/.test(actions.link) && <button type="button" role="menuitem" className="slate-menu__item" onClick={() => { close(); share(actions.link, actions.markdown); }}>
+          <MessageSquareShare aria-hidden="true" />Share to chat</button>}
+        {actions.onQuote && <button type="button" role="menuitem" className="slate-menu__item" onClick={() => { actions.onQuote?.(); close(); }}>
+          <Quote aria-hidden="true" />Quote reply</button>}
       </div>}
       {asking}
     </div>

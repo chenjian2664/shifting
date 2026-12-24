@@ -14,7 +14,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { Bookmark, Bug, Check, ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, ClipboardList, CornerDownRight, Equal, FolderGit2, Minus, UserRound, Zap } from 'lucide-react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import type { JiraIssue, JiraStatus, JiraUser } from '../contracts';
 import JiraIcon from './JiraIcon';
 import { jiraPriorityLevel, jiraWorkflowGroup } from './presentation';
@@ -26,12 +26,12 @@ const PRIORITY_ICONS = { urgent: ChevronsUp, high: ChevronUp, medium: Equal, low
 
 /** A menu under the control before it; an outside press or Escape closes it, never the ticket around it. */
 export function Popover({ label, className = '', onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {
-  const host = usePopoverDismiss(onClose, true);
-  return <div ref={host} className={`jira-pop ${className}`.trim()} role="dialog" aria-label={label}>{children}</div>;
+  return <div ref={useMenu(onClose, true)} className={`jira-pop slate-menu ${className}`.trim()} data-soft="menu" role="dialog" aria-label={label}>{children}</div>;
 }
 
 export function MenuItem({ selected, onPick, children }: { selected?: boolean; onPick: () => void; children: ReactNode }) {
-  return <button type="button" className="jira-menu__item" aria-pressed={selected} onClick={onPick}>{children}{selected && <Check size={14} className="jira-menu__check" aria-hidden="true" />}</button>;
+  return <button type="button" className="slate-menu__item" aria-pressed={selected} onClick={onPick}>{typeof children === 'string' ? <span className="slate-menu__label">{children}</span> : children}
+    {selected !== undefined && <span className="slate-menu__check">{selected && <Check aria-hidden="true" />}</span>}</button>;
 }
 
 export function JiraWorkspaceBadge({ workspace }: { workspace: JiraIssue['workspace'] }) {

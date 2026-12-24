@@ -13,7 +13,7 @@
  */
 import { Bookmark, Check, Clock, Columns2, Copy, Download, ExternalLink, EyeOff, FileText, Minus, PanelsTopLeft, Plus, Printer, RotateCcw, ScanLine, Search, Settings } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { SpaceTile } from './BrowserTiles';
 import { fitsType, PAGE_TYPES } from './browserGroups';
 import type { BrowserSpace, InAppBrowserTab, PageType } from './types';
@@ -23,10 +23,10 @@ import { zoomLabel } from './zoomSteps';
 
 /** One row of a page or group menu; a disabled one can say why in its detail. */
 export function MenuItem({ icon, label, detail, keys, disabled, onSelect }: { icon: ReactNode; label: ReactNode; detail?: string; keys?: string; disabled?: boolean; onSelect: () => void }) {
-  return <button type="button" role="menuitem" className={`page-menu__item${detail === undefined ? '' : ' has-detail'}`} disabled={disabled} onClick={onSelect}>
-    <span className="page-menu__icon" aria-hidden="true">{icon}</span>
-    <span className="page-menu__label">{label}{detail !== undefined && <span className="page-menu__detail">{detail}</span>}</span>
-    {keys && <kbd className="page-menu__keys">{keys}</kbd>}
+  return <button type="button" role="menuitem" className="slate-menu__item" disabled={disabled} onClick={onSelect}>
+    <span className="slate-menu__icon" aria-hidden="true">{icon}</span>
+    <span className="slate-menu__label">{label}{detail !== undefined && <span className="page-menu__detail">{detail}</span>}</span>
+    {keys && <span className="slate-menu__note">{keys}</span>}
   </button>;
 }
 
@@ -61,7 +61,6 @@ export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSett
   onBeside: (beside: boolean) => void;
   onClose: () => void;
 }) {
-  const host = usePopoverDismiss<HTMLDivElement>(onClose, true);
   const web = tab.url !== '';
   // Each action closes the menu first, so the live page is back before it acts.
   const pick = (action: () => Promise<void> | void) => () => {
@@ -75,15 +74,15 @@ export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSett
     window.bridge.listOtherBrowsers().catch(() => []).then(found => { if (current) setBrowsers(found); });
     return () => { current = false; };
   }, []);
-  return <div ref={host} className="page-menu" role="menu" aria-label="Page menu">
+  return <div ref={useMenu(onClose, true)} className="page-menu slate-menu" data-soft="menu" role="menu" aria-label="Page menu">
     <MenuItem icon={<Copy size={14} />} label="Copy link" keys="⇧⌘C" disabled={!web} onSelect={pick(() => void copied(tab.url))} />
     <MenuItem icon={<FileText size={14} />} label="Copy as Markdown link" disabled={!web}
       onSelect={pick(() => void copied(markdownLink(tab.name ?? tab.title, tab.url), 'Markdown link copied'))} />
-    <div className="page-menu__sep" role="separator" />
+    <hr className="slate-menu__line" />
     {web && !tab.private && <>
-      <div className="page-menu__heading" role="presentation">Type</div>
+      <div className="slate-menu__heading" role="presentation">Type</div>
       <TypeItems tab={tab} run={run} onDone={onClose} />
-      <div className="page-menu__sep" role="separator" />
+      <hr className="slate-menu__line" />
     </>}
     <MenuItem icon={<ScanLine size={14} />} label="Attach picture to a task…" detail={attachTo === null ? attachBlocked : `To ${attachTo}`}
       disabled={!web || attachTo === null} onSelect={() => { onClose(); onAttachPicture(); }} />
@@ -94,23 +93,23 @@ export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSett
       onSelect={pick(() => onBeside(!beside))} />
     {others.map(space => <MenuItem key={space.id} icon={<SpaceTile space={space} spaces={spaces} />} label={`Open in ${space.name}`} disabled={!web}
       onSelect={pick(() => window.bridge.openInAppBrowser(tab.url, space.id, true))} />)}
-    {browsers !== null && browsers.length > 0 && <div className="page-menu__heading" role="presentation">Open in another browser</div>}
+    {browsers !== null && browsers.length > 0 && <div className="slate-menu__heading" role="presentation">Open in another browser</div>}
     {browsers?.map(browser => <MenuItem key={browser.path} icon={<ExternalLink size={14} />} label={browser.name} disabled={!web}
       onSelect={pick(() => window.bridge.openInOtherBrowser(tab.url, browser.path))} />)}
     {browsers?.length === 0 && <MenuItem icon={<ExternalLink size={14} />} label="Open in default browser" disabled={!web}
       onSelect={pick(() => window.bridge.openExternal(tab.url))} />}
-    <div className="page-menu__sep" role="separator" />
+    <hr className="slate-menu__line" />
     <div className="page-menu__zoom" role="group" aria-label="Zoom">
-      <span className="page-menu__label">Zoom</span>
-      <button type="button" className="page-menu__step" aria-label="Zoom out" title="Zoom out (⌘−)" disabled={!web}
+      <span className="slate-menu__label">Zoom</span>
+      <button type="button" role="menuitem" className="page-menu__step" aria-label="Zoom out" title="Zoom out (⌘−)" disabled={!web}
         onClick={() => run(window.bridge.zoomInAppPage(tab.id, 'out'))}><Minus size={14} /></button>
       <span className="page-menu__level" aria-live="polite">{zoomLabel(tab.zoom)}</span>
-      <button type="button" className="page-menu__step" aria-label="Zoom in" title="Zoom in (⌘+)" disabled={!web}
+      <button type="button" role="menuitem" className="page-menu__step" aria-label="Zoom in" title="Zoom in (⌘+)" disabled={!web}
         onClick={() => run(window.bridge.zoomInAppPage(tab.id, 'in'))}><Plus size={14} /></button>
     </div>
     <MenuItem icon={<Search size={14} />} label="Find in page" keys="⌘F" disabled={!web} onSelect={() => { onClose(); onFind(); }} />
     <MenuItem icon={<Printer size={14} />} label="Print…" keys="⌘P" disabled={!web} onSelect={pick(() => window.bridge.printInAppPage(tab.id))} />
-    <div className="page-menu__sep" role="separator" />
+    <hr className="slate-menu__line" />
     <MenuItem icon={<EyeOff size={14} />} label="New private page" keys="⇧⌘P" onSelect={pick(() => window.bridge.newPrivateInAppBrowserPage())} />
     <MenuItem icon={<RotateCcw size={14} />} label="Reopen closed page" keys="⇧⌘T" onSelect={pick(() => window.bridge.reopenClosedInAppPage())} />
     <MenuItem icon={<Clock size={14} />} label="History" keys="⌘Y" onSelect={pick(() => window.bridge.openInAppHistory())} />

@@ -14,7 +14,6 @@
 import { useEffect, useState } from 'react';
 import { MetadataPicker } from '../pulls/PullMetadata';
 import { errorMessage } from '../errorMessage';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import type { RepositoryMetadataDto } from '../types';
 import type { TeamCircle, TeamMemberInput } from './types';
 
@@ -27,7 +26,6 @@ export default function TeamPeoplePicker({ accountId, circle, circles, busy, onA
   onAdd: (member: TeamMemberInput) => void;
   onClose: () => void;
 }) {
-  const host = usePopoverDismiss(onClose, true);
   const [contributors, setContributors] = useState<RepositoryMetadataDto['contributors']>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -52,15 +50,14 @@ export default function TeamPeoplePicker({ accountId, circle, circles, busy, onA
       hint: selected ? 'Already in this circle' : others.length > 0 ? `In ${others[0]}${others.length > 1 ? ` +${others.length - 1}` : ''}` : undefined,
     };
   }).filter(person => person.label.toLowerCase().includes(normalized)).sort((left, right) => left.login.localeCompare(right.login));
-  return <div ref={host} className="cir-popover cir-add" role="dialog" aria-label="Add people">
-    <MetadataPicker ariaLabel="contributors" placeholder="Search cached contributors…" query={query} setQuery={setQuery}
-      options={options} loading={loading} updating={busy} loadingText="Loading cached contributors…"
-      emptyText={error ?? (contributors.length === 0 ? 'No contributors cached yet. Watch a repository and let it sync to load its people.'
-        : `No cached contributor matches “${query}”. Only people from your watched repositories are searchable.`)}
-      onToggle={option => {
-        const person = contributors.find(candidate => candidate.id === Number(option.key));
-        if (person) onAdd({ remoteId: person.id, login: person.login });
-      }} />
-    <div className="cir-popover__foot">Contributors from all your watched repositories. Selecting adds them right away; they aren’t notified.</div>
-  </div>;
+  return <MetadataPicker className="cir-add" ariaLabel="contributors" placeholder="Search cached contributors…" query={query} setQuery={setQuery}
+    options={options} loading={loading} updating={busy} loadingText="Loading cached contributors…"
+    emptyText={error ?? (contributors.length === 0 ? 'No contributors cached yet. Watch a repository and let it sync to load its people.'
+      : `No cached contributor matches “${query}”. Only people from your watched repositories are searchable.`)}
+    onClose={onClose}
+    onToggle={option => {
+      const person = contributors.find(candidate => candidate.id === Number(option.key));
+      if (person) onAdd({ remoteId: person.id, login: person.login });
+    }}
+    footer={<div className="cir-add__foot">Contributors from all your watched repositories. Selecting adds them right away; they aren’t notified.</div>} />;
 }

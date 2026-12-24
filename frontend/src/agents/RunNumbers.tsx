@@ -32,7 +32,7 @@ export function runUsage(events: AgentEventEnvelope[], turnId: string | null): R
 export default function RunNumbers({ startedAt, usage, model }: { startedAt: string | null; usage: RunUsage | null; model?: string | null }): React.JSX.Element {
   const { open, toggle, close, host } = useHoverPopover();
   const now = useNow(true);
-  const popover = usePopoverDismiss<HTMLDivElement>(close, true, open);
+  const dismiss = usePopoverDismiss(close, true);
   const rows: [string, string][] = [
     ...usage === null ? [] : [['Input', tokenCount(usage.inputTokens)], ['From cache', tokenCount(usage.cachedInputTokens)], ['Output', tokenCount(usage.outputTokens)]] satisfies [string, string][],
     ...model == null ? [] : [['Model', model]] satisfies [string, string][],
@@ -45,7 +45,7 @@ export default function RunNumbers({ startedAt, usage, model }: { startedAt: str
         <span title="Tokens out"><ArrowDown aria-hidden="true" />{tokenCount(usage.outputTokens)}</span>
       </>}
     </button>
-    {open && rows.length > 0 && <div ref={popover} className="work-live-pop" role="dialog" aria-label="This run">
+    {open && rows.length > 0 && <div ref={dismiss} className="work-live-pop slate-menu" data-soft="popover" role="dialog" aria-label="This run">
       <dl>{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     </div>}
   </span>;

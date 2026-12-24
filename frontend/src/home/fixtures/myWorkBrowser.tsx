@@ -13,7 +13,7 @@
  */
 import { flushSync } from 'react-dom';
 import '../../index.css';
-import { assert, button, changeInput, controlTimers, element, runScenarios, settle, showPage, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, press, runScenarios, settle, showPage, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { PREVIEW_CATALOG, previewTask } from '../../agents/fixtures/previewBridge';
 import { forgetCached } from '../../dataCache';
@@ -154,9 +154,9 @@ const act = (each: HTMLElement) => element<HTMLButtonElement>('.mw-act', each, '
 const filter = (host: HTMLElement, name: string) => element<HTMLButtonElement>(`.mw-strip [aria-label^="${name}: "]`, host);
 /** The choices of one of the filters, with its menu left open. */
 async function choices(host: HTMLElement, name: string): Promise<HTMLButtonElement[]> {
-  if (filter(host, name).getAttribute('aria-expanded') !== 'true') filter(host, name).click();
+  if (filter(host, name).getAttribute('aria-expanded') !== 'true') press(filter(host, name));
   await settle();
-  return [...host.querySelectorAll<HTMLButtonElement>('.mw-filter__menu .jira-menu__item')];
+  return [...host.querySelectorAll<HTMLButtonElement>('.mw-filter__menu .slate-menu__item')];
 }
 async function choose(host: HTMLElement, name: string, choice: string): Promise<void> {
   const found = (await choices(host, name)).find(each => each.textContent?.startsWith(choice));
@@ -436,7 +436,7 @@ const listed = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('.j
 /** The groups of the list, each with its tickets. */
 const grouped = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('.jira-news__group')].map(each => `${each.getAttribute('aria-label')}: ${listed(each)}`).join('; ');
 const picks = (host: HTMLElement, text: string) => {
-  const found = [...host.querySelectorAll<HTMLButtonElement>('.jira-pop .jira-menu__item')].find(each => each.textContent?.includes(text));
+  const found = [...host.querySelectorAll<HTMLButtonElement>('.jira-pop .slate-menu__item')].find(each => each.textContent?.includes(text));
   assert(found !== undefined, `The menu offers ${text}`);
   return found;
 };
@@ -469,7 +469,7 @@ async function movesTicketsFromTheList(): Promise<void> {
     assert(query.mine && query.sprints === 'ACTIVE' && query.boardId === null && !query.completed, 'It starts with the viewer’s own tickets in the active sprints');
 
     statusButton(host, 'ENG-1').click();
-    await until(() => host.querySelector('.jira-status-menu .jira-menu__item') !== null, 'The menu lists the moves Jira allows');
+    await until(() => host.querySelector('.jira-status-menu .slate-menu__item') !== null, 'The menu lists the moves Jira allows');
     picks(host, 'In progress').click();
     await settle();
     assert(statusButton(host, 'ENG-1').textContent === 'In progress' && calls.every(call => call.operation !== 'move'), 'The ticket moves before Jira answers');
@@ -481,7 +481,7 @@ async function movesTicketsFromTheList(): Promise<void> {
     await until(() => statusButton(host, 'ENG-1').textContent === 'To do' && calls.filter(call => call.operation === 'move').at(-1)?.args[1] === 'stop', 'Undo moves it back in Jira');
 
     statusButton(host, 'ENG-1').click();
-    await until(() => host.querySelector('.jira-status-menu .jira-menu__item') !== null, 'It opens again');
+    await until(() => host.querySelector('.jira-status-menu .slate-menu__item') !== null, 'It opens again');
     picks(host, 'Mark done').click();
     await settle();
     assert(host.querySelector('.jira-status-menu')?.textContent?.includes('Jira asks before Done') === true && calls.every(call => call.operation !== 'refused'), 'A move that needs more asks in the same menu');
@@ -771,7 +771,7 @@ async function picksWhoseTicketsAndWhichSprints(): Promise<void> {
     [...view.host.querySelectorAll<HTMLButtonElement>('.jira-list-menu [role="checkbox"]')].find(each => each.textContent?.startsWith('KMKenji Mori'))?.click();
     await until(() => listed(view.host) === 'ENG-1,ENG-2' && menuButton(view.host, 'Who is on my team').textContent === '2 people', 'Someone unticked is left out');
     changeInput(element<HTMLInputElement>('[aria-label="Add someone else"]', view.host), 'sam');
-    await until(() => [...view.host.querySelectorAll('.jira-list-menu .jira-menu__item')].some(each => each.textContent?.includes('Sam Rivera')), 'Someone else is found by name');
+    await until(() => [...view.host.querySelectorAll('.jira-list-menu .slate-menu__item')].some(each => each.textContent?.includes('Sam Rivera')), 'Someone else is found by name');
     picks(view.host, 'Sam Rivera').click();
     await asked('false,ACTIVE,,,alex+ana+sam,');
     menuButton(view.host, 'Who is on my team').click();
@@ -785,7 +785,7 @@ async function picksWhoseTicketsAndWhichSprints(): Promise<void> {
     menuButton(view.host, 'Which sprints').click();
     await settle();
     changeInput(element<HTMLInputElement>('[aria-label="Find another sprint or board"]', view.host), 'conn');
-    await until(() => [...view.host.querySelectorAll('.jira-list-menu .jira-menu__item')].some(each => each.textContent === 'Connectors'), 'A board is found by name');
+    await until(() => [...view.host.querySelectorAll('.jira-list-menu .slate-menu__item')].some(each => each.textContent === 'Connectors'), 'A board is found by name');
     picks(view.host, 'Connectors').click();
     button('Everyone', view.host).click();
     await asked('false,ACTIVE,,828,,');

@@ -76,7 +76,6 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
   const active = !indexed;
   const content = useRef<HTMLDivElement>(null);
   const marks = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [here, setHere] = useState<HTMLElement | null>(null);
@@ -134,16 +133,16 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
   // The row for the mark under the pointer opens at the pointer.
   useLayoutEffect(() => {
     const row = rows.current?.querySelector<HTMLElement>('.is-pointed');
-    const pane = list.current?.offsetParent;
-    if (open === null || !row || rows.current === null || list.current === null || !pane) return;
+    const list = rows.current?.parentElement, pane = list?.offsetParent;
+    if (open === null || !row || rows.current === null || !list || !pane) return;
     rows.current.scrollTop = row.offsetTop - rows.current.offsetTop + row.offsetHeight / 2 - rows.current.clientHeight / 2;
     const top = open.y - pane.getBoundingClientRect().top - (row.offsetTop - rows.current.scrollTop + row.offsetHeight / 2);
-    list.current.style.top = `${Math.max(8, Math.min(top, pane.clientHeight - list.current.offsetHeight - 8))}px`;
+    list.style.top = `${Math.max(8, Math.min(top, pane.clientHeight - list.offsetHeight - 8))}px`;
     if (open.focus) row.focus();
   }, [open]);
 
   useEffect(() => {
-    list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+    rows.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
   }, [here]);
 
   const go = (target: HTMLElement, focus: boolean) => {
@@ -183,10 +182,11 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const nav = usePopoverDismiss<HTMLElement>(event => {
-    if (event instanceof KeyboardEvent && nav.current?.contains(document.activeElement)) marks.current?.focus();
+  const dismiss = usePopoverDismiss<HTMLElement>(event => {
+    // Pointing at the marks opens the list too, so what had the keyboard before it is not what it hangs from.
+    if (event.type === 'keydown' && rows.current?.parentElement?.contains(document.activeElement)) marks.current?.focus();
     setOpen(null);
-  }, false, open !== null);
+  }, true);
 
   if (!active) return <div className={className} ref={ref} {...attributes}>{children}</div>;
   const openAt = (y: number | null) => {
@@ -206,7 +206,7 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
   };
   return <IndexedPage.Provider value>
     <div className={`${className ?? ''} review-comment-layout`} ref={ref} {...attributes}>
-      {entries.length > 0 && <nav ref={nav} className="review-comment-index" aria-label="Comment index" onKeyDown={moveFocus}
+      {entries.length > 0 && <nav className="review-comment-index" aria-label="Comment index" onKeyDown={moveFocus}
         onMouseLeave={() => setOpen(null)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(null); }}>
         <div className="review-comment-index__rail">
           <button ref={marks} type="button" className="review-comment-index__marks" aria-label={`Comment index, ${entries.length} open`} aria-expanded={open !== null}
@@ -220,7 +220,7 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
               className={`${index === current ? 'is-here' : ''}${index > 0 && entries[index - 1].comment.group !== entry.comment.group ? ' is-first' : ''}`} />)}
           </button>
         </div>
-        {open !== null && <section ref={list} className="review-comment-index__list" aria-label="Comments">
+        {open !== null && <section ref={dismiss} className="review-comment-index__list slate-menu" data-soft="popover" aria-label="Comments">
           <header>
             <span><b>{entries.length}</b> open</span>
             <Button variant="ghost" size="icon-sm" type="button" aria-label="Previous comment" title="Previous comment (Shift N)" aria-keyshortcuts="Shift+N"

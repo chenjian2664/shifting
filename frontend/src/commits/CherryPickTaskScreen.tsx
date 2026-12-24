@@ -239,7 +239,7 @@ function PanelHead({ execution, rounds, pull, waits, held, busy, tab, onTab, onA
   onAbort: () => void;
 }): React.JSX.Element {
   const [abortOpen, setAbortOpen] = useState(false);
-  const popover = usePopoverDismiss(() => setAbortOpen(false), true, abortOpen);
+  const dismiss = usePopoverDismiss(() => setAbortOpen(false), true);
   const lifecycle = execution.lifecycle;
   const finished = execution.status === 'FINISHED';
   const drift = driftBadge(execution);
@@ -291,7 +291,7 @@ function PanelHead({ execution, rounds, pull, waits, held, busy, tab, onTab, onA
           <Button variant="outline" size="sm" type="button" className="text-destructive" disabled={busy} aria-expanded={abortOpen} onClick={() => setAbortOpen(open => !open)}>Abort…</Button>
         </>}
         {abortOpen && (
-          <div className="cpt-abort" ref={popover} role="dialog" aria-label="Abort and discard branch?">
+          <div className="cpt-abort slate-menu" ref={dismiss} data-soft="popover" role="dialog" aria-label="Abort and discard branch?">
             <span className="cpt-abort__title">Abort and discard branch?</span>
             <span className="cpt-abort__text">
               Deletes <span className="cpt-mono">{execution.workBranch}</span>

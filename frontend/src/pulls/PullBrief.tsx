@@ -252,12 +252,12 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
           {stacked ? <PanelBottom size={14} aria-hidden="true" /> : <PanelRight size={14} aria-hidden="true" />}</button>
       </div>
       {shown && kind === 'page' && versions && <div className="sm-drawer" role="listbox" aria-label="Versions">
-        {[...pages].reverse().map(item => <button key={item.id} type="button" role="option" aria-selected={item === page} className={`sm-menu__i${item === page ? ' is-current' : ''}`}
+        {[...pages].reverse().map(item => <button key={item.id} type="button" role="option" aria-selected={item === page} className="slate-menu__item"
           onClick={() => { setPicked(item === newest ? null : item.id); setVersions(false); }}>
-          <span className="sm-menu__check">{item === page && <Check size={14} aria-hidden="true" />}</span>
+          <span className="slate-menu__check">{item === page && <Check aria-hidden="true" />}</span>
           <span>v{item.version}</span><span className="sm-mono sm-dim">{shortSha(item.commit)}</span>
           <span className="sm-muted">{new Date(item.writtenAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
-          {item.verdict !== null && <span className="sm-menu__meta" style={{ color: item.verdict === 'GOOD' ? 'var(--success-text)' : 'var(--destructive)' }}>{item.verdict === 'GOOD' ? 'Good' : 'Not good'}</span>}
+          {item.verdict !== null && <span className="slate-menu__note" style={{ color: item.verdict === 'GOOD' ? 'var(--success-text)' : 'var(--destructive)' }}>{item.verdict === 'GOOD' ? 'Good' : 'Not good'}</span>}
         </button>)}
       </div>}
       {shown && updateFailed && <div className="sm-drawer is-failed" role="alert">

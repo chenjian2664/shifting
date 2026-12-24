@@ -127,10 +127,7 @@ export function AgentModelControls({ agent, settings, saving = false, inheritLab
         icon={inheriting ? undefined : <ProviderIcon id={agent.configId} />}
         options={pillOptions}
         footer={onAddKey === undefined ? undefined : (
-          <button type="button" className="setw-card-foot-link setw-menu-item" onClick={onAddKey}>
-            <Plus size={14} color="var(--foreground)" />
-            <span className="setw-menu-label" style={{ color: 'var(--foreground)' }}>Add API key</span>
-          </button>
+          <button type="button" className="slate-menu__item" onClick={onAddKey}><Plus aria-hidden="true" />Add API key</button>
         )}
         onSelect={value => {
           if (value === INHERIT_VALUE) {

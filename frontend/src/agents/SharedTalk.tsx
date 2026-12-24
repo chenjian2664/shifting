@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { MessagesSquare } from 'lucide-react';
 import { commentSummaryText, type SharedMessageDto, type TalkAgent, type TalkOfferDto, type TalkShareDto } from './discussions/contracts';
 import '../css/shared-talk.css';
@@ -78,16 +78,15 @@ export function ShareButton({ offer, off, open, onToggle }: {
   );
 }
 
-/** The messages a question would share, with the switch for this one question. */
-export function SharePanel({ offer, off, onOff, onClose }: { offer: TalkOfferDto; off: boolean; onOff: (off: boolean) => void; onClose: () => void }) {
-  const panel = useRef<HTMLDivElement>(null);
+/** The messages a question would share, with the switch for this one question. It opens in the flow of its card, or over the page with `ref` from `usePopoverDismiss`. */
+export function SharePanel({ ref, offer, off, onOff, onClose }: { ref?: Ref<HTMLDivElement>; offer: TalkOfferDto; off: boolean; onOff: (off: boolean) => void; onClose: () => void }) {
+  const foot = useRef<HTMLDivElement>(null);
   // Opened low in a short window, it scrolls into view.
-  useEffect(() => { panel.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  useEffect(() => { foot.current?.scrollIntoView({ block: 'nearest' }); }, []);
   const name = `${inWords(offer.to)}${offer.receiver === null ? '' : ` (${offer.receiver})`}`;
   const heading = off ? `The ${name} gets only your words, not these` : `The ${name} also gets`;
-  return <>
-    <button type="button" className="shared-talk__away" tabIndex={-1} aria-label="Close" onClick={onClose} />
-    <div ref={panel} className={`shared-talk__panel${off ? ' is-off' : ''}`} role="dialog" aria-label={heading}
+  return (
+    <div ref={ref} className={`shared-talk__panel slate-menu${off ? ' is-off' : ''}`} data-soft={ref === undefined ? undefined : 'popover'} role="dialog" aria-label={heading}
       onKeyDown={event => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
@@ -96,13 +95,13 @@ export function SharePanel({ offer, off, onOff, onClose }: { offer: TalkOfferDto
       }}>
       <p>{heading}</p>
       <SharedMessages from={OTHER[offer.to]} messages={offer.messages} />
-      <div className="shared-talk__foot">
+      <div ref={foot} className="shared-talk__foot">
         <button type="button" role="switch" aria-checked={!off} className="shared-talk__switch" title="For this question only" onClick={() => onOff(!off)}>
           <span>Share with this question</span><span className="shared-talk__track" aria-hidden="true"><span /></span>
         </button>
       </div>
     </div>
-  </>;
+  );
 }
 
 /** How many messages a question shared, which opens the copy its agent got. */

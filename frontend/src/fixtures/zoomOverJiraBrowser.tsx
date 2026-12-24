@@ -26,7 +26,7 @@ import { pr, prDetail } from '../pulls/fixtures/pullRequest';
 import { isoDay } from '../recent/model';
 import { workspaceFixture } from '../workspaces/fixtures/workspace';
 import type { Bridge, InAppBrowserState, RepositoryIssueSnapshotDto, WorkspaceDto } from '../types';
-import { assert, button, changeInput, element, settle, until, runScenarios } from './harness';
+import { arrived, assert, button, changeInput, element, settle, until, runScenarios } from './harness';
 import '../index.css';
 
 const connection: JiraConnection = {
@@ -159,23 +159,26 @@ async function workItemFilters(state: string, compact: boolean): Promise<void> {
     assert(onTop(open), `${state}: Filters stays in reach`);
     open.click();
     await settle();
-    const trigger = open.getBoundingClientRect();
-    const popup = element(':popover-open', filters).getBoundingClientRect();
+    const box = element(':popover-open', filters);
+    await arrived(box);
+    const [trigger, popup] = [open.getBoundingClientRect(), box.getBoundingClientRect()];
     assert(popup.top >= trigger.bottom && Math.abs(popup.right - trigger.right) <= 1, `${state}: Filters opens below its button`);
   }
-  assert(onTop(element('[aria-label="Epic"]', filters)), `${state}: Epic is in reach`);
-  const kind = element<HTMLSelectElement>('select[aria-label="Kind"]', filters);
+  // The box closed a moment ago may still fade.
+  const options = element('.wi-options:not([data-leaving])', filters);
+  assert(onTop(element('[aria-label="Epic"]', options)), `${state}: Epic is in reach`);
+  const kind = element<HTMLSelectElement>('select[aria-label="Kind"]', options);
   kind.selectedIndex = 1;
   kind.dispatchEvent(new Event('change', { bubbles: true }));
   await settle();
   oneRow();
-  filters.querySelector<HTMLElement>(':popover-open')?.hidePopover();
+  if (compact) element<HTMLButtonElement>('.wi-more', filters).click();
   await settle();
   const clear = button('Clear filters', element('.wi-list'));
   assert(onTop(clear), `${state}: the empty result offers Clear filters`);
   clear.click();
   await settle();
-  assert(kind.value === '' && document.activeElement === element('.wi-search input', filters),
+  assert((compact ? filters.querySelector('.wi-count') === null : kind.value === '') && document.activeElement === element('.wi-search input', filters),
     `${state}: clearing filters resets Kind and refocuses search`);
   oneRow();
 }

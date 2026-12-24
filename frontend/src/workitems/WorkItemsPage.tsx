@@ -15,8 +15,9 @@
 import { moveTab } from '../tabNavigation';
 import { Button } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
+import { useMenu } from '@shifting/ui/useMenu';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, CircleDot, Layers, LockKeyhole, Plus, RefreshCw, Search, SlidersHorizontal, Sparkle, SquarePen, X } from 'lucide-react';
 import Avatar from '../Avatar';
 import { SourceIcon } from '../cards/Card';
@@ -118,12 +119,17 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   const [kind, setKind] = useState('');
   const [repository, setRepository] = useState('');
   const search = useRef<HTMLInputElement>(null);
-  const filtersId = useId();
   const [compactFilters, setCompactFilters] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const dismissFilters = usePopoverDismiss(() => setFiltersOpen(false));
   const measureFilters = useCallback((bar: HTMLDivElement | null) => {
     if (!bar) return;
     // The work list and browser can both resize the pane without resizing the window.
-    const observer = new ResizeObserver(([entry]) => setCompactFilters(entry.contentRect.width < 760));
+    const observer = new ResizeObserver(([entry]) => {
+      const compact = entry.contentRect.width < 760;
+      setCompactFilters(compact);
+      if (!compact) setFiltersOpen(false);
+    });
     observer.observe(bar);
     return () => observer.disconnect();
   }, []);
@@ -131,10 +137,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   const openedIssue = useRef<number | null>(null);
   const [menu, setMenu] = useState(false);
   const newButton = useRef<HTMLButtonElement>(null);
-  const newMenu = usePopoverDismiss(event => {
-    setMenu(false);
-    if (event.type === 'keydown') newButton.current?.focus();
-  }, true, menu);
+  const newMenu = useMenu(() => setMenu(false), true);
   const allDrafts = useWorkDrafts();
   const drafts = allDrafts.filter(draft => draft.scope === (workspace?.id ?? null));
   const openedDraft = pane?.kind === 'new' ? drafts.find(draft => draft.id === pane.id) ?? null : null;
@@ -332,6 +335,13 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
     else void toggleEpic(issue);
   };
   const shownError = error ?? issuePages.error;
+  const moreFilters = <>
+    {workspace === null && <FilterChip name="Repository" value={repository} options={repositories.map(value => [value, value])} onChange={setRepository} />}
+    <FilterChip name="Label" value={label} options={labels.map(value => [value, value])} onChange={setLabel} />
+    <FilterChip name="Assignee" value={assignee} options={people.map(value => [value, value])} onChange={setAssignee} />
+    <FilterChip name="Kind" value={kind} options={Object.entries(KIND_LABELS)} onChange={setKind} />
+    <FilterChip name="Epic" value={epic} options={epics.map(row => [row.work?.isEpic ? `LOCAL:${row.id}` : row.id, row.title])} onChange={setEpic} />
+  </>;
   return <div className="wi-page">
     <header className="wi-head">
       <h1>Work items</h1>
@@ -347,27 +357,20 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
         {own === null && syncedAt !== null && <span className="wi-muted" title={new Date(syncedAt).toLocaleString()}>Synced {relativeTime(syncedAt)}</span>}
         {own === null && <Button variant="ghost" size="icon-sm" type="button" className="wi-sync" aria-label="Sync now" title={syncedAt ? `Sync now · Synced ${relativeTime(syncedAt)}` : 'Sync now'} disabled={syncing}
           onClick={() => { void sync(); }}><RefreshCw size={16} aria-hidden="true" className={syncing ? 'is-spinning' : undefined} /></Button>}
-        <div className="wi-new" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false); }}>
+        <div className="wi-new">
           <Button ref={newButton} size="sm" type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}
             onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); setMenu(true); } }}>
             <Plus size={16} aria-hidden="true" />New<ChevronDown size={14} aria-hidden="true" />
           </Button>
-          {menu && <div ref={newMenu} role="menu" className="wi-menu" aria-label="New" onKeyDown={event => {
-            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            const choices = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-            const current = choices.indexOf(document.activeElement as HTMLButtonElement);
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 : current + (event.key === 'ArrowDown' ? 1 : -1);
-            choices[(next + choices.length) % choices.length].focus();
-          }}>
-            <button type="button" role="menuitem" autoFocus onClick={askAgentToDraft}>
-              <Sparkle size={16} aria-hidden="true" className="wi-ai" />Draft with agent</button>
-            <hr />
-            {providers.map(value => <button key={value} type="button" role="menuitem" onClick={() => start(value, true)}>
-              <SourceIcon source="issue" size={16} />{PROVIDER[value]} issue{workspace && <small>{repositoryOf(workspace)}</small>}</button>)}
-            {jiraConnected && <button type="button" role="menuitem" onClick={() => start('JIRA', true)}><SourceIcon source="jira" size={16} />Jira ticket</button>}
-            <button type="button" role="menuitem" onClick={() => start('LOCAL', true)}><LockKeyhole size={16} aria-hidden="true" />Local work item</button>
-            <button type="button" role="menuitem" onClick={() => create({ kind: 'epic' })}><Layers size={16} aria-hidden="true" />Epic<small>Local</small></button>
+          {menu && <div ref={newMenu} role="menu" className="wi-menu slate-menu" data-soft="menu" aria-label="New">
+            <button type="button" role="menuitem" className="slate-menu__item" onClick={askAgentToDraft}>
+              <span className="slate-menu__icon wi-ai"><Sparkle aria-hidden="true" /></span>Draft with agent</button>
+            <hr className="slate-menu__line" />
+            {providers.map(value => <button key={value} type="button" role="menuitem" className="slate-menu__item" onClick={() => start(value, true)}>
+              <SourceIcon source="issue" size={16} />{PROVIDER[value]} issue{workspace && <span className="slate-menu__note">{repositoryOf(workspace)}</span>}</button>)}
+            {jiraConnected && <button type="button" role="menuitem" className="slate-menu__item" onClick={() => start('JIRA', true)}><SourceIcon source="jira" size={16} />Jira ticket</button>}
+            <button type="button" role="menuitem" className="slate-menu__item" onClick={() => start('LOCAL', true)}><LockKeyhole aria-hidden="true" />Local work item</button>
+            <button type="button" role="menuitem" className="slate-menu__item" onClick={() => create({ kind: 'epic' })}><Layers aria-hidden="true" />Epic<span className="slate-menu__note">Local</span></button>
           </div>}
         </div>
       </div>
@@ -380,17 +383,11 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
         <select aria-label="State" value={group} onChange={event => setGroup(event.target.value as Group)}>
           {GROUPS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
         </select></span>
-      {compactFilters && <button type="button" className={`wi-chip wi-more${filterCount ? ' is-on' : ''}`} popoverTarget={filtersId} aria-haspopup="dialog">
+      {compactFilters && <button type="button" className={`wi-chip wi-more${filterCount ? ' is-on' : ''}`} aria-haspopup="dialog" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
         <SlidersHorizontal size={14} aria-hidden="true" />Filters{filterCount > 0 && <span className="wi-count">{filterCount}</span>}
       </button>}
-      <div className="wi-options" id={filtersId} popover={compactFilters ? 'auto' : undefined}
-        role={compactFilters ? 'dialog' : 'group'} aria-label="More filters">
-        {workspace === null && <FilterChip name="Repository" value={repository} options={repositories.map(value => [value, value])} onChange={setRepository} />}
-        <FilterChip name="Label" value={label} options={labels.map(value => [value, value])} onChange={setLabel} />
-        <FilterChip name="Assignee" value={assignee} options={people.map(value => [value, value])} onChange={setAssignee} />
-        <FilterChip name="Kind" value={kind} options={Object.entries(KIND_LABELS)} onChange={setKind} />
-        <FilterChip name="Epic" value={epic} options={epics.map(row => [row.work?.isEpic ? `LOCAL:${row.id}` : row.id, row.title])} onChange={setEpic} />
-      </div>
+      {!compactFilters ? <div className="wi-options" role="group" aria-label="More filters">{moreFilters}</div>
+        : filtersOpen && <div ref={dismissFilters} className="wi-options slate-menu" data-soft="popover" popover="manual" role="dialog" aria-label="More filters">{moreFilters}</div>}
       {filtering && (visible.length > 0 || shownError || pane?.kind === 'new') && <Button variant="ghost" size="icon-sm" type="button" className="wi-clear" aria-label="Clear filters" title="Clear filters" onClick={clear}><X size={16} aria-hidden="true" /></Button>}
     </div>}
     {own ?? <div className="wi-body">

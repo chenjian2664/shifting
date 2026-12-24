@@ -13,7 +13,7 @@
  */
 import { moveTab } from '../tabNavigation';
 import { Button, Spinner } from '@shifting/ui/slate';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { clock } from '@shifting/ui/displayText';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Calendar as CalendarIcon, Check, ChevronDown, ChevronRight, Copy, Layers, Link2, Search } from 'lucide-react';
@@ -99,11 +99,7 @@ export default function RecentPage({ active = true, onOpenRow }: {
   const [changes, setChanges] = useState<Record<string, RecentChangeDto>>({});
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
   const [menu, setMenu] = useState<'range' | 'workspace' | 'action' | null>(null);
-  const menuRef = usePopoverDismiss(event => {
-    const trigger = menuRef.current?.previousElementSibling;
-    if (event instanceof KeyboardEvent && trigger instanceof HTMLButtonElement) trigger.focus();
-    setMenu(null);
-  }, true, active && menu !== null);
+  const menuRef = useMenu(() => setMenu(null), true);
   // The signed-in account Home last read, so your own rows show your face beside "you"; read on each render, since Recent mounts first.
   const me = getCached<UserProfileDto>(ATTENTION_SEED.profile) ?? null;
 
@@ -267,11 +263,11 @@ export default function RecentPage({ active = true, onOpenRow }: {
               {menuButton('range', <CalendarIcon size={14} className="rc-tool__icon" aria-hidden="true" />,
                 rangeLabel, 'rc-range')}
               {menu === 'range' && (
-                <div ref={menuRef} className="rc-menu" role="menu">
+                <div ref={menuRef} className="rc-menu slate-menu" data-soft="menu" role="menu" aria-label="Range">
                   {RANGE_OPTIONS.map(option => (
-                    <button key={option.key} type="button" role="menuitemradio" aria-checked={range === option.key}
+                    <button key={option.key} type="button" role="menuitemradio" className="slate-menu__item" aria-checked={range === option.key}
                       onClick={() => { setRange(option.key); setMenu(null); }}>
-                      <span className="rc-menu__check">{range === option.key && <Check size={14} aria-hidden="true" />}</span>
+                      <span className="slate-menu__check">{range === option.key && <Check aria-hidden="true" />}</span>
                       {option.label}
                     </button>
                   ))}
@@ -282,15 +278,15 @@ export default function RecentPage({ active = true, onOpenRow }: {
               {menuButton('workspace', <Layers size={14} className="rc-tool__icon" aria-hidden="true" />,
                 workspaces.find(item => item.id === workspace)?.name ?? 'All workspaces')}
               {menu === 'workspace' && (
-                <div ref={menuRef} className="rc-menu" role="menu">
-                  <button type="button" role="menuitemradio" aria-checked={workspace === ''}
+                <div ref={menuRef} className="rc-menu slate-menu" data-soft="menu" role="menu" aria-label="Workspace">
+                  <button type="button" role="menuitemradio" className="slate-menu__item" aria-checked={workspace === ''}
                     onClick={() => { setWorkspace(''); setMenu(null); }}>
-                    <span className="rc-menu__check">{workspace === '' && <Check size={14} aria-hidden="true" />}</span>All workspaces
+                    <span className="slate-menu__check">{workspace === '' && <Check aria-hidden="true" />}</span>All workspaces
                   </button>
                   {workspaces.map(item => (
-                    <button key={item.id} type="button" role="menuitemradio" aria-checked={workspace === item.id}
+                    <button key={item.id} type="button" role="menuitemradio" className="slate-menu__item" aria-checked={workspace === item.id}
                       onClick={() => { setWorkspace(item.id); setMenu(null); }}>
-                      <span className="rc-menu__check">{workspace === item.id && <Check size={14} aria-hidden="true" />}</span>{item.name}
+                      <span className="slate-menu__check">{workspace === item.id && <Check aria-hidden="true" />}</span>{item.name}
                     </button>
                   ))}
                 </div>
@@ -315,11 +311,11 @@ export default function RecentPage({ active = true, onOpenRow }: {
                 {ACTION_OPTIONS.find(option => option.value === action)?.label ?? 'Any action'}<ChevronDown size={14} className="rc-tool__chevron" aria-hidden="true" />
               </button>
               {menu === 'action' && (
-                <div ref={menuRef} className="rc-menu is-left" role="menu">
+                <div ref={menuRef} className="rc-menu slate-menu is-left" data-soft="menu" role="menu" aria-label="Action">
                   {ACTION_OPTIONS.map(option => (
-                    <button key={option.value || 'any'} type="button" role="menuitemradio" aria-checked={action === option.value}
+                    <button key={option.value || 'any'} type="button" role="menuitemradio" className="slate-menu__item" aria-checked={action === option.value}
                       onClick={() => { setAction(option.value); setMenu(null); }}>
-                      <span className="rc-menu__check">{action === option.value && <Check size={14} aria-hidden="true" />}</span>
+                      <span className="slate-menu__check">{action === option.value && <Check aria-hidden="true" />}</span>
                       {option.label}
                     </button>
                   ))}

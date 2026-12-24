@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { createRoot } from 'react-dom/client';
-import { assert, button, changeInput, element, settle, textButton } from '../../fixtures/harness';
+import { assert, button, changeInput, element, press, settle, textButton } from '../../fixtures/harness';
 import { TaskResultReader } from '../RunningTasks';
 import type { RunningTask } from '../runningTaskModel';
 import { OPEN_AS_PAGE } from '../../workListOpening';
@@ -181,9 +181,9 @@ export async function run() {
   const metaEnd = childMeta === null || childMeta === undefined ? Infinity : childMeta.getBoundingClientRect().right - parseFloat(getComputedStyle(childMeta).paddingRight);
   assert(chip !== undefined && chip.width === 56 && chip.height === 24 && metaEnd + 8 <= chip.left && childRow !== undefined && chip.bottom <= childRow.bottom,
     `The chip sits at the end of the meta row, clear of its text (${chip?.width}x${chip?.height}, text ends ${metaEnd}, chip starts ${chip?.left})`);
-  assert(document.querySelectorAll('.work-menu').length === 1 && menu() === null, 'Closed menus draw nothing');
+  assert(document.querySelector('.work-menu') === null, 'Closed menus draw nothing');
   const more = () => button(`More actions for ${parent.title}`, host);
-  more().click(); await settle();
+  press(more(), 'keys'); await settle();
   assert(names() === 'Pin|Rename|Mark complete|Archive 1 finished under it|Archive with the 1 under it|Delete task…', `Row menu (${names()})`);
   assert(document.activeElement === choices()[0], 'The open menu takes focus');
   const popup = element('.work-menu:popover-open', document, 'The row menu opens in the top layer').getBoundingClientRect();

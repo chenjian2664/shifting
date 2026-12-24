@@ -22,7 +22,7 @@ import RecentPalette from '../RecentPalette';
 import { isoDay, shiftDay } from '../model';
 import { recentItemTarget } from '../routes';
 import { useRecentTouch } from '../useRecentTouch';
-import { assert, button, changeInput, settle, element, until } from '../../fixtures/harness';
+import { assert, button, changeInput, settle, element, press, until } from '../../fixtures/harness';
 import { errorMessage } from '../../errorMessage';
 
 declare function pressRecentKey(key: string, shift?: boolean): Promise<void>;
@@ -182,7 +182,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await settle();
     const rangeMenu = element<HTMLElement>('.rc-menu', view.host);
     assert(rangeMenu.getBoundingClientRect().left >= view.host.getBoundingClientRect().left, 'Date choices stay inside the page');
-    action.click();
+    press(action);
     await settle();
     assert(!rangeMenu.isConnected && action.getAttribute('aria-expanded') === 'true', 'One click switches between filter menus');
     const option = element<HTMLButtonElement>('.rc-menu [role="menuitemradio"]', view.host);

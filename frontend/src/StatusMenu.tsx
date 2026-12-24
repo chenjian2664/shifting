@@ -13,7 +13,7 @@
  */
 import { Check, ChevronDown } from 'lucide-react';
 import { useCallback, useState, type ReactNode } from 'react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import './css/status-menu.css';
 
 export type StatusTone = 'open' | 'draft' | 'queued' | 'merged' | 'closed';
@@ -31,19 +31,19 @@ export default function StatusMenu({ current, choices, busy = false, onPick, nex
 }) {
   const [open, setOpen] = useState<'list' | StatusChoice | null>(null);
   const close = useCallback(() => setOpen(null), []);
-  const host = usePopoverDismiss<HTMLDivElement>(close, false, open !== null);
+  const menu = useMenu<HTMLDivElement>(close, true);
   const face = <>{current.icon}<span>{current.label}</span></>;
   if (choices.length === 0) return <span className={`status-menu__button is-${current.tone}`}>{face}</span>;
-  return <div className="status-menu" ref={host}>
+  return <div className="status-menu">
     <button type="button" className={`status-menu__button is-${current.tone}`} title="Change the status" aria-label={`Status: ${current.label}`} aria-haspopup="menu" aria-expanded={open === 'list'}
       disabled={busy} aria-busy={busy || undefined} onClick={() => setOpen(value => value === null ? 'list' : null)}>{face}<ChevronDown aria-hidden="true" /></button>
-    {open === 'list' && <div className="status-menu__list" role="menu" aria-label="Status">{choices.map(choice => <button key={choice.id} type="button" role="menuitemradio"
-      className="atn-menu__item" aria-checked={choice.id === current.id} onClick={() => {
+    {open === 'list' && <div ref={menu} className="status-menu__list slate-menu" data-soft="menu" role="menu" aria-label="Status">{choices.map(choice => <button key={choice.id} type="button" role="menuitemradio"
+      className="slate-menu__item" aria-checked={choice.id === current.id} onClick={() => {
         const asks = choice.id === current.id ? null : next?.(choice, close) ?? null;
         setOpen(asks === null ? null : choice);
         if (asks === null && choice.id !== current.id) onPick(choice);
-      }}><span className="status-menu__check">{choice.id === current.id && <Check aria-hidden="true" />}</span>
-      <span className={`status-menu__mark is-${choice.tone}`}>{choice.icon}</span>{choice.label}</button>)}</div>}
+      }}><span className="slate-menu__check">{choice.id === current.id && <Check aria-hidden="true" />}</span>
+      <span className={`slate-menu__icon status-menu__mark is-${choice.tone}`}>{choice.icon}</span>{choice.label}</button>)}</div>}
     {open !== null && open !== 'list' && next?.(open, close)}
   </div>;
 }

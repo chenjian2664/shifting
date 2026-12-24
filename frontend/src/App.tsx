@@ -1230,7 +1230,7 @@ function AppContent() {
     <div className="app-shell">
         {/* A web page over the app sits beside the work list; a row picked there brings the app back first. */}
         {!listHidden && <div style={{ display: 'contents' }} onClickCapture={event => {
-          if (appCovered && (event.target as Element).closest('.app-sidebar__item, .setw-menu-item, .slate-witem-main, .slate-wchip')) backToApp();
+          if (appCovered && (event.target as Element).closest('.app-sidebar__item, .app-sidebar__picker .slate-menu__item, .slate-witem-main, .slate-wchip')) backToApp();
           // A row opens its own page in place of one opened from the list, even the route's page under it, which navigates nowhere.
           if ((event.target as Element).closest('.slate-witem-main, .slate-wchip')) {
             setLayers([]);

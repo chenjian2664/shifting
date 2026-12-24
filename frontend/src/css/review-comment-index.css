@@ -19,7 +19,7 @@
 .review-comment-index__marks > .is-first { margin-top: var(--space-2); }
 .review-comment-index__marks > .is-here::after { width: 18px; background: var(--foreground); }
 
-.review-comment-index__list { position: absolute; z-index: 3; left: var(--space-2); display: flex; width: 400px; max-width: calc(100% - var(--space-4)); max-height: 80%; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg); transform-origin: left center; }
+.slate-menu.review-comment-index__list { position: absolute; z-index: 3; left: var(--space-2); display: flex; width: 400px; max-width: calc(100% - var(--space-4)); max-height: 80%; flex-direction: column; padding: 0; overflow: hidden; }
 .review-comment-index__list > header { display: flex; flex: none; align-items: center; gap: 2px; padding: var(--space-1) var(--space-1) 0 var(--space-3); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .review-comment-index__list > header > span { flex: 1; }
 .review-comment-index__list > header b { color: var(--foreground); font-weight: 400; }
@@ -37,7 +37,3 @@
 .review-comment-index__finding { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
 .review-comment-index__rows .slate-spinner svg { width: 12px; height: 12px; }
 .review-comment-index__here { margin-left: auto; color: var(--foreground); }
-@media (prefers-reduced-motion: no-preference) {
-  .review-comment-index__list { animation: review-comment-index-in .12s ease-out; }
-  @keyframes review-comment-index-in { from { opacity: 0; transform: translateX(-8px) scale(.95); } }
-}

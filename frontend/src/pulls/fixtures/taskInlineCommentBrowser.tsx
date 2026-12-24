@@ -249,7 +249,7 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
       return;
     }
     const choice = fixtureElement<HTMLInputElement>('[aria-label="Select 2222222: Second"]', host, 'Task must show its real commit picker');
-    fixtureElement<HTMLElement>('.pull-commit-picker > summary', host).click(); await settle();
+    fixtureElement<HTMLElement>('.pull-commit-picker > button', host).click(); await settle();
     choice.click(); await settle();
     button(fixtureElement('.pull-commit-picker__actions', host), 'Save').click(); await settle();
     if (mode === 'queued') {

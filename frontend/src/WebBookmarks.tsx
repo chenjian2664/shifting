@@ -86,13 +86,13 @@ export function BookmarkBox({ tab, run, onClose }: { tab: InAppBrowserTab; run: 
       if (Object.keys(changes).length) await window.bridge.editBookmark(bookmark.id, changes);
     })().finally(onClose));
   };
-  const ref = usePopoverDismiss<HTMLDivElement>(finish, true);
+  const dismiss = usePopoverDismiss(finish, true);
   const remove = () => {
     if (!bookmark || done.current) return;
     done.current = true;
     run(window.bridge.removeBookmark(bookmark.id).then(() => undefined).finally(onClose));
   };
-  return <div ref={ref} className="bookmark-box" role="dialog" aria-label="Edit bookmark">
+  return <div ref={dismiss} className="bookmark-box slate-menu" data-soft="popover" role="dialog" aria-label="Edit bookmark">
     <div className="bookmark-box__head"><Star size={14} fill="currentColor" aria-hidden="true" />Bookmark saved</div>
     {/* The box sits inside the address bar's form, so it has none of its own, and Enter is kept from sending that form. */}
     {list !== null && <div className="bookmark-box__fields" onKeyDown={event => {

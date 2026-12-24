@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Check, GitCommitHorizontal, GitMerge, GitPullRequest, Lock, MessageSquareCheck, RotateCcw, Wrench, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
 import '../css/development-automation.css';
 import { Chevron } from '../Chevron';
 import type { AutomationLevel, DevelopmentAutomationDto, ModelProviderDto } from '../types';
@@ -114,32 +114,27 @@ export function AutomationControl({ value, defaultValue, disabled = false, statu
   onChange?: (value: DevelopmentAutomationDto) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const ref = usePopoverDismiss<HTMLDivElement>(event => {
-    setOpen(false);
-    if (event.type === 'keydown') triggerRef.current?.focus();
-  }, false, open);
+  const dismiss = usePopoverDismiss(() => setOpen(false), true);
   const cardId = useId();
   const locked = onChange === undefined;
   const title = levelTitle(value.level);
   const last = levelIndex(value.level);
   const now = locked ? automationNow(value.level, status ?? {}) : null;
-  useEffect(() => { if (open) ref.current?.querySelector<HTMLInputElement>('input:checked')?.focus(); }, [open, ref]);
-  return <div ref={ref} className="agt-auto" onMouseDown={event => event.stopPropagation()}>
-    <button ref={triggerRef} type="button" className={`agt-compose__chip agt-auto-chip${now === null ? '' : ` is-icon is-locked is-${now.state}`}`}
+  return <div className="agt-auto" onMouseDown={event => event.stopPropagation()}>
+    <button type="button" className={`agt-compose__chip agt-auto-chip${now === null ? '' : ` is-icon is-locked is-${now.state}`}`}
       aria-label={`Automation: ${title}`} title={now?.title ?? title} aria-expanded={open} aria-controls={open ? cardId : undefined}
       disabled={disabled} onClick={() => setOpen(current => !current)}>
       <StepIcon level={value.level} size={16} />
       {!locked && <Chevron open size={12} />}
     </button>
-    {open && <div id={cardId} className="agt-auto-card" role={locked ? 'group' : 'radiogroup'} aria-label="Automation">
+    {open && <div ref={dismiss} id={cardId} className="agt-auto-card slate-menu" data-soft="popover" role={locked ? 'group' : 'radiogroup'} aria-label="Automation">
       {AUTOMATION_STEPS.map((step, index) => locked
         ? index <= last && <div key={step.level} className="agt-auto-card__row is-on" title={step.description}>
           <span className={`agt-auto-card__step is-${status?.[step.level]?.state ?? 'pending'}`}><StepIcon level={step.level} /></span><span>{step.title}</span><span className="agt-auto-card__note">{status?.[step.level]?.note}</span>
         </div>
         : <label key={step.level} className={`agt-auto-card__row${index <= last ? ' is-on' : ''}`} title={step.description}>
           {/* Every task publishes at least a draft PR; only one that already stops at Commit, such as on someone else's PR, can go back to it. */}
-          <input type="radio" name={cardId} aria-label={step.title} checked={step.level === value.level} disabled={step.level === 'COMMIT' && value.level !== 'COMMIT'}
+          <input type="radio" name={cardId} autoFocus={step.level === value.level} aria-label={step.title} checked={step.level === value.level} disabled={step.level === 'COMMIT' && value.level !== 'COMMIT'}
             onChange={() => onChange({ ...value, level: step.level })} />
           <StepIcon level={step.level} size={16} /><span>{step.title}</span>{index <= last && <Check size={16} className="agt-auto-card__check" aria-hidden="true" />}
         </label>)}

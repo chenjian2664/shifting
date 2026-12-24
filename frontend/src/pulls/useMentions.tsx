@@ -130,15 +130,15 @@ export function useMentions({ repository, workspaceId, participants = NO_PEOPLE,
       'aria-activedescendant': mention === null || candidates.length === 0 ? undefined : `${listId}-${selected}`,
     },
     list: mention !== null && (
-      <div className="pr-mention-list" id={listId} role="listbox" aria-label="Mention someone">
+      <div className="pr-mention-list slate-menu" data-soft="menu" id={listId} role="listbox" aria-label="Mention someone">
         {candidates.length === 0
-          ? <span className="pr-mention-list__empty">{loading ? 'Loading people…' : 'No matching people'}</span>
+          ? <div className="slate-menu__about">{loading ? 'Loading people…' : 'No matching people'}</div>
           : candidates.map((candidate, index) => (
             <button type="button" role="option" id={`${listId}-${index}`} aria-selected={index === selected}
-              className={index === selected ? 'is-active' : ''} key={candidate.login}
+              className="slate-menu__item" data-lit={index === selected ? '' : undefined} key={candidate.login} onPointerMove={() => setSelected(index)}
               onMouseDown={event => { event.preventDefault(); choose(candidate); }}>
-              <Avatar login={candidate.login} avatarUrl={candidate.avatarUrl} size={24} />
-              <strong>{candidate.login}</strong>
+              <Avatar login={candidate.login} avatarUrl={candidate.avatarUrl} size={20} />
+              <span className="slate-menu__label">{candidate.login}</span>
             </button>
           ))}
       </div>

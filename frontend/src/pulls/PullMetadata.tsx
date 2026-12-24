@@ -14,7 +14,7 @@
 import { LabelChip, nearestLabelColor } from '@shifting/ui/slate';
 import { Check, MessageSquare, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import Avatar from '../Avatar';
 import { pullRequestAttentionKey } from '../home/attention';
 import { recordAttentionAction } from '../home/useAttentionVisit';
@@ -57,8 +57,6 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
   const updatingRef = useRef(false);
   const visibleDetail = optimisticDetail?.key === key ? optimisticDetail.value : detail;
   optionsKey.current = key;
-
-  const root = usePopoverDismiss(() => { if (!updatingRef.current) setOpen(null); }, false, open !== null);
 
   useEffect(() => {
     optionsRequest.current += 1;
@@ -199,13 +197,14 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
       () => bridge.updatePrReviewer(visibleDetail.repo, visibleDetail.number, login, true),
     );
   };
+  const close = () => { if (!updatingRef.current) setOpen(null); };
   const opener = (kind: MetadataPickerKind) => ({ disabled: updating || loading, 'aria-expanded': open === kind, 'aria-haspopup': 'listbox' as const, onClick: () => toggle(kind) });
   const people = (kind: PeoplePickerKind) => open === kind && <PeoplePicker key={`${key}:${kind}`} detail={visibleDetail} kind={kind} loading={loading} query={query}
     repoUsers={kind === 'assignees' ? repoUsers : [...(repoTeams ?? []).map((login): RepoUserDto => ({ login, avatarUrl: null, bot: false })), ...repoUsers]}
-    setQuery={setQuery} updating={updating} error={error} onCancel={() => setOpen(null)} onSave={changes => { void savePeople(kind, changes); }} />;
+    setQuery={setQuery} updating={updating} error={error} onClose={close} onSave={changes => { void savePeople(kind, changes); }} />;
   const { reviewers, assignees, labels } = visibleDetail;
   return {
-    reviewers: <div className="pull-details__picker" ref={open === 'reviewers' ? root : undefined}>
+    reviewers: <div className="pull-details__picker">
       <DetailSection title="Reviewers" count={reviewers.length === 0 ? undefined : `${reviewers.filter(reviewer => reviewer.state.toUpperCase() === 'APPROVED').length}/${reviewers.length}`}
         tools={<DetailTool label="Add reviewers" icon={Plus} {...opener('reviewers')} />}>
         {reviewers.length === 0 && <DetailNone>None yet</DetailNone>}
@@ -220,14 +219,14 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
       </DetailSection>
       {people('reviewers')}
     </div>,
-    labels: <div className="pull-details__picker" ref={open === 'labels' ? root : undefined}>
+    labels: <div className="pull-details__picker">
       <DetailSection title="Labels" tools={<DetailTool label="Add labels" icon={Plus} {...opener('labels')} />}>
         {labels.length === 0 ? <DetailNone /> : <div className="pull-details__labels">{labels.map(label => <LabelBadge key={label.name} {...label} />)}</div>}
       </DetailSection>
       {open === 'labels' && <LabelPicker labels={repoLabels} selected={labels.map(label => label.name)} loading={loading} query={query} setQuery={setQuery} updating={updating}
-        onToggle={toggleLabel} />}
+        onClose={close} onToggle={toggleLabel} />}
     </div>,
-    assignees: <div className="pull-details__picker" ref={open === 'assignees' ? root : undefined}>
+    assignees: <div className="pull-details__picker">
       <button type="button" className="pull-details__value" aria-label={assignees.length === 0 ? 'Add assignees' : `Assignees: ${assignees.join(', ')}`} {...opener('assignees')}>
         {assignees.length === 0 ? 'None' : assignees.map(login => <Avatar key={login} login={login} size={20} />)}
         {assignees.length === 1 && <span className="pull-details__name">{assignees[0]}</span>}
@@ -246,7 +245,7 @@ function ReviewerState({ state }: { state: string }) {
   return <span className="pull-details__mark is-waiting" role="img" aria-label={state === 'DISMISSED' ? 'Review dismissed' : 'Has not reviewed yet'} title={state === 'DISMISSED' ? 'Review dismissed' : 'Has not reviewed yet'} />;
 }
 
-function PeoplePicker({ detail, kind, loading, query, repoUsers, setQuery, updating, error, onCancel, onSave }: {
+function PeoplePicker({ detail, kind, loading, query, repoUsers, setQuery, updating, error, onClose, onSave }: {
   detail: PullRequestDetailDto;
   kind: PeoplePickerKind;
   loading: boolean;
@@ -255,7 +254,7 @@ function PeoplePicker({ detail, kind, loading, query, repoUsers, setQuery, updat
   setQuery: (value: string) => void;
   updating: boolean;
   error: string | null;
-  onCancel: () => void;
+  onClose: () => void;
   onSave: (changes: PeoplePickerCandidate[]) => void;
 }) {
   const [draft, setDraft] = useState<Map<string, PeoplePickerCandidate>>(new Map());
@@ -272,12 +271,12 @@ function PeoplePicker({ detail, kind, loading, query, repoUsers, setQuery, updat
   const candidates = selection.filter(candidate => candidate.login.toLowerCase().includes(normalized))
     .sort((left, right) => Number(right.selected) - Number(left.selected));
   return <MetadataPicker ariaLabel={kind} placeholder={kind === 'reviewers' ? 'Search users and teams...' : 'Search users...'} query={query} setQuery={setQuery}
-    loading={loading} updating={updating} emptyText="No users found" loadingText="Loading repository users…"
+    loading={loading} updating={updating} emptyText="No users found" loadingText="Loading repository users…" onClose={onClose}
     footer={<>
       {error && <div className="pr-people-picker__error" role="alert">{error}</div>}
       <div className="pr-people-picker__actions">
         <span>{selection.filter(candidate => candidate.selected).length} selected</span>
-        <button type="button" disabled={updating} onClick={onCancel}>Cancel</button>
+        <button type="button" disabled={updating} onClick={onClose}>Cancel</button>
         <button type="button" className="is-primary" disabled={updating || changes.length === 0} onClick={() => onSave(changes)}>
           {updating ? 'Saving…' : 'Save changes'}
         </button>
@@ -301,19 +300,20 @@ function PeoplePicker({ detail, kind, loading, query, repoUsers, setQuery, updat
     }} />;
 }
 
-function LabelPicker({ labels, selected, loading, query, setQuery, updating, onToggle }: {
+function LabelPicker({ labels, selected, loading, query, setQuery, updating, onClose, onToggle }: {
   labels: RepoLabelDto[];
   selected: string[];
   loading: boolean;
   query: string;
   setQuery: (value: string) => void;
   updating: boolean;
+  onClose: () => void;
   onToggle: (label: RepoLabelDto) => void;
 }) {
   const selectedNames = new Set(selected.map(label => label.toLowerCase()));
   const candidates = labels.filter(label => label.name.toLowerCase().includes(query.trim().toLowerCase()));
   return <MetadataPicker ariaLabel="labels" placeholder="Search labels..." query={query} setQuery={setQuery}
-    loading={loading} updating={updating} emptyText="No labels found" loadingText="Loading repository labels…"
+    loading={loading} updating={updating} emptyText="No labels found" loadingText="Loading repository labels…" onClose={onClose}
     options={candidates.map(label => ({
       key: label.name,
       label: label.name,
@@ -353,7 +353,9 @@ export function displayedMetadataPickerOptions(options: MetadataPickerOption[]) 
   });
 }
 
+/** A list to search and tick, in the element that holds its button. */
 export function MetadataPicker({
+  className,
   ariaLabel,
   placeholder,
   query,
@@ -363,9 +365,11 @@ export function MetadataPicker({
   updating,
   loadingText,
   emptyText,
+  onClose,
   onToggle,
   footer,
 }: {
+  className?: string;
   ariaLabel: string;
   placeholder: string;
   query: string;
@@ -375,30 +379,31 @@ export function MetadataPicker({
   updating: boolean;
   loadingText: string;
   emptyText: string;
+  onClose: () => void;
   onToggle: (option: MetadataPickerOption) => void;
   footer?: ReactNode;
 }) {
   const search = useRef<HTMLInputElement>(null);
   const displayedOptions = displayedMetadataPickerOptions(options);
   return (
-    <div className="pr-people-picker">
-      <input ref={search} autoFocus aria-label={`Search ${ariaLabel}`} placeholder={placeholder} value={query}
+    <div ref={useMenu(onClose, true)} className={`pr-people-picker slate-menu${className === undefined ? '' : ` ${className}`}`} data-soft="menu">
+      <input ref={search} type="text" autoFocus aria-label={`Search ${ariaLabel}`} placeholder={placeholder} value={query}
         onChange={event => setQuery(event.target.value)} />
       <div className="pr-people-picker__list" role="listbox" aria-label={ariaLabel} aria-multiselectable="true">
         {displayedOptions.map(option => (
-          <button className={`pr-people-picker__row${option.icon ? ' is-plain' : option.color ? ' is-label' : ''}`} type="button"
+          <button className="slate-menu__item" type="button"
             disabled={updating || option.disabled} aria-label={option.label} aria-selected={option.selected} role="option" key={option.key}
             title={option.disabledReason} onClick={() => { onToggle(option); if (footer) search.current?.focus(); }}>
-            {!option.icon && <span className="pr-people-picker__check">{option.selected && <Check size={16} aria-hidden="true" />}</span>}
+            {!option.icon && <span className="slate-menu__check">{option.selected && <Check aria-hidden="true" />}</span>}
             {option.login
               ? <Avatar login={option.login} avatarUrl={option.avatarUrl} size={20} allowGitHubFallback={false} />
               : option.icon ?? <i className="pr-meta__label-dot" style={{ background: option.color }} />}
-            <span>{option.label}{option.hint && <span className="pr-people-picker__hint">{option.hint}</span>}</span>
+            <span className="slate-menu__label">{option.label}{option.hint && <span className="pr-people-picker__hint">{option.hint}</span>}</span>
             {option.bot && <span className="pr-bot">Bot</span>}
           </button>
         ))}
-        {loading && options.length === 0 && <div className="pr-people-picker__empty">{loadingText}</div>}
-        {!loading && options.length === 0 && <div className="pr-people-picker__empty">{emptyText}</div>}
+        {loading && options.length === 0 && <div className="slate-menu__about">{loadingText}</div>}
+        {!loading && options.length === 0 && <div className="slate-menu__about">{emptyText}</div>}
       </div>
       {footer}
     </div>

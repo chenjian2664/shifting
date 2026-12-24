@@ -385,18 +385,12 @@ describe('overflow menu', () => {
   });
 
   it('lays the menu out over the list instead of inside a clipped strip', () => {
-    expect(declarations('.pulls-filter-menu')).toEqual(expect.arrayContaining([
-      'position: absolute', 'width: 218px', 'border: 1px solid var(--border)', 'border-radius: var(--radius-lg)', 'padding: var(--space-1)',
-    ]));
+    expect(declarations('.pulls-filter-menu')).toEqual(expect.arrayContaining(['position: absolute', 'width: 218px']));
     expect(declarations('.pulls-toolbar__filters')).toContain('position: relative');
     expect(properties('.pulls-toolbar__filters')).not.toContain('overflow');
     expect(properties('.pulls-toolbar__tabs')).not.toContain('overflow');
   });
 
-  it('right-aligns a menu count before its shortcut hint', () => {
-    expect(declarations('.pulls-filter-menu__label')).toContain('flex: 1');
-    expect(declarations('.pulls-filter-menu__key')).toContain('text-align: right');
-  });
 });
 
 describe('the strip never overflows its row', () => {

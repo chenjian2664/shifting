@@ -11,34 +11,112 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef } from 'react';
+import { useCallback, useRef } from 'react';
 
+/** What is open, the last on top: the keys belong to that one alone, and a press in it leaves those under it open. */
+const layers: HTMLElement[] = [];
+/** What each of them was opened from. */
+const openers = new WeakMap<HTMLElement, Element | null>();
+/** What the last one to close gave the keyboard back to. */
+let gaveTo: Element | null = null;
 /**
- * Closes a popover on an outside press or Escape. Escape listens on document so it runs before the window listener that
- * closes a zoomed or overlaid pull request, which then sees the event handled.
- *
- * @param withTrigger treat the popover's parent, which holds its toggle button, as inside, so the toggle can close it
+ * Whether `host` opened last of what still shows: a page that is kept for later keeps its open menu too. A dialog over it that has the
+ * keyboard, such as the ⌘K one, keeps the keys.
  */
-export function usePopoverDismiss<T extends HTMLElement = HTMLDivElement>(onClose: (event: PointerEvent | KeyboardEvent) => void, withTrigger = false, enabled = true) {
-  const host = useRef<T>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    const close = (event: PointerEvent) => {
-      const boundary = withTrigger ? host.current?.parentElement : host.current;
-      if (!boundary?.contains(event.target as Node)) onClose(event);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      onClose(event);
-    };
-    window.addEventListener('pointerdown', close, true);
-    document.addEventListener('keydown', escape);
-    return () => {
-      window.removeEventListener('pointerdown', close, true);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [onClose, withTrigger, enabled]);
-  return host;
+export const onTop = (host: HTMLElement): boolean => layers.findLast(each => each.checkVisibility({ visibilityProperty: true })) === host
+  && document.activeElement?.closest('dialog:modal')?.contains(host) !== false;
+
+/** One press does one thing: nobody hears the key that closed or picked something again while it stays down. */
+const repeats = (event: KeyboardEvent): void => {
+  if (!event.repeat) { window.removeEventListener('keydown', repeats, true); return; }
+  event.preventDefault();
+  event.stopImmediatePropagation();
+};
+export const spendKey = (): void => window.addEventListener('keydown', repeats, true);
+
+/** Gives `button` the keyboard `host` had. One that is off while the menu's choice is on its way gets it once it is on again, if nothing else has it by then. */
+function giveTo(button: HTMLElement, host: HTMLElement): void {
+  const focus = () => button.focus({ preventScroll: true });
+  // A card may show its buttons only while the pointer or the keyboard is in it, so it has the keyboard first.
+  if (!button.checkVisibility()) button.closest<HTMLElement>('[tabindex]')?.focus({ preventScroll: true });
+  focus();
+  if (!button.matches(':disabled')) return;
+  const change = new MutationObserver(() => {
+    change.disconnect();
+    if (document.activeElement === document.body || host.contains(document.activeElement)) focus();
+  });
+  change.observe(button, { attributeFilter: ['disabled'] });
 }
 
+/** Says on a box which corner of its button it hangs from, once it is placed: over the button where there was no room under it. */
+function hangFrom(box: HTMLElement, button: Element): void {
+  const at = box.getBoundingClientRect(), its = button.getBoundingClientRect();
+  box.dataset.from = `${at.bottom <= its.bottom ? 'bottom' : 'top'} ${Math.abs(at.left - its.left) <= Math.abs(at.right - its.right) ? 'left' : 'right'}`;
+}
+
+/**
+ * Closes a popover on an outside press or Escape, and gives the keyboard back to what had it before. It is open for as long as its element
+ * has the ref this returns; one with the `popover` attribute shows itself in the top layer. It arrives from its button's side, `data-from`.
+ * Escape listens on document, so a control in the popover hears it first, and the window listener that closes a zoomed or overlaid pull
+ * request does not hear it at all.
+ *
+ * @param onClose closes it, or returns false where it stays open all the same
+ * @param withTrigger treat the popover's parent, which holds its toggle button, as inside, so the toggle can close it
+ */
+export function usePopoverDismiss<T extends HTMLElement = HTMLDivElement>(onClose: (event: PointerEvent | KeyboardEvent) => unknown, withTrigger = false): (host: NoInfer<T>) => () => void {
+  const latest = useRef(onClose), open = useRef(false), had = useRef<Element | null>(null), opener = useRef<Element | null>(null);
+  latest.current = onClose;
+  // Read while it is drawn too: a field in the popover that takes the focus has it before the ref is set.
+  if (!open.current && typeof document !== 'undefined') had.current = document.activeElement;
+  return useCallback((host: T) => {
+    const press = (event: PointerEvent) => {
+      const target = event.target as Node, button = opener.current, over = layers.slice(layers.indexOf(host) + 1);
+      const inside = [withTrigger ? host.parentElement : host, ...over].some(each => each?.contains(target));
+      // The button that says it has this open closes it with the click that follows.
+      if (inside || button?.ariaExpanded === 'true' && button.contains(target)) return;
+      // One press closes one thing: a menu open in a box goes first and alone. One that hangs from a row of another menu goes with that menu, and
+      // one that says nothing with `data-soft` stays.
+      if (host.dataset.soft === 'popover' && over.some(each => each.dataset.soft !== undefined && (host.contains(each) || host.contains(openers.get(each) ?? null)))) return;
+      const stays = latest.current(event) === false;
+      // What dims the page around a card says so with `data-dismiss`, and closes the card with the next press.
+      if (!stays && target instanceof Element && target.matches('[data-dismiss]')) event.preventDefault();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !onTop(host)) return;
+      event.stopPropagation();
+      // While an input method makes a word, the key is there to drop it.
+      if (event.isComposing) return;
+      event.preventDefault();
+      spendKey();
+      // Nothing has the keyboard once a part that had it is gone, such as Try again after it worked, or a blank part was pressed.
+      if (document.activeElement === document.body && opener.current instanceof HTMLElement) giveTo(opener.current, host);
+      latest.current(event);
+    };
+    // The button that had the keyboard; for a row of a menu that closed as this opened, that menu's own button. Where neither is there, as
+    // when a choice failed and its menu is back, the button that opened it last.
+    opener.current = [document.activeElement, had.current, had.current?.isConnected === false ? gaveTo : null, opener.current]
+      .find(each => each !== null && each !== document.body && each.isConnected && !host.contains(each)) ?? null;
+    const giveBack = () => {
+      if (!host.contains(document.activeElement) || !(opener.current instanceof HTMLElement)) return;
+      giveTo(opener.current, host);
+      gaveTo = opener.current;
+    };
+    if (host.popover !== null) host.showPopover();
+    const button = withTrigger ? host.parentElement : opener.current;
+    if (button !== null) hangFrom(host, button);
+    openers.set(host, opener.current);
+    open.current = true;
+    layers.push(host);
+    window.addEventListener('pointerdown', press, true);
+    document.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      document.removeEventListener('keydown', escape);
+      layers.splice(layers.indexOf(host), 1);
+      open.current = false;
+      giveBack();
+      // React puts the focus back where it was if that is still on the page, as in a popover that is only hidden while it is closed.
+      queueMicrotask(giveBack);
+    };
+  }, [withTrigger]);
+}

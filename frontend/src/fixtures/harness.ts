@@ -143,5 +143,15 @@ export async function headerChoice(label: string, root: ParentNode = document): 
   return found;
 }
 
+/** Presses a button as a person does, which gives it the keyboard; a menu opened with a key has its first or its chosen row lit. */
+export function press(target: HTMLElement, by: 'pointer' | 'keys' = 'pointer'): void {
+  document.documentElement.dataset.by = by;
+  target.focus();
+  target.click();
+}
+
+/** Waits for a menu or a popover to have arrived, so it is measured where it stays. */
+export const arrived = async (box: Element): Promise<void> => { await Promise.allSettled(box.getAnimations().map(each => each.finished)); };
+
 /** Closes a menu by pressing outside it. */
 export const closeMenu = (): void => element<HTMLElement>('.atn-menu-catcher').click();

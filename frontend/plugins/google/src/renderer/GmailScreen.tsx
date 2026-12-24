@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, Skeleton } from '@shifting/ui/slate';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import {
   Archive, Check, ChevronDown, Download, Ellipsis, EyeOff, File, FileImage, Forward, Inbox, Mail, MailPlus, Paperclip, PenLine, RefreshCw, Reply, ReplyAll, Search,
   Settings, Sparkle, Star, SquareArrowOutUpRight, X,
@@ -60,7 +60,7 @@ export default function GmailScreen() {
   const [send, setSend] = useState<SendState>({ state: 'editing' });
   const [sent, setSent] = useState<Sent[]>([]);
   const [menu, setMenu] = useState(false);
-  const menuRef = usePopoverDismiss(useCallback(() => setMenu(false), []), true, menu);
+  const menuRef = useMenu(() => setMenu(false), true);
   const generation = useRef(0);
   const reading = useRef('');
 
@@ -191,14 +191,14 @@ export default function GmailScreen() {
         <Button variant="ghost" size="sm" type="button" className="gw-switch-btn" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(value => !value)}>
           <PersonMark size={24} /><span className="gw-cut">{account.email}</span><ChevronDown aria-hidden="true" className="gw-muted" />
         </Button>
-        {menu && <div ref={menuRef} className="gw-menu" role="menu" aria-label="Accounts">
-          {accounts.map(item => <button type="button" role="menuitemradio" aria-checked={item.profile === account.profile} className="gw-mi gw-mi-tall" key={item.profile}
+        {menu && <div ref={menuRef} className="gw-menu slate-menu" data-soft="menu" role="menu" aria-label="Accounts">
+          {accounts.map(item => <button type="button" role="menuitemradio" aria-checked={item.profile === account.profile} className="slate-menu__item" key={item.profile}
             onClick={() => choose(item)}>
             <PersonMark size={32} /><span className="gw-mi-text"><span className="gw-cut">{item.name || item.email}</span><span className="gw-cap gw-cut">{item.email}</span></span>
-            {item.profile === account.profile && <Check aria-hidden="true" />}
+            <span className="slate-menu__check">{item.profile === account.profile && <Check aria-hidden="true" />}</span>
           </button>)}
-          <div className="gw-msep" />
-          <a className="gw-mi" role="menuitem" href={host.settingsUrl} onClick={() => setMenu(false)}><Settings aria-hidden="true" />Google Workspace settings</a>
+          <hr className="slate-menu__line" />
+          <a className="slate-menu__item" role="menuitem" href={host.settingsUrl} onClick={() => setMenu(false)}><Settings aria-hidden="true" />Google Workspace settings</a>
         </div>}
       </div>}
       <span className="gw-grow" />

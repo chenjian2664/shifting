@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Laptop, LockKeyhole, Smartphone } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { nameOf } from '../cloudServer';
@@ -61,17 +61,16 @@ export default function MemoChat() {
 /** That only you can open it, and at a click how, and on which devices. */
 function WhoOpensIt() {
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
   return <span className="chat-memo__who"><button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}><LockKeyhole size={12} aria-hidden="true" />Only you can open it</button>
-    {open && <Devices onClose={close} />}</span>;
+    {open && <Devices onClose={() => setOpen(false)} />}</span>;
 }
 
 function Devices({ onClose }: { onClose: () => void }) {
   const devices = useChat(state => state.memoDevices);
   const [server, setServer] = useState('Your server');
-  const popup = usePopoverDismiss<HTMLDivElement>(onClose, true);
+  const dismiss = usePopoverDismiss(onClose, true);
   useEffect(() => { void window.bridge.getRemoteServer().then(status => { if (status !== null) setServer(nameOf(status.host)); }, () => undefined); }, []);
-  return <div ref={popup} className="chat-memo__devices" role="dialog" aria-label="Who can open your memo">
+  return <div ref={dismiss} className="chat-memo__devices slate-menu" data-soft="popover" role="dialog" aria-label="Who can open your memo">
     <h3>Locked on your devices</h3>
     <p>Every note, picture and file is locked before it leaves this Mac. {server} keeps it and can’t open it. It sees how big each one is, and when you added it.</p>
     <ul>{devices.map(({ name, kind, thisDevice, hasKeys }, index) => <li key={index}>{kind === 'phone' ? <Smartphone size={16} aria-hidden="true" /> : <Laptop size={16} aria-hidden="true" />}

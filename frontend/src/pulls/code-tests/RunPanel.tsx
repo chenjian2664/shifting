@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { useNow } from '../../useNow';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { useResizablePane } from '../../useResizablePane';
 import { shortSha } from '@shifting/ui/displayText';
 import type { CodeHostRef, LocalRunDto, LocalRunMethodDto, LocalRunOutputDto, ReviewCodeFilesDto } from './contracts';
@@ -81,24 +81,19 @@ function RunHistory({ runs, files, align, onPick, onClose }: {
   onPick: (runId: string) => void;
   onClose: () => void;
 }) {
-  const host = usePopoverDismiss(onClose, true);
   return (
-    <div className={`ct-popover ct-history is-${align}`} ref={host} role="dialog" aria-label="Run history" style={{ width: HISTORY_WIDTH }}>
-      <div className="ct-history__head">Run history · {runs.length}</div>
-      <ul className="ct-history__list">
-        {runs.map(item => (
-          <li key={item.id}>
-            <button type="button" className="ct-history__row" title={item.command} onClick={() => onPick(item.id)}>
-              <StatusIcon run={item} />
-              <span className="ct-history__label">{runLabel(item)}</span>
-              {runIsStale(item, files) && <span className="ct-tab__dot" title="Code changed since this run — kept as evidence" />}
-              <span className="ct-history__meta">
-                {item.initiator === 'USER' ? 'You' : 'Review agent'} · {statusLabel(item.status)} · {new Date(item.startedAt).toLocaleTimeString()}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+    <div className={`ct-history slate-menu is-${align}`} ref={useMenu(onClose, true)} data-soft="menu" role="menu" aria-label="Run history" style={{ width: HISTORY_WIDTH }}>
+      <div className="slate-menu__heading">Run history · {runs.length}</div>
+      {runs.map(item => (
+        <button key={item.id} type="button" role="menuitem" className="slate-menu__item" title={item.command} onClick={() => onPick(item.id)}>
+          <StatusIcon run={item} />
+          <span className="ct-history__label">{runLabel(item)}</span>
+          {runIsStale(item, files) && <span className="ct-tab__dot" title="Code changed since this run — kept as evidence" />}
+          <span className="ct-history__meta slate-menu__note">
+            {item.initiator === 'USER' ? 'You' : 'Review agent'} · {statusLabel(item.status)} · {new Date(item.startedAt).toLocaleTimeString()}
+          </span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -281,7 +276,7 @@ export default function RunPanel({
         </div>
         {history.length > 0 && (
           <div className="ct-run__history-host">
-            <button type="button" className={`ct-run__history${historyOpen !== null ? ' is-open' : ''}`} aria-expanded={historyOpen !== null} aria-haspopup="dialog"
+            <button type="button" className={`ct-run__history${historyOpen !== null ? ' is-open' : ''}`} aria-expanded={historyOpen !== null} aria-haspopup="menu"
               title="Runs not shown as tabs" onClick={event => {
                 const button = event.currentTarget.getBoundingClientRect();
                 setHistoryOpen(value => value !== null ? null : button.left + HISTORY_WIDTH > window.innerWidth - 8 ? 'right' : 'left');

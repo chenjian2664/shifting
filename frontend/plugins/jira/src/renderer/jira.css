@@ -51,12 +51,7 @@
 .jira-layout > [aria-pressed] { width: var(--control-height-sm); padding: 0; }
 
 /* Menus and popovers. */
-.jira-pop { position: absolute; top: calc(100% + var(--space-1-5)); left: 0; z-index: 20; min-width: 180px; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-lg); box-sizing: border-box; background: var(--popover); box-shadow: var(--shadow-lg); animation: jira-fade 0.12s; }
-.jira-menu__item { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; padding: var(--space-1-5) var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--foreground); font: var(--menu-font); text-align: left; cursor: pointer; }
-.jira-menu__item:hover, .jira-menu__item[aria-pressed=true] { background: var(--fill); }
-.jira-menu__check { flex: none; margin-left: auto; color: var(--foreground); }
-.jira-menu__title { padding: var(--space-1-5) var(--space-2) var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); letter-spacing: normal; text-transform: none; }
-.jira-menu__empty { margin: 0; padding: var(--space-1-5) var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.jira-pop { position: absolute; top: calc(100% + var(--space-1-5)); left: 0; z-index: 20; min-width: 180px; }
 
 .jira-status-filter { width: 180px; }
 
@@ -147,10 +142,9 @@
 .jira-status-mark.is-review { color: var(--warning-text); }
 .jira-status-mark.is-done { color: var(--success-text); }
 .jira-status-menu { width: 260px; max-height: min(420px, 60vh); overflow: auto; }
-.jira-status-menu .jira-menu__item :is(.jira-status, .jira-muted) { font: inherit; }
-.jira-status-menu .jira-menu__item .jira-muted { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.jira-status-menu .jira-muted { min-width: 0; overflow: hidden; font: inherit; white-space: nowrap; text-overflow: ellipsis; }
 .jira-transition-form { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-1) var(--space-1); }
-.jira-transition-form .jira-menu__title { padding-inline: var(--space-1); }
+.jira-transition-form .slate-menu__heading { padding-inline: var(--space-1); }
 .jira-transition-form label { display: grid; gap: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .jira-transition-form .jira-notice { margin: 0; }
 .jira-form-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
@@ -170,7 +164,7 @@ textarea.jira-field { width: 100%; height: auto; min-height: calc(4lh + 14px); m
 .jira-people__option[aria-selected=true] { background: var(--selection-fill); }
 .jira-people__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-:is(.jira-menu__item, .jira-fold, .jira-news__hit, .jira-news__head, .jira-part__row):focus-visible { outline-offset: -2px; }
+:is(.jira-fold, .jira-news__hit, .jira-news__head, .jira-part__row):focus-visible { outline-offset: -2px; }
 
 /* Development and workspace dialogs over a ticket. */
 .jira-launch { color: var(--foreground); width: min(760px, 100%); max-height: 90vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-2xl); padding: var(--space-3) var(--space-6); background: var(--card); box-shadow: var(--shadow-xl); }
@@ -190,7 +184,7 @@ textarea.jira-field { width: 100%; height: auto; min-height: calc(4lh + 14px); m
 
 @keyframes jira-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (max-width: 1000px) { .jira-header, .jira-toolbar { padding-inline: var(--space-4); } }
-@media (prefers-reduced-motion: reduce) { .jira-pop, .jira-skeleton > i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .jira-skeleton > i { animation: none; } }
 
 /* The ticket beside My work's list. */
 .jira-beside { margin-top: var(--space-2); }
@@ -217,10 +211,6 @@ button.jira-value:enabled:is(:hover, [aria-expanded="true"]) { border-color: var
 :is(.jira-field-menu__find, .jira-field-list__find) input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--foreground); font: inherit; font-size: var(--ui-font-size); line-height: 20px; }
 :is(.jira-field-menu__find, .jira-field-list__find) input::placeholder { color: var(--muted-foreground); }
 .jira-field-menu__choices { max-height: min(280px, 40vh); overflow: auto; }
-.jira-menu__item > :is(.jira-cut, .jira-dim) { flex: 1; }
-.jira-menu__item > small { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
-.jira-menu__item > small.jira-cut { flex: 0 1 auto; }
-.jira-menu__item > svg:first-child { flex: none; color: var(--muted-foreground); }
 
 .jira-field-list { margin-top: var(--space-3); }
 .jira-field-list__find { display: flex; align-items: center; gap: var(--space-2); height: 32px; box-sizing: border-box; margin-bottom: var(--space-2); padding: 0 var(--space-2-5); border: 1px solid var(--input); border-radius: var(--radius-md); color: var(--muted-foreground); }
@@ -295,8 +285,7 @@ button.jira-value:enabled:is(:hover, [aria-expanded="true"]) { border-color: var
 .jira-list-bar__sep { flex: none; width: 1px; height: 16px; margin: 0 var(--space-1); background: var(--border); }
 .jira-list-menu { width: 296px; }
 .jira-list-menu.is-since { width: 200px; }
-.jira-list-menu.is-tools { right: 0; left: auto; width: 232px; }
-.jira-list-menu hr { height: 1px; margin: var(--space-1) calc(-1 * var(--space-1)); border: 0; background: var(--border); }
+.jira-list-menu.is-tools { right: 0; left: auto; width: 256px; }
 .jira-list-menu__in { padding-left: var(--space-4); }
 .jira-checkbox { display: grid; flex: none; place-items: center; width: 16px; height: 16px; box-sizing: border-box; border: 1px solid var(--muted-foreground); border-radius: 4px; }
 [aria-checked="true"] > .jira-checkbox { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }

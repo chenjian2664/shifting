@@ -13,7 +13,6 @@
  */
 import { LabelChip, nearestLabelColor, WORK_INPUT_ICONS } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { CircleDot, Plus, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { epicLink, findWorkItem } from '../agents/WorkItemPrompt';
@@ -88,7 +87,6 @@ export function useIssueMetadata({ issue, repository, workspaceId, readOnly, met
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const root = usePopoverDismiss(() => setOpen(null), false, open !== null);
   const colors = Object.fromEntries((metadata?.labels ?? []).map(label => [label.name, label.color]));
   const toggle = (kind: 'assignees' | 'labels') => {
     setQuery('');
@@ -108,10 +106,10 @@ export function useIssueMetadata({ issue, repository, workspaceId, readOnly, met
   const opener = (kind: 'assignees' | 'labels') => ({ disabled: updating, 'aria-expanded': open === kind, 'aria-haspopup': 'listbox' as const, onClick: () => toggle(kind) });
   const search = query.trim().toLowerCase();
   const chosen = new Set(issue.labels.map(label => label.toLowerCase()));
-  const picker = { query, setQuery, loading, updating };
+  const picker = { query, setQuery, loading, updating, onClose: () => setOpen(null) };
   const failed = (kind: 'assignees' | 'labels') => error !== null && open === kind && <div className="pull-details__error" role="alert">Could not load the choices. {error}</div>;
   return {
-    assignees: <div className="pull-details__picker" ref={open === 'assignees' ? root : undefined}>
+    assignees: <div className="pull-details__picker">
       <DetailSection title="Assignees" tools={!readOnly && <DetailTool label="Add assignees" icon={Plus} {...opener('assignees')} />}>
         {issue.assignees.length === 0 && <DetailNone />}
         {issue.assignees.map(login => <div key={login} className="pull-details__row"><Avatar login={login} size={20} /><span className="pull-details__name">{login}</span></div>)}
@@ -121,7 +119,7 @@ export function useIssueMetadata({ issue, repository, workspaceId, readOnly, met
         options={issueAssigneeOptions(issue.assignees, users).filter(user => user.login.toLowerCase().includes(search))}
         onToggle={option => { void save(toggleSelection(issue.assignees, option.key), issue.labels); }} />}
     </div>,
-    labels: <div className="pull-details__picker" ref={open === 'labels' ? root : undefined}>
+    labels: <div className="pull-details__picker">
       <DetailSection title="Labels" tools={!readOnly && <DetailTool label="Add labels" icon={Plus} {...opener('labels')} />}>
         {issue.labels.length === 0 ? <DetailNone /> : <div className="pull-details__labels">{issue.labels.map(label => <LabelChip key={label} size="sm" color={nearestLabelColor(colors[label])}>{label}</LabelChip>)}</div>}
         {failed('labels')}
@@ -196,7 +194,6 @@ function LinkedWorkItems({ tied, issue, workspaceId, repository, standing }: {
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const root = usePopoverDismiss(() => setAdding(false), false, adding);
   const children = standing?.children ?? [];
   const change = async (write: () => Promise<unknown>) => {
     setBusy(true);
@@ -218,7 +215,7 @@ function LinkedWorkItems({ tied, issue, workspaceId, repository, standing }: {
     if (trackedWork.work !== null) await window.bridge.unlinkWorkItemContext(workspaceId, trackedWork.work.id, trackedWork.work.revision, targetId);
   });
   const canLink = tied.own !== null || issue.epicId !== '';
-  return <div className="pull-details__picker" ref={adding ? root : undefined}>
+  return <div className="pull-details__picker">
     <DetailSection title="Linked work items" tools={canLink && <DetailTool label="Link a work item" icon={Plus} aria-expanded={adding} aria-haspopup="listbox" onClick={() => setAdding(value => !value)} />}>
       {children.map(child => <button key={child.url} type="button" className="pull-details__row is-tall" title={child.title} onClick={() => openLinkedIssue(child, workspaceId, repository)}>
         <IssueMark status={child.status} className="pull-details__state" />
@@ -234,7 +231,7 @@ function LinkedWorkItems({ tied, issue, workspaceId, repository, standing }: {
       {children.length === 0 && tied.links.length === 0 && <DetailNone />}
       {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
     </DetailSection>
-    {adding && <WorkItemPicker tied={tied} workspaceId={workspaceId} busy={busy} onPick={item => { void link(item); }} />}
+    {adding && <WorkItemPicker tied={tied} workspaceId={workspaceId} busy={busy} onClose={() => setAdding(false)} onPick={item => { void link(item); }} />}
   </div>;
 }
 
@@ -244,7 +241,7 @@ function SourceMark({ source }: { source: UnifiedWorkItem['source'] }) {
   return <Icon className={`pull-details__state is-${kind}`} aria-hidden="true" />;
 }
 
-function WorkItemPicker({ tied, workspaceId, busy, onPick }: { tied: ReturnType<typeof useIssueWork>; workspaceId: string; busy: boolean; onPick: (item: UnifiedWorkItem) => void }) {
+function WorkItemPicker({ tied, workspaceId, busy, onClose, onPick }: { tied: ReturnType<typeof useIssueWork>; workspaceId: string; busy: boolean; onClose: () => void; onPick: (item: UnifiedWorkItem) => void }) {
   const [query, setQuery] = useState('');
   const [every, setEvery] = useState<UnifiedWorkItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -260,7 +257,7 @@ function WorkItemPicker({ tied, workspaceId, busy, onPick }: { tied: ReturnType<
   // Until the issue is tracked itself, only tracked work can hold the link.
   const choices = (tracked ? every ?? [] : tied.items).filter(item => !linked.has(item.id) && `${item.title} ${item.reference?.label ?? ''}`.toLowerCase().includes(search));
   return <MetadataPicker ariaLabel="work items" placeholder="Search work items..." query={query} setQuery={setQuery} loading={tracked && every === null} updating={busy}
-    loadingText={error ?? 'Loading work items…'} emptyText="No other work item matches"
+    loadingText={error ?? 'Loading work items…'} emptyText="No other work item matches" onClose={onClose}
     options={choices.slice(0, 50).map(item => ({ key: item.id, label: item.title, hint: [item.reference?.label, item.status].filter(Boolean).join(' · '), icon: <SourceMark source={item.source} />, selected: false }))}
     onToggle={option => { const item = choices.find(candidate => candidate.id === option.key); if (item) onPick(item); }} />;
 }

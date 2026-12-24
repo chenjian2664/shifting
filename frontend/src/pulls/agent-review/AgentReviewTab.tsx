@@ -762,24 +762,24 @@ export default function AgentReviewTab({
   const endLabel = review.runs.length === 0 && review.sourceTaskId == null ? 'Remove worktree' : 'End review';
   const menu = !chooseCommit && onOpenWorkspace === undefined && (review.state !== 'OPEN' || running) ? null : (closeMenu: () => void) => <>
     {chooseCommit && <>
-      <span className="sm-label">Review a commit</span>
-      {startCommits.length === 0 && <span className="sm-menu__i sm-dim">Reading commits…</span>}
-      {[...startCommits].reverse().slice(0, MENU_COMMITS).map(commit => <button key={commit.sha} type="button" role="menuitem" className="sm-menu__i" disabled={blocked || running}
+      <div className="slate-menu__heading">Review a commit</div>
+      {startCommits.length === 0 && <div className="slate-menu__about">Reading commits…</div>}
+      {[...startCommits].reverse().slice(0, MENU_COMMITS).map(commit => <button key={commit.sha} type="button" role="menuitem" className="slate-menu__item" disabled={blocked || running}
         title={localRunReason ?? (running ? 'Wait for the current agent work to finish' : commit.message ?? undefined)}
         onClick={() => { closeMenu(); if (startNumber !== undefined) void reviewChosen([commit.sha], startNumber); }}>
-        <span className="sm-mono sm-dim">{shortSha(commit.sha)}</span><span className="sm-ell">{(commit.message ?? '').split('\n')[0]}</span>
-        <span className="sm-menu__meta">{relativeTime(commit.authoredAt)}</span>
+        <span className="sm-mono sm-dim">{shortSha(commit.sha)}</span><span className="slate-menu__label">{(commit.message ?? '').split('\n')[0]}</span>
+        <span className="slate-menu__note">{relativeTime(commit.authoredAt)}</span>
       </button>)}
-      <div className="sm-menu__sep" />
+      <hr className="slate-menu__line" />
     </>}
-    {review.state === 'OPEN' && (kind === 'failed' || kind === 'stopped') && <button type="button" role="menuitem" className="sm-menu__i" disabled={blocked}
+    {review.state === 'OPEN' && (kind === 'failed' || kind === 'stopped') && <button type="button" role="menuitem" className="slate-menu__item" disabled={blocked}
       title={localRunReason ?? `Leaves this attempt and reviews ${restUnread ? 'the whole change' : 'the latest changes again'}`} onClick={() => { closeMenu(); again(); }}>
-      <RefreshCw size={14} aria-hidden="true" />Review again</button>}
-    {onOpenWorkspace !== undefined && <button type="button" role="menuitem" className="sm-menu__i" onClick={() => { closeMenu(); onOpenWorkspace(); }}>
-      <MessageSquare size={14} aria-hidden="true" />Reviewer’s conversation</button>}
-    {review.state === 'OPEN' && !running && <button type="button" role="menuitem" className="sm-menu__i is-danger" disabled={blocked}
+      <RefreshCw aria-hidden="true" />Review again</button>}
+    {onOpenWorkspace !== undefined && <button type="button" role="menuitem" className="slate-menu__item" onClick={() => { closeMenu(); onOpenWorkspace(); }}>
+      <MessageSquare aria-hidden="true" />Reviewer’s conversation</button>}
+    {review.state === 'OPEN' && !running && <button type="button" role="menuitem" className="slate-menu__item is-danger" disabled={blocked}
       title={localRunReason ?? 'Completes the task and cleans the worktree; the findings and discussion stay'} onClick={() => { closeMenu(); setEnding(true); }}>
-      <X size={14} aria-hidden="true" />{endLabel}</button>}
+      <X aria-hidden="true" />{endLabel}</button>}
   </>;
 
   const shown = (finding: ReviewFindingDto) => inRound(finding) && (severity === null || severityOf(finding.severity) === severity);

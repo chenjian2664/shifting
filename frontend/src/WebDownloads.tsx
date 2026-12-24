@@ -83,14 +83,14 @@ export function DownloadsPanel({ downloads, run, onClose, onSettings }: {
   onClose: () => void;
   onSettings: () => void;
 }) {
-  const host = usePopoverDismiss<HTMLDivElement>(onClose, true);
+  const dismiss = usePopoverDismiss(onClose, true);
   const [folder, setFolder] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
     void window.bridge.getDownloadSettings().then(settings => { if (current) setFolder(settings.folder); }, () => {});
     return () => { current = false; };
   }, []);
-  return <div ref={host} className="downloads-panel" role="dialog" aria-label="Downloads">
+  return <div ref={dismiss} className="downloads-panel slate-menu" data-soft="popover" role="dialog" aria-label="Downloads">
     <div className="downloads-panel__head">Downloads</div>
     {downloads.length === 0 && <p className="downloads-panel__empty">Files you download show here.</p>}
     <ul className="downloads-panel__list">

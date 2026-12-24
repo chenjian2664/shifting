@@ -58,7 +58,7 @@ export function SitePanel({ tab, spaces, run, onClose, onSettings }: {
   onClose: () => void;
   onSettings: () => void;
 }) {
-  const ref = usePopoverDismiss<HTMLDivElement>(onClose, true);
+  const dismiss = usePopoverDismiss(onClose, true);
   const origin = (() => { try { return new URL(tab.url).origin; } catch { return null; } })();
   const [answers, setAnswers] = useState<Record<SitePermission, PermissionChoice> | null>(null);
   useEffect(() => {
@@ -75,7 +75,7 @@ export function SitePanel({ tab, spaces, run, onClose, onSettings }: {
     run(window.bridge.setSitePermission(origin, permission, choice));
   };
   const options: { value: PermissionChoice; label: string }[] = [{ value: 'ask', label: 'Ask' }, { value: 'allow', label: 'Allow' }, { value: 'block', label: 'Block' }];
-  return <div ref={ref} className="site-panel" role="dialog" aria-label="Site information">
+  return <div ref={dismiss} className="site-panel slate-menu" data-soft="popover" role="dialog" aria-label="Site information">
     <div className="site-panel__head">
       <span className="site-panel__host">{host(tab.url)}</span>
       <span className="site-panel__sub">{tab.url.startsWith('https:') ? 'Connection is secure' : onThisMac(tab.url) ? 'On this Mac: it never goes over the network'

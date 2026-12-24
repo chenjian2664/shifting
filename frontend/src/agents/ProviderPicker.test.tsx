@@ -17,7 +17,7 @@ import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { NO_AGENT_CAPABILITIES } from './capabilities';
-import { ProviderPicker, providerFocusTarget } from './ProviderPicker';
+import { ProviderPicker } from './ProviderPicker';
 import type { ModelProviderDto } from '../types';
 
 function provider(id: string, readiness: ModelProviderDto['readiness']): ModelProviderDto {
@@ -35,16 +35,7 @@ function provider(id: string, readiness: ModelProviderDto['readiness']): ModelPr
 }
 
 describe('provider picker accessibility', () => {
-  it('focuses the selected ready lane or the first ready fallback', () => {
-    const providers = [provider('claude', 'AUTHENTICATION_REQUIRED'), provider('codex', 'READY')];
-    expect(providerFocusTarget(providers, 'codex')).toBe('codex');
-    expect(providerFocusTarget(providers, 'claude')).toBe('codex');
-    expect(providerFocusTarget([provider('claude', 'CLI_MISSING')], 'claude')).toBeNull();
-    expect(providerFocusTarget([...providers, { ...provider('deepseek-key-123', 'READY'), label: 'DeepSeek · personal' }], 'deepseek-key-123'))
-      .toBe('deepseek-key-123');
-  });
-
-  it('exposes a named popup trigger and implements keyboard open and focus-restoring Escape', () => {
+  it('exposes a named popup trigger that the keyboard opens, over the menu every other one is', () => {
     const markup = renderToStaticMarkup(
       <ProviderPicker providers={[provider('codex', 'READY')]} selectedId="codex" onSelect={() => {}} />,
     );
@@ -54,11 +45,7 @@ describe('provider picker accessibility', () => {
 
     const source = readFileSync(resolve(process.cwd(), 'src/agents/ProviderPicker.tsx'), 'utf8');
     expect(source).toContain("event.key === 'ArrowDown'");
-    expect(source).toContain("usePopoverDismiss");
-    expect(readFileSync(resolve(process.cwd(), 'packages/ui/src/usePopoverDismiss.ts'), 'utf8')).toContain("event.key !== 'Escape'");
-    expect(source.indexOf('[data-provider-focus="lane"]'))
-      .toBeLessThan(source.indexOf('[data-provider-focus="remedy"]'));
-    expect(source).toContain('triggerRef.current?.focus()');
+    expect(source).toContain('useMenu(');
   });
 
   it('shows readiness as a named yes/no icon and the current lane as a filled row', () => {
@@ -66,9 +53,9 @@ describe('provider picker accessibility', () => {
     expect(source).toContain('available ? CircleCheck : CircleX');
     expect(source).toContain("available ? ' is-ok' : ' is-danger'");
     expect(source).toContain('aria-label={status.label}');
-    expect(source).not.toContain('agt-picker__check');
+    expect(source).not.toContain('slate-menu__check');
 
     const css = readFileSync(resolve(process.cwd(), 'src/css/agents.css'), 'utf8');
-    expect(css).toMatch(/\.agt-provider-picker__card \.agt-picker__row\.is-current \{\s*background: var\(--selection-fill\);/);
+    expect(css).toMatch(/\.agt-provider-picker__card \.slate-menu__item\[aria-pressed="true"\]:not\(\[data-lit\]\) \{ background: var\(--hover\);/);
   });
 });

@@ -16,13 +16,6 @@
 .agt-screen-head.is-topbar { padding: 0 var(--space-2-5) 0 var(--space-2); gap: var(--space-1); }
 .agt-screen-head.is-topbar .agt-screen-head__title { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: var(--space-1-5); overflow: visible; }
 
-.tb-menu { position: absolute; top: calc(100% + var(--space-1-5)); left: 0; z-index: 30; display: flex; width: 220px; flex-direction: column; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--popover); box-shadow: var(--shadow-xl); }
-.tb-menu[hidden] { display: none; }
-.tb-menu > button { display: flex; height: 28px; align-items: center; padding: 0 var(--space-2-5); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: var(--menu-font); text-align: left; cursor: pointer; }
-.tb-menu > button:hover:not([aria-disabled="true"]), .tb-menu > button:focus-visible { outline: none; background: var(--accent); }
-.tb-menu > button[aria-disabled="true"] { color: var(--muted-foreground); cursor: default; }
-.tb-menu > hr { height: 1px; margin: var(--space-1) var(--space-1-5); border: 0; background: var(--border); }
-
 /* Split marks: this task waits on a fix, the tasks it split off, or the task it was split from. */
 .tb-split { display: inline-flex; flex: none; min-width: 0; max-width: 230px; height: 20px; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-full); background: var(--muted); color: var(--foreground); font: inherit; font-size: var(--font-size-sm); line-height: 1; }
 button.tb-split { cursor: pointer; }
@@ -51,10 +44,9 @@ button.tb-split:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .page-tabs .tb-view[aria-selected="true"] { color: var(--foreground); }
 .page-tabs .tb-view > svg { flex: none; }
 .tb-view__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.page-add { position: absolute; z-index: 20; top: calc(100% + var(--space-1-5)); left: 0; display: grid; width: 320px; grid-template-columns: minmax(0, 1fr); box-sizing: border-box; gap: var(--space-0-5); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); box-shadow: var(--shadow-md); color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; }
-.page-add .pull-details__row { width: 100%; margin: 0; }
-.page-add > form { display: flex; padding: var(--space-1) 0 0; }
-.page-add > .pull-details__error { padding: var(--space-1) var(--space-2) 0; }
+.page-add { position: absolute; z-index: 20; top: calc(100% + var(--space-1-5)); left: 0; width: 320px; }
+.page-add > form { display: flex; padding: var(--space-1) var(--space-1) var(--space-1); }
+.page-add > .pull-details__error { padding: 0 var(--space-2) var(--space-1); }
 @container (max-width: 420px) { .page-tabs__fill { display: none !important; } }
 /* A page of the app inside a tab: what opens over the window as a layer fills the tab instead. */
 .page-in-tab { --ask-bar-room: var(--space-4); position: relative; display: flex; min-width: 0; min-height: 0; flex: 1; }

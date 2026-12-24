@@ -13,7 +13,7 @@
  */
 import { SmilePlus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { recordPullRequestAttentionAction } from '../home/useAttentionVisit';
 import { errorMessage } from '../errorMessage';
 import type { Bridge, PullReactionContent, PullReactionDto, PullReactionTarget } from '../types';
@@ -224,8 +224,7 @@ export function ReactionPicker({ action, compact = false }: { action: ReactionAc
   const [open, setOpen] = useState(false);
   const opened = useOpened(open);
   const menuId = useId();
-
-  const pickerRef = usePopoverDismiss(() => setOpen(false), false, open && !action.saving);
+  const menu = useMenu(() => { if (!action.saving) setOpen(false); }, true);
 
   const choose = async (content: PullReactionContent) => {
     const optimistic = action.intent(content) !== null;
@@ -236,16 +235,17 @@ export function ReactionPicker({ action, compact = false }: { action: ReactionAc
   };
 
   return (
-    <div ref={pickerRef} className={`pr-reaction-picker${compact ? ' is-compact' : ''}${open ? ' is-open' : ''}`}
+    <div className={`pr-reaction-picker${compact ? ' is-compact' : ''}${open ? ' is-open' : ''}`}
       data-reaction-target={action.target} data-reaction-comment-id={action.commentId ?? undefined}>
       <button type="button" className="pr-reaction-picker__trigger" aria-label="Add reaction" title="Add reaction"
         aria-expanded={open} aria-haspopup="menu" aria-controls={opened ? menuId : undefined} disabled={action.saving}
         onClick={() => setOpen(value => !value)}><SmilePlus size={16} aria-hidden="true" /></button>
-      {opened && <div className="pr-reaction-picker__menu" id={menuId} role="menu" aria-label="Choose a reaction" aria-busy={action.saving}>
+      {opened && <div ref={open ? menu : undefined} className="pr-reaction-picker__menu slate-menu" data-soft="menu" id={menuId} role="menu" aria-orientation="horizontal"
+        aria-label="Choose a reaction" aria-busy={action.saving} hidden={!open}>
         {REACTION_CHOICES.map(([content, emoji, label]) => {
           const active = action.reactions.some(reaction => reaction.content === content && reaction.viewerHasReacted === true);
           return <button type="button" role="menuitemcheckbox" disabled={action.saving}
-            className={active ? 'is-active' : undefined}
+            className="slate-menu__item"
             aria-checked={active}
             aria-label={`Add or remove ${label} reaction`} key={content}
             onClick={() => { void choose(content); }}>

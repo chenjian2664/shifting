@@ -191,9 +191,9 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
       && host.querySelector('.pull-changes__toolbar')?.closest('.pull-detail__changes-tools') !== null,
       'The published diff must use one toolbar under the tabs');
     assert(host.querySelector('.pull-file-tree') === null, 'The side panel must start with its changed-file sidebar closed');
-    const picker = fixtureElement<HTMLDetailsElement>('.pull-commit-picker', host, 'Published Changes must retain the commit picker');
-    picker.open = true; await settle();
-    const menu = picker.querySelector('.pull-commit-picker__menu')?.getBoundingClientRect();
+    const picker = fixtureElement<HTMLButtonElement>('.pull-commit-picker > button', host, 'Published Changes must retain the commit picker');
+    picker.click(); await settle();
+    const menu = host.querySelector('.pull-commit-picker__menu')?.getBoundingClientRect();
     const pane = host.querySelector('.pull-detail')?.getBoundingClientRect();
     assert(menu !== undefined && pane !== undefined && menu.width > 100 && menu.left >= pane.left && menu.right <= pane.right,
       'The portaled commit picker must stay within the detail pane');
@@ -203,7 +203,7 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
       'A long commit list must scroll while Save and Cancel remain visible');
     choice.click();
     await settle();
-    assert(picker.open && comparisons.length === 0, 'Choosing a commit must keep the picker open without loading a comparison');
+    assert(picker.ariaExpanded === 'true' && comparisons.length === 0, 'Choosing a commit must keep the picker open without loading a comparison');
     textButton('Save', fixtureElement('.pull-commit-picker__actions', host)).click(); await settle();
     assert(Number(comparisons.length) === 1 && comparisons[0][0] === 'base' && comparisons[0][1] === 'one'
       && host.textContent?.includes('selected.txt') === true, 'Main PR commit selection must show the requested comparison');
@@ -1148,8 +1148,8 @@ export async function runListSearch(): Promise<string> {
       await settle();
     }
     // The first width measurement can move Review onto the strip while the menu opens, leaving Reviewed in the menu.
-    const target = tab() ?? [...host.querySelectorAll<HTMLButtonElement>('.pulls-filter-menu__item')]
-      .find(entry => entry.querySelector('.pulls-filter-menu__label')?.textContent === label);
+    const target = tab() ?? [...host.querySelectorAll<HTMLButtonElement>('.pulls-filter-menu .slate-menu__item')]
+      .find(entry => entry.querySelector('.slate-menu__label')?.textContent === label);
     assert(target !== undefined, `The filters must offer ${label}`);
     target.click();
     await settle();
@@ -1171,11 +1171,14 @@ export async function runListSearch(): Promise<string> {
     assert(titles().join('|') === 'Authored by bob|Requested of bob', `Open must show all open pull requests, but found ${titles().join('|')}`);
     const more = fixtureElement<HTMLButtonElement>('.pulls-tab-more', host);
     more.click(); await settle();
-    const shortcuts = [...host.querySelectorAll('.pulls-filter-menu__item')].map(item => ({
-      label: fixtureElement('.pulls-filter-menu__label', item).textContent,
-      hint: fixtureElement('.pulls-filter-menu__key', item).textContent,
+    const shortcuts = [...host.querySelectorAll('.pulls-filter-menu .slate-menu__item')].map(item => ({
+      label: fixtureElement('.slate-menu__label', item).textContent,
+      hint: fixtureElement('.slate-menu__note:last-child', item).textContent,
     }));
     assert(shortcuts.some(({ label, hint }) => label === 'Reviewed' && hint === '⌥⌘5'), 'Reviewed must advertise Option-Command-5');
+    const ends = [...host.querySelectorAll('.pulls-filter-menu .slate-menu__item')].map(item => [...item.children].slice(-3).map(each => each.getBoundingClientRect()));
+    assert(ends.every(([label, count, hint]) => label.right <= count.left && count.right <= hint.left && hint.right === ends[0][2].right),
+      'A count must stand before its shortcut hint, and the hints must line up at the right');
     more.click(); await settle();
     for (const { label, hint } of shortcuts) {
       assert(hint !== null && /^⌥⌘[1-6]$/.test(hint), 'Filter hints must include Option and Command');
@@ -1439,6 +1442,7 @@ export async function runSelectionStability(): Promise<string> {
     const list = fixtureElement<Element>('.pulls-list__rows', host, 'The list must remain mounted beside the detail pane');
     observer.observe(list, { childList: true });
     navigations.length = 0;
+    await until(() => host.querySelector('.pull-detail .work-delta') !== null, 'Its details must load, which draws its header again');
     (await headerChoice('Refresh', host)).click();
     pageZero = [newest, first];
     synced.forEach(listener => listener());
@@ -1689,15 +1693,15 @@ export async function runStartChosenCommits(): Promise<string> {
     await until(() => host.querySelector('.pull-commit-picker') !== null, 'Start review offers the pull request commits');
     const start = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Start review');
     assert(start !== undefined, 'Missing Start review');
-    const picker = host.querySelector<HTMLDetailsElement>('details.pull-commit-picker');
+    const picker = host.querySelector<HTMLButtonElement>('.pull-commit-picker > button');
     assert(picker !== null, 'Missing commit picker');
     const scope = () => host.querySelector('.sm-row.is-start .sm-start__name .sm-muted')?.textContent;
     const initialScope = scope();
     assert(initialScope != null && initialScope !== '', 'Start review names what it will cover');
-    picker.open = true; await settle();
+    picker.click(); await settle();
     host.querySelector<HTMLInputElement>('input[aria-label^="Select bbbbbbb"]')?.click();
     await settle();
-    assert(picker.open && scope() === initialScope,
+    assert(picker.ariaExpanded === 'true' && scope() === initialScope,
       'Draft commit choices must leave the Start review scope unchanged');
     start.click();
     await until(() => started.length === 1 && !start.disabled, 'Start with the saved all-commits selection');
@@ -1706,10 +1710,10 @@ export async function runStartChosenCommits(): Promise<string> {
     assert(scope() === '1 of 3 commits', 'The scope names the chosen commits');
     start.click();
     await until(() => started.length === 2 && !start.disabled, 'Start the review');
-    picker.open = true; await settle();
+    picker.click(); await settle();
     host.querySelector<HTMLButtonElement>('.pull-commit-picker__all')?.click();
     await settle();
-    assert(picker.open && scope() === '1 of 3 commits',
+    assert(picker.ariaExpanded === 'true' && scope() === '1 of 3 commits',
       'Staging all commits must preserve the saved review scope');
     textButton('Save', fixtureElement('.pull-commit-picker__actions', host)).click(); await settle();
     start.click();
@@ -1983,7 +1987,7 @@ export async function runTicketNews(): Promise<string> {
   }
 }
 
-/** A long conversation has hundreds of menus: none is in the page before it opens, and one that closed stays to fade out. */
+/** A long conversation has hundreds of menus: none is in the page before it opens, and one that closed stays. */
 export async function runCommentMenus(): Promise<string> {
   const original = window.bridge;
   const { host, root, dispose } = createFixtureRoot();
@@ -2008,16 +2012,15 @@ export async function runCommentMenus(): Promise<string> {
     flushSync(() => trigger('Add reaction').click());
     const [picker] = menus();
     assert(menus().length === 1 && picker.id === trigger('Add reaction').getAttribute('aria-controls'), 'Only the menu that opened is built');
-    assert(picker.getAnimations().length > 0 && getComputedStyle(picker).visibility === 'visible', 'It fades in, also the first time');
+    assert(picker.checkVisibility(), 'It shows');
     assert(picker.querySelectorAll('[role="menuitemcheckbox"]').length === 8, 'It offers every reaction');
     fixtureElement<HTMLButtonElement>('[aria-label="Add or remove heart reaction"]', picker).click(); await settle();
     assert(chosen.join() === 'heart' && trigger('Add reaction').getAttribute('aria-expanded') === 'false', `The choice is sent and the menu closes: ${chosen}`);
-    assert(picker.isConnected, 'A closed menu stays to fade out');
-    await until(() => getComputedStyle(picker).visibility === 'hidden', 'It is out of reach once it is closed');
+    assert(picker.isConnected && !picker.checkVisibility(), 'A closed menu stays, out of reach');
 
     flushSync(() => trigger('More actions').click());
     const actions = menus().find(menu => menu !== picker);
-    assert(actions !== undefined && actions.getAnimations().length > 0 && textButton('Copy link', actions).checkVisibility({ visibilityProperty: true }), 'The other menu opens the same way');
+    assert(actions !== undefined && textButton('Copy link', actions).checkVisibility({ visibilityProperty: true }), 'The other menu opens the same way');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
     assert(trigger('More actions').getAttribute('aria-expanded') === 'false', 'Escape closes it');
     return 'Menus are built as they open';

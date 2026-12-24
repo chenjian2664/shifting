@@ -578,9 +578,9 @@ async function showsTheBoxAndKeepsIt() {
     await until(() => [...document.querySelectorAll('.zoom-card')].some(card => card.checkVisibility()), 'A pull request opens over it');
     app.show(DOCS);
     button('Page menu').click();
-    const says = () => [...document.querySelectorAll('.page-menu__item')].find(row => row.textContent?.startsWith('Attach page text'))?.querySelector('.page-menu__detail')?.textContent;
+    const says = () => [...document.querySelectorAll('.page-menu .slate-menu__item')].find(row => row.textContent?.startsWith('Attach page text'))?.querySelector('.page-menu__detail')?.textContent;
     await until(() => says()?.startsWith('To a new task in ') === true, `The page goes to a new task: ${says()}`);
-    [...document.querySelectorAll<HTMLButtonElement>('.page-menu__item')].find(row => row.textContent?.startsWith('Attach page text'))?.click();
+    [...document.querySelectorAll<HTMLButtonElement>('.page-menu .slate-menu__item')].find(row => row.textContent?.startsWith('Attach page text'))?.click();
     await until(() => window.location.hash === tasks && held() === `Fix the checklist today | ${page} | ${page}`, `Its box comes out from under the pull request: ${held()}`);
     await emptyBox();
   }
@@ -607,7 +607,7 @@ async function goesWhereItSays() {
     await until(() => window.localStorage.getItem('shifting.last-workspace') === id, `The app shows owner/${id}`);
     await settle();
   };
-  const rows = () => [...document.querySelectorAll<HTMLButtonElement>('.page-menu__item')].filter(item => item.textContent?.startsWith('Attach'));
+  const rows = () => [...document.querySelectorAll<HTMLButtonElement>('.page-menu .slate-menu__item')].filter(item => item.textContent?.startsWith('Attach'));
   /** What both rows of the page's menu say once it has opened, and whether they can be pressed. */
   const menu = async (says: string, pressable: boolean, why: string) => {
     button('Page menu').click();

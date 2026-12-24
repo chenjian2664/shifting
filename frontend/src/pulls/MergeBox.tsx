@@ -129,8 +129,7 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
 }) {
   const bridge = usePullRequestBridge();
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  const popover = usePopoverDismiss<HTMLElement>(close, true, open);
+  const dismiss = usePopoverDismiss<HTMLElement>(() => setOpen(false), true);
   const [mergeQueue, setMergeQueue] = useState<boolean | null | undefined>(undefined);
   const [local, setLocal] = useState<LocalMergeDto | null>();
   const [localUnavailable, setLocalUnavailable] = useState(false);
@@ -253,7 +252,7 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
       {stuck ? <CircleAlert aria-hidden="true" /> : action.kind === 'queued' || action.kind === 'local' ? <ListOrdered aria-hidden="true" /> : action.kind === 'auto' ? <Clock3 aria-hidden="true" /> : <GitMerge aria-hidden="true" />}
       {action.kind === 'queued' || action.kind === 'local' ? 'Queued' : action.kind === 'auto' ? 'Auto-merge on' : 'Merge'}<ChevronDown aria-hidden="true" />
     </Button>}
-  <section ref={popover} className="merge-box" role="dialog" aria-label="Merge" hidden={!open}>
+  <section ref={open ? dismiss : undefined} className="merge-box slate-menu" data-soft="popover" role="dialog" aria-label="Merge" hidden={!open}>
     <div className="merge-box__row is-static">
       {failing + cancelled > 0 ? <CircleX className="merge-box__mark is-failed" aria-hidden="true" /> : pending > 0 ? <PendingRing className="merge-box__mark" running={detail.checkRuns.some(isRunning)} />
         : checksReported ? <CircleCheck className="merge-box__mark is-passed" aria-hidden="true" /> : checksUnread ? <CircleDashed className="merge-box__mark" aria-hidden="true" />

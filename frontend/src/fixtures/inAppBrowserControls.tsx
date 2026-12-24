@@ -387,7 +387,7 @@ async function attachPage() {
     await until(() => browser.mounted(), 'The page is shown');
     button('Page menu').click();
     await until(() => document.querySelector('.page-menu') !== null, 'The page menu opens');
-    const pictureItem = [...document.querySelectorAll<HTMLButtonElement>('.page-menu__item')].find(item => item.textContent?.startsWith('Attach picture to a task…'));
+    const pictureItem = [...document.querySelectorAll<HTMLButtonElement>('.page-menu .slate-menu__item')].find(item => item.textContent?.startsWith('Attach picture to a task…'));
     assert(pictureItem?.textContent?.includes('To Fix the release script') === true, 'The picture item names the task: ' + pictureItem?.textContent);
     pictureItem.click();
     await until(() => document.querySelector('.picture-area') !== null && !browser.mounted(), 'The page holds still as a picture, with the live page off');
@@ -458,7 +458,7 @@ async function attachPage() {
   try {
     button('Page menu').click();
     await until(() => document.querySelector('.page-menu') !== null, 'The page menu opens without a workspace');
-    const items = [...document.querySelectorAll<HTMLButtonElement>('.page-menu__item')].filter(item => item.textContent?.startsWith('Attach'));
+    const items = [...document.querySelectorAll<HTMLButtonElement>('.page-menu .slate-menu__item')].filter(item => item.textContent?.startsWith('Attach'));
     assert(items.length === 2 && items.every(item => item.disabled && item.textContent?.includes('Add a workspace first')), 'With nowhere to attach, both items say why they are off');
   }
   finally { nowhere.dispose(); }
@@ -473,7 +473,7 @@ async function privatePage() {
     assert(button('Pin page').disabled && document.querySelector('[aria-label="Ask about this page"]') === null, 'A private page has no Pin and no Ask');
     button('Page menu').click();
     await until(() => document.querySelector('.page-menu') !== null, 'The page menu opens');
-    const item = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.page-menu__item')].find(entry => entry.textContent?.includes(label));
+    const item = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.page-menu .slate-menu__item')].find(entry => entry.textContent?.includes(label));
     assert(item('Pop out')?.disabled === true, 'A private page can\'t pop out');
     assert(item('Open in Work') !== undefined && item('Open in Personal') !== undefined, 'It can open in either space');
     item('New private page')?.click();
@@ -509,7 +509,7 @@ async function pageMenu() {
     await until(() => document.querySelector('[role="menu"]') !== null, 'The page menu opens');
     await until(() => !browser.mounted() && document.querySelector('.inapp-browser__frozen') !== null, 'A picture of the page stands in while the menu covers it');
     const item = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-      .find(entry => entry.querySelector('.page-menu__label')?.textContent?.startsWith(label));
+      .find(entry => entry.querySelector('.slate-menu__label')?.textContent?.startsWith(label));
     assert(item('Open in Personal') !== undefined && item('Open in Work') === undefined, 'The menu opens the page in the other space only');
     assert(bareButtons(), 'Menu items draw without the native button border');
     (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -712,9 +712,9 @@ async function passwords() {
     await until(() => browser.actions.includes('password warning docs trust'), 'This site is fine answers it');
     browser.render({ ...page, url: 'https://sso.example.com/sign-in', logins: 1, passwordOffer: null });
     button('Fill a saved password').click();
-    await until(() => document.querySelector('.fill-list__login') !== null && !browser.mounted(), 'The key lists the site\'s sign-ins over a picture of the page');
+    await until(() => document.querySelector('.fill-list .slate-menu__item') !== null && !browser.mounted(), 'The key lists the site\'s sign-ins over a picture of the page');
     assert(element('.fill-list').textContent?.includes('Touch ID before filling') === true, 'The list says Touch ID comes first');
-    element<HTMLButtonElement>('.fill-list__login').click();
+    element<HTMLButtonElement>('.fill-list .slate-menu__item').click();
     await until(() => browser.actions.includes('fill docs l1') && browser.mounted(), 'Picking a sign-in fills it and brings the page back');
     browser.requestFill(page.id);
     await until(() => document.querySelector('.fill-list') !== null, '⌥⌘\\ opens the list');
@@ -1040,7 +1040,7 @@ async function webHomeGroups() {
     button('Add Northwind to a group').click();
     await settle();
     const into = [...document.querySelectorAll<HTMLButtonElement>('.web-recent__add [role="menuitem"]')];
-    const offered = into.map(item => item.querySelector('.page-menu__label')?.textContent).join(' | ');
+    const offered = into.map(item => item.querySelector('.slate-menu__label')?.textContent).join(' | ');
     assert(offered === 'Team chat1 of 8 | Reading0 of 8 | New group…', `It offers each group with room, then a new one: ${offered}`);
     into[0].click();
     await until(() => asked.length === 1, 'Picking a group adds the page');

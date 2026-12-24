@@ -59,11 +59,11 @@ export function IssueStatus({ status, standing, workspaceId, number, busy, onCha
   const choices = standing?.choices ?? [];
   return <StatusMenu current={choiceOf(status)} choices={choices.map(choiceOf)} busy={busy} onPick={choice => onChange(choice.id, null)}
     next={(choice, close) => choices.find(candidate => candidate.name === choice.id)?.category !== 'duplicate' ? null
-      : <RepeatedIssue key="repeats" workspaceId={workspaceId} number={number} onPick={original => { close(); onChange(choice.id, original); }} />} />;
+      : <RepeatedIssue key="repeats" workspaceId={workspaceId} number={number} onClose={close} onPick={original => { close(); onChange(choice.id, original); }} />} />;
 }
 
 /** Which issue a duplicate repeats: an open one of the repository by its title, or any by its number. */
-function RepeatedIssue({ workspaceId, number, onPick }: { workspaceId: string; number: number; onPick: (original: number) => void }) {
+function RepeatedIssue({ workspaceId, number, onClose, onPick }: { workspaceId: string; number: number; onClose: () => void; onPick: (original: number) => void }) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<{ number: number; title: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +79,6 @@ function RepeatedIssue({ workspaceId, number, onPick }: { workspaceId: string; n
   const listed = (found ?? []).filter(issue => issue.number !== number);
   const named = typed > 0 && typed !== number && !listed.some(issue => issue.number === typed) ? [{ number: typed, title: `Issue #${typed}` }] : [];
   return <MetadataPicker ariaLabel="issues this repeats" placeholder="Duplicate of: title or #number" query={query} setQuery={setQuery} loading={found === null} updating={false}
-    loadingText={error ?? 'Reading issues…'} emptyText="No open issue matches. Type its number." onToggle={option => onPick(Number(option.key))}
+    loadingText={error ?? 'Reading issues…'} emptyText="No open issue matches. Type its number." onClose={onClose} onToggle={option => onPick(Number(option.key))}
     options={[...named, ...listed].map(issue => ({ key: String(issue.number), label: issue.title, hint: `#${issue.number}`, icon: <IssueMark status={OPEN_STATUS} />, selected: false }))} />;
 }

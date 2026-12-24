@@ -14,7 +14,7 @@
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { CherryPickPullRequestPreviewRequest, GitCommitDto, GitDiffFileDto, GitWorktreeStatusDto, PullRequestDto, WorkspaceDto } from '../../types';
-import { assert, changeInput, element, runScenarios, settle, textButton, until } from '../../fixtures/harness';
+import { assert, changeInput, element, press, runScenarios, settle, textButton, until } from '../../fixtures/harness';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { CommitsBrowser } from '../CommitsTab';
 import { lineRepos } from '../model';
@@ -171,6 +171,27 @@ async function backportAlongTheLine() {
   } finally { view.dispose(); }
 }
 
+async function findABranchWithTheKeys() {
+  const view = mount();
+  const key = async (name: string) => { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })); await settle(); };
+  try {
+    view.chip('internal')?.click();
+    await until(() => view.calls.logs.includes('here:REMOTE:backport-2:main'), 'internal is read on its default branch');
+    const pill = element<HTMLButtonElement>('.cmt-pill', view.host);
+    press(pill, 'keys');
+    await until(() => view.host.querySelectorAll('.cmt-menu [role="option"]').length === 2, 'Its branches are listed');
+    const find = element<HTMLInputElement>('[aria-label="Find a source branch"]', view.host);
+    assert(document.activeElement === find, 'The caret is in the search');
+    changeInput(find, 'rel');
+    await settle();
+    await key('ArrowDown');
+    assert(view.host.querySelector('.cmt-menu [data-lit]')?.textContent === 'release-1' && document.activeElement === find, 'An arrow lights the branch found and leaves the caret');
+    await key('Enter');
+    await until(() => view.calls.logs.includes('here:REMOTE:backport-2:release-1'), 'Enter reads it');
+    assert(view.host.querySelector('.cmt-menu') === null && document.activeElement === pill, 'The list is put away, with the keyboard back on its button');
+  } finally { view.dispose(); }
+}
+
 async function downstreamOpensItsOwnCommits() {
   const view = mount();
   try {
@@ -187,6 +208,7 @@ export function run() {
     ['cherry-picks a merged pull request found in an upstream repository of the line', cherryPickAPullRequestFromTheLine],
     ['picks an older pull request by its number', pickAnOlderPullRequestByNumber],
     ['backports a pull request down the repo line after confirming the route', backportAlongTheLine],
+    ['finds a branch with the keys', findABranchWithTheKeys],
     ['opens a downstream repository in its own Commits', downstreamOpensItsOwnCommits],
   ]);
 }

@@ -20,7 +20,7 @@ import type { WorkspaceDto, WorkspaceRelationshipsDto, WorkspaceSettingsDto } fr
 import SettingsWindow from '../SettingsWindow';
 import '../../css/base.css';
 import '../../css/settings-window.css';
-import { assert, changeInput, element } from '../../fixtures/harness';
+import { assert, changeInput, element, press } from '../../fixtures/harness';
 import { errorMessage } from '../../errorMessage';
 
 const settle = () => new Promise<void>(resolve => setTimeout(() => requestAnimationFrame(() => resolve()), 0));
@@ -113,13 +113,13 @@ function fixture(reads: string[], onExit: () => void = () => {}) {
       const button = [...host.querySelectorAll('button')]
         .find(item => item.getAttribute('aria-label') === label || item.textContent?.trim() === label);
       assert(button !== undefined && !button.disabled, `Button ${label} must be available`);
-      button.click();
+      press(button);
       await settle();
     },
     /** Options carry an avatar in their text, so they are matched on their label alone. */
     async pick(label: string) {
-      const option = [...host.querySelectorAll('.setw-menu-item')]
-        .find(item => item.querySelector('.setw-menu-label')?.textContent?.trim() === label);
+      const option = [...host.querySelectorAll('.setw-menu .slate-menu__item')]
+        .find(item => item.querySelector('.slate-menu__label')?.textContent?.trim() === label);
       assert(option instanceof HTMLButtonElement && !option.disabled, `Workspace ${label} must be offered`);
       option.click();
       await settle();

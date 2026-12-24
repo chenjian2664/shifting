@@ -209,15 +209,15 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
             const display = known.get(person.id)?.name;
             const label = display && display !== person.login ? `${display} · @${person.login}` : `@${person.login}`;
             return <button type="button" role="option" aria-selected={on} aria-label={label} key={person.id} tabIndex={-1}
-              className={`pr-people-picker__row cir-option${index === active ? ' is-active' : ''}`}
+              className="slate-menu__item" data-lit={index === active ? '' : undefined} onPointerMove={() => setFocus(index)}
               onMouseDown={event => event.preventDefault()} onClick={() => { setFocus(index); toggle(person); }}>
-              <span className="pr-people-picker__check">{on && <Check size={16} aria-hidden="true" />}</span>
+              <span className="slate-menu__check">{on && <Check aria-hidden="true" />}</span>
               <Avatar login={person.login} avatarUrl={person.avatarUrl} size={20} allowGitHubFallback={false} />
-              <span className="cir-ellipsis">{label}{person.bot && <span className="pr-bot">Bot</span>}</span>
-              <span className="cir-muted">{circlesOf.length > 0 ? `In ${circlesOf[0]}${circlesOf.length > 1 ? ` +${circlesOf.length - 1}` : ''}` : ''}</span>
+              <span className="slate-menu__label">{label}{person.bot && <span className="pr-bot">Bot</span>}</span>
+              <span className="slate-menu__note">{circlesOf.length > 0 ? `In ${circlesOf[0]}${circlesOf.length > 1 ? ` +${circlesOf.length - 1}` : ''}` : ''}</span>
             </button>;
           })}
-          {contributors === null && <div className="pr-people-picker__empty">Loading cached contributors…</div>}
+          {contributors === null && <div className="slate-menu__about">Loading cached contributors…</div>}
           {contributors !== null && options.length === 0 && (contributors.length === 0
             ? <div className="cir-picker__empty"><strong>No cached contributors yet</strong>
               <span>{contributorError ?? 'Shifting only searches people it has already seen in your watched repositories. Watch a repository and let it sync, or create the circle now and add people later.'}</span></div>

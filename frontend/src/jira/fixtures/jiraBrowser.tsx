@@ -74,7 +74,7 @@ const refresh = async () => { const reads = calls.filter(call => call.name === '
 const fact = (name: string) => [...page().querySelectorAll('.ticket-page__facts > :nth-child(odd)')].find(each => each.textContent === name)?.nextElementSibling;
 const cards = () => document.querySelectorAll('.jira-card');
 const menuItem = (text: string): HTMLButtonElement => {
-  const found = [...document.querySelectorAll<HTMLButtonElement>('.jira-pop .jira-menu__item')].find(value => value.textContent?.includes(text));
+  const found = [...document.querySelectorAll<HTMLButtonElement>('.jira-pop .slate-menu__item')].find(value => value.textContent?.includes(text));
   assert(found !== undefined, `Missing menu item: ${text}`); return found;
 };
 const statusFilter = (): HTMLButtonElement => {
@@ -334,7 +334,7 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       await mountPreview();
       const status = () => { const found = element<HTMLButtonElement>('.jira-status-button', document, 'Status control exists'); return found; };
       status().click(); await settle();
-      assert([...document.querySelectorAll('.jira-status-menu .jira-menu__item')].map(item => item.textContent).join('|') === 'In progressStart progress|DoneMark done|DoneComplete with approvals', 'Each transition names the status it moves to');
+      assert([...document.querySelectorAll('.jira-status-menu .slate-menu__item')].map(item => item.textContent).join('|') === 'In progressStart progress|DoneMark done|DoneComplete with approvals', 'Each transition names the status it moves to');
       menuItem('Complete with approvals').click(); await settle(); assert(button('Complete with approvals').disabled, 'Complex required fields must be completed in Jira'); assert(document.body.textContent?.includes('must be completed in Jira') ?? false, 'Unsupported field explains how to complete the transition');
       button('Back').click(); await settle(); menuItem('Mark done').click(); await settle(); assert(button('Mark done').disabled, 'Required resolution prevents incomplete transition');
       choose(select('Resolution'), '1'); await settle(); button('Mark done').click(); await until(() => calls.some(call => call.name === 'transition'));

@@ -137,39 +137,16 @@
   z-index: 6;
   top: calc(100% + var(--space-1));
   right: 0;
+  width: max-content;
   min-width: 180px;
   max-width: 280px;
   max-height: min(320px, 60vh);
   overflow-y: auto;
-  box-sizing: border-box;
-  padding: var(--space-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--popover);
-  box-shadow: var(--shadow-xl);
 }
 
-.rc-range + .rc-menu { right: auto; left: 0; }
-.rc-menu.is-left { right: auto; left: 0; min-width: 160px; }
-
-.rc-menu > button {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1-5) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--foreground);
-  font: var(--menu-font);
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.rc-menu > button:is(:hover, :focus-visible) { background: var(--hover); }
-.rc-menu__check { display: grid; width: 14px; flex: none; place-items: center; }
+.rc-range + .rc-menu, .rc-menu.is-left { right: auto; left: 0; }
+.rc-menu.is-left { min-width: 160px; }
+.rc-menu > .slate-menu__item { overflow-wrap: anywhere; }
 
 .rc-filters {
   display: flex;

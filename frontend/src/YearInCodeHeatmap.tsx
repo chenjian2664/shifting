@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { X } from 'lucide-react';
-import { forwardRef, useCallback, useEffect, useState } from 'react';
+import { forwardRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ContributionDayDto, UserCommitDto } from './types';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
@@ -54,7 +54,7 @@ export default function YearInCodeHeatmap({ login }: { login: string }) {
   const [selected, setSelected] = useState<{ day: HeatmapDay; clientX: number; clientY: number } | null>(null);
   const [commitsByDate, setCommitsByDate] = useState<Record<string, UserCommitDto[] | 'loading' | 'error'>>({});
 
-  const closePopover = useCallback(() => setSelected(null), []);
+  const closePopover = () => setSelected(null);
 
   useEffect(() => {
     if (selected === null) return;
@@ -72,7 +72,7 @@ export default function YearInCodeHeatmap({ login }: { login: string }) {
       });
   }, [selected, login, commitsByDate]);
 
-  const popoverRef = usePopoverDismiss(closePopover, false, selected !== null);
+  const dismiss = usePopoverDismiss(closePopover);
 
   if (!data) {
     if (loadError) {
@@ -108,7 +108,7 @@ export default function YearInCodeHeatmap({ login }: { login: string }) {
       />
       {selected && createPortal(
         <CommitPopover
-          ref={popoverRef}
+          ref={dismiss}
           day={selected.day}
           clientX={selected.clientX}
           clientY={selected.clientY}
@@ -140,7 +140,8 @@ const CommitPopover = forwardRef<HTMLDivElement, {
   return (
     <div
       ref={ref}
-      className="home-heatmap__popover"
+      className="home-heatmap__popover slate-menu"
+      data-soft="popover"
       style={{
         width: 'min(360px, 100vw - 16px)',
         left: `clamp(8px, ${clientX + 8}px, 100vw - 368px)`,

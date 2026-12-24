@@ -29,7 +29,7 @@ import type {
   WorkspaceDto,
   WorkspaceSettingsDto,
 } from '../types';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { ConfirmDialog } from '../ConfirmDialog';
 import Toast from '../Toast';
 import { workspaceCherryPickRoute, workspaceRoute } from '../workspaces/model';
@@ -249,8 +249,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
     onSourceSelectionChange({ source });
   }, [onSourceSelectionChange, source]);
 
-  // Menus close on any outside press; the chip wrappers stop propagation.
-  const menuRef = usePopoverDismiss(() => setMenu(null), false, menu !== null);
+  const branches = useMenu(() => setMenu(null), true);
 
   useEffect(() => {
     if (isRemote || targetUpstream) return;
@@ -625,7 +624,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
   return (
     <div className="cmt-root">
       <div className="cmt-tab-bar">
-        <div ref={menuRef} className="cmt-line" onMouseDown={event => event.stopPropagation()}>
+        <div className="cmt-line">
           <ol className="cmt-line-repos" aria-label="Repo line">
             {repos.map((repo, index) => {
               const active = repo.place === 'here' ? !isRemote || isUpstream : repo.remote !== null && repo.remote === activeRemote;
@@ -679,26 +678,30 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
           )}
 
           {(menu === 'into' || (menu === 'branch' && !isRemote)) && (
-            <div className="cmt-menu">
+            <div ref={branches} className="cmt-menu slate-menu" data-soft="menu">
               <div className="cmt-menu-head">
-                <div className="cmt-menu-label">Cherry-pick destination</div>
-                <div className="cmt-menu-sub cmt-mono">{targetSlug ?? workspace.name}</div>
+                <div>Cherry-pick destination</div>
+                <div className="cmt-mono">{targetSlug ?? workspace.name}</div>
               </div>
               <div className="cmt-menu-search">
                 <input
+                  type="text"
+                  autoFocus
                   value={targetBranchQuery}
                   placeholder="Find a target branch…"
                   aria-label="Find a target branch"
                   onChange={event => setTargetBranchQuery(event.target.value)}
                 />
               </div>
-              <div className="cmt-menu-list">
+              <div className="cmt-menu-list" role="listbox" aria-label="Target branches">
                 {filteredTargetBranches.slice(0, 30).map(name => (
                   <button
                     type="button"
                     key={name}
                     title={name}
-                    className={`cmt-menu-item${name === branch ? ' is-current' : ''}`}
+                    role="option"
+                    aria-selected={name === branch}
+                    className="slate-menu__item"
                     onClick={() => {
                       setBranch(name);
                       setMenu(null);
@@ -707,44 +710,48 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
                       setCheckedUp(new Set());
                     }}
                   >
-                    <span className="cmt-menu-check">
-                      {name === branch && <Check size={14} aria-hidden="true" />}
+                    <span className="slate-menu__check">
+                      {name === branch && <Check aria-hidden="true" />}
                     </span>
-                    <span className="cmt-menu-branch cmt-mono">{name}</span>
-                    {name === targetDefaultBranch && <span className="cmt-menu-tag">default</span>}
+                    <span className="slate-menu__label cmt-mono">{name}</span>
+                    {name === targetDefaultBranch && <span className="slate-menu__note">default</span>}
                   </button>
                 ))}
                 {targetBranches.length === 0 && (
-                  <div className="cmt-menu-label">No fetched target branches. Sync to refresh.</div>
+                  <div className="slate-menu__about">No fetched target branches. Sync to refresh.</div>
                 )}
               </div>
-              <button type="button" className="cmt-menu-foot" onClick={onOpenSettings}>
+              <button type="button" className="slate-menu__item cmt-menu-foot" onClick={onOpenSettings}>
                 Default target lives in Workspace settings
               </button>
             </div>
           )}
 
           {menu === 'branch' && isRemote && (
-            <div className="cmt-menu">
+            <div ref={branches} className="cmt-menu slate-menu" data-soft="menu">
               <div className="cmt-menu-head">
-                <div className="cmt-menu-label">History and cherry-pick source</div>
-                <div className="cmt-menu-sub cmt-mono">{sourceSlug ?? activeRemote}</div>
+                <div>History and cherry-pick source</div>
+                <div className="cmt-mono">{sourceSlug ?? activeRemote}</div>
               </div>
               <div className="cmt-menu-search">
                 <input
+                  type="text"
+                  autoFocus
                   value={upBranchQuery}
                   placeholder="Find a branch…"
                   aria-label="Find a source branch"
                   onChange={event => setUpBranchQuery(event.target.value)}
                 />
               </div>
-              <div className="cmt-menu-list">
+              <div className="cmt-menu-list" role="listbox" aria-label="Source branches">
                 {filteredUpBranches.slice(0, 30).map(name => (
                   <button
                     type="button"
                     key={name}
                     title={name}
-                    className={`cmt-menu-item${name === upBranch ? ' is-current' : ''}`}
+                    role="option"
+                    aria-selected={name === upBranch}
+                    className="slate-menu__item"
                     onClick={() => {
                       setUpBranch(name);
                       setUpBranchPicked(true);
@@ -753,13 +760,13 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
                       setCheckedUp(new Set());
                     }}
                   >
-                    <span className="cmt-menu-check">
-                      {name === upBranch && <Check size={14} aria-hidden="true" />}
+                    <span className="slate-menu__check">
+                      {name === upBranch && <Check aria-hidden="true" />}
                     </span>
-                    <span className="cmt-menu-branch cmt-mono">{name}</span>
+                    <span className="slate-menu__label cmt-mono">{name}</span>
                   </button>
                 ))}
-                {upBranches.length === 0 && <div className="cmt-menu-label">Loading branches…</div>}
+                {upBranches.length === 0 && <div className="slate-menu__about">Loading branches…</div>}
               </div>
             </div>
           )}

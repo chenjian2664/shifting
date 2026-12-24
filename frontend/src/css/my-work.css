@@ -22,7 +22,6 @@
 .jira-anchor > .mw-filter__off { position: absolute; top: 4px; right: 4px; }
 .mw-filter__menu { width: 256px; }
 .mw-filter__menu:not(:has(.mw-filter__days)) { max-height: min(420px, 60vh); overflow: auto; }
-.mw-filter__menu small { margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .mw-filter__days { display: grid; gap: var(--space-1); margin-top: var(--space-1); padding: var(--space-2); border-top: 1px solid var(--border); }
 .mw-filter__days > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; }
 .mw-filter__days label { color: var(--muted-foreground); }

@@ -13,7 +13,7 @@
  */
 import { ChevronRight, Fingerprint, KeyRound, ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useMenu } from '@shifting/ui/useMenu';
 import { host } from './webAddress';
 import type { InAppBrowserTab, SavedLogin } from './types';
 
@@ -61,22 +61,22 @@ export function FillList({ tab, run, onClose, onManage }: {
   onClose: () => void;
   onManage: () => void;
 }) {
-  const ref = usePopoverDismiss<HTMLDivElement>(onClose, true);
+  const menu = useMenu(onClose, true);
   const [logins, setLogins] = useState<SavedLogin[] | null>(null);
   useEffect(() => {
     let current = true;
     void window.bridge.getPageLogins(tab.id).then(list => { if (current) setLogins(list); }, () => setLogins([]));
     return () => { current = false; };
   }, [tab.id]);
-  return <div ref={ref} className="fill-list" role="dialog" aria-label={`Sign in to ${host(tab.url)}`}>
+  return <div ref={menu} className="fill-list slate-menu" data-soft="menu" role="dialog" aria-label={`Sign in to ${host(tab.url)}`}>
     <div className="fill-list__head"><KeyRound size={14} aria-hidden="true" />Sign in to {host(tab.url)}</div>
-    {logins?.map(login => <button key={login.id} type="button" className="fill-list__login" onClick={() => { onClose(); run(window.bridge.fillPassword(tab.id, login.id)); }}>
+    {logins?.map(login => <button key={login.id} type="button" className="slate-menu__item" onClick={() => { onClose(); run(window.bridge.fillPassword(tab.id, login.id)); }}>
       <span className="fill-list__avatar" aria-hidden="true">{[...login.username || '?'][0].toUpperCase()}</span>
       <span className="fill-list__text"><span>{login.username || 'No name'}</span>
         <span className="fill-list__sub">Saved {new Date(login.savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></span>
     </button>)}
-    {logins?.length === 0 && <p className="fill-list__empty">No saved sign-in for this site.</p>}
+    {logins?.length === 0 && <p className="slate-menu__about">No saved sign-in for this site.</p>}
     <div className="fill-list__foot"><Fingerprint size={14} aria-hidden="true" />Touch ID before filling</div>
-    <button type="button" className="fill-list__manage" onClick={() => { onClose(); onManage(); }}>Manage passwords<ChevronRight size={14} aria-hidden="true" /></button>
+    <button type="button" className="slate-menu__item" onClick={() => { onClose(); onManage(); }}><span className="slate-menu__label">Manage passwords</span><ChevronRight aria-hidden="true" /></button>
   </div>;
 }

@@ -19,8 +19,7 @@
 .app-sidebar__picker .setw-pill { width: 100%; max-width: none; }
 .app-sidebar__picker .setw-menu { width: anchor-size(width); min-width: 0; }
 
-.setw-pill-label,
-.setw-menu-label {
+.setw-pill-label {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -459,44 +458,22 @@
 .setw-pill.is-quiet { font-weight: 400; color: var(--muted-foreground); }
 .setw-pill:disabled { color: var(--muted-foreground); cursor: default; }
 
+/* Keep long time, zoom and model lists inside the window, even at the end of a settings page. */
 .setw-menu {
-  position: absolute;
-  top: 34px;
-  right: 0;
-  min-width: 152px;
-  background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-xl);
-  padding: var(--space-1);
+  position: fixed;
   z-index: 50;
-  max-height: 320px;
+  position-anchor: --settings-pill;
+  top: calc(anchor(bottom) + var(--space-1));
+  right: anchor(right);
+  min-width: 152px;
+  max-height: min(320px, calc(50vh - 32px));
   overflow: auto;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  position-visibility: anchors-visible;
 }
 
 .setw-menu.is-wide { width: 290px; }
-.setw-menu.is-left { right: auto; left: 0; }
-/* Matches its trigger. A wider menu is clipped by the sidebar's own scroll box. */
-.setw-menu.is-full { width: 100%; min-width: 0; }
-
-.setw-menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2-5);
-  width: 100%;
-  padding: var(--space-2) var(--space-2);
-  border: none;
-  background: transparent;
-  border-radius: var(--radius-sm);
-  font: var(--menu-font);
-  color: var(--foreground);
-  cursor: pointer;
-  text-align: left;
-}
-
-.setw-menu-item:hover { background: var(--fill); }
-.setw-menu-item:disabled { color: var(--muted-foreground); cursor: default; background: transparent; }
-.setw-menu-item:disabled:hover { background: transparent; }
+.setw-menu.is-left { right: auto; left: anchor(left); }
 
 .setw-menu-desc {
   display: block;
@@ -504,34 +481,6 @@
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
   white-space: normal;
-}
-
-.setw-menu-note {
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-  white-space: nowrap;
-}
-
-.setw-menu-tick {
-  width: 12px;
-  color: var(--foreground);
-  font-size: var(--font-size-sm);
-  flex: none;
-}
-
-.setw-menu-group {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  letter-spacing: normal;
-  text-transform: none;
-  color: var(--muted-foreground);
-  padding: var(--space-2) var(--space-2) var(--space-1);
-}
-
-.setw-menu-divider {
-  height: 1px;
-  background: var(--border);
-  margin: var(--space-1) var(--space-1);
 }
 
 /* ── Avatars ──────────────────────────────────────────────────────────────── */
@@ -826,7 +775,6 @@
   .setw-foot-row > span,
   .setw-status,
   .setw-menu-desc,
-  .setw-menu-note,
   .setw-dialog-hint,
   .setw-rule-what,
   .setw-rule-check,
@@ -1190,56 +1138,6 @@
   flex: none;
   opacity: 0.5;
 }
-
-:root .setw-menu {
-  top: calc(100% + var(--space-1));
-  padding: var(--space-1);
-  border-color: var(--border);
-  border-radius: var(--radius-md);
-  background: var(--popover);
-  box-shadow: var(--shadow-md);
-}
-
-/* Keep long time, zoom and model lists inside the window, even at the end of a settings page. */
-.setw-pill-wrap > .setw-menu {
-  position: fixed;
-  position-anchor: --settings-pill;
-  top: calc(anchor(bottom) + var(--space-1));
-  right: anchor(right);
-  max-height: min(320px, calc(50vh - 32px));
-  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-  position-visibility: anchors-visible;
-}
-
-.setw-pill-wrap > .setw-menu.is-left { right: auto; left: anchor(left); }
-
-:root .setw-menu-item {
-  gap: var(--space-2);
-  padding: var(--space-1-5) var(--space-2);
-  border-radius: var(--radius-sm);
-  color: var(--foreground);
-}
-
-:root .setw-menu-item:is(:hover, :focus-visible):not(:disabled) {
-  background: var(--fill);
-  color: var(--accent-foreground);
-}
-
-:root .setw-menu-item:disabled { opacity: 0.5; }
-:root .setw-menu-tick { width: 16px; color: var(--foreground); }
-:root .setw-menu-tick > svg { display: block; width: 16px; height: 16px; }
-
-:root .setw-menu-group {
-  padding: var(--space-1-5) var(--space-2);
-  color: var(--muted-foreground);
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-  line-height: 16px;
-  letter-spacing: normal;
-  text-transform: none;
-}
-
-:root .setw-menu-divider { margin: var(--space-1) calc(-1 * var(--space-1)); background: var(--border); }
 
 /* Profile: who you are, a card of what Shifting is signed in to as you, then your devices. Each row opens its settings page. */
 .profile-me { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); }

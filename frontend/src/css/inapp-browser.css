@@ -1,6 +1,6 @@
 /* Comes first so each class below adds its own border, color and size over a bare button. */
-:is(.web-address__site, .web-address__tool, .web-address__zoom, .inapp-browser__ask, .page-menu__item, .page-menu__step,
-  .site-panel__link, .site-panel__clear, .site-panel__settings, .fill-list__login, .fill-list__manage, .page-dialog__account,
+:is(.web-address__site, .web-address__tool, .web-address__zoom, .inapp-browser__ask, .page-menu__step,
+  .site-panel__link, .site-panel__clear, .site-panel__settings, .page-dialog__account,
   .downloads-panel__file, .downloads-panel__tool, .downloads-panel__change) {
   appearance: none; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
@@ -95,10 +95,7 @@
 .web-address__site { display: inline-flex; align-items: center; gap: var(--space-1); height: 22px; padding: 0 var(--space-1); border-radius: var(--radius-sm); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .web-address__site:hover, .web-address__site.is-open { background: var(--hover); color: var(--foreground); }
 .web-address__site.is-bad { color: var(--destructive); }
-.site-panel {
-  position: absolute; top: calc(100% + var(--space-2)); left: 0; z-index: 40; display: flex; flex-direction: column; gap: var(--space-0-5); width: 320px; padding: var(--space-2);
-  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg);
-}
+.slate-menu.site-panel { position: absolute; top: calc(100% + var(--space-2)); left: 0; z-index: 40; display: flex; flex-direction: column; gap: var(--space-0-5); width: 320px; padding: var(--space-2); }
 .site-panel__head { display: flex; flex-direction: column; padding: var(--space-0-5) var(--space-1) var(--space-1-5); }
 .site-panel__host { font-size: var(--ui-font-size); font-weight: 600; }
 .site-panel__sub { color: var(--muted-foreground); font-size: var(--font-size-sm); }
@@ -121,30 +118,19 @@
 .web-address__fill { position: relative; display: inline-flex; }
 .web-address__tool.is-open { background: var(--hover); color: var(--foreground); }
 .web-address__tool.is-marked { color: var(--primary); }
-.bookmark-box {
-  position: absolute; top: calc(100% + var(--space-2-5)); right: calc(-1 * var(--space-10)); z-index: 40; display: flex; flex-direction: column; gap: var(--space-2); width: 300px; padding: var(--space-2-5) var(--space-3);
-  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg);
-}
+.slate-menu.bookmark-box { position: absolute; top: calc(100% + var(--space-2-5)); right: calc(-1 * var(--space-10)); z-index: 40; display: flex; flex-direction: column; gap: var(--space-2); width: 300px; padding: var(--space-2-5) var(--space-3); }
 .bookmark-box__head { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--ui-font-size); font-weight: 600; }
 .bookmark-box__head > svg { color: var(--primary); }
 .bookmark-box__fields { display: flex; flex-direction: column; gap: var(--space-2); }
 .bookmark-box__field { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .bookmark-box__field .sh-input { width: 100%; height: 32px; color: var(--foreground); font-size: var(--ui-font-size); }
 .bookmark-box__actions { display: flex; justify-content: flex-end; gap: var(--space-1-5); margin-top: var(--space-0-5); }
-.fill-list {
-  position: absolute; top: calc(100% + var(--space-2-5)); right: calc(-1 * var(--space-10)); z-index: 40; display: flex; flex-direction: column; width: 300px; padding: var(--space-1);
-  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg);
-}
+.fill-list { position: absolute; top: calc(100% + var(--space-2-5)); right: calc(-1 * var(--space-10)); z-index: 40; width: 300px; }
 .fill-list__head { display: flex; align-items: center; gap: var(--space-1-5); padding: var(--space-2) var(--space-2) var(--space-1); font-size: var(--ui-font-size); font-weight: 600; }
-.fill-list__login { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-sm); text-align: left; }
-.fill-list__login:hover { background: var(--hover); }
 .fill-list__avatar { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--muted); font-size: var(--font-size-sm); font-weight: 600; }
 .fill-list__text { display: flex; flex-direction: column; font-size: var(--ui-font-size); }
-.fill-list__sub, .fill-list__empty { color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.fill-list__empty { margin: var(--space-1) var(--space-2); }
+.fill-list__sub { color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .fill-list__foot { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-0-5); border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.fill-list__manage { display: flex; align-items: center; justify-content: space-between; padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-sm); font: var(--control-font); }
-.fill-list__manage:hover { background: var(--hover); }
 .web-address__extras { position: absolute; right: var(--space-1); display: flex; align-items: center; gap: var(--space-0-5); }
 .web-address__tool, .web-address__zoom {
   display: inline-flex; align-items: center; justify-content: center; height: 22px; min-width: 22px; padding: 0 var(--space-1);
@@ -199,25 +185,12 @@
 .inapp-browser__ask > svg { color: var(--brand); }
 .inapp-browser__ask:hover, .inapp-browser__ask.is-open { background: var(--hover); }
 .inapp-browser__frozen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
-.page-menu {
-  position: absolute; top: calc(100% + var(--space-1-5)); right: 0; z-index: 40; display: flex; flex-direction: column; min-width: 248px; max-height: calc(100vh - 72px); overflow-y: auto; padding: var(--space-1);
-  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg);
-}
-.page-menu > * { flex: none; }
-.page-menu__item { display: flex; align-items: center; gap: var(--space-2); height: 30px; padding: 0 var(--space-2); border-radius: var(--radius-sm); text-align: left; font-size: var(--ui-font-size); }
-.page-menu__item:hover:not(:disabled), .page-menu__item:focus-visible { background: var(--fill); }
-.page-menu__item:disabled, .page-menu__step:disabled { color: var(--muted-foreground); opacity: 0.6; cursor: default; }
-.page-menu__icon { display: inline-flex; width: 16px; justify-content: center; color: var(--muted-foreground); }
-.page-menu__label { flex: 1; }
-.page-menu__keys { color: var(--muted-foreground); font-family: inherit; font-size: var(--font-size-sm); }
-.page-menu__sep { height: 1px; margin: var(--space-1) var(--space-1-5); background: var(--border); }
+.page-menu { position: absolute; top: calc(100% + var(--space-1-5)); right: 0; z-index: 40; min-width: 248px; max-height: calc(100vh - 72px); overflow-y: auto; }
+.page-menu__step:disabled { color: var(--muted-foreground); opacity: 0.6; cursor: default; }
 .inapp-browser__downloads { position: relative; }
 .inapp-browser__ring { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); transform: rotate(-90deg); pointer-events: none; }
 .inapp-browser__ring circle { fill: none; stroke: var(--info); stroke-width: 2; stroke-linecap: round; }
-.downloads-panel {
-  position: absolute; top: calc(100% + var(--space-1-5)); right: 0; z-index: 40; display: flex; flex-direction: column; width: 340px; padding: var(--space-1);
-  border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg);
-}
+.downloads-panel { position: absolute; top: calc(100% + var(--space-1-5)); right: 0; z-index: 40; width: 340px; }
 .downloads-panel__head { padding: var(--space-2) var(--space-2) var(--space-1); font-size: var(--ui-font-size); font-weight: 600; }
 .downloads-panel__empty { margin: var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .downloads-panel__list { margin: 0; padding: 0; list-style: none; max-height: 320px; overflow-y: auto; }
@@ -234,10 +207,9 @@
 .downloads-panel__tool:hover { background: var(--hover); color: var(--foreground); }
 .downloads-panel__foot { display: flex; align-items: center; justify-content: space-between; margin-top: var(--space-1); padding: var(--space-2) var(--space-2) var(--space-1); border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .downloads-panel__change { color: var(--foreground); font: var(--menu-font); }
-.page-menu__heading { padding: var(--space-1-5) var(--space-2) var(--space-0-5) var(--space-8); color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.page-menu__zoom { display: flex; align-items: center; gap: var(--space-1); height: 30px; padding: 0 var(--space-2) 0 var(--space-8); font-size: var(--ui-font-size); }
+.page-menu__zoom { display: flex; align-items: center; gap: var(--space-1); height: 32px; padding: 0 var(--space-2) 0 var(--space-8); }
 .page-menu__step { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--radius-sm); }
-.page-menu__step:hover:not(:disabled) { background: var(--fill); }
+:is(.page-menu__step[data-lit], .site-panel .page-menu__step:hover:not(:disabled)) { background: var(--selection-fill); outline: none; }
 .page-menu__level { min-width: 40px; text-align: center; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .web-address__input {
   flex: 1;
@@ -535,7 +507,7 @@
 .browser-rail__error svg { flex-shrink: 0; }
 
 /* These popovers portal outside the inert app surface. Beside a web page the app is in use, and so are they. */
-body:has(.inapp-browser-overlay:not(.is-beside)) :is(.atn-menu-catcher, .ref-card) { visibility: hidden; }
+body:has(.inapp-browser-overlay:not(.is-beside)) :is(.atn-menu, .rule-history, .ref-card) { visibility: hidden; }
 /* Picking part of a page for a task: the page held still and dimmed, a box dragged over it, and what to do with the box. */
 .picture-area { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--background); font-size: var(--ui-font-size); }
 .picture-area__scroll { flex: 1; min-height: 0; overflow: hidden auto; }
