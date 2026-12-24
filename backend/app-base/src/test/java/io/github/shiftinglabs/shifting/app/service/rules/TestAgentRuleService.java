@@ -238,6 +238,20 @@ class TestAgentRuleService
     }
 
     @Test
+    void leavesOutARuleOnlyANewerVersionKnowsAndKeepsItSaved()
+            throws Exception
+    {
+        store.put("agent.rules", """
+                [{"id":"builtin-newer","text":%s,"mode":"AUTO","paused":false,"recordSince":"2026-11-03T08:00:00Z","keptObserving":null,"version":3,"notNow":0}]
+                """.formatted(mapper.writeValueAsString(STORAGE_REVIEW.replace("pull-request-updated", "release-published"))));
+        AgentRuleService rules = service(LATER);
+
+        assertThat(rules.list()).hasSize(7).allMatch(AgentRuleView::builtIn);
+        assertThat(view(rules.turnOn(MERGE_WHEN_READY, RuleAsk.Step.TURN_ON, 0), MERGE_WHEN_READY).acts()).isTrue();
+        assertThat(store.get("agent.rules").orElseThrow()).containsOnlyOnce("builtin-newer").contains("release-published");
+    }
+
+    @Test
     void aFixRuleThatWasOnBeforeItCouldPushGoesOnWaitingForTheUsersClick()
             throws Exception
     {

@@ -2228,15 +2228,16 @@ before, nothing is found.
 
 Built-in rules live in the same setting under fixed ids, at the text the app
 ships. A read saves any that are missing, watching from that moment, and
-replaces an older shipped text as an edit would. They do not count toward the
-50-rule limit. The user can turn one on or off and remove it, but not edit it. A
-removed rule is kept, so that it comes back as it was and is neither found nor
-asked about meanwhile. Three of them, which answer reviewers, fix failing checks
-and conflicts, and rerun checks, are switched on in the setup, or offered on one
-card to a user who never decided about them; none is on before that click. The
-Assistant's own built-in rules are switches in its settings beside Decide for
-me: Today's picks, Read what people ask and Quiet finishes, each read as on when
-saved settings predate it.
+replaces an older shipped text as an edit would. A rule it cannot read, such as
+one a newer version ships, is left out and stays saved. Built-in rules do not
+count toward the 50-rule limit. The user can turn one on or off and remove it,
+but not edit it. A removed rule is kept, so that it comes back as it was and is
+neither found nor asked about meanwhile. Three of them, which answer reviewers,
+fix failing checks and conflicts, and rerun checks, are switched on in the
+setup, or offered on one card to a user who never decided about them; none is on
+before that click. The Assistant's own built-in rules are switches in its
+settings beside Decide for me: Today's picks, Read what people ask and Quiet
+finishes, each read as on when saved settings predate it.
 
 Built-in instructions and a brief's built-in rules are the app's words as well,
 each on until the user switches it off, and neither can be edited or removed.

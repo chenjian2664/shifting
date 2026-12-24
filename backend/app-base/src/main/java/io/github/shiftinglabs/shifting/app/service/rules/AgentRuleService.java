@@ -289,12 +289,29 @@ public class AgentRuleService
 
     private List<AgentRule> saved()
     {
-        List<AgentRule> stored = store.get(SETTINGS_KEY).map(this::decode).orElse(ImmutableList.of());
+        List<AgentRule> stored = stored().filter(AgentRuleService::readable).collect(toImmutableList());
         List<AgentRule> current = BuiltInRules.current(stored, clock.instant());
         if (!current.equals(stored)) {
             write(current);
         }
         return current;
+    }
+
+    private Stream<AgentRule> stored()
+    {
+        return store.get(SETTINGS_KEY).map(this::decode).orElse(ImmutableList.of()).stream();
+    }
+
+    /** Whether this version of the app knows what the rule says; one that a newer version saved must not keep the others from being read. */
+    private static boolean readable(AgentRule rule)
+    {
+        try {
+            RuleText.parse(rule.text());
+            return true;
+        }
+        catch (IllegalArgumentException unknown) {
+            return false;
+        }
     }
 
     private List<AgentRuleView> save(List<AgentRule> rules)
@@ -305,8 +322,11 @@ public class AgentRuleService
 
     private void write(List<AgentRule> rules)
     {
+        Set<String> ids = rules.stream().map(AgentRule::id).collect(toImmutableSet());
+        // What was left out stays saved, for the version that knows it.
+        List<AgentRule> all = Stream.concat(rules.stream(), stored().filter(rule -> !ids.contains(rule.id()))).collect(toImmutableList());
         try {
-            store.put(SETTINGS_KEY, mapper.writeValueAsString(rules));
+            store.put(SETTINGS_KEY, mapper.writeValueAsString(all));
             revision.incrementAndGet();
         }
         catch (JsonProcessingException failure) {
