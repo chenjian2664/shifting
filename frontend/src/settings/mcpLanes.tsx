@@ -55,7 +55,8 @@ export function laneRow(server: McpServerDto, lane: McpLaneDto, checking: boolea
     return row('unsupported', 'Not supported', null, 'Antigravity cannot do a browser sign-in, so it cannot use this server.');
   }
   const found = lane.servers.find(entry => entry.serverId === server.id);
-  if (checking || found === undefined) return row('checking', 'Checking');
+  if (checking) return row('checking', 'Checking');
+  if (found === undefined) return row('unknown', 'Not checked yet');
   const signedIn = server.auth === 'OAUTH';
   switch (found.state) {
     case 'CONNECTED': return { ...row('connected', 'Connected', signedIn ? 'Sign out' : null), tools: found.tools };
@@ -96,14 +97,15 @@ export function useMcpLanes(serverIds: string[] | null, laneId?: string) {
   const [error, setError] = useState<string | null>(null);
   const checked = useRef(new Set<string>());
   const merge = useCallback((fresh: McpLaneDto[]) => setLanes(current => merged(current, fresh)), []);
+  const tell = useCallback((failure: unknown) => setError(errorMessage(failure)), []);
 
-  const recheck = useCallback(async (ids: string[], only = laneId) => {
+  const check = useCallback(async (ids: string[], only = laneId) => {
     const keys = ids.map(id => only === undefined ? id : `${id} ${only}`);
     setChecking(current => [...current, ...keys]);
     try { merge(await window.bridge.getMcpLanes(ids, only)); setError(null); }
-    catch (failure) { setError(errorMessage(failure)); }
     finally { setChecking(current => current.filter(key => !keys.includes(key))); }
   }, [laneId, merge]);
+  const recheck = useCallback((ids: string[], only?: string) => check(ids, only).catch(tell), [check, tell]);
 
   const key = serverIds?.join(',') ?? null;
   useEffect(() => {
@@ -149,10 +151,10 @@ export function useMcpLanes(serverIds: string[] | null, laneId?: string) {
     };
   }, [waiting, merge]);
 
-  const act = useCallback(async (serverId: string, lane: string, action: LaneAction) => {
+  /** Rejects with why it did not work, for a row that says so itself. */
+  const attempt = useCallback(async (serverId: string, lane: string, action: LaneAction) => {
     const pair = `${serverId} ${lane}`;
     setPending(current => [...current, pair]);
-    setError(null);
     try {
       if (action === 'Sign in') {
         await window.bridge.signInMcpServer(serverId, lane);
@@ -160,13 +162,16 @@ export function useMcpLanes(serverIds: string[] | null, laneId?: string) {
       }
       else if (action === 'Cancel') merge(await window.bridge.cancelMcpSignIn(serverId, lane));
       else if (action === 'Sign out') merge(await window.bridge.signOutMcpServer(serverId, lane));
-      else await recheck([serverId], lane);
+      // The row keeps what it says and its button meanwhile, which waits in its place.
+      else merge(await window.bridge.getMcpLanes([serverId], lane));
     }
-    catch (failure) { setError(errorMessage(failure)); }
     finally { setPending(current => current.filter(key => key !== pair)); }
-  }, [merge, recheck]);
+  }, [merge]);
+  const act = useCallback((serverId: string, lane: string, action: LaneAction) => { setError(null); return attempt(serverId, lane, action).catch(tell); }, [attempt, tell]);
 
-  const isChecking = (serverId: string, lane: string) => checking.includes(serverId) || checking.includes(`${serverId} ${lane}`);
+  // One the account was not asked about yet is about to be, unless that failed.
+  const isChecking = (serverId: string, lane: string) => checking.includes(serverId) || checking.includes(`${serverId} ${lane}`)
+    || error === null && lanes?.find(entry => entry.laneId === lane)?.servers.every(server => server.serverId !== serverId) === true;
   const isPending = (serverId: string, lane: string) => pending.includes(`${serverId} ${lane}`);
-  return { lanes, error, recheck, act, isChecking, isPending };
+  return { lanes, error, recheck, act, attempt, isChecking, isPending };
 }

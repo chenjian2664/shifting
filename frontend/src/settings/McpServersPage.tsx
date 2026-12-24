@@ -11,21 +11,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { ChevronDown, ChevronLeft, ChevronRight, Globe, Pencil, Plus, SquareTerminal, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { McpLaneDto, McpServerDto, McpServerInput, WorkspaceDto } from '../types';
-import { errorMessage } from '../errorMessage';
 import { useAsyncAction } from '../useAsyncAction';
-import { Dialog, Segmented } from './primitives';
+import { Dialog, SaveButton, SaveState, Segmented } from './primitives';
 import { mcpArguments, mcpEnvironment } from './mcpContracts';
 import { plural } from '@shifting/ui/displayText';
 import { settingsRoute } from './routes';
-import type { Known } from './saves';
+import { useKept, type Known } from './saves';
 import { RepositoryChoice } from './SourceRepositories';
 import { Unread } from './Unread';
 import { workspaceName } from '../workspaces/workspaceName';
-import { AgentMark, LaneIcon, type LaneKind, type LaneRow, laneName, laneRow, useMcpLanes } from './mcpLanes';
+import { AgentMark, LaneIcon, type LaneAction, type LaneKind, type LaneRow, laneName, laneRow, useMcpLanes } from './mcpLanes';
 
 function names(rows: { lane: McpLaneDto }[]) {
   const all = rows.map(row => laneName(row.lane).name);
@@ -63,40 +62,28 @@ function signInWords(server: McpServerDto) {
   return server.auth === 'OAUTH' ? 'Browser sign-in' : server.hasToken ? 'Header token, saved' : 'Header token, not set';
 }
 
+const UNDONE: Record<LaneAction, string> = { 'Sign in': 'Not signed in.', Cancel: 'Not cancelled.', Reconnect: 'Not reconnected.', 'Sign out': 'Not signed out.' };
+
 function ServerTile({ server }: { server: McpServerDto }) {
   return <span className="mcp-tile">{server.transport === 'STDIO' ? <SquareTerminal size={16} aria-hidden="true" /> : <Globe size={16} aria-hidden="true" />}</span>;
 }
 
 export default function McpServersPage({ workspaces: watched, currentWorkspaceId }: { workspaces: Known<WorkspaceDto[]>; currentWorkspaceId?: string }) {
   const workspaces = watched.value ?? [];
-  const [servers, setServers] = useState<McpServerDto[] | null>(null);
+  const { value: servers, keep, ...unread } = useKept(() => window.bridge.getMcpServers());
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<McpServerDto | 'new' | null>(null);
   const [removing, setRemoving] = useState<McpServerDto | null>(null);
   const { busy, error, setError, run } = useAsyncAction();
-  const version = useRef(0);
-  const read = useCallback(async () => {
-    const ticket = ++version.current;
-    try {
-      const rows = await window.bridge.getMcpServers();
-      if (ticket === version.current) { setServers(rows); setError(null); }
-    } catch (failure) { if (ticket === version.current) setError(errorMessage(failure)); }
-  }, [setError]);
-  useEffect(() => { void read(); }, [read]);
   const lanes = useMcpLanes(servers?.map(server => server.id) ?? null);
-  const apply = (rows: McpServerDto[]) => {
-    ++version.current;
-    setServers(rows);
-  };
   const open = servers?.find(server => server.id === openId) ?? null;
   const rowsFor = (server: McpServerDto) => (lanes.lanes ?? []).map(lane => ({ lane, row: laneRow(server, lane, lanes.isChecking(server.id, lane.laneId)) }));
-  const shownError = error ?? lanes.error;
+  const unchecked = (ids: string[]) => lanes.error !== null && <Failure line title="Couldn’t check the agents" why={lanes.error} onRetry={() => lanes.recheck(ids)} />;
 
   return <div className="setw-page mcp-page">
     {open === null ? <>
       <div className="mcp-head"><h1>MCP servers</h1>
         <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing('new')}><Plus size={16} aria-hidden="true" />Add server</Button></div>
-      {servers !== null && shownError && <div className="setw-error" role="alert">{shownError} <Button variant="outline" type="button" className="setw-btn" onClick={() => void read()}>Refresh</Button></div>}
       <section className="mcp-card">
         {servers?.map(server => {
           const target = where(server);
@@ -112,30 +99,29 @@ export default function McpServersPage({ workspaces: watched, currentWorkspaceId
             <ChevronRight size={16} className="mcp-icon is-idle" aria-hidden="true" />
           </button>;
         })}
-        {servers === null && <Unread what="your MCP servers" error={error} read={read} line />}
+        {servers === null ? <Unread {...unread} what="your MCP servers" line /> : unchecked(servers.map(server => server.id))}
         {servers?.length === 0 && <div className="mcp-row"><span className="mcp-main is-muted">No servers yet. Add one and every agent gets its tools.</span></div>}
       </section>
-    </> : <ServerPage server={open} workspaces={workspaces} rows={rowsFor(open)} error={shownError} lanes={lanes} onBack={() => setOpenId(null)}
+    </> : <ServerPage server={open} workspaces={workspaces} rows={rowsFor(open)} lanes={lanes} unchecked={unchecked([open.id])} onBack={() => setOpenId(null)}
       onEdit={() => setEditing(open)} onRemove={() => { setError(null); setRemoving(open); }} />}
     {editing && <ServerEditor server={editing === 'new' ? null : editing} workspaces={watched} currentWorkspaceId={currentWorkspaceId} onCancel={() => setEditing(null)}
       onSave={async input => {
         const before = new Set(servers?.map(server => server.id));
-        const rows = await window.bridge.saveMcpServer(editing === 'new' ? null : editing.id, input);
-        apply(rows);
+        const rows = await keep(() => window.bridge.saveMcpServer(editing === 'new' ? null : editing.id, input));
         setEditing(null);
         if (editing === 'new') setOpenId(rows.find(server => !before.has(server.id))?.id ?? null);
         else void lanes.recheck([editing.id]);
       }} />}
     {removing && <Dialog title={`Remove ${removing.name}?`} confirmLabel="Remove server" pending={busy} error={error} onCancel={() => setRemoving(null)}
-      onConfirm={() => void run(async () => { apply(await window.bridge.removeMcpServer(removing.id)); setRemoving(null); setOpenId(null); })}>
+      onConfirm={() => void run(async () => { await keep(() => window.bridge.removeMcpServer(removing.id)); setRemoving(null); setOpenId(null); })}>
       <p className="mcp-hint">Every agent loses its tools and signs out of it. Tasks that use it keep running without it.</p>
     </Dialog>}
   </div>;
 }
 
-function ServerPage({ server, workspaces, rows, error, lanes, onBack, onEdit, onRemove }: {
-  server: McpServerDto; workspaces: WorkspaceDto[]; rows: { lane: McpLaneDto; row: LaneRow }[]; error: string | null;
-  lanes: ReturnType<typeof useMcpLanes>; onBack: () => void; onEdit: () => void; onRemove: () => void;
+function ServerPage({ server, workspaces, rows, lanes, unchecked, onBack, onEdit, onRemove }: {
+  server: McpServerDto; workspaces: WorkspaceDto[]; rows: { lane: McpLaneDto; row: LaneRow }[];
+  lanes: ReturnType<typeof useMcpLanes>; /** Why the agents could not be asked about it. */ unchecked: ReactNode; onBack: () => void; onEdit: () => void; onRemove: () => void;
 }) {
   const [folded, setFolded] = useState<string | null>(null);
   const repos = repositories(server, workspaces);
@@ -155,20 +141,19 @@ function ServerPage({ server, workspaces, rows, error, lanes, onBack, onEdit, on
       <Button variant="outline" type="button" className="setw-btn" onClick={onEdit}><Pencil size={16} aria-hidden="true" />Edit</Button>
       <Button variant="outline" type="button" className="setw-btn mcp-remove" onClick={onRemove}><Trash2 size={16} aria-hidden="true" />Remove</Button>
     </div>
-    {error && <div className="setw-error" role="alert">{error}</div>}
     <section className="mcp-card">
       {facts.map(([key, value, mono]) => <div key={key} className="mcp-kv"><span>{key}</span><span className={`mcp-cut${mono ? ' is-mono' : ''}`} title={value}>{value}</span></div>)}
     </section>
     <h2 className="setw-section">Agents</h2>
     <section className="mcp-card">
-      {lanes.lanes === null && <Loading>Checking agents…</Loading>}
+      {lanes.lanes === null && lanes.error === null && <Loading>Checking agents…</Loading>}
+      {unchecked}
       {lanes.lanes?.length === 0 && <div className="mcp-row"><span className="mcp-main is-muted">No agents are set up yet.</span></div>}
       {rows.map(({ lane, row }) => {
         const { name, via } = laneName(lane);
         const open = row.kind === 'connected' && folded === lane.laneId;
-        const pending = lanes.isPending(server.id, lane.laneId);
         const action = row.action;
-        return <div key={lane.laneId} className="mcp-lane">
+        return <SaveState key={lane.laneId}>{({ failure }) => <div className="mcp-lane">
           <div className="mcp-row">
             <span className={`mcp-tile${row.kind === 'failed' ? ' is-bad' : ''}`}><AgentMark lane={lane} /></span>
             <span className="mcp-main">
@@ -178,13 +163,14 @@ function ServerPage({ server, workspaces, rows, error, lanes, onBack, onEdit, on
                   onClick={() => setFolded(open ? null : lane.laneId)}>{plural(row.tools.length, 'tool')}{open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}</button></>}
                 {row.detail && <><span aria-hidden="true">·</span><span className="mcp-cut">{row.detail}</span></>}
               </span>
+              {failure}
             </span>
-            {action && <Button variant="outline" size="sm" type="button"
-              className={`setw-btn mcp-sm${action === 'Cancel' || action === 'Sign out' ? ' mcp-quiet' : ''}`} disabled={pending} aria-label={`${action} ${name}`} onClick={() => void lanes.act(server.id, lane.laneId, action)}>{action}</Button>}
+            {action && <SaveButton variant="outline" size="sm" className={`setw-btn mcp-sm${action === 'Cancel' || action === 'Sign out' ? ' mcp-quiet' : ''}`}
+              aria-label={`${action} ${name}`} unsaved={UNDONE[action]} onClick={() => lanes.attempt(server.id, lane.laneId, action)}>{action}</SaveButton>}
             {row.kind === 'unavailable' && <a className="mcp-link" href={settingsRoute('models')}>Set up in Models<ChevronRight size={14} aria-hidden="true" /></a>}
           </div>
           {open && <div className="mcp-fold">{row.tools.map(tool => <span key={tool} className="mcp-tool">{tool}</span>)}</div>}
-        </div>;
+        </div>}</SaveState>;
       })}
     </section>
   </>;

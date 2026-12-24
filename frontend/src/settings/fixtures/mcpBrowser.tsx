@@ -16,7 +16,7 @@ import { createRoot } from 'react-dom/client';
 import { ConversationComposer } from '../../agents/AgentConversation';
 import McpServerPicker from '../../agents/McpServerPicker';
 import { useTaskSuggestions } from '../../agents/useTaskSuggestions';
-import { assert, button, changeInput, controlTimers, element, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, press, settle, until } from '../../fixtures/harness';
 import type { Bridge, McpLaneDto, McpLaneState, McpServerDto, WorkspaceDto } from '../../types';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import McpServersPage from '../McpServersPage';
@@ -43,6 +43,9 @@ export async function run() {
   // What each account would answer for each server; the fake agents change it as the person signs in and out.
   const states = new Map<string, McpLaneState>([['observability claude', 'FAILED'], ['observability codex', 'SIGN_IN_NEEDED']]);
   let signInFailure: string | null = null;
+  // The agents answer nothing at all.
+  let silent = true;
+  const speak = () => { if (silent) throw new Error('The agents did not answer'); };
   const state = (serverId: string, laneId: string) => states.get(`${serverId} ${laneId}`) ?? 'CONNECTED';
   const calls: string[] = [];
   let scope: string | undefined;
@@ -62,8 +65,8 @@ export async function run() {
       return servers;
     },
     removeMcpServer: async id => { calls.push(`remove ${id}`); servers = servers.filter(server => server.id !== id); return servers; },
-    getMcpLanes: async (serverIds, laneId) => lanes(serverIds ?? servers.map(server => server.id), laneId),
-    signInMcpServer: async (serverId, laneId) => { calls.push(`sign in ${serverId} ${laneId}`); states.set(`${serverId} ${laneId}`, 'WAITING'); },
+    getMcpLanes: async (serverIds, laneId) => (speak(), lanes(serverIds ?? servers.map(server => server.id), laneId)),
+    signInMcpServer: async (serverId, laneId) => { speak(); calls.push(`sign in ${serverId} ${laneId}`); states.set(`${serverId} ${laneId}`, 'WAITING'); },
     cancelMcpSignIn: async (serverId, laneId) => { states.set(`${serverId} ${laneId}`, 'SIGN_IN_NEEDED'); return lanes([serverId], laneId); },
     signOutMcpServer: async (serverId, laneId) => { calls.push(`sign out ${serverId} ${laneId}`); states.set(`${serverId} ${laneId}`, 'SIGN_IN_NEEDED'); return lanes([serverId], laneId); },
   };
@@ -78,7 +81,11 @@ export async function run() {
   assert(unread?.includes('Couldn’t load your repositoriesInternal server error') === true && !unread.includes('You watch no repository yet'), `Repositories that could not be read are not none: ${unread}`);
   settings.render(<McpServersPage workspaces={kept([workspace])} currentWorkspaceId={workspace.id} />);
   await settle();
+  await until(() => document.body.textContent?.includes('Couldn’t check the agentsThe agents did not answer') === true, 'A check that failed says so once, with the reason');
+  silent = false;
+  button('Try again').click();
   await until(() => document.querySelector('.mcp-chip') !== null, 'The list shows each server\'s answers from the agents');
+  assert(document.querySelector('[role="alert"]') === null, 'and the reason is gone');
   const chips = [...document.querySelectorAll('.mcp-chip')].map(chip => chip.getAttribute('title'));
   assert(chips.join('|') === `2 accounts connected|Codex needs a sign-in|Claude: ${REFUSED}|Antigravity: not checked yet`, `Chips sum up the accounts: ${chips.join('|')}`);
   noSideways('A long server name and address');
@@ -104,6 +111,11 @@ export async function run() {
   assert(document.body.textContent?.includes('Not supported'), 'Antigravity cannot sign in through the browser');
   const timers = controlTimers(WAIT_POLL_MS);
   try {
+    silent = true;
+    button('Sign in Claude').click();
+    await until(() => button('Sign in Claude').closest('.mcp-lane')?.querySelector('[role="alert"] > span')?.textContent === 'Not signed in. The agents did not answer',
+      'The account whose sign-in did not start says why');
+    silent = false;
     button('Sign in Claude').click();
     await until(() => document.body.textContent?.includes('Waiting for the browser') === true, 'A sign-in waits for the browser');
     assert(calls.includes('sign in docs claude'), 'Sign in asks the account\'s own agent');
@@ -131,7 +143,12 @@ export async function run() {
   assert(document.body.textContent?.includes(REFUSED), 'The failure reason is shown');
   noSideways('A long failure reason');
   states.set('observability claude', 'CONNECTED');
-  button('Reconnect Claude').click();
+  const { getMcpLanes } = window.bridge, asking = Promise.withResolvers<void>();
+  window.bridge.getMcpLanes = async (...asked) => { await asking.promise; return getMcpLanes(...asked); };
+  const reconnect = button('Reconnect Claude');
+  press(reconnect); await settle();
+  assert(reconnect.isConnected && reconnect.ariaBusy === 'true' && document.activeElement === reconnect && document.body.textContent.includes(REFUSED), 'Reconnect waits in its place, beside what is known so far');
+  asking.resolve(); window.bridge.getMcpLanes = getMcpLanes;
   await until(() => document.querySelector('button[aria-label="Reconnect Claude"]') === null, 'Reconnect checks the account again');
   assert(!document.querySelector('button[aria-label="Sign out Claude"]'), 'A header-token server has no sign-in to sign out of');
   button('Edit').click(); await settle();
