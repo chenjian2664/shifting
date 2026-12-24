@@ -20,9 +20,8 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import ClientGate from './ClientGate';
 import GettingReady from './GettingReady';
-import InviteGate from './onboarding/InviteStart';
+import FirstStart, { CloudGate } from './onboarding/CloudStart';
 import Opening from './Opening';
-import WorkChoice from './WorkChoice';
 import './index.css';
 import './scrollbarFade';
 
@@ -37,6 +36,6 @@ document.documentElement.classList.toggle('has-title-bar', window.bridge.titleBa
 const root = createRoot(container);
 
 // Text laid out before Geist loads would reflow when it arrives and move what is being read.
-// A first start asks where work runs, unless someone's invite leads it; a client of your account shows the app once it's in, onto its Cloud host.
-const first = window.bridge.firstStart ? <InviteGate><WorkChoice /></InviteGate> : window.bridge.gettingReady ? <InviteGate><GettingReady /></InviteGate> : window.bridge.clientLink ? <ClientGate><App /></ClientGate> : null;
+// A client of your account shows the app once it's in, onto its Cloud host.
+const first = window.bridge.firstStart ? <FirstStart /> : window.bridge.gettingReady ? <CloudGate><GettingReady /></CloudGate> : window.bridge.clientLink ? <ClientGate><App /></ClientGate> : null;
 void Promise.allSettled([...document.fonts].map(font => font.load())).then(() => root.render(<Opening drawnAtOnce={first !== null}>{first ?? <App />}</Opening>));

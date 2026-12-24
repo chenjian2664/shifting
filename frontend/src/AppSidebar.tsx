@@ -13,12 +13,13 @@
  */
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import {
-  Activity, Bot, ChevronLeft, ChevronRight, ChevronsUpDown, CircleUser, Gauge, Globe, KeyRound, FolderGit2, Keyboard, ListChecks, MessageSquare, PanelLeft,
+  Activity, Bot, ChevronLeft, ChevronRight, ChevronsUpDown, CircleUser, Cloud, Gauge, Globe, KeyRound, FolderGit2, Keyboard, ListChecks, MessageSquare, PanelLeft,
   ScrollText, Search, Settings, Plug, Server, Smartphone, Sparkle, Sun, Tags, ToggleRight, TriangleAlert, X,
 } from 'lucide-react';
 import { JiraIcon } from '@shifting/jira/renderer';
 import { GoogleMark } from '@shifting/google/renderer';
 import { SlackMark } from './slack/SlackMark';
+import { cloudServer } from './cloudServer';
 import RepoAvatar, { HostMark, shortWorkspaceName } from './RepoAvatar';
 import type { RecentRowDto, WorkspaceDto } from './types';
 import {
@@ -53,7 +54,7 @@ const SETTINGS_ICONS: Record<SettingsSection, ReactNode> = {
   resources: <Activity size={16} aria-hidden="true" />,
   general: <Settings size={16} aria-hidden="true" />,
   'remote-access': <Smartphone size={16} aria-hidden="true" />,
-  'remote-server': <Server size={16} aria-hidden="true" />,
+  'remote-server': cloudServer() === null ? <Server size={16} aria-hidden="true" /> : <Cloud size={16} aria-hidden="true" />,
   chat: <MessageSquare size={16} aria-hidden="true" />,
   appearance: <Sun size={16} aria-hidden="true" />,
   browser: <Globe size={16} aria-hidden="true" />,

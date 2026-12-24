@@ -116,24 +116,19 @@ export type RemoteServerCode = { host: string; fingerprint?: string; code: strin
 
 /**
  * Joins with a code as an account's first device, or asks to join the account with this email as its next device, with a sign-in's
- * code where anyone may sign up.
+ * code where people sign in.
  */
 export type RemoteServerJoin = { host: string; fingerprint?: string; code?: string; email?: string; name: string };
 export type RemoteChoice = 'approve' | 'decline' | 'remove';
 export type RemotePeopleAction = 'invite' | 'uninvite' | 'github' | 'admin' | 'member' | 'remove';
 
-/** A link that says which server to join or sign in to, until it's used; `later` once its person set up all of Shifting first. */
-export type RemoteInviteWaiting = { link: string; later: boolean };
-
 export type RemoteBridge = {
-  /** An invite link clicked in another app waits, for the page a first start shows it on or for the Remote server page. */
-  remoteInviteWaiting: () => Promise<RemoteInviteWaiting | null>;
-  /** The waiting invite link, which only one reader gets; with `answer`, only the one a sign-in handed back, and the one that led there stays. */
-  takeRemoteInvite: (answer?: boolean) => Promise<string | null>;
-  /** Keeps an invite's address pasted on a first start, as if its link had been clicked; false for anything else. */
-  pasteRemoteInvite: (text: string) => Promise<boolean>;
-  /** The invite a first start shows is answered, or with `later` waits until Shifting is set up. */
-  leaveRemoteInvite: (later: boolean) => Promise<void>;
+  /** The server of the service this app signs in to; none in a build that has no address for it. */
+  signInServer: string | null;
+  /** A link clicked in another app, to join a server or to sign in to one, or the one a sign-in hands back, waits for the page that takes it. */
+  remoteInviteWaiting: () => Promise<string | null>;
+  /** The waiting link, which only one reader gets. */
+  takeRemoteInvite: () => Promise<string | null>;
   onRemoteInvite: (callback: () => void) => () => void;
   getRemoteServer: () => Promise<RemoteServerStatus | null>;
   /** Joins a server, or with null leaves the current one and forgets it. */
@@ -152,10 +147,8 @@ export type RemoteBridge = {
   changeRemoteInviteCodes: (change: RemoteInviteCodes) => Promise<RemoteServerStatus | null>;
   /** Opens the Cloud host's own window, or brings it forward; fails while the host isn't on the server. */
   openRemoteHost: (deviceID: string) => Promise<void>;
-  /** The server the app names for Sign in, or null: then it's the one a link named or this Mac signed in to last. */
-  remoteSignInServer: () => Promise<string | null>;
-  /** Opens a server's sign-in page in the browser, with the invite code of a link pasted here; the link it hands back comes in as an invite. */
-  signInToRemote: (host: string, inviteCode?: string) => Promise<void>;
+  /** Opens a server's sign-in page in the browser; the link it hands back comes in as an invite. */
+  signInToRemote: (host: string) => Promise<void>;
   /**
    * Opens GitHub in the browser, which says who this Mac's person is there, and gives the server its word. Null once it's cancelled or
    * asked anew.
@@ -226,17 +219,24 @@ export function parseAddress(text: string): { host: string; fingerprint?: string
   return { host, ...(fingerprint === undefined ? {} : { fingerprint }), ...(code === undefined ? {} : { code }) };
 }
 
-/**
- * Where a link says to sign in: `shifting://sign-in?server=…`, as an invite's page opens Shifting, or that page's own address when it's
- * pasted here, `https://…/invite/ABCD-EFGH-JKLM-NPQR`, with its code.
- */
-export function parseSignIn(text: string): { host: string; code?: string } | null {
+/** Which server a link says to sign in to: `shifting://sign-in?server=…`, as a server's own pages open Shifting. */
+export function parseSignIn(text: string): string | null {
   const link = /^shifting:\/\/sign-in\?(.+)$/i.exec(text.trim());
-  const invite = /^https?:\/\/([^/]+)\/invite\/([^/?#]+)$/i.exec(text.trim());
-  const server = parseAddress(link === null ? invite?.[1] ?? '' : new URLSearchParams(link[1]).get('server') ?? '');
-  const code = invite?.[2].toUpperCase();
-  if (server === null || server.fingerprint !== undefined || server.code !== undefined || code !== undefined && !CODE.test(code)) return null;
-  return { host: server.host, ...(code === undefined ? {} : { code }) };
+  const server = link === null ? null : parseAddress(new URLSearchParams(link[1]).get('server') ?? '');
+  return server === null || server.fingerprint !== undefined || server.code !== undefined ? null : server.host;
+}
+
+/** What the service goes by in the app. */
+export const SERVICE_NAME = 'Shifting Cloud';
+
+/** What a server goes by: the service's by its name, any other by its address, never by what it calls itself. */
+export function serverName(host: string, service: string | null): string {
+  return host === service ? SERVICE_NAME : host;
+}
+
+/** What the settings page about it goes by: the service's name, where the app knows its server. */
+export function pageName(service: string | null): string {
+  return service === null ? 'Remote server' : SERVICE_NAME;
 }
 
 /** A server's own web pages: over HTTPS, unless the server runs on this Mac. */

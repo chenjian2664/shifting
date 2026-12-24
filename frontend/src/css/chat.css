@@ -1,6 +1,6 @@
 /* Chats: the list, the chat beside it, requests, and turning chat on. Messages and the list's rows are Slate's own, from @shifting/ui. */
-:is(.chat-page, .chat-on, .chat-none, .chat-add, .chat-server) { font-size: var(--ui-font-size); line-height: 20px; }
-:is(.chat-page, .chat-on, .chat-add) :is(h1, h2, p) { margin: 0; }
+:is(.chat-page, .chat-on, .chat-cloud, .chat-none, .chat-add, .chat-server) { font-size: var(--ui-font-size); line-height: 20px; }
+:is(.chat-page, .chat-on, .chat-cloud, .chat-add) :is(h1, h2, p) { margin: 0; }
 .chat-page .sh-confirm-dialog > .sh-confirm-dialog__title { margin-bottom: var(--space-3); }
 .chat-page { container: chats / inline-size; display: flex; height: 100%; min-height: 0; background: var(--background); color: var(--foreground); }
 .chat-muted { color: var(--muted-foreground); font-weight: var(--font-weight-regular); }
@@ -287,7 +287,7 @@ a.chat-note:hover { background: var(--accent); }
 /* Requests */
 :is(.chat-requests, .chat-reports__head) > .chat-title { display: flex; align-items: center; gap: var(--space-1-5); }
 .chat-requests { display: flex; flex: 1; flex-direction: column; gap: var(--space-4); min-width: 0; overflow: auto; padding: var(--space-6) var(--space-8); }
-:is(.chat-requests, .chat-on) h1 { font-size: var(--font-size-h3); font-weight: var(--font-weight-semibold); line-height: 32px; }
+:is(.chat-requests, .chat-on, .chat-cloud) h1 { font-size: var(--font-size-h3); font-weight: var(--font-weight-semibold); line-height: 32px; }
 .chat-group { display: flex; min-width: 0; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; border: 0; }
 .chat-group > legend { float: left; padding: 0; }
 .chat-group h2, .chat-group > legend { font-size: 16px; font-weight: var(--font-weight-semibold); line-height: 24px; }
@@ -403,6 +403,10 @@ a.chat-note:hover { background: var(--accent); }
 .chat-on.is-first h2, .chat-on.is-first legend { line-height: 24px; }
 .chat-on.is-first .chat-group { gap: var(--space-2); }
 .chat-on.is-first > .chat-on__steps > .chat-group { padding-top: 0; border-top: 0; }
+/* Chats before the service it comes with is on. */
+.chat-cloud { display: flex; min-height: 100%; box-sizing: border-box; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2-5); padding: var(--space-12) var(--space-6) var(--space-20); text-align: center; }
+.chat-cloud > svg { margin-bottom: var(--space-3); color: var(--muted-foreground); }
+.chat-cloud > .remote-page { width: 440px; max-width: 100%; margin-top: var(--space-3); text-align: left; }
 .chat-on__card { display: flex; flex: 1 1 280px; max-width: 380px; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .chat-on__card > h2 { font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); }
 .chat-card { padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--card-radius, var(--radius-lg)); background: var(--card); }

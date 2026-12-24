@@ -16,6 +16,7 @@ import { MessageSquare, X } from 'lucide-react';
 import { MOST_NOTE, type ChatState, type RemoteGitHubUser, type RemoteServerStatus } from '@shifting/remote/contracts';
 import { Button, Textarea } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
+import { nameOf } from '../cloudServer';
 import { settingsRoute } from '../settings/routes';
 import { useModalDialog } from '../useModalDialog';
 import { useChat, useChatAct } from './chatStore';
@@ -93,7 +94,7 @@ function Standing({ pick, state, server, act, onClose }: { pick: Pick; state: Ch
   const theirs = state.people?.incoming.find(request => request.person.github.id === id);
   if (server?.account?.github?.id === id) return <p className="chat-muted">This is you.</p>;
   if (pick.outside) return <>
-    <p className="chat-muted">{login} isn’t on {server?.host ?? 'your server'} yet. {server?.admin === true ? 'Invite them, and you can message each other once they join.' : 'An admin of the server can invite them.'}</p>
+    <p className="chat-muted">{login} isn’t on {server === null ? 'your server' : nameOf(server.host)} yet. {server?.admin === true ? 'Invite them, and you can message each other once they join.' : 'An admin there can invite them.'}</p>
     {server?.admin === true && <div className="chat-add__foot"><Button type="button" onClick={() => open(settingsRoute('remote-server'))}>Invite in Settings</Button></div>}
   </>;
   if (state.people?.friends.some(friend => friend.github.id === id)) return <>

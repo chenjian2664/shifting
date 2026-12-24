@@ -35,12 +35,13 @@ export function engineStatus(progress: PartProgress | null, start: Start | null,
   return `${bytes(progress.received) || '0 MB'} of ${bytes(progress.total)}${time}`;
 }
 
-export type Engine = { /** None yet, or none to come. */ progress: PartProgress | null; status: string; failed: boolean; retry: () => void };
+export type Engine = { /** None yet, or none to come. */ progress: PartProgress | null; status: string; failed: boolean; /** Not here yet, whether it's on its way or not. */ missing: boolean; retry: () => void };
 
 /** The engine's download, as main tells of it. */
 export function useEngine(): Engine {
   // The pace is measured from the first bytes this screen saw.
   const [{ progress, start, at }, setView] = useState<{ progress: PartProgress | null; start: Start | null; at: number }>({ progress: null, start: null, at: 0 });
+  const [missing, setMissing] = useState(false);
   useEffect(() => {
     const show = (next: PartProgress) => setView(current => {
       const now = Date.now();
@@ -50,12 +51,14 @@ export function useEngine(): Engine {
     const stop = window.bridge.parts.onChanged(next => { if (next.name === 'engine') show(next); });
     // The download began with the app; its progress so far is in the list.
     void window.bridge.parts.list().then(parts => {
-      const known = parts.find(part => part.name === 'engine')?.progress;
+      const engine = parts.find(part => part.name === 'engine');
+      setMissing(engine?.ready === false);
+      const known = engine?.progress;
       if (known) setView(current => current.progress === null ? { progress: known, start: null, at: Date.now() } : current);
     });
     return stop;
   }, []);
-  return { progress, status: engineStatus(progress, start, at), failed: progress?.state === 'failed',
+  return { progress, status: engineStatus(progress, start, at), failed: progress?.state === 'failed', missing,
     retry: () => { window.bridge.parts.fetch('engine').catch(() => { /* its progress says why */ }); } };
 }
 
@@ -93,7 +96,7 @@ export default function GettingReady() {
         </div>
         {!failed && <EngineDownload progress={progress} />}
       </SettingsCard>
-      <Button variant="outline" type="button" className="setw-btn" disabled={leaving} onClick={useHost}>Use my Cloud host instead</Button>
+      <Button variant="outline" type="button" className="setw-btn" disabled={leaving} onClick={useHost}>Use my own server instead</Button>
     </div>
   </SetupShell>;
 }

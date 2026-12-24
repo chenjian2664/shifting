@@ -25,6 +25,7 @@ it('turns chat on for someone who was invited, has GitHub say who they are first
       await capture('turned');
       await step('told');
       await capture('told');
+      await step('signedIn');
       await step('google');
       await capture('google');
       await step('waiting');

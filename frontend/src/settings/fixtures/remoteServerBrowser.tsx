@@ -70,7 +70,8 @@ async function show(helper: Partial<Helper> = {}, macName: string | null = 'Stud
   root?.unmount();
   const answer = async () => structuredClone(status);
   const bridge: Partial<Bridge> = {
-    remoteInviteWaiting: async () => invites.length === 0 ? null : { link: invites.at(-1)!, later: false },
+    signInServer,
+    remoteInviteWaiting: async () => invites.at(-1) ?? null,
     takeRemoteInvite: async () => invites.pop() ?? null,
     onRemoteInvite: callback => { inviteHeard = callback; return () => { inviteHeard = null; }; },
     readCompanion: async () => ({ macName }) as Awaited<ReturnType<Bridge['readCompanion']>>,
@@ -92,9 +93,10 @@ async function show(helper: Partial<Helper> = {}, macName: string | null = 'Stud
     decideRemoteDevice: async (deviceID, choice) => { calls.push(`${choice} ${deviceID}`); helper.decide?.(deviceID, choice); return answer(); },
     manageRemotePerson: async (action, email, github) => { calls.push(`${action} ${email}`); helper.manage?.(action, email, github); return answer(); },
     changeRemoteInviteCodes: async change => { calls.push(JSON.stringify(change)); helper.inviteCodes?.(change); return answer(); },
+    getGitHubUserProfile: async login => ({ login, name: null, bio: null, avatarUrl: '', htmlUrl: '', publicRepos: 0, followers: 0, following: 0, location: null, company: null, email: null }),
     findGitHubUser: async login => GITHUB.find(user => user.login === login.toLowerCase()) ?? null,
-    remoteSignInServer: async () => signInServer,
-    signInToRemote: async (host, code) => { calls.push(`sign in ${host}${code === undefined ? '' : ` ${code}`}`); },
+    signInToRemote: async host => { calls.push(`sign in ${host}`); },
+    turnChat: async on => { calls.push(`chat ${on ? 'on' : 'off'}`); if (status !== null) status.chat = on; return answer(); },
     startRemoteAccountOver: async () => {
       calls.push('start over');
       if (helper.startOver?.() === false) throw new Error('Your account wasn’t started over: the server didn’t answer. Try again.');
@@ -181,36 +183,35 @@ export async function run() {
       await until(() => text().includes('Connecting…'), 'Set up connects');
       assert(calls.at(-1) === `join ${JSON.stringify({ host: '10.0.4.20', fingerprint: '7F3A-91C2', code: SETUP, name: 'Studio Mac' })}`, 'The fingerprint goes with the code');
     },
-    async 'signs in through the browser, then joins, or asks the devices of an account that has some'() {
+    async 'turns the service on through the browser, and asks the devices of an account that has some'() {
       const check = (code: string) => code === KNOWN ? { email: 'jane@example.com', admin: false, expiresAt: Date.now() + 300_000, nextDevice: true }
         : code === SIGNED_IN ? { email: 'sam@example.com', admin: false, expiresAt: Date.now() + 300_000 } : null;
       const signedIn = (code: string) => `shifting://join?server=shifting.example.com&invite=${code}`;
       // It never had iPhone access on, so it joins by the name macOS has for it.
       await mount(null, { check, join: join => join.email === undefined ? { ...server, ...join, email: '', joining: 'code', state: 'connecting' }
         : { ...server, ...join, email: join.email, joining: 'ask', state: 'waiting', devices: ['Studio Mac', 'Jane’s iPhone'] } }, null, server.host);
-      assert(text().includes('Your iPhone and this Mac reach each other in under a second') && text().includes('Your own server Work in progress'),
-        'It starts with the server to sign in to, a server of your own under it');
-      button('Sign in').click();
-      await until(() => text().includes('Your browser opened to sign you in. This page moves on by itself.'), 'The page waits for the browser');
-      button('Open it again').click(); await settle();
+      assert(text().startsWith('Shifting Cloud Shifting Cloud Off. Your iPhone reaches this Mac over Wi-Fi and through your iCloud. Turn on '
+        + 'Faster notifications Your iPhone hears from this Mac in about a second. Chats Message people and groups, and keep a memo for yourself. '
+        + 'Agents on our computers Work in progress So work goes on while your Mac sleeps. You need an account, and for now an invite code. '
+        + 'Your own server Work in progress One that you or your company runs. Join with its setup line. Join'), `It says what it adds, a server of your own under it: ${text()}`);
+      button('Turn on').click();
+      await until(() => text().includes('Waiting for your browser…'), 'The page waits for the browser');
+      button('Open again').click(); await settle();
       assert(calls.join() === `sign in ${server.host},sign in ${server.host}`, 'It opens the browser each time, and sends nothing');
       button('Cancel').click(); await settle();
-      assert(has('Sign in') && !has('Open it again'), 'Cancel goes back to the start');
-      button('Sign in').click(); await settle();
-      // The page hands back a link with a code for this Mac's key.
+      assert(has('Turn on') && !has('Open again'), 'Cancel goes back to the start');
+      button('Turn on').click(); await settle();
+      // The page hands back a link with a code for this Mac's key, which this Mac asked for.
       clicked(signedIn(SIGNED_IN));
-      await until(() => text().includes('Signed in as sam@example.com What goes through it') && has('Connect'), 'A new person sees what it means first');
-      assert(!calls.some(call => call.startsWith('join')), 'Nothing is joined yet');
-      button('Connect').click();
-      await until(() => calls.at(-1) === `join ${JSON.stringify({ host: 'shifting.example.com', code: SIGNED_IN, name: 'Travel Mac' })}`, 'Connect uses the code');
+      await until(() => calls.at(-1) === `join ${JSON.stringify({ host: 'shifting.example.com', code: SIGNED_IN, name: 'Travel Mac' })}`, 'It joins with the code');
       status = null;
-      await until(() => has('Sign in'), 'A server forgotten elsewhere shows the start again');
+      await until(() => has('Turn on'), 'A server forgotten elsewhere shows the start again');
 
       // One whose code ran out asks for another sign-in, and an account with devices is asked at once.
       clicked(signedIn('AAAA-BBBB-CCCC-DDDD'));
       await until(() => text().includes('This Mac needs a new sign-in to join.') && has('Sign in again'), 'A code that ran out says so');
       button('Sign in again').click();
-      await until(() => has('Open it again'), 'It opens the browser again');
+      await until(() => has('Open again'), 'It opens the browser again');
       clicked(signedIn(KNOWN));
       await until(() => text().includes('Signed in as jane@example.com') && text().includes('Approve this Mac on Studio Mac or Jane’s iPhone'), 'An account with devices is asked');
       assert(calls.at(-1) === `join ${JSON.stringify({ host: 'shifting.example.com', code: KNOWN, email: 'jane@example.com', name: 'Travel Mac' })}`,
@@ -237,9 +238,37 @@ export async function run() {
       status = { ...server, name: 'Travel Mac', state: 'declined', declinedBy: 'Studio Mac' };
       await until(() => text().includes('Studio Mac declined this Mac.') && has('Sign in again'), 'A declined Mac can sign in again');
       button('Sign in again').click();
-      await until(() => calls.slice(-2).join() === `leave,sign in ${server.host}` && has('Open it again'), 'Signing in again forgets the last try and opens the browser');
+      await until(() => calls.slice(-2).join() === `leave,sign in ${server.host}` && has('Open again'), 'Signing in again forgets the last try and opens the browser');
       button('Cancel').click(); await settle();
-      assert(text().includes('Your iPhone and this Mac reach each other') && has('Sign in'), 'What happened before is gone');
+      assert(text().includes('Off. Your iPhone reaches this Mac') && has('Turn on'), 'What happened before is gone');
+    },
+    async 'has chat from the first connection, as an account there comes with it'() {
+      const account: RemoteAccount = { email: 'sam@example.com', admin: false, mostDevices: 10, github: GITHUB[2], waiting: [], devices: [] };
+      const check = () => ({ email: account.email, admin: false, expiresAt: Date.now() + 300_000 });
+      const join = (made: RemoteServerJoin): RemoteServerStatus => ({ ...server, ...made, email: '', joining: 'code', state: 'connecting' });
+      const connect = async (mine: RemoteAccount, more: Partial<RemoteServerStatus> = {}, service: string | null = server.host) => {
+        await mount(null, { check, join }, 'Studio Mac', service);
+        clicked(`shifting://join?server=${server.host}&invite=${SIGNED_IN}`);
+        const yes = service === null ? 'Join' : 'Connect';
+        await until(() => has(yes), 'What it means shows first, as nobody here signed in');
+        button(yes).click();
+        await until(() => text().includes('Connecting…'), 'It connects');
+        assert(!calls.some(call => call.startsWith('chat')), 'Not before the server lets this Mac in');
+        status = connected(mine, { hasChat: true, ...more });
+        await until(() => !text().includes('Connecting…'), 'Connected');
+        await settle(); await settle();
+        return calls.filter(call => call.startsWith('chat')).join();
+      };
+      assert(await connect(account) === 'chat on', 'Chat is on by itself');
+      assert(text().includes('Shifting Cloud On · sam-example · sam@example.com Sign out'), `And it says whose account it is: ${text()}`);
+      assert(await connect(account, { chat: true }) === '', 'It was on already');
+      assert(await connect(account, { hasChat: false }) === '', 'A server without chat has none to turn on');
+      assert(await connect({ ...account, github: undefined, connectsGitHub: true }) === '', 'Without their name from GitHub, Chats asks for it first');
+      assert(await connect({ ...account, mostDevices: undefined }, {}, null) === '', 'On a server of your own you turn it on yourself');
+      // A Mac that was in before keeps chat as its person left it, each time the page opens.
+      await mount(connected(account, { hasChat: true, chat: false }), {}, 'Studio Mac', server.host);
+      await settle(); await settle();
+      assert(calls.length === 0, 'It only follows a join');
     },
     async 'shows what a link nobody asked for would do, and does none of it by itself'() {
       const check = (code: string) => code === KNOWN ? { email: 'jane@example.com', admin: false, expiresAt: Date.now() + 300_000, nextDevice: true } : null;
@@ -249,7 +278,7 @@ export async function run() {
       // On a Mac without a server, on one that knows where it signs in, and even while that one waits for its browser.
       for (const service of [null, server.host]) {
         await mount(null, { check, join }, 'Studio Mac', service);
-        if (service !== null) { button('Sign in').click(); await until(() => has('Open it again'), 'It waits for its own server’s page'); }
+        if (service !== null) { button('Turn on').click(); await until(() => has('Open again'), 'It waits for its own server’s page'); }
         clicked(stranger);
         await until(() => has('Join') && text().includes('stranger.example.net Studio Mac joins as jane@example.com, once one of your devices there approves it.'), 'It names the server first');
         await settle(); await settle();
@@ -268,19 +297,14 @@ export async function run() {
       await mount(null);
       assert(document.querySelector('#remote-invite') !== null && !has('Sign in'), 'Without a server to sign in to there’s only the form');
       clicked(to(server.host));
-      await until(() => has('Sign in') && row(server.host).textContent?.includes('in under a second') === true && document.querySelector('#remote-invite') === null,
+      await until(() => has('Sign in') && row(server.host).textContent?.includes('Off.') === true && document.querySelector('#remote-invite') === null,
         'The link’s server shows first');
+      assert(text().startsWith('Remote server') && !text().includes('Shifting Cloud') && !text().includes('Faster notifications'), 'By its address: it isn’t the service');
       assert(calls.length === 0, 'Nothing opens or is sent until Sign in');
       button('Sign in').click();
-      await until(() => has('Open it again') && calls.join() === `sign in ${server.host}`, 'Sign in goes there');
+      await until(() => has('Open again') && calls.join() === `sign in ${server.host}`, 'Sign in goes there');
       await show();
       assert(has('Sign in') && text().includes(server.host), 'The app knows it when it starts again');
-
-      // The invite's page itself, pasted instead of opened.
-      await mount(null);
-      changeInput(element<HTMLInputElement>('#remote-invite'), `https://${server.host}/invite/${INVITE}`);
-      button('Continue').click();
-      await until(() => has('Open it again') && calls.join() === `sign in ${server.host} ${INVITE}`, 'Its code goes along to the browser');
 
       // On a server already, this Mac leaves it first; a link to the same one does nothing.
       const account: RemoteAccount = { email: 'jane@example.com', admin: false, mostDevices: 10, waiting: [], devices: [] };
@@ -293,7 +317,7 @@ export async function run() {
       await until(() => text().includes('This Mac is on shifting.example.com already. To sign in to other.example.com, sign out first.'), 'One to another says what to do');
       button('Sign out').click(); await settle();
       button('Sign out', element('dialog[open]')).click();
-      await until(() => has('Sign in') && row('other.example.com').textContent?.includes('in under a second') === true, 'Signed out, it goes there');
+      await until(() => has('Sign in') && row('other.example.com').textContent?.includes('Off.') === true, 'Signed out, it goes there');
 
       // Out of its account on one server, a link to another forgets it.
       await mount(null);
@@ -309,9 +333,9 @@ export async function run() {
       const join = (made: RemoteServerJoin): RemoteServerStatus => ({ ...server, ...made, email: '', joining: 'code', state: made.host === '10.0.4.20' ? 'wrongKey' : 'connecting' });
       await mount(null, { check, join }, 'Studio Mac', 'chat.example.com');
       button('Join').click(); await settle();
-      assert(text().includes('One that you or your company runs. Invite or setup line') && !has('Sign in'), 'Join opens its own form');
+      assert(text().includes('One that you or your company runs. Invite or setup line') && text().includes('Run your own server') && !has('Turn on'), 'Join opens its own form');
       button('Cancel').click(); await settle();
-      assert(has('Sign in') && document.querySelector('#remote-invite') === null, 'Cancel goes back');
+      assert(has('Turn on') && document.querySelector('#remote-invite') === null, 'Cancel goes back');
       // An invite clicked elsewhere goes to its own form, whichever server one signs in to.
       clicked(`shifting://join?server=shifting.example.com&invite=${INVITE}`);
       await until(() => text().includes('Studio Mac joins as jane@example.com, invited by admin@example.com.'), 'An invite is checked at once');
@@ -323,7 +347,7 @@ export async function run() {
       button('Join').click();
       await until(() => text().includes('The server at 10.0.4.20 isn’t 7F3A-91C2.'), 'A server that isn’t the one named says so in the form');
       button('Cancel').click();
-      await until(() => calls.at(-1) === 'leave' && has('Sign in'), 'Cancel forgets it and goes back to the start');
+      await until(() => calls.at(-1) === 'leave' && has('Turn on'), 'Cancel forgets it and goes back to the start');
     },
     async 'starts the account over once the server says so'() {
       let answers = false;
@@ -336,18 +360,18 @@ export async function run() {
       assert(dialog()?.innerText.includes('Studio Mac and Jane’s iPhone leave your account') === true && calls.length === 0, 'It names who leaves, and nothing is sent yet');
       button('Start over', element('dialog[open]')).click();
       await until(() => dialog()?.innerText.includes('Your account wasn’t started over') === true, 'Without an answer it says so where it was asked');
-      assert(dialog()?.innerText.includes('shifting.example.com didn’t answer. Check your connection, then try again.') === true
+      assert(dialog()?.innerText.includes('Shifting Cloud didn’t answer. Check your connection, then try again.') === true
         && document.querySelectorAll('.setw-error').length === 1, 'It says so once');
       answers = true;
       button('Try again').click();
-      await until(() => dialog() === null && text().includes('Connected as jane@example.com') && text().includes('Travel Mac This Mac · first device'), 'It goes on with this Mac alone');
+      await until(() => dialog() === null && text().includes('On · jane@example.com') && text().includes('Travel Mac This Mac · first device'), 'It goes on with this Mac alone');
 
       // Let in while it was asked, there's nothing left to start over, even once the connection drops.
       await mount(lost, {}, 'Travel Mac', server.host);
       button('Start over').click();
       await until(() => dialog() !== null, 'It asks');
       status = alone;
-      await until(() => dialog() === null && text().includes('Connected as jane@example.com'), 'A device let it in meanwhile');
+      await until(() => dialog() === null && text().includes('On · jane@example.com'), 'A device let it in meanwhile');
       status = { ...server, name: 'Travel Mac', state: 'connecting', nextTryAt: Date.now() + 9_000 };
       await until(() => text().includes('Can’t reach it'), 'The connection drops');
       assert(dialog() === null, 'The question stays away');
@@ -365,7 +389,7 @@ export async function run() {
       await until(() => dialog() === null && calls.length === 0, 'Cancel changes nothing');
       button('Sign out').click(); await settle();
       button('Sign out', element('dialog[open]')).click();
-      await until(() => calls.join() === 'leave' && dialog() === null && has('Sign in'), 'Signed out, it starts again');
+      await until(() => calls.join() === 'leave' && dialog() === null && has('Turn on'), 'Signed out, it starts again');
 
       await signedIn();
       button('Delete').click();
@@ -375,7 +399,7 @@ export async function run() {
       assert(calls.join() === 'delete account' && document.querySelectorAll('.setw-error').length === 1, 'It says so once, and the account stays');
       answers = true;
       button('Try again').click();
-      await until(() => dialog() === null && has('Sign in'), 'Gone, it starts again');
+      await until(() => dialog() === null && has('Turn on'), 'Gone, it starts again');
 
       // A device past the most it may have compares nothing until one is removed.
       const waiting: RemoteAccount['waiting'] = [{ deviceID: TRAVEL, name: 'Travel Mac', kind: 'mac', askedAt: Date.now(), expiresAt: Date.now() + DAY, confirmed: false }];
@@ -580,7 +604,7 @@ export async function run() {
       await until(() => calls.includes('member sam@example.com') && text().includes('sam@example.com @sam-example · Member') && !text().includes('Step down'),
         'Making the other admin a member leaves you the last admin, who can’t step down');
     },
-    async 'makes invite codes, gives them out as links, and shows who came in'() {
+    async 'makes invite codes, gives them out with where to go, and shows who used them'() {
       const copied: string[] = [];
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (words: string) => { copied.push(words); } } });
       const CODES = ['K7PM-4XQ2-VRTN-9HBE', 'Q3WD-8JYK-FH6C-ZN5T', 'M9TV-X2RA-7GEP-C4LW'];
@@ -614,16 +638,24 @@ export async function run() {
       await until(() => dialog() === null && document.querySelectorAll('.remote-invite-code').length === 3 && text().includes('3 left.'), 'Made, they show');
       assert(calls.join() === '{"action":"make","count":3}' && text().includes('Nobody has it yet'), 'It asks for three once');
 
-      button('Copy link', row(CODES[0])).click();
+      button('Copy invite', row(CODES[0])).click();
       await until(() => has('Copied') && text().includes(`${CODES[0]} Copied just now · not used yet`), 'Copying says so, there and for later');
-      assert(copied.join() === `https://shifting.example.com/invite/${CODES[0]}` && calls.at(-1) === `{"action":"copied","code":"${CODES[0]}"}`, 'It’s the code’s link');
-      await until(() => !has('Copied'), 'For a moment');
+      const said = (code: string) => `Let’s chat on shifting.example.com. Go to shifting.example.com/register and type this code: ${code}`;
+      assert(copied.join() === said(CODES[0]) && calls.at(-1) === `{"action":"copied","code":"${CODES[0]}"}`, `What a friend gets: ${copied.join()}`);
+      const pasted = () => document.querySelector<HTMLElement>('.remote-copied__what:popover-open');
+      assert(pasted()?.innerText.replace(/\s+/g, ' ') === `${said(CODES[0])} This is what you paste to your friend. The address is the same for everyone, and the code isn’t in it.`,
+        `It shows what was copied: ${pasted()?.innerText}`);
+      button('Copy invite', row(CODES[1])).click();
+      await until(() => pasted()?.innerText.includes(CODES[1]) === true && copied.at(-1) === said(CODES[1]), 'Another one shows in its place');
+      pasted()?.hidePopover();
+      await until(() => !has('Copied') && pasted() === null, 'Closed, its button copies again');
       // One nobody has goes at once; one someone has asks first.
       const menu = () => [...document.querySelectorAll<HTMLElement>('[role="menu"]')].find(one => one.matches(':popover-open'));
       button(`More for ${CODES[1]}`).click();
       await until(() => menu() !== undefined, 'More opens its menu');
       button('Copy code', menu()).click();
       await until(() => copied.at(-1) === CODES[1] && menu() === undefined, 'Copy code copies only the code');
+      // The last one is still nobody's.
       button(`More for ${CODES[2]}`).click();
       await until(() => menu() !== undefined, 'Another row’s menu opens');
       button('Delete code', menu()).click();
@@ -638,41 +670,30 @@ export async function run() {
       now().newest = [now().newest[1], { ...now().newest[0], usedBy: 'sam@example.com', usedAt: Date.now() }];
       count();
       await until(() => text().includes(`${CODES[0]} Used by sam@example.com`) && text().includes('1 left, 1 used.'), 'A used one says who came in');
+      assert(row(CODES[0]).querySelector('s')?.textContent === CODES[0] && row(CODES[0]).textContent?.endsWith('Used') === true, 'And it’s crossed out');
       button('Hide used').click();
       await until(() => !text().includes('sam@example.com') && has('Show used'), 'Used ones can be hidden');
       await mount(connected(account, { people: { people: [me], invites: [], total: 312, codes: { left: 0, used: 311, newest: [{ code: CODES[0], usedBy: 'sam@example.com', usedAt: Date.now() }] } } }));
       assert(text().includes('No codes left') && text().includes('None left, 311 used.') && !text().includes('sam@example.com') && has('Show used'), 'Very many used ones start hidden');
       assert(text().includes('The newest 1 of 312 people. On the server, shifting-server people lists everyone.'), 'Very many people say where the rest are');
-      // Whoever came with a code of yours is a friend in chat, once their chat is on too.
-      const mine = { code: CODES[0], madeBy: me.email, usedBy: 'sam@example.com', usedAt: Date.now() };
-      await mount(connected({ ...account, github: GITHUB[0] }, { chat: true, people: { people: [me], invites: [], total: 3, codes: { left: 0, used: 2, newest: [{ ...mine, friend: GITHUB[2] }, { ...mine, code: CODES[1], usedBy: 'lee@example.com' }] } } }));
-      assert(text().includes('Each code makes one account, once. Whoever uses it is your friend in Chat.') && row('lee@example.com').textContent?.endsWith(' · chat isn’t on yet') === true, 'It says who still has to turn chat on');
-      button('Open chat with sam-example', row('sam@example.com')).click();
-      assert(window.location.hash === '#/chats/1003', 'The other opens in chat');
-    },
-    async 'goes on to chat with whoever invited this person, once they joined'() {
-      const account: RemoteAccount = { email: 'sam@example.com', admin: false, mostDevices: 10, github: GITHUB[2], waiting: [], devices: [] };
-      const check = () => ({ email: account.email, admin: false, expiresAt: Date.now() + 300_000 });
-      const connect = async (account: RemoteAccount, more: Partial<RemoteServerStatus> = {}) => {
-        window.location.hash = '#/settings/app/remote';
-        await mount(null, { check, join: join => ({ ...server, ...join, email: '', joining: 'code', state: 'connecting' }) }, 'Studio Mac', server.host);
-        clicked(`shifting://join?server=${server.host}&invite=${SIGNED_IN}`);
-        await until(() => has('Connect'), 'What signing in means shows first');
-        button('Connect').click();
-        await until(() => text().includes('Connecting…'), 'It connects');
-        assert(window.location.hash === '#/settings/app/remote', 'Not before the server lets this Mac in');
-        status = connected(account, { hasChat: true, ...more });
-        await until(() => !text().includes('Connecting…'), 'Connected');
-        await settle(); await settle();
-        return window.location.hash;
-      };
-      assert(await connect({ ...account, invitedBy: GITHUB[1] }) === '#/chats', 'Chat turns on there, with the person’s name on top');
-      assert(await connect(account) === '#/settings/app/remote', 'Nobody invited them: they stay');
-      assert(await connect({ ...account, invitedBy: GITHUB[1] }, { chat: true }) === '#/settings/app/remote', 'Chat is on already: they stay');
-      // A Mac that was in before stays where its person is, each time the page opens.
-      await mount(connected({ ...account, invitedBy: GITHUB[1] }, { hasChat: true }));
-      await settle(); await settle();
-      assert(window.location.hash === '#/settings/app/remote', 'It only follows a join');
+      // On the service, whoever came with a code of yours is your friend, by their GitHub name; one with no Mac yet can't answer.
+      const mine = { madeBy: me.email, usedAt: new Date('2026-12-28T14:09').getTime() };
+      const came = (github: RemoteGitHubUser, email: string, devices: RemotePeople['people'][number]['devices']) => ({ email, github, admin: false, joinedAt: Date.now(), devices });
+      await mount(connected({ ...account, github: GITHUB[0] }, { chat: true, people: { people: [me, came(GITHUB[2], 'sam@example.com', [{ deviceID: SAM_MAC, name: 'Sam’s Mac mini', kind: 'mac', joinedAt: Date.now() }]),
+        came(GITHUB[3], 'lee@example.com', [])], invites: [], total: 3, codes: { left: 1, used: 2, newest: [{ code: CODES[2] }, { ...mine, code: CODES[0], usedBy: 'sam@example.com', friend: GITHUB[2] },
+        { ...mine, code: CODES[1], usedBy: 'lee@example.com', friend: GITHUB[3] }] } } }), {}, 'Studio Mac', server.host);
+      assert(text().includes('Whoever uses a code is your friend in Chats. 1 left, 2 used.'), `What a code does: ${text()}`);
+      const shown = (code: string) => row(code).innerText.replace(/\s+/g, ' ');
+      assert(shown(CODES[1]).endsWith(`${CODES[1]} Used by lee-example · Dec 28 · hasn’t opened Shifting yet Used`), `One without a Mac: ${shown(CODES[1])}`);
+      assert(shown(CODES[0]).endsWith(`${CODES[0]} Used by sam-example · Dec 28 Message Used`) && row(CODES[0]).querySelector('.avatar') !== null, `And one with: ${shown(CODES[0])}`);
+      button('Copy invite', row(CODES[2])).click();
+      await until(() => copied.at(-1) === `Let’s chat on Shifting Cloud. Go to shifting.example.com, choose Create account, and type this code: ${CODES[2]}`, `The service by its name: ${copied.at(-1)}`);
+      button('Message sam-example', row(CODES[0])).click();
+      assert(window.location.hash === '#/chats/1003', 'Message opens their chat');
+      // Someone else's code led nobody to you, so there's no chat to open from it.
+      await mount(connected({ ...account, github: GITHUB[0] }, { chat: true, people: { people: [me], invites: [], total: 2, codes: { left: 0, used: 1, newest: [{ ...mine, madeBy: 'lee@example.com', code: CODES[0],
+        usedBy: 'sam@example.com', friend: GITHUB[2] }] } } }), {}, 'Studio Mac', server.host);
+      assert(text().includes('Used by sam-example') && !text().includes('Message'), 'Another admin’s code only says who came');
     },
     async 'offers chat where the server has it'() {
       const account: RemoteAccount = { email: 'jane@example.com', admin: false, waiting: [], devices: [] };
@@ -688,6 +709,31 @@ export async function run() {
       assert(text().includes('Chat runs on your team’s or company’s own server.'), 'It says where chat runs');
       button('Remote server').click();
       assert(window.location.hash === '#/settings/app/remote', 'Its button opens where they can join one');
+    },
+    async 'has Chats offer the service it comes with, and turn it on there'() {
+      const check = () => ({ email: 'sam@example.com', admin: false, expiresAt: Date.now() + 300_000 });
+      await mount(null, { check, join: join => ({ ...server, ...join, email: '', joining: 'code', state: 'connecting' }) }, 'Studio Mac', server.host);
+      root?.render(<TurnOnChat />);
+      await until(() => has('Turn it on'), `The page: ${text()}`);
+      assert(text() === 'Chats comes with Shifting Cloud Everything else in Shifting works without it. Faster notifications Your iPhone hears from this Mac in about a second. '
+        + 'Chats Message people and groups, and keep a memo for yourself. Agents on our computers Work in progress So work goes on while your Mac sleeps. '
+        + 'You need an account, and for now an invite code. Turn it on', `What it adds: ${text()}`);
+      // A link nobody here asked for is for the settings page.
+      clicked(`shifting://join?server=${server.host}&invite=${SIGNED_IN}`);
+      await settle(); await settle();
+      assert(invites.length === 1 && calls.length === 0, 'It takes no link it didn’t ask for');
+      invites = [];
+      button('Turn it on').click();
+      await until(() => text().includes('Waiting for your browser…') && !has('Turn it on'), 'It waits in the button’s place');
+      clicked(`shifting://join?server=${server.host}&invite=${SIGNED_IN}`);
+      await until(() => text().includes('Connecting…'), 'Back from the browser, it joins');
+      status = connected({ email: 'sam@example.com', admin: false, mostDevices: 10, github: GITHUB[2], waiting: [], devices: [] }, { hasChat: true });
+      await until(() => calls.at(-1) === 'chat on', 'And chat is on');
+      // Another device has to let this Mac in: the same card as in Settings.
+      status = { ...server, state: 'waiting', joining: 'ask', devices: ['Travel Mac'] };
+      await until(() => text().includes('Approve this Mac on Travel Mac On a Mac, open Settings → Shifting Cloud.'), `Who lets it in: ${text()}`);
+      status = { ...server, state: 'removed' };
+      await until(() => has('Sign in again') && text().includes('This Mac isn’t in your account any more.'), 'Out of the account, it says why');
     },
     async 'counts down to the next try, and fits real-length names'() {
       await mount({ ...server, state: 'connecting', nextTryAt: Date.now() + 5_500 });

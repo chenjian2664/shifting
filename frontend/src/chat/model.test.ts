@@ -42,10 +42,10 @@ it('lists chats newest first, apart from requests, and friends you have none wit
   expect(preview(null, talk(SAM, [message(1, NOON, JANE, { text: 'Thanks,\nmerged' })]))).toBe('You: Thanks, merged');
   expect(preview(null, talk(SAM, [message(1, NOON, SAM, { text: '', deleted: true })]))).toBe('Message deleted');
   expect(preview(null, talk(SAM, [message(1, NOON, SAM, { event: 'added', text: 'lee-example, jane-example' })]))).toBe('sam-example added lee-example, you');
-  // Between two, whoever joined came to the server with the other's invite. The list has their name right above.
+  // Between two, whoever joined came to the server with the other's code. The list has their name right above.
   const [theirs, mine] = [message(1, NOON, SAM, { event: 'joined', text: 'jane-example' }), message(1, NOON, JANE, { event: 'joined', text: 'sam-example' })];
-  expect([theirs, mine].map(each => preview(null, talk(SAM, [each])))).toEqual(['Joined with your invite', 'You joined with sam-example’s invite']);
-  expect([theirs, mine].map(each => eventText(each, JANE, true))).toEqual(['sam-example joined with your invite', 'You joined with sam-example’s invite']);
+  expect([theirs, mine].map(each => preview(null, talk(SAM, [each])))).toEqual(['Joined with your code', 'You joined with sam-example’s code']);
+  expect([theirs, mine].map(each => eventText(each, JANE, true))).toEqual(['sam-example joined with your code', 'You joined with sam-example’s code']);
 });
 
 it('lists a group once, for all its topics, and what calls for you in it', () => {

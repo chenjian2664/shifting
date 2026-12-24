@@ -12,18 +12,18 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { parseSignIn, NO_CHAT, type ChatAction, type ChatEvent, type ChatMessage, type ChatPeople, type ChatUpdate, type RemoteAccount, type RemoteInvitation, type RemoteInviteWaiting, type RemoteServerJoin,
+import { NO_CHAT, type ChatAction, type ChatEvent, type ChatMessage, type ChatPeople, type ChatUpdate, type RemoteAccount, type RemoteInvitation, type RemoteServerJoin,
   type RemoteServerStatus } from '@shifting/remote/contracts';
 import App from '../../App';
 import { createPreviewBridge } from '../../agents/fixtures/previewBridge';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, changeInput, element, settle, showPage, textButton, until } from '../../fixtures/harness';
+import { assert, element, settle, showPage, textButton, until } from '../../fixtures/harness';
+import GettingReady from '../../GettingReady';
 import type { PartProgress, SetupPreferencesDto } from '../../types';
-import WorkChoice from '../../WorkChoice';
-import InviteGate from '../InviteStart';
+import FirstStart, { CloudGate } from '../CloudStart';
 import '../../index.css';
 
-const [SERVER, CODE] = ['cloud.example.com', 'K7PM-4XQ2-VRTN-9HBE'];
+const SERVER = 'cloud.example.com';
 const [JANE, SAM] = [{ id: 1002, login: 'jane-example' }, { id: 1003, login: 'sam-example' }];
 const NOON = new Date('2026-12-24T14:02').getTime();
 const TALK = '0b1c2d3e-1111-4222-8333-000000000001';
@@ -35,8 +35,8 @@ const ANSWER = `shifting://join?server=${SERVER}&invite=ABCD-EFGH-JKLM-NPQR`;
 
 /** What the window asked of the Mac and the server, in order. */
 const did: string[] = [];
-let waiting: RemoteInviteWaiting | null = null;
-let answer: string | null = null;
+/** A link clicked elsewhere, or what a sign-in handed back, as main keeps it until a page takes it. */
+let link: string | null = null;
 let heard: () => void = () => undefined;
 let hear: (update: ChatUpdate) => void = () => undefined;
 let updates = 1;
@@ -53,32 +53,22 @@ const has = (label: string) => [...document.querySelectorAll('button')].some(eac
 const click = async (label: string) => { flushSync(() => textButton(label).click()); await settle(); };
 const same = (found: unknown, expected: unknown, what: string) => assert(JSON.stringify(found) === JSON.stringify(expected), `${what}: ${JSON.stringify(found)}`);
 const tell = async (...events: ChatEvent[]) => { hear({ number: ++updates, events }); await settle(); };
-const steps = () => [...document.querySelectorAll('.setup-sidebar li')].map(step => `${step.querySelector('svg') === null ? step.textContent : `done ${step.textContent}`}${step.hasAttribute('aria-current') ? ' now' : ''}`);
 const downloads = async (state: PartProgress['state'], received = 0, error?: string) => {
   engine = { name: 'engine', state, received: received * MB, total: state === 'failed' ? 0 : 120 * MB, ...(error === undefined ? {} : { error }) };
   engineMoves(engine);
   await settle();
 };
-/** Main keeps a link clicked elsewhere, or a pasted one, and says so. */
-const comes = async (next: RemoteInviteWaiting) => { waiting = next; heard(); await settle(); };
+const comes = async (next: string) => { link = next; heard(); await settle(); };
 
 const bridge: Record<string, unknown> = {
   ...createPreviewBridge('workspace'),
-  remoteInviteWaiting: async () => waiting,
-  takeRemoteInvite: async (only?: boolean) => { const link = answer ?? (only === true ? null : waiting?.link ?? null); answer = null; return link; },
+  signInServer: SERVER, remoteInviteWaiting: async () => link, takeRemoteInvite: async () => { const taken = link; link = null; return taken; },
   onRemoteInvite: (callback: () => void) => {
     const before = heard;
     heard = () => { before(); callback(); };
     return () => { heard = before; };
   },
-  pasteRemoteInvite: async (pasted: string) => {
-    if (parseSignIn(pasted) === null) return false;
-    did.push('pasted');
-    await comes({ link: pasted.trim(), later: false });
-    return true;
-  },
-  leaveRemoteInvite: async (later: boolean) => { did.push(later ? 'later' : 'through'); waiting = later && waiting !== null ? { ...waiting, later } : null; },
-  remoteSignInServer: async () => null, signInToRemote: async (host: string, code?: string) => { did.push(`browser ${host}${code === undefined ? '' : ` ${code}`}`); },
+  signInToRemote: async (host: string) => { did.push(`browser ${host}`); },
   checkRemoteCode: async () => { did.push('check'); return invitation; }, getRemoteServer: async () => structuredClone(status),
   setRemoteServer: async (join: RemoteServerJoin | null) => {
     did.push(join === null ? 'sign out' : `join ${join.host} as ${join.name}`);
@@ -86,7 +76,7 @@ const bridge: Record<string, unknown> = {
     return structuredClone(status);
   },
   computerName: async () => 'Studio Mac', readCompanion: async () => { throw new Error('No backend yet'); },
-  parts: { list: async () => engine === null ? [] : [{ name: 'engine', ready: false, installed: null, progress: engine }], fetch: async () => { did.push('download'); await downloads('downloading', 0); }, remove: async () => undefined,
+  parts: { list: async () => [{ name: 'engine', ready: false, installed: null, progress: engine }], fetch: async () => { did.push('download'); await downloads('downloading', 0); }, remove: async () => undefined,
     onChanged: (callback: typeof engineMoves) => { engineMoves = callback; return () => undefined; } },
   getChat: async () => ({ number: 1, state: { ...NO_CHAT, link: 'off' } }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; },
   chat: async (action: ChatAction) => { did.push(action.kind === 'settings' ? `messages ${action.privacy.messages}` : action.kind); },
@@ -108,99 +98,71 @@ const show = (page: React.ReactNode) => {
   flushSync(() => fixture.root.render(page));
 };
 
-/** Shifting opened without the link: the question it always asks, and the small way in. */
+const leave = () => {
+  flushSync(() => fixture.root.unmount());
+  fixture.host.remove();
+};
+const cards = () => [...document.querySelectorAll<HTMLElement>('.cloud-card')].map(card => card.innerText.replace(/\s+/g, ' ').trim());
+const ADDS = 'With Shifting Cloud Faster notifications Your iPhone hears from this Mac in about a second. Chats Message people and groups, and keep a memo for yourself. '
+  + 'Agents on our computers Work in progress So work goes on while your Mac sleeps. You need an account, and for now an invite code.';
+
+/** One question, before anything is downloaded or sent. */
 export async function run(): Promise<{ passed: true }> {
   Date.now = () => NOON;
   document.hasFocus = () => true;
   showPage();
   Object.assign(window, { bridge: new Proxy(bridge, { get: (known, name) => name in known ? known[name as string]
     : String(name).startsWith('on') ? () => () => undefined : async () => { throw new Error(`No ${String(name)}`); } }) });
-  show(<InviteGate><WorkChoice /></InviteGate>);
-  await until(() => has('Open your invite'), `The first page: ${text()}`);
-  assert(text().includes('Where should your work run?') && text().includes('Did someone invite you to chat?'), `The way in: ${text()}`);
+  show(<FirstStart />);
+  await until(() => has('Turn it on'), `The first page: ${text()}`);
+  assert(text().includes('Turn on Shifting Cloud? Shifting runs on this Mac either way, with your code and your agents here.'), `What it asks: ${text()}`);
+  same(cards(), [`${ADDS} Turn it on`, 'Only this Mac Your iPhone reaches it on the same Wi-Fi, and elsewhere through your iCloud in a few seconds. No account, and no Chats. Continue without it'], 'Its two answers');
+  await until(() => text().includes('You can change this any time in Settings › Shifting Cloud. Either way Shifting gets its engine next, about 140 MB.'), `What comes next: ${text()}`);
+  same(did, [], 'Nothing happened yet');
   return { passed: true };
 }
 
-export async function byHand(): Promise<void> {
-  await click('Open your invite');
-  assert(text().includes('Open your invite On the page your friend’s link opened, click Open Shifting. Or paste the link here.') && text().includes('Nothing is downloaded yet.'), `By hand: ${text()}`);
-  same(steps(), ['1Sign in now', '2Turn on chat'], 'Its steps');
-  assert(document.activeElement === element('input[aria-label="Invite link"]'), 'The field is ready for the link');
-}
-
-export async function wrong(): Promise<void> {
-  changeInput(element<HTMLInputElement>('input[aria-label="Invite link"]'), 'https://example.com/');
-  await click('Continue');
-  assert(text().includes('That isn’t an invite. One looks like https://shifting.example.com/invite/K7PM-…') && element('input[aria-label="Invite link"]').getAttribute('aria-invalid') === 'true', `Something else: ${text()}`);
-}
-
-export async function pasted(): Promise<void> {
-  await click('Back');
-  assert(text().includes('Where should your work run?'), 'Back to where it came from');
-  await click('Open your invite');
-  same(did.splice(0), [], 'Nothing happened yet');
-  // A link clicked elsewhere shows the same page as a pasted one, which brings its code along.
-  changeInput(element<HTMLInputElement>('input[aria-label="Invite link"]'), ` https://${SERVER}/invite/${CODE.toLowerCase()} `);
-  await click('Continue');
-  await until(() => has('Sign in'), `The invite: ${text()}`);
-  await click('Sign in');
-  same(did.splice(0), ['pasted', `browser ${SERVER} ${CODE}`], 'The browser gets the code');
-  await click('Cancel');
-}
-
-export async function invited(): Promise<void> {
-  await comes({ link: LINK, later: false });
-  await downloads('downloading', 48);
-  await until(() => has('Sign in'), `The invite: ${text()}`);
-  assert(text().includes(`You’re invited to ${SERVER} Sign in with Google or GitHub. Your browser opens for that, and it has your invite.`), `Whose server: ${text()}`);
-  assert(text().includes('Getting Shifting ready 48 MB of 120 MB') && has('Set up all of Shifting first'), `Meanwhile: ${text()}`);
-  same(steps(), ['1Sign in now', '2Turn on chat'], 'Its steps');
-}
-
-/** A sign-in nobody started here only shows whose it is, and waits. */
+/** A sign-in nobody started here only shows whose it is, and waits; a link to a server of someone's own waits for its settings page. */
 export async function stranger(): Promise<void> {
-  answer = ANSWER;
-  heard();
+  await comes('shifting://join?server=chat.example.org&invite=ABCD-EFGH-JKLM-NPQR');
+  assert(has('Turn it on') && link !== null, 'Another server’s link isn’t for this page');
+  await comes(ANSWER);
   await until(() => has('Connect'), `A link of someone else’s: ${text()}`);
-  same(did.splice(0), ['check'], 'It joins nothing by itself');
+  same([did.splice(0), link], [['check'], null], 'It joins nothing by itself');
 }
 
 export async function browsing(): Promise<void> {
   await click('Cancel');
-  await click('Sign in');
-  assert(text().includes('Waiting for your browser…') && !has('Sign in'), `It waits in the button’s place: ${text()}`);
+  await click('Turn it on');
+  assert(text().includes('Waiting for your browser…') && !has('Turn it on') && has('Continue without it'), `It waits in the button’s place: ${text()}`);
   await click('Open again');
-  same(did.splice(0), [`browser ${SERVER}`, `browser ${SERVER}`], 'The browser opens again');
+  same(did.splice(0), ['download', `browser ${SERVER}`, `browser ${SERVER}`], 'Shifting gets the rest meanwhile, once, and the browser opens again');
   await click('Cancel');
-  assert(has('Sign in') && !text().includes('Waiting'), 'Cancelled, it’s as before');
-  await click('Sign in');
+  assert(has('Turn it on') && !text().includes('Waiting'), 'Cancelled, it’s as before');
+  await click('Turn it on');
+  await downloads('downloading', 48);
+  assert(element('.setup-low').innerText.replace(/\s+/g, ' ') === 'Getting Shifting ready 48 MB of 120 MB', `Meanwhile: ${element('.setup-low').innerText}`);
   did.length = 0;
 }
 
-/** Back from the browser it goes on by itself, to who may write to them. */
+/** Back from the browser it goes on by itself, with chat on. */
 export async function back(): Promise<void> {
-  answer = ANSWER;
-  heard();
+  await comes(ANSWER);
   await until(() => text().includes('Connecting…'), `Joining: ${text()}`);
   same(did.splice(0), ['check', `join ${SERVER} as Studio Mac`], 'This Mac started it, so it joins');
-  status = account({ github: SAM, invitedBy: JANE });
-  await downloads('downloading', 96);
-  await until(() => has('Turn on chat'), `The second step: ${text()}`);
-  assert(text().includes('jane-example invited you to chat Turn it on and you two are friends. Who else can message you'), `Whose invite: ${text()}`);
-  same(steps(), ['done Sign in', '2Turn on chat now'], 'Its steps');
-  assert(!has('Not now') && !text().includes('What people see') && !text().includes('Connected') && has('Set up all of Shifting first'), 'Only what’s left to ask');
+  assert(cards().length === 2, 'In the button’s place');
+  status = account({ github: SAM });
+  await until(() => did.includes('chat on'), `Chat comes with it: ${did.join()}`);
+  assert(!text().includes('Almost there') && text().includes('Connecting…'), 'Until the server says who’s there');
 }
 
-export async function turned(): Promise<void> {
-  flushSync(() => element<HTMLInputElement>('input[value="friends"]').click());
-  await click('Turn on chat');
-  // Shifting starts again only once the server knows who may write.
-  assert(!did.includes('through') && !text().includes('Almost there'), `Too early: ${did.join()}`);
-  await tell({ kind: 'link', link: 'connected' }, { kind: 'state', ...PEOPLE });
+export async function through(): Promise<void> {
+  await tell({ kind: 'link', link: 'connected' }, { kind: 'state', ...PEOPLE, friends: [{ github: JANE, shared: 0 }] });
+  await downloads('downloading', 96);
   await until(() => text().includes('Almost there'), `Through: ${text()}`);
-  same(did.splice(0), ['chat on', 'messages friends', 'through'], 'In this order');
-  assert(text().includes('Shifting gets what it runs on, once. Then your chat opens by itself.'), `What’s left: ${text()}`);
-  same([localStorage.getItem('shifting.first-chat'), steps()], [`#/chats/${JANE.id}`, ['done Sign in', 'done Turn on chat']], 'The next start opens the chat');
+  same(did.splice(0), ['chat on', 'work on mac'], 'In this order');
+  assert(text().includes('Shifting gets what it runs on, once. Then your chat opens by itself.') && text().includes('96 MB of 120 MB'), `What’s left: ${text()}`);
+  assert(localStorage.getItem('shifting.first-chat') === `#/chats/${JANE.id}`, 'The next start opens the chat with whoever gave them the code');
 }
 
 export async function stopped(): Promise<void> {
@@ -212,26 +174,43 @@ export async function again(): Promise<void> {
   await click('Try again');
   same(did.splice(0), ['download'], 'Another try');
   assert(document.querySelector('progress') !== null, 'It’s on its way again');
-  // The link clicked once more, with chat on, asks nothing.
-  await comes({ link: LINK, later: false });
-  assert(text().includes('Almost there'), 'It stays where it was');
+  leave();
 }
 
-/** Put off, the invite leaves the page to what it would show without it, and comes back when its link is clicked again. */
-export async function later(): Promise<void> {
-  flushSync(() => fixture.root.unmount());
-  fixture.host.remove();
+/** Without it, Shifting gets ready alone; a link from the service's pages asks again meanwhile. */
+export async function without(): Promise<void> {
   status = null;
-  waiting = { link: LINK, later: false };
-  show(<InviteGate><WorkChoice /></InviteGate>);
-  await until(() => has('Set up all of Shifting first'), `The invite: ${text()}`);
-  await click('Set up all of Shifting first');
-  assert(text().includes('Where should your work run?'), `Without it: ${text()}`);
-  same(did.splice(0), ['later'], 'It’s put off');
-  await comes({ link: LINK, later: false });
-  assert(has('Sign in'), 'Clicked again, it’s back');
-  flushSync(() => fixture.root.unmount());
-  fixture.host.remove();
+  engine = null;
+  show(<FirstStart />);
+  await until(() => has('Continue without it'), `The question: ${text()}`);
+  await click('Continue without it');
+  await until(() => text().includes('Getting this Mac ready'), `Alone: ${text()}`);
+  same(did.splice(0), ['work on mac'], 'Nothing is asked of any server');
+  leave();
+  show(<CloudGate><GettingReady /></CloudGate>);
+  await until(() => text().includes('Getting this Mac ready'), `Without a link: ${text()}`);
+  await comes(LINK);
+  await until(() => has('Turn it on'), `A link: ${text()}`);
+  await click('Continue without it');
+  assert(text().includes('Getting this Mac ready') && link === null, 'Answered, it goes on');
+  leave();
+}
+
+/** Someone who came with Google says who they are on GitHub first, or later. */
+export async function google(): Promise<void> {
+  status = account({ invitedBy: JANE, connectsGitHub: true });
+  await tell({ kind: 'link', link: 'off' });
+  did.length = 0;
+  show(<FirstStart />);
+  await until(() => has('Connect GitHub and turn on chat'), `Who they are: ${text()}`);
+  assert(text().includes('jane-example invited you to chat You signed in with Google.') && !text().includes('What people see') && has('Not now'), `Only what’s left to ask: ${text()}`);
+}
+
+export async function later(): Promise<void> {
+  await click('Not now');
+  await until(() => text().includes('Getting this Mac ready'), `Later: ${text()}`);
+  same(did.splice(0), ['work on mac'], 'They stay signed in, without chat');
+  leave();
 }
 
 const line = (id: number, from: typeof JANE, words: string, more: Partial<ChatMessage> = {}): ChatMessage => ({ id: `0b1c2d3e-1111-4222-8333-0000000001${id}`, number: id, change: id, from, text: words,
@@ -239,7 +218,7 @@ const line = (id: number, from: typeof JANE, words: string, more: Partial<ChatMe
 
 /** Started again with what it runs on: the chat, and one row that leads to everything else. */
 export async function chats(): Promise<void> {
-  waiting = null;
+  localStorage.setItem('shifting.first-chat', `#/chats/${JANE.id}`);
   engine = null;
   status = { ...account({ github: SAM }), chat: true };
   window.location.hash = '';
@@ -249,7 +228,7 @@ export async function chats(): Promise<void> {
     { kind: 'messages', conversation: TALK, gap: false, messages: [line(1, SAM, JANE.login, { event: 'joined' })] }, { kind: 'caughtUp' });
   await until(() => document.querySelector('.chat-list') !== null, `The chats: ${text()}`);
   same([window.location.hash, localStorage.getItem('shifting.first-chat')], [`#/chats/${JANE.id}`, null], 'It opens on the chat they came for, this once');
-  await until(() => text().includes('You joined with jane-example’s invite'), `Its first line: ${text()}`);
+  await until(() => text().includes('You joined with jane-example’s code'), `Its first line: ${text()}`);
   same([...document.querySelectorAll('.browser-rail__places .app-sidebar__item')].map(place => place.getAttribute('aria-label') ?? place.textContent), ['Chats'], 'Only what works is listed');
   assert(document.querySelector('.app-sidebar') === null && document.querySelector('.ask-dock') === null && document.querySelector('.work-toggle') === null, 'No work list, and no Assistant');
   await until(() => element('.account-button').title.includes(SAM.login), `Who they are: ${element('.account-button').title}`);
@@ -261,7 +240,7 @@ export async function rest(): Promise<void> {
   window.location.hash = '#/pulls';
   await until(() => text().includes('Pick a chat'), `Another place shows the chats: ${text()}`);
   window.location.hash = `#/chats/${JANE.id}`;
-  await until(() => document.querySelector('.chat-list__rest') !== null && text().includes('You joined with jane-example’s invite'), `Its chats: ${text()}`);
+  await until(() => document.querySelector('.chat-list__rest') !== null && text().includes('You joined with jane-example’s code'), `Its chats: ${text()}`);
   flushSync(() => element('.chat-list__rest').click());
   await until(() => text().includes('Choose your appearance') && has('Back to your chats'), `The six steps: ${text()}`);
 }
@@ -273,13 +252,12 @@ export async function returns(): Promise<void> {
   // Turned off, chat leaves only the rest to set up.
   await tell({ kind: 'link', link: 'off' });
   await until(() => text().includes('Choose your appearance') && !has('Back to your chats'), `Without chat: ${text()}`);
-  // The invite's link comes while setting up: it leads there too, and then straight to the chat, as Shifting runs already.
+  // A link from the service's pages comes while setting up: it asks there too, and leads straight to the chat, as Shifting runs already.
   status = null;
-  await comes({ link: LINK, later: false });
-  await until(() => has('Sign in') && has('Set up all of Shifting first'), `During the setup: ${text()}`);
-  status = account({ github: SAM, invitedBy: JANE });
-  await until(() => has('Turn on chat'), `Signed in: ${text()}`);
-  await click('Turn on chat');
+  await comes(LINK);
+  await until(() => has('Turn it on') && has('Continue without it'), `During the setup: ${text()}`);
+  status = { ...account({ github: SAM }), chat: true };
+  await tell({ kind: 'link', link: 'connected' }, { kind: 'state', ...PEOPLE, friends: [{ github: JANE, shared: 0 }] });
   await until(() => document.querySelector('.browser-rail__places') !== null, `On chats: ${text()}`);
   assert(window.location.hash === `#/chats/${JANE.id}`, `The chat they came for: ${window.location.hash}`);
 }

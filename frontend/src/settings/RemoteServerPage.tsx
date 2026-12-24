@@ -13,7 +13,9 @@
  */
 
 import { RemoteServerSettings, type RemoteHost } from '@shifting/remote/renderer';
+import Avatar from '../Avatar';
 import { isClientWindow } from '../clientWindow';
+import { knownCloud } from '../cloudServer';
 import { RowMenu } from '../WorkRowMenu';
 import { Dialog } from './primitives';
 
@@ -23,16 +25,18 @@ export const openChats = (githubID?: number): void => { window.location.hash = g
 // client, goes by this computer's own.
 export const remoteHost = (): RemoteHost => ({
   bridge: window.bridge,
+  service: knownCloud(),
   macName: async () => (isClientWindow() ? null : await window.bridge.readCompanion().then(view => view.macName, () => null)) ?? window.bridge.computerName(),
   openExternal: url => window.bridge.openInAppBrowser(url),
   findGitHubUser: login => window.bridge.findGitHubUser(login),
   openChats,
+  Avatar,
   Dialog,
   RowMenu,
   client: isClientWindow(),
 });
 
-/** Settings → Remote server: the Mac joins its own Shifting Remote server, which the plugin draws. */
+/** Where the Mac turns the service on, or joins a server of its person's own, which the plugin draws. */
 export default function RemoteServerPage() {
   return <RemoteServerSettings host={remoteHost()} />;
 }

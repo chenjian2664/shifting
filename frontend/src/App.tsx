@@ -32,6 +32,7 @@ import { FocusBreakProvider } from './focus/FocusBreakProvider';
 import { JiraTicketLayer } from './jira/JiraScreen';
 import { GmailScreen } from './integrations/google';
 import { useGoogle, type GoogleSubject } from '@shifting/google/renderer';
+import { waitsForBrowser } from '@shifting/remote/renderer';
 import { JIRA_CHANGED, anyJiraConnected, type JiraConnection } from './jira/contracts';
 import { AskTicket, askTicket } from './jira/askTicket';
 import HomePage from './home/HomePage';
@@ -52,7 +53,7 @@ import LogoLoading from './LogoLoading';
 import { useLeaveOpening } from './Opening';
 import { navigationShortcutDirection, type NavigationMode } from './navigationHistory';
 import HostingOnboarding from './hosting/HostingOnboarding';
-import InviteGate from './onboarding/InviteStart';
+import { CloudGate } from './onboarding/CloudStart';
 import SetupFlow from './onboarding/SetupFlow';
 import { OPEN_SETUP, SETUP_CHANGED } from './onboarding/setup';
 import { AgentAvailabilityProvider, useAgentAvailability } from './agents/availability';
@@ -156,7 +157,7 @@ function AppContent() {
   const [hostingConnected, setHostingConnected] = useState(false);
   const [githubConnected, setGithubConnected] = useState(false);
   const [revisitSetup, setRevisitSetup] = useState(false);
-  // An invite led here: chat works, before the rest is set up.
+  // The service was turned on first: chat works, before the rest is set up.
   const [chatsFirst, setChatsFirst] = useState(false);
   const [startupError, setStartupError] = useState<string | null>(null);
   const availability = useAgentAvailability();
@@ -990,12 +991,12 @@ function AppContent() {
     };
   }, [pageComposerFocus]);
 
-  // An invite to a Remote server, clicked in another app, opens Settings › Remote server, which takes it; one that launched Shifting
-  // waits until the app is ready.
+  // A link to a Remote server, clicked in another app, opens its settings page, which takes it, unless a page waits for its person to
+  // come back from the browser; one that launched Shifting waits until the app is ready.
   const ready = status === 'ready';
   useEffect(() => {
     if (!ready) return;
-    const open = () => navigateTo(settingsRoute('remote-server'), 'push');
+    const open = () => { if (!waitsForBrowser()) navigateTo(settingsRoute('remote-server'), 'push'); };
     void window.bridge.remoteInviteWaiting?.().then(waiting => { if (waiting) open(); }).catch(() => undefined);
     return window.bridge.onRemoteInvite?.(open);
   }, [navigateTo, ready]);
@@ -1085,10 +1086,10 @@ function AppContent() {
           void initialize();
           void availability.refresh();
         }} />;
-      return revisitSetup ? flow : <InviteGate onChats={route => {
+      return revisitSetup ? flow : <CloudGate onChats={route => {
         navigateTo(route, 'replace');
         void initialize();
-      }}>{flow}</InviteGate>;
+      }}>{flow}</CloudGate>;
     }
     return (
       <div className="app-shell">

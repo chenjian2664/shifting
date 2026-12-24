@@ -85,7 +85,7 @@ it('catches up on the chats even while the work they’re about can’t be read 
   finally { feed.close(); }
 });
 
-it('says who came with your invite even where notifications hide what messages say', async () => {
+it('says who came with your code even where notifications hide what messages say', async () => {
   const [jane, sam] = [{ id: 1002, login: 'jane-example' }, { id: 1003, login: 'sam-example' }];
   const TALK = '3f2504e0-4f89-41d3-9a0c-0305e82c3310';
   const message = (number: number, more: object) => ({ kind: 'messages', conversation: TALK, gap: false,
@@ -103,7 +103,7 @@ it('says who came with your invite even where notifications hide what messages s
     await feed.hint();
     waiting = [message(2, { text: 'Hi' })];
     await feed.hint();
-    expect(shown).toEqual([{ title: 'sam-example', body: 'Joined with your invite' }, { title: 'sam-example', body: 'New message' }]);
+    expect(shown).toEqual([{ title: 'sam-example', body: 'Joined with your code' }, { title: 'sam-example', body: 'New message' }]);
 
     // One in a group says where, and lets go of no file the window is just handing over.
     const [GROUP, GENERAL] = ['3f2504e0-4f89-41d3-9a0c-0305e82c3320', '3f2504e0-4f89-41d3-9a0c-0305e82c3321'];

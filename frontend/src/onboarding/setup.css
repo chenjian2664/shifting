@@ -83,29 +83,13 @@
 @keyframes setup-pan { to { object-position: bottom; transform: scale(1.12); } }
 @media (max-width: 900px) { .setup-sidebar { flex-basis: 180px; padding-inline: var(--space-4); } .setup-main { padding-inline: var(--space-6); } .setup-footer { gap: var(--space-2-5); flex-wrap: wrap; } .setup-features { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .setup-sidebar { display: none; } .setup-main { padding-top: var(--space-10); } .setup-themes { gap: var(--space-2); } .setup-theme-window { height: 65px; } }
-/* The first start: where work runs, two places side by side. */
-.work-choice { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
-.work-choice__card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-5); border: var(--divider-width) solid var(--border); border-radius: var(--radius-xl); background: var(--card); }
-.work-choice__card h2 { margin: 0; font-size: var(--font-size-title); line-height: 24px; font-weight: 500; }
-.work-choice__card p { margin: 0; font-size: var(--ui-font-size); line-height: 1.6; }
-.work-choice__card .work-choice__more { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 18px; }
-.work-choice__card > button { margin-top: auto; }
-.work-choice__invited { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: center; gap: var(--space-2); padding-top: var(--space-3); }
-.work-choice__invited > span { color: var(--muted-foreground); }
+/* The first start: with the service or without it, side by side; Settings' cards take their place while this Mac signs in. */
+.cloud-start { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
 .getting-ready { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-5); }
 .getting-ready > :first-child { align-self: stretch; }
 .getting-ready__bar { display: block; width: auto; height: 6px; margin: 0 var(--space-4) var(--space-3-5) var(--space-14); appearance: none; border: 0; border-radius: var(--radius-full); overflow: hidden; background: var(--muted); }
-:is(.setup-low, .invite-start) > .getting-ready__bar { align-self: stretch; width: 100%; margin: var(--space-1-5) 0; }
+:is(.setup-low, .almost-there) > .getting-ready__bar { align-self: stretch; width: 100%; margin: var(--space-1-5) 0; }
 .getting-ready__bar::-webkit-progress-bar { background: var(--muted); }
 .getting-ready__bar::-webkit-progress-value { background: var(--primary); border-radius: var(--radius-full); }
-/* An invite's two steps, and the way in for someone who opened Shifting without it. */
-.invite-start { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
-.invite-start > .remote-page { display: flex; box-sizing: border-box; width: 100%; max-width: none; flex-direction: column; align-items: flex-start; gap: var(--space-3); margin: 0; padding: 0; }
-.invite-start .setw-card { align-self: stretch; }
-.invite-start .setup-hint { margin: 0; }
-.invite-start__waiting { display: flex; box-sizing: border-box; width: 560px; max-width: 100%; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--card-radius, var(--radius-lg)); background: var(--card); }
-.invite-start__waiting > span { flex: 1; color: var(--muted-foreground); }
-.invite-start__paste { display: flex; width: 560px; max-width: 100%; gap: var(--space-2); }
-.invite-start__paste > input { flex: 1; min-width: 0; }
-.invite-start > p { margin: 0; }
-.invite-start > [role="status"] { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 18px; }
+.almost-there { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.almost-there > [role="status"] { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 18px; }

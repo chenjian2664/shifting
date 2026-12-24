@@ -16,12 +16,11 @@ import type { IpcRenderer } from 'electron';
 import type { RemoteBridge } from './contracts';
 
 /** `subscribe` hears what the main process sends on a channel, and returns how to stop. */
-export function createRemoteBridge(ipcRenderer: Pick<IpcRenderer, 'invoke'> & { subscribe: <T>(channel: string, callback: (payload: T) => void) => () => void }): RemoteBridge {
+export function createRemoteBridge(ipcRenderer: Pick<IpcRenderer, 'invoke'> & { subscribe: <T>(channel: string, callback: (payload: T) => void) => () => void }, signInServer: string | null): RemoteBridge {
   return {
+    signInServer,
     remoteInviteWaiting: () => ipcRenderer.invoke('remote:invite-waiting'),
-    takeRemoteInvite: answer => ipcRenderer.invoke('remote:invite-take', answer),
-    pasteRemoteInvite: text => ipcRenderer.invoke('remote:invite-paste', text),
-    leaveRemoteInvite: later => ipcRenderer.invoke('remote:invite-leave', later),
+    takeRemoteInvite: () => ipcRenderer.invoke('remote:invite-take'),
     onRemoteInvite: callback => ipcRenderer.subscribe('remote:invite', callback),
     getRemoteServer: () => ipcRenderer.invoke('remote:status'),
     setRemoteServer: join => ipcRenderer.invoke('remote:set', join),
@@ -33,8 +32,7 @@ export function createRemoteBridge(ipcRenderer: Pick<IpcRenderer, 'invoke'> & { 
     manageRemotePerson: (action, email, github) => ipcRenderer.invoke('remote:manage', action, email, github),
     changeRemoteInviteCodes: change => ipcRenderer.invoke('remote:invite-codes', change),
     openRemoteHost: deviceID => ipcRenderer.invoke('remote:open-host', deviceID),
-    remoteSignInServer: () => ipcRenderer.invoke('remote:sign-in-server'),
-    signInToRemote: (host, inviteCode) => ipcRenderer.invoke('remote:sign-in', host, inviteCode),
+    signInToRemote: host => ipcRenderer.invoke('remote:sign-in', host),
     connectGitHub: () => ipcRenderer.invoke('remote:connect-github'),
     cancelGitHub: () => ipcRenderer.invoke('remote:cancel-github'),
     startRemoteAccountOver: () => ipcRenderer.invoke('remote:start-over'),

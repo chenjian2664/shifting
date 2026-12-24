@@ -14,17 +14,17 @@
 import { expect, it } from 'vitest';
 import { runBrowserFixture, deadline } from '../fixtures/browserFixture';
 
-it('leads someone with an invite from its link to the chat, and from there to the rest of Shifting', async () => {
+it('asks on a first start whether to turn the service on, and leads whoever does to their chat, and from there to the rest of Shifting', async () => {
   const result = await runBrowserFixture<{ passed: boolean }>({
-    prefix: 'shifting-invite-start-', entry: 'src/onboarding/fixtures/inviteStartBrowser.tsx', global: 'InviteStart', styles: true, width: 1200, height: 760,
-    body: `const step = (name, value) => window.webContents.executeJavaScript('InviteStart.' + name + '(' + (value ?? '') + ')');
+    prefix: 'shifting-cloud-start-', entry: 'src/onboarding/fixtures/cloudStartBrowser.tsx', global: 'CloudStart', styles: true, width: 1200, height: 760,
+    body: `const step = (name, value) => window.webContents.executeJavaScript('CloudStart.' + name + '(' + (value ?? '') + ')');
       const capture = async name => { if (!process.env.SHIFTING_CHAT_CAPTURE) return; await new Promise(shown => setTimeout(shown, 300)); require('fs').writeFileSync(process.env.SHIFTING_CHAT_CAPTURE + name + '.png', (await window.webContents.capturePage()).toPNG()); };
       const results = await step('run');
-      await capture('where');
-      for (const name of ['byHand', 'wrong', 'pasted', 'invited', 'stranger', 'browsing', 'back', 'turned', 'stopped', 'again', 'later', 'chats', 'rest', 'returns']) {
+      await capture('asks');
+      for (const name of ['stranger', 'browsing', 'back', 'through', 'stopped', 'again', 'without', 'google', 'later', 'chats', 'rest', 'returns']) {
         await step(name);
         await capture(name);
-        if (process.env.SHIFTING_CHAT_CAPTURE && (name === 'invited' || name === 'chats')) { await step('dark', true); await capture(name + '-dark'); await step('dark', false); }
+        if (process.env.SHIFTING_CHAT_CAPTURE && (name === 'browsing' || name === 'chats')) { await step('dark', true); await capture(name + '-dark'); await step('dark', false); }
       }`,
   });
   expect(result).toEqual({ passed: true });

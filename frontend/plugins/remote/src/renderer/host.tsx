@@ -20,6 +20,8 @@ export type RemoteRowMenu = { label: string; items: { label: string; icon: React
 
 export type RemoteHost = {
   bridge: RemoteBridge;
+  /** The service's server, which goes by the service's name; none in an app that has no address for it. */
+  service: string | null;
   /** This Mac's name as iPhone access keeps it; the server shows it to the account's other devices and its admins. */
   macName: () => Promise<string | null>;
   openExternal: (url: string) => Promise<void>;
@@ -29,6 +31,8 @@ export type RemoteHost = {
   openChats: (githubID?: number) => void;
   /** A client of the account, which runs no work and has no iPhone access: the page says this computer, never this Mac or iCloud. */
   client?: boolean;
+  /** A person's picture on GitHub. */
+  Avatar: ComponentType<{ login: string; size?: number }>;
   /** The app's menu for a row, held under the … that opens it. */
   RowMenu: ComponentType<{ menu: RemoteRowMenu | null; onClose: () => void }>;
   /** The settings window's dialog, so removing asks first the way other settings do. */

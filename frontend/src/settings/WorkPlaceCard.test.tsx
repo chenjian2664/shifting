@@ -13,23 +13,12 @@
  */
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it } from 'vitest';
-import WorkChoice from './WorkChoice';
-import { PartRows, WorkPlaceCard } from './settings/WorkPlaceCard';
+import { PartRows, WorkPlaceCard } from './WorkPlaceCard';
 
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const withBridge = (bridge: object) => { (globalThis as { window?: unknown }).window = { bridge }; };
 
 afterEach(() => { delete (globalThis as { window?: unknown }).window; });
-
-it('asks a first start where work runs: this Mac, or your Cloud host', () => {
-  withBridge({});
-  const html = words(renderToStaticMarkup(<WorkChoice />));
-  expect(html).toContain('Where should your work run? Your pull requests, tasks and settings live where the work runs.');
-  expect(html).toContain('On this Mac Tasks run here, with your code and agents on this Mac. Shifting downloads its engine first: Java and the '
-    + 'backend, about 140 MB. Codex and the editor come the first time you use them. Use this Mac');
-  expect(html).toContain('On your Cloud host Your own server runs tasks, even while this Mac sleeps. This Mac keeps only its keys, so there’s nothing more '
-    + 'to download. You join your account next. Use my Cloud host Did someone invite you to chat? Open your invite');
-});
 
 it('shows in General where work runs, with the switch to the other place, and nothing in the Mac’s window onto its host', () => {
   withBridge({ workRuns: 'host' });

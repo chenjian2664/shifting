@@ -166,7 +166,7 @@ export class ChatFeed {
   }
 
   /**
-   * The newest message to tell of: from the other in a direct conversation that isn't muted, or that they came with this person's invite;
+   * The newest message to tell of: from the other in a direct conversation that isn't muted, or that they came with this person's code;
    * in a group, one that reaches this person, muted or not, or any other outside its threads when they asked for every message, but none of
    * someone they blocked. What waited before this Mac first caught up only counts as unread.
    */

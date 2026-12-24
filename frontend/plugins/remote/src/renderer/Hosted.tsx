@@ -13,15 +13,24 @@
  */
 
 import { SettingsCard, SettingsRow } from '@shifting/ui/settings';
-import { Badge } from '@shifting/ui/slate';
-import { ArrowUpRight, CircleAlert, CircleX, Clock, Cloud, LoaderCircle, Server } from 'lucide-react';
+import { ArrowUpRight, BellRing, Bot, CircleAlert, CircleX, Clock, Cloud, LoaderCircle, MessagesSquare, Server } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import type { RemoteAccount, RemoteInvitation, RemoteServerStatus } from '../contracts';
+import { SERVICE_NAME, type RemoteAccount, type RemoteInvitation, type RemoteServerStatus } from '../contracts';
 import { useRemoteHost } from './host';
-import { Foot, Outline, Primary, SEEN, SeveralDigits, Tile, TileRow, icon, listed, spaced } from './parts';
+import { Foot, Outline, Pill, Primary, SEEN, SeveralDigits, Tile, TileRow, icon, listed, spaced } from './parts';
 
 const GUIDE = 'https://github.com/shifting-labs/shifting/tree/main/remote';
 const CONTACT = 'https://github.com/shifting-labs/shifting/issues';
+
+const COMING = <Pill>Work in progress</Pill>;
+
+/** What the service adds, the same wherever the app offers it: on a first start, in Chats and in Settings. */
+export const SERVICE_ADDS = [
+  { Icon: BellRing, title: 'Faster notifications', sub: 'Your iPhone hears from this Mac in about a second.' },
+  { Icon: MessagesSquare, title: 'Chats', sub: 'Message people and groups, and keep a memo for yourself.' },
+  { Icon: Bot, title: <>Agents on our computers{COMING}</>, sub: 'So work goes on while your Mac sleeps.' },
+] as const;
+export const SERVICE_NEEDS = 'You need an account, and for now an invite code.';
 
 /** Why this Mac has to sign in again. */
 type Happened = { tone: 'warning' | 'bad'; text: string };
@@ -53,33 +62,35 @@ export function ContactLink() {
 
 /** Leads the form that joins one, and names it under the server to sign in to. */
 export function OwnServerRow({ sub, children }: { sub: string; children?: ReactNode }) {
-  return <TileRow tile={<Tile><Server {...icon} /></Tile>} title={<>Your own server<Badge variant="outline">Work in progress</Badge></>} sub={sub}>{children}</TileRow>;
+  return <TileRow tile={<Tile><Server {...icon} /></Tile>} title={<>Your own server{COMING}</>} sub={sub}>{children}</TileRow>;
 }
 
-/** Without a server: the one to sign in to, with what happened there last, and a server of your own under it. */
-export function StartCard({ service, happened, busy, onSignIn, onOwn }: {
-  service: string; happened: Happened | null; busy: boolean; onSignIn: () => void; onOwn: () => void;
+/**
+ * Without a server: the one to sign in to, with what happened there last and what the service adds, and a server of your own under it.
+ * `onCancel` while the person signs in, until the page hands its link to Shifting.
+ */
+export function StartCard({ service, happened, busy, onSignIn, onCancel, onOwn }: {
+  service: string; happened: Happened | null; busy: boolean; onSignIn: () => void; onCancel?: () => void; onOwn: () => void;
 }) {
-  return <SettingsCard footer={<Foot><span>Your work stays on this Mac either way, and iCloud keeps working underneath.</span><GuideLink /></Foot>}>
-    <TileRow tile={happened === null ? <Tile><Cloud {...icon} /></Tile>
-      : <Tile tone={happened.tone}>{happened.tone === 'bad' ? <CircleX {...icon} /> : <Clock {...icon} />}</Tile>} title={service}
-      sub={happened?.text ?? 'Your iPhone and this Mac reach each other in under a second, instead of several through iCloud.'}>
-      <Primary disabled={busy} onClick={onSignIn}>{happened === null ? 'Sign in' : 'Sign in again'}</Primary>
-    </TileRow>
-    <OwnServerRow sub="One that you or your company runs. Join with an invite or its setup line."><Outline disabled={busy} onClick={onOwn}>Join</Outline></OwnServerRow>
-  </SettingsCard>;
+  const ours = service === SERVICE_NAME;
+  return <>
+    <SettingsCard footer={ours ? <Foot><span>{SERVICE_NEEDS}</span></Foot> : undefined}>
+      {onCancel !== undefined ? <TileRow tile={<Tile spin><LoaderCircle {...icon} /></Tile>} title={service} sub="Waiting for your browser…" live>
+        <Outline onClick={onSignIn}>Open again</Outline><Outline onClick={onCancel}>Cancel</Outline>
+      </TileRow> : <TileRow tile={happened === null ? <Tile><Cloud {...icon} /></Tile>
+        : <Tile tone={happened.tone}>{happened.tone === 'bad' ? <CircleX {...icon} /> : <Clock {...icon} />}</Tile>} title={service}
+        sub={happened?.text ?? 'Off. Your iPhone reaches this Mac over Wi-Fi and through your iCloud.'}>
+        <Primary disabled={busy} onClick={onSignIn}>{happened !== null ? 'Sign in again' : ours ? 'Turn on' : 'Sign in'}</Primary>
+      </TileRow>}
+      {ours && SERVICE_ADDS.map(({ Icon, title, sub }) => <TileRow key={sub} tile={<Tile><Icon {...icon} /></Tile>} title={title} sub={sub} />)}
+    </SettingsCard>
+    <SettingsCard>
+      <OwnServerRow sub="One that you or your company runs. Join with its setup line."><Outline disabled={busy} onClick={onOwn}>Join</Outline></OwnServerRow>
+    </SettingsCard>
+  </>;
 }
 
-/** While the person signs in, until the page hands its link to Shifting. */
-export function BrowserCard({ service, onOpen, onCancel }: { service: string; onOpen: () => void; onCancel: () => void }) {
-  return <SettingsCard>
-    <TileRow tile={<Tile spin><LoaderCircle {...icon} /></Tile>} title={service} sub="Your browser opened to sign you in. This page moves on by itself." live>
-      <Outline onClick={onOpen}>Open it again</Outline><Outline onClick={onCancel}>Cancel</Outline>
-    </TileRow>
-  </SettingsCard>;
-}
-
-/** What signing in for the first time means, before anything is sent. */
+/** What signing in means, before anything is sent, for a sign-in nobody asked for here. */
 export function SignInReview({ service, invitation: { email, github }, busy, onCancel, onConnect }: {
   service: string; invitation: RemoteInvitation; busy: boolean; onCancel: () => void; onConnect: () => void;
 }) {
@@ -95,19 +106,19 @@ export function SignInReview({ service, invitation: { email, github }, busy, onC
   </SettingsCard>;
 }
 
-/** Signed in, until a device of the account lets this Mac in: which can, then the digits both show. */
-export function WaitingCard({ status, busy, onCancel, onConfirm, onStartOver }: {
-  status: RemoteServerStatus; busy: boolean; onCancel: () => void; onConfirm: (digits: string) => void; onStartOver: () => void;
+/** Signed in, until a device of the account lets this Mac in: which can, then the digits both show. `page` names this page as a Mac does. */
+export function WaitingCard({ service, page, status, busy, onCancel, onConfirm, onStartOver }: {
+  service: string; page: string; status: RemoteServerStatus; busy: boolean; onCancel: () => void; onConfirm: (digits: string) => void; onStartOver: () => void;
 }) {
-  const { host, email, devices, comparisons = [] } = status;
+  const { email, devices, comparisons = [] } = status;
   const one = comparisons.at(0);
   return <SettingsCard footer={devices === undefined ? undefined : <Foot>
     <span>Lost all your devices? Start over with only this Mac.</span><Outline disabled={busy} onClick={onStartOver}>Start over</Outline>
   </Foot>}>
-    <TileRow tile={<Tile spin><LoaderCircle {...icon} /></Tile>} title={host} sub={`Signed in as ${email}`}><Outline disabled={busy} onClick={onCancel}>Cancel</Outline></TileRow>
+    <TileRow tile={<Tile spin><LoaderCircle {...icon} /></Tile>} title={service} sub={`Signed in as ${email}`}><Outline disabled={busy} onClick={onCancel}>Cancel</Outline></TileRow>
     {one === undefined
       ? <SettingsRow title={`Approve this Mac on ${devices === undefined || devices.length === 0 ? 'one of your devices' : listed(devices, 'disjunction')}`}
-        subtitle="On a Mac, open Settings → Remote server. On an iPhone, open Shifting. This page moves on by itself." />
+        subtitle={`On a Mac, open Settings → ${page}. On an iPhone, open Shifting. This page moves on by itself.`} />
       : comparisons.length > 1 ? <SeveralDigits comparisons={comparisons} busy={busy} onConfirm={onConfirm} />
         : <SettingsRow title={one.confirmed ? `Now choose Approve on ${one.name}` : `Does ${one.name} show the same digits?`}
           subtitle={one.confirmed ? 'This page moves on by itself.' : 'If it does, choose They match here, then Approve there.'}>

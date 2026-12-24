@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Laptop, LockKeyhole, Smartphone } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { nameOf } from '../cloudServer';
 import { PinsPanel, SearchPanel } from './Beside';
 import { useChat } from './chatStore';
 import { BackToChats, BesideButtons, ChatPane } from './DirectChat';
@@ -69,7 +70,7 @@ function Devices({ onClose }: { onClose: () => void }) {
   const devices = useChat(state => state.memoDevices);
   const [server, setServer] = useState('Your server');
   const popup = usePopoverDismiss<HTMLDivElement>(onClose, true);
-  useEffect(() => { void window.bridge.getRemoteServer().then(status => { if (status !== null) setServer(status.host); }, () => undefined); }, []);
+  useEffect(() => { void window.bridge.getRemoteServer().then(status => { if (status !== null) setServer(nameOf(status.host)); }, () => undefined); }, []);
   return <div ref={popup} className="chat-memo__devices" role="dialog" aria-label="Who can open your memo">
     <h3>Locked on your devices</h3>
     <p>Every note, picture and file is locked before it leaves this Mac. {server} keeps it and can’t open it. It sees how big each one is, and when you added it.</p>

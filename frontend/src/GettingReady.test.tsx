@@ -20,12 +20,12 @@ const MB = 1024 * 1024;
 
 afterEach(() => { delete (globalThis as { window?: unknown }).window; });
 
-it('gets this Mac ready with its engine, saying what downloads now and what later, with the Cloud host as the way out', () => {
+it('gets this Mac ready with its engine, saying what downloads now and what later, with a server of your own as the way out', () => {
   (globalThis as { window?: unknown }).window = { bridge: {} };
   const html = words(renderToStaticMarkup(<GettingReady />));
   expect(html).toContain('Getting this Mac ready Shifting downloads what runs your work here, once. Updates bring only what changed.');
   expect(html).toContain('Java and the backend Starting the download… Codex and the editor download the first time you use them. '
-    + 'Each part is checked before it first runs. Use my Cloud host instead');
+    + 'Each part is checked before it first runs. Use my own server instead');
 });
 
 it('says how far the engine got, and how long the rest takes once there’s a pace to go by', () => {

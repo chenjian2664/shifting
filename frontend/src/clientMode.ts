@@ -14,6 +14,7 @@
 import { app, type IpcMain } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { HOST } from '@shifting/remote/contracts';
 
 // Where this computer's work runs, and what that leaves this process. On this Mac, the app runs its own backend. On your Cloud host,
 // it's a client of your account: a device of its own, whose link helper reaches the host through your server. And a window the Mac
@@ -24,24 +25,30 @@ const address = process.env.SHIFTING_CLIENT_BACKEND ?? '';
 /** The forwarder's address on this Mac, when this process is a window onto a Cloud host. */
 export const clientBackend: string | null = /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(address) ? address : null;
 
+const named = process.env.SHIFTING_REMOTE_SIGN_IN?.trim().toLowerCase() ?? '';
+/** The server of the service people sign in to. ponytail: the environment names it until it has an address to build in. */
+export const signInServer: string | null = named.length <= 253 && HOST.test(named) ? named : null;
+
 const base = app.getPath('userData');
-/** Where its person chose for this computer's work, at first start or in Settings › General. */
+/** Where this computer's work runs, since its first start or as chosen in Settings › General; null while that first start still asks about the service. */
 export const workFile = path.join(base, 'work.json');
 
-/** As chosen; an install that ran before there was a choice runs work on this Mac; a first start hasn't chosen yet. */
+/** Work runs on this Mac unless its person chose a server of their own. None yet on a first start, which asks about the service first, where there is one. */
 function chosen(): WorkPlace | null {
   // Linux's app is a client of your account: work on Linux itself comes later.
   if (process.platform === 'linux') return 'host';
+  let asked = false;
   try {
     const where = (JSON.parse(fs.readFileSync(workFile, 'utf8')) as { where?: unknown }).where;
     if (where === 'mac' || where === 'host') return where;
+    asked = where === null;
   }
-  catch { /* not chosen */ }
-  return fs.existsSync(path.join(base, 'Local State')) ? 'mac' : null;
+  catch { /* the first start, or one from before this was kept */ }
+  return signInServer !== null && (asked || !fs.existsSync(path.join(base, 'Local State'))) ? null : 'mac';
 }
 
 export type WorkPlace = 'mac' | 'host';
-/** Where this computer's work runs; none in a window the Mac app opens onto its host, or before a first start's choice. */
+/** Where this computer's work runs; none in a window the Mac app opens onto its host, or until a first start's question is answered. */
 export const workRuns: WorkPlace | null = clientBackend === null ? chosen() : null;
 export const firstStart = clientBackend === null && workRuns === null;
 /** A client's link helper: the app carries one, and development names its own. */
@@ -55,8 +62,8 @@ export const clientHost = clientBackend === null ? null
 // Beside the Mac app's own, so they never share a lock, a profile or a window's saved state.
 if (isClient) app.setPath('userData', path.join(base, clientBackend === null ? 'Client' : 'Cloud host'));
 
-/** Keeps where work runs, for the next start: the app starts again the chosen way, with each way's own data where it was. */
-export function chooseWork(where: WorkPlace): void {
+/** Keeps where work runs, for the next start: the app starts again the chosen way, with each way's own data where it was. Null has that start ask too. */
+export function chooseWork(where: WorkPlace | null): void {
   fs.writeFileSync(workFile, JSON.stringify({ where }), { mode: 0o600 });
 }
 

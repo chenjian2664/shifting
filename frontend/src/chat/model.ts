@@ -144,8 +144,8 @@ export function keptWords(people: ChatPeople | null, conversation: Pick<ChatConv
 export const canReport = (people: ChatPeople | null, { id }: RemoteGitHubUser, message?: string): boolean =>
   people?.admins?.some(admin => admin !== id) === true && !people.reported?.some(each => each.message === message);
 
-/** That someone came to the server with your invite, where their name stands beside it. */
-export const CAME = 'Joined with your invite';
+/** That someone came to the server with your code, where their name stands beside it. */
+export const CAME = 'Joined with your code';
 
 // What files are says more in one line than what was said about them.
 const shortly = (message: Pick<ChatMessage, 'text' | 'files'>): string => message.files === undefined ? wordsOf(message) : inShort(message.files);
@@ -183,11 +183,11 @@ export const wordsOf = ({ text, files, deleted }: Pick<ChatMessage, 'text'> & Pa
   .replace(/(?<![\p{L}\p{N}*_])([*_])(?=\S)([^*_\n]*\S)\1(?![\p{L}\p{N}*_])/gu, '$2'))
   .replace(/\s+/g, ' ').trim();
 
-/** What someone did in a chat instead of saying something, as a line in it. Between two people, whoever joined came to the server with the other's invite. */
+/** What someone did in a chat instead of saying something, as a line in it. Between two people, whoever joined came to the server with the other's code. */
 export function eventText({ event, from, text }: Pick<ChatMessage, 'event' | 'from' | 'text'>, you: RemoteGitHubUser | undefined, between: boolean): string {
   const who = from.id === you?.id ? 'You' : from.login;
   switch (event) {
-    case 'joined': if (between) return who === 'You' ? `You joined with ${text}’s invite` : `${who} joined with your invite`;
+    case 'joined': if (between) return who === 'You' ? `You joined with ${text}’s code` : `${who} joined with your code`;
       return text === '' ? `${who} joined with a link` : `${who} joined with a link from ${text}`;
     case 'added': return `${who} added ${text.split(', ').map(login => login === you?.login ? 'you' : login).join(', ')}`;
     case 'removed': return `${who} removed ${text}`;

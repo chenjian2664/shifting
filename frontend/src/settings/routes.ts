@@ -11,7 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { pageName } from '@shifting/remote/contracts';
 import { isClientWindow, isMacHostWindow } from '../clientWindow';
+import { cloudServer } from '../cloudServer';
 
 /** Every page of the settings window, in sidebar order. */
 export type SettingsSection =
@@ -83,8 +85,8 @@ const ALL_SETTINGS_ENTRIES: SettingsEntry[] = [
   },
   { section: 'appearance', group: 'App', label: 'Appearance', slug: 'appearance', rows: ['Theme', 'Open from the work list'] },
   { section: 'remote-access', group: 'App', label: 'iPhone access', slug: 'iphone', rows: ['Remote access', 'iCloud', 'Pair an iPhone', 'Paired iPhones', 'Mac name'] },
-  { section: 'remote-server', group: 'App', label: 'Remote server', slug: 'remote', rows: ['Invite or setup line', 'Add this Mac', 'Server address', 'Your email',
-    'Waiting for you', 'Your devices', 'People', 'Invite someone', 'Invite codes'] },
+  { section: 'remote-server', group: 'App', label: pageName(cloudServer()), slug: 'remote', rows: ['Remote server', 'Your own server', 'Invite or setup line', 'Add this Mac', 'Server address',
+    'Your email', 'Waiting for you', 'Invite codes', 'Your devices', 'Delete your account', 'People', 'Invite someone'] },
   { section: 'chat', group: 'App', label: 'Chat', slug: 'chat', rows: ['Turn on chat', 'Rules', 'Email the admins', 'Who can message you', 'Who can send you friend requests',
     'Let people find you by GitHub username', 'Show when you’ve read a message', 'Cover offensive messages from people who aren’t friends', 'Blocked', 'Direct messages', 'Show message text in notifications'] },
   { section: 'browser', group: 'App', label: 'Browser', slug: 'browser', rows: ['Default web browser', 'Sign-in spaces', 'Links open in', 'Saved passwords', 'Offer to save passwords', 'Import passwords', 'Passkeys', 'Site permissions', 'Websites', 'Repositories', 'Save files to', 'Ask where to save each file', 'History', 'Clear browsing data', 'Full screen behavior', 'Page zoom', 'Sleep unused pages'] },

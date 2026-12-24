@@ -13,7 +13,7 @@
  */
 
 import { SettingsRow } from '@shifting/ui/settings';
-import { Button } from '@shifting/ui/slate';
+import { Badge, Button } from '@shifting/ui/slate';
 import { CircleAlert, Cloud, Laptop, Monitor, Smartphone } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { RemoteComparison, RemoteDeviceKind } from '../contracts';
@@ -28,6 +28,11 @@ export function Tile({ tone, spin, children }: { tone?: 'good' | 'warning' | 'ba
   return <span className={`setw-tile${tone === undefined ? '' : ` is-${tone}`}`} aria-hidden="true">
     {spin === true ? <span className="sh-spinner is-spinning">{children}</span> : children}
   </span>;
+}
+
+/** A quiet word on where something stands, as high as the line it's in. */
+export function Pill({ children }: { children: ReactNode }) {
+  return <Badge variant="secondary" className="-my-px text-muted-foreground">{children}</Badge>;
 }
 
 /** A row led by a tile: the server, a device or a person. Devices under a person sit indented. */

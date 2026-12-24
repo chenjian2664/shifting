@@ -43,8 +43,8 @@ Two parts, used together or apart:
 
 And one more way in:
 
-- **Shifting on any computer.** At its first start, Shifting asks where your
-  work runs: on this Mac, or on your Cloud host. On your Cloud host, the app
+- **Shifting on any computer.** Where your work runs is a choice in Shifting's
+  settings: on this Mac, or on your Cloud host. On your Cloud host, the app
   has no backend of its own and uses the host's through the server, so it runs
   on Linux too, and on Macs that shouldn't hold code.
 
@@ -258,10 +258,10 @@ host, once no task runs there.
 
 ### Work on it from a computer
 
-- **On a Mac,** Shifting asks at its first start where your work runs. **On
-  your Cloud host** keeps only this Mac's keys on it; switch any time in
-  **Settings → General**. A Mac that runs its own work opens the Cloud host's
-  window from **On your server** in its sidebar.
+- **On a Mac,** choose where your work runs in **Settings → General**. **On
+  your Cloud host** keeps only this Mac's keys on it; switch back any time. A
+  Mac that runs its own work opens the Cloud host's window from **On your
+  server** in its sidebar.
 - **On Linux,** install the `.deb` from the latest release. Shifting there
   always works on your Cloud host, and joins your account like your other
   computers. The release's AppImage needs a distribution that lets Chromium

@@ -13,7 +13,7 @@
  */
 const FIRST_CHAT = 'shifting.first-chat';
 
-/** Someone's invite led to this chat, or to the list: the next start opens there, once. */
+/** Turning the service on led to this chat, or to the list: the next start opens there, once. */
 export function keepFirstChat(route: string): void {
   try { localStorage.setItem(FIRST_CHAT, route); }
   catch { /* It opens on the list of chats, then. */ }

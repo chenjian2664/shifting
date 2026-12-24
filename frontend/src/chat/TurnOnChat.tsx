@@ -11,12 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useRef, useState, type Ref } from 'react';
-import { MessageSquare, UserPlus } from 'lucide-react';
-import { RemoteHostProvider, RemoteServerContents, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
-import type { ChatWho } from '@shifting/remote/contracts';
+import { useRef, useState, type ReactNode, type Ref } from 'react';
+import { MessageSquare, MessagesSquare, UserPlus } from 'lucide-react';
+import { RemoteHostProvider, RemoteServerContents, useRemoteServer, waitsForBrowser, type RemoteHost } from '@shifting/remote/renderer';
+import { pageName, SERVICE_NAME, type ChatWho } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
+import { CloudAdds, turnOnGuide, Waiting } from '../CloudCard';
+import { cloudServer, nameOf } from '../cloudServer';
 import { errorMessage } from '../errorMessage';
 import { HostMark } from '../RepoAvatar';
 import { useUserProfile } from '../settings/ProfilePage';
@@ -34,15 +36,15 @@ export const WHO: { value: ChatWho; label: string; sub: string }[] = [
   { value: 'anyone', label: 'Anyone on this server', sub: 'Messages from people who aren’t friends wait in Requests.' },
 ];
 
-/** An invite link clicked elsewhere opens Settings → Remote server, which reads it; this page never takes it first. */
+/** A link clicked elsewhere opens the server's settings page, which reads it: this page takes only what its own sign-in hands back. */
 function chatHost(): RemoteHost {
   const host = remoteHost();
-  return { ...host, bridge: { ...host.bridge, takeRemoteInvite: () => Promise.resolve(null), onRemoteInvite: () => () => undefined } };
+  return { ...host, bridge: { ...host.bridge, takeRemoteInvite: () => waitsForBrowser() ? host.bridge.takeRemoteInvite() : Promise.resolve(null) } };
 }
 
 /**
- * Before chat is on: the server it runs on, who may write to you, and what others see. Someone who came with an invite reads whose it
- * was, and lands in the chat with them; someone who signed in with Google has GitHub say who they are first.
+ * Before chat is on: what turns on the service it comes with. On a server already, who may write to you and what others see; someone who
+ * came with a code reads whose it was, and someone who signed in with Google has GitHub say who they are first.
  */
 export default function TurnOnChat() {
   // Made once: the page reads the server again whenever its host changes.
@@ -51,12 +53,32 @@ export default function TurnOnChat() {
 }
 
 function OwnPage() {
-  return <TurnOn server={useRemoteServer()} />;
+  const server = useRemoteServer();
+  const { status, error, connecting, signInServer } = server;
+  const service = cloudServer();
+  if (service === null) return <TurnOn server={server} />;
+  if (status === undefined && error === null) return null;
+  const without = status === null ? signInServer === service : status?.host === service && (status.state !== 'connected' || connecting);
+  return without ? <WithCloud server={server} /> : <TurnOn server={server} />;
+}
+
+/** Chats where the service is off, or on its way: what turning it on adds, and the button for it. */
+function WithCloud({ server: { status = null, now, name, busy, retrying, connecting, act, error, invite, usedInvite, signInServer } }: { server: ReturnType<typeof useRemoteServer> }) {
+  const card = (next: ReactNode) => <section className="cloud-card" aria-label={SERVICE_NAME}><CloudAdds>{next}</CloudAdds></section>;
+  return <div className="chat-cloud">
+    <MessagesSquare size={28} aria-hidden="true" />
+    <h1>Chats comes with {SERVICE_NAME}</h1>
+    <p className="chat-muted">Everything else in Shifting works without it.</p>
+    {error !== null && <p className="chat-error" role="alert">{error}</p>}
+    <div className="remote-page">{connecting ? card(<Waiting text="Connecting…" />)
+      : <RemoteServerContents status={status} now={now} macName={name} busy={busy} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} signInServer={signInServer}
+        guide={turnOnGuide(card, busy)} />}</div>
+  </div>;
 }
 
 /**
- * `first` on the first start that an invite leads, where signing in came just before: only who may write to you is left to ask, and the
- * page around it opens the chat.
+ * `first` where the service was just turned on, on a first start: only who may write to you is left to ask, and the page around it opens
+ * the chat.
  */
 export function TurnOn({ server, first = false, heading }: { server: ReturnType<typeof useRemoteServer>; first?: boolean; heading?: Ref<HTMLHeadingElement> }) {
   const { status, now, name, busy, retrying, act, error, signInServer } = server;
@@ -96,7 +118,7 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
     <div className="chat-on__steps">
       <div className={from && 'chat-on__from'}>{from !== undefined && <Avatar login={from.login} size={48} />}
         <div className="chat-on__title"><h1 ref={heading} tabIndex={heading ? -1 : undefined}>{from === undefined ? 'Turn on chat' : `${from.login} invited you to chat`}</h1>
-          <p className="chat-muted">{first && !joined ? `${status?.host} has no chat.` : nameless ? 'You signed in with Google. People here go by their GitHub username, so GitHub has to confirm yours first.'
+          <p className="chat-muted">{first && !joined ? `${status ? nameOf(status.host) : 'This server'} has no chat.` : nameless ? 'You signed in with Google. People here go by their GitHub username, so GitHub has to confirm yours first.'
             : from === undefined ? 'Message the people you work with on GitHub. They find you by your GitHub username.' : 'Turn it on and you two are friends.'}</p></div></div>
       {!first && <div className="chat-group">
         <h2>Server</h2>
@@ -104,7 +126,7 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
         {error !== null && <p className="chat-error" role="alert">{error}</p>}
         {status === undefined ? null
           : connected ? <ServerRow status={status}>{!joined && <Button type="button" variant="outline" size="sm"
-            onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>Remote server</Button>}</ServerRow>
+            onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>{pageName(cloudServer())}</Button>}</ServerRow>
           : <div className="remote-page"><RemoteServerContents status={status} now={now} macName={name} busy={busy} retrying={retrying} act={act}
             signInServer={signInServer} /></div>}
       </div>}

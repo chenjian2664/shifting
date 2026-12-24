@@ -55,18 +55,23 @@ function streamSubscriber(prefix: 'agent' | 'review'): Bridge['subscribeAgentTas
 
 const invoke = (channel: string) => (...args: unknown[]) => ipcInvoke(channel, ...args);
 
-/** Where this computer's work runs, as main started this window: none before a first start's choice, or in the Mac's window onto its host. */
+/** What main started this window with, for `--shifting-<name>=…`. */
+function started(name: string): string | null {
+  return process.argv.find(argument => argument.startsWith(`--shifting-${name}=`))?.slice(`--shifting-${name}=`.length) ?? null;
+}
+
+/** Where this computer's work runs, as main started this window: none until a first start is answered, or in the Mac's window onto its host. */
 function workRuns(): 'mac' | 'host' | null {
-  const where = process.argv.find(argument => argument.startsWith('--shifting-work-runs='))?.slice('--shifting-work-runs='.length);
+  const where = started('work-runs');
   return where === 'mac' || where === 'host' ? where : null;
 }
 
 /** The host whose window this is, as main named it: its name and the server it's on. */
 function clientHost(): { name: string; server: string } | null {
-  const flag = process.argv.find(argument => argument.startsWith('--shifting-client-host='));
-  if (flag === undefined) return null;
+  const flag = started('client-host');
+  if (flag === null) return null;
   try {
-    const host = JSON.parse(decodeURIComponent(flag.slice('--shifting-client-host='.length))) as { name?: unknown; server?: unknown };
+    const host = JSON.parse(decodeURIComponent(flag)) as { name?: unknown; server?: unknown };
     return typeof host.name === 'string' && typeof host.server === 'string' ? { name: host.name, server: host.server } : null;
   }
   catch { return null; }
@@ -84,7 +89,7 @@ const bridge: Bridge = {
   titleBar: process.platform !== 'darwin',
   gettingReady: process.argv.includes('--shifting-getting-ready'),
   opening: {
-    updatedTo: process.argv.find(argument => argument.startsWith('--shifting-updated-to='))?.slice('--shifting-updated-to='.length) ?? null,
+    updatedTo: started('updated-to'),
     state: invoke('opening:state'),
     onChanged: callback => subscribe('opening:changed', callback),
     tryAgain: invoke('opening:try-again'),
@@ -122,7 +127,7 @@ const bridge: Bridge = {
   onAssistantOpenCard: callback => subscribe('assistant:open-card', callback),
   ...createGoogleBridge({ invoke: ipcInvoke }),
   ...createJiraBridge({ invoke: ipcInvoke }),
-  ...createRemoteBridge({ invoke: ipcInvoke, subscribe }),
+  ...createRemoteBridge({ invoke: ipcInvoke, subscribe }, started('sign-in')),
   createLocalJiraChild: invoke('jira:issue:local-child'),
   savePat: invoke('pat:save'),
   hasPat: invoke('pat:has'),

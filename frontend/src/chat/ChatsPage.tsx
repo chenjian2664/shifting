@@ -11,10 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquare } from 'lucide-react';
-import type { RemoteServerStatus } from '@shifting/remote/contracts';
+import { pageName, type RemoteServerStatus } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
+import { cloudServer, nameOf } from '../cloudServer';
 import { FromChat } from '../pulls/MarkdownBody';
 import { usePoll } from '../resources/live';
 import { settingsRoute } from '../settings/routes';
@@ -27,7 +28,7 @@ import DirectChat, { ChatPane } from './DirectChat';
 import GroupChat from './GroupChat';
 import JoinGroup from './JoinGroup';
 import MemoChat from './MemoChat';
-import { CHAT_ROUTE, routeOf } from './model';
+import { CHAT_ROUTE, chatRoute, routeOf } from './model';
 import Reports from './Reports';
 import Requests from './Requests';
 import TurnOnChat from './TurnOnChat';
@@ -43,6 +44,16 @@ export default function ChatsPage({ onSetUp }: { onSetUp?: () => void }) {
   const target = CHAT_ROUTE.exec(useHash())?.[1];
   const [asking, setAsking] = useState<'friend' | 'group' | 'link' | null>(null);
   const close = useCallback(() => setAsking(null), []);
+  const friends = useChat(state => state.people?.friends);
+  const wasOff = useRef(false);
+  // Turned on while this page shows, it opens the chat with whoever gave this person their code: their one friend from the start.
+  useEffect(() => {
+    if (link === 'off') wasOff.current = true;
+    else if (wasOff.current && friends !== undefined) {
+      wasOff.current = false;
+      if (friends.length === 1 && target === undefined) window.location.hash = chatRoute(friends[0].github);
+    }
+  }, [link, friends, target]);
   if (link === 'unknown') return null;
   if (link === 'off') return <TurnOnChat />;
   if (link === 'unsupported') return <p className="chat-none">Your server is too old for chat. Its admin updates it to the latest version.</p>;
@@ -74,9 +85,10 @@ function Unnamed() {
   usePoll(() => window.bridge.getRemoteServer(), 5_000, setStatus);
   if (status?.account === undefined || status.account.github !== undefined) return null;
   if (status.account.connectsGitHub === true) return <TurnOnChat />;
+  const page = pageName(cloudServer());
   return <div className="chat-none">
-    <p>Chat needs your GitHub username. {status.account.admin ? 'Add it beside your email in Settings → Remote server.' : `Ask an admin of ${status.host} to add it.`}</p>
-    {status.account.admin && <Button type="button" onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>Open Remote server</Button>}
+    <p>Chat needs your GitHub username. {status.account.admin ? `Add it beside your email in Settings → ${page}.` : `Ask an admin of ${nameOf(status.host)} to add it.`}</p>
+    {status.account.admin && <Button type="button" onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>Open {page}</Button>}
   </div>;
 }
 

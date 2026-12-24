@@ -13,9 +13,10 @@
  */
 import { useState } from 'react';
 import { Images, ShieldCheck } from 'lucide-react';
-import type { ChatNotifications, ChatPrivacy, RemoteServerStatus } from '@shifting/remote/contracts';
+import { pageName, type ChatNotifications, type ChatPrivacy, type RemoteServerStatus } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
+import { cloudServer } from '../cloudServer';
 import { errorMessage } from '../errorMessage';
 import { usePoll } from '../resources/live';
 import { SelectPill, SettingsCard, SettingsRow, Toggle } from '../settings/primitives';
@@ -54,7 +55,7 @@ export default function ChatSettings() {
     {link !== 'off' && link !== 'unknown' && <>
       <SettingsCard>
         {status !== null && <ServerRow status={status}><Button type="button" variant="outline" size="sm" onClick={() => open(settingsRoute('remote-server'))}>
-          {status.admin === true ? 'Invites and people' : 'Remote server'}</Button></ServerRow>}
+          {status.admin === true ? 'Invites and people' : pageName(cloudServer())}</Button></ServerRow>}
         {github !== undefined && <div className="chat-server"><Avatar login={github.login} size={32} /><span className="chat-two"><span>{github.login}</span><span className="chat-muted chat-small">{status?.email}</span></span>
           <Button type="button" variant="ghost" size="sm" onClick={() => void window.bridge.turnChat(false).then(() => setFailure(null), reason => setFailure(errorMessage(reason)))}>Turn off chat</Button></div>}
         <div className="chat-server"><span className="chat-tile is-square"><ShieldCheck size={16} aria-hidden="true" /></span>

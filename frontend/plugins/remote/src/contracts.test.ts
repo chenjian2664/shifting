@@ -13,7 +13,7 @@
  */
 
 import { expect, it } from 'vitest';
-import { addressText, parseAddress, parseSignIn, webAddress } from './contracts';
+import { addressText, pageName, parseAddress, parseSignIn, serverName, webAddress } from './contracts';
 
 it('reads an address as admins share it and the setup line a new server prints', () => {
   expect(parseAddress('  Shifting.Example.com ')).toEqual({ host: 'shifting.example.com' });
@@ -49,14 +49,18 @@ it('reads an invite link the way it reads a setup line', () => {
   expect(parseAddress('shifting://join?server=shifting.example.com')).toEqual({ host: 'shifting.example.com' });
 });
 
-it('reads where to sign in from a link, or from an invite code’s page pasted here', () => {
-  expect(parseSignIn(' shifting://sign-in?server=Shifting.Example.com ')).toEqual({ host: 'shifting.example.com' });
-  expect(parseSignIn('shifting://sign-in?server=localhost%3A8080')).toEqual({ host: 'localhost:8080' });
-  expect(parseSignIn('https://shifting.example.com/invite/k7pm-4xq2-vrtn-9hbe')).toEqual({ host: 'shifting.example.com', code: 'K7PM-4XQ2-VRTN-9HBE' });
+it('reads where to sign in from a link', () => {
+  expect(parseSignIn(' shifting://sign-in?server=Shifting.Example.com ')).toBe('shifting.example.com');
+  expect(parseSignIn('shifting://sign-in?server=localhost%3A8080')).toBe('localhost:8080');
   for (const unreadable of ['', 'shifting://sign-in', 'shifting://sign-in?server=', 'shifting://sign-in?server=a%20b', 'shifting://sign-in?server=shifting.example.com/ABCD-EFGH-JKLM-NPQR',
-    'shifting://join?server=shifting.example.com&invite=K7PM-4XQ2-VRTN-9HBE', 'https://shifting.example.com/invite/K7PM', 'https://shifting.example.com/',
-    'https://jane@shifting.example.com/invite/K7PM-4XQ2-VRTN-9HBE', 'shifting.example.com']) {
+    'shifting://join?server=shifting.example.com&invite=K7PM-4XQ2-VRTN-9HBE', 'https://shifting.example.com/', 'shifting.example.com']) {
     expect(parseSignIn(unreadable), unreadable).toBeNull();
   }
   expect([webAddress('shifting.example.com'), webAddress('localhost:8080')]).toEqual(['https://shifting.example.com', 'http://localhost:8080']);
+});
+
+it('names only the service it knows, and any other server by its address', () => {
+  const service = 'shifting.example.com';
+  expect([serverName(service, service), serverName('10.0.4.20', service), serverName(service, null)]).toEqual(['Shifting Cloud', '10.0.4.20', service]);
+  expect([pageName(service), pageName(null)]).toEqual(['Shifting Cloud', 'Remote server']);
 });

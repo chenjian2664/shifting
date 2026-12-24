@@ -23,11 +23,13 @@ vi.mock('electron', () => ({ app: { getPath: () => userData, setPath, isPackaged
 
 type Listener = (...args: unknown[]) => unknown;
 
-async function load(environment: { backend?: string; link?: string } = {}) {
+async function load(environment: { backend?: string; link?: string; signIn?: string } = {}) {
   vi.resetModules();
   setPath.mockClear();
   delete process.env.SHIFTING_CLIENT_BACKEND;
   delete process.env.SHIFTING_CLIENT_LINK;
+  delete process.env.SHIFTING_REMOTE_SIGN_IN;
+  if (environment.signIn !== undefined) process.env.SHIFTING_REMOTE_SIGN_IN = environment.signIn;
   if (environment.backend !== undefined) process.env.SHIFTING_CLIENT_BACKEND = environment.backend;
   if (environment.link !== undefined) process.env.SHIFTING_CLIENT_LINK = environment.link;
   return import('./clientMode');
@@ -53,16 +55,32 @@ function calls(mode: Awaited<ReturnType<typeof load>>, channels: string[]): Reco
 
 describe('where this computer’s work runs', () => {
   beforeEach(() => { userData = fs.mkdtempSync(path.join(os.tmpdir(), 'shifting-work-')); });
-  afterEach(() => { delete process.env.SHIFTING_CLIENT_BACKEND; delete process.env.SHIFTING_CLIENT_LINK; });
+  afterEach(() => { delete process.env.SHIFTING_CLIENT_BACKEND; delete process.env.SHIFTING_CLIENT_LINK; delete process.env.SHIFTING_REMOTE_SIGN_IN; });
 
-  it('waits for its person’s choice on a first start, and runs on this Mac for an install from before there was one', async () => {
-    const first = await load();
-    expect([first.workRuns, first.firstStart, first.isClient]).toEqual([null, true, false]);
-    expect(setPath).not.toHaveBeenCalled();
+  it('waits on a first start until its person answered about the service, and runs on this Mac for an install from before', async () => {
+    const service = { signIn: ' Shifting.Example.com ' };
+    const first = await load(service);
+    expect([first.workRuns, first.firstStart, first.isClient, first.signInServer]).toEqual([null, true, false, 'shifting.example.com']);
+    // Asked, but quit before the answer: by then the app has files of its own, and still asks.
+    first.chooseWork(null);
     fs.writeFileSync(path.join(userData, 'Local State'), '{}');
-    const before = await load();
+    expect((await load(service)).firstStart).toBe(true);
+    first.chooseWork('mac');
+    expect((await load(service)).workRuns).toBe('mac');
+    fs.rmSync(first.workFile);
+    const before = await load(service);
     expect([before.workRuns, before.firstStart, before.isClient]).toEqual(['mac', false, false]);
     expect(setPath).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing where it knows no such service, and works on this Mac from the first start', async () => {
+    for (const none of [{}, { signIn: '' }, { signIn: 'https://shifting.example.com/' }, { signIn: 'a b' }]) {
+      const mode = await load(none);
+      expect([mode.workRuns, mode.firstStart, mode.signInServer]).toEqual(['mac', false, null]);
+    }
+    // One that asked before, under a version that knew it.
+    fs.writeFileSync(path.join(userData, 'work.json'), JSON.stringify({ where: null }));
+    expect((await load()).workRuns).toBe('mac');
   });
 
   it('keeps the choice for the next start, only its person reading it', async () => {

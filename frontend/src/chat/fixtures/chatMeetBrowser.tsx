@@ -56,7 +56,8 @@ export async function run(): Promise<{ passed: true }> {
   const bridge: Record<string, unknown> = {
     getChat: async () => ({ number: 1, state: { ...NO_CHAT, link: 'off' } }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; },
     chat: async (action: ChatAction) => { did.push(action.kind === 'settings' ? `messages ${action.privacy.messages}` : action.kind); }, turnChat: async (on: boolean) => { did.push(`chat ${on ? 'on' : 'off'}`); return status; },
-    getRemoteServer: async () => structuredClone(status), setRemoteServer: async (join: unknown) => { did.push(join === null ? 'sign out' : 'join'); status = null; return null; }, remoteSignInServer: async () => 'cloud.example.com',
+    getRemoteServer: async () => structuredClone(status), setRemoteServer: async (join: unknown) => { did.push(join === null ? 'sign out' : 'join'); status = null; return null; }, signInServer: 'cloud.example.com',
+    takeRemoteInvite: async () => null, onRemoteInvite: () => () => undefined,
     readCompanion: async () => ({ macName: 'Studio Mac' }), getGitHubUserProfile: async (login: string) => ({ login, name: NAMES[login], bio: 'Works on owner/repo. Tests, tools and tidy diffs.', avatarUrl: null }),
     getUserProfile: async () => ({ login: SAM.login }), connectGitHub: () => { did.push('github'); asked.splice(0).forEach(answer => answer(null)); return fails === null ? new Promise(answer => { asked.push(answer); }) : Promise.reject(new Error(fails)); },
     cancelGitHub: async () => { did.push('cancel'); asked.splice(0).forEach(answer => answer(null)); },
@@ -83,7 +84,7 @@ export async function turned(): Promise<void> {
   const [link, asks, people, ...rest] = meets(SAM, JANE);
   for (const each of [link, asks, { ...people, friends: [] } as ChatEvent]) { await tell(each); assert(!text().includes('isn’t on your server'), `Nobody’s missing after ${each.kind}`); }
   await tell(people, ...rest);
-  assert(text().includes('You joined with jane-example’s invite') && element('.chat-list .slate-convo-preview').textContent === 'You joined with jane-example’s invite', `Their first line: ${text()}`);
+  assert(text().includes('You joined with jane-example’s code') && element('.chat-list .slate-convo-preview').textContent === 'You joined with jane-example’s code', `Their first line: ${text()}`);
   same(did.splice(0).filter(each => each !== 'read'), ['messages friends'], 'Who else may write is said once the server answers');
 }
 
@@ -92,10 +93,24 @@ export async function told(): Promise<void> {
   await tell({ kind: 'link', link: 'off' });
   await tell(...meets(JANE, SAM));
   window.location.hash = '#/chats';
-  await until(() => document.querySelector('.chat-list .slate-convo-preview')?.textContent === 'Joined with your invite', 'It’s on top of their list, under their name');
+  await until(() => document.querySelector('.chat-list .slate-convo-preview')?.textContent === 'Joined with your code', 'It’s on top of their list, under their name');
   assert(element('.chat-list .slate-convo-unread') !== null, 'As unread');
   window.location.hash = `#/chats/${SAM.id}`;
-  await until(() => document.querySelector('.chat-log')?.textContent?.includes('sam-example joined with your invite') === true, 'And the chat’s first line');
+  await until(() => document.querySelector('.chat-log')?.textContent?.includes('sam-example joined with your code') === true, 'And the chat’s first line');
+}
+
+/** A sign-in in the browser turned it on, with no button pressed here after it. */
+export async function signedIn(): Promise<void> {
+  window.location.hash = '#/chats';
+  await tell({ kind: 'link', link: 'off' });
+  const [link, asks, people, ...rest] = meets(SAM, JANE);
+  await tell(link, asks);
+  same(window.location.hash, '#/chats', 'It stays until it knows whose code it was');
+  await tell(people, ...rest);
+  await until(() => window.location.hash === `#/chats/${JANE.id}`, 'It opens the chat with whoever gave them their code');
+  window.location.hash = '#/chats';
+  await tell({ kind: 'state', ...PEOPLE, friends: [{ github: JANE, shared: 2 }] });
+  same(window.location.hash, '#/chats', 'Only once: back at the list, they pick for themself');
 }
 
 export async function google(): Promise<void> {
@@ -139,7 +154,7 @@ export async function named(): Promise<void> {
   // Signed out from there and in again, the page starts over.
   did.length = 0;
   await click('Sign out');
-  await until(() => has('Sign in') && !has('Try another GitHub account'), 'Signed out');
+  await until(() => has('Turn it on') && !has('Try another GitHub account'), 'Signed out');
   same(did.splice(0), ['sign out'], 'Only that');
   status = account({ invitedBy: JANE, connectsGitHub: true });
   await until(() => has('Connect GitHub and turn on chat'), 'Signed in again');

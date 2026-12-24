@@ -16,8 +16,18 @@
 /* Addresses, invites and links, as typed or pasted. */
 :root:root:root .remote-mono { font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: 20px; }
 .remote-mono::placeholder { font-family: var(--font-sans); font-size: var(--ui-font-size); }
-/* Invite codes: one an admin gives out, its open menu's button, and how many to make. */
+/* Invite codes: one an admin gives out, or crossed out once it's used, its open menu's button, and how many to make. */
 .remote-invite-code { font-family: var(--font-mono); font-size: 13px; font-weight: var(--font-weight-medium); white-space: nowrap; }
+s.remote-invite-code { color: var(--muted-foreground); }
+/* What an invite says, under the button that copied it. */
+.remote-copied { anchor-scope: --copied; }
+.remote-copied > button { anchor-name: --copied; }
+.remote-copied__what { position: fixed; position-anchor: --copied; position-area: bottom span-left; position-try-fallbacks: flip-block; box-sizing: border-box; width: 380px; margin: var(--space-1) 0 0;
+  padding: var(--space-3-5) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--popover); color: var(--popover-foreground);
+  box-shadow: var(--shadow-lg); font: var(--ui-font-size)/20px var(--font-sans); }
+.remote-copied__what > p { margin: 0; }
+.remote-copied__what > p:first-child { padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-lg); background: var(--muted); user-select: text; }
+.remote-copied__what > .remote-quiet { margin-top: var(--space-2-5); font-size: var(--font-size-sm); line-height: 18px; }
 .remote-page [aria-haspopup="menu"][aria-expanded="true"] { background: var(--accent); }
 .remote-many { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) 0 var(--space-1); }
 .setw-dialog-body .remote-many input { width: 80px; }

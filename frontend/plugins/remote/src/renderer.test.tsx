@@ -15,7 +15,7 @@
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import type { RemoteAccount, RemoteComparison, RemoteInviteCode, RemoteServerStatus } from './contracts';
+import type { RemoteAccount, RemoteComparison, RemoteInviteCode, RemotePeople, RemoteServerStatus } from './contracts';
 import { createRemoteBridge } from './preload';
 import { RemoteServerContents, RemoteServerSettings, type RemoteActions, type RemoteHost } from './renderer';
 import { DeleteAccountDialog, SignInReview, SignOutDialog, StartOverDialog } from './renderer/Hosted';
@@ -24,8 +24,8 @@ import { JoinReview, lookUpGitHubUser } from './renderer/RemoteServerSettings';
 
 const invoke = vi.fn();
 const host: RemoteHost = {
-  bridge: createRemoteBridge({ invoke, subscribe: () => () => undefined }), macName: vi.fn(), openExternal: vi.fn(), openChats: vi.fn(),
-  findGitHubUser: vi.fn(), RowMenu: () => null, Dialog: ({ title, children, confirmLabel }) => <>{title}{children}<button>{confirmLabel}</button></>,
+  bridge: createRemoteBridge({ invoke, subscribe: () => () => undefined }, null), service: null, macName: vi.fn(), openExternal: vi.fn(), openChats: vi.fn(),
+  findGitHubUser: vi.fn(), Avatar: ({ login }) => <img alt={login} />, RowMenu: () => null, Dialog: ({ title, children, confirmLabel }) => <>{title}{children}<button>{confirmLabel}</button></>,
 };
 const act: RemoteActions = { join: vi.fn(), leave: vi.fn(), retry: vi.fn(), check: vi.fn(), compare: vi.fn(), confirm: vi.fn(), decide: vi.fn(), manage: vi.fn(),
   inviteCodes: vi.fn(), openHost: vi.fn(), signIn: vi.fn(), startOver: vi.fn(), deleteAccount: vi.fn() };
@@ -34,8 +34,8 @@ const at = (day: number) => Date.UTC(2026, 11, day, 12);
 const base: RemoteServerStatus = { host: 'shifting.example.com', email: 'jane@example.com', name: 'Studio Mac', state: 'connecting' };
 const TRAVEL = '0F8FAD5B-D9CB-469F-A165-70867728950E';
 
-function markup(content: ReactNode): string {
-  return renderToStaticMarkup(<RemoteHostProvider host={host}>{content}</RemoteHostProvider>);
+function markup(content: ReactNode, service: string | null = null): string {
+  return renderToStaticMarkup(<RemoteHostProvider host={{ ...host, service }}>{content}</RemoteHostProvider>);
 }
 
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -51,7 +51,10 @@ function buttons(status: RemoteServerStatus): string[] {
 }
 
 it('reads nothing until the page opens on the desktop', () => {
-  expect(renderToStaticMarkup(<RemoteServerSettings host={host} />)).toContain('Remote server');
+  expect(renderToStaticMarkup(<RemoteServerSettings host={host} />)).toContain('<h1>Remote server</h1>');
+  expect(renderToStaticMarkup(<RemoteServerSettings host={{ ...host, service: base.host }} />)).toContain('<h1>Shifting Cloud</h1>');
+  // A client of your account works on a server of your own.
+  expect(renderToStaticMarkup(<RemoteServerSettings host={{ ...host, service: base.host, client: true }} />)).toContain('<h1>Remote server</h1>');
   expect(invoke).not.toHaveBeenCalled();
 });
 
@@ -90,16 +93,19 @@ it('shows what joining means before anything is sent', () => {
   expect(setup).toContain('Cancel Set up');
 });
 
-/** The page where anyone may sign up on `base.host`. */
-const signUp = (status: RemoteServerStatus | null) =>
-  markup(<RemoteServerContents status={status} now={now} macName="Studio Mac" busy={false} retrying={false} act={act} signInServer={base.host} />);
-const OWN_SERVER = 'Your own server Work in progress One that you or your company runs. Join with an invite or its setup line. Join '
-  + 'Your work stays on this Mac either way, and iCloud keeps working underneath. Run your own server';
+/** The page where people sign in to `base.host`, which is the service, or some other server. */
+const signUp = (status: RemoteServerStatus | null, service: string | null = base.host) =>
+  markup(<RemoteServerContents status={status} now={now} macName="Studio Mac" busy={false} retrying={false} act={act} signInServer={base.host} />, service);
+const OWN_SERVER = 'Your own server Work in progress One that you or your company runs. Join with its setup line. Join';
+const ADDS = 'Faster notifications Your iPhone hears from this Mac in about a second. Chats Message people and groups, and keep a memo for yourself. '
+  + 'Agents on our computers Work in progress So work goes on while your Mac sleeps. You need an account, and for now an invite code.';
 
-it('starts with the server to sign in to, a server of your own under it', () => {
-  expect(words(signUp(null))).toContain('shifting.example.com Your iPhone and this Mac reach each other in under a second, instead of several through iCloud. Sign in '
-    + OWN_SERVER);
-  expect(page(null)).not.toMatch(/Sign in|Your own server/);
+it('starts with the service and what it adds, a server of your own under it', () => {
+  const off = 'Off. Your iPhone reaches this Mac over Wi-Fi and through your iCloud.';
+  expect(words(signUp(null)).trim()).toBe(`Shifting Cloud ${off} Turn on ${ADDS} ${OWN_SERVER}`);
+  // Any other server where people sign in goes by its address, and promises nothing.
+  expect(words(signUp(null, null)).trim()).toBe(`shifting.example.com ${off} Sign in ${OWN_SERVER}`);
+  expect(page(null)).not.toMatch(/Turn on|Sign in|Your own server/);
 });
 
 it('shows what a first sign-in means before anything is sent', () => {
@@ -115,8 +121,8 @@ it('shows what a first sign-in means before anything is sent', () => {
 it('waits for a device of the account, or offers to start over without them', () => {
   const waiting: RemoteServerStatus = { ...base, name: 'Travel Mac', joining: 'ask', state: 'waiting', devices: ['Studio Mac', 'Jane’s iPhone'] };
   const over = 'Lost all your devices? Start over with only this Mac. Start over';
-  expect(words(signUp(waiting))).toContain('shifting.example.com Signed in as jane@example.com Cancel Approve this Mac on Studio Mac or Jane’s iPhone '
-    + `On a Mac, open Settings → Remote server. On an iPhone, open Shifting. This page moves on by itself. ${over}`);
+  expect(words(signUp(waiting))).toContain('Shifting Cloud Signed in as jane@example.com Cancel Approve this Mac on Studio Mac or Jane’s iPhone '
+    + `On a Mac, open Settings → Shifting Cloud. On an iPhone, open Shifting. This page moves on by itself. ${over}`);
   const studio = { name: 'Studio Mac', digits: '482913', confirmed: false };
   const phone = { name: 'Jane’s iPhone', digits: '560926', confirmed: false };
   const compared = (...comparisons: RemoteComparison[]) => words(signUp({ ...waiting, comparisons }));
@@ -136,7 +142,7 @@ it('waits for a device of the account, or offers to start over without them', ()
 
 it('says what happened to a Mac that’s out of its account, with Sign in again', () => {
   const ended = (more: Partial<RemoteServerStatus>, text: string) =>
-    expect(words(signUp({ ...base, ...more }))).toContain(`shifting.example.com ${text} Sign in again ${OWN_SERVER}`);
+    expect(words(signUp({ ...base, ...more }))).toContain(`Shifting Cloud ${text} Sign in again ${ADDS} ${OWN_SERVER}`);
   ended({ state: 'declined', declinedBy: 'Travel Mac' }, 'Travel Mac declined this Mac.');
   ended({ state: 'expired' }, 'No device approved this Mac within 24 hours.');
   ended({ state: 'removed' }, 'This Mac isn’t in your account any more.');
@@ -148,7 +154,7 @@ it('says what happened to a Mac that’s out of its account, with Sign in again'
 
 it('stays signed in while it can’t connect', () => {
   const signedIn = (more: Partial<RemoteServerStatus>) => words(signUp({ ...base, ...more }));
-  expect(signedIn({ state: 'connecting' })).toContain('shifting.example.com Connecting… Sign out');
+  expect(signedIn({ state: 'connecting' })).toContain('Shifting Cloud Connecting… Sign out');
   const trying = signedIn({ state: 'connecting', nextTryAt: now + 12_000 });
   expect(trying).toContain('Can’t reach it · trying again in 12 s Try now Sign out');
   expect(trying).not.toContain('iCloud');
@@ -163,9 +169,9 @@ it('has the rules of a server anyone may sign up to only on that server', () => 
   const connected = (count: number, admin = false): RemoteServerStatus => ({ ...base, state: 'connected', admin,
     account: { email: 'jane@example.com', admin, mostDevices: 10, waiting, devices: devices(count) } });
   const nine = signUp(connected(9));
-  expect(words(nine)).toContain('shifting.example.com Connected as jane@example.com Sign out Waiting for you');
+  expect(words(nine)).toContain('Shifting Cloud On · jane@example.com Sign out Waiting for you');
   expect(words(nine)).toContain('482 913 Decline Approve');
-  expect(words(nine)).toContain('Delete your account shifting.example.com forgets you and all your devices. Delete');
+  expect(words(nine)).toContain('Delete your account Shifting Cloud forgets you and all your devices. Delete');
   expect(nine).not.toMatch(/disabled=""[^>]*>Approve/);
   // With every device it may have, nothing more is approved, and the page says why.
   const full = signUp(connected(10));
@@ -273,26 +279,31 @@ it('lets you approve your own next devices, once the digits show and the device 
   expect(settled).toContain('Your devices Studio Mac This Mac · joined Dec 8');
 });
 
-it('shows an admin the invite codes where a new account takes one', () => {
-  const account: RemoteAccount = { email: 'admin@example.com', admin: true, mostDevices: 10, waiting: [], devices: [] };
+it('shows an admin the invite codes where a new account takes one, and who used each', () => {
   const me = { email: 'admin@example.com', github: { id: 1001, login: 'admin-example' }, admin: true, joinedAt: at(1), devices: [] };
-  const shown = (left: number, used: number, ...newest: RemoteInviteCode[]) => page({ ...base, email: 'admin@example.com', state: 'connected', admin: true, account,
-    people: { people: [me], invites: [], total: 1, codes: { left, used, newest } } });
-  expect(shown(0, 0)).toContain('People admin@example.com You · @admin-example · admin · no devices New people come in with a code. Admins never see anyone’s tasks, prompts or code. '
-    + 'Invite codes No codes yet Make some now and give them to friends whenever you like. Each code makes one account, once. Make codes');
+  const sam = { email: 'sam@example.com', github: { id: 1003, login: 'sam-example' }, admin: false, joinedAt: at(8),
+    devices: [{ deviceID: TRAVEL, name: 'Travel Mac', kind: 'mac' as const, joinedAt: at(8) }] };
+  const shown = (left: number, used: number, newest: RemoteInviteCode[] = [], people: RemotePeople['people'] = [me], more: Partial<RemoteServerStatus> = {}) => words(signUp({ ...base, email: me.email, state: 'connected',
+    admin: true, account: { email: me.email, admin: true, mostDevices: 10, github: me.github, waiting: [], devices: [] }, people: { people, invites: [], total: 1, codes: { left, used, newest } }, ...more }));
+  // They come before the devices and the people.
+  expect(shown(0, 0)).toContain('Shifting Cloud On · admin-example · admin@example.com · admin Sign out '
+    + 'Invite codes No codes yet Make some now and give them to friends whenever you like. Each code makes one account, once. Make codes Your devices');
+  expect(shown(0, 0)).toContain('People admin@example.com You · @admin-example · admin · no devices New people come in with a code. Admins never see anyone’s tasks, prompts or code.');
   const [one, two, three] = ['K7PM-4XQ2-VRTN-9HBE', 'Q3WD-8JYK-FH6C-ZN5T', 'M9TV-X2RA-7GEP-C4LW'];
-  const used = { code: three, copiedAt: at(5), usedBy: 'sam@example.com', usedAt: at(8) };
-  expect(shown(2, 1, { code: one }, { code: two, copiedAt: at(9) }, used)).toContain(`Invite codes ${one} Nobody has it yet Copy link ${two} Copied Dec 9 · not used yet Copy link `
-    + `${three} Used by sam@example.com · Dec 8 Each code makes one account, once. 2 left, 1 used. Hide used Make codes`);
-  // An admin who chats reads who came with a code of theirs: a friend in chat, once that person's chat is on.
-  const [mine, theirs] = [{ ...used, madeBy: 'admin@example.com' }, { ...used, madeBy: 'other@example.com' }];
-  const chats = (chat: boolean, ...newest: RemoteInviteCode[]) => page({ ...base, email: 'admin@example.com', state: 'connected', admin: true, account: { ...account, github: me.github }, chat,
-    people: { people: [me], invites: [], total: 1, codes: { left: 2, used: 1, newest } } });
-  expect(chats(true, { ...mine, friend: { id: 1003, login: 'sam-example' } })).toContain(`${three} Used by sam@example.com · Dec 8 Open chat Each code makes one account, once. Whoever uses it is your friend in Chat. 2 left, 1 used.`);
-  expect(chats(true, mine)).toContain(`${three} Used by sam@example.com · Dec 8 · chat isn’t on yet Each code makes one account, once. Whoever uses it is your friend in Chat.`);
-  for (const other of [chats(true, theirs), chats(false, mine)]) expect(other).toContain(`${three} Used by sam@example.com · Dec 8 Each code makes one account, once. 2 left, 1 used.`);
+  const used = { code: three, copiedAt: at(5), usedBy: sam.email, usedAt: at(8) };
+  expect(shown(2, 1, [{ code: one }, { code: two, copiedAt: at(9) }, used])).toContain(`Invite codes ${one} Nobody has it yet Copy invite ${two} Copied Dec 9 · not used yet Copy invite `
+    + `${three} Used by sam@example.com · Dec 8 Used Each code makes one account, once. 2 left, 1 used. Hide used Make codes`);
+  // Someone who registered goes by their GitHub name, and says so until they opened Shifting.
+  expect(shown(0, 1, [used], [me, sam])).toContain(`${three} Used by sam-example · Dec 8 Used`);
+  expect(shown(0, 1, [used], [me, { ...sam, devices: [] }])).toContain(`${three} Used by sam-example · Dec 8 · hasn’t opened Shifting yet Used`);
+  // An admin who chats can write to whoever came with a code of theirs, once they're there.
+  const friend = { id: 1003, login: 'sam-example' };
+  const chats = (code: Partial<RemoteInviteCode>, people: RemotePeople['people'] = [me, sam], chat = true) => shown(2, 1, [{ ...used, madeBy: me.email, friend, ...code }], people, { chat });
+  expect(chats({})).toContain(`${three} Used by sam-example · Dec 8 Message Used Whoever uses a code is your friend in Chats. 2 left, 1 used.`);
+  for (const none of [chats({ madeBy: 'other@example.com' }), chats({}, [me, { ...sam, devices: [] }]), chats({ friend: undefined }), chats({}, [me, sam], false)]) expect(none).not.toContain('Message');
+  expect(chats({}, [me, sam], false)).toContain('Each code makes one account, once. 2 left, 1 used.');
   // Very many used ones start folded away.
-  expect(shown(0, 311, used)).toContain('Invite codes No codes left Make some and give them to friends whenever you like. Each code makes one account, once. None left, 311 used. Show used Make codes');
+  expect(shown(0, 311, [used])).toContain('Invite codes No codes left Make some and give them to friends whenever you like. Each code makes one account, once. None left, 311 used. Show used Make codes');
 });
 
 it('shows an admin the people, their devices and the open invites', () => {

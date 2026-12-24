@@ -13,8 +13,10 @@
  */
 import { useState, type ReactNode } from 'react';
 import { RemoteHostProvider, RemoteServerContents, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
-import type { RemoteServerStatus } from '@shifting/remote/contracts';
+import { pageName, type RemoteServerStatus } from '@shifting/remote/contracts';
+import Avatar from './Avatar';
 import { ClientHostContext } from './clientWindow';
+import { knownCloud } from './cloudServer';
 import SetupShell from './onboarding/SetupShell';
 import { Dialog } from './settings/primitives';
 import { openChats } from './settings/RemoteServerPage';
@@ -29,7 +31,7 @@ export function clientStep(status: RemoteServerStatus | null | undefined): { ste
   if (status === undefined || status === null) return join;
   if (status.state === 'removed') return { ...join, sub: 'Someone removed this computer on one of your devices. Ask to join again, or use a new invite.' };
   const approve = { step: 1, heading: 'Approve it on one of your devices',
-    sub: 'On a Mac or your iPhone, open Settings › Remote server. The request shows there with the same six digits.' } as const;
+    sub: `On one of your Macs, open Settings › ${pageName(knownCloud())}, or open Shifting on your iPhone. The request shows there with the same six digits.` } as const;
   if (status.state === 'waiting') return approve;
   if (status.state === 'connecting' && status.joining !== null) return status.joining === 'ask' ? approve : join;
   if (status.state !== 'connected' && status.state !== 'connecting') return join;
@@ -71,10 +73,12 @@ export default function ClientGate({ children }: { children: ReactNode }) {
   // Made once: the page reads the server again whenever its host changes.
   const [host] = useState<RemoteHost>(() => ({
     bridge: window.bridge,
+    service: knownCloud(),
     macName: () => window.bridge.computerName(),
     openExternal: url => window.bridge.openExternal(url),
     findGitHubUser: login => window.bridge.findGitHubUser(login),
     openChats,
+    Avatar,
     Dialog,
     RowMenu,
     client: true,
