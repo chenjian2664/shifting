@@ -70,6 +70,19 @@ describe('backend port discovery', () => {
       expect.arrayContaining([`-Dshifting.launcher-pid=${process.pid}`, '-jar', '/test/resources/shifting-backend.jar']), expect.any(Object));
   });
 
+  it('starts to clean memory only above what stays in use, as the dev launcher does', async () => {
+    const backend = await import('./backendProcess');
+    backend.spawnBackend();
+    const settings = (args: string[]) => args.filter(arg => arg.startsWith('-X')).sort();
+    const packaged = settings(mocks.spawn.mock.calls[0]?.[1] as string[]);
+    const percent = (name: string) => Number(packaged.find(arg => arg.startsWith(`-XX:${name}=`))?.split('=')[1]);
+    // Java 25 leaves a heap with only this much free. A trigger below what is then in use is always passed, and marking never stops.
+    expect(percent('InitiatingHeapOccupancyPercent')).toBeGreaterThan(100 - percent('MaxHeapFreeRatio'));
+    const { readFileSync } = await vi.importActual<typeof import('node:fs')>('node:fs');
+    const dev = readFileSync('../dev.sh', 'utf8').match(/^JVM_ARGS=\(([^)]*)\)/m)?.[1] ?? '';
+    expect(settings(dev.split(/\s+/))).toEqual(packaged);
+  });
+
   it('runs the Codex the release carries, whatever codex is on the PATH', async () => {
     vi.stubEnv('PATH', '/opt/homebrew/bin:/usr/bin');
     const backend = await import('./backendProcess');
