@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createPreviewBridge, type PreviewCommand } from './fixtures/previewBridge';
 import {
   agentTaskReducer,
+  historyAfter,
   initialAgentTaskState,
   pollAgentTask,
   startAgentConversationSession,
@@ -127,7 +128,8 @@ describe('a workflow-owned conversation', () => {
       connection('open');
       notify({ kind: 'changed', subscriptionId: 'review-stream', taskId: 'task-1', sequence: latest.latestSequence, turnId: 'turn-1' });
       await vi.advanceTimersByTimeAsync(200);
-      expect(state.notice).toBe('Temporary history failure');
+      // It reads again by itself, so there is a gap and no notice.
+      expect(state).toMatchObject({ gap: true, notice: null });
       expect(readAgentHistory).toHaveBeenCalledTimes(2);
 
       if (reconnected) { connection('reconnecting'); connection('open'); }
@@ -203,6 +205,18 @@ describe('a workflow-owned conversation', () => {
       vi.useRealTimers();
     }
   });
+});
+
+it('leaves an older page of the log to its reader when the conversation starts again', async () => {
+  const preview = createPreviewBridge('workspace-1');
+  const newest = preview.events.at(-1)?.sequence ?? 0;
+  const older: AgentHistoryPageDto = { events: preview.events.slice(0, 2), firstSequence: 1, lastSequence: 2, beforeCursor: null, afterCursor: '2', latestSequence: 2 };
+  let state = agentTaskReducer(initialAgentTaskState(), { type: 'history/loaded', page: older, direction: 'latest' });
+  const stop = await startAgentConversationSession({ ...preview, readAgentHistory: async () => ({ events: preview.events, firstSequence: 1, lastSequence: newest, beforeCursor: null, afterCursor: null, latestSequence: newest }) },
+    'task-1', action => { state = agentTaskReducer(state, action); }, () => true, () => historyAfter(state) === null);
+  stop();
+  expect(state.events).toEqual(older.events);
+  expect(state.lastSequence).toBe(newest);
 });
 
 describe('preview journey', () => {

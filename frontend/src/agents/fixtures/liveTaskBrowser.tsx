@@ -15,9 +15,9 @@
 import '../../css/tailwind.css';
 import '../../css/tokens.css';
 import '../../css/motion.css';
-import { useState } from 'react';
+import { Activity, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { AgentPendingApprovalDto, AgentStreamMessage, AgentTurnDto, Bridge } from '../../types';
 import AgentTaskScreen from '../AgentTaskScreen';
@@ -82,7 +82,12 @@ async function liveTask(turns: AgentTurnDto[] = [running()]) {
   host.style.cssText = 'height: 640px; width: 840px';
   return {
     host, bridge, dispose, append, tell,
-    render: () => flushSync(() => root.render(<AgentTaskScreen workspaceId={WORKSPACE} taskId={TASK} bridge={bridge} />)),
+    async connection(state: 'open' | 'reconnecting' | 'failed', detail?: string): Promise<void> {
+      hear({ subscriptionId: 'live', taskId: TASK, kind: 'state', state, detail });
+      await settle();
+    },
+    /** As the app draws a page it keeps: hidden while another is on screen. */
+    render: (shown = true) => flushSync(() => root.render(<Activity mode={shown ? 'visible' : 'hidden'}><AgentTaskScreen workspaceId={WORKSPACE} taskId={TASK} bridge={bridge} /></Activity>)),
     /** The page is closed for good. */
     close: () => flushSync(() => root.render(null)),
     box: () => element<HTMLTextAreaElement>('[aria-label="Message the agent"]', host),
@@ -429,6 +434,69 @@ async function removalsStandAlone(): Promise<void> {
   finally { task.dispose(); }
 }
 
+async function hiccupsStaySilent(): Promise<void> {
+  const task = await liveTask(), now = performance.now.bind(performance), sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  try {
+    task.begin(running(), 'Compare the two plans');
+    const { getAgentTask: open } = task.bridge;
+    task.bridge.getAgentTask = async () => { throw new Error('The backend is not there yet'); };
+    task.render();
+    await until(() => task.host.querySelector('.agt-transcript [role="alert"]')?.textContent?.includes('Couldn’t open this task') === true, 'A task that could not be opened should say so in its place');
+    assert(task.host.textContent?.includes('No activity yet.') === false, 'It should not claim that there is nothing');
+    task.bridge.getAgentTask = open;
+    button('Try again', task.host).click();
+    await until(() => task.host.textContent?.includes('Reading the first plan.') === true, 'Try again should open it');
+
+    const alert = () => task.host.querySelector('[role="alert"]'), mark = () => task.host.querySelector('.task-bar [aria-label="Reconnecting"]');
+    const log = element('.agt-transcript', task.host), top = log.getBoundingClientRect().top;
+    await task.connection('reconnecting');
+    await sleep(700);
+    await task.connection('open');
+    assert(mark() === null && alert() === null, 'A short hiccup should say nothing');
+    await task.connection('reconnecting');
+    await sleep(2100);
+    await until(() => mark() !== null && task.host.querySelector('.agt-live')?.textContent === 'Reconnecting…', 'After two seconds it should say so');
+    assert(alert() === null && log.getBoundingClientRect().top === top, 'The conversation should stay where it is');
+    await task.connection('open');
+    await sleep(400);
+    await until(() => mark() === null && task.host.querySelector('.agt-live')?.textContent === '', 'The mark should go with the wait');
+
+    // A read that fails is tried again in silence, until it is given up.
+    const approvals = task.bridge.readAgentPendingApprovals, asks: number[] = [];
+    task.append('assistant_message', { text: 'Reading the second plan.', messageKind: 'COMMENTARY', phase: 'FINAL' });
+    const giveUp = async (ahead: number) => {
+      const before = asks.length;
+      task.bridge.readAgentPendingApprovals = async () => { asks.push(now()); throw new Error('The database is busy'); };
+      task.append('lifecycle', { phase: 'DEVELOPMENT_AUTOMATION_UPDATED', message: 'Still at it' });
+      await task.tell();
+      await until(() => asks.length > before, 'The requests should be read again');
+      assert(alert() === null, 'The first failure should say nothing');
+      performance.now = () => now() + ahead;
+      await sleep(1000);
+      await until(() => alert() !== null, 'What was given up should say so');
+      assert(asks.length > before + 1 && alert()?.textContent === 'Couldn’t check whether the agent asks you somethingThe database is busyTry again', `It should name what could not be read: ${alert()?.textContent}`);
+      task.bridge.readAgentPendingApprovals = approvals;
+    };
+    await giveUp(20_000);
+    button('Try again', task.host).click();
+    await until(() => alert() === null, 'The line should go once a read works');
+    const later = controlTimers(5_000);
+    try {
+      await giveUp(40_000);
+      later.tick();
+      await until(() => alert() === null, 'And by itself once the backend is back');
+    }
+    finally { later.restore(); }
+
+    // The stream itself gave up: one line, and a way back.
+    await task.connection('failed', 'stream refused with status 404');
+    assert(alert()?.textContent?.includes('Lost the connection to this task') === true, 'A stream that gave up should say so');
+    button('Try again', task.host).click();
+    await until(() => alert() === null && task.host.textContent?.includes('Reading the second plan.') === true, 'It should be followed again');
+  }
+  finally { performance.now = now; task.dispose(); }
+}
+
 async function sendClosesItsRoomAtOnceUnderReduceMotion(): Promise<void> {
   const task = await liveTask([finished()]);
   try {
@@ -537,7 +605,7 @@ async function latestLeadsBack(): Promise<void> {
 }
 
 async function latestSaysThatTheAgentAsks(): Promise<void> {
-  const task = await readingBack();
+  const timers = controlTimers(5000), task = await readingBack();
   try {
     const moved = await task.up();
     const read = task.bridge.readAgentHistory, cards = () => task.host.querySelectorAll('.agt-ask').length;
@@ -568,8 +636,25 @@ async function latestSaysThatTheAgentAsks(): Promise<void> {
     await settle();
     assert(document.activeElement === task.log, 'The keyboard should not go with the button');
     await until(() => task.atEnd() && !task.shown(), 'The request should come into sight');
+
+    // A line that never comes must not hide the question for good.
+    const write = task.ask('lineless', QUESTION);
+    task.append('assistant_message', { text: 'One more thing.', messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.tell();
+    await until(() => task.host.textContent?.includes('One more thing.') === true, 'The log should go on');
+    await settle();
+    assert(cards() === 0, 'Its line may still be on its way');
+    timers.tick();
+    await until(() => task.host.querySelector('.agt-transcript-tail .agt-ask') !== null, 'After a while the question should stand at the end');
+    // Its line comes after all, and what was written meanwhile goes with it.
+    changeInput(element<HTMLTextAreaElement>('.agt-ask textarea', task.host), 'The smaller one');
+    await settle();
+    write();
+    await task.tell();
+    await until(() => task.host.querySelector('.agt-transcript-tail .agt-ask') === null && cards() === 1, 'The question should take its place in the log');
+    assert(element<HTMLTextAreaElement>('.agt-ask textarea', task.host).value === 'The smaller one', 'A half-written answer should go with its card');
   }
-  finally { task.dispose(); }
+  finally { timers.restore(); task.dispose(); }
 }
 
 async function openedStepStays(): Promise<void> {
@@ -862,6 +947,49 @@ async function lateAnswerGoesToTheBox(): Promise<void> {
   }
 }
 
+async function comesBackAsItWasLeft(): Promise<void> {
+  const task = await readingBack();
+  try {
+    task.ask('question', QUESTION)();
+    await task.tell();
+    const own = () => element<HTMLTextAreaElement>('.agt-ask textarea', task.host);
+    await until(() => task.host.querySelector('.agt-ask') !== null, 'The question should come');
+    const field = own();
+    changeInput(field, 'The smaller one');
+    await settle();
+    // Another page is on screen, and the requests are slow to be read when this one is back.
+    task.render(false);
+    await settle();
+    const list = task.bridge.readAgentPendingApprovals;
+    let read = (): void => {};
+    task.bridge.readAgentPendingApprovals = async (...of) => { await new Promise<void>(resolve => { read = resolve; }); return list(...of); };
+    task.render();
+    await settle();
+    assert(own() === field && field.value === 'The smaller one' && task.host.querySelector('.agt-appr-done') === null, 'A page that is back should show its question as it was left');
+    task.bridge.readAgentPendingApprovals = list;
+    read();
+    await settle();
+    assert(own() === field && field.value === 'The smaller one', 'So it should once the requests were read again');
+
+    // Closed for good and opened anew, the answer still goes on where it was left.
+    task.close();
+    await task.open();
+    await until(() => own().value === 'The smaller one', 'A half-written answer should outlive its page');
+
+    const log = element('.agt-transcript', task.host);
+    for (let turn = 0; log.scrollHeight - log.scrollTop - log.clientHeight < 400 && turn < 6; turn++) await wheel(log, -300);
+    const stood = log.scrollTop;
+    task.render(false);
+    await settle();
+    task.render();
+    await settle();
+    task.append('assistant_message', { text: 'A line that came meanwhile.', messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.tell();
+    assert(Math.abs(log.scrollTop - stood) <= 1 && element('.agt-latest', task.host).classList.contains('is-shown'), `A reader should find the place they left, not one ${log.scrollTop - stood}px off`);
+  }
+  finally { task.dispose(); }
+}
+
 async function questionShowsFromItsTop(): Promise<void> {
   const task = await readingBack();
   try {
@@ -957,6 +1085,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['shows a message to run next in the queue at the click', runNextGoesAtTheClick],
     ['takes a queued message away at the click and brings it back', removedMessageComesBack],
     ['lets each removal answer for itself, and keeps what Undo brings back for the next page', removalsStandAlone],
+    ['stays silent over a hiccup and offers a way on once it has given up', hiccupsStaySilent],
     ['closes the room under a sent message at once under Reduce Motion', sendClosesItsRoomAtOnceUnderReduceMotion],
     ['starts the next turn without an alarm between the two', nextTurnStartsWithoutAnAlarm],
     ['leads back to the end from further up, and stops on the way at a turn of the wheel', latestLeadsBack],
@@ -972,6 +1101,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['denies without red, and leaves a request settled elsewhere to the log', denialIsNoFailure],
     ['shows a question that is taller than the view from its top', questionShowsFromItsTop],
     ['gives the words of an answer to the box when its time runs out', lateAnswerGoesToTheBox],
+    ['comes back as it was left, with its half-written answer and its place', comesBackAsItWasLeft],
     ['answers a press on Stop at once and ends in one gray line', stopShowsAtThePress],
   ]);
 }

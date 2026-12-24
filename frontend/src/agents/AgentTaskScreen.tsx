@@ -85,6 +85,7 @@ import {
 import { prepareAgentInput, usePreparedAgentInput } from './preparedInput';
 import { addToDraft, behindMessage, messageDraft, splitPages } from './pageBlocks';
 import { commentFixInstructions, commentFixPrompt, requestTaskFix, type FixableComment } from './taskFix';
+import { useBackgroundRead } from './useBackgroundRead';
 import { turnKey } from './transcript';
 
 interface AgentTaskScreenProps {
@@ -187,7 +188,7 @@ export default function AgentTaskScreen({
     });
   };
   useLeavePage(withCodeDrafts);
-  const [ciPollingError, setCiPollingError] = useState<string | null>(null);
+  const [ciFailure, setCiFailure] = useState<{ title: string; why: string } | null>(null);
   const [openAgent, setOpenAgent] = useState<string | null>(null);
   // Null until the person picks a view; until then the panel opens on the task's pull request, or on Changes without one.
   const [chosenPanelTab, setPanelTab] = useState<PanelTab | null>(null);
@@ -217,12 +218,11 @@ export default function AgentTaskScreen({
   const [historyLoading, setHistoryLoading] = useState(false);
   const historyRequestRef = useRef<symbol | null>(null);
   const followingHistory = useRef(true);
-  const [readApprovals, setReadApprovals] = useState<AgentPendingApprovalDto[] | null>(null);
+  const [readApprovals, setReadApprovals] = useState<{ turnId: string; open: AgentPendingApprovalDto[] } | null>(null);
   const [approvalReads, setApprovalReads] = useState(0);
   /** Answered here, so a list that was read before the answer does not bring them back. */
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
-  const pendingApprovals = useMemo(() => readApprovals?.filter(({ approvalId }) => !answered.has(approvalId)) ?? null, [answered, readApprovals]);
-  const [ciApprovalState, setCiApprovalState] = useState<{ runId: string; approvals: AgentPendingApprovalDto[]; error: string | null } | null>(null);
+  const [ciApprovalState, setCiApprovalState] = useState<{ runId: string; approvals: AgentPendingApprovalDto[] } | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
   // Object URLs are browser resources: created when an image's bytes arrive, revoked when the
@@ -347,39 +347,38 @@ export default function AgentTaskScreen({
 
   const taskKeyLane = isDeepSeekKeyLane(state.task?.laneId ?? '');
   const automationEligible = state.task?.interactive === true;
-  useEffect(() => {
-    if (!automationEligible) return;
-    let active = true;
-    void live().getDevelopmentAutomation().then(value => { if (active) setAutomationDefaults(value); })
-      .catch(failure => { if (active) dispatch({ type: 'notice/changed', notice: failureText(failure) }); });
-    return () => { active = false; };
-  }, [automationEligible, live]);
+  // Nothing is read while the stream is down, and everything again once it is back.
+  const online = state.connection !== 'reconnecting';
+  const defaultsRead = useBackgroundRead(automationEligible && online, taskId, async current => {
+    const defaults = await live().getDevelopmentAutomation();
+    if (current()) setAutomationDefaults(defaults);
+  });
   const automationSelection = state.task?.defaults.developmentAutomation ?? automationDefaults;
   const automationBlocked = automationEligible && automationSelection === null;
   const submissionAutomation = automationEligible && automationSelection !== null ? automationSelection : undefined;
 
   const taskLaneId = state.task?.laneId ?? null;
+  // Gives up only when the task itself can't be followed; Try again starts over and waits for how that ends.
+  const [stream, setStream] = useState({ settled: () => {} });
+  const reconnect = () => new Promise<void>(settled => { setStream({ settled }); });
   useEffect(() => {
     // A link can leave several tasks underneath it. Stop their streams without unmounting drafts or interrupting a send.
     if (covered) return;
     let active = true;
-    const onLatestPage = () => historyAfter(stateRef.current) === null;
     const session = startAgentTaskSession(live(), taskId, workspaceId, action => {
-      // Catch up on the current turn without replacing an older page the reader left open.
-      if (action.type === 'history/loaded' && !onLatestPage()) {
-        dispatch({ type: 'events/observed', events: [...(action.earlier ?? []), action.page].flatMap(page => page.events) });
-      }
-      else dispatch(action);
-    }, () => active, onLatestPage);
-    session.catch((failure: unknown) => {
-      if (active) dispatch({ type: 'notice/changed', notice: failureText(failure) });
-    });
+      if (action.type === 'history/loaded') setHistoryFailure(current => current?.direction === 'latest' ? null : current);
+      dispatch(action);
+    }, () => active, () => historyAfter(stateRef.current) === null);
+    void session.then(stream.settled, stream.settled);
     return () => {
       active = false;
+      stream.settled();
       void session.then((stop) => stop(), () => {});
     };
-  }, [covered, live, taskId, workspaceId]);
+  }, [covered, live, stream, taskId, workspaceId]);
 
+  /** The part of the log that could not be read. The end heals with the next live read; an older or a newer part waits for its reader. */
+  const [historyFailure, setHistoryFailure] = useState<{ why: string; direction: 'older' | 'newer' | 'latest' } | null>(null);
   const loadHistory = async (direction: 'older' | 'newer' | 'latest'): Promise<void> => {
     if (historyRequestRef.current !== null && direction !== 'latest') return;
     const current = stateRef.current;
@@ -390,6 +389,7 @@ export default function AgentTaskScreen({
     historyRequestRef.current = request;
     const isCurrent = () => mountedRef.current && historyRequestRef.current === request;
     setHistoryLoading(true);
+    setHistoryFailure(null);
     followingHistory.current = direction === 'latest';
     try {
       const history = direction === 'latest'
@@ -398,7 +398,7 @@ export default function AgentTaskScreen({
       if (isCurrent()) dispatch({ type: 'history/loaded', ...history, direction });
     }
     catch (failure) {
-      if (isCurrent()) dispatch({ type: 'notice/changed', notice: failureText(failure) });
+      if (isCurrent()) setHistoryFailure({ why: errorMessage(failure), direction });
     }
     finally {
       if (isCurrent()) {
@@ -444,26 +444,19 @@ export default function AgentTaskScreen({
   const unloaded = unloadedTurnIds(state).join(',');
   // After a failed read the messages show as sent rather than staying hidden.
   const [failedTurns, setFailedTurns] = useState('');
-  useEffect(() => {
-    if (unloaded === '') return;
-    let active = true;
-    void Promise.all(unloaded.split(',').map((turnId) => live().getAgentTurn(turnId)))
-      .then((turns) => {
-        if (!active) return;
-        turns.forEach((turn) => dispatch({ type: 'turn/loaded', turn }));
-      })
-      .catch((failure: unknown) => {
-        if (!active) return;
-        setFailedTurns(unloaded);
-        dispatch({ type: 'notice/changed', notice: failureText(failure) });
-      });
-    return () => { active = false; };
-  }, [live, unloaded]);
+  const turnsRead = useBackgroundRead(unloaded !== '' && online, unloaded, async current => {
+    const turns = await Promise.all(unloaded.split(',').map((turnId) => live().getAgentTurn(turnId)))
+      .catch((failure: unknown) => { setFailedTurns(unloaded); throw failure; });
+    if (current()) turns.forEach((turn) => dispatch({ type: 'turn/loaded', turn }));
+  });
 
   // Lifecycle and root-plan updates change durable task/turn facts, including the plan retained
   // beyond the transcript window, so each triggers a re-read.
   const { lifecycleEpoch } = state;
   const latestTurnId = state.task?.mutationClaim?.kind === 'TURN' ? state.task.mutationClaim.ownerId : state.latestTurnId;
+  // Read again when the page comes back, too; until then what was open stays open, with its half-written answer.
+  const pendingApprovals = useMemo(() => readApprovals?.turnId !== latestTurnId ? null
+    : readApprovals.open.filter(({ approvalId }) => !answered.has(approvalId)), [answered, latestTurnId, readApprovals]);
   const repository = workspace === undefined ? null : `${workspace.monitoredOwner}/${workspace.monitoredRepo}`;
   const viewedItem = useRef<AttentionItem | null>(null);
   if (viewedItem.current !== null
@@ -483,25 +476,14 @@ export default function AgentTaskScreen({
     });
   }
   const { status: attentionStatus, onAction: attentionAction } = useAttentionVisit(viewedItem.current);
-  useEffect(() => {
-    if (covered) return;
-    void refreshProjection(latestTurnId).catch((failure: unknown) => {
-      if (mountedRef.current) dispatch({ type: 'notice/changed', notice: failureText(failure) });
-    });
-  }, [covered, refreshProjection, lifecycleEpoch, latestTurnId]);
+  const facts = `${taskId} ${latestTurnId} ${lifecycleEpoch}`;
+  const projectionRead = useBackgroundRead(!covered && online, facts, () => refreshProjection(latestTurnId));
 
-  // Rechecking the same turn on return must keep any partially answered questions mounted.
-  useEffect(() => { setReadApprovals(null); }, [taskId, latestTurnId]);
-  useEffect(() => {
-    if (covered || latestTurnId === null) return;
-    let active = true;
-    void live().readAgentPendingApprovals(taskId, latestTurnId).then((approvals) => {
-      if (active) setReadApprovals(approvals);
-    }).catch((failure: unknown) => {
-      if (active) dispatch({ type: 'notice/changed', notice: failureText(failure) });
-    });
-    return () => { active = false; };
-  }, [covered, live, taskId, latestTurnId, lifecycleEpoch, approvalReads]);
+  const approvalsRead = useBackgroundRead(!covered && online && latestTurnId !== null, `${facts} ${approvalReads}`, async current => {
+    if (latestTurnId === null) return;
+    const open = await live().readAgentPendingApprovals(taskId, latestTurnId);
+    if (current()) setReadApprovals({ turnId: latestTurnId, open });
+  });
 
   // Any ordinary turn can publish a PR, including a turn started outside the PR panel.
   const taskLoaded = state.task !== null;
@@ -532,37 +514,39 @@ export default function AgentTaskScreen({
   const continuationUnfinished = state.task?.developmentContinuationUnfinished ?? false;
   const ciLive = state.task?.developmentCi != null && state.task.developmentCi.status !== 'FINISHED';
   const pollContinuation = (continuationUnfinished || ciLive) && state.task?.state === 'OPEN';
+  const readCi = useRef(async () => {});
   useEffect(() => {
-    if (!pollContinuation) { setCiApprovalState(null); return; }
+    if (!pollContinuation) { setCiApprovalState(null); setCiFailure(null); return; }
     if (covered) return;
-    let active = true;
+    let active = true, misses = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = async () => {
+    const read = readCi.current = async () => {
+      clearTimeout(timer);
+      let title = 'Couldn’t refresh CI activity';
       try {
         const task = await live().getAgentTask(taskId, workspaceId);
         if (!active) return;
         dispatch({ type: 'task/loaded', task });
-        setCiPollingError(null);
         if (task.state !== 'OPEN' || (!task.developmentContinuationUnfinished && (task.developmentCi == null || task.developmentCi.status === 'FINISHED'))) {
           setCiApprovalState(null);
+          setCiFailure(null);
           return;
         }
         const ci = task.developmentCi;
         if (ci?.status === 'ACTIVE' && ci.agentTaskId !== null) {
-          try {
-            const run = await live().getCiAutofixRun(ci.runId);
-            if (!active) return;
-            if (run.id !== ci.runId || run.parentTaskId !== taskId || run.workspaceId !== workspaceId || run.agentTaskId !== ci.agentTaskId) {
-              throw new Error('CI run no longer belongs to this task');
-            }
-            const approvals = run.currentTurnId === null ? [] : await live().readAgentPendingApprovals(ci.agentTaskId, run.currentTurnId);
-            if (active) setCiApprovalState({ runId: ci.runId, approvals, error: null });
-          } catch (failure) {
-            if (active) setCiApprovalState({ runId: ci.runId, approvals: [], error: `Could not load CI approvals. ${failureText(failure)}` });
+          title = 'Couldn’t check whether CI Autofix asks you something';
+          const run = await live().getCiAutofixRun(ci.runId);
+          if (run.id !== ci.runId || run.parentTaskId !== taskId || run.workspaceId !== workspaceId || run.agentTaskId !== ci.agentTaskId) {
+            throw new Error('CI run no longer belongs to this task');
           }
+          const approvals = run.currentTurnId === null ? [] : await live().readAgentPendingApprovals(ci.agentTaskId, run.currentTurnId);
+          if (active) setCiApprovalState({ runId: ci.runId, approvals });
         } else setCiApprovalState(null);
+        misses = 0;
+        if (active) setCiFailure(null);
       } catch (failure) {
-        if (active) setCiPollingError(`Could not refresh CI activity. ${failureText(failure)}`);
+        // The next read comes in five seconds, so one that fails says nothing yet.
+        if (active && ++misses > 2) setCiFailure({ title, why: failureText(failure) });
       }
       if (active) timer = setTimeout(() => { void read(); }, 5000);
     };
@@ -579,9 +563,8 @@ export default function AgentTaskScreen({
       const task = await live().getAgentTask(taskId, workspaceId);
       if (!mountedRef.current) return;
       dispatch({ type: 'task/loaded', task });
-      setCiPollingError(null);
     } catch (failure) {
-      if (mountedRef.current) setCiPollingError(`Could not stop CI Autofix. ${failureText(failure)}`);
+      if (mountedRef.current) dispatch({ type: 'notice/changed', notice: `Could not stop CI Autofix. ${failureText(failure)}` });
     } finally {
       if (mountedRef.current) setCiStopping(false);
     }
@@ -855,7 +838,7 @@ export default function AgentTaskScreen({
 
   const sendToCi = (ciText: string): Promise<void> => runSend(async current => {
     const draft = stateRef.current, ci = draft.task?.developmentCi;
-    if (ci == null || ciSending.current || attachmentPendingRef.current || confirmation !== null || confirming || ciPollingError !== null
+    if (ci == null || ciSending.current || attachmentPendingRef.current || confirmation !== null || confirming || ciFailure !== null
       || ciMessageUnavailable(draft, ciText) !== null) return;
     ciSending.current = true;
     dispatch({ type: 'composer/sending', sending: true });
@@ -1342,6 +1325,19 @@ export default function AgentTaskScreen({
     return pendingApprovals === null && ci.length === 0 ? null : [...pendingApprovals ?? [], ...ci];
   }, [answered, pendingApprovals, currentCiApprovals?.approvals]);
 
+  /** What the page has given up on. Everything else it still tries by itself, and says nothing. */
+  const again = (...reads: ReturnType<typeof useBackgroundRead>[]) => ({ why: reads.find(read => read.failure !== null)?.failure ?? null,
+    onRetry: () => Promise.all(reads.filter(read => read.failure !== null).map(read => read.again())) });
+  const gaveUp = [
+    { title: state.historyPages.length === 0 ? 'Couldn’t open this task' : 'Lost the connection to this task',
+      why: state.connection === 'failed' ? state.connectionDetail ?? '' : null, onRetry: reconnect },
+    { title: 'Couldn’t load more activity', why: historyFailure?.why ?? null, onRetry: async () => historyFailure === null ? undefined : loadHistory(historyFailure.direction) },
+    { title: 'Couldn’t check whether the agent asks you something', ...again(approvalsRead) },
+    { title: ciFailure?.title ?? '', why: ciFailure?.why ?? null, onRetry: () => readCi.current() },
+    { title: 'Couldn’t load your automation settings', ...again(defaultsRead) },
+    { title: 'Couldn’t refresh this task', ...again(projectionRead, turnsRead) },
+  ].find(({ why }) => why !== null) ?? null;
+
   // Stop shows at the press. The reply, and then the end of the turn, only confirm it.
   const stopping = state.turn !== null && state.turn.id === stoppingTurn && state.turn.cancellationRequestedAt === null
     ? { ...state, turn: { ...state.turn, cancellationRequestedAt: state.turn.createdAt } } : state;
@@ -1361,6 +1357,7 @@ export default function AgentTaskScreen({
     )}
     <AgentTaskBody
       state={shown}
+      failure={gaveUp}
       attentionStatus={attentionStatus}
       headerAction={headerAction}
       submissionBlocked={automationBlocked}
@@ -1380,10 +1377,11 @@ export default function AgentTaskScreen({
       onFollowHistory={(following) => {
         const resumed = following && !followingHistory.current;
         followingHistory.current = following;
+        // At the end no other part is missed.
+        if (following) setHistoryFailure(null);
         if (resumed && stateRef.current.lastSequence > (stateRef.current.events.at(-1)?.sequence ?? 0)) void loadHistory('latest');
       }}
       pendingApprovals={conversationApprovals}
-      ciApprovalError={currentCiApprovals?.error}
       models={models}
       provider={provider}
       providerStatus={providerStatus}
@@ -1451,7 +1449,7 @@ export default function AgentTaskScreen({
       pullRequestLoading={pullRequestLoading}
       pullRequestChecked={pullRequestChecked.current}
       hasChanges={hasChanges}
-      ciPollingError={ciPollingError}
+      ciUnread={ciFailure !== null}
       ciSubmissionBlocked={confirmation !== null || confirming}
       onRefreshPullRequests={canRefreshPullRequests ? () => {
         setPullRequestRefresh((revision) => revision + 1);

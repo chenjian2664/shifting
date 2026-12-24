@@ -34,7 +34,7 @@ import StartedWith from './StartedWith';
 import { errorMessage } from '../errorMessage';
 import { useTimeLeft } from '../useNow';
 import { stepTime } from '../home/today';
-import { Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner, Textarea, type ContextLogLine } from '@shifting/ui/slate';
+import { Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner, Textarea, useWaiting, type ContextLogLine } from '@shifting/ui/slate';
 import { useListMotion } from '@shifting/ui/lists';
 import { MEMORY_CHANGED } from '../memory/model';
 import type { AgentIssueSourceDto,AgentApprovalDecision,AgentAttachmentDto,AgentPendingApprovalDto,AgentQueuedInputDto,AgentStreamConnectionState,AgentTurnDto,AssistantSuggestionDto,ModelOptionDto,ModelProviderDto } from '../types';
@@ -1567,7 +1567,7 @@ export function AgentConversation({
   turns, agent, repository, durableTurns, durableTurnsLoading = false, models, now, scroll, connection, running, activeTurn, activeTurnId = activeTurn?.id, waiting, gap = false, pendingMessage = null,
   activityChoice, turnChoice, onToggleTurn, onToggleActivity, onDecide,
   previews = {}, agentLabels = {}, pendingApprovals = [], generatedTurnIds, generatedBranch,
-  onOpenAgent, children, transcriptFooter, turnFooter, turnRequest, localReview, discussions, reviewRequests, issueSource, jiraSource, onOpenReview, onOpenDiscussion, onSelectPassage, discussionBusy, focusedDiscussion, onHoverDiscussion, label = 'Task transcript',
+  onOpenAgent, children, transcriptFooter, turnFooter, turnRequest, localReview, discussions, reviewRequests, issueSource, jiraSource, onOpenReview, onOpenDiscussion, onSelectPassage, discussionBusy, focusedDiscussion, onHoverDiscussion, label = 'Task transcript', empty = <div className="agt-empty">No activity yet.</div>,
   workspaceId, workItem, asking, planTurnId = null,
 }: {
   turns: TranscriptTurn[];
@@ -1620,6 +1620,8 @@ export function AgentConversation({
   jiraSource?: JiraTaskSource | null;
   onOpenReview?: (target: ReviewRequestTarget) => void;
   label?: string;
+  /** What stands in a log without anything in it. */
+  empty?: React.ReactNode;
   /** The workspace whose memory a Remembered row's Undo changes; without it the rows show no Undo. */
   workspaceId?: string | null;
   workItem?: TaskWorkItem | null;
@@ -1637,7 +1639,9 @@ export function AgentConversation({
   const unbegun = newest !== undefined && newest.startedAt === null && newest.endedAt === null && newest.blocks.length === 0 && newest.answer === null;
   // Picked per log, not per live line: the line remounts as it moves between turns.
   const [critter] = useState(randomCritter);
-  const liveLabel = connection !== 'open' || gap ? 'Reconnecting…'
+  // A short hiccup heals by itself, so it says nothing.
+  const reconnecting = useWaiting(connection === 'reconnecting' || gap, 2000), lost = reconnecting || connection === 'failed';
+  const liveLabel = lost ? reconnecting ? 'Reconnecting…' : 'Disconnected'
     : pending !== null ? pending.unconfirmed ? 'Checking acceptance…' : 'Sending…'
     : waiting ? 'Waiting for approval'
       // The task is at work and this record has ended, so the next turn is starting and its own record is on its way.
@@ -1649,7 +1653,7 @@ export function AgentConversation({
   const inHead = pending !== null || unbegun;
   // A pending send stays visible while returning from older history; other live work belongs to the latest page.
   const liveActivity = (running || pending !== null) && (scroll.after === null || pending !== null)
-    && <LiveActivity label={inHead ? null : liveLabel} animated={!waiting && connection === 'open' && !gap} critter={critter} />;
+    && <LiveActivity label={inHead ? null : liveLabel} animated={!waiting && !lost} critter={critter} />;
   /** The turn whose message has a screen of room under it. */
   const room = useRef<string | null>(null);
   // Nothing folds under someone who reads further up: a turn that ends meanwhile stays open.
@@ -1681,11 +1685,13 @@ export function AgentConversation({
     // Pressed with a key the button goes with the keyboard on it, which then stays in the log.
     (field ?? (document.activeElement?.closest('.agt-latest') == null ? null : transcriptRef.current))?.focus({ preventScroll: true });
   };
-  /** Requests that have no place in the log, such as a subagent's, stand at its end. One whose own line is still on its way waits for it. */
-  const unplaced = scroll.after !== null ? [] : pendingApprovals.filter(({ approvalId, taskId, occurredAt }) => {
-    if (turns.some(turn => turn.blocks.some(block => block.kind === 'approval' && block.approvalId === approvalId))) return false;
+  const missing = scroll.after !== null ? []
+    : pendingApprovals.filter(({ approvalId }) => !turns.some(turn => turn.blocks.some(block => block.kind === 'approval' && block.approvalId === approvalId)));
+  const overdue = useWaiting(missing.length > 0, 5000);
+  /** Requests that have no place in the log, such as a subagent's, stand at its end. One whose own line is still on its way waits for it a while. */
+  const unplaced = missing.filter(({ approvalId, taskId, occurredAt }) => {
     const last = scroll.events.findLast(event => event.taskId === taskId);
-    return connection !== 'open' || gap || last === undefined || Date.parse(last.occurredAt) > Date.parse(occurredAt)
+    return lost || overdue || last === undefined || Date.parse(last.occurredAt) > Date.parse(occurredAt)
       || scroll.events.some(event => event.type === 'approval_requested' && event.payload.approvalId === approvalId);
   });
   const undo = useMemo(() => workspaceId == null ? null : async (memoryId: string): Promise<void> => {
@@ -1711,7 +1717,7 @@ export function AgentConversation({
           </div>
         )}
         {turns.length === 0 && pending === null && connection !== 'connecting'
-          ? <div className="agt-empty">No activity yet.</div>
+          ? empty
           : turns.map((turn, index) => {
             const id = turnKey(turn.turnId);
             const open = turnChoice[id] ?? (turn.endedAt === null || turn.answer === null || keptOpen.includes(id));

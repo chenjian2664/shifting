@@ -168,6 +168,7 @@ export type AgentTaskAction =
   | { type: 'message/cleared' }
   | { type: 'message/unconfirmed' }
   | { type: 'notice/changed'; notice: string | null }
+  | { type: 'history/failed' }
   | { type: 'queue/loaded'; queue: AgentQueuedInputDto[] }
   | { type: 'queue/upserted'; input: AgentQueuedInputDto }
   | { type: 'queue/removed'; queuedInputId: string }
@@ -223,6 +224,9 @@ export function agentTaskReducer(state: AgentTaskState, action: AgentTaskAction)
       return { ...state, turns: { ...state.turns, [action.turn.id]: action.turn } };
     case 'connection/changed':
       return { ...state, connection: action.state, connectionDetail: action.detail ?? null };
+    case 'history/failed':
+      // Something came that the log does not hold yet. The session reads again until it does.
+      return { ...state, gap: true };
     case 'attachments/added':
       return { ...state, attachments: [...state.attachments, ...action.attachments] };
     case 'attachments/removed':
@@ -526,7 +530,7 @@ async function starting<T>(work: Promise<T>, dispatch: (action: AgentTaskAction)
     return await work;
   }
   catch (failure) {
-    if (isActive()) dispatch({ type: 'connection/changed', state: 'failed' });
+    if (isActive()) dispatch({ type: 'connection/changed', state: 'failed', detail: errorMessage(failure) });
     throw failure;
   }
 }
@@ -559,7 +563,9 @@ export async function startAgentConversationSession(
   const noop = (): void => {};
   let recent = await starting(readRecentAgentHistory(bridge, taskId), dispatch, isActive);
   if (!isActive()) return noop;
-  dispatch({ type: 'history/loaded', ...recent, direction: 'latest' });
+  // An older page the reader left open stays, and only the current turn catches up.
+  dispatch(isLivePage() ? { type: 'history/loaded', ...recent, direction: 'latest' }
+    : { type: 'events/observed', events: [...recent.earlier, recent.page].flatMap(page => page.events) });
   if (!subscribe) {
     dispatch({ type: 'connection/changed', state: 'open' });
     return noop;
@@ -583,8 +589,8 @@ export async function startAgentConversationSession(
       if (!stopped && isActive() && isLivePage()) dispatch({ type: 'history/loaded', ...latest, direction: 'latest' });
       retryDelay = 1000;
     }
-    catch (failure) {
-      if (!stopped && isActive()) dispatch({ type: 'notice/changed', notice: errorMessage(failure) });
+    catch {
+      if (!stopped && isActive()) dispatch({ type: 'history/failed' });
       dirty = true;
       delay = retryDelay;
       retryDelay = Math.min(retryDelay * 2, 5000);

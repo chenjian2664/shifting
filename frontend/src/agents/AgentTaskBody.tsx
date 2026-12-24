@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Loading, Spinner } from '@shifting/ui/slate';
+import { Failure, Loading, useWaiting } from '@shifting/ui/slate';
 import McpServerPicker from './McpServerPicker';
-import { Archive, ArchiveRestore, CircleCheck, CodeXml, FileDiff, Pin, PinOff, SquarePen } from 'lucide-react';
+import { Archive, ArchiveRestore, CircleCheck, CloudOff, CodeXml, FileDiff, Pin, PinOff, SquarePen } from 'lucide-react';
 import React, { useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import '../css/agents.css';
 import type { IdeUnsavedChanges } from '../ide/contracts';
@@ -90,31 +90,6 @@ import { taskArchived } from './taskStatus';
 import { activeAgents, currentPlan, projectAgents, projectTranscript, settleFinalTurn, withApprovalAuthority, type PlanStep, type TranscriptTurn } from './transcript';
 import { contextLine, taskLog } from '../home/taskActivity';
 
-const CONNECTION_TEXT: Record<string, string> = {
-  connecting: 'Connecting — loading task history…',
-  open: 'Live',
-  failed: 'Disconnected',
-};
-
-/**
- * The task's name, and the control that changes it: click to edit, Enter or blur to keep, Escape
- * to drop. While the background naming request runs, the title is a compact first-message
- * fallback and reads as provisional.
- */
-/**
- * What the connection strip says.
- *
- * Reconnecting names the sequence it is resuming from, because "catching up" without a resume
- * point asks the user to take the claim that nothing was lost on faith.
- */
-function connectionText(state: AgentTaskState): string {
-  if (state.connection === 'reconnecting') {
-    return `Reconnecting — catching up from event ${state.lastSequence}. Nothing is lost.`;
-  }
-  const text = CONNECTION_TEXT[state.connection] ?? state.connection;
-  return state.connectionDetail === null ? text : `${text} — ${state.connectionDetail}`;
-}
-
 const STATUS_LABELS: Record<AgentRuntimeStatus, string> = {
   loading: 'Connecting',
   idle: 'Idle',
@@ -179,7 +154,7 @@ function DraftControls({ composer, children }: { composer: TaskDraft; children: 
 
 /** The task view renders supplied task state; AgentTaskScreen owns its stream, actions, and clock. */
 export function AgentTaskBody({
-  state, models, onSend: send, onCancel, onComplete, onDecide, composer, onCompose, onSelectModel, onSelectMcpServers,
+  state, failure = null, models, onSend: send, onCancel, onComplete, onDecide, composer, onCompose, onSelectModel, onSelectMcpServers,
   discussions, onSelectPassage, onOpenDiscussion, onJumpToPassage, onHoverDiscussion, discussionFocus,
   onStopServer, onMarkFailed, onRename, onArchive, composerRef,
   provider = '',
@@ -203,8 +178,7 @@ export function AgentTaskBody({
   pullRequestLoading = false,
   pullRequestChecked = false,
   hasChanges = false,
-  ciPollingError = null,
-  ciApprovalError = null,
+  ciUnread = false,
   ciSubmissionBlocked = false,
   ciStopping = false,
   onStopCi = () => {},
@@ -254,6 +228,8 @@ export function AgentTaskBody({
   /** The task's accepted automation, null while it loads; absent for a task without automation. */
   automation?: DevelopmentAutomationDto | null;
   headerAction?: React.ReactNode;
+  /** What the page has given up on; what it still tries by itself it doesn't tell. */
+  failure?: { title: string; why: string | null; onRetry: () => Promise<unknown> } | null;
   attentionStatus?: string;
   submissionBlocked?: boolean;
   onAskAgent?: (comment: DiffAgentComment) => Promise<void>;
@@ -333,8 +309,8 @@ export function AgentTaskBody({
   pullRequestChecked?: boolean;
   /** Whether the task's checkout holds changes, for the pill that opens them. */
   hasChanges?: boolean;
-  ciPollingError?: string | null;
-  ciApprovalError?: string | null;
+  /** What CI Autofix does could not be read, so nothing is sent to it. */
+  ciUnread?: boolean;
   ciSubmissionBlocked?: boolean;
   /** CI Autofix watches the pull request beside the task; this stops its current run. */
   ciStopping?: boolean;
@@ -578,6 +554,10 @@ export function AgentTaskBody({
   const pin = task === null ? null : { key: `task:${task.id}`, title: task.title, reference: 'Task', target: { kind: 'task' as const, workspaceId: task.workspaceId, taskId: task.id } };
   const pinned = usePinnedItems().some(item => item.key === pin?.key);
   useUsedName(pin?.key ?? null, { type: 'TASK', title: pin?.title ?? '', repo: repository, reasonLabel: 'Task' });
+  // A short hiccup heals by itself, so it says nothing.
+  const lost = useWaiting(state.connection === 'reconnecting' || state.gap, 2000);
+  /** Nothing of the task could be read, so its page has nothing else to show. */
+  const unread = state.connection === 'failed' && state.historyPages.length === 0;
   const needsYou = question !== null || waiting;
   const taskStatus = needsYou ? 'needs-you' as const : status === 'running' ? 'running' as const : null;
   const taskChoices = taskMenu(state, { pinned, onPin: pin === null ? undefined : () => setPinned(pin, !pinned), onRename: onRename === undefined ? undefined : rename.start,
@@ -593,6 +573,7 @@ export function AgentTaskBody({
     marks={<>
       <SplitChips taskId={task?.id} links={linkedWork.links} incoming={linkedWork.incoming} onShowSplits={() => showPullRequest()} />
       {attentionStatus && <span className="attention-visit-status" role="status">{attentionStatus}</span>}
+      {lost && <span className="task-bar__lost" role="img" aria-label="Reconnecting" title="No connection to this task. Shifting keeps trying, and nothing is lost."><CloudOff aria-hidden="true" /></span>}
     </>} />;
   return (
     <PendingReviewComments value={{ target: taskPr, comments: pullRequestPendingComments, onChange: onPullRequestPendingCommentsChange }}>
@@ -600,14 +581,6 @@ export function AgentTaskBody({
       <div className="agt-body" onClickCapture={selectPullRequestTab}>
       <section className="agt-task-column" aria-label="Agent conversation" hidden={!talkShown}>
       {bar}
-      {/* Only connection states needing attention take space in the conversation. */}
-      {((state.connection !== 'open' && state.connection !== 'connecting') || state.gap) && (
-        <div className={`agt-conn is-${state.connection}`}>
-          {state.connection === 'reconnecting' && <Spinner />}
-          {connectionText(state)}
-          {state.gap ? ' — waiting for a missing event' : ''}
-        </div>
-      )}
       {state.notice !== null && <div className="agt-notice" role="alert">{state.notice}</div>}
 
       <AgentConversation
@@ -632,14 +605,13 @@ export function AgentTaskBody({
               {' — Send, queued messages, and Complete unlock when every agent and command finishes.'}
             </div>
           )}
-        </>}>
+        </>}
+        empty={unread && failure !== null ? <Failure {...failure} /> : undefined}>
       {/* Bounded: the status and turn state change a handful of times, streamed text never lands here. */}
       <div className="agt-status" role="status" aria-live="polite">{statusText}</div>
 
+      {failure !== null && !unread && <Failure line {...failure} />}
       {terminal && state.task !== null && <TerminalSummary task={state.task} repository={repository} onCleanup={onCleanup} />}
-
-      {(automationActive || currentCi != null) && ciPollingError !== null && <div className="agt-notice" role="alert">{ciPollingError}</div>}
-      {(automationActive || currentCi != null) && ciApprovalError !== null && <div className="agt-notice" role="alert">{ciApprovalError}</div>}
 
       {currentCi?.status === 'PAUSED' && currentCi.canMessage && currentCi.summary !== null
         && <div className="agt-barrier" role="status">
@@ -711,7 +683,7 @@ export function AgentTaskBody({
               stopTitle={automationActive ? 'Stops automation and keeps this task open after its agents stop' : undefined}
               stopping={state.turn?.cancellationRequestedAt != null}
               disabled={status === 'closing' || state.connection === 'connecting'}
-              sendEnabled={routedToCi ? ciUnavailable === null && ciPollingError === null && !ciSubmissionBlocked : canSend(state, text) && !submissionBlocked}
+              sendEnabled={routedToCi ? ciUnavailable === null && !ciUnread && !ciSubmissionBlocked : canSend(state, text) && !submissionBlocked}
               steerEnabled={!routedToCi && canSteer(state, text) && !steerImageBlocked} queueEnabled={!routedToCi && canQueue(state, text) && !queueImageBlocked && !submissionBlocked}
               connection={state.connection} closing={status === 'closing'}
               composerRef={composerRef}

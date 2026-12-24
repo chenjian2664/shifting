@@ -107,8 +107,9 @@ describe('the unified review conversation', () => {
     expect(render({ events: [...props.events, running] }).match(/>Running npm test<\/span>/g)).toHaveLength(1);
     expect(liveLine({ events: [...props.events, running] })).not.toContain('Running npm test');
     expect(liveLine({ events: [...props.events, command] })).toContain('agt-critter is-moving');
-    expect(liveLine({ connection: 'reconnecting' })).toContain('>Reconnecting…</span>');
-    expect(liveLine({ connection: 'reconnecting' })).not.toContain('is-walking');
+    expect(liveLine({ connection: 'reconnecting' })).not.toContain('>Reconnecting…</span>');
+    expect(liveLine({ connection: 'failed' })).toContain('>Disconnected</span>');
+    expect(liveLine({ connection: 'failed' })).not.toContain('is-moving');
     expect(liveLine({ review: { ...props.review, pendingApprovals: 1 } })).toContain('>Waiting for approval</span>');
     expect(liveLine({ review: { ...props.review, pendingApprovals: 1 } })).not.toContain('is-walking');
     expect(liveLine({ review: reviewFixture() })).toBeUndefined();

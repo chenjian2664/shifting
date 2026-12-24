@@ -179,7 +179,8 @@ async function deliveryResult(outcome: 'ready' | 'draft' | 'sync failure', publi
     await settle();
 
     notify({ subscriptionId: 'delivery', taskId: task.id, kind: 'state', state: 'reconnecting' });
-    await until(() => host.textContent?.includes('Reconnecting') === true, 'Connection loss must remain visible');
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    await until(() => host.querySelector('.task-bar [aria-label="Reconnecting"]') !== null, 'Connection loss must remain visible');
     assert(host.querySelector('.agt-barrier')?.textContent?.includes(checkWait) === true, 'Reconnect must retain the last coordinator check-wait reason');
     emit('DEVELOPMENT_AUTOMATION_UPDATED', 'Synchronizing source worktree');
     await until(() => host.querySelector('.agt-barrier')?.textContent?.includes('Synchronizing source worktree') === true, 'Fresh progress must replace the older check wait');

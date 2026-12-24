@@ -279,10 +279,11 @@ describe('agent task layout', () => {
   });
 
   it('says a task that could not be opened cannot open, rather than Connecting forever', () => {
-    const missing = body({ task: null, connection: 'failed', notice: 'agent task not found: t-9' });
+    const missing = renderBody({ task: null, connection: 'failed' }, { failure: { title: 'Couldn’t open this task', why: 'agent task not found: t-9', onRetry: async () => {} } });
     expect(missing).toContain('>Couldn’t open<');
     expect(missing).toContain('agent task not found: t-9');
     expect(missing).not.toContain('Connecting');
+    expect(missing).not.toContain('No activity yet.');
   });
 
   it('settles the final displayed turn when a terminal task lacks its old turn-end event', () => {
@@ -1436,10 +1437,13 @@ describe('agent task detail', () => {
     expect(liveLine([...start, read])).not.toContain('DEVELOPMENT.md');
     expect(body({ ...state, events: start, turn: turn('ACCEPTED') })).toContain('>Starting…</span>');
     expect(body({ ...state, events: start, turn: turn('RUNNING', { cancellationRequestedAt: '2026-08-20T10:00:02Z' }) })).toContain('>Stopping…</span>');
-    expect(body({ ...state, events: start, connection: 'reconnecting' })).toContain('>Reconnecting…</span>');
-    expect(body({ ...state, events: start, connection: 'reconnecting' })).not.toContain('agt-critter is-moving');
-    expect(body({ ...state, events: start, gap: true })).toContain('>Reconnecting…</span>');
-    expect(body({ ...state, events: start, gap: true })).not.toContain('agt-critter is-moving');
+    // A hiccup heals by itself, so it says nothing until it has lasted.
+    for (const hiccup of [{ connection: 'reconnecting' as const }, { gap: true }]) {
+      expect(body({ ...state, events: start, ...hiccup })).not.toContain('>Reconnecting…</span>');
+      expect(body({ ...state, events: start, ...hiccup })).toContain('agt-critter is-moving');
+    }
+    expect(body({ ...state, events: start, connection: 'failed' })).toContain('>Disconnected</span>');
+    expect(body({ ...state, events: start, connection: 'failed' })).not.toContain('agt-critter is-moving');
     expect(body({ ...state, events, turn: turn('COMPLETED', { endedAt: '2026-08-20T10:00:12Z' }) })).not.toContain('class="agt-live"');
     expect(body({ ...state, events: start, historyPages: [{ events: start, firstSequence: start[0]?.sequence ?? null, lastSequence: start.at(-1)?.sequence ?? null, beforeCursor: null, afterCursor: 'newer', latestSequence: 20 }] })).not.toContain('class="agt-live"');
   });
@@ -1956,19 +1960,11 @@ describe('agent task detail', () => {
     expect(body({ connection: 'open' })).toContain('placeholder="Send a follow-up…"');
   });
 
-  it('keeps a healthy connection out of the header and conversation', () => {
-    const open = body({ connection: 'open' });
-    expect(open).not.toContain('class="agt-conn ');
-    expect(open).not.toContain('aria-label="Live"');
-  });
-
-  it('says it is reconnecting, from where, without claiming anything was lost', () => {
-    const markup = body({ connection: 'reconnecting', lastSequence: 214 });
-
-    expect(markup).toContain('agt-conn is-reconnecting');
-    // The resume point is the load-bearing part: 'catching up' alone asks for faith.
-    expect(markup).toContain('catching up from event 214');
-    expect(markup).toContain('Nothing is lost');
+  it('keeps the connection out of the header and the conversation while it is well or heals by itself', () => {
+    for (const state of [{ connection: 'open' as const }, { connection: 'reconnecting' as const }, { connection: 'open' as const, gap: true }]) {
+      expect(body(state)).not.toContain('task-bar__lost');
+      expect(body(state)).not.toContain('role="alert"');
+    }
   });
 
   it('offers a decision on a pending approval and none on a settled one', () => {
@@ -1985,12 +1981,10 @@ describe('agent task detail', () => {
     expect(markup).toContain('cwd: workspaces/riley-repository');
   });
 
-  it('surfaces a held gap and a terminal error instead of a silent hole', () => {
-    expect(body({ connection: 'open', gap: true })).toContain('waiting for a missing event');
-
-    const failed = body({ connection: 'failed', connectionDetail: 'stream refused with status 404' });
-    expect(failed).toContain('agt-conn is-failed');
-    expect(failed).toContain('status 404');
+  it('gives a way on where the page has given up, and shows a terminal error', () => {
+    const failed = renderBody({ events, connection: 'failed', historyPages: [{ events, firstSequence: 1, lastSequence: events.length, beforeCursor: null, afterCursor: null, latestSequence: events.length }] },
+      { failure: { title: 'Lost the connection to this task', why: 'stream refused with status 404', onRetry: async () => {} } });
+    expect(failed).toMatch(/class="slate-state is-line" role="alert">[^]*Lost the connection to this task[^]*status 404[^]*Try again/);
 
     const errored = body({ events, connection: 'open' });
     expect(errored).toContain('agt-error');

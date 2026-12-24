@@ -248,30 +248,6 @@
   text-decoration: none;
 }
 
-/* A full-width banner under the header, as the design draws reconnecting. */
-.agt-conn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--font-size-sm);
-  padding: var(--space-1-5) var(--space-6);
-  border-bottom: 1px solid var(--border);
-  background: var(--fill);
-  color: var(--muted-foreground);
-}
-
-.agt-conn.is-reconnecting {
-  border-color: color-mix(in oklab, var(--warning) 40%, transparent);
-  background: var(--warning-subtle);
-  color: var(--warning-text);
-}
-
-.agt-conn.is-failed {
-  border-color: color-mix(in oklab, var(--destructive) 40%, transparent);
-  background: var(--destructive-subtle);
-  color: var(--destructive);
-}
-
 .agt-transcript {
   display: flex;
   flex-direction: column;
