@@ -19,8 +19,7 @@ import { publishWorkCount } from './home/workCount';
 import { placeLabel, RailPlaces, RailTools, railPlaces } from './RailPlaces';
 import WorkspaceBar from './workspaces/WorkspaceBar';
 import { loadPinned, openPinned, PINNED_CHANGED, setPinned, type PinnedItem } from './home/pinned';
-import { ZOOM_REFERENCE } from './githubReference';
-import { OPEN_AS_PAGE, saveWorkListOpening } from './workListOpening';
+import { OPEN_AS_PAGE } from './workListOpening';
 import type { WorkspaceDto } from './types';
 import type { WorkspaceTab } from './workspaces/model';
 
@@ -278,25 +277,21 @@ describe('global pinned items', () => {
     expect(markup).toContain('<p class="slate-wnav-empty">No work yet.</p>');
   });
 
-  it('opens a pin as the page beside the list unless Card is chosen', () => {
-    const { dispatchEvent, values } = storage();
+  it('opens a pin as the page beside the list', () => {
+    const { dispatchEvent } = storage();
     const issue: PinnedItem = { key: 'owner/repository#5', title: 'Connector issue', target: { kind: 'issue', repo: 'owner/repository', number: 5, workspaceId: 'ws-2' } };
     const jira: PinnedItem = { key: 'jira:cloud:6', title: 'Connector ticket', target: { kind: 'jira', connectionId: 'connection', cloudId: 'cloud', issueId: '6' } };
     const review: PinnedItem = { key: 'review:review-1', title: 'Local review', target: { kind: 'review', workspaceId: 'ws-3', reviewId: 'review-1' } };
-    for (const opening of ['page', 'card'] as const) {
-      saveWorkListOpening(opening);
-      expect(values.get('shifting.work-list-opening')).toBe(opening);
-      for (const item of [pull, issue, jira, task, review]) {
-        setPinned(item, true);
-        const restored = loadPinned().find(candidate => candidate.key === item.key);
-        expect(restored).toBeDefined();
-        if (restored === undefined) throw new Error('Pin was not restored');
-        openPinned(restored);
-        const event = dispatchEvent.mock.calls.at(-1)?.[0] as CustomEvent;
-        expect(event.type).toBe(opening === 'page' ? OPEN_AS_PAGE : ZOOM_REFERENCE);
-        expect(event.detail).toEqual(item.target.kind === 'jira' ? { ...item.target, start: false } : item.target);
-        expect(window.location.hash).toBe('#/');
-      }
+    for (const item of [pull, issue, jira, task, review]) {
+      setPinned(item, true);
+      const restored = loadPinned().find(candidate => candidate.key === item.key);
+      expect(restored).toBeDefined();
+      if (restored === undefined) throw new Error('Pin was not restored');
+      openPinned(restored);
+      const event = dispatchEvent.mock.calls.at(-1)?.[0] as CustomEvent;
+      expect(event.type).toBe(OPEN_AS_PAGE);
+      expect(event.detail).toEqual(item.target.kind === 'jira' ? { ...item.target, start: false } : item.target);
+      expect(window.location.hash).toBe('#/');
     }
   });
 

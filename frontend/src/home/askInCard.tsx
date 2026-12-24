@@ -92,7 +92,8 @@ export function AskProvider({ enabled = true, viewer, children }: { enabled?: bo
   useEffect(() => {
     if (!away) return;
     const back = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"], .zoom-card') !== null) return;
+      if (event.key !== 'Escape' || event.defaultPrevented
+        || [...document.querySelectorAll('[role="dialog"][aria-modal="true"], .zoom-card')].some(layer => layer.checkVisibility())) return;
       event.preventDefault();
       actions.leave();
     };

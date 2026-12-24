@@ -274,8 +274,10 @@ async function expandedIssueBesideWorkList(): Promise<void> {
     const toggle = element<HTMLButtonElement>('.window-bar .work-toggle');
     toggle.click();
     await until(() => document.querySelector('.app-sidebar') === null, 'The work list folds');
+    zoomReference({ kind: 'jira', connectionId: 'connection', cloudId: 'site', issueId: ticket.id });
+    await until(() => ticketLayer()?.classList.contains('is-page') === true, 'A ticket fills the app');
     zoomReference({ kind: 'issue', repo: 'owner/repository', number: issue.number, workspaceId: 'workspace' });
-    await until(() => document.querySelector('.issues-detail.zoom-card h1') !== null, 'The issue opens');
+    await until(() => document.querySelector('.issues-detail.zoom-card h1') !== null, 'The issue opens over it');
     const card = element('.issues-detail.zoom-card');
     button('Enter full screen', card).click();
     await until(() => card.classList.contains('is-full'), 'The issue expands');
@@ -337,7 +339,6 @@ async function pageBesideTheApp(): Promise<void> {
     // Full size beside the folded column, the page's toolbar, a window drag area, runs under the window row. Electron takes drag areas
     // in page order, so one after a button that covers it turns the button's clicks into window drags.
     if (document.querySelector('.browser-workspace.is-banded') === null) element<HTMLButtonElement>('.work-toggle').click();
-    element<HTMLButtonElement>('.inapp-browser__size').click();
     await until(() => document.querySelector('.browser-workspace.is-banded .inapp-browser-overlay:not(.is-zoomed)') !== null, 'The page fills the app');
     for (const control of element('.window-bar').querySelectorAll('button')) {
       const box = control.getBoundingClientRect();
@@ -396,9 +397,9 @@ async function ticketLinksOverThePage(): Promise<void> {
     assert(ticketLayer() === first && !onTop(first), 'The ticket waits under the issue');
 
     zoomCard()?.querySelector<HTMLAnchorElement>(`a[href="${jiraIssue.url}"]`)?.click();
-    await until(() => onTop(ticketLayer()), 'The Jira link brought the ticket back to the top');
+    await until(() => onTop(ticketLayer()) && zoomCard() === null, 'The Jira link went back to the ticket under the issue');
     assert(lookups.join() === 'ENG-1007' && opened.length === 0, 'The link resolved its key instead of opening the web page');
-    assert(document.querySelectorAll('.ticket-page').length === 1 && zoomCard() !== null, 'It opens once, and the issue stays behind it');
+    assert(document.querySelectorAll('.ticket-page').length === 1 && ticketLayer() === first, 'It is the same page, not a second copy');
     await until(() => ticketLayer()?.querySelector('textarea') != null, 'The ticket shows');
     const reply = ticketLayer()?.querySelector<HTMLTextAreaElement>('textarea');
     assert(reply !== null && reply !== undefined, 'The ticket layer takes comments');
@@ -412,21 +413,19 @@ async function ticketLinksOverThePage(): Promise<void> {
     assert(onTop(document.querySelector('.inapp-browser')) && document.querySelector('dialog:modal') === null, 'The web page is drawn above every layer');
     document.querySelector<HTMLButtonElement>('.inapp-browser__back-to-app')?.click();
     await until(() => document.querySelector('.inapp-browser-overlay') === null, 'Returned from the Jira web page');
-    assert(onTop(ticketLayer()) && zoomCard() !== null, 'Returning keeps the ticket above the issue');
-    assert(count() === 1, `Coming back from the web page reads the agenda again: ${count()}`);
+    assert(onTop(ticketLayer()), 'Returning shows the ticket');
+    assert(count() === 2, `Coming back from the web page reads the agenda again: ${count()}`);
     ticketLayer()?.querySelector<HTMLAnchorElement>('.md-reference')?.click();
-    await until(() => onTop(zoomCard()), 'The issue came back to the top');
-    assert(document.querySelectorAll('.issues-detail.zoom-card').length === 1 && document.querySelector('dialog:modal') === null,
-      'Reopening an open issue brings it forward instead of opening it twice');
+    await until(() => onTop(zoomCard()), 'The issue opens over the ticket again');
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await until(() => zoomCard() === null, 'Escape closed the issue');
     assert(onTop(ticketLayer()), 'Escape closes only the top layer');
-    assert(count() === 2, `Closing a layer reads the agenda again, once: ${count()}`);
+    assert(count() === 3, `Closing a layer reads the agenda again, once: ${count()}`);
 
-    ticketLayer()?.querySelector<HTMLButtonElement>('button[aria-label="Close ticket"]')?.click();
-    await until(() => ticketLayer() === null, 'The ticket layer closed');
-    assert(onTop(document.querySelector('.mw-bar h1')), 'Closing every layer leaves My work');
+    element<HTMLButtonElement>('.window-bar [aria-label="Back"]').click();
+    await until(() => ticketLayer()?.checkVisibility() !== true, 'Back leaves the ticket');
+    assert(onTop(document.querySelector('.mw-bar h1')), 'Under every layer is My work');
   }); }
   finally { window.removeEventListener(AGENDA_CHANGED, returned); }
 }

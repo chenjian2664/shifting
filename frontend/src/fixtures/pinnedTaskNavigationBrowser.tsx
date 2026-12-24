@@ -19,17 +19,16 @@ import { refreshRunningTasks } from '../agents/RunningTasks';
 import type { RunningTask } from '../agents/runningTaskModel';
 import { setPinned } from '../home/pinned';
 import type { Bridge, WindowState, WorkspaceDto } from '../types';
-import { saveWorkListOpening } from '../workListOpening';
 import { workspaceFixture } from '../workspaces/fixtures/workspace';
 import { assert, until, element, settle, workRow } from './harness';
 import '../css/base.css';
 
-const taskLayer = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Task"]');
+// A page that was left stays ready, out of sight.
+const taskLayer = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-label="Task"]')].find(layer => layer.checkVisibility()) ?? null;
 const recent = () => window.location.hash === '#/recent' ? document.querySelector('.rc-page h1') : null;
 
 export async function run(): Promise<{ name: string }[]> {
   window.localStorage.clear();
-  saveWorkListOpening('card');
   const workspace = workspaceFixture();
   const preview = createPreviewBridge(workspace.id);
   const taskId = preview.events[0].taskId;
@@ -83,32 +82,27 @@ export async function run(): Promise<{ name: string }[]> {
   const openPin = (label: string): void => {
     workRow(label, element('section[aria-label="Pinned"]'), `Saved pin is visible: ${label}`).click();
   };
-  const closeTask = (): void => {
-    const close = taskLayer()?.querySelector<HTMLButtonElement>('[aria-label="Close task"]');
-    assert(close !== null && close !== undefined, 'The task dialog can close');
-    close.click();
-  };
+  const closeTask = (): void => element<HTMLButtonElement>('.window-bar [aria-label="Back"]').click();
   const assertOrigin = (): void => {
     assert(window.location.hash === '#/recent' && recent() !== null, 'Opening a pinned task retains Recent instead of navigating to Workspaces');
     assert(document.querySelector('.rc-page h1')?.textContent === 'Recent', 'The original page remains mounted');
   };
-  // While its workspace loads the dialog has only a way out; then the task brings its own header.
+  // While its workspace loads the page has an empty header; then the task brings its own.
   const assertHeader = (loaded: boolean) => {
     const header = element<HTMLElement>(loaded ? '.task-bar' : '.agt-screen-head', taskLayer() ?? document);
-    const close = element<HTMLButtonElement>('[aria-label="Close task"]', header).getBoundingClientRect();
-    assert(close.width > 0 && close.right <= header.getBoundingClientRect().right, 'Loading, loaded and failed task dialogs keep Close in their header');
+    assert(header.getBoundingClientRect().width > 0 && taskLayer()?.querySelector('[aria-label="Close task"]') === null, 'Loading, loaded and failed task pages have a header, and only Back leaves them');
   };
   try {
     await until(() => recent() !== null, 'Recent navigation did not settle');
     openPin(title);
-    await until(() => taskLayer()?.querySelector('[role="status"]')?.textContent === 'Loading…', 'The saved task opens a loading dialog');
+    await until(() => taskLayer()?.querySelector('[role="status"]')?.textContent === 'Loading…', 'The saved task opens a loading page');
     assertHeader(false);
     assertOrigin();
     assert(workspaceReads.join() === workspace.id, 'The pin resolves its saved workspace');
     assert(!preview.commands.some(command => command.name === 'getAgentTask'), 'The task waits for its workspace');
 
     pendingWorkspace.resolve(workspace);
-    await until(() => taskLayer()?.querySelector('.task-bar__title')?.textContent === title, 'The saved task title appears in its dialog');
+    await until(() => taskLayer()?.querySelector('.task-bar__title')?.textContent === title, 'The saved task title appears on its page');
     assertHeader(true);
     const taskReads = preview.commands.filter(command => command.name === 'getAgentTask');
     assert(taskReads.length > 0 && taskReads.every(command => JSON.stringify(command.args) === JSON.stringify([taskId, workspace.id])),
@@ -142,14 +136,14 @@ export async function run(): Promise<{ name: string }[]> {
     await settle();
     assert(mark()?.getAttribute('data-status') === 'unseen', 'A result stays unread while the window is in the background');
     windowChanged({ fullScreen: false, focused: true });
-    await until(() => mark()?.hasAttribute('data-status') === false, 'Focusing the visible task card should take the dot away');
+    await until(() => mark()?.hasAttribute('data-status') === false, 'Focusing the visible task should take the dot away');
     closeTask();
-    await until(() => taskLayer() === null, 'Closing the task returns to the original page');
+    await until(() => taskLayer() === null, 'Back returns to the original page');
     assertOrigin();
 
     openPin(missingTitle);
     await until(() => taskLayer()?.querySelector('[role="alert"]')?.textContent === 'The saved task workspace is unavailable',
-      'An unavailable workspace displays its error in the task dialog');
+      'An unavailable workspace displays its error on the task page');
     assertHeader(false);
     const error = taskLayer()?.querySelector<HTMLElement>('[role="alert"]');
     assert(error !== null && error !== undefined && error.getBoundingClientRect().height > 0, 'The workspace error is visible');
@@ -157,7 +151,7 @@ export async function run(): Promise<{ name: string }[]> {
     assert(!preview.commands.some(command => command.name === 'getAgentTask' && command.args[0] === 'missing-task'), 'A workspace error does not load another task');
     assertOrigin();
     closeTask();
-    await until(() => taskLayer() === null, 'The failed task dialog can close');
+    await until(() => taskLayer() === null, 'Back leaves the failed task');
     assertOrigin();
     return [{ name: 'saved task pins load and report errors over the original page' }];
   }

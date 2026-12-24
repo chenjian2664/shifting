@@ -2036,7 +2036,7 @@
    a task, whose title needs it. */
 .browser-workspace:is(:has(> .ask-dock > .task-pills:not(:empty)):not(:has(.app-content > .mw-page)),
   :has(.app-content > .pulls-page > .pull-detail:not(.is-zoomed) .work-head),
-  :has(.zoom-card.is-full :is(.work-head, .task-bar))) {
+  :has(.zoom-card.is-full:not([data-kept] *) :is(.work-head, .task-bar))) {
   --ask-bar-room: calc(56px + var(--ask-pills-width, 0px));
   & > .ask-dock { --ask-rest: 32px; }
 }

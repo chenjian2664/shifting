@@ -12,18 +12,17 @@
  * limitations under the License.
  */
 
-export type BrowserDisplayMode = 'zoom' | 'fullscreen';
+/** How a page opens from another one: as a card over it, or in its place. With no page on screen it fills the app either way. */
+export type PageOpening = 'zoom' | 'fullscreen';
 
-const DISPLAY_MODE_KEY = 'shifting.browser-display-mode';
+const KEY = 'shifting.browser-display-mode';
 
-export function readBrowserDisplayMode(): BrowserDisplayMode {
-  try {
-    return window.localStorage.getItem(DISPLAY_MODE_KEY) === 'fullscreen' ? 'fullscreen' : 'zoom';
-  }
+export function readPageOpening(): PageOpening {
+  try { return window.localStorage.getItem(KEY) === 'fullscreen' ? 'fullscreen' : 'zoom'; }
   catch { return 'zoom'; }
 }
 
-export function saveBrowserDisplayMode(value: BrowserDisplayMode): void {
-  try { window.localStorage.setItem(DISPLAY_MODE_KEY, value); }
-  catch { /* Storage is optional; browser pages still open with the default. */ }
+export function savePageOpening(value: PageOpening): void {
+  try { window.localStorage.setItem(KEY, value); }
+  catch { /* Storage is optional; pages keep opening with the default. */ }
 }

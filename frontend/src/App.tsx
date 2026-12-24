@@ -97,6 +97,7 @@ import WorkspaceBar from './workspaces/WorkspaceBar';
 import WorkspaceItemLayer from './workspaces/WorkspaceItemLayer';
 import { BackLeaves, KeptPage, LayerCovered, LEAVE_PAGE, PageView, ZoomAsPage } from './Zoom';
 import { OPEN_AS_PAGE, openFromWorkList, type PageTarget } from './workListOpening';
+import { readPageOpening } from './pageOpening';
 import { AGENDA_CHANGED } from './home/useTodayAgenda';
 import type { AppNotice, NoticeSnapshot } from './notices/contracts';
 import type { About } from './ContextChip';
@@ -115,6 +116,9 @@ import {
 } from './workspaces/model';
 
 type Status = 'checking' | 'needs-pat' | 'needs-setup' | 'ready';
+
+/** What the way back from a web page calls the page under it. */
+const PAGE_NAMES: Record<ZoomedReference['kind'], string> = { pull: 'Pull request', issue: 'Issue', jira: 'Ticket', work: 'Work item', task: 'Task', review: 'Review', 'cherry-pick': 'Cherry-pick' };
 
 function pageFromRoute(hash: string): AppPage {
   // Jira is a tab of My work, and a ticket's link opens it there.
@@ -234,6 +238,8 @@ function AppContent() {
   const appCovered = browserOpen && !besideShown;
   const besideNow = useRef(besideShown);
   besideNow.current = besideShown;
+  /** Whether the main area shows one pull request, issue, ticket or task, rather than a place such as Home or a list. */
+  const pageNow = useRef(false);
   const browserAction = useCallback((action: Promise<void>) => {
     setBrowserError(null);
     void action.catch(cause => setBrowserError(cause instanceof Error ? cause.message : 'Unable to update web pages.'));
@@ -272,7 +278,7 @@ function AppContent() {
   const backToApp = useCallback(() => browserAction(hidePage()), [browserAction, hidePage]);
   /** Issues, pull requests and Jira tickets shown over the page, the one opened last on top. */
   const [layers, setLayers] = useState<ZoomedReference[]>([]);
-  // What the work list opened as the page beside it, over the route's page; navigating leaves it as it leaves layers.
+  // What opened as the page beside the work list, over the route's page; navigating leaves it as it leaves layers.
   const [pageLayer, setPageLayer] = useState<PageTarget | null>(null);
   // The last of them stay ready behind what is on screen.
   const [keptPages, setKeptPages] = useState<PageTarget[]>([]);
@@ -540,35 +546,41 @@ function AppContent() {
   }, [status]);
 
   useEffect(() => {
-    const open = (event: Event) => {
-      // A page beside the app stays; the layer opens on the app's side.
+    const uncover = () => {
+      // A page beside the app stays; what opens shows on the app's side.
       if (!besideNow.current) backToApp();
       setPaletteOpen(false);
+    };
+    const showPage = (target: PageTarget | null) => {
+      uncover();
+      setLayers([]);
+      setPageLayer(target);
+    };
+    const open = (event: Event) => {
       const target = (event as CustomEvent<ZoomedReference>).detail;
-      // A link back to the task under the layers returns to it instead of stacking a second copy on top.
-      if (target.kind === 'task' && pageLayer !== null && layerKey(pageLayer) === layerKey(target)) {
-        setLayers([]);
+      // A start, such as an Epic's Run, still opens its composer when its page is already there.
+      const asks = target.kind === 'jira' && target.start === true || target.kind === 'pull' && target.reviewId !== undefined;
+      // A link back to the page under the layers returns to it, as it was, instead of stacking a second copy on top.
+      if (pageLayer !== null && layerKey(pageLayer) === layerKey(target)) {
+        showPage(asks ? target : pageLayer);
         return;
       }
       if (target.kind === 'task' && window.location.hash === workspaceAgentTaskRoute(target.workspaceId, target.taskId)) {
-        setLayers([]);
-        setPageLayer(null);
+        showPage(null);
         return;
       }
-      // A reference that is already open comes back to the top, as it was, instead of opening twice; a start, such as an Epic's Run,
-      // still opens its composer.
+      if (!pageNow.current || readPageOpening() === 'fullscreen') {
+        showPage(target);
+        return;
+      }
+      uncover();
+      // A reference that is already open comes back to the top, as it was, instead of opening twice.
       setLayers(current => [
         ...current.filter(layer => layerKey(layer) !== layerKey(target)),
-        ((target.kind === 'jira' && target.start) || (target.kind === 'pull' && target.reviewId !== undefined)
-          ? undefined : current.find(layer => layerKey(layer) === layerKey(target))) ?? target,
+        (asks ? undefined : current.find(layer => layerKey(layer) === layerKey(target))) ?? target,
       ]);
     };
-    const openAsPage = (event: Event) => {
-      if (!besideNow.current) backToApp();
-      setPaletteOpen(false);
-      setLayers([]);
-      setPageLayer((event as CustomEvent<PageTarget>).detail);
-    };
+    const openAsPage = (event: Event) => showPage((event as CustomEvent<PageTarget>).detail);
     window.addEventListener(ZOOM_REFERENCE, open);
     window.addEventListener(OPEN_AS_PAGE, openAsPage);
     return () => {
@@ -1056,6 +1068,8 @@ function AppContent() {
   const workScreen = visibleLayer?.kind === 'review' ? `review:${visibleLayer.reviewId}`
     : visibleLayer?.kind === 'cherry-pick' ? `cherry:${visibleLayer.executionId}`
     : visibleLayer === undefined && initialCherryPickId !== null ? `cherry:${initialCherryPickId}` : onScreen;
+  const pageShown = visibleLayer !== undefined || page !== 'calendar' && workScreen !== null;
+  pageNow.current = pageShown;
   const usedThings = useUsedLast({
     work: appCovered || workScreen === null ? null : { ref: workScreen, target: visibleLayer ?? null, hash: window.location.hash },
     web: browserTab?.id ?? null,
@@ -1170,12 +1184,13 @@ function AppContent() {
         workspaceId={layer.workspaceId}
         repository={layer.repo}
         initialIssueNumber={layer.number}
+        openOnWork={layer.work}
         onClose={onClose}
       />
       </PullRequestWorkspaceProvider>
     )}
     {(layer.kind === 'work' || layer.kind === 'task' || layer.kind === 'review' || layer.kind === 'cherry-pick') && <WorkspaceItemLayer target={layer} onClose={onClose} />}
-    {layer.kind === 'jira' && <JiraTicketLayer key={layer.browserNotes?.replyId} location={layer} start={layer.start} draft={layer.draft} replaces={layer.replaces} send={layer.send}
+    {layer.kind === 'jira' && <JiraTicketLayer key={layer.browserNotes?.replyId} location={layer} openOnWork={layer.work} start={layer.start} draft={layer.draft} replaces={layer.replaces} send={layer.send}
       browserNotes={layer.browserNotes} onClose={onClose} />}
   </>;
 
@@ -1357,10 +1372,10 @@ function AppContent() {
       {besideShown && <BesideEdge width={pageBesideWidth} room={room} onWidth={setWantedBesideWidth} />}
       <LeaveGroup groups={browserGroups} shown={tabGroup?.space.id ?? null} onBack={openGroup} onError={setBrowserError} />
       {browserTab && <AskTicket value={askTicket(browserTab, jiraConnections)}>
-        <InAppBrowser tab={browserTab} group={tabGroup} tabs={browser.tabs} spaces={browserSpaces} railPeek={railPeek && !inSettings} beside={besideShown}
+        <InAppBrowser tab={browserTab} overPage={pageShown} group={tabGroup} tabs={browser.tabs} spaces={browserSpaces} railPeek={railPeek && !inSettings} beside={besideShown}
           besideFits={besideFits(room)} onBeside={on => { setBeside(on); saveBeside(on); }}
           error={browserError} onError={setBrowserError} onBack={backToApp}
-          backTo={placeLabel(page, placeFlags)} searching={paletteOpen || usedShown} groups={browserGroups} onOpenGroup={openGroup}
+          backTo={visibleLayer === undefined ? placeLabel(page, placeFlags) : PAGE_NAMES[visibleLayer.kind]} searching={paletteOpen || usedShown} groups={browserGroups} onOpenGroup={openGroup}
           onOpenWork={row => { if (appCovered) backToApp(); openRecentRow(row); }}
           assistantOn={assistantEnabled} onStartTask={startTaskWithDraft}
           attachTo={typeof attachTarget === 'string' ? null : attachTarget.name} attachBlocked={typeof attachTarget === 'string' ? attachTarget : undefined}

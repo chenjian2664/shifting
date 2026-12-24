@@ -14,26 +14,11 @@
 import { zoomReference, type ZoomedReference } from './githubReference';
 import { workspaceAgentTaskRoute, workspaceCherryPickRoute, workspaceLocationFromRoute, workspaceReviewTaskRoute } from './workspaces/model';
 
-/** How a work-list row opens what it names: as the page beside the list, or as a card over the page. */
-export type WorkListOpening = 'page' | 'card';
-
 /** What can open as the page beside the work list. */
 export type PageTarget = ZoomedReference;
 
-/** App's one listener shows the target as the page, as ZOOM_REFERENCE's shows a card. */
+/** App's one listener shows the target as the page, whatever is on screen; ZOOM_REFERENCE's goes by Settings. */
 export const OPEN_AS_PAGE = 'shifting:open-as-page';
-
-const KEY = 'shifting.work-list-opening';
-
-export function readWorkListOpening(): WorkListOpening {
-  try { return window.localStorage.getItem(KEY) === 'card' ? 'card' : 'page'; }
-  catch { return 'page'; }
-}
-
-export function saveWorkListOpening(value: WorkListOpening): void {
-  try { window.localStorage.setItem(KEY, value); }
-  catch { /* Storage is optional; rows keep opening as pages. */ }
-}
 
 /** The page a task, review or cherry-pick has in its workspace; null for anything else. */
 export function taskPageRoute(target: ZoomedReference): string | null {
@@ -46,14 +31,13 @@ export function taskPageRoute(target: ZoomedReference): string | null {
 }
 
 /**
- * A work-list row opens its item the way Appearance says, over the page you are on, so a row never moves you to another workspace. A task
- * of the workspace already open shows in its Tasks tab. A link, a comment or anything else still opens a card, through zoomReference.
+ * A work-list row opens its item as the page, over the place you are in, so a row never moves you to another workspace. A task of the
+ * workspace already open shows in its Tasks tab. A link, a comment or anything else opens through zoomReference.
  */
 export function openFromWorkList(target: ZoomedReference): void {
   const route = taskPageRoute(target);
   if (route !== null && 'workspaceId' in target && workspaceLocationFromRoute(window.location.hash)?.workspaceId === target.workspaceId) window.location.hash = route;
-  else if (readWorkListOpening() === 'page') window.dispatchEvent(new CustomEvent<PageTarget>(OPEN_AS_PAGE, { detail: target }));
-  else zoomReference(target);
+  else openInPlace(target, true);
 }
 
 /** A pull request's page and its task's stand in for each other, so folding one side open reads as the same page. A card opens a card over it. */

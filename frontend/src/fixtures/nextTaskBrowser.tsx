@@ -24,7 +24,7 @@ import { startEpicWork } from '../workspaces/epics';
 import { workspaceFixture } from '../workspaces/fixtures/workspace';
 import { workspaceRoute } from '../workspaces/model';
 import { createFixtureRoot } from './reactFixture';
-import { assert, changeInput, element, headerChoice, runScenarios, settle, textButton, until } from './harness';
+import { assert, button, changeInput, element, headerChoice, runScenarios, settle, textButton, until } from './harness';
 import '../index.css';
 
 const LABEL = 'Start the next task';
@@ -319,8 +319,8 @@ async function neverHalfRead(): Promise<void> {
     app.held.reviews = () => late.promise;
     await goOn();
     await until(() => nextButton()?.disabled === true, 'It asks once');
-    element<HTMLButtonElement>('[aria-label="Close pull request details"]').click();
-    await until(() => cards().length === 0, 'The card closes');
+    button('Back', element('.window-bar')).click();
+    await until(() => cards().length === 0, 'Back leaves the page');
     late.resolve([review]);
     await settle(); await settle();
     assert(window.location.hash !== tasksRoute, 'A late answer takes nobody away from their page');

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { afterEach, expect, it, vi } from 'vitest';
-import { readBrowserDisplayMode, saveBrowserDisplayMode } from './browserPreferences';
+import { readPageOpening, savePageOpening } from './pageOpening';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -21,7 +21,7 @@ it('defaults to zoom when the saved preference is missing or invalid', () => {
   vi.stubGlobal('window', { localStorage: { getItem } });
   for (const value of [null, '', 'unknown', 'zoom']) {
     getItem.mockReturnValue(value);
-    expect(readBrowserDisplayMode()).toBe('zoom');
+    expect(readPageOpening()).toBe('zoom');
   }
 });
 
@@ -31,16 +31,16 @@ it('persists both choices on this Mac and restores the selected mode', () => {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => values.set(key, value),
   } });
-  saveBrowserDisplayMode('fullscreen');
+  savePageOpening('fullscreen');
   expect(values.get('shifting.browser-display-mode')).toBe('fullscreen');
-  expect(readBrowserDisplayMode()).toBe('fullscreen');
-  saveBrowserDisplayMode('zoom');
-  expect(readBrowserDisplayMode()).toBe('zoom');
+  expect(readPageOpening()).toBe('fullscreen');
+  savePageOpening('zoom');
+  expect(readPageOpening()).toBe('zoom');
 });
 
-it('keeps browser settings usable when local storage is unavailable', () => {
+it('keeps the choice usable when local storage is unavailable', () => {
   const unavailable = () => { throw new Error('Storage unavailable'); };
   vi.stubGlobal('window', { localStorage: { getItem: unavailable, setItem: unavailable } });
-  expect(readBrowserDisplayMode()).toBe('zoom');
-  expect(() => saveBrowserDisplayMode('fullscreen')).not.toThrow();
+  expect(readPageOpening()).toBe('zoom');
+  expect(() => savePageOpening('fullscreen')).not.toThrow();
 });

@@ -23,7 +23,7 @@ import { modelEffort } from '../settings/model';
 import StarterRows from '../rules/StarterRows';
 import { ruleJob } from '../rules/ruleWords';
 import { SettingsCard, SettingsRow, Toggle } from '../settings/primitives';
-import { WorkListOpeningCard } from '../settings/PersonalPages';
+import { PageOpeningCard } from '../settings/PersonalPages';
 import { AutomationLevelRow } from '../settings/WorkflowPage';
 import type { AgentRuleDto, AppPreferencesDto, AppThemeDto, AssistantPermissionsDto, DevelopmentAutomationDto, ModelSettingsDto, SetupPreferencesDto, SetupStep } from '../types';
 import AgentSetup from './AgentSetup';
@@ -178,7 +178,7 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
             </button>)}
         </div>
         <p className="setup-hint">System follows your Mac’s appearance.</p>
-        <WorkListOpeningCard noteClass="setup-hint" />
+        <PageOpeningCard noteClass="setup-hint" />
         <FeaturePreview feature="development" />
       </>}
       {step === 'GITHUB' && <HostingOnboarding embedded onSaved={onConnected} />}

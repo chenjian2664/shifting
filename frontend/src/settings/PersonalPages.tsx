@@ -15,7 +15,7 @@ import { Button } from '@shifting/ui/slate';
 import { TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { OPEN_SETUP } from '../onboarding/setup';
-import { readBrowserDisplayMode, saveBrowserDisplayMode, type BrowserDisplayMode } from '../browserPreferences';
+import { readPageOpening, savePageOpening, type PageOpening } from '../pageOpening';
 import type { AppPreferencesDto, AppThemeDto, QuietHoursDto } from '../types';
 import { FocusBreakSettings } from '../focus/FocusBreakSettings';
 import { BrowserSpacesCard } from './BrowserSpacesCard';
@@ -31,7 +31,6 @@ import { SHORT_MEMORY_SLEEP_MINUTES, SLEEP_MINUTES, sleepLabel } from '../pageSl
 import { Segmented, SelectPill, SettingsCard, SettingsRow, TimePill, Toggle } from './primitives';
 import { isClientWindow } from '../clientWindow';
 import { PartsCard, WorkPlaceCard } from './WorkPlaceCard';
-import { readWorkListOpening, saveWorkListOpening, type WorkListOpening } from '../workListOpening';
 
 const RETENTION_DAYS = [3, 7, 14, 30, 90];
 const RECENT_DAYS = [7, 14, 30, 90];
@@ -167,31 +166,30 @@ export function AppearancePage({ preferences, error, onChange }: {
         </SettingsRow>
       </SettingsCard>
       <div className="setw-footnote">System follows your Mac’s appearance.</div>
-      <WorkListOpeningCard noteClass="setw-footnote" />
+      <PageOpeningCard noteClass="setw-footnote" />
     </div>
   );
 }
 
-/** How a work-list row opens what it names; Appearance and the setup guide both offer it. */
-export function WorkListOpeningCard({ noteClass }: { noteClass: string }) {
-  const [opening, setOpening] = useState(readWorkListOpening);
+/** How a page opens from another one; Appearance and the setup guide both offer it. */
+export function PageOpeningCard({ noteClass }: { noteClass: string }) {
+  const [opening, setOpening] = useState(readPageOpening);
   return <>
     <SettingsCard>
-      <SettingsRow title="Open from the work list" subtitle="Pull requests, issues, work items, and tasks">
-        <Segmented<WorkListOpening>
-          label="Open from the work list"
+      <SettingsRow title="Open pages" subtitle="Pull requests, issues, tickets, tasks, and web pages">
+        <Segmented<PageOpening>
+          label="Open pages"
           value={opening}
-          options={[{ value: 'page', label: 'Page' }, { value: 'card', label: 'Card' }]}
-          onChange={next => { saveWorkListOpening(next); setOpening(next); }}
+          options={[{ value: 'zoom', label: 'Zoom' }, { value: 'fullscreen', label: 'Full screen' }]}
+          onChange={next => { savePageOpening(next); setOpening(next); }}
         />
       </SettingsRow>
     </SettingsCard>
-    <div className={noteClass}>Pages open beside the list. Cards overlay the current page. Links and comments always open a card.</div>
+    <div className={noteClass}>{opening === 'zoom' ? 'The first page fills the app. A page you open from it shows as a card over it.' : 'Every page fills the app. Back returns to the one before.'}</div>
   </>;
 }
 
 export function BrowserPage() {
-  const [mode, setMode] = useState(readBrowserDisplayMode);
   const [zoom, setZoom] = useState<number | null>(null);
   // undefined until loaded; null never sleeps.
   const [sleep, setSleep] = useState<number | null | undefined>(undefined);
@@ -224,18 +222,6 @@ export function BrowserPage() {
       <DownloadsCard />
       <div className="setw-section"><span className="setw-section-title">Pages</span></div>
       <SettingsCard>
-        <SettingsRow title="Full screen behavior"
-          subtitle="Zoom centers the browser at about 80% of the window size.">
-          <Segmented<BrowserDisplayMode>
-            label="Full screen behavior"
-            value={mode}
-            options={[
-              { value: 'zoom', label: 'Zoom' },
-              { value: 'fullscreen', label: 'Full screen' },
-            ]}
-            onChange={next => { saveBrowserDisplayMode(next); setMode(next); }}
-          />
-        </SettingsRow>
         {zoom !== null && <SettingsRow title="Page zoom" subtitle="Sites with custom zoom keep their settings.">
           <SelectPill ariaLabel="Page zoom" value={String(zoom)} label={zoomLabel(zoom)}
             options={ZOOM_STEPS.map(level => ({ value: String(level), label: zoomLabel(level) }))}
@@ -266,7 +252,7 @@ export function BrowserPage() {
         </SettingsRow>}
       </SettingsCard>
       {pageError !== null && <div className="setw-error" role="alert">{pageError}</div>}
-      <div className="setw-footnote">Saved on this Mac. Applies when you open the browser.</div>
+      <div className="setw-footnote">Saved on this Mac.</div>
       <HistoryDataCard />
     </div>
   );

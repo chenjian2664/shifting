@@ -21,6 +21,11 @@ import WorkspaceBar from './WorkspaceBar';
 import type { TaskAttention } from '../agents/attention';
 import WorkItemsPage from '../workitems/WorkItemsPage';
 import type { WorkspaceDto } from '../types';
+import { issueAttentionItem } from '../home/attention';
+import { jiraAttentionItem } from '../jira/attention';
+import { jiraIssueLocation } from '../jira/contracts';
+import { jiraIssue } from '../jira/fixtures/jira';
+import type EpicDrawer from './EpicDrawer';
 import { RetiredWorkspaceCards, WorkspaceCards } from './WorkspacesPage';
 import UnwatchWorkspaceDialog from './UnwatchWorkspaceDialog';
 import WorkspaceShell from './WorkspaceShell';
@@ -306,11 +311,12 @@ describe('watched repository workspace UI', () => {
     expect(jira?.props.workspace).toBe(value);
   });
 
-  it('zooms a workspace Home PR over the page', () => {
+  it('opens a workspace Home PR and Epics without leaving Home', () => {
     const zoomed = captureZoom();
     const onSelectPullRequest = vi.fn();
     const onSelectTab = vi.fn();
     let home: ReactElement<{ onOpenPullRequest: (number: number) => void }> | undefined;
+    let drawer: ReactElement<Parameters<typeof EpicDrawer>[0]> | undefined;
     function CaptureHome() {
       const view = workspaceView({
         taskAttention,
@@ -326,18 +332,26 @@ describe('watched repository workspace UI', () => {
         onSelectIssue: () => {},
       });
       home = find(view, props => typeof props.onOpenPullRequest === 'function');
+      drawer = find(view, props => props.concluded !== undefined);
       return view;
     }
     renderToStaticMarkup(<CaptureHome />);
 
     expect(home).toBeDefined();
     home?.props.onOpenPullRequest(42);
-    expect(zoomed()).toEqual([{ kind: 'pull', repo: 'upstream/project', number: 42, workspaceId: 'workspace-id' }]);
+    const issue = issueAttentionItem({ id: 9, epicId: 'ISSUE:github.com:9', number: 9, title: 'Epic', developmentTask: null, body: '', author: 'carol', authorAvatarUrl: '', htmlUrl: '',
+      labels: [], assignees: [], commentCount: 0, createdAt: '2026-10-01T08:00:00Z', updatedAt: '2026-10-01T08:00:00Z' }, 'upstream/project', 'workspace-id');
+    drawer?.props.onOpen(issue);
+    drawer?.props.onOpen(jiraAttentionItem(jiraIssue));
+    expect(zoomed()).toEqual([
+      { kind: 'pull', repo: 'upstream/project', number: 42, workspaceId: 'workspace-id' },
+      { kind: 'issue', repo: 'upstream/project', number: 9, workspaceId: 'workspace-id', work: true },
+      { kind: 'jira', ...jiraIssueLocation(jiraIssue), work: true },
+    ]);
     expect(onSelectPullRequest).not.toHaveBeenCalled();
     expect(onSelectTab).not.toHaveBeenCalled();
   });
 
-  /** A screen can ride in a zoom card rather than being the stage's only child. */
   function find<T>(node: ReactNode, has: (props: Record<string, unknown>) => boolean): ReactElement<T> | undefined {
     if (!isValidElement(node)) return undefined;
     const props = node.props as Record<string, unknown> & { children?: ReactNode };
@@ -370,10 +384,12 @@ describe('watched repository workspace UI', () => {
     expect(html).not.toContain('aria-label="Task types"');
   });
 
-  it('opens a cherry-pick execution without leaving the Tasks tab', () => {
+  it('opens a cherry-pick and a review without leaving the Tasks tab', () => {
+    const zoomed = captureZoom();
     const onSelectTab = vi.fn();
     let tasks: ReactElement<{
       onOpenCherryPick: (execution: { executionId: string }) => void;
+      onOpenReview: (review: { id: string; repo: string; number: number }) => void;
       onNewItem: (type: 'review' | 'cherry' | 'ci') => void;
     }> | undefined;
     function CaptureTasks() {
@@ -385,6 +401,11 @@ describe('watched repository workspace UI', () => {
 
     expect(tasks).toBeDefined();
     tasks?.props.onOpenCherryPick({ executionId: 'execution-1' });
+    tasks?.props.onOpenReview({ id: 'review-1', repo: 'upstream/project', number: 42 });
+    expect(zoomed()).toEqual([
+      { kind: 'cherry-pick', workspaceId: 'workspace-id', executionId: 'execution-1' },
+      { kind: 'pull', repo: 'upstream/project', number: 42, workspaceId: 'workspace-id', reviewId: 'review-1' },
+    ]);
     expect(onSelectTab).not.toHaveBeenCalled();
     // A new cherry-pick starts from upstream commits; a review or a CI fix from a pull request.
     tasks?.props.onNewItem('cherry');

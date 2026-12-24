@@ -16,11 +16,11 @@ import { describe, expect, it } from 'vitest';
 import { AppearancePage } from './PersonalPages';
 
 describe('Appearance', () => {
-  it('offers the theme and how the work list opens, and leaves row density to the work list\'s View menu', () => {
+  it('offers the theme and how pages open, and leaves row density to the work list\'s View menu', () => {
     const html = renderToStaticMarkup(<AppearancePage preferences={{ taskRetentionDays: 30, recentRetentionDays: 14, prWarmCount: 10, autoMergeDelayMinutes: 5, focusWindowDays: 2, theme: 'SYSTEM' }}
       error={null} onChange={() => {}} />);
     expect(html).toContain('aria-label="Theme"');
-    expect(html).toContain('Open from the work list');
+    expect(html).toContain('aria-label="Open pages"');
     expect(html).not.toContain('Sidebar rows');
   });
 });

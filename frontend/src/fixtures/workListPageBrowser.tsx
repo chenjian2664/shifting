@@ -12,7 +12,6 @@
  * limitations under the License.
  */
 import { zoomReference } from '../githubReference';
-import { saveWorkListOpening } from '../workListOpening';
 import { workspaceAgentTaskRoute } from '../workspaces/model';
 import { openWorkListApp } from './workListApp';
 import { assert, button, changeInput, element, closeMenu, headerChoice, settle, until, workRow } from './harness';
@@ -24,7 +23,7 @@ const floating = () => cards().filter(card => !card.classList.contains('is-page'
 const recent = () => window.location.hash === '#/recent' && document.querySelector('.rc-page h1') !== null;
 const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 
-/** The work list opens pull requests and tasks as the page beside it, links still open cards, and Card brings back the card for the list too. */
+/** The work list opens pull requests and tasks as the page beside it, in place of the one there, and a link on that page opens a card over it. */
 export async function run(): Promise<{ name: string }[]> {
   const { workspace, preview, repo, titles, taskId, stubs, webPages, dispose, pinnedRow, openPin } = openWorkListApp();
   const shown = (number: number) => pages().length === 1 && pages()[0].closest(`[aria-label="${number === 9 ? 'Issue' : 'Pull request'} ${repo} #${number}"]`) !== null;
@@ -58,7 +57,7 @@ export async function run(): Promise<{ name: string }[]> {
     await until(() => shown(8), 'Another row replaces the page instead of stacking a second one');
 
     zoomReference({ kind: 'pull', repo, number: 7, workspaceId: workspace.id });
-    await until(() => floating().length === 1 && document.querySelector('.zoom-scrim') !== null && shown(8), 'A link still opens a card over the page');
+    await until(() => floating().length === 1 && document.querySelector('.zoom-scrim') !== null && shown(8), 'A link opens a card over the page');
     assert(pages()[0].closest('[inert]') && !element('.app-sidebar').closest('[inert]'), 'The card only blocks the page underneath');
     escape();
     await until(() => floating().length === 0 && shown(8), 'Escape closes the card and keeps the page');
@@ -162,9 +161,10 @@ export async function run(): Promise<{ name: string }[]> {
     await settle();
     await until(() => pages().length === 0 && recent(), 'A place leaves the issue too');
 
-    saveWorkListOpening('card');
-    openPin(7);
-    await until(() => floating().length === 1 && pages().length === 0 && document.querySelector('.zoom-scrim') !== null, 'With Card, the row opens a card');
+    openPin(8);
+    await until(() => shown(8), 'A page to stand under the card');
+    zoomReference({ kind: 'pull', repo, number: 7, workspaceId: workspace.id });
+    await until(() => floating().length === 1 && document.querySelector('.zoom-scrim') !== null, 'A card opens over it');
 
     // The loaded pull request is another element than the card that said it was loading.
     await until(() => floating()[0]?.querySelector('.work-heading .work-fact--branches') != null, 'The pull request loads');
@@ -232,7 +232,7 @@ export async function run(): Promise<{ name: string }[]> {
     const overview = element('[role="tab"][aria-label="Overview"]', card);
     assert(overview === document.activeElement && overview.ariaSelected === 'true' && summary.getAttribute('tabindex') === '-1', 'Home moves selection and focus to the first view');
     openPin(9);
-    await until(() => !card.isConnected && floating().length === 1, 'Selecting an issue replaces the previous card');
+    await until(() => !card.isConnected && floating().length === 0 && shown(9), 'Selecting an issue leaves the card and its page for its own');
     assert(reachable(input) && element('.inapp-browser-overlay').getBoundingClientRect().left === edge, 'The list and browser stay in place');
     // In its own workspace, a task belongs to the Tasks tab.
     window.location.hash = `#/workspaces/${workspace.id}`;
@@ -240,7 +240,7 @@ export async function run(): Promise<{ name: string }[]> {
     changeInput(element<HTMLInputElement>('[aria-label="Filter work"]'), ''); await settle();
     workRow('Explain the overflow check').click();
     await until(() => window.location.hash === workspaceAgentTaskRoute(workspace.id, taskId) && cards().length === 0, 'Inside its workspace the task opens in Tasks');
-    return [{ name: 'work-list rows open pull requests, issues and tasks as pages, or cards when chosen' }];
+    return [{ name: 'work-list rows open pull requests, issues and tasks as pages' }];
   }
   finally { dispose(); }
 }

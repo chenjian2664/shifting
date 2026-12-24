@@ -50,7 +50,11 @@ describe('settings routes', () => {
   it('exposes browser behavior under App and finds it by its setting name', () => {
     expect(settingsRoute('browser')).toBe('#/settings/app/browser');
     expect(entryFor('browser').group).toBe('App');
-    expect(matchesSearch(entryFor('browser'), 'full screen behavior')).toBe(true);
+    expect(matchesSearch(entryFor('browser'), 'page zoom')).toBe(true);
+  });
+
+  it('finds how pages open under Appearance, by the setting or either choice', () => {
+    for (const query of ['open pages', 'full screen', 'zoom']) expect(matchesSearch(entryFor('appearance'), query)).toBe(true);
   });
 
   it('finds the keyboard reference under App by shortcut or navigation', () => {

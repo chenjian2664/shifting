@@ -15,6 +15,7 @@ import { Button } from '@shifting/ui/slate';
 import { Activity, createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import type { ZoomedReference } from './githubReference';
+import { readPageOpening } from './pageOpening';
 import './css/zoom.css';
 
 /**
@@ -25,7 +26,7 @@ import './css/zoom.css';
 export const LayerCovered = createContext(false);
 
 /**
- * A layer the work list opened as the page beside it, like a task's page: full size without the card's backdrop or its
+ * A layer shown as the page beside the work list, like a task's page: full size without the card's backdrop or its
  * full-screen toggle, and Escape leaves it alone, as it leaves any page.
  */
 export const ZoomAsPage = createContext(false);
@@ -41,7 +42,9 @@ export const KeptPage = memo(function KeptPage({ shown, children }: { shown: boo
   const pageView = useContext(PageView);
   const drawn = useRef(pageView);
   if (shown) drawn.current = pageView;
-  return <PageView.Provider value={drawn.current}><Activity mode={shown ? 'visible' : 'hidden'}>{children}</Activity></PageView.Provider>;
+  // Style rules that look for an open page skip one marked as kept, which is still in the document.
+  return <PageView.Provider value={drawn.current}><div style={{ display: 'contents' }} data-kept={shown ? undefined : ''}>
+    <Activity mode={shown ? 'visible' : 'hidden'}>{children}</Activity></div></PageView.Provider>;
 }, (before, now) => !before.shown && !now.shown);
 
 /** Whether this page is in a tab beside a task's conversation, whose tab closes it. */
@@ -77,13 +80,15 @@ export type ZoomControls = {
 
 /** Escape closes a card from either size. Both sizes leave the work list usable. */
 export function useZoom(onClose: () => void, open = true): ZoomControls & { cardClass: string } {
-  const [full, setFull] = useState(false);
+  /** The size picked on this card; until then it follows Settings. */
+  const [picked, setPicked] = useState<boolean | null>(null);
   const covered = useContext(LayerCovered);
   const page = useContext(ZoomAsPage);
-  const close = useCallback(() => { setFull(false); onClose(); }, [onClose]);
+  const full = page || (picked ?? readPageOpening() === 'fullscreen');
+  const close = useCallback(() => { setPicked(null); onClose(); }, [onClose]);
   useEffect(() => {
-    // A layer closed from outside, such as by the route, must not reopen full.
-    if (!open) { setFull(false); return; }
+    // A layer closed from outside, such as by the route, must not reopen at the size picked before.
+    if (!open) { setPicked(null); return; }
     if (covered || page) return;
     const leave = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.key !== 'Escape') return;
@@ -97,7 +102,7 @@ export function useZoom(onClose: () => void, open = true): ZoomControls & { card
     window.addEventListener('keydown', leave);
     return () => window.removeEventListener('keydown', leave);
   }, [close, covered, open, page]);
-  return { full: full || page, close, toggle: () => setFull(value => !value), cardClass: `zoom-card${page ? ' is-full is-page' : full ? ' is-full' : ''}` };
+  return { full, close, toggle: () => setPicked(!full), cardClass: `zoom-card${page ? ' is-full is-page' : full ? ' is-full' : ''}` };
 }
 
 /** The backdrop that dims the page under a card; full screen covers that page itself. */

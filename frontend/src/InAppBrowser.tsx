@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppWindow, ArrowLeft, ArrowRight, Check, ChevronLeft, Columns2, Ellipsis, EyeOff, Globe, KeyRound, Link, Maximize2, Minimize2, Pin, RotateCw, Sparkle, Star, X } from 'lucide-react';
-import { readBrowserDisplayMode } from './browserPreferences';
+import { readPageOpening, type PageOpening } from './pageOpening';
 import type { BrowserSpace, InAppBrowserTab, MarkedText, RecentRowDto } from './types';
 import { SpaceTile } from './BrowserTiles';
 import NewWebPage from './NewWebPage';
@@ -38,6 +38,8 @@ import { AddPageButton, GroupRail, TypeChip, type BrowserGroup } from './Browser
 
 type Props = {
   tab: InAppBrowserTab;
+  /** A pull request, issue, ticket or task is on screen under the page, which can then lie over it as a card. */
+  overPage?: boolean;
   /** The group the page is in: its tabs take the address bar's place. */
   group?: BrowserGroup | null;
   /** Every page, for the address bar's suggestions. */
@@ -95,11 +97,14 @@ function coveredByModal(slot: HTMLElement | null): boolean {
     .some(dialog => !dialog.contains(slot) && !browser?.contains(dialog) && dialog.checkVisibility());
 }
 
-export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek, beside, besideFits, onBeside, error, onError, onBack, backTo = 'Shifting', searching = false, groups = [], onOpenGroup, onOpenWork, assistantOn, onStartTask, attachTo = null, attachBlocked = 'Add a workspace first', onFindTarget = async () => {}, onAttach = async () => {} }: Props) {
+export default function InAppBrowser({ tab, overPage = false, group = null, tabs, spaces, railPeek, beside, besideFits, onBeside, error, onError, onBack, backTo = 'Shifting', searching = false, groups = [], onOpenGroup, onOpenWork, assistantOn, onStartTask, attachTo = null, attachBlocked = 'Add a workspace first', onFindTarget = async () => {}, onAttach = async () => {} }: Props) {
   // One space needs no mark; with more, the page's own sign-ins are worth knowing.
   const space = spaces.length > 1 ? spaces.find(other => other.id === tab.spaceId) : undefined;
   useFocusBreakSurface(JSON.stringify([tab.id, tab.url, tab.loading]));
-  const [displayMode, setDisplayMode] = useState(readBrowserDisplayMode);
+  const [opening] = useState(readPageOpening);
+  /** The size picked in the toolbar; until then Settings and what is under the page decide. */
+  const [picked, setPicked] = useState<PageOpening | null>(null);
+  const displayMode = picked ?? (overPage ? opening : 'fullscreen');
   const zoomed = displayMode === 'zoom' && !beside;
   const overlayRef = useRef<HTMLDivElement>(null);
   /** Beside the app, ⌘F, ⌘[, ⌘] and ⇧⌘A belong to the side that has focus. */
@@ -383,7 +388,7 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
         <button type="button" className={`inapp-browser__nav-btn${beside ? ' is-on' : ''}`} aria-pressed={beside} disabled={!beside && !besideFits}
           title={beside ? 'Show over the app' : besideFits ? 'Show beside the app' : 'Showing beside the app needs a wider window'}
           aria-label={beside ? 'Show over the app' : 'Show beside the app'} onClick={() => onBeside(!beside)}><Columns2 size={16} /></button>
-        {!beside && <button type="button" className="inapp-browser__nav-btn inapp-browser__size" onClick={() => setDisplayMode(zoomed ? 'fullscreen' : 'zoom')}
+        {!beside && <button type="button" className="inapp-browser__nav-btn inapp-browser__size" onClick={() => setPicked(zoomed ? 'fullscreen' : 'zoom')}
           title={zoomed ? 'Full screen' : 'Restore zoom view'} aria-label={zoomed ? 'Full screen' : 'Restore zoom view'}>
           {zoomed ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
         </button>}

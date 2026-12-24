@@ -122,17 +122,18 @@ export type ZoomedReference =
   | { kind: 'review'; workspaceId: string; reviewId: string }
   | { kind: 'cherry-pick'; workspaceId: string; executionId: string }
   | { kind: 'pull'; repo: string; number: number; workspaceId?: string; accountId?: number; reviewId?: string }
-  | { kind: 'issue'; repo: string; number: number; workspaceId: string }
+  /** `work` opens an Epic on its Work tab, as the Epic drawer does. */
+  | { kind: 'issue'; repo: string; number: number; workspaceId: string; work?: boolean }
   /**
    * `start` also opens the development composer over the ticket, with `draft` as its instruction when given; `replaces` names
    * the ticket's ended task that composer starts another attempt after, and `send` has it send that instruction itself.
    */
-  | ({ kind: 'jira'; start?: boolean; draft?: string; replaces?: string; send?: boolean; browserNotes?: BrowserNotes } & JiraLocation);
+  | ({ kind: 'jira'; work?: boolean; start?: boolean; draft?: string; replaces?: string; send?: boolean; browserNotes?: BrowserNotes } & JiraLocation);
 
 /**
- * Shows one work item, task, issue, pull request or Jira ticket over the page or layer that asked for it. Every
- * surface that opens a reference goes through here, so a reference never replaces the page with a
- * list to find it in.
+ * Shows one work item, task, issue, pull request or Jira ticket: as a card over the page on screen, or as the page itself
+ * when there is none or Settings opens pages full screen. Every surface that opens a reference goes through here, so a
+ * reference never leads to a list to find it in.
  */
 export function zoomReference(target: ZoomedReference): void {
   window.dispatchEvent(new CustomEvent(ZOOM_REFERENCE, { detail: target }));

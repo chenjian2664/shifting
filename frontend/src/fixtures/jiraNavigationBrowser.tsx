@@ -395,7 +395,7 @@ export async function run(): Promise<{ name: string }[]> {
     const firstLayer = pullLayers()[0];
     notificationOpens({ ...reference, accountId: 11 });
     await settle();
-    assert(pullLayers().length === 2 && pullLayers()[1] === firstLayer, 'Reopening the same account preserves its existing preview');
+    assert(pullLayers().length === 1 && pullLayers()[0] === firstLayer, 'Reopening the first account goes back to its page, as it was');
     assert(pullReads.includes(11) && pullReads.includes(22), 'Both previews must read through their own account routes');
     window.location.hash = '#/workspaces/workspace';
     await until(() => document.querySelector('.agt-home [aria-label="Describe a task"]') !== null, 'Workspace Home returns after account previews');

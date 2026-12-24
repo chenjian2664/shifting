@@ -26,7 +26,7 @@ import CherryPickTaskScreen from '../commits/CherryPickTaskScreen';
 import { zoomReference } from '../githubReference';
 import { needsYouKeys } from '../workitems/model';
 import { visibleAttention } from '../home/attention';
-import JiraScreen, { JiraTicketLayer } from '../jira/JiraScreen';
+import JiraScreen from '../jira/JiraScreen';
 import { jiraIssueLocation } from '../jira/contracts';
 import type { NavigationMode } from '../navigationHistory';
 import PullsScreen from '../pulls/PullsScreen';
@@ -34,11 +34,9 @@ import { PullRequestWorkspaceProvider } from '../pulls/PullRequestWorkspace';
 import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import MemoryPage from '../memory/MemoryPage';
 import { settingsRoute } from '../settings/routes';
-import { useZoom, ZoomActions, ZoomScrim } from '../Zoom';
 import CreateEpicDialog from './CreateEpicDialog';
 import EpicDrawer from './EpicDrawer';
-import { EPIC_START, epicIdentity, lendEpicWorkspace, takeEpicStart, useConcludedEpics, useWorkItems } from './epics';
-import WorkspaceIssuesScreen from './WorkspaceIssuesScreen';
+import { EPIC_START, epicIdentity, lendEpicWorkspace, takeEpicStart, useConcludedEpics, useWorkItems, type EpicItem } from './epics';
 import { RelatedWorkspaceView } from './RelatedWorkspaceView';
 import WorkItemsPage from '../workitems/WorkItemsPage';
 import { useWorkspaceAttention } from './workspaceAttention';
@@ -94,15 +92,13 @@ export default function WorkspaceShell(props: Props) {
 }
 
 function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, taskAttention, tab, relatedWorkspaceId = null, onSelectTab, onWorkspaceChanged, initialIssueNumber, sourceIssueNumber = null, initialAgentTaskId, initialAgentReviewId = null, initialCherryPickId = null, browserOpen = false, onSelectAgentTask, onSelectIssue }: Props) {
-  const [openCherryPick, setOpenCherryPick] = useState<string | null>(null);
-  // The Epic whose view is open over Home, by the identity its work names it with.
-  const [openEpic, setOpenEpic] = useState<string | null>(null);
+  // An issue or ticket just marked as an Epic, by the identity its work names it with, until Home's list knows it.
+  const [markedEpic, setMarkedEpic] = useState<string | null>(null);
   const [creatingEpic, setCreatingEpic] = useState(false);
   const [initialCommitsRepo, setInitialCommitsRepo] = useState<'workspace' | 'upstream' | null>(null);
   const [commitSourceSelection, setCommitSourceSelection] = useState<CommitSourceSelection>();
   // Every agent screen can show every task as a window; Escape puts it away. ⌘\ opens the app's own switcher.
   const [overviewOpen, setOverviewOpen] = useState(false);
-  const [openReview, setOpenReview] = useState<{ id: string; repo: string; number: number } | null>(null);
   // A choice belongs to the issue or work item that opened the composer.
   const [startLaunch, setStartLaunch] = useState<{ source: string | number; choice: ItemStartChoice }>();
   // The instruction an Epic's work prepared for the issue's composer.
@@ -128,17 +124,22 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
   if (openTaskPage !== null && (keptTaskPages[0] === undefined || `${keptTaskPages[0].kind}:${keptTaskPages[0].id}` !== openTaskKey)) {
     setKeptTaskPages(pages => [openTaskPage, ...pages.filter(page => page.kind !== openTaskPage.kind || page.id !== openTaskPage.id)].slice(0, KEPT_TASK_PAGES));
   }
-  // A cherry-pick execution zooms over the task list; an agent task owns the page instead.
-  const zoomedCherryPick = tab === 'tasks' && openCherryPick !== null;
-  const zoom = useZoom(useCallback(() => setOpenCherryPick(null), []), zoomedCherryPick);
   const attention = useWorkspaceAttention(workspace.id, monitoredRepository, taskAttention);
   const workItems = useWorkItems(workspace.id);
   const workByTask = useMemo(() => workItemsByTask(workItems), [workItems]);
   const needsYou = needsYouKeys(visibleAttention(attention.candidates, attention.handled, Date.now()));
   const epics = [...attention.candidates.filter(item => item.isEpic === true), ...workItems.filter(item => item.isEpic)];
   const concludedEpics = useConcludedEpics(workspace.id, epics.map(epicIdentity).join(' '));
-  // Unmarked while open, the Epic's view closes with it.
-  const epic = openEpic === null ? undefined : epics.find(item => epicIdentity(item) === openEpic);
+  const openEpic = (item: EpicItem): void => zoomReference('acceptanceCriteria' in item ? { kind: 'work', workspaceId: workspace.id, itemId: item.id }
+    : item.jira ? { kind: 'jira', ...jiraIssueLocation(item.jira), work: true }
+    : { kind: 'issue', repo: item.repo, number: item.number, workspaceId: workspace.id, work: true });
+  const newEpic = markedEpic === null ? undefined : epics.find(item => epicIdentity(item) === markedEpic);
+  useEffect(() => {
+    if (newEpic === undefined) return;
+    setMarkedEpic(null);
+    openEpic(newEpic);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- opens once, when the list first knows it
+  }, [newEpic]);
   // An Epic's Work tab opened anywhere, even in a layer over this page, reads these; keyed so an equal answer lends nothing new.
   const needsYouKey = [...needsYou].sort().join('\n');
   const epicTitlesKey = JSON.stringify(epics.map(item => [epicIdentity(item), item.title]));
@@ -151,7 +152,6 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
     return () => lendEpicWorkspace(workspace.id, null);
   }, [epicTitlesKey, monitoredRepository, needsYouKey, workspace.id]);
   const openReviewWorkspace = (review: AgentReviewDto): void => {
-    setOpenReview(null);
     window.location.hash = workspaceReviewTaskRoute(review.workspaceId, review.id);
   };
   useEffect(() => { if (!agentScreens) setOverviewOpen(false); }, [agentScreens]);
@@ -167,20 +167,10 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
           onDismiss={() => setOverviewOpen(false)}
         />
       )}
-      {openReview !== null && (
-        <PullsScreen
-          key={openReview.id}
-          initialPr={openReview}
-          initialReviewId={openReview.id}
-          repositoryScope={{ workspaceId: workspace.id, repository: openReview.repo, capabilities: workspace.capabilities }}
-          browserOpen={browserOpen}
-          onClose={() => setOpenReview(null)}
-        />
-      )}
     </div>
   );
   // Commits browsed from another repository name their own; everything
-  // else zooms the workspace's monitored one.
+  // else opens the workspace's monitored one.
   const zoomPullRequest = useCallback((number: number, repo?: string) => {
     zoomReference({ kind: 'pull', repo: repo ?? monitoredRepository, number, workspaceId: workspace.id });
   }, [monitoredRepository, workspace.id]);
@@ -191,12 +181,11 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
     if (tab !== 'commits') setInitialCommitsRepo(null);
     if (tab !== 'tasks') {
       setKeptTaskPages([]);
-      setOpenCherryPick(null);
       setStartWork(undefined);
       setStartLaunch(undefined);
       setStartNow(undefined);
     }
-    if (tab !== 'home') setOpenEpic(null);
+    if (tab !== 'home') setMarkedEpic(null);
   }, [tab]);
 
   useEffect(() => {
@@ -239,8 +228,6 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
       setStartWork(undefined);
       setStartLaunch(undefined);
       setStartNow(undefined);
-      setOpenReview(null);
-      setOpenCherryPick(null);
       setOverviewOpen(false);
     };
     window.addEventListener(OPEN_NEW_TASK, makeRoom);
@@ -311,9 +298,10 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
               setStartLaunch(undefined);
               window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id);
             }}
-            onOpenReview={review => review.number === null ? openReviewWorkspace(review) : setOpenReview({ id: review.id, repo: review.repo, number: review.number })}
+            onOpenReview={review => review.number === null ? openReviewWorkspace(review)
+              : zoomReference({ kind: 'pull', repo: review.repo, number: review.number, workspaceId: workspace.id, reviewId: review.id })}
             onOpenReviewWorkspace={openReviewWorkspace}
-            onOpenCherryPick={execution => setOpenCherryPick(execution.executionId)}
+            onOpenCherryPick={execution => zoomReference({ kind: 'cherry-pick', workspaceId: workspace.id, executionId: execution.executionId })}
             onOpenPullRequest={zoomPullRequest}
             onNewItem={type => {
               // A cherry-pick starts from a range of upstream commits; a review or CI fix from a pull request.
@@ -324,13 +312,6 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
             onOpenTask={(taskId) => onSelectAgentTask(taskId, 'push')}
             onOpenSettings={() => { window.location.hash = settingsRoute('ws-agents', workspace.id); }}
           />
-          {zoomedCherryPick && !zoom.full && <ZoomScrim onClose={zoom.close} />}
-          {openCherryPick !== null && (
-            <div className={zoom.cardClass}>
-              <CherryPickTaskScreen key={openCherryPick} executionId={openCherryPick} onBack={zoom.close}
-                headerAction={<ZoomActions {...zoom} label="cherry-pick" className="agt-headbtn" />} onOpenPullRequest={zoomPullRequest} />
-            </div>
-          )}
           </div>}
         </>,
       );
@@ -338,21 +319,12 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
     // The design's Home: the question, three starting points, the open tasks as windows.
     // The Epic drawer comes first so its trigger is the next tab stop after the sidebar.
     return stage(<>
-      {epic === undefined
-        ? <EpicDrawer items={epics} concluded={concludedEpics} work={workItems} onOpen={item => {
-          if ('acceptanceCriteria' in item) zoomReference({ kind: 'work', workspaceId: workspace.id, itemId: item.id });
-          else setOpenEpic(epicIdentity(item));
-        }} onCreate={() => setCreatingEpic(true)} />
-        : 'acceptanceCriteria' in epic ? null : epic.jira
-          ? <JiraTicketLayer key={openEpic} location={jiraIssueLocation(epic.jira)} onClose={() => setOpenEpic(null)} openOnWork />
-          : <WorkspaceIssuesScreen key={openEpic} workspaceId={workspace.id} repository={epic.repo} initialIssueNumber={epic.number} onClose={() => setOpenEpic(null)}
-            openOnWork />}
+      <EpicDrawer items={epics} concluded={concludedEpics} work={workItems} onOpen={openEpic} onCreate={() => setCreatingEpic(true)} />
       {creatingEpic && <CreateEpicDialog workspaceId={workspace.id} marked={new Set(epics.map(epicIdentity))}
         jiraConnected={attention.jiraConnected} onClose={() => setCreatingEpic(false)} onCreated={(created) => {
           setCreatingEpic(false);
-          // A marked issue or ticket opens once Home's list knows it as an Epic.
           if (created.kind === 'local') zoomReference({ kind: 'work', workspaceId: workspace.id, itemId: created.itemId });
-          else if (created.epicId !== null) setOpenEpic(created.epicId);
+          else if (created.epicId !== null) setMarkedEpic(created.epicId);
         }} />}
       <AgentHome
         workspaceId={workspace.id}

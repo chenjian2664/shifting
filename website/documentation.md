@@ -111,8 +111,16 @@ tabs.
 **⌥⌘←** and **⌥⌘→**, or **⌘[** and **⌘]**, go back and forward through
 everything you open: pull requests, issues, tickets, tasks, places such as Home,
 and web pages. In a web page, Back first undoes the links you followed since you
-came to it. The last three pages you had open from the work list come back as
-you left them, with their tab, scroll and unsent text.
+came to it. The last three pages you had open come back as you left them, with
+their tab, scroll and unsent text.
+
+A pull request, issue, ticket, task or web page fills the app beside the work
+list. When you open another one from it, by a link, a comment or **⌘K**, the new
+one lies over it as a card; **Esc** closes the card, and the button at its top
+right makes it fill the app. What you open from a web page takes its place
+instead. To have every page fill the app, choose **Settings → Appearance → Open
+pages → Full screen**; **Back** returns to the page before. The setup guide
+offers the same choice.
 
 **⌃Tab** goes to what you used last, and once more brings you back. Hold **⌃**
 to see the list: pull requests, issues, tickets, tasks and web pages, the last
@@ -2040,11 +2048,9 @@ opens a pull request, then as that pull request, with its own buttons. Finished
 tasks remain available in **Tasks**.
 
 A pull request, issue or task picked in the work list opens as the page beside
-it, with the list still in view; **Back** returns to the page you were on, such
-as Home. Inside a task's own workspace, the task opens in **Tasks**. **Settings
-→ Appearance → Open from the work list → Card** opens a card over the page
-instead; the setup guide offers the same choice. A link or a comment always
-opens a card.
+it, with the list still in view, in place of the page that was there; **Back**
+returns to it, or to the place you were on, such as Home. Inside a task's own
+workspace, the task opens in **Tasks**.
 
 A row's **…** menu, also on right-click, pins, renames, marks complete, archives
 or deletes the task, and right-clicking a task's button opens that task's menu;
