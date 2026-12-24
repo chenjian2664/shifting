@@ -13,7 +13,7 @@
  */
 import { expect, it } from 'vitest';
 import type { GoogleMessage } from '../contracts';
-import { draftFor, fileSize, listTime, searchQuery, sentBody, senderSite } from './mailFormat';
+import { draftFor, fileSize, listTime, searchQuery, sentBody, senderSite, written } from './mailFormat';
 
 const message: GoogleMessage = {
   id: 'm1', threadId: 't1', from: { name: 'Riley Park', email: 'riley@example.com' },
@@ -41,6 +41,16 @@ it('addresses a reply to the sender and a reply all to everyone but me', () => {
   expect(draftFor('replyAll', message, 'Jamie@Example.com')).toMatchObject({ to: ['riley@example.com', 'sam@example.com'], cc: ['alex@example.com'] });
   expect(draftFor('reply', { ...message, replyTo: [{ name: '', email: 'releases@example.com' }] }, 'jamie@example.com').to).toEqual(['releases@example.com']);
   expect(draftFor('forward', { ...message, subject: 'Fwd: Notes' }, 'jamie@example.com')).toMatchObject({ to: [], subject: 'Fwd: Notes' });
+});
+
+it('tells a mail with something in it from one that was only opened', () => {
+  const me = 'jamie@example.com';
+  for (const kind of ['new', 'reply', 'replyAll', 'forward'] as const) {
+    const opened = draftFor(kind, message, me);
+    expect(written(opened, me)).toBe(false);
+    expect(written({ ...opened, body: ' \n' }, me)).toBe(false);
+    for (const change of [{ body: 'Thanks.' }, { subject: 'Notes' }, { to: ['sam@example.com'] }, { cc: ['sam@example.com'] }]) expect(written({ ...opened, ...change }, me)).toBe(true);
+  }
 });
 
 it('quotes the original under a reply and carries it under a forward', () => {

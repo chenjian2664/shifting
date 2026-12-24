@@ -14,11 +14,15 @@
 import { Button, Spinner } from '@shifting/ui/slate';
 import { ThinComposer } from '@shifting/ui/Composer';
 import { ArrowLeft, Ellipsis, Mail, Send, Trash2, UsersRound, X, XCircle } from 'lucide-react';
-import { useState, type KeyboardEvent } from 'react';
-import { display, draftTitle, fullTime, type Draft } from './mailFormat';
+import { useState, type KeyboardEvent, useEffect, useRef } from 'react';
+import { display, draftTitle, fullTime, type Draft, draftNoun } from './mailFormat';
+import { onePress } from './useLeave';
 
 const EMAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
-export type SendState = { state: 'editing' | 'review' | 'sending' } | { state: 'failed'; reason: string };
+/** `reason` says why it was not sent, or that nobody knows, also while it is on its way once more. */
+export type SendState = { state: 'editing' | 'review' | 'sending' | 'failed'; reason?: string };
+/** Only Google's own refusal proves that a mail was not sent. After any other failure it may be out, and its reason says what to do. */
+export const wasRefused = (reason: string | undefined): boolean => reason?.startsWith('Google: ') === true;
 
 /** People typed into To, Cc or an event's guests: an address becomes a chip on Enter, comma or leaving the field. */
 export function People({ label, people, onChange }: { label: string; people: string[]; onChange: (people: string[]) => void }) {
@@ -28,6 +32,10 @@ export function People({ label, people, onChange }: { label: string; people: str
     if (added.length) onChange([...people, ...added.filter(value => !people.includes(value))]);
     setTyped('');
   };
+  // A key that leaves the page takes the field away before it is left.
+  const leaving = useRef(commit);
+  leaving.current = commit;
+  useEffect(() => () => leaving.current(), []);
   const key = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); commit(); }
     // Half an address is something written too: the form around it closes only on the next Escape, which asks.
@@ -53,6 +61,14 @@ export function MailReply({ draft, from, onChange, onReview, onDiscard }: {
   draft: Draft; from: string; onChange: (draft: Draft) => void; onReview: () => void; onDiscard: () => void;
 }) {
   const [people, setPeople] = useState(false);
+  const message = useRef<HTMLTextAreaElement>(null);
+  // Words kept from before go on where they end.
+  useEffect(() => {
+    const box = message.current;
+    box?.focus();
+    box?.setSelectionRange(box.value.length, box.value.length);
+    box?.scrollTo(0, box.scrollHeight);
+  }, []);
   const to = draft.source !== null && draft.to.length === 1 && draft.to[0] === draft.source.from.email ? display(draft.source.from) : draft.to.join(', ');
   const ready = readyToSend(draft);
   return <form className="gw-under" aria-label={draftTitle[draft.kind]} onSubmit={event => { event.preventDefault(); if (ready) onReview(); }}>
@@ -62,7 +78,7 @@ export function MailReply({ draft, from, onChange, onReview, onDiscard }: {
           <People label="To" people={draft.to} onChange={next => onChange({ ...draft, to: next })} />
           <People label="Cc" people={draft.cc} onChange={next => onChange({ ...draft, cc: next })} />
         </div>}
-        <textarea className="agt-compose__input" aria-label="Message" rows={1} autoFocus placeholder={`Reply to ${to}`} value={draft.body}
+        <textarea ref={message} className="agt-compose__input" aria-label="Message" rows={1} placeholder={`Reply to ${to}`} value={draft.body}
           onChange={event => onChange({ ...draft, body: event.target.value })}
           onKeyDown={event => {
             if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
@@ -78,9 +94,12 @@ export function MailReply({ draft, from, onChange, onReview, onDiscard }: {
 }
 
 /** Writing, then reviewing exactly what will go out, then sending. Nothing is sent before Send. */
-export default function MailComposer({ draft, from, send, onChange, onReview, onEdit, onSend, onDiscard }: {
+export default function MailComposer({ draft, from, send, onChange, onReview, onEdit, onSend, onBack, onDiscard }: {
   draft: Draft; from: string; send: SendState; onChange: (draft: Draft) => void;
-  onReview: () => void; onEdit: () => void; onSend: () => void; onDiscard: () => void;
+  onReview: () => void; onEdit: () => void; onSend: () => void;
+  /** Leaves it unsent, to go on with later. */
+  onBack: () => void;
+  onDiscard: () => void;
 }) {
   const [cc, setCc] = useState(draft.cc.length > 0);
   const recipients = [...draft.to, ...draft.cc];
@@ -91,7 +110,7 @@ export default function MailComposer({ draft, from, send, onChange, onReview, on
   if (send.state === 'editing') {
     return <form className="gw-compose" aria-label={draftTitle[draft.kind]} onSubmit={event => { event.preventDefault(); if (ready) onReview(); }}>
       <div className="gw-pane-head">
-        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Back to the message" onClick={onDiscard}><ArrowLeft aria-hidden="true" /></Button>
+        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Back to the message" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>
         <span>{draftTitle[draft.kind]}</span>
       </div>
       <div className="gw-compose-body">
@@ -104,7 +123,7 @@ export default function MailComposer({ draft, from, send, onChange, onReview, on
         <textarea className="gw-message" aria-label="Message" value={draft.body} onChange={event => onChange({ ...draft, body: event.target.value })} />
         {quotedLine && <span className="gw-dots" title={quotedLine} aria-label={quotedLine} role="note"><Ellipsis aria-hidden="true" /></span>}
       </div>
-      <div className="gw-pane-foot">
+      <div className="gw-pane-foot" onClickCapture={onePress}>
         <span className="gw-grow" />
         <Button variant="ghost" size="sm" type="button" className="gw-quiet" onClick={onDiscard}>Discard</Button>
         <Button size="sm" type="submit" disabled={!ready}>Review</Button>
@@ -130,12 +149,11 @@ export default function MailComposer({ draft, from, send, onChange, onReview, on
       </div>
       {send.state === 'failed' && <div className="gw-sendfail" role="alert">
         <span className="gw-tile is-bad"><XCircle aria-hidden="true" /></span>
-        {/* Only Google's own refusal proves that. After any other failure the mail may be out, and its reason says what to do. */}
-        <span className="gw-stack-2"><span>{send.reason.startsWith('Google: ') && 'Not sent. '}Your {draft.kind === 'new' ? 'message' : draft.kind === 'forward' ? 'forward' : 'reply'} is still here.</span>
+        <span className="gw-stack-2"><span>{wasRefused(send.reason) && 'Not sent. '}Your {draftNoun[draft.kind]} is still here.</span>
           <span className="gw-sub gw-wrap">{send.reason}</span></span>
       </div>}
     </div>
-    <div className="gw-pane-foot">
+    <div className="gw-pane-foot" onClickCapture={onePress}>
       <span className="gw-cap gw-grow">Sends from {from} to {count} {count === 1 ? 'person' : 'people'}</span>
       <Button variant="outline" size="sm" type="button" disabled={busy} onClick={onEdit}>Edit</Button>
       {busy ? <Button size="sm" type="button" disabled><Spinner />Sending</Button>

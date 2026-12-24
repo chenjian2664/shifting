@@ -122,7 +122,7 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
       onReply={reply => { void write(open, () => bridge.answerGoogleInvite(open.profile, open.event.calendarId, open.event.id, reply)); }}
       onDelete={() => { void write(open, () => bridge.deleteGoogleEvent(open.profile, open.event.calendarId, open.event.id)); }}
       onEdit={() => { if (open.detail) setDialog({ form: editForm(open.detail, open.profile), editing: open.detail.event, review: false, saving: false, error: null }); }} />,
-    dialog: dialog && <EventDialog dialog={dialog} accounts={accounts} calendars={calendars} onChange={setDialog} onSave={() => { void save(); }} onClose={() => setDialog(null)} />,
+    dialog: dialog && <EventDialog dialog={dialog} accounts={accounts} calendars={calendars} onChange={next => setDialog(now => now && next)} onSave={() => { void save(); }} onClose={() => setDialog(null)} />,
   };
 }
 

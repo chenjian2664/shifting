@@ -33,6 +33,8 @@ export type GoogleHost = {
   TimeField: ComponentType<{ id: string; value: string; onChange: (time: string) => void }>;
   /** The app's star for ⌘L, beside the Gmail title; it names the account shown. Absent where pages can't be starred. */
   StarButton?: ComponentType<{ account: string }>;
+  /** The app's short line at the foot of the window, with a way back or on. */
+  Toast: ComponentType<{ text: string; actionLabel?: string; onUndo?: () => void; onDismiss: () => void }>;
   /** The app's confirm dialog, so a destructive step looks like every other one in Shifting. */
   ConfirmDialog: ComponentType<{
     title: string; children: ReactNode; confirmLabel: string; destructive?: boolean; pending?: boolean; error?: string | null; onConfirm: () => void; onCancel: () => void;

@@ -101,12 +101,14 @@ const PLAIN_MAIL: GoogleMessage = {
 let searches: string[];
 let sent: GoogleOutgoingMail[];
 let sendFailure: string | null;
+/** What sending a mail waits for before Gmail answers. */
+let beforeSend: Promise<void>;
 
 async function mountGmail(page: GoogleMailPage | null = { mail: ROWS, nextPageToken: 'next' }, ask: { askAbout?: AskAboutGoogle; askBlocked?: string } = {}) {
   root?.unmount();
   document.body.innerHTML = '<div id="root" style="height:100vh"></div>';
   status = ready([account(ONE, 'jamie@example.com'), account(TWO, 'jamie.lee@example.org')]);
-  calls = []; searches = []; sent = []; sendFailure = null;
+  calls = []; searches = []; sent = []; sendFailure = null; beforeSend = Promise.resolve();
   const bridge: Partial<Bridge> = {
     getGoogleStatus: async () => structuredClone(status),
     searchGoogleMail: async (profile, query, token) => {
@@ -119,7 +121,7 @@ async function mountGmail(page: GoogleMailPage | null = { mail: ROWS, nextPageTo
     starGoogleMail: async (_profile, id, starred) => { calls.push(`star ${id} ${starred}`); },
     archiveGoogleMail: async (_profile, id) => { calls.push(`archive ${id}`); },
     markGoogleMailUnread: async (_profile, id) => { calls.push(`unread ${id}`); },
-    sendGoogleMail: async (_profile, mail) => { if (sendFailure) throw new Error(sendFailure); sent.push(mail); },
+    sendGoogleMail: async (_profile, mail) => { await beforeSend; if (sendFailure) throw new Error(sendFailure); sent.push(mail); },
     openGoogleAttachment: async (_profile, _id, attachment) => { calls.push(`open ${attachment}`); },
     saveGoogleAttachment: async (_profile, _id, attachment) => { calls.push(`save ${attachment}`); return true; },
     openExternal: async url => { calls.push(`external ${url}`); },
@@ -136,6 +138,19 @@ const rowButton = (label: string) => {
   const hit = [...document.querySelectorAll<HTMLButtonElement>('.gw-hit')].find(item => item.getAttribute('aria-label')?.includes(label));
   assert(hit !== undefined, `Missing row ${label}`);
   return hit;
+};
+const openRow = async (label: string) => { rowButton(label).click(); await settle(); await settle(); };
+/** The words being written on screen, if any. */
+const writing = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+const write = async (words: string) => { changeInput(element<HTMLTextAreaElement>('textarea[aria-label="Message"]'), words); await settle(); };
+/** What the marked rows say of the mail that waits on them. */
+const marks = () => [...document.querySelectorAll('.gw-row')].filter(item => item.querySelector('.lucide-pen-line') !== null)
+  .map(item => item.querySelector('.gw-hit')?.getAttribute('title') ?? '');
+/** What the list says of mail that was not sent. */
+const notSent = () => element('.gw-refused').textContent ?? '';
+const switchTo = async (email: string) => {
+  element<HTMLButtonElement>('.gw-switch-btn').click(); await settle();
+  [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(item => item.textContent?.includes(email))?.click(); await settle(); await settle();
 };
 const frameDoc = async () => {
   await until(() => document.querySelector<HTMLIFrameElement>('.gw-html')?.contentDocument?.body?.textContent?.includes('Notes from today.') === true, 'The HTML mail renders');
@@ -370,6 +385,151 @@ export async function run() {
       button('Try again').click(); await settle(); await settle();
       assert(sent.at(0)?.inReplyTo === 'm3' && sent.at(0)?.body.includes('> I folded everyone') === true, 'The reply goes into its thread with the quote');
       assert(text().includes('Just now'), 'The sent reply shows in the thread');
+    },
+    async 'keeps a reply while the user looks around, until they discard it'() {
+      const planning = 'Quarterly planning: one shared', answer = `${'A long careful answer\n'.repeat(40)}with an end`;
+      await mountGmail();
+      await openRow(planning);
+      button('Reply').click(); await settle();
+      await openRow('Design review');
+      await openRow(planning);
+      assert(writing() === null && marks().length === 0, 'A reply that was only opened is nothing to keep');
+      button('Reply').click(); await settle();
+      await write(answer);
+      await openRow('Design review');
+      assert(writing() === null && marks().join() === 'Your reply is not sent yet', `Another email opens on its own, and the row of the first is marked: ${marks().join()}`);
+      assert(rowButton(planning).getAttribute('aria-label')?.endsWith('. Your reply is not sent yet') === true, 'The mark is said as well');
+      await openRow(planning);
+      const box = writing();
+      assert(box?.value === answer && document.activeElement === box && box.selectionStart === answer.length, 'Back at that email the words are there, with the caret at their end');
+      assert(box.scrollHeight > box.clientHeight && box.scrollTop + box.clientHeight >= box.scrollHeight - 2, `which is in view: ${box.scrollTop} of ${box.scrollHeight - box.clientHeight}`);
+      button('Reply all').click(); await settle();
+      assert(writing()?.value === answer && text().includes('and riley@example.com'), 'Reply all changes who gets them, not the words');
+      button('Forward').click(); await settle();
+      assert(document.querySelector('form[aria-label="Forward"]') !== null && writing()?.value === answer, 'Forward keeps them as well');
+      button('Back to the message').click(); await settle();
+      assert(writing() === null && marks().join() === 'Your forward is not sent yet', 'Going back keeps them');
+      button('Archive').click(); await settle();
+      assert(text().includes('I folded everyone’s comments'), 'Archived, the email stays open with them, since its row and mark are gone');
+      await mountGmail();
+      assert(marks().length === 1, 'They outlive Gmail being closed');
+      await openRow(planning);
+      button('Discard').click(); await settle();
+      assert(writing() === null && marks().length === 0 && text().includes('Your forward was discarded'), 'Only Discard deletes them');
+      button('Reply').click(); await settle();
+      await write('A new start');
+      button('Undo').click(); await settle(); await settle();
+      assert(writing()?.value === `${answer}\n\nA new start` && marks().length === 1 && !text().includes('was discarded'), `Undo brings them back and loses nothing written since: ${writing()?.value}`);
+      button('Discard').click(); await settle();
+    },
+    async 'keeps a new mail for the account it is written from'() {
+      await mountGmail();
+      button('Compose').click(); await settle();
+      await write('Hello from here');
+      await openRow('Design review');
+      assert(writing() === null && marks().length === 0, 'An email opens over a new mail');
+      button('Compose').click(); await settle();
+      assert(writing()?.value === 'Hello from here', 'Compose goes on with it');
+      await switchTo('jamie.lee@example.org');
+      assert(writing() === null && text().includes('No message open'), 'Another account has none');
+      await switchTo('jamie@example.com');
+      assert(writing()?.value === 'Hello from here', 'It is there again with its account');
+      changeInput(element<HTMLInputElement>('[aria-label="Add a recipient"]'), 'riley@example.com'); await settle();
+      await mountGmail();
+      assert(writing()?.value === 'Hello from here' && document.querySelector('.gw-chip')?.textContent === 'riley@example.com', 'and when Gmail opens again, with the address that was being typed');
+      changeInput(element<HTMLInputElement>('[aria-label="Add a recipient"]'), 'sam@example.com'); await settle();
+      button('Discard').click(); await settle();
+      assert(writing() === null && text().includes('Your message was discarded'), 'until it is discarded');
+      button('Undo').click(); await settle();
+      assert(writing()?.value === 'Hello from here', 'which Undo takes back');
+      button('Discard').click(); await settle();
+    },
+    async 'sends a reply on its own while the user goes on with another'() {
+      const planning = 'Quarterly planning: one shared';
+      const sendAndGoOn = async () => {
+        await openRow(planning);
+        button('Reply').click(); await settle();
+        await write('The first answer');
+        button('Review and send').click(); await settle();
+        let go = () => {};
+        beforeSend = new Promise(resolve => { go = resolve; });
+        button('Send').click(); await settle();
+        await openRow('Design review');
+        button('Reply').click(); await settle();
+        await write('The second answer');
+        return async () => { go(); await settle(); await settle(); };
+      };
+      await mountGmail();
+      let arrives = await sendAndGoOn();
+      assert(marks().length === 2 && sent.length === 0, 'The first is on its way while the second is written');
+      await arrives();
+      assert(sent.map(mail => mail.inReplyTo).join() === 'm3' && marks().length === 1 && writing()?.value === 'The second answer', 'Sent, it takes nothing of the second with it');
+      button('Discard').click(); await settle();
+
+      sendFailure = 'Google: Daily user sending limit exceeded.';
+      arrives = await sendAndGoOn();
+      await arrives();
+      assert(writing()?.value === 'The second answer' && notSent() === `Couldn’t send your reply to alexandra@example.com${sendFailure}Try againOpen`, `One that could not be sent says so over the list, and leaves the second on screen: ${notSent()}`);
+      assert(marks().includes(`Your reply was not sent. ${sendFailure}`), `Its row says why: ${marks().join(' | ')}`);
+      sendFailure = 'Sending could not be confirmed. Check Sent mail and Drafts in Gmail before trying again.';
+      button('Try again').click(); await settle(); await settle();
+      assert(notSent() === `Your reply to alexandra@example.com is still here${sendFailure}Try againOpen` && marks().includes(`Your reply is still here. ${sendFailure}`),
+        `Neither says that a reply was not sent when it may be: ${notSent()}, ${marks().join(' | ')}`);
+      sendFailure = 'Google: Daily user sending limit exceeded.';
+      button('Try again').click(); await settle(); await settle();
+      await switchTo('jamie.lee@example.org');
+      assert(notSent() === `Couldn’t send your reply to alexandra@example.com from jamie@example.com${sendFailure}Try again`, `So does another account’s list: ${notSent()}`);
+      await switchTo('jamie@example.com');
+      button('Open').click(); await settle(); await settle();
+      assert(text().includes('Not sent. Your reply is still here.') && text().includes('The first answer') && notSent() === '', 'Open shows it, where it says so itself');
+      await openRow('Design review');
+      sendFailure = null;
+      button('Try again').click(); await settle(); await settle();
+      assert(sent.at(-1)?.body.startsWith('The first answer') === true && notSent() === '' && marks().join() === 'Your reply is not sent yet' && writing()?.value === 'The second answer', 'From the list it goes again as well');
+      button('Discard').click(); await settle();
+
+      sendFailure = 'Google: Daily user sending limit exceeded.';
+      for (let index = 0; index < ROWS.length; index++) {
+        document.querySelectorAll<HTMLButtonElement>('.gw-hit')[index].click(); await settle(); await settle();
+        button('Reply').click(); await settle();
+        await write('An answer');
+        button('Review and send').click(); await settle();
+        button('Send').click(); await settle();
+      }
+      button('Compose').click(); await settle();
+      const [lines, list] = [element('.gw-refused'), element('.gw-list')];
+      assert(lines.childElementCount === ROWS.length && lines.offsetHeight <= list.clientHeight / 2 && lines.scrollHeight > lines.clientHeight,
+        `Many that were not sent leave the list in view, and scroll by themselves: ${lines.childElementCount} in ${lines.offsetHeight} of ${list.clientHeight}`);
+      sendFailure = null;
+      while (notSent() !== '') { button('Try again').click(); await settle(); await settle(); }
+    },
+    async 'sends a new mail only from its review, and tells until it is sent'() {
+      const secondPress = (label: string) => button(label).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));
+      await mountGmail();
+      button('Compose').click(); await settle();
+      changeInput(element<HTMLInputElement>('[aria-label="Add a recipient"]'), 'riley@example.com'); await settle();
+      element<HTMLInputElement>('[aria-label="Add a recipient"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await settle();
+      await write('Hello from here');
+      button('Review').click(); await settle();
+      secondPress('Send'); await settle();
+      assert(sent.length === 0 && text().includes('Review before sending'), 'A double press on Review does not reach Send under it');
+      button('Edit').click(); await settle();
+      secondPress('Discard'); await settle();
+      assert(writing()?.value === 'Hello from here', 'nor one on Edit Discard');
+      button('Review').click(); await settle();
+      sendFailure = 'Google: Daily user sending limit exceeded.';
+      button('Send').click();
+      await openRow('Design review');
+      assert(notSent() === `Couldn’t send your message to riley@example.com${sendFailure}Try againOpen` && marks().length === 0, `One that was not sent has no row to say so, but the list does: ${notSent()}`);
+      button('Starred').click(); await settle(); await settle();
+      assert(notSent() !== '', 'whatever it shows');
+      button('Open').click(); await settle();
+      assert(text().includes('Not sent. Your message is still here.') && notSent() === '', 'until the user goes back to it');
+      button('Edit').click(); await settle();
+      await openRow('Design review');
+      assert(notSent() === '', 'or on with it');
+      button('Compose').click(); await settle();
+      button('Discard').click(); await settle();
     },
     async 'grows a new message with its words until it fills the pane'() {
       await mountGmail();

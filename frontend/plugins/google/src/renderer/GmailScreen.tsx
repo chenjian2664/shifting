@@ -11,19 +11,22 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, RefreshButton, Skeleton } from '@shifting/ui/slate';
+import { Button, Failure, RefreshButton, Skeleton } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
 import {
   Archive, Check, ChevronDown, Download, Ellipsis, EyeOff, File, FileImage, Forward, Inbox, Mail, MailPlus, Paperclip, PenLine, Reply, ReplyAll, Search,
   Settings, Sparkle, Star, SquareArrowOutUpRight, X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { OPENABLE_ATTACHMENT, type GoogleAccount, type GoogleAttachment, type GoogleMailPage, type GoogleMailSummary, type GoogleMessage } from '../contracts';
+import { draftKey, keepWriting, useDrafts, writingAt, type Writing } from './drafts';
 import { errorText } from './EventLayer';
 import { useGoogleHost } from './host';
-import MailComposer, { MailReply, type SendState } from './MailComposer';
+import MailComposer, { MailReply, wasRefused } from './MailComposer';
 import MailHtml, { cleanMail } from './MailHtml';
-import { display, draftFor, FILTERS, fileSize, fullTime, gmailLink, listTime, searchQuery, sentBody, type Draft, type DraftKind, type MailFilter } from './mailFormat';
+import {
+  display, draftFor, draftNoun, FILTERS, fileSize, fullTime, gmailLink, listTime, searchQuery, sentBody, written, type DraftKind, type MailFilter,
+} from './mailFormat';
 import PersonMark, { SenderMark } from './PersonMark';
 import { useGoogle } from './useGoogle';
 
@@ -36,6 +39,8 @@ const KEPT = 50;
 let rememberedProfile: string | null = null;
 
 type Sent = { threadId: string; text: string; to: string };
+/** A mail the user just discarded and may want back, and its key among the drafts. */
+type Gone = { id: string; target: string; mail: Writing };
 
 export default function GmailScreen() {
   const host = useGoogleHost();
@@ -56,8 +61,10 @@ export default function GmailScreen() {
   const [readError, setReadError] = useState<string | null>(null);
   const [images, setImages] = useState<Set<string>>(() => new Set());
   const [quoted, setQuoted] = useState(false);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [send, setSend] = useState<SendState>({ state: 'editing' });
+  const drafts = useDrafts();
+  // The mail being written on screen; the others wait for their email, or for Compose, to come up again.
+  const [writing, setWriting] = useState<string | null>(null);
+  const [gone, setGone] = useState<Gone | null>(null);
   const [sent, setSent] = useState<Sent[]>([]);
   const [menu, setMenu] = useState(false);
   const menuRef = useMenu(() => setMenu(false), true);
@@ -94,6 +101,15 @@ export default function GmailScreen() {
     void load(false);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- reload when the account or the search changes
 
+  const keyOf = (source: string | null) => draftKey(account?.profile ?? '', source);
+  /** What is written and not sent yet, to this email or as a new one. */
+  const unsent = (source: string | null): Writing | null => {
+    const found = writingAt(keyOf(source));
+    return found !== undefined && written(found.draft, account?.email ?? '') ? found : null;
+  };
+  // A new mail left unsent has no row to wait on, so it is there again when its account comes up.
+  useLayoutEffect(() => setWriting(unsent(null) === null ? null : keyOf(null)), [account?.profile]); // eslint-disable-line react-hooks/exhaustive-deps -- only as the account comes up
+
   const patch = (id: string, change: Partial<GoogleMailSummary>) => {
     const apply = (value: GoogleMailPage | null) => value && { ...value, mail: value.mail.map(row => row.id === id ? { ...row, ...change } : row) };
     setPage(value => { const next = apply(value); if (next) pages.set(key, next); return next; });
@@ -105,7 +121,7 @@ export default function GmailScreen() {
     const row = page?.mail.find(item => item.id === id);
     const kept = opened.get(cacheKey);
     reading.current = id;
-    setSelected(id); setReadError(null); setQuoted(false); setDraft(null); setSend({ state: 'editing' });
+    setSelected(id); setReadError(null); setQuoted(false); setWriting(unsent(id) === null ? null : keyOf(id));
     // An unread row is read again: that read is what marks it read in Gmail.
     if (kept && !row?.unread) { setMessage(row ? { ...kept, starred: row.starred } : kept); return; }
     setMessage(null);
@@ -120,6 +136,7 @@ export default function GmailScreen() {
     }
   };
 
+  const close = () => { setSelected(null); setMessage(null); setWriting(null); };
   const act = async (run: () => Promise<void>, undo: () => void) => {
     try { await run(); } catch (cause) { undo(); setListError(errorText(cause, 'Gmail did not take that change.')); }
   };
@@ -133,42 +150,71 @@ export default function GmailScreen() {
     if (!account || !page) return;
     const before = page;
     const next = { ...page, mail: page.mail.filter(row => row.id !== id) };
-    pages.set(key, next); setPage(next); setSelected(null); setMessage(null);
+    pages.set(key, next); setPage(next);
+    // The mark of an unsent reply goes with the row, so the email stays open with it.
+    if (unsent(id) === null) close();
     void act(() => bridge.archiveGoogleMail(account.profile, id), () => { pages.set(key, before); setPage(before); });
   };
   const markUnread = (id: string) => {
     if (!account) return;
-    patch(id, { unread: true }); setSelected(null); setMessage(null);
+    patch(id, { unread: true }); close();
     void act(() => bridge.markGoogleMailUnread(account.profile, id), () => patch(id, { unread: false }));
   };
 
+  const { draft, send } = (writing === null ? undefined : drafts.get(writing)) ?? { draft: null, send: null };
   // A reply is written under its message; a new or forwarded one, and the review of any, takes the pane.
-  const replying = send.state === 'editing' && (draft?.kind === 'reply' || draft?.kind === 'replyAll') && draft.source?.id === message?.id;
+  const replying = send?.state === 'editing' && (draft?.kind === 'reply' || draft?.kind === 'replyAll');
   const compose = (kind: DraftKind) => {
     if (!account) return;
-    setDraft(draftFor(kind, kind === 'new' ? null : message, account.email));
-    setSend({ state: 'editing' });
+    const source = kind === 'new' ? null : message;
+    const target = keyOf(source?.id ?? null);
+    const found = writingAt(target);
+    // The words stay when a reply becomes one to everybody, or a forward. A mail on its way out stays as it goes.
+    if (found === undefined || (found.draft.kind !== kind && found.send.state !== 'sending')) {
+      keepWriting(target, { draft: { ...draftFor(kind, source, account.email), body: found?.draft.body ?? '' }, send: { state: 'editing' } });
+    }
+    if (source === null) { setSelected(null); setMessage(null); }
+    setWriting(target);
   };
-  const submit = async () => {
-    if (!account || !draft) return;
-    setSend({ state: 'sending' });
+  // What is changed on the way out of a mail that was just discarded does not bring it back.
+  const change = (next: Partial<Writing>) => { if (writing !== null && draft !== null && writingAt(writing) !== undefined) keepWriting(writing, { draft, send, ...next }); };
+  const discard = () => {
+    if (writing === null || draft === null) return;
+    keepWriting(writing, null); setWriting(null);
+    if (written(draft, account?.email ?? '')) setGone({ id: crypto.randomUUID(), target: writing, mail: { draft, send } });
+  };
+  /** Brings a mail being written on screen: under the email it answers, or as the new one. */
+  const show = ({ draft: { source } }: Writing) => { if (source === null) compose('new'); else void open(source.id); };
+  const bringBack = ({ target, mail }: Gone) => {
+    // Anything written there since stays, after the words that come back.
+    keepWriting(target, { ...mail, draft: { ...mail.draft, body: [mail.draft.body, writingAt(target)?.draft.body].filter(Boolean).join('\n\n') } });
+    setGone(null); show(mail);
+  };
+  const submit = async (target: string, profile: string): Promise<void> => {
+    const mail = writingAt(target);
+    if (mail === undefined) return;
+    const { draft } = mail;
+    const going: Writing = { draft, send: { state: 'sending', reason: mail.send.reason } };
+    // How it went belongs to this mail alone, whatever is written or shown by then.
+    const ended = (left: Writing | null) => { if (writingAt(target) === going) keepWriting(target, left); };
+    keepWriting(target, going);
     try {
-      await bridge.sendGoogleMail(account.profile, {
+      await bridge.sendGoogleMail(profile, {
         to: draft.to, cc: draft.cc, subject: draft.subject, body: sentBody(draft),
         inReplyTo: draft.kind === 'reply' || draft.kind === 'replyAll' ? draft.source?.id ?? null : null,
         forwarding: draft.kind === 'forward' ? draft.source?.id ?? null : null,
       });
       setSent(list => [...list, { threadId: draft.source?.threadId ?? '', text: draft.body.trim().split('\n')[0], to: draft.to.join(', ') }]);
-      setDraft(null); setSend({ state: 'editing' });
+      ended(null);
     } catch (cause) {
-      setSend({ state: 'failed', reason: errorText(cause, 'Gmail did not send it.') });
+      ended({ draft, send: { state: 'failed', reason: errorText(cause, 'Gmail did not send it.') } });
     }
   };
 
   const search = (event: FormEvent) => { event.preventDefault(); setQuery(typed); };
   const clear = () => { setTyped(''); setQuery(''); };
   const choose = (next: GoogleAccount) => {
-    rememberedProfile = next.profile; setProfile(next.profile); setMenu(false); setSelected(null); setMessage(null); setDraft(null);
+    rememberedProfile = next.profile; setProfile(next.profile); setMenu(false); setGone(null); close();
   };
 
   if (status !== null && account === null) {
@@ -185,6 +231,14 @@ export default function GmailScreen() {
   const lastSent = sent.at(-1);
   const clean = message?.html ? cleanMail(message.html) : null;
   const pickRow = (row: GoogleMailSummary) => { void open(row.id); };
+  // A mail that was not sent after the user had gone on to something else: its row may not be in this list, and a new one has none.
+  const notSent = [...drafts].map(([target, mail]) => {
+    const from = accounts.find(item => target.startsWith(draftKey(item.profile, null)));
+    const named = `${draftNoun[mail.draft.kind]} to ${mail.draft.to[0]}${from === account ? '' : ` from ${from?.email}`}`;
+    return from && target !== writing && mail.send.reason !== undefined && <Failure line key={target} why={mail.send.reason} onRetry={() => submit(target, from.profile)}
+      title={wasRefused(mail.send.reason) ? `Couldn’t send your ${named}` : `Your ${named} is still here`}>
+      {from === account && <button type="button" className="gw-link" onClick={() => show(mail)}>Open</button>}</Failure>;
+  });
 
   return <main className="gw-page" aria-label="Gmail">
     <header className="gw-head">
@@ -206,7 +260,7 @@ export default function GmailScreen() {
       </div>}
       <span className="gw-grow" />
       <RefreshButton className="gw-quiet" aria-label="Refresh" title="Refresh" onRefresh={() => load(true)} />
-      <Button size="sm" type="button" onClick={() => { setSelected(null); setMessage(null); compose('new'); }}><PenLine aria-hidden="true" />Compose</Button>
+      <Button size="sm" type="button" onClick={() => compose('new')}><PenLine aria-hidden="true" />Compose</Button>
     </header>
 
     <div className="gw-toolbar">
@@ -222,6 +276,7 @@ export default function GmailScreen() {
 
     <div className="gw-panes">
       <section className="gw-list" aria-label="Messages" aria-busy={loading}>
+        <div className="gw-refused">{notSent}</div>
         {listError && <div className="gw-list-error" role="alert"><span className="gw-wrap">{listError}</span>
           {/ended|Reconnect/.test(listError) ? <a className="gw-link" href={host.settingsUrl}>Settings</a>
             : <button type="button" className="gw-link" onClick={() => { void load(true); }}>Try again</button>}</div>}
@@ -237,28 +292,16 @@ export default function GmailScreen() {
           {query && <><p className="gw-cap gw-mono gw-wrap">{query}</p><Button variant="outline" size="sm" type="button" onClick={clear}>Clear search</Button></>}
         </div>}
         {rows.length > 0 && <ul className="gw-rows">
-          {rows.map(row => <li className={`gw-row${row.id === selected ? ' is-on' : ''}`} key={row.id}>
-            <button type="button" className="gw-hit" aria-label={`${display(row.from)}, ${row.subject || '(no subject)'}${row.unread ? ', unread' : ''}`}
-              aria-current={row.id === selected ? 'true' : undefined} onClick={() => pickRow(row)} />
-            <SenderMark email={row.from.email} size={32} />
-            <span className="gw-line">{row.unread && <span className="gw-udot" title="Unread" />}
-              <span className={`gw-cut gw-grow${row.unread ? ' is-unread' : ''}`}>{display(row.from)}</span>
-              <span className="gw-cap" title={fullTime(row.date)}>{listTime(row.date)}</span></span>
-            <span className="gw-line"><span className={`gw-cut gw-grow${row.unread ? ' is-unread' : ''}`}>{row.subject || '(no subject)'}</span>
-              {row.attachments && <Paperclip className="gw-icon-14 gw-muted" role="img" aria-label="Has attachments" />}
-              <button type="button" className="gw-star gw-on-top" aria-label={row.starred ? 'Unstar' : 'Star'} aria-pressed={row.starred} onClick={() => star(row)}>
-                <Star aria-hidden="true" className={row.starred ? 'is-starred' : ''} />
-              </button></span>
-            <span className="gw-cut gw-snippet">{row.snippet}</span>
-          </li>)}
+          {rows.map(row => <MailRow key={row.id} row={row} on={row.id === selected} left={unsent(row.id)} onOpen={() => pickRow(row)} onStar={() => star(row)} />)}
         </ul>}
         {page?.nextPageToken && <div className="gw-next"><Button variant="outline" size="sm" type="button" disabled={loading}
           onClick={() => { void load(true, page.nextPageToken ?? ''); }}>Next page</Button></div>}
       </section>
 
       <section className="gw-reader" aria-label="Message">
-        {draft && account && !replying ? <MailComposer draft={draft} from={account.email} send={send} onChange={setDraft} onReview={() => setSend({ state: 'review' })}
-          onEdit={() => setSend({ state: 'editing' })} onSend={() => { void submit(); }} onDiscard={() => { setDraft(null); setSend({ state: 'editing' }); }} />
+        {draft && account && !replying ? <MailComposer key={writing} draft={draft} from={account.email} send={send} onChange={next => change({ draft: next })}
+          onReview={() => change({ send: { state: 'review' } })} onEdit={() => change({ send: { state: 'editing' } })} onSend={() => { if (writing !== null) void submit(writing, account.profile); }}
+          onBack={() => setWriting(null)} onDiscard={discard} />
           : selected === null ? <div className="gw-empty gw-center gw-muted">
             {lastSent && lastSent.threadId === '' ? <><Check aria-hidden="true" className="gw-good" /><p className="gw-sm">Sent to {lastSent.to}</p></>
               : <><Mail aria-hidden="true" /><p className="gw-sm">No message open</p></>}
@@ -314,11 +357,34 @@ export default function GmailScreen() {
                 <span className="gw-cap" title={`Sent to ${item.to}`}><Check aria-hidden="true" className="gw-good" />Just now</span>
               </div>)}
             </div>
-            {draft && account && <MailReply draft={draft} from={account.email} onChange={setDraft} onReview={() => setSend({ state: 'review' })} onDiscard={() => setDraft(null)} />}
+            {draft && account && <MailReply key={writing} draft={draft} from={account.email} onChange={next => change({ draft: next })} onReview={() => change({ send: { state: 'review' } })}
+              onDiscard={discard} />}
           </>}
       </section>
     </div>
+    {gone && <host.Toast key={gone.id} text={`Your ${draftNoun[gone.mail.draft.kind]} was discarded`} onUndo={() => bringBack(gone)} onDismiss={() => setGone(null)} />}
   </main>;
+}
+
+/** `left` is what the user wrote about this email and did not send yet. */
+function MailRow({ row, on, left, onOpen, onStar }: { row: GoogleMailSummary; on: boolean; left: Writing | null; onOpen: () => void; onStar: () => void }) {
+  const failure = left?.send.state === 'failed' ? left.send.reason : undefined;
+  const waits = left === null ? null : `Your ${draftNoun[left.draft.kind]} ${failure === undefined ? 'is not sent yet' : `${wasRefused(failure) ? 'was not sent' : 'is still here'}. ${failure}`}`;
+  return <li className={`gw-row${on ? ' is-on' : ''}`}>
+    <button type="button" className="gw-hit" aria-label={`${display(row.from)}, ${row.subject || '(no subject)'}${row.unread ? ', unread' : ''}${waits === null ? '' : `. ${waits}`}`}
+      title={waits ?? undefined} aria-current={on ? 'true' : undefined} onClick={onOpen} />
+    <SenderMark email={row.from.email} size={32} />
+    <span className="gw-line">{row.unread && <span className="gw-udot" title="Unread" />}
+      <span className={`gw-cut gw-grow${row.unread ? ' is-unread' : ''}`}>{display(row.from)}</span>
+      <span className="gw-cap" title={fullTime(row.date)}>{listTime(row.date)}</span></span>
+    <span className="gw-line"><span className={`gw-cut gw-grow${row.unread ? ' is-unread' : ''}`}>{row.subject || '(no subject)'}</span>
+      {left !== null && <PenLine className={`gw-icon-14 ${failure === undefined ? 'gw-muted' : 'gw-bad'}`} aria-hidden="true" />}
+      {row.attachments && <Paperclip className="gw-icon-14 gw-muted" role="img" aria-label="Has attachments" />}
+      <button type="button" className="gw-star gw-on-top" aria-label={row.starred ? 'Unstar' : 'Star'} aria-pressed={row.starred} onClick={onStar}>
+        <Star aria-hidden="true" className={row.starred ? 'is-starred' : ''} />
+      </button></span>
+    <span className="gw-cut gw-snippet">{row.snippet}</span>
+  </li>;
 }
 
 function Thread({ rows, onOpen }: { rows: GoogleMailSummary[]; onOpen: (row: GoogleMailSummary) => void }) {

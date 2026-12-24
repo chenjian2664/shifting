@@ -110,6 +110,10 @@
 .gw-panes { display: flex; flex: 1; min-height: 0; border-top: 1px solid var(--border); }
 .gw-list { display: flex; flex: 0 1 clamp(300px, 42%, 380px); flex-direction: column; min-width: 300px; overflow-y: auto; border-right: 1px solid var(--border); }
 .gw-list-error { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: var(--space-3) var(--space-4) 0; color: var(--destructive); font-size: var(--font-size-sm); line-height: 16px; }
+/* What Gmail refused, in view wherever the list is scrolled to, which keeps half its height. */
+.gw-refused { position: sticky; top: 0; z-index: 2; flex: none; max-height: 50%; overflow-y: auto; background: var(--background); }
+.gw-refused:not(:empty) { border-bottom: 1px solid var(--border); }
+.gw-refused > :not(:first-child) { border-top: 1px solid var(--border); }
 .gw-rows { display: flex; flex-direction: column; }
 .gw-row { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--space-0-5) var(--space-3); padding: var(--space-2-5) var(--space-3) var(--space-2-5) var(--space-4); border-bottom: 1px solid var(--border); }
 .gw-row:hover { background: var(--hover); }

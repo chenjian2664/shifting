@@ -83,6 +83,12 @@ export function draftFor(kind: DraftKind, source: GoogleMessage | null, me: stri
   return { kind, source, to: to.length ? to : unique(sender, ''), cc, subject, body: '' };
 }
 
+/** Whether anything was written into it: one that was only opened is nothing to keep. */
+export function written({ kind, source, to, cc, subject, body }: Draft, me: string): boolean {
+  const start = draftFor(kind, source, me);
+  return body.trim() !== '' || subject !== start.subject || to.join() !== start.to.join() || cc.join() !== start.cc.join();
+}
+
 /** The original as plain text: its own text part, else the words of its HTML. */
 export function sourceText(source: GoogleMessage): string {
   const own = [source.text, source.quoted].filter(Boolean).join('\n\n');
@@ -103,5 +109,6 @@ export function sentBody(draft: Draft): string {
 }
 
 export const draftTitle: Record<DraftKind, string> = { new: 'New message', reply: 'Reply', replyAll: 'Reply all', forward: 'Forward' };
+export const draftNoun: Record<DraftKind, string> = { new: 'message', reply: 'reply', replyAll: 'reply', forward: 'forward' };
 
 export const gmailLink = (email: string, threadId: string) => `https://mail.google.com/mail/?authuser=${encodeURIComponent(email)}#all/${encodeURIComponent(threadId)}`;
