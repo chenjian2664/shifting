@@ -37,7 +37,7 @@ import { DEFAULT_SLEEP_MINUTES, SHORT_MEMORY_SLEEP_MINUTES, SLEEP_MINUTES } from
 import { PrivateJsonFile, writePrivateJson } from './privateFile';
 import { RecentWebPages, safeToKeep, type HistoryRange } from './recentWebPages';
 import { signInAddress, withoutSecrets } from './webPageRules';
-import { PAGE_NOTE, blockTitle, fileSize } from './agents/pageBlocks';
+import { PAGE_NOTE, fileSize, pageTitle, type PageLink } from './agents/pageBlocks';
 import { changePasswordAddress, faviconUrl, host, httpsFirst, normalizeWebAddress, onThisMac } from './webAddress';
 
 type LivePageWatcher = (contents: WebContents, groupId: string, setIcon?: (icon: string | undefined) => void) => void;
@@ -112,27 +112,50 @@ const READ_WORLD = 1_002;
 const SIGN_IN_PRELOAD = 'shifting-sign-in';
 /** About six pages of a book: what Ask sends of one page, cut at a paragraph. */
 export const PAGE_TEXT_LIMIT = 24_000;
-// ponytail: a page's first 200,000 characters cross from the page; Ask sends far fewer anyway.
-// The page's visible text, up to a limit, with its headings; never a page holding a password field, nor a PDF.
-const readPageScript = (limit: number) => `(() => {
+/** Reads a page, but never one that holds a password field, nor a PDF; of any other page it gives what `found` returns. */
+const readPageScript = (found: string) => `(() => {
   const visible = input => input.getClientRects().length > 0 && !input.disabled;
   const password = [...document.querySelectorAll('input[type="password"]')].some(visible);
   const pdf = document.contentType === 'application/pdf';
-  if (password || pdf || !document.body) return { password, pdf, text: '', headings: [] };
-  const headings = [...document.querySelectorAll('h1, h2, h3')].map(heading => heading.innerText.trim().slice(0, 300)).filter(Boolean).slice(0, 500);
-  return { password, pdf, text: document.body.innerText.slice(0, ${limit}), headings };
+  if (password || pdf || !document.body) return { password, pdf };
+  ${found}
 })()`;
-const READ_PAGE = readPageScript(200_000);
+// ponytail: a page's first 200,000 characters cross from the page; Ask sends far fewer anyway.
+/** For Ask: the page's visible text, up to a limit, with its headings. */
+const READ_FOR_ASK = readPageScript(`
+  const headings = [...document.querySelectorAll('h1, h2, h3')].map(heading => heading.innerText.trim().slice(0, 300)).filter(Boolean).slice(0, 500);
+  return { password, pdf, text: document.body.innerText.slice(0, 200000), headings };`);
 /** The most text a page attaches to a task, in characters. */
 const PAGE_TEXT_MAX = 20 * 1024 * 1024;
+/** The longest address a link brings along; the tool with which an agent opens one takes no longer name. */
+const LINK_ADDRESS_MAX = 2_000;
+// ponytail: a page's first 10,000 links count, so that a page can't send main an endless list.
+/**
+ * For a task: the visible text, only of the page's main part when most of it is there, so that it doesn't start with the site's menu; and the
+ * links outside the site's own bars. A header or footer inside an article belongs to the article.
+ */
+const READ_FOR_TASK = readPageScript(`
+  const shown = selector => [...document.querySelectorAll(selector)].filter(each => each.checkVisibility());
+  const letters = text => text.replace(/\\s+/g, '').length;
+  const whole = document.body.innerText;
+  const articles = shown('article');
+  const main = [...shown('main, [role="main"]'), ...(articles.length === 1 ? articles : [])].map(each => each.innerText)
+    .find(text => letters(text) * 2 >= letters(whole));
+  const bars = 'nav, [role="navigation"], [role="banner"], [role="contentinfo"], [role="menu"], [role="menubar"], [role="toolbar"], '
+    + ':is(header, footer):not(:is(main, article, aside, section, [role="main"]) *)';
+  const words = link => [link.innerText, link.ariaLabel, link.title, link.querySelector('img')?.alt]
+    .map(text => (text ?? '').replace(/\\s+/g, ' ').trim().slice(0, 200).trimEnd()).find(Boolean) ?? '';
+  const links = [...document.querySelectorAll('a[href]')].filter(link => /^https?:/.test(link.href) && link.href.length <= ${LINK_ADDRESS_MAX}
+    && link.checkVisibility({ visibilityProperty: true }) && link.closest(bars) === null).slice(0, 10000);
+  return { password, pdf, text: (main ?? whole).slice(0, ${PAGE_TEXT_MAX + 1}), links: links.map(link => [link.href, words(link)]) };`);
 const PAGE_LOAD_MS = 10_000;
 /** A picture runs at most this many screens tall: models shrink a taller one until its words can't be read. */
 const PICTURE_SCREENS = 3;
 /** The task composer's own limit for one picture. */
 const PICTURE_BYTES = 10 * 1024 * 1024;
 
-/** What a page attaches to a task: a picture or its text, with where it came from. */
-export type PageAttachment = { name: string; title: string; url: string } & ({ kind: 'picture'; png: Buffer } | { kind: 'text'; text: string });
+/** What a page attaches to a task: a picture, or its text with the links it shows, and where it came from. */
+export type PageAttachment = { name: string; title: string; url: string } & ({ kind: 'picture'; png: Buffer } | { kind: 'text'; text: string; links: PageLink[] });
 
 /** A file name from the page's title, else its host: "release.yml · Run #42" becomes "release-yml-run-42". */
 export function pageFileName(title: string, url: string): string {
@@ -142,14 +165,14 @@ export function pageFileName(title: string, url: string): string {
 
 /** The line that tells the agent where a page's text came from: before the text itself, or naming the file it went to. */
 export function textLine(page: Pick<PageAttachment, 'title' | 'url'>, file?: { path: string; bytes: number }): string {
-  const from = `Text of “${blockTitle(page.title) || page.url}” from ${page.url}`;
+  const from = `Text of “${pageTitle(page)}” from ${page.url}`;
   if (!file) return `${from}. ${PAGE_NOTE}`;
   return `${from}, saved as ${file.path} (${fileSize(file.bytes)}). Read the parts you need. ${PAGE_NOTE}`;
 }
 
 /** The line that tells the agent where a picture came from, and which attached picture it is. */
 export function pictureLine(page: Pick<PageAttachment, 'title' | 'url' | 'name'>): string {
-  return `Picture of “${blockTitle(page.title) || page.url}” from ${page.url}, attached as ${page.name}. ${PAGE_NOTE}`;
+  return `Picture of “${pageTitle(page)}” from ${page.url}, attached as ${page.name}. ${PAGE_NOTE}`;
 }
 
 /** The page from where it is scrolled, up to 3 screens tall, in CSS pixels; only the screen when the debugger is taken, as by an inspector. */
@@ -856,26 +879,25 @@ export class BrowserTabs {
     return { name, bytes: png.length };
   }
 
-  /** Reads the whole page's text for a task, by Ask's rules: never a sign-in page, and a PDF has no text to give. */
+  /** Reads a page's text and links for a task, by Ask's rules: never a sign-in page, and a PDF has no text to give. */
   async pageText(id: string): Promise<{ name: string; characters: number }> {
     const tab = this.requireTab(id);
     const address = tab.committedUrl || tab.state.url;
-    const contents = tab.view?.webContents;
-    if (!contents || contents.isDestroyed() || !/^https?:/i.test(address)) throw new Error('Open a web page first.');
+    if (!/^https?:/i.test(address)) throw new Error('Open a web page first.');
     if (signInAddress(address)) throw new Error('Sign-in pages are never read.');
     if (/\.pdf(?:[?#]|$)/i.test(new URL(address).pathname)) throw new Error('A PDF\'s text can\'t be read here. Attach a picture of it instead.');
-    const found: unknown = await contents.executeJavaScriptInIsolatedWorld(READ_WORLD, [{ code: readPageScript(PAGE_TEXT_MAX + 1) }]).catch(() => null);
-    if (!found || typeof found !== 'object') throw new Error('This page could not be read.');
-    const { password, pdf, text } = found as { password?: unknown; pdf?: unknown; text?: unknown };
+    const found = await this.readIn(tab, READ_FOR_TASK);
+    if (found === null) throw new Error('This page could not be read.');
+    const { password, pdf, text, links } = found;
     if (password === true) throw new Error('Sign-in pages are never read.');
     if (pdf === true) throw new Error('A PDF\'s text can\'t be read here. Attach a picture of it instead.');
     const clean = typeof text === 'string' ? text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim() : '';
     if (!clean) throw new Error('This page has no text to attach.');
     if (clean.length > PAGE_TEXT_MAX) throw new Error('This page\'s text is over 20 MB. Attach a picture of the part you need.');
-    const url = withoutSecrets(address);
-    const title = contents.getTitle() || tab.state.title;
+    const url = withoutSecrets(tab.committedUrl || address);
+    const title = tab.view?.webContents.getTitle() || tab.state.title;
     const name = `${pageFileName(title, url)}.txt`;
-    this.pageAttachment = { kind: 'text', text: clean, name, title, url };
+    this.pageAttachment = { kind: 'text', text: clean, links: pageLinks(links, url), name, title, url };
     return { name, characters: clean.length };
   }
 
@@ -1190,6 +1212,25 @@ export class BrowserTabs {
     session.registerPreloadScript({ type: 'frame', id: SIGN_IN_PRELOAD, filePath: path.join(__dirname, 'webPagePreload.js') });
   }
 
+  /** What a script finds in the page; one that slept, or wasn't opened since launch, loads quietly first. Null when it doesn't load in time. */
+  private async readIn(tab: Tab, code: string): Promise<Record<string, unknown> | null> {
+    let contents = tab.view?.webContents;
+    if (!contents || contents.isDestroyed()) {
+      const history = tab.asleep ?? undefined;
+      this.createView(tab);
+      contents = tab.view?.webContents;
+      if (!contents) return null;
+      const loading = loaded(contents, PAGE_LOAD_MS);
+      void this.load(tab, tab.committedUrl || tab.state.url, history);
+      if (!await loading) return null;
+    }
+    else if (contents.isLoadingMainFrame() && !await loaded(contents, PAGE_LOAD_MS)) return null;
+    // It can have loaded as the site's sign-in instead, when the user's own ended there.
+    if (signInAddress(tab.committedUrl)) return { password: true };
+    const found: unknown = await contents.executeJavaScriptInIsolatedWorld(READ_WORLD, [{ code }]).catch(() => null);
+    return found && typeof found === 'object' ? found as Record<string, unknown> : null;
+  }
+
   /**
    * What Ask sends of one page: its address without secrets, its title, and its visible text when it may be read. Sign-in pages are never
    * read. A page not opened since launch loads quietly first; one that doesn't load in time sends its address.
@@ -1204,26 +1245,13 @@ export class BrowserTabs {
     if (signInAddress(address)) return { ...page, read: 'SIGN_IN' };
     if (/\.pdf(?:[?#]|$)/i.test(new URL(address).pathname)) return { ...page, read: 'PDF' };
     if (tab.state.error || tab.state.certError) return { ...page, read: 'NOT_LOADED' };
-    let contents = tab.view?.webContents;
-    if (!contents || contents.isDestroyed()) {
-      const history = tab.asleep ?? undefined;
-      this.createView(tab);
-      contents = tab.view?.webContents;
-      if (!contents) return { ...page, read: 'NOT_LOADED' };
-      const loading = loaded(contents, PAGE_LOAD_MS);
-      void this.load(tab, address, history);
-      if (!await loading) return { ...page, read: 'NOT_LOADED' };
-    }
-    else if (contents.isLoading() && !await loaded(contents, PAGE_LOAD_MS)) {
-      return { ...page, read: 'NOT_LOADED' };
-    }
-    const found: unknown = await contents.executeJavaScriptInIsolatedWorld(READ_WORLD, [{ code: READ_PAGE }]).catch(() => null);
-    if (!found || typeof found !== 'object') return { ...page, read: 'NOT_LOADED' };
-    const { password, pdf, text, headings } = found as { password?: unknown; pdf?: unknown; text?: unknown; headings?: unknown };
+    const found = await this.readIn(tab, READ_FOR_ASK);
+    if (found === null) return { ...page, read: 'NOT_LOADED' };
+    const { password, pdf, text, headings } = found;
     if (password === true) return { ...page, read: 'SIGN_IN' };
     if (pdf === true) return { ...page, read: 'PDF' };
     const cut = cutPageText(typeof text === 'string' ? text : '', Array.isArray(headings) ? headings.filter(value => typeof value === 'string') : []);
-    return { ...page, title: contents.getTitle() || page.title, ...cut };
+    return { ...page, title: tab.view?.webContents.getTitle() || page.title, ...cut };
   }
 
   /** The text selected on the page, for Ask; read in an isolated world so the page can't change the answer's shape. */
@@ -2431,6 +2459,23 @@ export function cutPageText(text: string, headings: string[], limit = PAGE_TEXT_
     if (found > at) [at, stopsAt] = [found, heading];
   }
   return { read: 'PART', text: part, ...(stopsAt === undefined ? {} : { stopsAt }) };
+}
+
+/** An address without the heading it opens at. Some sites name the page itself after the #, as #/ or #!. */
+const wholePage = (address: string): string => /^[^#]*#[!/]/.test(address) ? address : address.split('#', 1)[0];
+
+/** The links a page shows as a task gets them: each address once, without secrets, and none to a sign-in step or to the page itself. */
+function pageLinks(found: unknown, page: string): PageLink[] {
+  const links = new Map<string, string>();
+  for (const [address, words] of Array.isArray(found) ? found as [unknown, unknown][] : []) {
+    let url: string;
+    try { url = wholePage(withoutSecrets(normalizeWebAddress(address))); }
+    catch { continue; }
+    if (url.length > LINK_ADDRESS_MAX || url === wholePage(page) || signInAddress(url)) continue;
+    // A picture often links to where the words beside it lead, so the first words name an address.
+    if (!links.get(url)) links.set(url, typeof words === 'string' ? words : '');
+  }
+  return [...links].map(([url, text]) => ({ url, text }));
 }
 
 /** Whether the page finished loading in time; a failed load or the time running out is false. */

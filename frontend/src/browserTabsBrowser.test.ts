@@ -58,6 +58,19 @@ it('protects real page drafts, searches native page content and creates empty pa
             + '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF';
           const links = '<!doctype html><title>Links</title><a href="https://fixture.test/release%20notes" '
             + 'style="position:absolute;left:300px;top:200px;font-size:40px">Release notes</a>';
+          // A wiki page as sites build them: the site's own bars around an article with a header, a footer and links of every kind.
+          const limits = '<!doctype html><title>Upload limits</title><header><a href="/home">Home</a><nav><a href="/spaces">Spaces</a></nav></header>'
+            + '<div role="toolbar"><a href="/edit">Edit</a></div><main><article><header><h1>Upload limits</h1><a href="/ana"> ana </a></header>'
+            + '<nav><a href="#sizes">On this page</a><a href="/contents">Contents</a></nav>'
+            + '<p>The largest upload is 10 MB. An upload over it fails with a blank error, and nobody is told why.</p><h2 id="sizes">Sizes</h2>'
+            + '<p><a href="https://demo.atlassian.net/browse/DEMO-7#top"><img src="data:,"></a><a href="https://demo.atlassian.net/browse/DEMO-7">Uploads\\n fail <b>over</b> 10 MB</a>'
+            + '<a href="https://github.com/owner/repo/issues/31?access_token=secret" aria-label="Blank error on a large upload"><img src="data:,"></a>'
+            + '<a href="#sizes">Sizes</a><a href="/limits">This page</a><a href="mailto:ana@demo.example">Mail</a><a href="javascript:void 0">Run</a>'
+            + '<a href="/hidden" style="display:none">Hidden</a><a href="/invisible" style="visibility:hidden">Invisible</a><a href="/sign-in">Sign in</a>'
+            + '<svg><a href="https://fixture.test/drawn"><text y="20">Drawn</text></a></svg><a href="/pictured"><img src="data:," alt="The upload form"></a>'
+            + '<a href="/long"><span>' + 'word '.repeat(100) + '</span></a></p>'
+            + '<footer><a href="/history">History</a></footer></article></main><aside><a href="/related">Related</a></aside>'
+            + '<footer><section><footer><a href="/imprint">Imprint</a></footer></section></footer>';
           browserSession.protocol.handle('https', request => request.url.endsWith('.pdf')
             ? new Response(pdf, { headers: { 'content-type': 'application/pdf' } })
             : request.url.endsWith('/file.bin') ? new Response('hello', { headers: { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="report.bin"' } })
@@ -73,6 +86,7 @@ it('protects real page drafts, searches native page content and creates empty pa
               .map(heading => '<h2>' + heading + '</h2>' + '<p>' + 'word '.repeat(2000) + '</p>').join(''), { headers: { 'content-type': 'text/html' } })
             : request.url.includes('/sign-in') ? new Response('<!doctype html><title>Sign in</title><form><input id="user" type="email"><input id="pass" type="password">'
               + '<button type="submit">Sign in</button></form>', { headers: { 'content-type': 'text/html' } })
+            : request.url.includes('/limits') ? new Response(limits, { headers: { 'content-type': 'text/html; charset=utf-8' } })
             : request.url.endsWith('/rawlog') ? new Response(Array.from({ length: 6000 }, (_, index) => '2026-12-11T09:14:' + String(index).padStart(5, '0') + ' step output line ' + index).join('\\n'),
               { headers: { 'content-type': 'text/plain; charset=utf-8' } })
             : request.url.includes('/bands') ? new Response('<!doctype html><title>Bands · 3</title><body style="margin:0">'
@@ -450,6 +464,29 @@ it('protects real page drafts, searches native page content and creates empty pa
           await shown('https://fixture.test/account');
           await assert.rejects(tabs.pageText(bandsId), /Sign-in pages are never read/);
           assert.equal(tabs.takePageAttachment('text'), null);
+          // A task gets the page's main part and the links in it and beside it, but none from the site's menu, bars and footer.
+          await tabs.navigate(bandsId, 'https://fixture.test/limits?code=secret');
+          const limitsPage = await shown('https://fixture.test/limits?code=secret');
+          await tabs.pageText(bandsId);
+          const wiki = tabs.takePageAttachment('text');
+          assert.deepEqual([wiki.title, wiki.url], ['Upload limits', 'https://fixture.test/limits']);
+          assert.ok(wiki.text.startsWith('Upload limits\\nana') && wiki.text.includes('nobody is told why') && wiki.text.endsWith('History'), wiki.text);
+          assert.ok(!/Home|Spaces|Edit|Hidden|Invisible|Related|Imprint/.test(wiki.text), wiki.text);
+          const wikiLinks = [['https://fixture.test/ana', 'ana'], ['https://demo.atlassian.net/browse/DEMO-7', 'Uploads fail over 10 MB'],
+            ['https://github.com/owner/repo/issues/31', 'Blank error on a large upload'], ['https://fixture.test/pictured', 'The upload form'],
+            ['https://fixture.test/long', 'word '.repeat(40).trimEnd()], ['https://fixture.test/history', 'History'], ['https://fixture.test/related', 'Related']];
+          assert.deepEqual(wiki.links.map(link => [link.url, link.text]), wikiLinks);
+          // Only a part that holds at least half of what the page shows stands for it.
+          const textOf = async body => {
+            await limitsPage.executeJavaScript('document.body.innerHTML = ' + JSON.stringify(body) + '; true');
+            await tabs.pageText(bandsId);
+            return tabs.takePageAttachment('text').text;
+          };
+          assert.equal(await textOf('<p>Menu</p><div role="main">The page</div>'), 'The page');
+          assert.equal(await textOf('<p>Menu</p><article>The page</article><article hidden>Another page</article>'), 'The page');
+          assert.equal(await textOf('<p>Menu</p><article>The page</article><article>Another page</article>'), 'Menu\\n\\nThe page\\nAnother page');
+          assert.equal(await textOf('<p>All the words of the page</p><main>Loading</main>'), 'All the words of the page\\n\\nLoading');
+          assert.equal(await textOf('<p>The page</p><main hidden>All the words of another page</main>'), 'The page');
           // ⌘K is the site's when it has a use for it, and opens Shifting's search otherwise.
           require('electron').ipcMain.on('browser:search', event => tabs.searchFrom(event));
           const searches = () => messages.filter(message => message.channel === 'inapp:search').length;

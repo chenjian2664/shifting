@@ -28,7 +28,7 @@ function chipIcon(page: PageBlock): ReactNode {
 
 /**
  * What web pages and buttons attached to a message, one chip each, in place of the lines the agent reads. A picture shows its thumbnail; a
- * page's text opens below the chips.
+ * page's text and its links open below the chips.
  */
 export default function PageChips({ pages, thumbnail, onRemove, disabled = false }: {
   pages: PageBlock[];
@@ -45,7 +45,7 @@ export default function PageChips({ pages, thumbnail, onRemove, disabled = false
       {pages.map((page, index) => {
         const picture = page.kind === 'picture' ? thumbnail?.(page.name) : undefined;
         // A note of one line is its own title, so there is nothing more to open.
-        const opens = 'text' in page && page.text !== page.title;
+        const opens = page.links !== undefined || ('text' in page && page.text !== page.title);
         const name = page.kind === 'pull' ? `${page.mark}${page.number}` : page.title;
         return <ContextChip key={`${index}:${page.source.length}`} name={name} wholeName={page.kind === 'pull' || openPoints(page) !== undefined} detail={'text' in page && !opens ? undefined : pageDetail(page)}
           icon={picture !== undefined ? <img className="page-chips__thumb" src={picture} alt="" /> : chipIcon(page)}
@@ -55,9 +55,10 @@ export default function PageChips({ pages, thumbnail, onRemove, disabled = false
           removeLabel={`Leave out ${name}`}
           onRemove={onRemove === undefined || disabled ? undefined : () => { setOpen(null); onRemove(page); }} />;
       })}
-      {shown !== undefined && 'text' in shown && <div className="page-chips__text" role="region" aria-label={`Text of ${shown.title}`}>
+      {shown !== undefined && ('text' in shown || shown.links !== undefined) && <div className="page-chips__text" role="region" aria-label={`${'text' in shown ? 'Text' : 'Links'} of ${shown.title}`}>
         {shown.url !== '' && <span className="page-chips__from">{shown.url}</span>}
-        <pre>{shown.text}</pre>
+        {'text' in shown && <pre>{shown.text}</pre>}
+        {shown.links !== undefined && <pre>{shown.links.text}</pre>}
       </div>}
     </div>
   );

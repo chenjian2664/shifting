@@ -135,7 +135,7 @@ import { registerCompanionIpc } from './companion/ipc';
 import { StarredPages, registerStarredPagesIpc } from './starredPages';
 import { clipboardImagePng, MAX_ATTACHMENT_BYTES } from './agents/clipboardImage';
 import { readPicked, savedName, type PickedFile } from './agents/imageFiles';
-import { fenced, uploadLine } from './agents/pageBlocks';
+import { fenced, linksBlock, uploadLine, type PageLink } from './agents/pageBlocks';
 import type {
   AppPreferencesDto,
   AppThemeDto,
@@ -366,9 +366,10 @@ const MAX_DRAFT_FILES = 8;
 /** What one request may carry beside its images; the backend takes 121 MB in all. */
 const MAX_DRAFT_FILE_BYTES = 40 * 1024 * 1024;
 
-/** The page's text in a message: its line, then the text in a fence longer than any it holds. */
-function pageTextMessage(page: { title: string; url: string; text: string }): string {
-  return `${textLine(page)}\n${fenced(page.text)}`;
+/** A page in a message: its line, with its text in a fence longer than any it holds or with the file the text went to, then the links it shows. */
+function pageMessage(page: { title: string; url: string; text: string; links: PageLink[] }, file?: { path: string; bytes: number }): string {
+  const text = file === undefined ? `${textLine(page)}\n${fenced(page.text)}` : textLine(page, file);
+  return page.links.length === 0 ? text : `${text}\n\n${linksBlock(page)}`;
 }
 
 function retainDraftImages(images: Omit<AgentDraftAttachmentDto, 'id'>[]): AgentDraftAttachmentDto[] {
@@ -1408,15 +1409,15 @@ function registerIpc(): void {
   ipcMain.handle('agent:attachments:page-text', async (_event, taskId: string, workspaceId: string) => {
     const page = browserTabs.takePageAttachment('text');
     if (page?.kind !== 'text') return null;
-    if (page.text.length <= MESSAGE_TEXT_LIMIT) return { text: pageTextMessage(page) };
-    return { text: textLine(page, await saveTaskFile(taskId, workspaceId, page.name, 'text/plain; charset=utf-8', Buffer.from(page.text))) };
+    if (page.text.length <= MESSAGE_TEXT_LIMIT) return { text: pageMessage(page) };
+    return { text: pageMessage(page, await saveTaskFile(taskId, workspaceId, page.name, 'text/plain; charset=utf-8', Buffer.from(page.text))) };
   });
   ipcMain.handle('agent:attachments:page-text-draft', () => {
     const page = browserTabs.takePageAttachment('text');
     if (page?.kind !== 'text') return null;
-    if (page.text.length <= MESSAGE_TEXT_LIMIT) return { text: pageTextMessage(page) };
+    if (page.text.length <= MESSAGE_TEXT_LIMIT) return { text: pageMessage(page) };
     const { id, ...file } = retainDraftFile(page.name, Buffer.from(page.text));
-    return { text: textLine(page, file), pageId: id };
+    return { text: pageMessage(page, file), pageId: id };
   });
   ipcMain.handle('agent:attachments:discard-page-drafts', (_event, pageIds: string[]) => {
     for (const id of pageIds) draftFiles.delete(id);

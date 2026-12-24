@@ -2158,6 +2158,91 @@ it('sends a page\'s address alone, without secrets, when its text is left out or
   await expect(tabs.readPage(tabs.getState().activeTabId as string, true)).rejects.toThrow('no web address');
 });
 
+/** What the page answers when Shifting reads it. */
+const answer = (index: number, read: () => Promise<unknown>) => {
+  const script = vi.fn(read);
+  Object.assign(view(index).webContents, { executeJavaScriptInIsolatedWorld: script });
+  return script;
+};
+
+it('gives a task a page\'s links once each, without secrets, sign-in steps, other schemes or the page itself', async () => {
+  const id = open('https://wiki.demo.example/upload-limits?code=abc#sizes');
+  view(0).webContents.title = 'Upload limits';
+  view(0).webContents.emit('did-navigate');
+  answer(0, async () => ({ password: false, pdf: false, text: 'The largest upload is 10 MB. ', links: [
+    ['https://demo.atlassian.net/browse/DEMO-7#comment-1', ''],
+    ['https://wiki.demo.example/upload-limits#sizes', 'Sizes'],
+    ['https://wiki.demo.example/upload-limits', 'Upload limits'],
+    ['https://demo.atlassian.net/browse/DEMO-7', 'Uploads fail over 10 MB'],
+    ['https://demo.atlassian.net/browse/DEMO-7', 'the same again'],
+    ['https://files.demo.example/log?page=2&access_token=xyz', 'The log'],
+    ['https://files.demo.example/log?page=2&access_token=other', 'The log'],
+    ['https://sso.demo.example/start', 'Sign in'], ['https://wiki.demo.example/logout?next=/', 'Log out'],
+    ['mailto:ana@demo.example', 'Mail'], ['https://ana:secret@demo.example/', 'Signed in'], ['https://', 'Broken'], [7, 'No address'],
+    [`https://demo.example/${'x'.repeat(2_000)}`, 'Too long'],
+    ['https://app.demo.example/#/uploads/1', 'First'], ['https://app.demo.example/#/uploads/2', 'Second'], ['https://app.demo.example/#!/uploads', ''],
+  ] }));
+  expect(await tabs.pageText(id)).toEqual({ name: 'upload-limits.txt', characters: 28 });
+  expect(tabs.takePageAttachment('text')).toEqual({ kind: 'text', name: 'upload-limits.txt', title: 'Upload limits', url: 'https://wiki.demo.example/upload-limits#sizes',
+    text: 'The largest upload is 10 MB.', links: [
+      { url: 'https://demo.atlassian.net/browse/DEMO-7', text: 'Uploads fail over 10 MB' },
+      { url: 'https://files.demo.example/log?page=2', text: 'The log' },
+      { url: 'https://app.demo.example/#/uploads/1', text: 'First' },
+      { url: 'https://app.demo.example/#/uploads/2', text: 'Second' },
+      { url: 'https://app.demo.example/#!/uploads', text: '' },
+    ] });
+});
+
+it('waits for a page that is still loading to read it, but not for ever', async () => {
+  const id = open('https://wiki.demo.example/slow');
+  view(0).webContents.emit('did-navigate');
+  const script = answer(0, async () => ({ password: false, pdf: false, text: '10 MB', links: [] }));
+  Object.assign(view(0).webContents, { isLoadingMainFrame: () => true });
+  const reading = tabs.pageText(id);
+  view(0).webContents.emit('did-stop-loading');
+  expect(await reading).toEqual({ name: 'wiki-demo-example.txt', characters: 5 });
+  expect(tabs.takePageAttachment('text')).toMatchObject({ text: '10 MB' });
+  vi.useFakeTimers();
+  const refused = expect(tabs.pageText(id)).rejects.toThrow('This page could not be read.');
+  await vi.advanceTimersByTimeAsync(10_000);
+  await refused;
+  expect(script).toHaveBeenCalledOnce();
+  expect(tabs.takePageAttachment('text')).toBeNull();
+});
+
+it('loads a sleeping page to read it for a task, unless it wakes at a sign-in', async () => {
+  const asleep = (url: string) => {
+    const id = open(url);
+    view(electron.views.length - 1).webContents.emit('did-navigate');
+    open('https://front.demo.example/');
+    tabs.sleepUnused(Date.now() + 2 * 60 * 60_000);
+    expect(tabs.getState().tabs.find(tab => tab.id === id)?.asleep).toBe(true);
+    return id;
+  };
+  const limits = tabs.pageText(asleep('https://wiki.demo.example/upload-limits'));
+  const woken = electron.views.length - 1;
+  answer(woken, async () => ({ password: false, pdf: false, text: '10 MB', links: [] }));
+  view(woken).webContents.emit('did-stop-loading');
+  await limits;
+  expect(tabs.takePageAttachment('text')).toMatchObject({ url: 'https://wiki.demo.example/upload-limits', text: '10 MB', links: [] });
+
+  const ended = asleep('https://wiki.demo.example/private');
+  for (const read of [() => expect(tabs.pageText(ended)).rejects.toThrow('Sign-in pages are never read.'),
+    async () => expect(await tabs.readPage(ended, true)).toMatchObject({ read: 'SIGN_IN' })]) {
+    const reading = read();
+    const { webContents } = view(electron.views.length - 1);
+    const script = answer(electron.views.length - 1, async () => ({ text: 'Sign in with your work account' }));
+    webContents.url = 'https://sso.demo.example/start';
+    webContents.emit('did-navigate');
+    webContents.emit('did-stop-loading');
+    await reading;
+    expect(script).not.toHaveBeenCalled();
+    webContents.url = 'https://wiki.demo.example/private';
+    webContents.emit('did-navigate');
+    tabs.sleepUnused(Date.now() + 2 * 60 * 60_000);
+  }
+});
+
 it('cuts a long page at a paragraph and names the last heading it reaches', () => {
   expect(cutPageText('  Intro\n\n\n\nBody   \n', [])).toEqual({ read: 'WHOLE', text: 'Intro\n\nBody' });
   const page = ['Overview', 'a'.repeat(30), 'Pull requests', 'b'.repeat(30), 'Checks', 'c'.repeat(30)].join('\n');

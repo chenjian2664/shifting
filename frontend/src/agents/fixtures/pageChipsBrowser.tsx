@@ -17,7 +17,7 @@ import { assert, changeInput, element, settle, until } from '../../fixtures/harn
 import AgentTaskScreen from '../AgentTaskScreen';
 import AgentTasksView from '../AgentTasksView';
 import { prepareAgentInput, prepareNewTaskInput } from '../preparedInput';
-import { uploadLine } from '../pageBlocks';
+import { linksBlock, noteBlock, uploadLine } from '../pageBlocks';
 import { createPreviewBridge, PREVIEW_CATALOG } from './previewBridge';
 import type { AgentAttachmentDto, CreateAgentTaskRequest, StartAgentTurnRequest } from '../../types';
 import '../../css/base.css';
@@ -26,6 +26,9 @@ const PICTURE = 'Picture of “release.yml · Run #42” from https://ci.example
 const OTHER = 'Picture of “Docs” from https://docs.example.com/, attached as docs.png';
 const TEXT = 'Text of “release.yml · Run #42” from https://ci.example.com/runs/42:\n```\nnpm ERR! code E403\nnpm ERR! The token used to publish has expired.\n```';
 const FILE = 'Text of “Run #42 raw log” from https://ci.example.com/runs/42/raw, saved as .shifting-pages/run-42.txt (1.2 MB). Read the parts you need.';
+const LINKS = linksBlock({ title: 'release.yml · Run #42', url: 'https://ci.example.com/runs/42', links: [
+  { url: 'https://ci.example.com/runs/41', text: 'The run before' }, { url: 'https://demo.atlassian.net/browse/DEMO-7', text: 'Publishing fails' }] });
+const FILE_LINKS = linksBlock({ title: 'Run #42 raw log', url: 'https://ci.example.com/runs/42/raw', links: [{ url: 'https://docs.example.com/tokens', text: '' }] });
 const UPLOAD = uploadLine('Q4 report.pdf', { path: '.shifting-pages/Q4-report.pdf', bytes: 2_000_000 });
 const image = (id: string, name: string): AgentAttachmentDto => ({ id, name, mediaType: 'image/png', byteSize: 1024, width: 16, height: 16 });
 
@@ -60,7 +63,7 @@ async function taskComposer(): Promise<string> {
     for (let frame = 0; frame < 10; frame++) await settle();
     // One page at a time, as each attach is its own click.
     for (const [text, attachments] of [[PICTURE, [image('page-picture', 'release-yml-run-42.png')]], [OTHER, [image('other-picture', 'docs.png')]],
-      [TEXT, []], [FILE, []]] as const) {
+      [`${TEXT}\n\n${LINKS}`, []], [`${FILE}\n\n${FILE_LINKS}`, []]] as const) {
       prepareAgentInput(taskId, text, [...attachments]);
       await settle();
     }
@@ -68,8 +71,8 @@ async function taskComposer(): Promise<string> {
     assert(chips(host).length === 4, `Each page shows as a chip: ${chips(host).join(' | ')} / field ${JSON.stringify(input.value.slice(0, 80))} / ${host.querySelector('.agt-notice, [role="alert"]')?.textContent ?? ''}`);
     assert(input.value === '', 'The field keeps only the words: ' + JSON.stringify(input.value));
     assert(JSON.stringify(chips(host)) === JSON.stringify([
-      'release.yml · Run #42Picture', 'DocsPicture', 'release.yml · Run #42Page text · 66 characters',
-      'Run #42 raw logPage text · 1.2 MB · in the task\'s folder',
+      'release.yml · Run #42Picture', 'DocsPicture', 'release.yml · Run #42Page text · 66 characters · 2 links',
+      'Run #42 raw logPage text · 1.2 MB · 1 link · in the task\'s folder',
     ]), 'The chips name each page and what it is: ' + chips(host).join(' | '));
     assert(host.querySelector('.agt-draft') === null, 'A page\'s picture is its chip, not a second image tile');
     await until(() => host.querySelectorAll('.page-chips__thumb').length === 2, 'The picture chips show their pictures');
@@ -78,8 +81,14 @@ async function taskComposer(): Promise<string> {
     assert(textChip !== undefined, 'The text chip opens');
     textChip.click();
     await until(() => host.querySelector('[aria-label="Text of release.yml · Run #42"] pre')?.textContent?.includes('code E403') === true, 'Clicking the chip shows the text');
+    assert(host.querySelector('[aria-label="Text of release.yml · Run #42"] pre + pre')?.textContent
+      === '- Publishing fails · https://demo.atlassian.net/browse/DEMO-7\n- The run before · https://ci.example.com/runs/41', 'The page\'s links stand under its text');
     textChip.click();
     await until(() => host.querySelector('.page-chips__text') === null, 'Clicking again folds it');
+    const fileChip = [...host.querySelectorAll<HTMLButtonElement>('.ctx-chip__open')].find(open => open.textContent?.includes('raw log'));
+    fileChip?.click();
+    await until(() => host.querySelector('[aria-label="Links of Run #42 raw log"]')?.textContent === 'https://ci.example.com/runs/42/raw- https://docs.example.com/tokens',
+      'A page whose text is a file opens to its links');
 
     host.querySelector<HTMLButtonElement>('[aria-label="Leave out Docs"]')?.click();
     await until(() => chips(host).length === 3, 'Leaving out the picture removes its chip');
@@ -97,7 +106,7 @@ async function taskComposer(): Promise<string> {
     send.click();
     await until(() => bridge.commands.some(command => command.name === 'startAgentTurn'), 'Send starts a turn');
     const request = bridge.commands.find(command => command.name === 'startAgentTurn')?.args[0] as StartAgentTurnRequest;
-    assert(request.message === `Here's the failing run.\n\n${PICTURE}\n\n${TEXT}`, 'The agent gets the words, then each page\'s line and text: ' + JSON.stringify(request.message));
+    assert(request.message === `Here's the failing run.\n\n${PICTURE}\n\n${TEXT}\n\n${LINKS}`, 'The agent gets the words, then each page\'s line, text and links: ' + JSON.stringify(request.message));
     assert(request.typed === 'Here\'s the failing run.', 'Only the words count as the user\'s: ' + JSON.stringify(request.typed));
     assert(JSON.stringify(request.attachments) === JSON.stringify(['page-picture']), 'The picture goes along: ' + JSON.stringify(request.attachments));
     const bubble = await (async () => {
@@ -105,7 +114,7 @@ async function taskComposer(): Promise<string> {
       return [...host.querySelectorAll('.agt-user__bubble')].find(each => each.textContent?.includes('the failing run'));
     })();
     assert(bubble !== undefined, 'The sent message shows');
-    assert(chips(bubble).length === 2 && !bubble.textContent?.includes('npm ERR!') && !bubble.textContent?.includes('Picture of'),
+    assert(chips(bubble).length === 2 && !bubble.textContent?.includes('npm ERR!') && !bubble.textContent?.includes('Picture of') && !bubble.textContent?.includes('Added here'),
       'The sent message shows the chips, not the lines: ' + bubble.textContent);
     return 'a task composer shows page chips and sends their lines';
   }
@@ -210,6 +219,11 @@ async function newTask(): Promise<string> {
     assert(input.value === '', 'The field keeps only the words');
     changeInput(input, 'Why does publish fail?');
     await settle();
+    // What Ask hands over joins the box instead of replacing what stands there.
+    const answer = noteBlock('What Ask answered', 'The token has expired.');
+    prepareNewTaskInput('workspace-1', { text: `Only on main\n\n${answer}\n\n${TEXT}\n\n${LINKS}`, images: [], pageIds: [] });
+    await until(() => chips(host).length === 3, 'The answer and its page join the first page: ' + chips(host).join(' | '));
+    assert(String(input.value) === 'Why does publish fail?\n\nOnly on main', 'The words join the ones in the box: ' + JSON.stringify(input.value));
     const send = await (async () => {
       for (let frame = 0; frame < 60 && host.querySelector<HTMLButtonElement>('[aria-label="Send — creates the task"]')?.disabled !== false; frame++) await settle();
       return element<HTMLButtonElement>('[aria-label="Send — creates the task"]', host);
@@ -217,8 +231,8 @@ async function newTask(): Promise<string> {
     send.click();
     await until(() => bridge.commands.some(command => command.name === 'createAgentTask'), 'Send creates the task');
     const request = bridge.commands.find(command => command.name === 'createAgentTask')?.args[0] as CreateAgentTaskRequest;
-    assert(request.message === `Why does publish fail?\n\n${FILE}` && request.typed === 'Why does publish fail?',
-      'The message ends with the page\'s line, which is not the user\'s words: ' + JSON.stringify(request));
+    assert(request.message === `Why does publish fail?\n\nOnly on main\n\n${FILE}\n\n${answer}\n\n${TEXT}\n\n${LINKS}` && request.typed === 'Why does publish fail?\n\nOnly on main',
+      'The message ends with what stood beside the words, which is not the user\'s words: ' + JSON.stringify(request));
     assert(JSON.stringify(request.draftPageIds) === '["page-1"]', 'The page\'s text goes with the new task: ' + JSON.stringify(request.draftPageIds));
     return 'a new task takes a page and sends its text with it';
   }
