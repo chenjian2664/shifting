@@ -122,6 +122,11 @@ final class Chats {
     server.chatAccount?.connectsGitHub == true
   }
 
+  /// Whose invite brought this person here, until the two have met.
+  var invitedBy: GitHubUser? {
+    server.chatAccount?.invitedBy
+  }
+
   /// None of the servers has chat.
   var hasNoChat: Bool {
     server.hasNoChat

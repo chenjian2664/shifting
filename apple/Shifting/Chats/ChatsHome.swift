@@ -270,7 +270,7 @@ struct UnreadCount: View {
   }
 }
 
-/// Chat before it's on: what it is, who can write to you, and what the server is told.
+/// Chat before it's on: whose invite it was or what it is, who can write to you, and what the server is told.
 private struct TurnOnChat: View {
   @Environment(Chats.self) private var chats
   let host: String
@@ -278,10 +278,17 @@ private struct TurnOnChat: View {
   @State private var who: ChatWho?
 
   var body: some View {
+    let from = chats.invitedBy
     VStack(alignment: .leading, spacing: 16) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Turn on chat").slateText(.h4).foregroundStyle(Slate.foreground)
-        Text("Message the people you work with on GitHub. They find you by your GitHub username.").slateText(.muted).foregroundStyle(Slate.mutedForeground)
+      HStack(spacing: 12) {
+        if let from {
+          Avatar(repository: "", login: from.login, size: 40)
+        }
+        VStack(alignment: .leading, spacing: 4) {
+          Text(from.map { String(localized: "\($0.login) invited you to chat") } ?? String(localized: "Turn on chat")).slateText(.h4).foregroundStyle(Slate.foreground)
+          Text(from == nil ? String(localized: "Message the people you work with on GitHub. They find you by your GitHub username.") : String(localized: "Turn it on and you two are friends."))
+            .slateText(.muted).foregroundStyle(Slate.mutedForeground)
+        }
       }
       GroupedSection {
         if let login = chats.me?.login {
@@ -290,7 +297,7 @@ private struct TurnOnChat: View {
         GroupedRow(title: host, subtitle: String(localized: "Your server")) { IconTile(icon: "server") }
       }
       VStack(alignment: .leading, spacing: 8) {
-        Text("Who can message you").slateText(.caption).foregroundStyle(Slate.mutedForeground)
+        Text(from == nil ? String(localized: "Who can message you") : String(localized: "Who else can message you")).slateText(.caption).foregroundStyle(Slate.mutedForeground)
         ChatChoiceList(options: ChatWho.allCases.map { choice in (choice.label, choice.detail, (who ?? .shared) == choice, { who = choice }) })
       }
       Text("By turning on chat you agree: no insults, threats, hate, sexual content or spam.").slateCaption()
