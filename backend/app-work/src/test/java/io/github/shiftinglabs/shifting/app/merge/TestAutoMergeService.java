@@ -538,6 +538,17 @@ class TestAutoMergeService
     }
 
     @Test
+    void aPullRequestTheAccountCannotMergeIsRefreshedAsRarelyAsTheListsDoIt()
+    {
+        service.advance(task);
+        verify(pullRequests).warmDetail(taskRoute, Duration.ofMinutes(1));
+
+        withoutWriteAccess();
+        service.advance(task);
+        verify(pullRequests).warmDetail(taskRoute, Duration.ofMinutes(10));
+    }
+
+    @Test
     void aMergeRefusedForMissingAccessSaysSoInsteadOfNotFound()
     {
         when(settings.preferences()).thenReturn(new AppPreferences(7, 14, AppTheme.SYSTEM, 30, 0, 2));

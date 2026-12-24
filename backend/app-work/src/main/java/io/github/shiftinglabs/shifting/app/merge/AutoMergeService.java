@@ -84,6 +84,8 @@ public class AutoMergeService
     // GitHub stamps queue events with its own clock; the slack keeps a local clock running ahead from hiding them.
     private static final Duration CLOCK_SLACK = Duration.ofMinutes(1);
     private static final Duration DETAIL_FRESHNESS = Duration.ofMinutes(1);
+    // As often as the lists' own pass; new activity is read at once either way.
+    private static final Duration NO_ACCESS_FRESHNESS = Duration.ofMinutes(10);
 
     private final AgentTaskStore tasks;
     private final AgentTurnStore turns;
@@ -153,7 +155,9 @@ public class AutoMergeService
         if (pullRequests.findStoredId(route).filter(id -> id == pr.id()).isEmpty()) {
             return;
         }
-        pullRequests.warmDetail(route, DETAIL_FRESHNESS);
+        // Only a merge that can happen needs the newest state.
+        boolean canMerge = pullRequests.findStoredDetail(route).map(StoredPrDetail::viewerCanWrite).orElse(true);
+        pullRequests.warmDetail(route, canMerge ? DETAIL_FRESHNESS : NO_ACCESS_FRESHNESS);
         Optional<StoredPrDetail> detail = pullRequests.findStoredDetail(route);
         if (detail.isEmpty() || detail.orElseThrow().raw().headSha() == null) {
             return;
