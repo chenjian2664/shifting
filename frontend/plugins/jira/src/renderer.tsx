@@ -25,4 +25,4 @@ export { useJiraNote, useJiraStore, useJiraTicket } from './renderer/ticketStore
 export { useJiraTickets, type JiraTickets } from './renderer/useJiraTickets';
 export { default as JiraPage } from './renderer/JiraPage';
 export { default as JiraIcon } from './renderer/JiraIcon';
-export { JiraHostProvider, type JiraHost } from './renderer/host';
+export { JiraHostProvider, type JiraHost, type JiraIssueActionsProps } from './renderer/host';

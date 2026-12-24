@@ -47,12 +47,13 @@ function row(title: string): HTMLElement {
   assert(found !== undefined, `Missing row ${title}`);
   return found;
 }
+const accept = (title: string): HTMLButtonElement | undefined => [...row(title).querySelectorAll('button')].find(value => value.textContent === 'Accept');
 async function wait(milliseconds: number): Promise<void> {
   await new Promise(resolve => window.setTimeout(resolve, milliseconds));
   await settle();
 }
 
-function UnmarkProbe({ items, onUnmark }: { items: WorkItemDto[]; onUnmark: () => void }) {
+function UnmarkProbe({ items, onUnmark }: { items: WorkItemDto[]; onUnmark: () => Promise<void> }) {
   const unmark = useUnmarkEpic(() => ({ listWorkItems: async () => items }));
   return <>
     <button type="button" onClick={() => unmark.request('workspace', EPIC_ID, onUnmark)}>Unmark the Epic</button>
@@ -140,7 +141,7 @@ export async function run(): Promise<boolean> {
       'Work without an issue or ticket is Local');
     assert(element('.epic-view__mix').textContent === '3 Local1 GitHub', `The mix counts where open work comes from: ${element('.epic-view__mix').textContent}`);
     assert(row('Benchmark warm cache').textContent?.includes('after Invalidate on DDL') === true, 'Blocked work says what it waits on');
-    assert(row('Cache table metadata').querySelector('.epic-row__accept') === null && row('Cache table metadata').textContent?.includes('#24950 merged') === true, 'Done work keeps its merge');
+    assert(accept('Cache table metadata') === undefined && row('Cache table metadata').textContent?.includes('#24950 merged') === true, 'Done work keeps its merge');
 
     const showing = (label: string): HTMLButtonElement => {
       const found = [...document.querySelectorAll<HTMLButtonElement>('.epic-view__filters > button')].find(value => value.textContent?.startsWith(label));
@@ -163,7 +164,7 @@ export async function run(): Promise<boolean> {
     assert(calls.at(-1) === 'start work d [Benchmark warm cache]', `Work without a source starts a task with its title: ${calls.at(-1)}`);
     assert(row('Cache table metadata').querySelector('[aria-label^="Run "]') === null, 'Done work does not run');
 
-    element<HTMLButtonElement>('.epic-row__accept', row('Coordinator broadcast')).click(); await settle();
+    accept('Coordinator broadcast')?.click(); await settle();
     assert(calls.at(-1) === 'decide c ACCEPT Coordinator broadcast', `Accept settles quick-added work against its title: ${calls.at(-1)}`);
     assert(element('.epic-view__counts').textContent?.includes('2 of 4 done') === true, 'Accepted work counts as done');
 
@@ -259,8 +260,8 @@ export async function run(): Promise<boolean> {
     assert(calls.at(-1) === 'sync' && document.querySelector('.epic-view__found') === null && rows().length === 5, 'Sync makes the children work and the strip goes');
     const closedChild = row('Document the cache');
     assert(closedChild.querySelector('.epic-row__upstream')?.textContent === 'GitHub: Closed', 'A child closed upstream says so');
-    assert(row('Expose metrics').querySelector('.epic-row__accept') === null, 'An open child offers no Accept');
-    element<HTMLButtonElement>('.epic-row__accept', closedChild).click(); await settle();
+    assert(accept('Expose metrics') === undefined, 'An open child offers no Accept');
+    accept('Document the cache')?.click(); await settle();
     assert(calls.at(-1) === 'decide r ACCEPT Document the cache ACCEPTED_RESULT' && details.at(-1) === 'Closed on GitHub',
       `Accepting a closed child settles it as an accepted result: ${calls.at(-1)} / ${details.at(-1)}`);
 
@@ -322,7 +323,7 @@ export async function run(): Promise<boolean> {
       assert(found !== undefined, `Missing proposal ${title}`);
       return found;
     };
-    element<HTMLButtonElement>('.epic-row__accept', proposed('Expose cache metrics')).click(); await settle();
+    findButton('Accept as Local', proposed('Expose cache metrics')).click(); await settle();
     assert(calls.at(-1) === 'accept proposal proposal-1', `Accept makes the proposal work: ${calls.at(-1)}`);
     button('Dismiss Tune the cache').click(); await settle();
     assert(calls.at(-1) === 'dismiss proposal proposal-2' && document.querySelector('.epic-view__proposals') === null, 'Dismissing the last proposal folds the list away');
@@ -378,7 +379,7 @@ export async function run(): Promise<boolean> {
     let unmarks = 0;
     const unmarked = (): number => unmarks;
     flushSync(() => root.render(<UnmarkProbe items={[work('x', 'Started', 'WORKING', 0), work('y', 'Only here', 'PLANNED', 1)]}
-      onUnmark={() => { unmarks++; }} />));
+      onUnmark={async () => { unmarks++; }} />));
     button('Unmark an empty Epic').click(); await wait(20);
     assert(unmarked() === 1 && document.querySelector('dialog.sh-confirm-dialog') === null, 'An Epic without work unmarks at once');
     button('Unmark the Epic').click(); await wait(20);
@@ -386,7 +387,7 @@ export async function run(): Promise<boolean> {
     assert(confirm.textContent?.includes('2 work items leave the Epic. All work items, descriptions and task history stay') === true, `Confirm says what goes: ${confirm.textContent}`);
     assert(unmarked() === 1, 'Nothing is unmarked before the user confirms');
     button('Unmark').click(); await settle();
-    assert(unmarked() === 2, 'Confirming unmarks it');
+    assert(unmarked() === 2 && document.querySelector('dialog.sh-confirm-dialog') === null, 'Confirming unmarks it');
     return true;
   }
   finally { disposeRoot(); }
@@ -407,7 +408,7 @@ function slowEpic() {
   let unread: WorkItemDto[] | null = null;
   const change = (next: WorkItemDto[]): void => { if (unread !== null) { unread = next; return; } items = next; render(); };
   const goals = {
-    createWork: async () => { throw new Error('Nothing is created here'); }, search: async () => [],
+    createWork: async ({ id, title }: CreateWorkItem) => { await ask(`create ${title}`); const made = work(id, title, 'PLANNED', 9); change([...items, made]); return made; }, search: async () => [],
     decideWork: async (target: WorkItemDto, command: WorkItemDecision) => {
       await ask(`${command.action} ${target.id}`);
       change(items.map(value => value.id === target.id ? { ...value, state: command.action === 'DROP' ? 'DROPPED' : 'DONE' } : value));
@@ -494,6 +495,61 @@ export async function moves(): Promise<boolean> {
     assert(up().ariaDisabled === 'true' && up().title === 'Choose All to move work', 'The arrows say how to move the work');
     press(up(), 'keys'); await settle();
     assert(Number(asked.length) === 8, 'An arrow that is off moves nothing');
+    return true;
+  }
+  finally { dispose(); }
+}
+
+export async function answers(): Promise<boolean> {
+  const { root, dispose, asked } = slowEpic();
+  const REFUSED = 'The helper does not answer';
+  try {
+    await settle();
+    // The pressed button waits in place, and the rest of the work is off meanwhile.
+    const accepting = accept('Coordinator broadcast');
+    assert(accepting !== undefined, 'Merged work offers Accept');
+    press(accepting); await settle(); press(accepting); await settle();
+    assert(asked.length === 1 && accepting.ariaBusy === 'true' && accepting.textContent === 'Accept' && document.activeElement === accepting, 'Accept waits in place, keeps the keyboard and takes no second press');
+    assert(button('Remove Benchmark warm cache from the Epic').disabled, 'Nothing else changes the Epic meanwhile');
+    asked[0].answer.reject(new Error(REFUSED)); await settle();
+    assert(accepting.ariaBusy === null && element('.epic-view__error').textContent === REFUSED, 'A refused change says why');
+
+    // An icon waits too.
+    const remove = button('Remove Invalidate on DDL from the Epic');
+    row('Invalidate on DDL').focus(); press(remove); await settle(); press(remove); await settle();
+    assert(Number(asked.length) === 2 && remove.ariaBusy === 'true' && document.activeElement === remove && document.querySelector('.epic-view__error') === null, 'Remove waits in place');
+    asked[1].answer.resolve(); await settle();
+    assert(!rows().some(value => value.textContent?.includes('Invalidate on DDL')), 'It leaves once it is removed');
+
+    // A title typed while the one before is made stays.
+    const title = element<HTMLInputElement>('[aria-label="New local work item"]');
+    changeInput(title, 'Warm the cache at start'); await settle(); title.form?.requestSubmit(); await settle();
+    changeInput(title, 'Name the ta'); await settle(); asked[2].answer.resolve(); await settle();
+    assert(rows().some(value => value.textContent?.includes('Warm the cache at start')) && title.value === 'Name the ta', `What is being written is not taken for what was added: ${title.value}`);
+
+    // A dialog stays until its answer, with what was typed and why it did not work.
+    row('Benchmark warm cache').focus(); press(button('Drop Benchmark warm cache')); await settle();
+    const dialog = element<HTMLDialogElement>('dialog.sh-confirm-dialog');
+    changeInput(element<HTMLInputElement>('input', dialog), 'Measured elsewhere');
+    press(button('Drop')); await settle();
+    assert(dialog.isConnected && button('Drop').ariaBusy === 'true' && button('Cancel').disabled, 'The dialog waits for the answer');
+    asked[3].answer.reject(new Error(REFUSED)); await settle();
+    assert(dialog.isConnected && element('.dialog-error', dialog).textContent === REFUSED && element<HTMLInputElement>('input', dialog).value === 'Measured elsewhere'
+      && document.querySelector('.epic-view__error') === null, 'It says why above its buttons and keeps the reason typed');
+    press(button('Drop')); await settle();
+    assert(document.querySelector('.dialog-error') === null, 'Another try starts without the old reason');
+    asked[4].answer.resolve(); await settle();
+    assert(!dialog.isConnected && element('.epic-view__dropped > summary').textContent === '2 dropped', 'It closes once the work is dropped');
+
+    // Unmarking fails where it was asked.
+    let refuse = true;
+    flushSync(() => root.render(<UnmarkProbe items={[work('x', 'Started', 'WORKING', 0)]} onUnmark={async () => { if (refuse) throw new Error(REFUSED); }} />));
+    button('Unmark the Epic').click(); await wait(20);
+    button('Unmark').click(); await settle();
+    assert(element('dialog .dialog-error').textContent === REFUSED, 'The question stays and says why it was not unmarked');
+    refuse = false;
+    button('Unmark').click(); await settle();
+    assert(document.querySelector('dialog') === null, 'The next try unmarks it');
     return true;
   }
   finally { dispose(); }

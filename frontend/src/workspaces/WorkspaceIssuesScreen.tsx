@@ -241,10 +241,9 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     }
   };
 
+  const unmarkEpic = useUnmarkEpic();
   const toggleEpic = async (issue: Issue) => {
-    setChangingEpic(issue.id);
-    setMutationError(null);
-    try {
+    const change = async () => {
       const development = await window.bridge.setWorkspaceIssueEpic(workspaceId, issue.number, !issue.isEpic);
       recordAttentionAction(issueAttentionKey(repository, issue.number, workspaceId), 'update');
       setSnapshot(current => current === null ? null : {
@@ -253,18 +252,13 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       });
       notifyIssueDevelopmentChanged(issue.id);
       onChanged?.();
-    }
-    catch (failure) {
-      setMutationError(errorMessage(failure));
-    }
+    };
+    setChangingEpic(issue.id);
+    setMutationError(null);
+    // Unmarking also removes the Epic's view, so an Epic with work asks first.
+    try { await (issue.isEpic ? unmarkEpic.request(workspaceId, issue.epicId, change) : change()); }
+    catch (failure) { setMutationError(errorMessage(failure)); }
     finally { setChangingEpic(null); }
-  };
-
-  const unmarkEpic = useUnmarkEpic();
-  // Unmarking also removes the Epic's view, so an Epic with work asks first.
-  const requestEpic = (issue: Issue): void => {
-    if (issue.isEpic) unmarkEpic.request(workspaceId, issue.epicId, () => { void toggleEpic(issue); });
-    else void toggleEpic(issue);
   };
 
   /** `write` answers with the issue's new standing, or with nothing when it only closes it. */
@@ -461,7 +455,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
         run: () => setPinned({ key: pinKey, title: issue.title, reference: `${repository} #${issue.number}`, target: { kind: 'issue', repo: repository, number: issue.number, workspaceId } }, !pinned) },
       // Start took its button, and the details that list it are put away.
       ...link !== null && canStart && !details.shown && !inTab ? [{ id: 'task', label: 'Open the last task', icon: <ListChecks aria-hidden="true" />, hint: '', run: showTask }] : [],
-      ...readOnly ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', disabled: changingEpic !== null, run: () => requestEpic(issue) }],
+      ...readOnly ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', disabled: changingEpic !== null, run: () => { void toggleEpic(issue); } }],
       { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: detailLoading ? 'Refreshing…' : '', disabled: detailLoading, run: refreshSelected },
     ].map(choice => ({ ...choice, section: 'Issue' as const }));
     const mark = <IssueMark status={status} />;

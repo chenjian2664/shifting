@@ -15,13 +15,13 @@
 import { useAgentAvailability } from '../agents/availability';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useListMotion } from '@shifting/ui/lists';
-import { Spinner } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronRight, Circle, CircleCheck, CircleDotDashed, CircleSlash, ListTree, LockKeyhole, Play, Plus,
   RotateCcw, Search, Sparkle, SquareTerminal, X } from 'lucide-react';
 import { StoryButton } from '../artifacts/StoryButton';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { CardActions, CardAge, IconButton, ItemRow, LinkKey, LocalBadge, Pill, SourceIcon } from '../cards/Card';
-import type { EpicChildDto, EpicProposalDto, EpicRecordDto, WorkItemDecision, WorkItemDto, GoalItemDto, GoalItemKind } from '../workitems/contracts';
+import type { EpicChildDto, EpicJoinDto, EpicProposalDto, EpicRecordDto, WorkItemDecision, WorkItemDto, GoalItemDto, GoalItemKind } from '../workitems/contracts';
 import { openGoalItem, startTicket } from '../workitems/open';
 import { Candidate, useCandidates } from '../workitems/Candidate';
 import { GOAL_SOURCES, goalRef, isOpen, itemNeedsYou, progressWidths, refKey, summarize, tasksOf, waitingOn } from '../workitems/model';
@@ -29,12 +29,16 @@ import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import type { AttentionTone } from '../home/attention';
 import { EpicGlyph } from './EpicDrawer';
-import { assignWorkItemEpic, epicIdentity, epicWork, joinEpic, orderEpic, removeFromEpic, startEpicWork, useEpicGoals, useEpicLend, useEpicOrder, useEpicRecord, type EpicItem } from './epics';
+import { assignWorkItemEpic, epicIdentity, epicWork, joinEpic, orderEpic, removeFromEpic, startEpicWork, useEpicGoals, useEpicLend, useEpicOrder, useEpicRecord,
+  type EpicItem } from './epics';
 import { notifyIssueDevelopmentChanged } from './issueDevelopment';
 import { zoomReference } from '../githubReference';
+import { useAsyncAction } from '../useAsyncAction';
 import '../css/epic-view.css';
 
 type Decision = Omit<WorkItemDecision, 'operationId' | 'expectedRevision'>;
+/** How a button stands while one of them is at work: that one waits in its place, and the others are off. */
+type Waits = (button: string) => { pending: boolean; disabled: boolean };
 /** The Epic's child a row's work came from, as the source last reported it, or one the source no longer reports. */
 type Upstream = { child: EpicChildDto; former: boolean };
 
@@ -43,7 +47,6 @@ type Shown = 'ALL' | Exclude<WorkItemDto['state'], 'DROPPED'>;
 const SHOWN: Shown[] = ['ALL', 'PLANNED', 'WORKING', 'DONE'];
 type Finding = 'ALL' | 'LOCAL' | GoalItemKind;
 const FINDING: [Finding, string][] = [['ALL', 'All'], ['LOCAL', 'Local'], ['ISSUE', 'Issues'], ['JIRA', 'Jira'], ['PULL_REQUEST', 'Pull requests'], ['TASK', 'Tasks']];
-
 /** How far a pointer that rests between two presses may still move. */
 const REST_PX = 3;
 
@@ -118,8 +121,8 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
   const epicId = epicIdentity(epic);
   const local = 'acceptanceCriteria' in epic ? epic : null;
   const source = 'acceptanceCriteria' in epic ? null : epic;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAsyncAction();
+  const [pressed, setPressed] = useState('');
   const { items, give, saved } = useEpicOrder(epicWork(work, epicId), (ids) => orderEpic(workspaceId, epicId, ids), setError);
   const shown = items.filter((item) => item.state !== 'DROPPED');
   const dropped = items.filter((item) => item.state === 'DROPPED');
@@ -175,17 +178,14 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
   const proposals = record?.proposals ?? [];
   const chosen = picked.filter((id) => proposals.some((proposal) => proposal.id === id));
 
-  const run = (action: () => Promise<unknown>): Promise<void> => {
-    setBusy(true);
-    setError(null);
+  const waits: Waits = (button) => ({ pending: busy && pressed === button, disabled: busy && pressed !== button });
+  const act = (button: string, action: () => Promise<unknown>): void => {
+    setPressed(button);
     // What it is about may still be on its way to another place.
-    return saved().then(action).then((): void => undefined, (failure: unknown): void => {
-      setError(failure instanceof Error ? failure.message : 'The work could not be changed');
-    }).finally(() => setBusy(false));
+    void run(async () => { await saved(); await action(); });
   };
-  const decide = (item: WorkItemDto, decision: Decision): void => {
-    void run(() => goals.decideWork(item, { operationId: crypto.randomUUID(), expectedRevision: item.revision, ...decision }));
-  };
+  const decide = (item: WorkItemDto, decision: Decision): void => act(`${decision.action} ${item.id}`,
+    () => goals.decideWork(item, { operationId: crypto.randomUUID(), expectedRevision: item.revision, ...decision }));
   const move = (item: WorkItemDto, offset: number): void => {
     const neighbour = shown[shown.findIndex((value) => value.id === item.id) + offset];
     if (busy || neighbour === undefined) return;
@@ -205,15 +205,15 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
     if (byKey) follow.current = arrow.closest('[data-row]');
     move(item, offset);
   };
-  const add = (reference: GoalItemDto): Promise<void> => run(async () => {
-    const joined = await joinEpic(workspaceId, epicId, reference);
-    setNotice(joined.movedFrom === null ? null : `Moved here from ${epicTitle(joined.movedFrom) ?? 'another Epic'}`);
+  const add = (button: string, join: () => Promise<EpicJoinDto>): void => act(button, async () => {
+    const { movedFrom } = await join();
+    setNotice(movedFrom === null ? null : `Moved here from ${epicTitle(movedFrom) ?? 'another Epic'}`);
   });
-  /** Accepts or dismisses proposals one after another: each answer is the record the next one changes. */
-  const settle = (ids: string[], answer: (id: string) => Promise<void>, done: string | null): void => {
-    void run(() => ids.reduce((before, id) => before.then(() => answer(id)), Promise.resolve()).then(() => setNotice(done)));
-  };
-  const accept = (ids: string[]): void => settle(ids, children.acceptProposal, `Added ${ids.length} Local work item${ids.length === 1 ? '' : 's'} to this Epic.`);
+  const accept = (button: string, ids: string[]): void => act(button, async () => {
+    await children.acceptProposals(ids);
+    setNotice(`Added ${ids.length} Local work item${ids.length === 1 ? '' : 's'} to this Epic.`);
+  });
+  const dismiss = (button: string, ids: string[]): void => act(button, async () => { await children.dismissProposals(ids); setNotice(null); });
   /** How the work starts, at once and without a composer step: as its issue's or ticket's task, or a task named by its title; null when it cannot start here. */
   const starter = (item: WorkItemDto): (() => void) | null => {
     const last = tasksOf(item).at(-1);
@@ -238,9 +238,9 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
           <Pill tone="purple"><EpicGlyph />Epic</Pill>
           <span>Parent of work from Local, {provider} and Jira</span>
           <span className="item-row__sep">·</span>
-          <button type="button" className="epic-view__link" title={`Show ${sourceName}`} onClick={onShowSource}>
-            {source === null ? <LocalBadge /> : source.jira ? source.jira.key : `${source.repo} #${source.number}`}<ArrowUpRight size={12} aria-hidden="true" />
-          </button>
+          <Button variant="ghost" size="xs" type="button" title={`Show ${sourceName}`} onClick={onShowSource}>
+            {source === null ? <LocalBadge /> : source.jira ? source.jira.key : `${source.repo} #${source.number}`}<ArrowUpRight aria-hidden="true" />
+          </Button>
         </div>
         {summary.total > 0 && (
           <div className="epic-progress" aria-hidden="true">
@@ -259,10 +259,11 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
                 </>}
             {summary.dropped > 0 && <span className="is-muted">{summary.dropped} dropped</span>}
             {ready && concludedAt === null && record !== null && (
-              <button type="button" className="epic-view__sync epic-view__conclude" disabled={busy} onClick={() => {
+              <Button variant="outline" size="xs" type="button" className="epic-view__conclude" disabled={busy} onClick={() => {
                 setOutcome(`All ${summary.total} work items done:\n${items.filter((item) => item.state === 'DONE').map((item) => `- ${item.title}`).join('\n')}`);
+                setError(null);
                 setConcluding(true);
-              }}>Conclude Epic</button>
+              }}>Conclude Epic</Button>
             )}
           </div>
           <div className="epic-view__mix" aria-label="Where the work comes from">
@@ -280,13 +281,11 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
             <CardAge at={concludedAt} />
             {record.story !== null && <StoryButton story={record.story} className="epic-view__link" />}
             {source !== null && (source.jira
-              ? <button type="button" className="epic-view__link" onClick={onShowSource}>Close {source.jira.key} from its ticket</button>
-              : <button type="button" className="epic-view__link" disabled={busy} onClick={() => {
-                void run(async () => {
-                  await window.bridge.closeWorkspaceIssue(workspaceId, source.number);
-                  notifyIssueDevelopmentChanged();
-                });
-              }}>Close #{source.number} on {provider}</button>)}
+              ? <Button variant="ghost" size="xs" type="button" onClick={onShowSource}>Close {source.jira.key} from its ticket</Button>
+              : <Button variant="ghost" size="xs" type="button" {...waits('close')} onClick={() => act('close', async () => {
+                await window.bridge.closeWorkspaceIssue(workspaceId, source.number);
+                notifyIssueDevelopmentChanged();
+              })}>Close #{source.number} on {provider}</Button>)}
           </div>
           <p className="epic-view__outcome">{record.outcome}</p>
         </section>
@@ -298,11 +297,12 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
             Found in {source.jira ? 'Jira' : provider} · {unsynced.length} {source.jira ? 'child ticket' : 'child issue'}{unsynced.length === 1 ? '' : 's'} of {sourceName}
             {unsynced.length === 1 ? ' isn\'t' : ' aren\'t'} in this Epic's work yet
           </span>
-          <button type="button" className="epic-view__sync" disabled={busy} onClick={() => {
+          <Button variant="outline" size="xs" type="button" {...waits('sync')} onClick={() => act('sync', async () => {
             const count = unsynced.length;
-            void run(() => children.sync().then(() => setNotice(`Synced ${count} ${source.jira ? 'child ticket' : 'child issue'}${count === 1 ? '' : 's'} from ${source.jira ? 'Jira' : provider}.`)));
-          }}>Sync</button>
-          <button type="button" className="epic-view__link" disabled={busy} onClick={() => { void run(children.dismiss); }}>Not now</button>
+            await children.sync();
+            setNotice(`Synced ${count} ${source.jira ? 'child ticket' : 'child issue'}${count === 1 ? '' : 's'} from ${source.jira ? 'Jira' : provider}.`);
+          })}>Sync</Button>
+          <Button variant="ghost" size="xs" type="button" {...waits('not now')} onClick={() => act('not now', children.dismiss)}>Not now</Button>
         </div>
       )}
       <div className="epic-view__toolbar">
@@ -313,13 +313,14 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
             </button>
           ))}
         </div>
-        <button type="button" className={`epic-view__tool${adding ? ' is-active' : ''}`} aria-expanded={adding} onClick={() => setAdding((value) => !value)}>
-          <Search size={14} aria-hidden="true" />Add existing
-        </button>
+        <Button variant="outline" size="sm" type="button" aria-expanded={adding} onClick={() => setAdding((value) => !value)}>
+          <Search aria-hidden="true" />Add existing
+        </Button>
         {record !== null && availability.development && (
-          <button type="button" className="epic-view__tool is-suggest" disabled={busy || record.breakingDown} onClick={() => { setPicked([]); void run(children.propose); }}>
-            <Sparkle size={14} aria-hidden="true" />{record.breakingDown ? 'Suggesting…' : 'Suggest work'}
-          </button>
+          <Button variant="outline" size="sm" type="button" className="border-merged/40 bg-(--merged-subtle) text-merged-text hover:text-merged-text dark:border-merged/40 dark:bg-(--merged-subtle)"
+            pending={record.breakingDown || waits('suggest').pending} disabled={waits('suggest').disabled} onClick={() => { setPicked([]); act('suggest', children.propose); }}>
+            <Sparkle aria-hidden="true" />Suggest work
+          </Button>
         )}
       </div>
       {adding && (
@@ -340,15 +341,13 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
               <LocalBadge />
               <span className="goal-result__title">{item.title}</span>
               <span className="goal-result__sub">{item.epicId ? `In ${epicTitle(item.epicId) ?? 'another Epic'}` : STATE_WORDS[item.state]}</span>
-              <button type="button" className="goal-link" disabled={busy} onClick={() => { void run(async () => {
-                const joined = await assignWorkItemEpic(workspaceId, epicId, item.id);
-                setNotice(joined.movedFrom === null ? null : `Moved here from ${epicTitle(joined.movedFrom) ?? 'another Epic'}`);
-              }); }}>{item.epicId ? 'Move here' : 'Add'}</button>
+              <Button variant="ghost" size="xs" type="button" {...waits(`add ${item.id}`)}
+                onClick={() => add(`add ${item.id}`, () => assignWorkItemEpic(workspaceId, epicId, item.id))}>{item.epicId ? 'Move here' : 'Add'}</Button>
             </div>)}
             {found.map((item) => {
               const other = elsewhere(item);
-              return <Candidate key={refKey(item)} item={item} onAdd={add} sub={other === null ? item.status : `In ${epicTitle(other) ?? 'another Epic'}`}
-                action={other === null ? 'Add' : 'Move here'} />;
+              return <Candidate key={refKey(item)} item={item} sub={other === null ? item.status : `In ${epicTitle(other) ?? 'another Epic'}`} action={other === null ? 'Add' : 'Move here'}
+                {...waits(`add ${refKey(item)}`)} onAdd={() => add(`add ${refKey(item)}`, () => joinEpic(workspaceId, epicId, item))} />;
             })}
             {found.length === 0 && localFound.length === 0 && (candidates.query.trim() !== '' || finding !== 'ALL')
               && <div className="epic-view__none">Nothing matches. New work you type below is created as Local.</div>}
@@ -356,7 +355,7 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
         </div>
       )}
       {notice !== null && <div className="epic-view__notice" role="status">{notice}</div>}
-      {error !== null && <div className="epic-view__error" role="alert">{error}</div>}
+      {error !== null && dropping === null && !concluding && <div className="epic-view__error" role="alert">{error}</div>}
       <div ref={list} className="item-list" role="list" aria-label="Work"
         onPointerMove={(event) => { if (!rests(event)) moved.current = null; }} onPointerLeave={() => { moved.current = null; }}
         onClickCapture={(event) => {
@@ -368,10 +367,10 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
         }}>
         {listed.map((item) => (
           <div role="listitem" key={item.id} data-row={item.id}>
-            <WorkRow item={item} items={items} upstream={upstreamOf(item, record)} needsYou={needsYou} workspaceId={workspaceId} busy={busy} onRun={availability.development ? starter(item) : null}
-              first={item === shown[0]} last={item === shown[shown.length - 1]} filtered={filter !== 'ALL'} onOpenTask={onOpenTask} onDecide={(decision) => decide(item, decision)}
-              onMove={(offset, event) => pressMove(item, offset, event)} onDrop={() => { setReason(''); setDropping(item); }}
-              onRemove={() => { void run(() => removeFromEpic(workspaceId, item.id).then(() => setNotice('Removed from this Epic. It stays in its own list.'))); }} />
+            <WorkRow item={item} items={items} upstream={upstreamOf(item, record)} needsYou={needsYou} workspaceId={workspaceId} busy={busy} waits={waits}
+              onRun={availability.development ? starter(item) : null} first={item === shown[0]} last={item === shown[shown.length - 1]} filtered={filter !== 'ALL'} onOpenTask={onOpenTask}
+              onDecide={(decision) => decide(item, decision)} onMove={(offset, event) => pressMove(item, offset, event)} onDrop={() => { setReason(''); setError(null); setDropping(item); }}
+              onRemove={() => act(`REMOVE ${item.id}`, async () => { await removeFromEpic(workspaceId, item.id); setNotice('Removed from this Epic. It stays in its own list.'); })} />
           </div>
         ))}
         {listed.length === 0 && <div className="epic-view__none">No {filter === 'ALL' ? '' : `${STATE_WORDS[filter].toLowerCase()} `}work in this Epic.</div>}
@@ -381,9 +380,10 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
           event.preventDefault();
           const name = title.trim();
           if (name === '' || busy) return;
-          void run(async () => {
+          act('new', async () => {
             await goals.createWork({ id: crypto.randomUUID(), epicId, title: name, kind: 'DEVELOP', acceptanceCriteria: '', completionRule: 'MERGED_DELIVERY' });
-            setTitle('');
+            // The next one may be half written by now.
+            setTitle((now) => (now.trim() === name ? '' : now));
             setNotice('Added a Local work item to this Epic.');
           });
         }}>
@@ -392,7 +392,7 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
           <input aria-label="New local work item" placeholder="New local work item" value={title} maxLength={500} onChange={(event) => setTitle(event.target.value)} />
           {title.trim() !== '' && <>
             <span className="epic-view__enter">↵ to add</span>
-            <button type="submit" className="epic-view__add" disabled={busy}>Add</button>
+            <Button size="sm" type="submit" {...waits('new')}>Add</Button>
           </>}
         </form>
         <span className="epic-view__hint">
@@ -410,24 +410,23 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
               {record.breakingDown ? `Reading ${sourceName} and the work already here` : 'Nothing joins the Epic until you accept it. Accepted work is created as Local.'}
             </span>
             {!record.breakingDown && proposals.length > 0 && <>
-              <button type="button" className="epic-view__quiet" onClick={() => setPicked(chosen.length === proposals.length ? [] : proposals.map((proposal) => proposal.id))}>
+              <Button variant="ghost" size="xs" type="button" onClick={() => setPicked(chosen.length === proposals.length ? [] : proposals.map((proposal) => proposal.id))}>
                 {chosen.length === proposals.length ? 'Clear selection' : 'Select all'}
-              </button>
-              <button type="button" className="epic-view__quiet" disabled={busy}
-                onClick={() => settle(chosen.length > 0 ? chosen : proposals.map((proposal) => proposal.id), children.dismissProposal, null)}>
+              </Button>
+              <Button variant="ghost" size="xs" type="button" {...waits('dismiss')} onClick={() => dismiss('dismiss', chosen.length > 0 ? chosen : proposals.map((proposal) => proposal.id))}>
                 {chosen.length > 0 ? `Dismiss ${chosen.length}` : 'Dismiss all'}
-              </button>
-              <button type="button" className="epic-view__add" disabled={busy} onClick={() => accept(chosen.length > 0 ? chosen : proposals.map((proposal) => proposal.id))}>
-                <Check size={12} aria-hidden="true" />{chosen.length > 0 ? `Accept ${chosen.length} as Local` : `Accept all ${proposals.length} as Local`}
-              </button>
+              </Button>
+              <Button size="xs" type="button" {...waits('accept')} onClick={() => accept('accept', chosen.length > 0 ? chosen : proposals.map((proposal) => proposal.id))}>
+                <Check aria-hidden="true" />{chosen.length > 0 ? `Accept ${chosen.length} as Local` : `Accept all ${proposals.length} as Local`}
+              </Button>
             </>}
           </div>
           {record.breakingDown && [0, 1, 2].map((line) => <div key={line} className="epic-proposal__skeleton" aria-hidden="true"><span /><span /></div>)}
           {proposals.map((proposal) => (
-            <Proposal key={proposal.id} proposal={proposal} repository={repository} busy={busy} picked={chosen.includes(proposal.id)} open={expanded === proposal.id}
+            <Proposal key={proposal.id} proposal={proposal} repository={repository} waits={waits} picked={chosen.includes(proposal.id)} open={expanded === proposal.id}
               onPick={() => setPicked(chosen.includes(proposal.id) ? chosen.filter((id) => id !== proposal.id) : [...chosen, proposal.id])}
               onOpen={() => setExpanded(expanded === proposal.id ? null : proposal.id)}
-              onAccept={() => accept([proposal.id])} onDismiss={() => settle([proposal.id], children.dismissProposal, null)} />
+              onAccept={() => accept(`accept ${proposal.id}`, [proposal.id])} onDismiss={() => dismiss(`dismiss ${proposal.id}`, [proposal.id])} />
           ))}
         </section>
       )}
@@ -447,8 +446,8 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
                     <span title={item.title}>{item.title}</span>
                     <span className="epic-row__reason">· {item.history.filter((event) => event.action === 'DROP').at(-1)?.detail ?? 'Dropped'}</span>
                   </div>
-                  <button type="button" className="epic-row__accept" aria-label={`Reopen ${item.title}`} disabled={busy}
-                    onClick={() => decide(item, { action: 'REOPEN', detail: 'Reopened in the Epic view' })}>Reopen</button>
+                  <Button variant="outline" size="xs" type="button" aria-label={`Reopen ${item.title}`} {...waits(`REOPEN ${item.id}`)}
+                    onClick={() => decide(item, { action: 'REOPEN', detail: 'Reopened in the Epic view' })}>Reopen</Button>
                 </div>
               </div>
             ))}
@@ -456,11 +455,11 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
         </details>
       )}
       {dropping !== null && (
-        <ConfirmDialog title={`Drop "${dropping.title}"?`} confirmLabel="Drop" destructive onCancel={() => setDropping(null)} onConfirm={() => {
-          const item = dropping;
-          setDropping(null);
-          decide(item, { action: 'DROP', detail: reason.trim() === '' ? 'Not needed' : reason.trim(), releaseDependents: true });
-        }}>
+        <ConfirmDialog title={`Drop "${dropping.title}"?`} confirmLabel="Drop" destructive pending={busy} error={error} onCancel={() => { setDropping(null); setError(null); }}
+          onConfirm={() => act('drop', async () => {
+            await goals.decideWork(dropping, { operationId: crypto.randomUUID(), expectedRevision: dropping.revision, action: 'DROP', detail: reason.trim() || 'Not needed', releaseDependents: true });
+            setDropping(null);
+          })}>
           <p>Dropped work stays in the Epic, counted apart from its progress. Work waiting on it stops waiting.</p>
           <label className="sh-confirm-dialog__choice">
             <span>Reason (optional)</span>
@@ -469,11 +468,8 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
         </ConfirmDialog>
       )}
       {concluding && (
-        <ConfirmDialog title={`Conclude "${epic.title}"?`} confirmLabel="Conclude" confirmDisabled={outcome.trim() === ''} onCancel={() => setConcluding(false)}
-          onConfirm={() => {
-            setConcluding(false);
-            void run(() => children.conclude(outcome));
-          }}>
+        <ConfirmDialog title={`Conclude "${epic.title}"?`} confirmLabel="Conclude" confirmDisabled={outcome.trim() === ''} pending={busy} error={error}
+          onCancel={() => { setConcluding(false); setError(null); }} onConfirm={() => act('conclude', async () => { await children.conclude(outcome); setConcluding(false); })}>
           <p>All its work is done. Concluding records what the Epic delivered, and the Epic leaves the drawer.</p>
           <label className="sh-confirm-dialog__choice">
             <span>Outcome</span>
@@ -500,13 +496,14 @@ export function workDetail(item: WorkItemDto, items: WorkItemDto[], needsYou: Re
   return waits.length === 0 ? null : { text: `after ${waits[0]}`, tone: 'neutral' };
 }
 
-function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, onRun, first, last, filtered, onOpenTask, onDecide, onMove, onDrop, onRemove }: {
+function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, waits, onRun, first, last, filtered, onOpenTask, onDecide, onMove, onDrop, onRemove }: {
   item: WorkItemDto;
   items: WorkItemDto[];
   upstream: Upstream | null;
   needsYou: ReadonlySet<string>;
   workspaceId: string;
   busy: boolean;
+  waits: Waits;
   /** Starts the work's next attempt; null when it cannot start from here. */
   onRun: (() => void) | null;
   first: boolean;
@@ -549,17 +546,17 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, onRun, fi
         {detail !== null && <Pill tone={detail.tone} spinning={detail.spinning}>{detail.text}</Pill>}
         {side !== undefined && <span className={`epic-row__upstream${upstream?.former === true ? ' is-former' : ''}`}>{side}</span>}
         {closed !== null && (
-          <button type="button" className="epic-row__accept" disabled={busy} onClick={(event) => {
+          <Button variant="outline" size="xs" type="button" {...waits(`ACCEPT ${item.id}`)} onClick={(event) => {
             event.stopPropagation();
             onDecide({ action: 'ACCEPT', detail: closed.kind === 'JIRA' ? `Closed in Jira as ${closed.status}` : `Closed on ${provider}`, completionRule: 'ACCEPTED_RESULT',
               acceptanceCriteria: item.acceptanceCriteria.trim() === '' ? item.title : undefined });
-          }}>Accept</button>
+          }}>Accept</Button>
         )}
         {detail?.accept === true && (
-          <button type="button" className="epic-row__accept" disabled={busy} onClick={(event) => {
+          <Button variant="outline" size="xs" type="button" {...waits(`ACCEPT ${item.id}`)} onClick={(event) => {
             event.stopPropagation();
             onDecide({ action: 'ACCEPT', detail: 'Accepted in the Epic view', acceptanceCriteria: item.acceptanceCriteria.trim() === '' ? item.title : undefined });
-          }}>Accept</button>
+          }}>Accept</Button>
         )}
       </>}
       actions={(
@@ -587,10 +584,10 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, onRun, fi
           </>}
           {isOpen(item)
             ? <IconButton label={`Drop ${item.title}`} title="Drop" disabled={busy} onClick={onDrop}><CircleSlash size={14} /></IconButton>
-            : <IconButton label={`Reopen ${item.title}`} title="Reopen" disabled={busy} onClick={() => onDecide({ action: 'REOPEN', detail: 'Reopened in the Epic view' })}>
+            : <IconButton label={`Reopen ${item.title}`} title="Reopen" {...waits(`REOPEN ${item.id}`)} onClick={() => onDecide({ action: 'REOPEN', detail: 'Reopened in the Epic view' })}>
               <RotateCcw size={14} />
             </IconButton>}
-          <IconButton label={`Remove ${item.title} from the Epic`} title="Remove from the Epic" tone="danger" disabled={busy} onClick={onRemove}><X size={14} /></IconButton>
+          <IconButton label={`Remove ${item.title} from the Epic`} title="Remove from the Epic" tone="danger" {...waits(`REMOVE ${item.id}`)} onClick={onRemove}><X size={14} /></IconButton>
         </CardActions>
       )}
       age={<CardAge at={item.updatedAt} />}
@@ -602,11 +599,11 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, onRun, fi
  * Work the Development model suggests. Folded, it shows its title and what it is done when; open, every part that becomes the Local work
  * item's context once accepted, in the order the work item keeps them.
  */
-function Proposal({ proposal, repository, busy, picked, open, onPick, onOpen, onAccept, onDismiss }: {
+function Proposal({ proposal, repository, waits, picked, open, onPick, onOpen, onAccept, onDismiss }: {
   proposal: EpicProposalDto;
   /** "owner/repo" the proposal's issue and pull-request numbers link to. */
   repository: string;
-  busy: boolean;
+  waits: Waits;
   picked: boolean;
   open: boolean;
   onPick: () => void;
@@ -624,10 +621,10 @@ function Proposal({ proposal, repository, busy, picked, open, onPick, onOpen, on
         {!open && <span className="epic-proposal__done">{proposal.doneWhen}</span>}
       </button>
       <span className="epic-proposal__actions">
-        <button type="button" className="epic-row__accept" title="Add to this Epic as a Local work item" disabled={busy} onClick={onAccept}>
-          Accept as <span className="epic-proposal__local"><LockKeyhole size={12} aria-hidden="true" />Local</span>
-        </button>
-        <IconButton label={`Dismiss ${proposal.title}`} title="Dismiss" disabled={busy} onClick={onDismiss}><X size={14} /></IconButton>
+        <Button variant="outline" size="xs" type="button" title="Add to this Epic as a Local work item" {...waits(`accept ${proposal.id}`)} onClick={onAccept}>
+          Accept as <span className="epic-proposal__local"><LockKeyhole aria-hidden="true" />Local</span>
+        </Button>
+        <IconButton label={`Dismiss ${proposal.title}`} title="Dismiss" {...waits(`dismiss ${proposal.id}`)} onClick={onDismiss}><X size={14} /></IconButton>
       </span>
       {open && (
         <div className="epic-proposal__detail">

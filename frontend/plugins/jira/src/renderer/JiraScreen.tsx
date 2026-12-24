@@ -102,15 +102,9 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
     setPage(value => ({ ...value, issues: value.issues.map(issue => issue.id === detail.issue.id && issue.cloudId === detail.issue.cloudId ? detail.issue : issue) }));
     void reload(refresh);
   };
-  const toggleEpic = async (issue: JiraIssue) => {
-    try { update(await host.bridge.setJiraEpic(jiraIssueLocation(issue), !issue.isEpic)); }
-    catch (cause) { if (activeReload.current === reload) setError(message(cause)); }
-  };
-  const unlinkTask = async (issue: JiraIssue) => {
-    if (issue.task === null) return;
-    try { update(await host.bridge.unlinkJiraTask(jiraIssueLocation(issue), issue.task.id), false); }
-    catch (cause) { if (activeReload.current === reload) setError(message(cause)); }
-  };
+  const failed = (cause: unknown) => { if (activeReload.current === reload) setError(message(cause)); };
+  const toggleEpic = async (issue: JiraIssue) => update(await host.bridge.setJiraEpic(jiraIssueLocation(issue), !issue.isEpic));
+  const unlinkTask = async (issue: JiraIssue) => { if (issue.task !== null) update(await host.bridge.unlinkJiraTask(jiraIssueLocation(issue), issue.task.id), false); };
   const chooseView = (next: 'current' | 'completed') => { setView(next); setStatus(''); };
   const open = (issue: JiraIssue) => host.openTicket(jiraIssueLocation(issue));
   const openParent = (issue: JiraIssue) => host.openTicket({ ...jiraIssueLocation(issue), issueId: issue.parent?.id ?? '' });
@@ -135,7 +129,7 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
       </span>}
       {issue.task !== null && <>{tasks[issue.task.id]}</>}
       <span className="jira-card__foot"><JiraTypeIcon type={issue.type} /><span className="card-key">{issue.key}</span><JiraPriority priority={issue.priority} /><span className="jira-spacer" />
-        <JiraIssueActions issue={issue} onAssigned={detail => update(detail, false)} onEpic={() => { void toggleEpic(issue); }} onStart={() => setLaunch({ issue })} onUnlink={() => { void unlinkTask(issue); }} />
+        <JiraIssueActions issue={issue} onAssigned={detail => update(detail, false)} onEpic={() => toggleEpic(issue)} onStart={() => setLaunch({ issue })} onUnlink={() => unlinkTask(issue)} onFailed={failed} />
         <JiraAvatar key={issue.assignee?.accountId ?? 'unassigned'} person={issue.assignee} label={`Assignee: ${issue.assignee?.displayName ?? 'Unassigned'}`} /></span>
     </Card>;
   };

@@ -135,8 +135,8 @@ export function useEpicRecord(workspaceId: string, epicId: string, connectionId:
   dismiss: () => Promise<void>;
   conclude: (outcome: string) => Promise<void>;
   propose: () => Promise<void>;
-  acceptProposal: (proposalId: string) => Promise<void>;
-  dismissProposal: (proposalId: string) => Promise<void>;
+  acceptProposals: (ids: string[]) => Promise<void>;
+  dismissProposals: (ids: string[]) => Promise<void>;
 } {
   const [record, setRecord] = useState<EpicRecordDto | null>(null);
   useEffect(() => {
@@ -167,14 +167,18 @@ export function useEpicRecord(workspaceId: string, epicId: string, connectionId:
     return () => { active = false; window.clearInterval(timer); };
   }, [breakingDown, bridge, epicId, workspaceId]);
   const propose = useCallback(async () => { setRecord(await bridge().proposeEpicWork(workspaceId, epicId, connectionId)); }, [bridge, connectionId, epicId, workspaceId]);
-  const acceptProposal = useCallback(async (proposalId: string) => {
-    setRecord(await bridge().acceptEpicProposal(workspaceId, epicId, proposalId));
-    changed(workspaceId);
-  }, [bridge, epicId, workspaceId]);
-  const dismissProposal = useCallback(async (proposalId: string) => {
-    setRecord(await bridge().dismissEpicProposal(workspaceId, epicId, proposalId));
-  }, [bridge, epicId, workspaceId]);
-  return { record, sync, dismiss, conclude, propose, acceptProposal, dismissProposal };
+  /** One after another, since each answer is the record the next one changes. They go together, also when a later one fails. */
+  const settle = async (ids: string[], answer: (id: string) => Promise<EpicRecordDto>): Promise<void> => {
+    let settled: EpicRecordDto | null = null;
+    try { for (const id of ids) settled = await answer(id); }
+    finally { if (settled !== null) setRecord(settled); }
+  };
+  const acceptProposals = async (ids: string[]): Promise<void> => {
+    try { await settle(ids, (id) => bridge().acceptEpicProposal(workspaceId, epicId, id)); }
+    finally { changed(workspaceId); }
+  };
+  const dismissProposals = (ids: string[]): Promise<void> => settle(ids, (id) => bridge().dismissEpicProposal(workspaceId, epicId, id));
+  return { record, sync, dismiss, conclude, propose, acceptProposals, dismissProposals };
 }
 
 const NONE: ReadonlySet<string> = new Set();

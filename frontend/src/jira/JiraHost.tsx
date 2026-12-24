@@ -17,7 +17,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Flag, Play, RefreshCw, Unlink, X } from 'lucide-react';
 import { IconButton } from '@shifting/ui/cards';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { JiraHostProvider, JiraWorkspaceBadge, useJiraNote, type JiraHost } from '@shifting/jira/renderer';
+import { JiraHostProvider, JiraWorkspaceBadge, useJiraNote, type JiraHost, type JiraIssueActionsProps } from '@shifting/jira/renderer';
 import { useAgentAvailability } from '../agents/availability';
 import { TaskComposer, useAgentTaskCreation } from '../agents/AgentTasksView';
 import { StartingAgentTask } from '../agents/StartingAgentTask';
@@ -67,34 +67,40 @@ function useJiraTasks(issues: JiraIssue[], version: string | null): Record<strin
 /** Whether an agent can start on a ticket: only one whose last task is over, or that has none, without tickets under it, that is not done. */
 export const canDevelop = (issue: JiraIssue) => (issue.task === null || issue.task.ended === true) && !issue.isEpic && !issue.hasChildren && issue.status.category !== 'done';
 
-/** Marks or unmarks an Epic. Without a workspace it asks for one first, and an Epic with work asks before it goes. */
-export function useEpicMark(issue: JiraIssue | null, onEpic: () => void, onAssigned?: (detail: JiraIssueDetail) => void): { mark: () => void; dialog: ReactNode } {
+/**
+ * Marks or unmarks an Epic. Without a workspace it asks for one first, and an Epic with work asks before it goes. `onEpic` rejects when it could
+ * not be done; where no question is open to say why, `onFailed` hears it.
+ */
+export function useEpicMark(issue: JiraIssue | null, onEpic: () => Promise<void>, onFailed: (cause: unknown) => void, onAssigned?: (detail: JiraIssueDetail) => void): { mark: () => Promise<void>; dialog: ReactNode } {
   const [assigning, setAssigning] = useState(false);
   const unmark = useUnmarkEpic();
   return {
-    mark: () => {
+    mark: async () => {
       if (issue === null) return;
-      if (issue.isEpic) unmark.request(issue.workspace?.id ?? null, ticketEpicId(issue), onEpic);
-      else if (issue.workspace === null) setAssigning(true);
-      else onEpic();
+      if (!issue.isEpic && issue.workspace === null) { setAssigning(true); return; }
+      try { await (issue.isEpic ? unmark.request(issue.workspace?.id ?? null, ticketEpicId(issue), onEpic) : onEpic()); }
+      catch (cause) { onFailed(cause); }
     },
-    dialog: <>{assigning && issue !== null && <JiraWorkspaceDialog issue={issue} onClose={() => setAssigning(false)} onAssigned={detail => { setAssigning(false); onAssigned?.(detail); onEpic(); }} />}{unmark.dialog}</>,
+    dialog: <>{assigning && issue !== null && <JiraWorkspaceDialog issue={issue} onClose={() => setAssigning(false)} onAssigned={detail => { setAssigning(false); onAssigned?.(detail); void onEpic().catch(onFailed); }} />}{unmark.dialog}</>,
   };
 }
 
 /** Epic and Start development as icons on a card. */
-export function JiraIssueActions({ issue, busy = false, onEpic, onStart, onAssigned, onUnlink }: { issue: JiraIssue; busy?: boolean; onEpic: () => void; onStart: () => void; onAssigned?: (detail: JiraIssueDetail) => void; onUnlink?: () => void }) {
+export function JiraIssueActions({ issue, onEpic, onStart, onFailed, onAssigned, onUnlink }: JiraIssueActionsProps) {
   const availability = useAgentAvailability(issue.workspace?.id);
-  const { mark, dialog } = useEpicMark(issue, onEpic, onAssigned);
+  const { mark, dialog } = useEpicMark(issue, onEpic, onFailed, onAssigned);
+  const [pressed, setPressed] = useState<'epic' | 'unlink' | null>(null);
+  const press = (button: 'epic' | 'unlink', act: () => Promise<void>) => { setPressed(button); void act().finally(() => setPressed(null)); };
+  const waits = (button: 'epic' | 'unlink') => ({ pending: pressed === button, disabled: pressed !== null && pressed !== button });
   const { task } = issue;
   const canStart = availability.any && canDevelop(issue);
   const epicLabel = `${issue.isEpic ? 'Unmark' : 'Mark'} ${issue.key} as Epic`;
   return <><span className="jira-actions" role="group" aria-label={`Actions for ${issue.key}`}>
-    {(issue.status.category !== 'done' || issue.isEpic) && <IconButton label={epicLabel} title={`${epicLabel} in Shifting. Its Jira issue type stays unchanged.`} pressed={issue.isEpic} disabled={busy} onClick={mark}>
+    {(issue.status.category !== 'done' || issue.isEpic) && <IconButton label={epicLabel} title={`${epicLabel} in Shifting. Its Jira issue type stays unchanged.`} pressed={issue.isEpic} {...waits('epic')} onClick={() => press('epic', mark)}>
       <Flag size={14} fill={issue.isEpic ? 'currentColor' : 'none'} className={issue.isEpic ? 'jira-epic-active' : undefined} aria-hidden="true" /></IconButton>}
-    {canStart ? <IconButton label={`Use agent to develop ${issue.key}`} title="Start development" disabled={busy} onClick={onStart}><Play size={12} aria-hidden="true" /></IconButton>
+    {canStart ? <IconButton label={`Use agent to develop ${issue.key}`} title="Start development" disabled={pressed !== null} onClick={onStart}><Play size={12} aria-hidden="true" /></IconButton>
       : task !== null && <IconButton tone="active" label={`View task for ${issue.key}`} title="View task" onClick={() => { window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id); }}><Play size={12} aria-hidden="true" /></IconButton>}
-    {task !== null && onUnlink && <IconButton label={`Unlink task from ${issue.key}`} title="Unlink task; keep its history and PR" disabled={busy} onClick={onUnlink}><Unlink size={12} aria-hidden="true" /></IconButton>}
+    {task !== null && onUnlink && <IconButton label={`Unlink task from ${issue.key}`} title="Unlink task; keep its history and PR" {...waits('unlink')} onClick={() => press('unlink', () => onUnlink().catch(onFailed))}><Unlink size={12} aria-hidden="true" /></IconButton>}
   </span>
   {/* The chooser renders inside a card, whose click would otherwise open the ticket too. */}
   <span className="jira-contents" onClick={event => event.stopPropagation()}>{dialog}</span></>;

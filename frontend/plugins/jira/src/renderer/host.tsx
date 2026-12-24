@@ -16,9 +16,13 @@ import { createContext, useContext, type ComponentType, type ReactNode, type Ref
 import type { JiraBridge, JiraIssue, JiraIssueDetail, JiraLocation, JiraSite } from '../contracts';
 
 export type JiraIssueActionsProps = {
-  issue: JiraIssue; busy?: boolean; onEpic: () => void; onStart: () => void;
+  issue: JiraIssue;
+  /** Like `onUnlink`, it rejects when it could not be done: its button waits for it, and `onFailed` hears why. */
+  onEpic: () => Promise<void>;
+  onStart: () => void;
+  onFailed: (cause: unknown) => void;
   onAssigned?: (detail: JiraIssueDetail) => void;
-  onUnlink?: () => void;
+  onUnlink?: () => Promise<void>;
 };
 export type JiraLaunchProps = { issue: JiraIssue; draft?: string; replaces?: string; send?: boolean; onClose: () => void; onChanged: (detail: JiraIssueDetail) => void };
 export type JiraHost = {

@@ -4,6 +4,8 @@
 .work-items > .pulls-list { flex: 1; }
 .work-items > .pull-detail { flex: 0 1 auto; min-width: 0; }
 .work-items .pull-detail__header-actions { flex: 0 1 auto; flex-wrap: wrap; }
+/* The Epic mark once it is on. */
+.work-items__toggle[data-slot="button"]:is([aria-pressed="true"], [aria-expanded="true"]):not(:active) { --button-layer: var(--selection-fill); }
 .pull-detail__header-actions button.work-items__header-action { font-weight: var(--font-weight-medium); cursor: pointer; }
 .pull-detail__header-actions button.work-items__header-action:enabled:is([aria-pressed="true"], [aria-expanded="true"]) {
   border-color: var(--muted-foreground);

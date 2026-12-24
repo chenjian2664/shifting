@@ -15,34 +15,34 @@
 import React, { useState } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog';
 import type { Bridge } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 
-type Pending = { leaving: number | null; unmark: () => void };
+type Asked = { leaving: number | null; unmark: () => Promise<void> };
 
 /**
  * Asks before unmarking an Epic that has work, because its Epic view goes with the marker: the work stays in Work items without the Epic. An Epic without work is unmarked at once.
  */
 export function useUnmarkEpic(bridge: () => Pick<Bridge, 'listWorkItems'> = () => window.bridge): {
-  request: (workspaceId: string | null, epicId: string, unmark: () => void) => void;
+  /** `unmark` rejects when it could not be done. So does this for an Epic without work; else the question stays and says why. */
+  request: (workspaceId: string | null, epicId: string, unmark: () => Promise<void>) => Promise<void>;
   dialog: React.ReactNode;
 } {
-  const [pending, setPending] = useState<Pending | null>(null);
-  const request = (workspaceId: string | null, epicId: string, unmark: () => void): void => {
-    if (workspaceId === null) {
-      unmark();
-      return;
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const { busy, error, setError, run } = useAsyncAction();
+  const request = async (workspaceId: string | null, epicId: string, unmark: () => Promise<void>): Promise<void> => {
+    let leaving: number | null = 0;
+    if (workspaceId !== null) {
+      try { leaving = (await bridge().listWorkItems(workspaceId)).filter((item) => item.epicId === epicId).length; }
+      catch { leaving = null; }
     }
-    void Promise.resolve().then(() => bridge().listWorkItems(workspaceId)).then((items) => {
-      const work = items.filter((item) => item.epicId === epicId);
-      if (work.length === 0) unmark();
-      else setPending({ leaving: work.length, unmark });
-    }, () => setPending({ leaving: null, unmark }));
+    if (leaving === 0) return unmark();
+    setError(null);
+    setAsked({ leaving, unmark });
   };
-  const dialog = pending === null ? null : (
-    <ConfirmDialog title="Unmark as Epic?" confirmLabel="Unmark" destructive onCancel={() => setPending(null)} onConfirm={() => {
-      setPending(null);
-      pending.unmark();
-    }}>
-      <p>{pending.leaving === null ? 'Its work leaves the Epic.' : `${pending.leaving} work items leave the Epic.`} All work items, descriptions and task history stay in Work items.</p>
+  const dialog = asked === null ? null : (
+    <ConfirmDialog title="Unmark as Epic?" confirmLabel="Unmark" destructive pending={busy} error={error} onCancel={() => setAsked(null)}
+      onConfirm={() => { void run(async () => { await asked.unmark(); setAsked(null); }); }}>
+      <p>{asked.leaving === null ? 'Its work leaves the Epic.' : `${asked.leaving} work items leave the Epic.`} All work items, descriptions and task history stay in Work items.</p>
     </ConfirmDialog>
   );
   return { request, dialog };

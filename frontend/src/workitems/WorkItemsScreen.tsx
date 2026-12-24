@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Failure, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { useUsedName } from '../lastUsed';
 import { useAsyncAction } from '../useAsyncAction';
 import { useAgentAvailability } from '../agents/availability';
@@ -243,12 +243,12 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
   const canPublish = work.state !== 'DROPPED' && !(work.links.some(link => link.kind === 'ISSUE') && work.links.some(link => link.kind === 'JIRA'));
   const blockers = waitingOn(work, all);
   const progress = epic === null ? null : summarize({ items: epicWork(all, epic.id) });
-  const toggleEpic = () => run(async () => {
+  const changeEpic = async () => {
     await window.bridge.setLocalWorkItemEpic(workspace.id, work.id, !work.isEpic);
     setWorkShown(!work.isEpic);
     await onChanged();
     window.dispatchEvent(new CustomEvent(GOALS_CHANGED, { detail: workspace.id }));
-  });
+  };
   const decide = (command: { action: 'FINISH' | 'DROP' | 'REOPEN' | 'PRIORITIZE' | 'EDIT'; detail: string; priority?: WorkItemPriority; completionRule?: CompletionRule }) => run(async () => {
     await goals.decideWork(work, { operationId: crypto.randomUUID(), expectedRevision: work.revision, ...command }); await onChanged();
   });
@@ -269,12 +269,10 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
         <ExternalLink size={16} aria-hidden="true" /></Button>}
       <Button variant="ghost" size="icon-sm" className="pull-detail__icon-action" type="button" title="Refresh" aria-label="Refresh" disabled={busy} onClick={() => { void onChanged().catch(cause => setError(errorMessage(cause))); }}>
         <RefreshIcon /></Button>
-      {(open || work.isEpic) && <button className="work-items__header-action" type="button" aria-label={work.isEpic ? 'Unmark as Epic' : 'Mark as Epic'} aria-pressed={work.isEpic}
+      {(open || work.isEpic) && <WaitButton variant="outline" size="sm" className="work-items__toggle" aria-label={work.isEpic ? 'Unmark as Epic' : 'Mark as Epic'} aria-pressed={work.isEpic}
         title={!work.isEpic && work.epicId ? 'Remove this item from its Epic before marking it as an Epic.' : work.isEpic ? 'Unmark as Epic' : 'Mark as Epic'}
-        disabled={busy || (!work.isEpic && !!work.epicId)} onClick={() => {
-          if (work.isEpic) unmark.request(workspace.id, localEpicId(work.id), () => { void toggleEpic(); });
-          else void toggleEpic();
-        }}><Flag size={14} aria-hidden="true" />{work.isEpic ? 'Epic' : 'Mark as Epic'}</button>}
+        busy={busy} disabled={!work.isEpic && !!work.epicId} onClick={() => run(() => work.isEpic ? unmark.request(workspace.id, localEpicId(work.id), changeEpic) : changeEpic())}>
+        <Flag size={14} aria-hidden="true" />{work.isEpic ? 'Epic' : 'Mark as Epic'}</WaitButton>}
       {canPublish && <button className="work-items__header-action" type="button" aria-expanded={publishing} onClick={() => { setWorkShown(false); onPublishing(!publishing); }}><Upload size={14} aria-hidden="true" />Push to remote…</button>}
       {canStart && <Button size="sm" className="pull-detail__review-action" type="button" onClick={onStart}><Play size={14} aria-hidden="true" />Start development</Button>}
       {task && <button className="work-items__header-action" type="button" onClick={onViewTask}><ListTodo size={14} aria-hidden="true" />View task</button>}

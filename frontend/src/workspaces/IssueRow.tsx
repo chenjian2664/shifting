@@ -24,21 +24,22 @@ import { issueDevelopmentAction } from './issueDevelopment';
 
 export type Issue = RepositoryIssueSnapshotDto['issues'][number];
 
-export function IssueDevelopmentActions({ issue, onStart, onViewTask, onToggleEpic, changingEpic = false }: {
+export function IssueDevelopmentActions({ issue, onStart, onViewTask, onToggleEpic, changingEpic = null }: {
   issue: Issue;
   onStart?: (number: number) => void;
   onViewTask?: (link: IssueDevelopmentTaskDto) => void;
   onToggleEpic?: () => void;
-  changingEpic?: boolean;
+  /** The issue of the list that is being marked or unmarked, by its id. */
+  changingEpic?: number | null;
 }) {
   const action = issueDevelopmentAction(issue);
   return <span className="issues-development-actions">
     {action === 'view' && onViewTask !== undefined && <Button variant="ghost" size="icon-sm" className="pulls-toolbar-button" type="button" title="View task" aria-label="View task"
       onClick={() => { if (issue.developmentTask != null) onViewTask(issue.developmentTask); }}><ListTodo size={16} aria-hidden="true" /></Button>}
-    {action === 'start' && onStart !== undefined && <Button variant="ghost" size="icon-sm" className="pulls-toolbar-button" type="button" disabled={changingEpic}
+    {action === 'start' && onStart !== undefined && <Button variant="ghost" size="icon-sm" className="pulls-toolbar-button" type="button" disabled={changingEpic !== null}
       title="Use agent to develop" aria-label="Start development" onClick={() => onStart(issue.number)}><Play size={16} aria-hidden="true" /></Button>}
     {onToggleEpic !== undefined && <Button variant="ghost" size="icon-sm" className="pulls-toolbar-button" type="button"
-      disabled={changingEpic} onClick={onToggleEpic} aria-pressed={issue.isEpic === true}
+      pending={changingEpic === issue.id} disabled={changingEpic !== null && changingEpic !== issue.id} onClick={onToggleEpic} aria-pressed={issue.isEpic === true}
       title={issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic'} aria-label={issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic'}>
       <Flag size={16} aria-hidden="true" />
     </Button>}

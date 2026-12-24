@@ -13,6 +13,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { Button } from '@shifting/ui/slate';
 import { SourceIcon } from '../cards/Card';
 import type { GoalItemDto, WorkItemDto } from './contracts';
 import { addable, GOAL_SOURCES } from './model';
@@ -33,12 +34,15 @@ export function useCandidates(goal: { items: WorkItemDto[] }, search: (query: st
   return { query, setQuery, results: addable(found, goal) };
 }
 
-export function Candidate({ item, onAdd, sub, action = 'Add' }: {
+/** Something stored that can be added: a pull request, an issue, a ticket or a task. */
+export function Candidate({ item, onAdd, sub, action = 'Add', pending, disabled }: {
   item: GoalItemDto;
-  onAdd: (item: GoalItemDto) => Promise<unknown>;
+  onAdd: () => void;
   /** Where the item stands, beside its title. */
   sub?: string;
   action?: string;
+  pending: boolean;
+  disabled: boolean;
 }): React.JSX.Element {
   return (
     <div className="goal-result">
@@ -46,7 +50,7 @@ export function Candidate({ item, onAdd, sub, action = 'Add' }: {
       <span className="card-key">{item.label}</span>
       <span className="goal-result__title">{item.title}</span>
       {sub !== undefined && <span className="goal-result__sub">{sub}</span>}
-      <button type="button" className="goal-link" onClick={() => { void onAdd(item).catch(() => {}); }}>{action}</button>
+      <Button variant="ghost" size="xs" type="button" pending={pending} disabled={disabled} onClick={onAdd}>{action}</Button>
     </div>
   );
 }

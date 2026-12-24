@@ -19,6 +19,7 @@ import { ago } from '@shifting/ui/relativeTime';
 import { JiraActivity, JiraAvatar, JiraFields, JiraLinks, JiraPart, JiraStatusButton, JiraSubtasks, JiraTypeIcon, useJiraStore, useJiraTicket } from '@shifting/jira/renderer';
 import { useAgentAvailability } from '../agents/availability';
 import TaskEnd from '../agents/TaskEnd';
+import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
 import { setPinned, usePinnedItems } from '../home/pinned';
 import { PullMark } from '../home/WorkRows';
@@ -73,12 +74,12 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   const pinKey = `jira:${cloudId}:${issueId}`;
   const pinned = usePinnedItems().some(item => item.key === pinKey);
 
-  const act = async (action: () => Promise<JiraIssueDetail>) => {
+  const onFailed = (cause: unknown) => setFailed(errorMessage(cause));
+  const act = (action: () => Promise<JiraIssueDetail>): Promise<void> => {
     setFailed(null);
-    try { await store.act(at, action); }
-    catch (cause) { setFailed(cause instanceof Error ? cause.message : String(cause)); }
+    return store.act(at, action);
   };
-  const epicMark = useEpicMark(issue, () => { if (issue !== null) void act(() => window.bridge.setJiraEpic(at, !issue.isEpic)); }, value => store.replace(value));
+  const epicMark = useEpicMark(issue, () => act(() => window.bridge.setJiraEpic(at, issue?.isEpic !== true)), onFailed, value => store.replace(value));
   const epic = useEpic(issue, 'Ticket', showWork, setShowWork);
   const workShown = epic.available && showWork;
 
@@ -122,9 +123,9 @@ export default function TicketPage({ location, start = false, draft, replaces, s
     { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void copied(issue.url); } },
     { id: 'pin', label: pinned ? 'Unpin' : 'Pin to the work list', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '',
       run: () => setPinned({ key: pinKey, title: issue.title, reference: issue.key, target: { kind: 'jira', ...at } }, !pinned) },
-    ...issue.status.category === 'done' && !issue.isEpic ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', run: epicMark.mark }],
+    ...issue.status.category === 'done' && !issue.isEpic ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', run: () => { void epicMark.mark(); } }],
     ...task === null ? [{ id: 'workspace', label: issue.workspace === null ? 'Choose a workspace' : 'Change the workspace', icon: <FolderGit2 aria-hidden="true" />, hint: '', run: () => setAssigning(true) }]
-      : [{ id: 'unlink', label: 'Unlink the task', icon: <Unlink aria-hidden="true" />, hint: 'Keeps the task and its pull request', run: () => { void act(() => window.bridge.unlinkJiraTask(at, task.id)); } }],
+      : [{ id: 'unlink', label: 'Unlink the task', icon: <Unlink aria-hidden="true" />, hint: 'Keeps the task and its pull request', run: () => { void act(() => window.bridge.unlinkJiraTask(at, task.id)).catch(onFailed); } }],
     { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: '', disabled: loading, run: () => { void store.read(at); } },
   ].map(choice => ({ ...choice, section: 'Ticket' as const }));
   const mark = <JiraTypeIcon type={issue.type} size={16} />;

@@ -37,7 +37,7 @@ let preferences: AppPreferencesDto = { theme: 'LIGHT', taskRetentionDays: 7, rec
 const surfaces = [
   ['Home', 'home-page'], ['Today', 'today-row__why'], ['Workspaces', 'ws-card'], ['Pull requests', 'pulls-toolbar-button'],
   ['Recent', 'rc-menu'], ['Commits', 'cmt-root'], ['Agents', 'agt-compose'],
-  ['Epics', 'epic-view__sync'], ['Memory', 'mem-head'], ['Repository context', 'rcp'],
+  ['Epics', 'epic-view__proposals'], ['Memory', 'mem-head'], ['Repository context', 'rcp'],
   ['Tears of time', 'ct'], ['Settings', 'setw-btn'], ['Jira', 'jira-btn'], ['Circles', 'cir-page'],
   ['Cards', 'card'], ['Dialogs', 'sh-confirm-dialog'], ['Browser', 'inapp-browser__toolbar'],
 ];

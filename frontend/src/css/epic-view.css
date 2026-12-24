@@ -15,6 +15,11 @@
   color: var(--foreground);
 }
 
+/* Its buttons stand out from the quiet words around them. */
+.epic-view [data-slot='button'] {
+  color: var(--foreground);
+}
+
 .epic-view__head {
   display: flex;
   flex-direction: column;
@@ -50,21 +55,6 @@
   line-height: 24px;
   text-wrap: pretty;
   overflow-wrap: anywhere;
-}
-
-.epic-view__link,
-.epic-view__sync,
-.epic-view__tool,
-.epic-view__quiet,
-.epic-view__add,
-.epic-row__accept {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
-  border-radius: var(--radius-sm);
-  font: inherit;
-  cursor: pointer;
 }
 
 .epic-progress {
@@ -153,19 +143,6 @@
   color: var(--foreground);
 }
 
-.epic-view__sync {
-  height: 24px;
-  padding: 0 var(--space-2-5);
-  border: 1px solid var(--border);
-  background: var(--background);
-  color: var(--foreground);
-  font: var(--action-font);
-}
-
-.epic-view__sync:hover:not(:disabled) {
-  background-image: linear-gradient(var(--hover) 0 0);
-}
-
 /* The filters stay put while the work scrolls under them, also a row on its way to another place; their line shows only while something is under them. */
 .epic-view__toolbar {
   position: sticky;
@@ -186,6 +163,7 @@
 }
 
 .epic-view__filters { margin-right: auto; }
+.epic-view__toolbar > [data-slot='button'][aria-expanded='true']:not(:active) { --button-layer: var(--selection-fill); }
 
 .epic-view__filters > button > span {
   color: var(--muted-foreground);
@@ -193,58 +171,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.epic-view__tool {
-  gap: var(--space-1-5);
-  height: 28px;
-  padding: 0 var(--space-2-5);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--background);
-  color: var(--foreground);
-  font: var(--action-font);
-}
-
-.epic-view__tool:hover:not(:disabled, .is-active) {
-  background-image: linear-gradient(var(--hover) 0 0);
-}
-
-.epic-view__tool.is-active {
-  border-color: var(--foreground);
-  background-image: linear-gradient(var(--selection-fill) 0 0);
-}
-
-.epic-view__tool.is-suggest {
-  border-color: color-mix(in oklab, var(--merged) 40%, transparent);
-  background: var(--merged-subtle);
-  color: var(--merged-text);
-}
-
-.epic-view__tool.is-suggest:hover:not(:disabled) {
-  background: var(--merged-subtle);
-}
-
-:is(.epic-view__tool, .epic-view__add, .epic-view__quiet):disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
 /* The search box and its results that add stored work to an Epic (workitems/Candidate.tsx). */
-.goal-link {
-  padding: var(--space-0-5) var(--space-1);
-  border: 0;
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-}
-
-.goal-link.is-muted {
-  color: var(--muted-foreground);
-  font-weight: 400;
-}
-
 .goal-search {
   margin-top: var(--space-2-5);
   overflow: hidden;
@@ -359,12 +286,28 @@
   font-size: var(--font-size-sm);
 }
 
-.epic-view__concluded-head > .epic-view__link {
-  margin-left: auto;
+.epic-view__concluded-head > .card-age {
+  margin-right: auto;
 }
 
-.epic-view__concluded-head > .epic-view__link ~ .epic-view__link {
-  margin-left: 0;
+/* The story, drawn as the button beside it. */
+.epic-view__link {
+  display: inline-flex;
+  flex: none;
+  height: 24px;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  color: var(--foreground);
+  font: var(--font-weight-medium) var(--font-size-sm)/16px var(--font-sans);
+  cursor: pointer;
+}
+
+.epic-view__link:hover {
+  background: var(--hover);
 }
 
 .epic-view__outcome {
@@ -406,34 +349,6 @@
   min-width: 0;
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
-}
-
-.epic-view__quiet {
-  height: 24px;
-  padding: 0 var(--space-1-5);
-  border: 0;
-  background: transparent;
-  color: var(--muted-foreground);
-  font: var(--control-font);
-}
-
-.epic-view__quiet:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.epic-view__add {
-  gap: var(--space-1);
-  height: 26px;
-  padding: 0 var(--space-2-5);
-  border: 1px solid var(--success);
-  border-radius: var(--radius-md);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font: var(--action-font);
-}
-
-.epic-view__add:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--primary) 90%, transparent);
 }
 
 .epic-proposal,
@@ -508,10 +423,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-}
-
-.epic-proposal__actions > .epic-row__accept {
-  white-space: nowrap;
 }
 
 .epic-proposal__local {
@@ -678,19 +589,6 @@
   color: var(--warning-text);
 }
 
-.epic-row__accept {
-  height: 24px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border);
-  background: var(--background);
-  color: var(--foreground);
-  font: var(--control-font);
-}
-
-.epic-row__accept:hover:not(:disabled) {
-  background-image: linear-gradient(var(--hover) 0 0);
-}
-
 .epic-row__wait {
   max-width: 180px;
   height: 24px;
@@ -739,19 +637,6 @@
 .epic-view__new:focus-within {
   border-style: solid;
   border-color: var(--ring);
-}
-
-.epic-view__link {
-  height: 24px;
-  padding: 0 var(--space-1-5);
-  border: 0;
-  background: transparent;
-  color: var(--foreground);
-  font: var(--control-font);
-}
-
-.epic-view__link:hover {
-  background: var(--hover);
 }
 
 .epic-view__dropped > summary {

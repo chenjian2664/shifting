@@ -151,7 +151,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   // Each Sync also rereads the issue open in the pane.
   const [syncs, setSyncs] = useState(0);
   const [starting, setStarting] = useState<IssueCard | null>(null);
-  const [changingEpic, setChangingEpic] = useState(false);
+  const [changingEpic, setChangingEpic] = useState<number | null>(null);
   const [metadata, setMetadata] = useState<Record<string, { labels: Record<string, string>; people: string[] }>>({});
   const askedMetadata = useRef(new Set<string>());
   const availability = useAgentAvailability(workspace?.id);
@@ -317,20 +317,18 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
     setPane({ kind: 'row', id: row.id });
   };
   const toggleEpic = async (issue: IssueCard) => {
-    setChangingEpic(true);
-    try {
+    const change = async () => {
       const development = await window.bridge.setWorkspaceIssueEpic(issue.workspaceId, issue.number, !issue.isEpic);
       recordAttentionAction(issueAttentionKey(issue.repository, issue.number, issue.workspaceId), 'update');
       patch(issue.id, development);
       notifyIssueDevelopmentChanged(issue.id);
-    }
+    };
+    setChangingEpic(issue.id);
+    setError(null);
+    // Unmarking also removes the Epic's view, so an Epic with work asks first.
+    try { await (issue.isEpic ? unmarkEpic.request(issue.workspaceId, issue.epicId, change) : change()); }
     catch (cause) { setError(errorMessage(cause)); }
-    finally { setChangingEpic(false); }
-  };
-  // Unmarking also removes the Epic's view, so an Epic with work asks first.
-  const requestEpic = (issue: IssueCard) => {
-    if (issue.isEpic) unmarkEpic.request(issue.workspaceId, issue.epicId, () => { void toggleEpic(issue); });
-    else void toggleEpic(issue);
+    finally { setChangingEpic(null); }
   };
   const failed = rows === null || covered === null ? unread : issuePages.error;
   const known = rows !== null && covered !== null
@@ -407,7 +405,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
             ? <IssueRow key={`${entry.issue.workspaceId}:${entry.issue.id}`} issue={entry.issue} repository={entry.issue.repository}
               labelColors={metadata[entry.issue.workspaceId]?.labels ?? {}} labelFilter={label} onFilterLabel={value => setLabel(current => current === value ? '' : value)}
               selected={reading(entry.issue)} onPick={() => openIssue(entry.issue)}
-              actions={<IssueDevelopmentActions issue={entry.issue} changingEpic={changingEpic} onToggleEpic={() => requestEpic(entry.issue)}
+              actions={<IssueDevelopmentActions issue={entry.issue} changingEpic={changingEpic} onToggleEpic={() => { void toggleEpic(entry.issue); }}
                 onStart={!availability.any ? undefined : () => setStarting(entry.issue)}
                 onViewTask={link => { window.location.hash = workspaceAgentTaskRoute(link.workspaceId, link.taskId); }} />} />
             : <WorkRow key={entry.row.id} row={entry.row} selected={selectedRow?.id === entry.row.id || pane?.kind === 'issue' && entry.row.work === null
