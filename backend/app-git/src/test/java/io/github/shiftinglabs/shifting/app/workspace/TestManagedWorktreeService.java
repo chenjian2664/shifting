@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
+import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.InvalidAgentRequestException;
 import io.github.shiftinglabs.shifting.agent.core.ProvisionWorktreeCommand;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
@@ -240,6 +241,32 @@ class TestManagedWorktreeService
 
         run(worktree.canonicalWorktree(), "switch", "--detach");
         assertThat(service.currentBranch(worktree)).isEmpty();
+    }
+
+    @Test
+    void readsEachTasksBranchInOneGitCommandOnceItsRepositoryIsProven()
+    {
+        TaskWorktree first = service.provision(command(TaskId.random()));
+        TaskWorktree second = service.provision(command(TaskId.random()));
+        assertThat(service.currentBranch(first)).contains(first.generatedBranch());
+        git.clear();
+
+        assertThat(service.currentBranch(first)).contains(first.generatedBranch());
+        assertThat(service.currentBranch(second)).contains(second.generatedBranch());
+
+        List<String> branch = ImmutableList.of("--git-dir=.git", "symbolic-ref", "--quiet", "HEAD");
+        assertThat(git.arguments()).containsExactly(branch, branch);
+    }
+
+    @Test
+    void aCheckoutThatLostItsGitFolderNeverAnswersForARepositoryAroundIt()
+            throws IOException
+    {
+        TaskWorktree worktree = service.provision(command(TaskId.random()));
+        run(temporaryDirectory, "init", "--initial-branch=around");
+        Files.delete(worktree.canonicalWorktree().resolve(".git"));
+
+        assertThatThrownBy(() -> service.currentBranch(worktree)).isInstanceOf(AgentStorageException.class);
     }
 
     @Test

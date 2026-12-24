@@ -75,6 +75,7 @@ public final class ManagedWorktreeService
     private final GitCommandRunner git;
     private final WorktreeProcesses processes;
     private final Cache<TaskWorktree, Path> shownCheckouts = CacheBuilder.newBuilder().maximumSize(100).expireAfterWrite(Duration.ofSeconds(30)).build();
+    private final Cache<Workspace, Path> shownRepositories = CacheBuilder.newBuilder().maximumSize(100).expireAfterWrite(Duration.ofSeconds(30)).build();
 
     public ManagedWorktreeService(WorkspacePaths paths, WorkspaceStore workspaces, GitCommandRunner git, WorktreeProcesses processes)
     {
@@ -204,23 +205,30 @@ public final class ManagedWorktreeService
         }
     }
 
-    /** Reads the branch for PR discovery without changing the task's immutable cleanup ownership. */
+    /**
+     * Reads the branch for PR discovery without changing the task's immutable cleanup ownership. The name only says which pull request to
+     * look at, and a page asks it of every open task, so the repository's proof stands for a while and each checkout answers in one Git
+     * command. Whatever acts on the checkout proves it in full.
+     */
     public Optional<String> currentBranch(TaskWorktree worktree)
     {
         requireNonNull(worktree, "worktree is null");
         return WorkspaceOperationLocks.withLock(worktree.workspaceId(), () -> {
             verifyDerivedPath(worktree);
-            if (Files.notExists(worktree.canonicalWorktree(), LinkOption.NOFOLLOW_LINKS)) {
+            Path checkout = worktree.canonicalWorktree();
+            if (Files.notExists(checkout, LinkOption.NOFOLLOW_LINKS)) {
                 return Optional.empty();
+            }
+            if (!Files.isDirectory(checkout, LinkOption.NOFOLLOW_LINKS)) {
+                throw invalid("Task worktree is not a directory");
             }
             Workspace workspace = requireWorkspace(worktree.workspaceId());
             verifyPhysicalRepository(workspace, worktree.physicalRepository());
-            Path repository = verifyManagedRepository(workspace);
-            Path canonical = verifyOwnedWorktree(workspace, repository, worktree);
-            if (!registeredWorktreePaths(repository).contains(canonical)) {
-                throw invalid("Git does not register the task worktree");
+            if (shownRepositories.getIfPresent(workspace) == null) {
+                shownRepositories.put(workspace, verifyManagedRepository(workspace));
             }
-            Result result = git.run(canonical, "symbolic-ref", "--quiet", "HEAD");
+            // Named outright, so a checkout that lost its .git never answers for a repository around it.
+            Result result = git.run(checkout, "--git-dir=.git", "symbolic-ref", "--quiet", "HEAD");
             if (result.exitCode() == 1 && !result.truncated() && result.output().isBlank()) {
                 return Optional.empty();
             }
