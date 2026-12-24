@@ -73,6 +73,14 @@ public class SqliteJiraIssueTaskStore
         tasks.findById(taskId).ifPresent(entity -> {
             entity.retire(followed);
             tasks.saveAndFlush(entity);
+            if (!followed) {
+                // The user released the ticket, so none of the attempts before this one gets it back either.
+                JiraIssueSource source = entity.toDomain().source();
+                tasks.findByCloudIdAndIssueIdOrderByCreatedAtAsc(source.cloudId(), source.issueId()).stream().filter(JiraIssueTaskEntity::followed).forEach(earlier -> {
+                    earlier.retire(false);
+                    tasks.saveAndFlush(earlier);
+                });
+            }
         });
     }
 }

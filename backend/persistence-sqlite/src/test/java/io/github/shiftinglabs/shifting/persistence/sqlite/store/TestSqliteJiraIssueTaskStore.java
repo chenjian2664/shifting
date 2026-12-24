@@ -129,6 +129,27 @@ class TestSqliteJiraIssueTaskStore
         assertThat(sources.findBySource("cloud", "10001")).isEmpty();
     }
 
+    @Test
+    void aTicketThatTheUserReleasedGoesBackToNoneOfItsAttempts()
+    {
+        List<AgentTask> attempts = IntStream.range(0, 3).mapToObj(_ -> task()).collect(toImmutableList());
+        for (int index = 0; index < attempts.size(); index++) {
+            if (index > 0) {
+                // The next start follows the first attempt, and the user unlinks the second.
+                sources.retire(attempts.get(index - 1).id().toString(), index == 1);
+            }
+            if (index == 2) {
+                delete(attempts.get(1));
+            }
+            tasks.insert(attempts.get(index));
+            sources.insert(new JiraIssueTask(attempts.get(index).id().toString(), "workspace", SOURCE, "Attempt", NOW.plusSeconds(index)));
+        }
+
+        delete(attempts.get(2));
+        assertThat(sources.findBySource("cloud", "10001")).isEmpty();
+        assertThat(sources.findTaskIds("cloud", "10001")).containsExactly(attempts.get(0).id().toString());
+    }
+
     private void delete(AgentTask task)
     {
         entityManager.flush();
