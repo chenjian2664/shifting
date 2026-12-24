@@ -63,6 +63,7 @@ import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.CommitRefreshStatus.State.FAILED;
 import static io.github.shiftinglabs.shifting.core.domain.CommitRefreshStatus.State.IDLE;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
 import static java.util.Objects.requireNonNull;
 
 /** Local-first application boundary for commit history. */
@@ -232,6 +233,7 @@ public class CommitHistoryService
             return status(metadata);
         }
         catch (RuntimeException failure) {
+            rethrowIfInterrupted(failure);
             return fail(workspaceId, attempt, failure);
         }
     }

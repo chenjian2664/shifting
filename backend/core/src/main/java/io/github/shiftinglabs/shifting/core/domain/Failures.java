@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.core.domain;
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 public final class Failures
@@ -68,16 +69,28 @@ public final class Failures
         }
     }
 
-    /** Waits for work on another thread and throws its failure as if it had run on this one. */
+    /** Waits for work on another thread, until this one is interrupted, and throws its failure as if it had run on this one. */
     public static <T> T joined(CompletableFuture<T> work)
     {
         try {
-            return work.join();
+            return work.get();
         }
-        catch (CompletionException failure) {
+        catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for another thread", interrupted);
+        }
+        catch (ExecutionException failure) {
             if (failure.getCause() instanceof RuntimeException cause) {
                 throw cause;
             }
+            throw new CompletionException(failure.getCause());
+        }
+    }
+
+    /** Throws {@code failure} on if the closing app cut this thread's work off: such a failure answers nothing, and no more work may start. */
+    public static void rethrowIfInterrupted(RuntimeException failure)
+    {
+        if (Thread.currentThread().isInterrupted()) {
             throw failure;
         }
     }

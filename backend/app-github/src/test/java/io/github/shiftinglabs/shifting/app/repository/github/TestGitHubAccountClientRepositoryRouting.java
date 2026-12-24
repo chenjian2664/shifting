@@ -26,6 +26,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
@@ -85,6 +86,18 @@ class TestGitHubAccountClientRepositoryRouting
         assertThat(cached.fetchViewerCanWrite("pat", repo)).isFalse();
         assertThat(cached.fetchViewerCanWrite("pat", RepoRef.of("owner", "other"))).isFalse();
         server.verify();
+    }
+
+    @Test
+    void aReadTheClosingAppCutOffDoesNotMeanNoPushAccess()
+    {
+        server.expect(requestTo("https://api.github.test/repos/owner/repo")).andRespond(ignored -> {
+            Thread.currentThread().interrupt();
+            throw new IOException("Request was interrupted");
+        });
+
+        assertThatThrownBy(() -> client.fetchViewerCanWrite("pat", RepoRef.of("owner", "repo"))).hasStackTraceContaining("Request was interrupted");
+        assertThat(Thread.interrupted()).isTrue();
     }
 
     @Test

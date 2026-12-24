@@ -54,6 +54,7 @@ import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegra
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITHUB;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -440,6 +441,19 @@ class TestWorkspaceMetadataService
                 ArgumentMatchers.any(),
                 ArgumentMatchers.anyList(),
                 ArgumentMatchers.any());
+    }
+
+    @Test
+    void aSynchronizationTheClosingAppCutOffIsNotSkipped()
+    {
+        workspaces.put("direct", workspace("direct", 100, DIRECT, Topology.DIRECT));
+        when(gitHub.fetchOverview("token", DIRECT)).thenAnswer(ignored -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("cut off");
+        });
+
+        assertThatThrownBy(() -> service.synchronize("direct")).hasMessage("cut off");
+        assertThat(Thread.interrupted()).isTrue();
     }
 
     private static RepositoryOverview overview()

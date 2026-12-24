@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
 import static java.util.Objects.requireNonNull;
 
 /** Refreshes due commit snapshots through the same service used by manual refresh. */
@@ -77,6 +78,7 @@ public class CommitHistorySyncJob
                 commits.refreshIfDue(workspace.id(), refs(workspace), staleBefore);
             }
             catch (RuntimeException failure) {
+                rethrowIfInterrupted(failure);
                 log.warn("Could not refresh commits for workspace {}: {}", workspace.id(), failure.getMessage());
             }
         }

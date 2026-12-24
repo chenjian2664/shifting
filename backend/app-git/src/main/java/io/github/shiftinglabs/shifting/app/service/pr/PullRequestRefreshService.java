@@ -168,7 +168,7 @@ public class PullRequestRefreshService
             }, () -> runEach(workspaces.findAll(), workspace -> refreshWorkspace(workspace.id())));
         }
         finally {
-            events.publishEvent(new PullRequestsRefreshed());
+            announce();
         }
     }
 
@@ -224,6 +224,14 @@ public class PullRequestRefreshService
             refresh(action);
         }
         finally {
+            announce();
+        }
+    }
+
+    /** Whoever hears of a refresh may start work, which must not happen on a refresh the closing app cut off. */
+    private void announce()
+    {
+        if (!Thread.currentThread().isInterrupted()) {
             events.publishEvent(new PullRequestsRefreshed());
         }
     }

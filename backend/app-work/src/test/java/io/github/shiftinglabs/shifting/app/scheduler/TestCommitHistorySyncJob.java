@@ -33,6 +33,8 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.core.domain.CommitRefreshStatus.State.IDLE;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -113,6 +115,21 @@ class TestCommitHistorySyncJob
         job.refreshDue();
 
         verify(commits).refreshIfDue("due", ImmutableList.of(new CommitHistoryRef(Source.WORKSPACE, "main")), NOW.minusSeconds(900));
+    }
+
+    @Test
+    void aRefreshTheClosingAppCutOffIsTheLastOne()
+    {
+        when(workspaces.listWorkspaces()).thenReturn(ImmutableList.of(workspace("first", true, false, 900), workspace("second", true, false, 901)));
+        when(commits.getRefreshStatus("first")).thenAnswer(ignored -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("cut off");
+        });
+
+        assertThatThrownBy(job::refreshDue).hasMessage("cut off");
+
+        assertThat(Thread.interrupted()).isTrue();
+        verify(commits, never()).getRefreshStatus("second");
     }
 
     private static CommitRefreshStatus success(String workspaceId, Instant succeededAt)

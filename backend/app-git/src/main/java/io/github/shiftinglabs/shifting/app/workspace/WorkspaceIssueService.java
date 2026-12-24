@@ -60,6 +60,7 @@ import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceException.requireWorkspace;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.normalizeNames;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
 import static java.util.Objects.requireNonNull;
 
 /** Owns cached workspace issues, their refresh, and explicit user writes. */
@@ -310,6 +311,7 @@ public class WorkspaceIssueService
                 refreshRecentIssues(workspace.id(), refreshed);
             }
             catch (RuntimeException failure) {
+                rethrowIfInterrupted(failure);
                 if (isRateLimit(failure) || failure instanceof ResponseStatusException response && response.getStatusCode().value() == 401) {
                     throw failure;
                 }

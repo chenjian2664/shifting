@@ -1181,6 +1181,46 @@ class TestPullRequestService
                 .containsExactly(9, 10, 11, 12, 1, 13, 14, 9, 10, 2, 11, 12, 13, 14, 3);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"inbox", "comment", "search", "card"})
+    void aTickEndsAtTheReadTheClosingAppCutOff(String cutOff)
+    {
+        List<String> reads = new ArrayList<>();
+        Consumer<String> read = name -> {
+            reads.add(name);
+            if (name.equals(cutOff)) {
+                Thread.currentThread().interrupt();
+                throw new ResourceAccessException("Request was interrupted");
+            }
+        };
+        GitHubNotificationRef notification = new GitHubNotificationRef("thread-1", PullRequestRef.of("owner", "repo", 7), true, "Title", "comment", REVIEWED_AT, Optional.empty());
+        when(store.findAttentionCandidates()).thenReturn(ImmutableList.of(storedPullRequest()));
+        lenient().when(requests.refresh(session, 20, 7, false)).thenReturn(snapshot(pullRequest()));
+        doAnswer(invocation -> {
+            read.accept("inbox");
+            invocation.<Consumer<GitHubNotificationRef>>getArgument(2).accept(notification);
+            return null;
+        }).when(notifications).poll(eq("pat"), eq("me"), any());
+        lenient().when(notifications.activity("pat", notification)).thenAnswer(ignored -> {
+            read.accept("comment");
+            return Optional.empty();
+        });
+        lenient().when(gitHub.searchPullRequests(eq("pat"), anyString(), any(), anyInt())).thenAnswer(ignored -> {
+            read.accept("search");
+            return new DiscoveryPage(ImmutableList.of(), Optional.empty());
+        });
+        lenient().when(summaries.fetchCardSummaries(eq("pat"), anyList(), eq("me"))).thenAnswer(ignored -> {
+            read.accept("card");
+            return ImmutableList.of();
+        });
+
+        assertThatThrownBy(() -> service.syncAttentionSummaries()).hasMessage("Request was interrupted");
+
+        assertThat(Thread.interrupted()).isTrue();
+        List<String> all = ImmutableList.of("inbox", "comment", "search", "card");
+        assertThat(reads).isEqualTo(all.subList(0, all.indexOf(cutOff) + 1));
+    }
+
     @Test
     void notifiedCardsTakeTheNextSummarySlotsOnce()
     {
@@ -1550,6 +1590,22 @@ class TestPullRequestService
             order.verify(service).refreshPullRequestDetailFromRemote("owner/repo", number, Duration.ofMinutes(10));
         }
         verifyNoInteractions(gitHub, actions, accounts, diffStore);
+    }
+
+    @Test
+    void fullDetailWarmingEndsAtTheReadTheClosingAppCutOff()
+    {
+        service = spy(service);
+        when(store.findAttentionCandidates()).thenReturn(ImmutableList.of(storedPullRequest(pullRequestNumber(1)), storedPullRequest(pullRequestNumber(2))));
+        doAnswer(ignored -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("cut off");
+        }).when(service).refreshPullRequestDetailFromRemote("owner/repo", 2, Duration.ofMinutes(10));
+
+        assertThatThrownBy(() -> service.warmRecentDetails(10)).hasMessage("cut off");
+
+        assertThat(Thread.interrupted()).isTrue();
+        verify(service, never()).refreshPullRequestDetailFromRemote("owner/repo", 1, Duration.ofMinutes(10));
     }
 
     @Test

@@ -158,6 +158,21 @@ class TestTeamActivityService
     }
 
     @Test
+    void aPassTheClosingAppCutOffLeavesTheSavedStateAsItWas()
+    {
+        Fixture fixture = fixture();
+        when(fixture.teams().directory(ACCOUNT)).thenReturn(new TeamDirectory(1, "viewer", GITHUB_COM, ImmutableList.of(
+                new TeamCircle("all", "All", "", Avatar.DEFAULT, ImmutableList.of(), ImmutableList.of(ALICE, BOB)))));
+        when(fixture.reader().personActivity(any(), anyString(), any())).thenAnswer(_ -> {
+            Thread.currentThread().interrupt();
+            return new TeamObservation(ImmutableList.of(), ImmutableList.of("unavailable"), false);
+        });
+        fixture.service().collect();
+        assertThat(Thread.interrupted()).isTrue();
+        verify(fixture.settings(), never()).put(anyString(), anyString());
+    }
+
+    @Test
     void metricFiltersSelectMatchingFactsBeforeLimitWithoutChangingStatistics()
     {
         Fixture fixture = fixture();

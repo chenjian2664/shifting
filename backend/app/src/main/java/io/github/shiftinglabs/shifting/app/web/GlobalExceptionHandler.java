@@ -14,7 +14,6 @@
 package io.github.shiftinglabs.shifting.app.web;
 
 import com.fasterxml.jackson.databind.exc.ValueInstantiationException;
-import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentAttachmentNotFoundException;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
@@ -67,18 +66,6 @@ public class GlobalExceptionHandler
 {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
     private static final String INTERNAL_SERVER_ERROR_MESSAGE = "Internal server error";
-    private static final Set<String> GITHUB_REFRESH_ROUTES = ImmutableSet.of(
-            "/agent/tasks/{taskId}/pull-requests/sync",
-            "/api/settings/sync/trigger",
-            "/api/workspaces/{workspaceId}/git/commits/refresh",
-            "/api/workspaces/{workspaceId}/issues/refresh",
-            "/api/workspaces/{workspaceId}/issues/{issueNumber}/detail/refresh",
-            "/api/workspaces/{workspaceId}/pull-requests/sync",
-            "/api/workspaces/{workspaceId}/sync",
-            "/prs/detail/refresh",
-            "/prs/detail/refresh-all",
-            "/prs/diffContent/refresh",
-            "/prs/diffFiles/refresh");
 
     @ExceptionHandler(CompanionReadUnavailable.class)
     public ProblemDetail handleCompanionReadUnavailable(CompanionReadUnavailable exception)
@@ -125,10 +112,9 @@ public class GlobalExceptionHandler
         if (HttpMethod.GET.matches(request.getMethod()) || HttpMethod.HEAD.matches(request.getMethod())) {
             return true;
         }
-        // Refresh routes use POST because they update local snapshots, but never write to GitHub.
         return HttpMethod.POST.matches(request.getMethod())
                 && request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) instanceof String route
-                && GITHUB_REFRESH_ROUTES.contains(route);
+                && RefreshRequests.ROUTES.contains(route);
     }
 
     @ExceptionHandler({
@@ -259,6 +245,11 @@ public class GlobalExceptionHandler
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleException(Exception exception, HttpServletRequest request)
     {
+        if (Thread.currentThread().isInterrupted()) {
+            // Only the closing app interrupts a request, and whatever the request waited for or read next then fails.
+            log.info("Closing cut off {}", request.getRequestURI());
+            return errorResponse(HttpStatus.SERVICE_UNAVAILABLE.value(), RefreshRequests.CLOSING, request.getRequestURI());
+        }
         log.error("Unhandled request failure: {}", request.getRequestURI(), exception);
         return errorResponse(HttpStatus.INTERNAL_SERVER_ERROR.value(), INTERNAL_SERVER_ERROR_MESSAGE, request.getRequestURI());
     }

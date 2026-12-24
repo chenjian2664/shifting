@@ -69,6 +69,7 @@ import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSup
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.requirePat;
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.toReadableException;
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.translating;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
 import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 
@@ -492,6 +493,7 @@ public class GitHubAccountClient
             return writeAccess.getUnchecked(new WriteAccessKey(pat, repo));
         }
         catch (UncheckedExecutionException e) {
+            rethrowIfInterrupted(e);
             return false;
         }
     }

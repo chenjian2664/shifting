@@ -229,6 +229,10 @@ public class TeamActivityService
             }
             rateLimited = result.rateLimited();
         }
+        if (Thread.currentThread().isInterrupted()) {
+            // The app closed on this pass, so its errors say nothing; the next one starts from the same place.
+            return;
+        }
         Instant now = Instant.now();
         writeState(account.id(), new CollectionState(old.observedSince().or(() -> Optional.of(now)), Optional.of(now), memberCursor, repositoryCursor,
                 reviewOffsets, scannedMembers, scannedRepositories, errors));

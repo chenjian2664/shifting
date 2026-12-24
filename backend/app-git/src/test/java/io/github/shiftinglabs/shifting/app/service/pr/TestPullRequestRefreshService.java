@@ -439,6 +439,27 @@ class TestPullRequestRefreshService
     }
 
     @Test
+    void announcesARefreshUnlessTheAppClosedOnIt()
+    {
+        List<Object> events = new ArrayList<>();
+        PullRequestRefreshService service = new PullRequestRefreshService(pullRequests, credentials(credential("token-a", "alice")), noWorkspaces(), events::add);
+        doThrow(new IllegalStateException("provider unavailable")).when(pullRequests).discoverAccountPullRequests();
+        assertThatThrownBy(service::refreshScheduledDashboard).hasMessage("provider unavailable");
+        assertThatThrownBy(service::refreshDashboardRows).hasMessage("provider unavailable");
+        assertThat(events).containsExactly(new PullRequestsRefreshed(), new PullRequestsRefreshed());
+
+        doAnswer(ignored -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Request was interrupted");
+        }).when(pullRequests).discoverAccountPullRequests();
+        assertThatThrownBy(service::refreshScheduledDashboard).hasMessage("Request was interrupted");
+        assertThat(Thread.interrupted()).isTrue();
+        assertThatThrownBy(service::refreshDashboardRows).hasMessage("Request was interrupted");
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(events).hasSize(2);
+    }
+
+    @Test
     void serializesDashboardAndRepositoryRefreshes()
             throws Exception
     {

@@ -368,6 +368,22 @@ class TestWorkspaceIssueRefresh
     }
 
     @Test
+    void aRecentRefreshTheClosingAppCutOffIsTheLastOne()
+    {
+        workspaces.put("direct", workspace("direct", 100, DIRECT, Topology.DIRECT));
+        workspaces.put("upstream", workspace("upstream", 300, UPSTREAM, Topology.FORK));
+        when(gitHub.fetchChangedIssuesPage(eq("token"), any(), any(), eq(1))).thenAnswer(ignored -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("cut off");
+        });
+
+        assertThatThrownBy(() -> service.refreshRecentIssues()).hasMessage("cut off");
+
+        assertThat(Thread.interrupted()).isTrue();
+        verify(gitHub).fetchChangedIssuesPage(eq("token"), any(), any(), eq(1));
+    }
+
+    @Test
     void recentPassSkipsFreshCheckpointsAndSharesOnePassAcrossWatchedWorkspaces()
     {
         Workspace first = workspace("first", 100, DIRECT, Topology.DIRECT);

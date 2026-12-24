@@ -22,6 +22,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Duration;
 import java.time.Instant;
 
+import static com.google.common.base.Preconditions.checkState;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
+
 public final class GitHubRateLimitException
         extends ResponseStatusException
 {
@@ -53,17 +56,21 @@ public final class GitHubRateLimitException
 
     /**
      * Runs one background refresh and logs one line about it, so the log shows every run, how long it took, and a stall
-     * apart from a sleeping Mac. A rate limit waits for the next tick; any other failure is logged and skipped.
+     * apart from a sleeping Mac. A rate limit waits for the next tick; any other failure is logged and skipped, unless the closing app
+     * cut the refresh off: that ends the whole job.
      */
     public static Outcome refreshQuietly(Logger log, String what, Runnable refresh)
     {
         long started = System.nanoTime();
         try {
             refresh.run();
+            // A refresh may have skipped the read that was cut off.
+            checkState(!Thread.currentThread().isInterrupted(), "%s was cut off", what);
             log.info("{} finished in {} ms", what, Duration.ofNanos(System.nanoTime() - started).toMillis());
             return Outcome.DONE;
         }
         catch (RuntimeException failure) {
+            rethrowIfInterrupted(failure);
             long took = Duration.ofNanos(System.nanoTime() - started).toMillis();
             if (isRateLimit(failure)) {
                 log.info("{} waits for the rate limit after {} ms: {}", what, took, failure.getMessage());

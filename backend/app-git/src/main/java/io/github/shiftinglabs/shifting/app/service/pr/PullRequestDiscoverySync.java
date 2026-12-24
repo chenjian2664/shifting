@@ -80,6 +80,7 @@ import static io.github.shiftinglabs.shifting.app.repository.github.GitHubRateLi
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubRateLimitException.isRateLimit;
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
 import static io.github.shiftinglabs.shifting.app.utils.PullRequestRefUtil.parseRef;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
 import static io.github.shiftinglabs.shifting.core.domain.Failures.runEach;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.AUTHORED;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.OTHER;
@@ -253,6 +254,7 @@ final class PullRequestDiscoverySync
             discovery(session).poll(session.access(), login, notice -> ingestNotification(session, login, notice, changed));
         }
         catch (RuntimeException failure) {
+            rethrowIfInterrupted(failure);
             // The searches below still run, but every notified change waits while the inbox fails, so a failure is not hidden.
             if (isRateLimit(failure)) {
                 log.info("Activity feed sync waits for the rate limit: {}", failure.getMessage());
@@ -284,6 +286,7 @@ final class PullRequestDiscoverySync
                 ran = discoverRecent(session, login, query, queries.get(query), seen);
             }
             catch (RuntimeException failure) {
+                rethrowIfInterrupted(failure);
                 if (!isRateLimit(failure)) {
                     log.info("Recent PR discovery deferred for {}: {}", query, failure.getMessage(), failure);
                 }
@@ -380,6 +383,7 @@ final class PullRequestDiscoverySync
                     .ifPresent(activity -> store.observeActivity(row.id(), Optional.of(activity), notice.updatedAt()));
         }
         catch (RuntimeException failure) {
+            rethrowIfInterrupted(failure);
             log.debug("Notification comment preview unavailable for {}: {}", ref, failure.getMessage());
         }
     }
@@ -696,6 +700,7 @@ final class PullRequestDiscoverySync
             }
         }
         catch (RuntimeException failure) {
+            rethrowIfInterrupted(failure);
             if (isRateLimit(failure) || failure instanceof HostingFailure) {
                 throw failure;
             }

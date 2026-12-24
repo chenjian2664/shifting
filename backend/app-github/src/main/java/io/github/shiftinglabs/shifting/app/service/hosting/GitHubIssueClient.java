@@ -50,6 +50,7 @@ import java.util.stream.Stream;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
 import static java.util.Objects.requireNonNull;
 
 @Component
@@ -115,6 +116,7 @@ public final class GitHubIssueClient
             return Optional.of(standings.fetch(target.access().token(), issue));
         }
         catch (RuntimeException failure) {
+            rethrowIfInterrupted(failure);
             log.warn("Issue standing read failed: {}", failure.toString());
             return Optional.empty();
         }

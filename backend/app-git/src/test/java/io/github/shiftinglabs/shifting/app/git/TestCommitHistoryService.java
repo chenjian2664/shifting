@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.git.CommitHistoryRef.Source;
 import io.github.shiftinglabs.shifting.app.git.GitBrowseService.Commit;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceCodeSyncResult;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceProvisioningService;
@@ -44,6 +45,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 
@@ -67,6 +69,7 @@ class TestCommitHistoryService
 
     private WorkspaceRepositoryService workspaces;
     private WorkspaceHostingService hosting;
+    private WorkspaceProvisioningService provisioning;
     private GitBrowseService git;
     private CommitHistoryStore store;
     private CommitHistoryService service;
@@ -79,10 +82,11 @@ class TestCommitHistoryService
         // Saved rows are keyed by the local repository, never by the provider's number.
         when(hosting.storedRepository(WORKSPACE_ID, 101)).thenReturn(Optional.of(hosted(7, "101")));
         when(hosting.storedRepository(WORKSPACE_ID, 202)).thenReturn(Optional.of(hosted(8, "202")));
+        provisioning = mock(WorkspaceProvisioningService.class);
         git = mock(GitBrowseService.class);
         store = mock(CommitHistoryStore.class);
         WebServerApplicationContext applicationContext = mock(WebServerApplicationContext.class);
-        service = new CommitHistoryService(workspaces, hosting, mock(WorkspaceProvisioningService.class), git, store,
+        service = new CommitHistoryService(workspaces, hosting, provisioning, git, store,
                 mock(GitHubRepoClient.class), mock(CherryPickPullRequestLookup.class), mock(AvatarCache.class), Clock.systemUTC(), applicationContext);
         WebServer server = mock(WebServer.class);
         when(applicationContext.getWebServer()).thenReturn(server);
@@ -254,6 +258,24 @@ class TestCommitHistoryService
     {
         return new HostingRepository(id, 1, remoteId, "owner/project", URI.create("https://example.test/owner/project"), URI.create("https://example.test/owner/project.git"),
                 Optional.empty(), Optional.of("main"));
+    }
+
+    @Test
+    void savesAFailedRefreshUnlessTheAppClosedOnIt()
+    {
+        ready(unlinkedSummary());
+        List<CommitHistoryRef> refs = ImmutableList.of(new CommitHistoryRef(Source.WORKSPACE, "main"));
+        when(provisioning.synchronizeCode(WORKSPACE_ID)).thenReturn(WorkspaceCodeSyncResult.failure());
+        assertThat(service.refresh(WORKSPACE_ID, refs).state()).isEqualTo(CommitRefreshStatus.State.FAILED);
+        verify(store).saveRefreshMetadata(any());
+
+        when(provisioning.synchronizeCode(WORKSPACE_ID)).thenAnswer(_ -> {
+            Thread.currentThread().interrupt();
+            return WorkspaceCodeSyncResult.failure();
+        });
+        assertThatThrownBy(() -> service.refresh(WORKSPACE_ID, refs)).isInstanceOf(IllegalStateException.class);
+        assertThat(Thread.interrupted()).isTrue();
+        verify(store).saveRefreshMetadata(any());
     }
 
     private void ready(WorkspaceSummary summary, RemoteSource... extraRemotes)

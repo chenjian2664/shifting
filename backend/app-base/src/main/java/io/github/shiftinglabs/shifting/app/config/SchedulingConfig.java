@@ -18,6 +18,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.scheduling.support.TaskUtils;
 
 @Configuration
 @EnableScheduling
@@ -33,14 +34,14 @@ class SchedulingConfig
     @Bean
     ThreadPoolTaskScheduler repositorySyncScheduler()
     {
-        return scheduler("repository-sync-", 1);
+        return syncScheduler("repository-sync-");
     }
 
     /** Commit history only runs Git, so a long pull-request warm pass must not hold back a new workspace's Commits tab. */
     @Bean
     ThreadPoolTaskScheduler commitHistoryScheduler()
     {
-        return scheduler("commit-history-", 1);
+        return syncScheduler("commit-history-");
     }
 
     /** Git and network operations must not delay local execution reconciliation and timeouts. */
@@ -71,12 +72,39 @@ class SchedulingConfig
     @Bean
     ThreadPoolTaskScheduler attentionScheduler()
     {
-        return scheduler("attention-sync-", 1);
+        return syncScheduler("attention-sync-");
+    }
+
+    /**
+     * For jobs that only bring Shifting's own copies up to date. Each keeps its place, so when the app closes the running one is cut off
+     * and the next start reads on from there; every other scheduler lets its running job finish first.
+     */
+    private static ThreadPoolTaskScheduler syncScheduler(String threadNamePrefix)
+    {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler()
+        {
+            @Override
+            protected void initiateEarlyShutdown()
+            {
+                shutdown();
+            }
+        };
+        scheduler.setErrorHandler(failure -> {
+            // A job that was cut off fails at whatever it did next, which is no news.
+            if (!Thread.currentThread().isInterrupted()) {
+                TaskUtils.LOG_AND_SUPPRESS_ERROR_HANDLER.handleError(failure);
+            }
+        });
+        return scheduler(scheduler, threadNamePrefix, 1);
     }
 
     private static ThreadPoolTaskScheduler scheduler(String threadNamePrefix, int poolSize)
     {
-        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        return scheduler(new ThreadPoolTaskScheduler(), threadNamePrefix, poolSize);
+    }
+
+    private static ThreadPoolTaskScheduler scheduler(ThreadPoolTaskScheduler scheduler, String threadNamePrefix, int poolSize)
+    {
         scheduler.setPoolSize(poolSize);
         scheduler.setThreadNamePrefix(threadNamePrefix);
         return scheduler;

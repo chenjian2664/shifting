@@ -212,7 +212,8 @@ public class JiraService
         context.recordRead(issue(connectionId, cloudId, issueId), dwellSeconds);
     }
 
-    @Scheduled(fixedDelay = 600000, initialDelay = 60000, scheduler = "repositorySyncScheduler")
+    // Not a sync the closing app may cut off: the tickets whose comments are still to be read are known only to the running poll.
+    @Scheduled(fixedDelay = 600000, initialDelay = 60000, scheduler = "backgroundJobScheduler")
     public void poll()
     {
         if (!appSettings.getObject().inQuietHours()) {

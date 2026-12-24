@@ -62,6 +62,7 @@ import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITHU
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -271,6 +272,23 @@ class TestWorkspaceIssueService
     private static IssueStanding standing(IssueStatus status)
     {
         return new IssueStanding(status, ImmutableList.of(status), Optional.empty(), Optional.empty(), ImmutableList.of(), ImmutableList.of());
+    }
+
+    @Test
+    void savesAnIssueWithoutItsStandingUnlessTheAppClosedOnThatRead()
+    {
+        workspaces.put("direct", workspace("direct", 100, DIRECT, Topology.DIRECT));
+        when(detailStore.find(100, 7)).thenReturn(Optional.of(detail(100, 7, "Task")));
+        doThrow(new IllegalStateException("Statuses are not available")).doAnswer(ignored -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Request was interrupted");
+        }).when(standings).fetch("token", PullRequestRef.of("owner", "project", 7));
+
+        service.refreshDetail("direct", 7);
+        assertThatThrownBy(() -> service.refreshDetail("direct", 7)).isInstanceOf(WorkspaceException.class);
+
+        assertThat(Thread.interrupted()).isTrue();
+        verify(detailStore).save(ArgumentMatchers.any());
     }
 
     @Test

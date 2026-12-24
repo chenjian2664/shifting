@@ -22,6 +22,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -47,6 +49,21 @@ class TestGlobalExceptionHandler
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.path").value("/ci-autofix/runs/missing"));
+    }
+
+    @Test
+    void aRequestTheClosingAppCutOffIsNoUnexpectedFailure()
+    {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/prs/detail/refresh");
+        Thread.currentThread().interrupt();
+        try {
+            assertThat(new GlobalExceptionHandler().handleException(new IllegalStateException("Interrupted during connection acquisition"), request).getStatusCode().value())
+                    .isEqualTo(503);
+        }
+        finally {
+            assertThat(Thread.interrupted()).isTrue();
+        }
+        assertThat(new GlobalExceptionHandler().handleException(new IllegalStateException("A defect"), request).getStatusCode().value()).isEqualTo(500);
     }
 
     @Test

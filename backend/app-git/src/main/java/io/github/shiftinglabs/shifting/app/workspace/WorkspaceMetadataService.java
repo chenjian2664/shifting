@@ -40,6 +40,7 @@ import java.util.concurrent.locks.Lock;
 
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceException.requireWorkspace;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
 import static java.util.Objects.requireNonNull;
 
 @Service
@@ -113,6 +114,7 @@ public class WorkspaceMetadataService
                 return avatarUrls;
             }
             catch (RuntimeException failure) {
+                rethrowIfInterrupted(failure);
                 log.warn("Workspace {} metadata synchronization failed: {}",
                         workspaceId, failure.getMessage());
                 return ImmutableList.of();

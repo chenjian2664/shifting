@@ -32,6 +32,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -44,7 +45,7 @@ import static org.mockito.Mockito.when;
 class TestSchedulingConfig
 {
     @Test
-    void blockingJobsUseSingleThreadSchedulersIndependentOfLocalWork()
+    void blockingJobsUseSchedulersIndependentOfLocalWork()
             throws NoSuchMethodException
     {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(SchedulingConfig.class)) {
@@ -52,12 +53,52 @@ class TestSchedulingConfig
             for (ThreadPoolTaskScheduler blocking : ImmutableList.of(
                     scheduler(context, WorkflowMonitorJob.class, "monitorCherryPicks"),
                     scheduler(context, WorkflowMonitorJob.class, "monitorRebases"),
-                    scheduler(context, WorkflowMonitorJob.class, "monitorBackports"),
-                    scheduler(context, JiraService.class, "poll"))) {
+                    scheduler(context, WorkflowMonitorJob.class, "monitorBackports"))) {
                 assertThat(blocking).isNotSameAs(local);
                 assertThat(blocking.getScheduledThreadPoolExecutor().getCorePoolSize()).isOne();
             }
+            assertThat(scheduler(context, JiraService.class, "poll")).isNotSameAs(local);
         }
+    }
+
+    @Test
+    void closingCutsOffARunningSyncAndLetsAnyOtherJobFinish()
+            throws Exception
+    {
+        List<String> syncs = ImmutableList.of("repositorySyncScheduler", "attentionScheduler", "commitHistoryScheduler");
+        List<String> others = ImmutableList.of("taskScheduler", "workflowScheduler", "backgroundJobScheduler", "ciAutofixScheduler");
+        CountDownLatch running = new CountDownLatch(syncs.size() + others.size());
+        CountDownLatch cutOff = new CountDownLatch(syncs.size());
+        CountDownLatch finished = new CountDownLatch(others.size());
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(SchedulingConfig.class);
+        try {
+            syncs.forEach(name -> context.getBean(name, ThreadPoolTaskScheduler.class).execute(() -> {
+                running.countDown();
+                try {
+                    Thread.sleep(60_000);
+                }
+                catch (InterruptedException closing) {
+                    cutOff.countDown();
+                }
+            }));
+            others.forEach(name -> context.getBean(name, ThreadPoolTaskScheduler.class).execute(() -> {
+                running.countDown();
+                try {
+                    // Waits for the syncs to be cut off, which a job that was cut off with them could not see.
+                    if (cutOff.await(5, TimeUnit.SECONDS)) {
+                        finished.countDown();
+                    }
+                }
+                catch (InterruptedException cut) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(running.await(10, TimeUnit.SECONDS)).isTrue();
+        }
+        finally {
+            context.close();
+        }
+        assertThat(finished.getCount()).isZero();
     }
 
     private static ThreadPoolTaskScheduler scheduler(AnnotationConfigApplicationContext context, Class<?> job, String method)

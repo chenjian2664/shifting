@@ -36,6 +36,9 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -155,6 +158,29 @@ class TestPullRequestSyncJob
         clock.advance(Duration.ofMinutes(1));
         job.tick();
         verify(refreshService, times(3)).refreshScheduledDashboard();
+    }
+
+    @Test
+    void aRefreshTheClosingAppCutOffIsTheLastOne()
+    {
+        PullRequestRefreshService refreshService = mock(PullRequestRefreshService.class);
+        when(refreshService.hasDiscoveryAccounts()).thenReturn(true);
+        WorkspaceMetadataService metadata = mock(WorkspaceMetadataService.class);
+        WorkspaceStore workspaces = mock(WorkspaceStore.class);
+        when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace("first", 1, RepoRef.of("owner", "project"))));
+        // It skips the read that was cut off, as the reads of the cards do, and returns.
+        doAnswer(ignored -> {
+            Thread.currentThread().interrupt();
+            return null;
+        }).when(refreshService).refreshScheduledDashboard();
+        PullRequestSyncJob job = new PullRequestSyncJob(refreshService, metadata, workspaces, configuredCredentials(), idleSettings(), Clock.systemUTC());
+
+        assertThatThrownBy(job::tick).hasMessage("Pull request refresh for global dashboard was cut off");
+
+        assertThat(Thread.interrupted()).isTrue();
+        verify(refreshService, never()).refreshWorkspace("first");
+        verify(refreshService, never()).warmRecentDetails(30);
+        verifyNoInteractions(metadata);
     }
 
     @Test

@@ -116,6 +116,7 @@ import static io.github.shiftinglabs.shifting.app.service.pr.PullRequestAttentio
 import static io.github.shiftinglabs.shifting.app.utils.PullRequestRefUtil.parseRef;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static io.github.shiftinglabs.shifting.core.domain.Failures.joined;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.AUTHORED;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.OTHER;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.REVIEW_REQUESTED;
@@ -775,6 +776,7 @@ public class PullRequestService
             refresh.run();
         }
         catch (RuntimeException failure) {
+            rethrowIfInterrupted(failure);
             if (isRateLimit(failure) || failure instanceof HostingFailure) {
                 throw failure;
             }
