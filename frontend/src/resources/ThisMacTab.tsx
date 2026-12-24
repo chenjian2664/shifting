@@ -13,7 +13,8 @@
  */
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Activity, AppWindow, ChevronDown, ChevronRight, Cpu, HardDrive, Laptop, MemoryStick, SquareTerminal } from 'lucide-react';
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
+import { Unread } from '../settings/Unread';
 import { HISTORY, Spark, usePoll } from './live';
 import { bytes, percent, share } from './model';
 import { loadVerdict, type MacApp, type MacNow, type MacSort } from './thisMac';
@@ -68,7 +69,7 @@ export default function ThisMacTab() {
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
 
-  usePoll(() => window.bridge.getMacNow(open ? { app: open, sort } : null), EVERY_MS, value => {
+  const polled = usePoll(() => window.bridge.getMacNow(open ? { app: open, sort } : null), EVERY_MS, value => {
     setMac(value);
     setLoadHistory(history => [...history, value.load[0]].slice(-HISTORY));
   }, open);
@@ -99,6 +100,7 @@ export default function ThisMacTab() {
 
   return (
     <>
+      {mac === null && polled.error !== null && <section className="rs-card"><Unread {...polled} what="what runs on this Mac" line /></section>}
       <section className="rs-card rs-tiles" aria-label="This Mac now">
         <div className="rs-tile" title="Processes running or waiting for a core, averaged over the last minute">
           <div className="rs-tile__row">
@@ -152,7 +154,7 @@ export default function ThisMacTab() {
                 </span>
               ))}
             </div>
-            {mac === null && <Loading className="px-4 py-2">Reading this Mac…</Loading>}
+            {mac === null && polled.error === null && <Loading className="px-4 py-2">Reading this Mac…</Loading>}
             {shown.map(app => {
               const isOpen = open === app.name;
               const processes = isOpen && mac?.open?.name === app.name ? mac.open.processes : null;
@@ -176,7 +178,10 @@ export default function ThisMacTab() {
                   </div>
                   {isOpen && (
                     <div className="rs-procs" role="rowgroup" aria-label={`Busiest processes of ${app.name}`}>
-                      {processes === null && <div className="rs-ar rs-proc" role="row"><span role="cell" style={{ gridColumn: 3 }}><Loading className="p-0">Reading…</Loading></span></div>}
+                      {processes === null && <div className="rs-ar rs-proc" role="row"><span role="cell" style={{ gridColumn: '3 / -1' }}>
+                        {polled.error === null ? <Loading className="p-0">Reading…</Loading>
+                          : <Failure line className="p-0" title="Couldn’t read its processes" why={polled.error} onRetry={polled.read} />}
+                      </span></div>}
                       {processes?.map(process => (
                         <div key={process.pid} className="rs-ar rs-proc" role="row">
                           <span role="cell" className="rs-cut" style={{ gridColumn: 3 }} title={process.name}>{process.name}</span>

@@ -89,22 +89,26 @@ const MAC: MacNow = {
 };
 
 const trashed: string[] = [];
+const closing = Promise.withResolvers<void>();
 let stops = 0;
 /** A worktree that can't go the first time it is asked to. */
 let inUse: string | null = null;
+/** Nothing can be read. */
+let silent = true;
+const read = <T,>(value: T) => { if (silent) throw new Error('The backend did not answer'); return value; };
 
 export async function run() {
   window.bridge = {
-    getResourcesNow: async () => NOW,
-    getMacNow: async (open: { app: string } | null) => ({ ...MAC, open: open ? { name: open.app, processes: [
+    getResourcesNow: async () => read(NOW),
+    getMacNow: async (open: { app: string } | null) => read({ ...MAC, open: open ? { name: open.app, processes: [
       { pid: 41, name: 'java · mvn -T 2 -pl :payments-core verify', cpu: 3.2, memoryBytes: 1.6 * GB },
       { pid: 42, name: 'Claude Helper (Renderer)', cpu: 2.3, memoryBytes: 1.9 * GB },
     ] } : null }),
-    getResourceDisk: async () => DISK,
+    getResourceDisk: async () => read(DISK),
     refreshResourceDisk: async () => undefined,
-    getResourceTasks: async () => TASKS,
+    getResourceTasks: async () => read(TASKS),
     reportResourceFocus: async () => undefined,
-    closeTaskEditor: async () => false,
+    closeTaskEditor: async () => { await closing.promise; return false; },
     clearWebCache: async () => undefined,
     clearEditorData: async () => 1,
     trashTaskWorktree: async (taskId: string) => {
@@ -124,6 +128,14 @@ export async function run() {
   document.body.append(host);
   flushSync(() => createRoot(host).render(<ResourcesPage />));
   assert(host.textContent?.includes('Your time on tasks—today') === true, 'Your time is a dash until it was read, as the other numbers are');
+  const failures = () => [...host.querySelectorAll('[role="alert"]')].map(each => each.textContent).join();
+  await until(() => failures() === 'Couldn’t load CPU and memory, your tasks and disk useThe backend did not answerTry again', `What could not be read is said once, with the reason: ${failures()}`);
+  assert(!host.textContent?.includes('Reading tasks…') && !host.textContent?.includes('Nothing to free'), 'It is not at it any more, and nothing is called empty');
+  await showTab('This Mac', '[role="alert"]');
+  assert(failures() === 'Couldn’t load what runs on this MacThe backend did not answerTry again' && !host.textContent?.includes('Reading this Mac…'), `This Mac says it the same way: ${failures()}`);
+  await showTab('Shifting', '[role="alert"]');
+  silent = false;
+  [...host.querySelectorAll<HTMLButtonElement>('[role="alert"] button')][0]?.click();
   await until(() => document.querySelectorAll('.rs-row').length > 0, 'Tasks never showed');
   await settle();
   const page = element<HTMLElement>('.rs-page');
@@ -142,6 +154,17 @@ export async function run() {
   const detail = element<HTMLElement>('.rs-detail');
   assert((detail.textContent ?? '').includes('Java language server') && (detail.textContent ?? '').includes('Build output'), 'Details are missing');
   assert((detail.textContent ?? '').includes('Task page 22m'), 'Your time split is missing');
+
+  const close = [...detail.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Close editor');
+  assert(close !== undefined, 'The editor can be closed');
+  close.focus(); close.click(); await settle();
+  assert(close.ariaBusy === 'true' && document.activeElement === close && element<HTMLButtonElement>('button[aria-label="Stop this task"]').disabled, 'Closing it waits in its place, with what stands beside it off');
+  closing.resolve();
+  host.style.height = '420px';
+  await until(() => document.querySelector('.rs-notice')?.textContent?.startsWith('The editor has unsaved work.') === true, 'and says why it stayed open');
+  const notice = element('.rs-notice').getBoundingClientRect(), seen = element('.rs-body').getBoundingClientRect();
+  assert(notice.top >= seen.top && notice.bottom <= seen.bottom, 'in sight, however long the page is');
+  host.style.height = '100vh';
 
   element<HTMLButtonElement>('button[aria-label="Stop this task"]').click();
   await until(() => document.querySelector('dialog[open]') !== null, 'Stop asks first');
@@ -196,9 +219,9 @@ export async function run() {
 }
 
 /** Switches the page's Shifting | This Mac switch and waits for that tab to draw. */
-export async function showTab(label: 'Shifting' | 'This Mac') {
+export async function showTab(label: 'Shifting' | 'This Mac', shows = label === 'This Mac' ? '.rs-apps .rs-row' : '.rs-table .rs-row') {
   [...document.querySelectorAll<HTMLButtonElement>('.rs-tabs button')].find(button => button.textContent === label)?.click();
-  await until(() => document.querySelector(label === 'This Mac' ? '.rs-apps .rs-row' : '.rs-table .rs-row') !== null, `${label} never showed`);
+  await until(() => document.querySelector(shows) !== null, `${label} never showed`);
   await settle();
   return true;
 }

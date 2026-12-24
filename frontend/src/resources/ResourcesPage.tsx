@@ -11,14 +11,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Braces, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CirclePause, Clock, Code, Cpu, Eye, Folder, FolderOpen, Globe, HardDrive, Radio,
   MemoryStick, Server, Square, SquareTerminal, Trash2, TriangleAlert, AppWindow, Bot, Terminal,
 } from 'lucide-react';
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner, WaitButton } from '@shifting/ui/slate';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { UnreadParts } from '../settings/Unread';
 import type { OldWorkspaceFolderDto } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import type { ResourceDiskDto, ResourcePeriod, ResourceTaskDto, ResourceTasksDto } from './contracts';
 import {
   bytes, cleanups, cost, diskSegments, groupRows, minutes, percent, PERIODS, share, tokens, type Cleanup, type GroupId, type Row, type Sort, type SortKey,
@@ -84,25 +86,24 @@ function ShiftingTab() {
   const [folded, setFolded] = useState<Set<GroupId>>(() => new Set(['finished']));
   const [open, setOpen] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { busy, error: notice, setError: setNotice, run } = useAsyncAction();
   const zone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
 
-  usePoll(() => window.bridge.getResourcesNow(open), NOW_EVERY_MS, value => {
+  const polled = usePoll(() => window.bridge.getResourcesNow(open), NOW_EVERY_MS, value => {
     setNow(value);
     setCpuHistory(history => [...history, value.cpu].slice(-HISTORY));
     setMemoryHistory(history => [...history, value.usedBytes].slice(-HISTORY));
   });
-  const readTasks = useCallback(() => window.bridge.getResourceTasks(zone, period), [period, zone]);
-  const [tasksTick, setTasksTick] = useState(0);
+  const [changes, setChanges] = useState(0);
   useEffect(() => { setTasks(null); }, [period]);
-  usePoll(readTasks, TASKS_EVERY_MS, setTasks);
-  useEffect(() => { void readTasks().then(setTasks, () => undefined); }, [readTasks, tasksTick]);
-  usePoll(() => window.bridge.getResourceDisk(), disk === null || disk.measuring ? DISK_MEASURING_EVERY_MS : null, setDisk);
-  const refresh = useCallback(() => {
-    setTasksTick(tick => tick + 1);
+  const listed = usePoll(() => window.bridge.getResourceTasks(zone, period), TASKS_EVERY_MS, setTasks, `${period} ${changes}`);
+  const measured = usePoll(() => window.bridge.getResourceDisk(), disk === null || disk.measuring ? DISK_MEASURING_EVERY_MS : null, setDisk);
+  const unread = [{ what: 'CPU and memory', error: now === null ? polled.error : null }, { what: 'your tasks', error: tasks === null ? listed.error : null },
+    { what: 'disk use', error: disk === null ? measured.error : null }];
+  const refresh = () => {
+    setChanges(count => count + 1);
     void window.bridge.refreshResourceDisk().catch(() => undefined).then(() => window.bridge.getResourceDisk()).then(setDisk, () => undefined);
-  }, []);
+  };
 
   const groups = useMemo(() => groupRows(tasks, now, disk, sort), [disk, now, sort, tasks]);
   const offered = useMemo(() => cleanups(tasks, disk), [disk, tasks]);
@@ -113,18 +114,6 @@ function ShiftingTab() {
   }, [groups]);
   const periodLabel = PERIODS.find(item => item.value === period)?.label ?? '';
 
-  const act = async (work: () => Promise<void>) => {
-    setBusy(true);
-    setNotice(null);
-    try {
-      await work();
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const openWorktrees = (only?: string) => {
     const items = (tasks?.tasks ?? []).filter(task => task.state === 'FINISHED' && task.worktree !== null && (only === undefined || task.id === only)).map(task => {
       const warning = task.unpushed > 0 ? `${task.unpushed} ${task.unpushed === 1 ? 'commit' : 'commits'} not pushed` : task.uncommitted ? 'Files changed, not committed' : null;
@@ -133,34 +122,31 @@ function ShiftingTab() {
     setNotice(null);
     setDialog({ kind: 'worktrees', items });
   };
-  const openOldFolders = () => act(async () => {
+  const openOldFolders = () => run(async () => {
     const folders: OldWorkspaceFolderDto[] = await window.bridge.listOldWorkspaceFolders();
     setDialog({ kind: 'old', items: folders.map(folder => ({ id: folder.id, name: folder.repository ?? folder.path.split('/').pop() ?? folder.id, bytes: folder.sizeBytes, warning: null, checked: true })) });
   });
   const clean = (item: Cleanup) => {
-    if (item.id === 'finished') openWorktrees();
-    else if (item.id === 'old') void openOldFolders();
-    else void act(async () => {
+    if (item.id === 'finished') return openWorktrees();
+    if (item.id === 'old') return openOldFolders();
+    return run(async () => {
       if (item.id === 'web') await window.bridge.clearWebCache();
       else await window.bridge.clearEditorData();
       refresh();
     });
   };
-  const stop = (row: Row) => {
-    const task = row.task;
-    if (!task) return;
-    void act(async () => {
-      const impact = await window.bridge.getAgentRuntimeStopImpact(task.id, task.workspaceId);
-      setDialog({ kind: 'stop', taskId: task.id, workspaceId: task.workspaceId, generation: impact.generation, title: task.title });
-    });
-  };
-  const closeEditor = (taskId: string) => act(async () => {
-    if (!await window.bridge.closeTaskEditor(taskId)) setNotice('The editor has unsaved work. Save or discard it in the editor first.');
+  const stop = ({ id, workspaceId, title }: ResourceTaskDto) => run(async () => {
+    const impact = await window.bridge.getAgentRuntimeStopImpact(id, workspaceId);
+    setDialog({ kind: 'stop', taskId: id, workspaceId, generation: impact.generation, title });
   });
+  const closeEditor = (taskId: string) => run(async () => {
+    if (!await window.bridge.closeTaskEditor(taskId)) throw new Error('The editor has unsaved work. Save or discard it in the editor first.');
+  });
+  const cancel = () => { setNotice(null); setDialog(null); };
   const confirm = () => {
     const current = dialog;
     if (!current) return;
-    void act(async () => {
+    void run(async () => {
       if (current.kind === 'stop') {
         await window.bridge.stopAgentRuntime(current.taskId, current.workspaceId, current.generation);
       } else {
@@ -184,6 +170,9 @@ function ShiftingTab() {
 
   return (
     <>
+      {unread.some(part => part.error !== null) && <section className="rs-card">
+        <UnreadParts parts={unread} read={() => Promise.all([polled.read(), listed.read(), measured.read()])} />
+      </section>}
       <section className="rs-card rs-tiles" aria-label="Shifting now">
         <div className="rs-tile" title="Shifting's share of all of this Mac's processor cores">
           <div className="rs-tile__head"><Cpu size={14} aria-hidden="true" />CPU</div>
@@ -255,7 +244,7 @@ function ShiftingTab() {
                 );
               })}
             </div>
-            {tasks === null && <Loading className="px-4 py-2">Reading tasks…</Loading>}
+            {tasks === null && listed.error === null && <Loading className="px-4 py-2">Reading tasks…</Loading>}
             {groups.map(group => {
               const shown = !folded.has(group.id);
               return (
@@ -277,9 +266,9 @@ function ShiftingTab() {
                   {shown && group.rows.map(row => (
                     <Fragment key={row.id}>
                       <TaskRow row={row} open={open === row.id} largest={largest} busy={busy}
-                        onToggle={() => setOpen(current => current === row.id ? null : row.id)} onStop={() => stop(row)} onTrash={() => openWorktrees(row.id)} />
+                        onToggle={() => setOpen(current => current === row.id ? null : row.id)} onStop={stop} onTrash={() => openWorktrees(row.id)} />
                       {open === row.id && row.task && (
-                        <Detail row={row} task={row.task} periodLabel={periodLabel} busy={busy} onCloseEditor={() => void closeEditor(row.id)} />
+                        <Detail row={row} task={row.task} periodLabel={periodLabel} busy={busy} onCloseEditor={() => closeEditor(row.id)} />
                       )}
                     </Fragment>
                   ))}
@@ -297,22 +286,23 @@ function ShiftingTab() {
             <span className="rs-tile-icon is-idle">{cleanupIcon(item.id)}</span>
             <div className="rs-name"><span className="rs-cut">{item.name}</span><span className="rs-sub rs-cut">{item.sub}</span></div>
             <span className="rs-csize rs-num">{bytes(item.bytes)}</span>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => clean(item)}>{item.action === 'trash' ? 'Move to Trash' : 'Clear'}</Button>
+            <WaitButton variant="outline" size="sm" busy={busy} onClick={() => clean(item)}>{item.action === 'trash' ? 'Move to Trash' : 'Clear'}</WaitButton>
           </div>
         ))}
         {disk !== null && offered.length === 0 && <p className="rs-sub rs-empty">Nothing to free right now.</p>}
       </section>
 
-      {notice && <div className="rs-notice" role="status"><CircleAlert size={14} aria-hidden="true" /><span>{notice}</span>
+      {/* A dialog says itself why it did not work. */}
+      {notice !== null && dialog === null && <div className="rs-notice" role="status"><CircleAlert size={14} aria-hidden="true" /><span>{notice}</span>
         <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>Dismiss</Button></div>}
 
       {dialog?.kind === 'stop' && (
-        <ConfirmDialog title="Stop this task?" confirmLabel="Stop" destructive pending={busy} error={notice} onConfirm={confirm} onCancel={() => setDialog(null)}>
+        <ConfirmDialog title="Stop this task?" confirmLabel="Stop" destructive pending={busy} error={notice} onConfirm={confirm} onCancel={cancel}>
           <p>“{dialog.title}” stops its running turn. Its worktree, editor and terminals stay.</p>
         </ConfirmDialog>
       )}
       {(dialog?.kind === 'worktrees' || dialog?.kind === 'old') && (
-        <TrashDialog dialog={dialog} pending={busy} error={notice} onChange={items => setDialog({ ...dialog, items })} onConfirm={confirm} onCancel={() => setDialog(null)} />
+        <TrashDialog dialog={dialog} pending={busy} error={notice} onChange={items => setDialog({ ...dialog, items })} onConfirm={confirm} onCancel={cancel} />
       )}
     </>
   );
@@ -342,11 +332,10 @@ function stateIcon(row: Row): { className: string; label: string; icon: ReactNod
 }
 
 function TaskRow({ row, open, largest, busy, onToggle, onStop, onTrash }: {
-  row: Row; open: boolean; largest: { cpu: number; memory: number; disk: number }; busy: boolean; onToggle: () => void; onStop: () => void; onTrash: () => void;
+  row: Row; open: boolean; largest: { cpu: number; memory: number; disk: number }; busy: boolean; onToggle: () => void; onStop: (task: ResourceTaskDto) => Promise<void>; onTrash: () => void;
 }) {
   const state = stateIcon(row);
   const task = row.task;
-  const live = row.state === 'RUNNING' || row.state === 'WAITING';
   return (
     <div className={`rs-tr rs-row${open ? ' is-open' : ''}`} role="row">
       <span role="cell">{task && (
@@ -366,7 +355,9 @@ function TaskRow({ row, open, largest, busy, onToggle, onStop, onTrash }: {
         {task ? cost(row.cost, task.unpriced, row.tokens > 0) : ''}
       </span>
       <span role="cell" className="rs-act">
-        {live && <Button variant="ghost" size="icon-sm" aria-label="Stop this task" title="Stop this task" disabled={busy} onClick={onStop}><Square size={14} aria-hidden="true" /></Button>}
+        {task && (row.state === 'RUNNING' || row.state === 'WAITING') && (
+          <WaitButton variant="ghost" size="icon-sm" aria-label="Stop this task" title="Stop this task" busy={busy} onClick={() => onStop(task)}><Square size={14} aria-hidden="true" /></WaitButton>
+        )}
         {row.state === 'FINISHED' && task?.worktree && (
           <Button variant="ghost" size="icon-sm" aria-label="Move its worktree to the Trash" title="Move its worktree to the Trash" disabled={busy} onClick={onTrash}><Trash2 size={16} aria-hidden="true" /></Button>
         )}
@@ -387,7 +378,7 @@ function processIcon(name: string): ReactNode {
   return <Terminal size={14} aria-hidden="true" />;
 }
 
-function Detail({ row, task, periodLabel, busy, onCloseEditor }: { row: Row; task: ResourceTaskDto; periodLabel: string; busy: boolean; onCloseEditor: () => void }) {
+function Detail({ row, task, periodLabel, busy, onCloseEditor }: { row: Row; task: ResourceTaskDto; periodLabel: string; busy: boolean; onCloseEditor: () => Promise<void> }) {
   const disk = row.disk;
   const surfaces = [
     { className: 'rs-y1', name: 'Task page', seconds: task.pageSeconds },
@@ -406,7 +397,7 @@ function Detail({ row, task, periodLabel, busy, onCloseEditor }: { row: Row; tas
           ))}
           {row.processes.length === 0 && <span className="rs-sub">Nothing running</span>}
           {row.processes.some(process => process.name.startsWith('Editor')) && (
-            <div className="rs-dacts"><Button variant="outline" size="sm" disabled={busy} onClick={onCloseEditor}>Close editor</Button></div>
+            <div className="rs-dacts"><WaitButton variant="outline" size="sm" busy={busy} onClick={onCloseEditor}>Close editor</WaitButton></div>
           )}
         </div>
         <div className="rs-dcol">

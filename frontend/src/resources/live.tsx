@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { errorMessage } from '../errorMessage';
 
 /** Samples a live line keeps: two minutes at one read every 2 seconds. */
 export const HISTORY = 60;
@@ -22,25 +23,27 @@ function visible(): boolean {
 
 /**
  * Polls `read` while the page is showing; a read that fails leaves the last value, and nothing piles up behind a slow one.
- * A change of `restartOn` reads at once, so what someone just opened does not wait for the next turn.
+ * A change of `restartOn` reads at once, so what someone just opened does not wait for the next turn. Answers why the last read failed, unless a later
+ * one worked, and what reads right away.
  */
-export function usePoll<T>(read: () => Promise<T>, every: number | null, onValue: (value: T) => void, restartOn?: unknown): void {
+export function usePoll<T>(read: () => Promise<T>, every: number | null, onValue: (value: T) => void, restartOn?: unknown): { error: string | null; read: () => Promise<void> } {
   const latest = useRef({ read, onValue });
   latest.current = { read, onValue };
+  const [error, setError] = useState<string | null>(null);
+  const turn = useRef<() => Promise<void>>(() => Promise.resolve());
   useEffect(() => {
     if (every === null) return;
-    let busy = false;
+    let reading: Promise<void> | null = null;
     let live = true;
+    setError(null);
+    turn.current = () => reading ??= latest.current.read().then(value => { if (live) { setError(null); latest.current.onValue(value); } },
+      (failure: unknown) => { if (live) setError(errorMessage(failure)); }).finally(() => { reading = null; });
     // The first read runs as the page opens; later ones only while the window is showing it.
-    const tick = (first = false) => {
-      if (busy || !first && !visible()) return;
-      busy = true;
-      void latest.current.read().then(value => { if (live) latest.current.onValue(value); }, () => undefined).finally(() => { busy = false; });
-    };
-    tick(true);
-    const timer = window.setInterval(tick, every);
+    void turn.current();
+    const timer = window.setInterval(() => { if (visible()) void turn.current(); }, every);
     return () => { live = false; window.clearInterval(timer); };
   }, [every, restartOn]);
+  return { error, read: useCallback(() => turn.current(), []) };
 }
 
 export function Spark({ values, top }: { values: number[]; top: number }) {
