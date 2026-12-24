@@ -106,6 +106,7 @@
 .new-work__pick:has(> select:disabled) { color: var(--muted-foreground); }
 .new-work__project { width: 92px; min-height: 28px; padding: 0 var(--space-2); }
 .new-work__repository { font-size: var(--ui-font-size); }
+.new-work__place > .slate-state { flex-basis: 100%; padding-inline: 0; }
 .new-work__start { display: grid; width: 100%; max-width: 808px; box-sizing: border-box; gap: var(--space-3); margin: auto; padding: 0 var(--space-6) 48px; }
 .new-work__start > h2 { margin: 0; font-size: var(--font-size-xl); line-height: 28px; font-weight: var(--font-weight-medium); text-align: center; }
 /* The foot keeps the same gutters, so the composer lines up with what is over it. */

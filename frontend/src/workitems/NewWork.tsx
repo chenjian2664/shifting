@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure } from '@shifting/ui/slate';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, CircleDot, FolderGit2, Layers, LockKeyhole, Pencil, TriangleAlert } from 'lucide-react';
 import { AttachButton } from '../agents/AddWork';
@@ -22,10 +22,10 @@ import { Working } from '../assistant/Transcript';
 import { SourceIcon } from '../cards/Card';
 import Composer, { StopButton } from '../Composer';
 import { errorMessage } from '../errorMessage';
-import type { JiraConnection } from '../jira/contracts';
 import BetterWordsButton from '../pulls/BetterWordsButton';
 import MarkdownBody from '../pulls/MarkdownBody';
 import MarkdownEditor from '../pulls/MarkdownEditor';
+import { useKept } from '../settings/saves';
 import type { WorkspaceDto } from '../types';
 import { useNow } from '../useNow';
 import type { UnifiedWorkItem, WorkItemDto } from './contracts';
@@ -144,30 +144,30 @@ function Place({ draft, workspaces, epics, jiraConnected, change }: {
   draft: NewWorkDraft; workspaces: WorkspaceDto[]; epics: UnifiedWorkItem[]; jiraConnected: boolean; change: (next: Partial<NewWorkDraft>) => void;
 }) {
   const { destination, owner, site, project } = draft;
-  const [connections, setConnections] = useState<JiraConnection[]>([]);
+  const jira = useKept(() => window.bridge.listJiraConnections(), destination === 'JIRA');
   const [types, setTypes] = useState<{ id: string; name: string }[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  /** Why the project's work types could not be read. */
+  const [unread, setUnread] = useState<{ why: string; again: () => Promise<void> } | null>(null);
   const latest = useRef({ change, type: draft.type });
   useEffect(() => { latest.current = { change, type: draft.type }; });
-  useEffect(() => {
-    if (destination === 'JIRA') void window.bridge.listJiraConnections().then(setConnections, cause => setError(errorMessage(cause)));
-  }, [destination]);
-  const sites = connections.filter(value => value.state === 'connected')
+  const sites = (jira.value ?? []).filter(value => value.state === 'connected')
     .flatMap(connection => connection.sites.map(value => [`${connection.id}/${value.id}`, value.name] as [string, string]));
   const only = sites.length === 1 ? sites[0][0] : '';
   useEffect(() => { if (site === '' && only !== '') latest.current.change({ site: only }); }, [site, only]);
   // Asked for as the project is typed, so the wait is for the last letter.
   useEffect(() => {
     setTypes([]);
-    setError(null);
+    setUnread(null);
     if (destination !== 'JIRA' || site === '' || project === '') return;
     let active = true;
     const [connectionId, cloudId] = site.split('/');
-    const timer = window.setTimeout(() => void window.bridge.workItemJiraTypes(owner, connectionId, cloudId, project).then(found => {
+    const read = (): Promise<void> => window.bridge.workItemJiraTypes(owner, connectionId, cloudId, project).then(found => {
       if (!active) return;
       setTypes(found);
+      setUnread(null);
       if (found.every(value => value.id !== latest.current.type)) latest.current.change({ type: found[0]?.id ?? '' });
-    }, cause => { if (active) setError(errorMessage(cause)); }), 400);
+    }, cause => { if (active) setUnread({ why: errorMessage(cause), again: read }); });
+    const timer = window.setTimeout(() => void read(), 400);
     return () => { active = false; window.clearTimeout(timer); };
   }, [destination, owner, site, project]);
   const disabled = draft.creating;
@@ -191,8 +191,9 @@ function Place({ draft, workspaces, epics, jiraConnected, change }: {
       <input className="wi-input new-work__project" aria-label="Project" placeholder="Project" maxLength={32} value={project} disabled={disabled}
         onChange={event => change({ project: event.target.value.toUpperCase().trim(), type: '' })} />
       {types.length > 0 && <Pick name="Type" value={draft.type} disabled={disabled} options={types.map(value => [value.id, value.name])} onChange={value => change({ type: value })} />}
+      {jira.error !== null && <Failure line title="Couldn’t load your Jira sites" why={jira.error} onRetry={jira.read} />}
+      {unread !== null && <Failure line title={`Couldn’t load the work types of ${project}`} why={unread.why} onRetry={unread.again} />}
     </>}
-    {error !== null && <span className="wi-error" role="alert">{error}</span>}
   </div>;
 }
 

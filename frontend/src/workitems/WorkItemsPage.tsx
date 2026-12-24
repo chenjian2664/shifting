@@ -206,7 +206,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   const filter = useMemo((): IssueFilter => ({ q: query.trim(), label, assignee }), [query, label, assignee]);
   const reading = (issue: IssueCard) => pane?.kind === 'issue' && pane.workspaceId === issue.workspaceId && pane.number === issue.number;
   const issuePages = useIssuePages(watching?.id ?? 'everywhere', sources, filter, reading);
-  const { pages, reread, loadMore, patch } = issuePages;
+  const { pages, reread, more, loadMore, patch } = issuePages;
   // Leaving an issue rereads the list, so one closed while it was read drops out once the reader moves on.
   const paneKey = pane?.kind === 'issue' ? `${pane.workspaceId}#${pane.number}` : pane?.kind ?? '';
   useEffect(() => { void reread(); }, [paneKey, reread]);
@@ -391,7 +391,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
       <section className="wi-list" aria-label="Work items">
         {error !== null && <p className="wi-error" role="alert">{error}</p>}
         {failed !== null && <Failure title="Couldn’t load work items" why={failed} line={visible.length > 0} onRetry={() => Promise.all([load(), reread()])} />}
-        <div className="wi-rows" onScroll={moreIn.length > 0 ? event => { if (nearListEnd(event.currentTarget)) moreIn.forEach(loadMore); } : undefined}>
+        <div className="wi-rows" onScroll={moreIn.length > 0 && more.error === null ? event => { if (nearListEnd(event.currentTarget)) void loadMore(moreIn); } : undefined}>
           {!known && failed === null && visible.length === 0 && <Loading className="mx-4 my-8 p-0 text-center">Loading work items…</Loading>}
           {known && failed === null && visible.length === 0 && <div className="wi-empty">
             <span role="status">{filtering ? 'No matching work items.'
@@ -411,7 +411,8 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
             : <WorkRow key={entry.row.id} row={entry.row} selected={selectedRow?.id === entry.row.id || pane?.kind === 'issue' && entry.row.work === null
               && entry.row.reference?.kind === 'ISSUE' && entry.row.reference.key.toLowerCase() === `${pane.repository}#${pane.number}`.toLowerCase()}
               onPick={() => openRow(entry.row)} />)}
-          {moreIn.length > 0 && <button type="button" className="issues-load-more" onClick={() => moreIn.forEach(loadMore)}>Load more issues</button>}
+          {moreIn.length > 0 && (more.error !== null ? <Failure line title="Couldn’t load more issues" why={more.error} onRetry={() => loadMore(moreIn)} />
+            : <Button variant="ghost" type="button" className="issues-load-more" pending={more.loading} onClick={() => { void loadMore(moreIn); }}>Load more issues</Button>)}
         </div>
       </section>
       {(pane !== null && pane.kind !== 'epic' || visible.length > 0) && <section className="wi-detail" aria-label="Work item details">

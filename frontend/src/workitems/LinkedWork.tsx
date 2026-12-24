@@ -12,11 +12,10 @@
  * limitations under the License.
  */
 
-import { Button, Loading, WaitButton } from '@shifting/ui/slate';
+import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
 import { Link2, X } from 'lucide-react';
 import { useAsyncAction } from '../useAsyncAction';
-import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
 import { Pill, SourceIcon } from '../cards/Card';
 import type { AttentionTone } from '../home/attention';
@@ -24,31 +23,23 @@ import type { CloseRule, GoalItemDto, WorkItemDto } from './contracts';
 import { GOAL_SOURCES } from './model';
 import { GOALS_CHANGED } from './changes';
 import { openGoalItem } from './open';
+import { useSearch } from '../useSearch';
 
 const TONE: Record<GoalItemDto['state'], AttentionTone> = { WORKING: 'blue', MERGED: 'purple', IDLE: 'neutral', ENDED: 'neutral', UNKNOWN: 'neutral' };
 type Linkable = 'PULL_REQUEST' | 'TASK';
 const linkable = (link: GoalItemDto): link is GoalItemDto & { kind: Linkable } => link.kind === 'PULL_REQUEST' || link.kind === 'TASK';
 /** A pull request's key names its repository; a task's names only itself. */
 const where = (link: GoalItemDto) => link.kind === 'PULL_REQUEST' ? link.key.slice(0, link.key.lastIndexOf('#')) : 'Agent task';
+// ponytail: one search per pause in typing; the backend reads only local stores, so no paging yet.
+const candidates = (query: string) => window.bridge.workItemLinkCandidates(query);
 
 /** The pull requests and agent tasks one work item links, from any repository. */
 export function LinkedWork({ work, onChanged }: { work: WorkItemDto; onChanged: () => Promise<void> }) {
   const [picking, setPicking] = useState(false);
-  const [query, setQuery] = useState('');
-  const [found, setFound] = useState<GoalItemDto[] | null>(null);
-  const { busy, error, setError, run } = useAsyncAction();
+  const { query, setQuery, found, ...search } = useSearch(candidates, picking);
+  const { busy, error, run } = useAsyncAction();
   const links = work.links.filter(linkable);
   const done = links.filter(link => link.state === 'MERGED' || link.state === 'ENDED').length;
-  useEffect(() => {
-    if (!picking) return;
-    let active = true;
-    setFound(null);
-    // ponytail: one search per pause in typing; the backend reads only local stores, so no paging yet.
-    const timer = window.setTimeout(() => {
-      void window.bridge.workItemLinkCandidates(query).then(values => { if (active) setFound(values); }, cause => { if (active) setError(errorMessage(cause)); });
-    }, 200);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [picking, query, setError]);
   const change = (kind: Linkable, key: string, remove: boolean) => run(async () => {
     if (remove) await window.bridge.unlinkWorkItem(work.workspaceId, work.id, work.revision, kind, key);
     else await window.bridge.linkWorkItem(work.workspaceId, work.id, work.revision, kind, key);
@@ -80,13 +71,14 @@ export function LinkedWork({ work, onChanged }: { work: WorkItemDto; onChanged: 
       {picking && <div className="wi-picker">
         <input type="search" className="wi-input" autoFocus aria-label="Search pull requests and tasks to link" placeholder="Search pull requests and tasks in every repository"
           value={query} onChange={event => setQuery(event.target.value)} />
-        {found === null && <Loading className="p-0 text-xs">Searching…</Loading>}
         {choices.slice(0, 12).map(item => <div className="wi-row" key={`${item.kind}:${item.key}`}>
           <SourceIcon source={GOAL_SOURCES[item.kind]} size={16} tinted />
           <span className="wi-row__text">{item.title}<small><span className="wi-mono">{item.kind === 'PULL_REQUEST' ? item.key : where(item)}</span> · {item.status}</small></span>
           <WaitButton variant="outline" size="sm" aria-label={`Link ${item.title}`} busy={busy} onClick={() => change(item.kind, item.key, false)}>Link</WaitButton>
         </div>)}
-        {found !== null && choices.length === 0 && <p className="wi-muted">{query.trim() ? 'Nothing matches.' : 'No pull requests or tasks to link.'}</p>}
+        {search.error !== null ? <Failure line title="Couldn’t search" why={search.error} onRetry={search.again} />
+          : choices.length === 0 && (search.searching ? <Loading className="p-0 text-xs">Searching…</Loading>
+            : <p className="wi-muted">{query.trim() ? 'Nothing matches.' : 'No pull requests or tasks to link.'}</p>)}
       </div>}
     </div>}
     {links.length === 0 && !picking && <p className="wi-muted">Link the pull requests and tasks this work needs, in any repository.</p>}

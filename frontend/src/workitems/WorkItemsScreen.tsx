@@ -28,7 +28,7 @@ import { zoomReference } from '../githubReference';
 import type { AttentionTone } from '../home/attention';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
-import type { JiraConnection } from '../jira/contracts';
+import { useKept } from '../settings/saves';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { epicWork, localEpicId, startEpicWork, useEpicGoals, useEpicLend } from '../workspaces/epics';
 import { EpicTabs, workProgress } from '../workspaces/EpicTabs';
@@ -399,14 +399,13 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
 function PublishWorkItem({ workspace, item, onChanged, onClose }: { workspace: WorkspaceDto; item: WorkItemDto; onChanged: () => Promise<void>; onClose: () => void }) {
   const [source, setSource] = useState<'ISSUE' | 'JIRA'>(() => item.links.some(link => link.kind === 'ISSUE') ? 'JIRA' : 'ISSUE');
   const provider = useProviderName();
-  const [connections, setConnections] = useState<JiraConnection[]>([]);
+  const jira = useKept(() => window.bridge.listJiraConnections());
   const [site, setSite] = useState('');
   const [project, setProject] = useState('');
   const [types, setTypes] = useState<{ id: string; name: string }[]>([]);
   const [type, setType] = useState('');
   const [key, setKey] = useState('');
   const { busy, error, setError, run } = useAsyncAction();
-  useEffect(() => { void window.bridge.listJiraConnections().then(setConnections).catch(cause => setError(errorMessage(cause))); }, [setError]);
   const [connectionId, cloudId] = site.split('/');
   const pending = item.history.some(event => event.action === 'PUBLISH_STARTED' && !item.history.some(done => done.operationId === `${event.operationId}:settled`));
   const already = item.links.some(link => link.kind === source);
@@ -438,17 +437,18 @@ function PublishWorkItem({ workspace, item, onChanged, onClose }: { workspace: W
           <span><SourceIcon source={icon} size={14} tinted />{label}</span><small>{sub}</small>
         </button>)}
       </div>
-      {source === 'JIRA' && <div className="work-items__fields">
+      {source === 'JIRA' && (jira.value === null ? jira.error === null ? <Loading className="p-0">Loading your Jira sites…</Loading>
+        : <Failure line title="Couldn’t load your Jira sites" why={jira.error} onRetry={jira.read} /> : <div className="work-items__fields">
         <label className="is-wide">Site<select value={site} disabled={busy} onChange={event => { setSite(event.target.value); setTypes([]); setType(''); }}>
           <option value="">Choose a connected Jira site</option>
-          {connections.filter(value => value.state === 'connected').flatMap(connection => connection.sites.map(value =>
+          {jira.value.filter(value => value.state === 'connected').flatMap(connection => connection.sites.map(value =>
             <option key={`${connection.id}/${value.id}`} value={`${connection.id}/${value.id}`}>{value.name} · {connection.account?.displayName}</option>))}
         </select></label>
         <label>Project key<input value={project} disabled={busy} placeholder="ENG" onChange={event => { setProject(event.target.value.toUpperCase()); setTypes([]); setType(''); }} /></label>
         {types.length > 0
           ? <label>Work type<select value={type} disabled={busy} onChange={event => setType(event.target.value)}>{types.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}</select></label>
           : <WaitButton variant="outline" busy={busy} disabled={!site || !project} onClick={loadTypes}>Load work types</WaitButton>}
-      </div>}
+      </div>)}
       <div className="work-items__preview">
         <small>Preview</small>
         <strong>{item.title}</strong>

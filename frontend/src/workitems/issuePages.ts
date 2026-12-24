@@ -23,6 +23,9 @@ const REREAD_MS = 30_000;
 /** Where one provider's open issues come from: a workspace's own repository, or every watched repository it hosts. */
 export type IssueSource = { provider: HostingProviderName; read: (page: number, filter: IssueFilter) => Promise<IssueCardPage> };
 export type IssuePages = Partial<Record<HostingProviderName, IssueCardPage>>;
+/** Whether the next page is being read, or why the last try failed. */
+type More = { loading: boolean; error: string | null };
+const NO_MORE: More = { loading: false, error: null };
 
 /** A workspace's stored page as cards that name their workspace and repository. */
 export const cardsOf = (workspaceId: string, snapshot: RepositoryIssueSnapshotDto): IssueCardPage => ({
@@ -53,11 +56,12 @@ export function keepReading(current: IssueCardPage, fresh: IssueCardPage, readin
 export function useIssuePages(scope: string, sources: IssueSource[], filter: IssueFilter, reading: (issue: IssueCard) => boolean) {
   const [pages, setPages] = useState<IssuePages>({});
   const [error, setError] = useState<string | null>(null);
+  const [more, setMore] = useState(NO_MORE);
   const live = useRef({ pages, sources, filter, reading, error });
   live.current = { pages, sources, filter, reading, error };
   // Each new scope or filter starts a generation; answers to an older one are dropped.
   const generation = useRef(0);
-  const loadingMore = useRef(new Set<HostingProviderName>());
+  const loadingMore = useRef(false);
   const shownScope = useRef(scope);
   const filterKey = JSON.stringify(filter);
   const sourceKey = `${scope}|${sources.map(source => source.provider).join()}`;
@@ -67,6 +71,8 @@ export function useIssuePages(scope: string, sources: IssueSource[], filter: Iss
     // A new filter keeps the rows on screen until its answer arrives; another scope never shows the last one's.
     if (shownScope.current !== sourceKey) { shownScope.current = sourceKey; setPages({}); }
     setError(null);
+    loadingMore.current = false;
+    setMore(NO_MORE);
     for (const source of live.current.sources) {
       void source.read(0, live.current.filter).then(
         first => { if (run === generation.current) setPages(current => ({ ...current, [source.provider]: first })); },
@@ -92,26 +98,28 @@ export function useIssuePages(scope: string, sources: IssueSource[], filter: Iss
   }, []);
 
   useEffect(() => {
-    const quietly = () => { if (!document.hidden && loadingMore.current.size === 0) void reread(); };
+    const quietly = () => { if (!document.hidden && !loadingMore.current) void reread(); };
     const timer = window.setInterval(quietly, REREAD_MS);
     document.addEventListener('visibilitychange', quietly);
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', quietly); };
   }, [reread]);
 
-  const loadMore = useCallback((provider: HostingProviderName) => {
-    const have = live.current.pages[provider];
-    const source = live.current.sources.find(candidate => candidate.provider === provider);
-    if (!have?.hasMore || source === undefined || loadingMore.current.has(provider)) return;
+  /** Reads the next page of each of these providers. */
+  const loadMore = useCallback(async (providers: HostingProviderName[]): Promise<void> => {
+    if (loadingMore.current) return;
     const run = generation.current;
-    loadingMore.current.add(provider);
-    void source.read(have.page + 1, live.current.filter).then(
-      next => {
-        if (run === generation.current) {
-          setPages(shown => shown[provider] !== have ? shown : { ...shown, [provider]: { ...next, issues: appendNew(have.issues, next.issues) } });
-        }
-      },
-      cause => setError(errorMessage(cause)))
-      .finally(() => loadingMore.current.delete(provider));
+    loadingMore.current = true;
+    setMore(now => ({ ...now, loading: true }));
+    const error = await Promise.all(live.current.sources.filter(source => providers.includes(source.provider)).map(async ({ provider, read }) => {
+      const have = live.current.pages[provider];
+      if (!have?.hasMore) return;
+      const next = await read(have.page + 1, live.current.filter);
+      // The pages before it may have been read again meanwhile, which takes nothing from this one.
+      if (run === generation.current) setPages(shown => shown[provider]?.page !== have.page ? shown : { ...shown, [provider]: { ...next, issues: appendNew(shown[provider].issues, next.issues) } });
+    })).then(() => null, errorMessage);
+    if (run !== generation.current) return;
+    loadingMore.current = false;
+    setMore({ loading: false, error });
   }, []);
 
   /** Changes one loaded card in place, such as after marking it an Epic. */
@@ -120,5 +128,5 @@ export function useIssuePages(scope: string, sources: IssueSource[], filter: Iss
       { ...page, issues: page.issues.map(issue => issue.id === id ? { ...issue, ...change } : issue) }])) as IssuePages);
   }, []);
 
-  return { pages, error, reread, loadMore, patch };
+  return { pages, error, reread, more, loadMore, patch };
 }

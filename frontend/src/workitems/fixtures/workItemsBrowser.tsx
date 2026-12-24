@@ -15,9 +15,10 @@
 import { createRoot } from 'react-dom/client';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { prDetail } from '../../pulls/fixtures/pullRequest';
-import { arrived, assert, changeInput, press, settle, until, element } from '../../fixtures/harness';
+import { arrived, assert, changeInput, press, settle, showPage, until, element } from '../../fixtures/harness';
+import { controlClock } from '../../fixtures/reactFixture';
 import type { Bridge } from '../../types';
-import type { EpicRecordDto, HostingProviderName, IssueCard, IssueCardPage, WorkDraftReply, WorkDraftRequest, WorkItemDto, UnifiedWorkItem, WorkItemContextLink } from '../contracts';
+import type { EpicRecordDto, GoalItemDto, HostingProviderName, IssueCard, IssueCardPage, WorkDraftReply, WorkDraftRequest, WorkItemDto, UnifiedWorkItem, WorkItemContextLink } from '../contracts';
 import type { JiraConnection } from '../../jira/contracts';
 import { confirmStart, startItemFixture } from '../../home/fixtures/startItem';
 import { EPIC_START, takeEpicStart, type EpicStart } from '../../workspaces/epics';
@@ -30,6 +31,7 @@ import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
 import { GOALS_CHANGED } from '../changes';
 import WorkspaceItemLayer from '../../workspaces/WorkspaceItemLayer';
 import { issueReads } from '../../workspaces/fixtures/issuesScreenBrowser';
+import { slowAnswers } from '../../workspaces/fixtures/slowAnswers';
 import { workItemRoute } from '../contracts';
 import { WindowBar } from '../../AppSidebar';
 import '../../css/base.css';
@@ -64,8 +66,8 @@ const noIssues = {
 } satisfies Partial<Bridge>;
 const tab = (name: string) => { const value = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(each => each.firstChild?.textContent === name);
   assert(value !== undefined, `Missing tab ${name}`); value.click(); };
-function button(text: string) {
-  const value = [...document.querySelectorAll<HTMLButtonElement>('button')].find(value => value.textContent?.trim() === text);
+function button(text: string, root: ParentNode = document) {
+  const value = [...root.querySelectorAll<HTMLButtonElement>('button')].find(value => value.textContent?.trim() === text);
   assert(value != null, `Missing button ${text}`); return value;
 }
 function type(selector: string, text: string) {
@@ -216,7 +218,7 @@ export async function contextLinks() {
     assert(catalogReads.every(localOnly => localOnly), 'Opening local work does not load the remote catalog');
     assert([...document.querySelectorAll('button')].every(value => value.textContent?.trim() !== 'View task'), 'A deleted task is not the one at work');
     assert(document.querySelector('[aria-label="Unlink Before publication"]') !== null, 'Saved links can still be removed when lookup fails');
-    button('Retry').click();
+    button('Try again').click();
     await until(() => document.querySelector('.work-items__context-links')?.textContent?.includes('Published local reference') === true, 'Retry resolves current titles');
     assert(document.querySelector('.work-items__context-links')?.textContent?.includes('Unavailable') === true, 'Unavailable targets retain their saved label');
     openContext('Published local reference');
@@ -748,6 +750,106 @@ export async function unreadWork() {
   return true;
 }
 
+/** A button waits where it was pressed, and a part that could not be read says so and is read again. */
+export async function slowWork() {
+  window.location.hash = '#/work-items';
+  const { asked, ask } = slowAnswers();
+  const visible = showPage(), clock = controlClock(undefined, 30_000);
+  const REFUSED = 'The helper stopped';
+  let offline = false, paging = false;
+  const answer = async <T,>(value: T): Promise<T> => { if (offline) throw new Error(REFUSED); return value; };
+  const pull: GoalItemDto = { kind: 'PULL_REQUEST', key: 'example-org/example-repo#61', label: '#61', title: 'Keep the note', state: 'WORKING', status: 'Open', blocked: false, url: null, activity: null, addedAt: now };
+  let work = local('note', 'Write the guide', 'Kept.');
+  const rowsNow = (): UnifiedWorkItem[] => [{ ...projected(work), workspaceId: workspace.id, repositories: ['example-org/example-repo'] }];
+  const issue = (number: number): IssueCard => ({ id: number, epicId: `ISSUE:github.com:${number}`, number, title: `Issue ${number}`, body: '', author: 'dana-park', authorAvatarUrl: '', htmlUrl: '', labels: [],
+    assignees: [], commentCount: 0, createdAt: now, updatedAt: now, workspaceId: workspace.id, repository: 'example-org/example-repo' });
+  Object.defineProperty(window, 'bridge', { configurable: true, value: {
+    ...noIssues, listEveryWorkItem: async () => rowsNow(), listUnifiedWorkItems: async () => rowsNow(), listWorkspaces: async () => [workspace], listRunningTasks: async () => [],
+    listEveryIssue: async (_provider: HostingProviderName, page: number) => {
+      if (paging) await ask(`page ${page}`);
+      return { issues: page === 0 ? [issue(1), issue(2)] : [issue(3)], page, totalIssues: 3, hasMore: page === 0, syncedAt: now };
+    },
+    listJiraConnections: () => answer([jiraConnection]), workItemLinkCandidates: () => answer([pull]), workItemJiraTypes: () => answer([{ id: '1', name: 'Task' }]),
+    setWorkspaceIssueEpic: async () => { await ask('epic'); return { isEpic: true, epicId: 'ISSUE:github.com:1', developmentTask: null }; },
+    linkWorkItem: async () => { await ask('link'); work = { ...work, revision: 1, links: [pull] }; return work; },
+    publishWorkItem: async () => { await ask('publish'); return work; },
+    createWorkItem: async (_id, request) => { await ask('create'); return local(request.id, request.title, ''); },
+  } satisfies Partial<Bridge> });
+  const host = document.createElement('main'); host.style.cssText = 'height:100vh'; document.body.append(host);
+  const root = createRoot(host);
+  const failure = () => document.querySelector('.slate-state')?.textContent;
+  try {
+    root.render(<WorkItemsPage workspace={null} />); await settle(); await settle();
+    const flags = () => [...document.querySelectorAll<HTMLButtonElement>('.wi-rows [aria-label="Mark as Epic"]')];
+    press(flags()[0]); await settle(); press(flags()[0]); await settle();
+    assert(asked.length === 1 && flags()[0].ariaBusy === 'true' && document.activeElement === flags()[0] && flags()[1].disabled, 'Only the pressed flag waits, and takes no second press');
+    asked[0].answer.reject(new Error(REFUSED)); await settle();
+    assert(element('.wi-error').textContent === REFUSED && flags()[0].ariaBusy === null, 'A refusal says why');
+    press(flags()[0]); await settle(); asked[1].answer.resolve(); await settle();
+    assert(document.querySelector('.wi-error') === null && document.querySelector('.wi-rows [aria-label="Unmark as Epic"]') !== null, 'The next try marks it');
+
+    rows().find(row => row.textContent?.includes('Write the guide'))?.click(); await settle(); await settle();
+    offline = true;
+    press(button('Link')); await until(() => failure() !== undefined, 'A search that fails says so');
+    assert(failure() === `Couldn’t search${REFUSED}Try again` && !document.querySelector('.wi-picker')?.textContent?.includes('No pull requests'), `Nothing is called missing: ${failure()}`);
+    offline = false;
+    press(button('Try again')); await until(() => document.querySelector('[aria-label="Link Keep the note"]') !== null, 'Try again finds the pull request');
+    const link = element<HTMLButtonElement>('[aria-label="Link Keep the note"]');
+    press(link); await settle();
+    assert(link.ariaBusy === 'true' && link.textContent === 'Link', 'Link waits in place');
+    asked[2].answer.resolve(); await until(() => document.querySelector('[aria-label="Unlink Keep the note"]') !== null, 'The pull request is linked');
+
+    offline = true;
+    press(button('Push to remote…')); await settle();
+    [...document.querySelectorAll<HTMLButtonElement>('.work-items__dests button')][1].click(); await settle();
+    assert(failure() === `Couldn’t load your Jira sites${REFUSED}Try again` && document.querySelector('.work-items__fields') === null, `The panel says what it lacks: ${failure()}`);
+    offline = false;
+    press(button('Try again')); await settle();
+    const site = element<HTMLSelectElement>('.work-items__fields select');
+    assert(site.options.length === 2, 'Try again lists the sites');
+    [...document.querySelectorAll<HTMLButtonElement>('.work-items__dests button')][0].click(); await settle();
+    press(button('Create GitHub issue')); await settle();
+    assert(button('Create GitHub issue').ariaBusy === 'true' && button('Cancel').disabled && button('Link', element('.work-items__publish')).disabled, 'Publishing waits on its own button');
+    asked[3].answer.reject(new Error(REFUSED)); await settle(); await settle();
+    assert(element('.work-items__publish .issues-error').textContent === REFUSED && !button('Create GitHub issue').disabled, 'A refusal says why and can be tried again');
+
+    // New work: its Create waits, and what its place needs to know is read again.
+    button('New').click(); await settle();
+    [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.startsWith('Local work item'))?.click(); await settle();
+    type('.new-work [aria-label="Title"]', 'Name the note'); await settle();
+    press(button('Save work item')); await settle();
+    assert(button('Save work item').ariaBusy === 'true' && element('.new-work__draft > footer').textContent?.startsWith('Saving') === true, 'Save waits in place');
+    asked[4].answer.reject(new Error(REFUSED)); await settle();
+    assert(element('.new-work__refused').textContent === REFUSED, 'A refusal says why');
+    press(button('Try again')); await settle();
+    assert(button('Try again').ariaBusy === 'true' && document.querySelector('.new-work__refused') === null, 'The next try keeps its words while it waits');
+    asked[5].answer.reject(new Error(REFUSED)); await settle();
+    offline = true;
+    const createAs = element<HTMLSelectElement>('.new-work [aria-label="Create as"]');
+    createAs.value = 'JIRA'; createAs.dispatchEvent(new Event('change', { bubbles: true })); await settle();
+    assert(failure() === `Couldn’t load your Jira sites${REFUSED}Try again`, `The place says what it lacks: ${failure()}`);
+    offline = false;
+    press(button('Try again', element('.slate-state'))); await settle();
+    assert(element<HTMLSelectElement>('.new-work [aria-label="Site"]').selectedOptions[0].text === 'Example', 'The one site there is gets chosen');
+    offline = true;
+    type('.new-work [aria-label="Project"]', 'eng'); await until(() => failure() !== undefined, 'Work types that could not be read say so');
+    assert(failure() === `Couldn’t load the work types of ENG${REFUSED}Try again`, `They name the project: ${failure()}`);
+    offline = false;
+    press(button('Try again', element('.slate-state'))); await settle();
+    assert(element<HTMLSelectElement>('.new-work [aria-label="Type"]').value === '1' && document.querySelector('.slate-state') === null, 'Try again lists them');
+
+    // The next page comes, though the first was read again while it was on its way.
+    paging = true;
+    clock.tick(30_000); await settle(); press(button('Load more issues')); await settle();
+    assert(asked.slice(6).map(each => each.what).join() === 'page 0,page 1', `Both are asked for: ${asked.slice(6).map(each => each.what).join()}`);
+    asked[6].answer.resolve(); await settle(); asked[7].answer.resolve(); await settle();
+    assert(rows().some(row => row.textContent?.includes('Issue 3')) && document.querySelector('.issues-load-more') === null, 'and both are there');
+    paging = false;
+    return true;
+  }
+  finally { visible(); clock.restore(); root.unmount(); host.remove(); }
+}
+
 /** Home without a Jira account: no Jira anywhere, and GitHub pages every watched repository's open issues, a tracked one listed as its work. */
 export async function homeIssues() {
   window.location.hash = '#/work-items';
@@ -765,6 +867,7 @@ export async function homeIssues() {
     htmlUrl: 'https://github.com/example-org/other-repo/issues/9', labels: [], assignees: [], commentCount: 0, createdAt: now, updatedAt: now };
   const pages = [[issue(1, 'example-repo', 50), issue(9, 'other-repo', 40), issue(2, 'example-repo', 30)], [issue(3, 'example-repo', 20)]];
   const reads: string[] = [];
+  let failMore = true;
   Object.defineProperty(window, 'bridge', { configurable: true, value: {
     ...issueReads(() => [cached], { owner: 'example-org', repo: 'other-repo' }),
     listEveryWorkItem: async () => [tracked, ticket],
@@ -773,6 +876,7 @@ export async function homeIssues() {
     listRunningTasks: async () => [],
     listEveryIssue: async (provider: HostingProviderName, page: number, size: number) => {
       reads.push(`${provider} ${page} ${size}`);
+      if (page === 1 && failMore) { failMore = false; throw new Error('GitHub did not answer in time'); }
       return { issues: pages[page] ?? [], page, totalIssues: 4, hasMore: page < pages.length - 1, syncedAt: now };
     },
   } satisfies Partial<Bridge> });
@@ -806,9 +910,14 @@ export async function homeIssues() {
   assert(titles().length === 3 && titles().filter(row => row.includes('Issue 1 of')).length === 1, `A tracked issue shows once, as its work: ${titles().join(' / ')}`);
   assert(titles().some(row => row.includes('Issue 9 of other-repo')) && titles().some(row => row.includes('Issue 2 of example-repo')), 'Issues of every watched repository');
   button('Load more issues').click(); await settle(); await settle();
-  assert(titles().length === 4 && titles().some(row => row.includes('Issue 3 of example-repo')) && document.querySelector('.issues-load-more') === null,
+  assert(titles().length === 3 && element('.wi-rows > :last-child').textContent === 'Couldn’t load more issuesGitHub did not answer in timeTry again',
+    `A next page that fails says so at the end of the list: ${element('.wi-rows > :last-child').textContent}`);
+  element('.wi-rows').dispatchEvent(new Event('scroll', { bubbles: true })); await settle();
+  assert(reads.join(',') === 'GITHUB 0 50,GITHUB 1 50', 'and is not asked for again by scrolling');
+  button('Try again').click(); await settle(); await settle();
+  assert(titles().length === 4 && titles().some(row => row.includes('Issue 3 of example-repo')) && document.querySelector('.issues-load-more, .slate-state') === null,
     'Load more reads the next page, then stops');
-  assert(reads.join(',') === 'GITHUB 0 50,GITHUB 1 50', `Pages are read one at a time: ${reads.join(',')}`);
+  assert(reads.join(',') === 'GITHUB 0 50,GITHUB 1 50,GITHUB 1 50', `Pages are read one at a time: ${reads.join(',')}`);
   const chips = [...document.querySelectorAll('.wi-filters select')].map(value => value.getAttribute('aria-label')).join('|');
   assert(chips === 'State|Repository|Label|Assignee|Kind|Epic', `Every repository adds a Repository filter: ${chips}`);
   rows().find(row => row.textContent?.includes('Issue 9 of other-repo'))?.click();

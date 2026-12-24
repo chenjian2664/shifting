@@ -12,15 +12,15 @@
  * limitations under the License.
  */
 
-import { Button, Loading, WaitButton } from '@shifting/ui/slate';
+import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link2, X } from 'lucide-react';
 import type { WorkItemDto, UnifiedWorkItem, WorkItemContextLink, WorkSource } from './contracts';
 import { GOALS_CHANGED } from './changes';
 import { openContextLink } from './open';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
-import { errorMessage } from '../errorMessage';
+import { useKept } from '../settings/saves';
 
 const SOURCE: Record<Exclude<WorkSource, 'ISSUE'>, string> = { LOCAL: 'Local', JIRA: 'Jira' };
 
@@ -29,32 +29,12 @@ export default function WorkItemContextLinks({ work, catalog, onChanged }: {
 }) {
   const provider = useProviderName();
   const sourceName = (source: WorkSource) => source === 'ISSUE' ? provider : SOURCE[source];
-  const [links, setLinks] = useState<WorkItemContextLink[] | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
   const [picking, setPicking] = useState(false);
-  const [available, setAvailable] = useState<UnifiedWorkItem[] | null>(null);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const { busy, error, run } = useAsyncAction();
-  useEffect(() => {
-    let active = true;
-    setLinks(null); setReadError(null);
-    if (work.contextLinks.length === 0) setLinks([]);
-    else void window.bridge.listWorkItemContextLinks(work.workspaceId, work.id)
-      .then(values => { if (active) setLinks(values); })
-      .catch(cause => { if (active) setReadError(errorMessage(cause)); });
-    return () => { active = false; };
-  }, [work.workspaceId, work.id, work.revision, work.contextLinks.length, catalog, retry]);
-  useEffect(() => {
-    if (!picking) return;
-    let active = true;
-    setAvailable(null); setCatalogError(null);
-    void window.bridge.listUnifiedWorkItems(work.workspaceId)
-      .then(items => { if (active) setAvailable(items); })
-      .catch(cause => { if (active) setCatalogError(errorMessage(cause)); });
-    return () => { active = false; };
-  }, [picking, work.workspaceId, work.revision, retry]);
+  // The catalog is read again after every change of the work.
+  const links = useKept(async () => work.contextLinks.length === 0 ? [] : window.bridge.listWorkItemContextLinks(work.workspaceId, work.id), catalog);
+  const available = useKept(() => window.bridge.listUnifiedWorkItems(work.workspaceId), picking && work.revision);
 
   const change = (targetId: string, remove: boolean) => run(async () => {
     const mutate = remove ? window.bridge.unlinkWorkItemContext : window.bridge.linkWorkItemContext;
@@ -63,9 +43,9 @@ export default function WorkItemContextLinks({ work, catalog, onChanged }: {
     window.dispatchEvent(new CustomEvent(GOALS_CHANGED, { detail: work.workspaceId }));
   });
   const open = (link: WorkItemContextLink) => openContextLink(link, work.workspaceId, catalog);
-  const linked = new Set([...work.contextLinks.map(link => link.targetId), ...(links ?? []).map(link => link.id), work.id]);
+  const linked = new Set([...work.contextLinks.map(link => link.targetId), ...(links.value ?? []).map(link => link.id), work.id]);
   const search = query.trim().toLowerCase();
-  const choices = (available ?? catalog).filter(item => !linked.has(item.id)
+  const choices = (available.value ?? catalog).filter(item => !linked.has(item.id)
     && `${item.title} ${item.reference?.label ?? ''} ${item.reference?.key ?? ''}`.toLowerCase().includes(search));
   return <section className="work-items__context-links" aria-label="Linked work">
     <header className="work-items__context-head">
@@ -76,31 +56,31 @@ export default function WorkItemContextLinks({ work, catalog, onChanged }: {
     </header>
     {work.contextLinks.length === 0 && !picking && <p className="work-items__context-note">Link work that helps explain this request.</p>}
     {work.contextLinks.map(saved => {
-      const link = links?.find(value => value.targetId === saved.targetId);
+      const link = links.value?.find(value => value.targetId === saved.targetId);
       return <div className="work-items__dev-row" key={saved.targetId}>
         <Link2 size={16} aria-hidden="true" />
         <span>{link?.available
           ? <button type="button" className="work-items__link" onClick={() => open(link)}>{link.title}</button>
           : <span>{link?.title ?? saved.title}</span>}
           {link?.reference && <span className="card-key">{link.reference.label}</span>}
-          <small>{link ? `${sourceName(link.source)} · ${link.status}` : readError ? 'Could not load linked work' : <Loading className="inline p-0">Loading…</Loading>}</small>
+          <small>{link ? `${sourceName(link.source)} · ${link.status}` : links.error === null && <Loading className="inline p-0">Loading…</Loading>}</small>
         </span>
         <WaitButton variant="ghost" size="sm" className="work-items__quiet" aria-label={`Unlink ${link?.title ?? saved.title}`} title="Unlink context" busy={busy}
           onClick={() => change(saved.targetId, true)}><X size={14} aria-hidden="true" /></WaitButton>
       </div>;
     })}
-    {readError && <div className="work-items__context-note" role="alert">{readError} <button type="button" className="work-items__link" onClick={() => setRetry(value => value + 1)}>Retry</button></div>}
+    {links.error !== null && <Failure line title="Couldn’t load linked work" why={links.error} onRetry={links.read} />}
     {error && <div className="work-items__context-note" role="alert">{error}</div>}
     {picking && <div className="work-items__context-picker">
       <input type="search" autoFocus aria-label="Search work to link" placeholder={`Search local work, ${provider}, or Jira`} value={query} onChange={event => setQuery(event.target.value)} />
-      {available === null && catalogError === null && <Loading className="px-4 pt-0 pb-2 text-xs">Loading available work…</Loading>}
-      {catalogError && <p className="work-items__context-note" role="alert">{catalogError} <button type="button" className="work-items__link" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
+      {available.error !== null ? <Failure line title="Couldn’t load other work" why={available.error} onRetry={available.read} />
+        : available.value === null && <Loading className="px-4 pt-0 pb-2 text-xs">Loading available work…</Loading>}
       {choices.slice(0, 20).map(item => <div className="work-items__dev-row" key={item.id}>
         <Link2 size={16} aria-hidden="true" />
         <span>{item.title}{item.reference && <span className="card-key">{item.reference.label}</span>}<small>{sourceName(item.source)} · {item.status}</small></span>
-        <WaitButton variant="outline" size="sm" aria-label={`Link ${item.title}`} busy={busy} disabled={links === null} onClick={() => change(item.id, false)}>Link</WaitButton>
+        <WaitButton variant="outline" size="sm" aria-label={`Link ${item.title}`} busy={busy} disabled={links.value === null} onClick={() => change(item.id, false)}>Link</WaitButton>
       </div>)}
-      {available !== null && choices.length === 0 && <p className="work-items__context-note">{search ? 'No matching work items.' : 'No other work items to link.'}</p>}
+      {available.value !== null && choices.length === 0 && <p className="work-items__context-note">{search ? 'No matching work items.' : 'No other work items to link.'}</p>}
       {choices.length > 20 && <p className="work-items__context-note">Search to narrow {choices.length} work items.</p>}
     </div>}
   </section>;
