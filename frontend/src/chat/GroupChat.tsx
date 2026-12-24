@@ -19,6 +19,7 @@ import { Button, ChannelAvatar } from '@shifting/ui/slate';
 import type { GitHubReference } from '../githubReference';
 import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
 import { RenameField, RowMenu, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
+import { AskedDialog, type Asked } from './AskedDialog';
 import { PinsPanel, SearchPanel } from './Beside';
 import { NewTopic } from './ChatDialogs';
 import { useChat, useChatAct } from './chatStore';
@@ -31,7 +32,7 @@ import { linksOf, topicAbout } from './links';
 import { calls, cleaned, routeOf, topicsOf } from './model';
 import { usePreview, usePreviews } from './previews';
 import { useFindHere } from './search';
-import { AskedDialog, Talk, type Asked } from './Talk';
+import { Talk } from './Talk';
 import { useWaitingFiles } from './waitingFiles';
 
 /** One topic of a group, under the strip of all its topics; beside it a thread, or who is in the group. */

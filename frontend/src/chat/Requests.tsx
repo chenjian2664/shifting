@@ -18,12 +18,12 @@ import { ago } from '@shifting/ui/relativeTime';
 import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { RowMenu, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
+import { AskedDialog, type Asked } from './AskedDialog';
 import { useChat, useChatAct } from './chatStore';
 import { BackToChats, blocking, RequestButtons } from './DirectChat';
 import { canReport, chatRoute, inCommon, keptWords, messageRequests, other, person } from './model';
 import { openProfile, PersonCard } from './PersonCard';
 import { Kept, ReportDialog, type Reported } from './Report';
-import { AskedDialog, type Asked } from './Talk';
 
 /** Who asks to be your friend, who writes without being one, and whom you asked; the person picked shows beside them. */
 export default function Requests() {

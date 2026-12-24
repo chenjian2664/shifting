@@ -17,10 +17,10 @@ import { filesKey, type ChatFile } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import { useModalDialog } from '../useModalDialog';
 import { fileSize } from '../WebDownloads';
+import { AskedDialog } from './AskedDialog';
 import { useChat, useChatAct } from './chatStore';
 import { FileIcon, FileName, SmallPicture } from './Files';
 import { dayLabel } from './model';
-import { AskedDialog } from './Talk';
 
 /** Everything you sent that takes room on the server, the largest first; what you delete here goes for everyone. */
 export default function SentFiles({ onClose }: { onClose: () => void }) {

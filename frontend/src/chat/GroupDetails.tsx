@@ -19,11 +19,11 @@ import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { Segmented } from '../settings/primitives';
 import { RowMenu, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
+import { AskedDialog, type Asked } from './AskedDialog';
 import { AddPeople } from './ChatDialogs';
 import { useChat, useChatAct } from './chatStore';
 import { chatRoute, groupLink } from './model';
 import { openProfile } from './PersonCard';
-import { AskedDialog, type Asked } from './Talk';
 
 /** Who is in a group, and what an admin does about it: add and remove people, name admins, and give out a link. */
 export default function GroupDetails({ group, you, admin, onClose }: { group: ChatGroup; you: number; admin: boolean; onClose: () => void }) {

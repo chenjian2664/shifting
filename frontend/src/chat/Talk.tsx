@@ -19,7 +19,6 @@ import { Button, Message, MessageAction, MessageActions, MessageDivider, Message
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { AttachButton } from '../agents/AddWork';
 import Avatar from '../Avatar';
-import { ConfirmDialog } from '../ConfirmDialog';
 import Composer from '../Composer';
 import { errorMessage } from '../errorMessage';
 import { keptMap } from '../home/keptMap';
@@ -28,6 +27,7 @@ import { REACTION_CHOICES } from '../pulls/PullReactions';
 import UserAvatar from '../UserAvatar';
 import { fileSize } from '../WebDownloads';
 import { RowMenu, useAnchoredPopover, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
+import { AskedDialog, type Asked } from './AskedDialog';
 import { useChat, useChatAct } from './chatStore';
 import { copyPicture, FileIcon, FileName, MessageFiles, sharedFile, SmallPicture, useCovered } from './Files';
 import { GitHubReplyLine } from './githubReplies';
@@ -53,8 +53,6 @@ const FOLLOWED = 3;
 /** This many messages are drawn at first, and as many more each time: a busy chat holds thousands by the end of a day, and drawing all took a second. */
 const DRAWN = 100;
 const NO_MESSAGES: ChatMessage[] = [];
-
-export type Asked = { title: string; body: string; confirm: string; action: ChatAction };
 
 /** What people wrote and the box for the next words: in a direct chat, a group's topic, or, given `under`, the thread of that message. */
 export function Talk({ name, conversation, githubID, under, empty, instead, people, admin = false, deleting, openThread, onThread, onSent, end, placeholder = `Message ${name}` }: {
@@ -373,12 +371,6 @@ function PinBar({ pins, whyKept, onOpen }: { pins: ChatPin[]; whyKept: (message:
     <Pin size={14} aria-hidden="true" /><span className="chat-muted">Pinned</span><span className="chat-cut">{whyKept(message) ?? wordsOf(message)}</span>
     {pins.length > 1 && <span className="chat-pin__at chat-muted chat-small">{at + 1} of {pins.length}</span>}
   </button>;
-}
-
-/** Asks before doing what can't be taken back with one click. */
-export function AskedDialog({ asked, act, onClose }: { asked: Asked | null; act: (action: ChatAction) => Promise<boolean>; onClose: () => void }) {
-  return asked !== null && <ConfirmDialog title={asked.title} confirmLabel={asked.confirm} destructive onCancel={onClose}
-    onConfirm={() => { onClose(); void act(asked.action); }}>{asked.body}</ConfirmDialog>;
 }
 
 /** Where the New line goes: over what you hadn't read as you opened the chat, or what came while another app was in front. */

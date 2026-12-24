@@ -18,13 +18,13 @@ import { plural, shortDate } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
 import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
+import { AskedDialog, type Asked } from './AskedDialog';
 import { useChat, useChatAct } from './chatStore';
 import { BackToChats } from './DirectChat';
 import { Cover, FileIcon, FileName, SmallPicture } from './Files';
 import { dayLabel, listTime, topicShort } from './model';
 import { openProfile, PersonCard } from './PersonCard';
 import { REASONS } from './Report';
-import { AskedDialog, type Asked } from './Talk';
 import { fileSize } from '../WebDownloads';
 
 /** Where what's reported was, as far as an admin may know. */

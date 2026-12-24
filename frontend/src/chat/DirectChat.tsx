@@ -17,6 +17,7 @@ import type { ChatAction, RemoteGitHubUser } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { RowMenu, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
+import { AskedDialog, type Asked } from './AskedDialog';
 import { PinsPanel, SearchPanel } from './Beside';
 import { useChat, useChatAct } from './chatStore';
 import InThisChat from './InThisChat';
@@ -24,7 +25,7 @@ import { canReport, conversationWith, inCommon, person } from './model';
 import { openProfile, useProfile } from './PersonCard';
 import { ReportDialog } from './Report';
 import { useFindHere } from './search';
-import { AskedDialog, Talk, type Asked } from './Talk';
+import { Talk } from './Talk';
 
 /** One conversation with a person: who they are, and what you both wrote. */
 export default function DirectChat({ githubID }: { githubID: number }) {
