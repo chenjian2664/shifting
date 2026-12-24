@@ -61,12 +61,16 @@ const IN_CHAT = { earlier: 'Loading earlier messages…', latest: 'Latest messag
 const IN_MEMO: typeof IN_CHAT = { earlier: 'Loading earlier notes…', latest: 'Latest notes', drop: 'Drop to add to your memo', goes: 'Goes with your note', send: 'Add to your memo', hint: 'Enter to add', edit: 'Edit note' };
 
 /** What people wrote and the box for the next words: in a direct chat, a group's topic, your memo, or, given `under`, the thread of that message. */
-export function Talk({ name, conversation, githubID, under, empty, instead, people, admin = false, deleting, openThread, onThread, onSent, end, placeholder = `Message ${name}` }: {
+export function Talk({ name, conversation, githubID, topicID, early = false, under, empty, instead, people, admin = false, deleting, openThread, onThread, onSent, end, placeholder = `Message ${name}` }: {
   /** Who or what it's with, as the log and the box say it. */
   name: string;
   conversation: ChatConversation | undefined;
   /** Whom a first message goes to, before there's a conversation. */
   githubID?: number;
+  /** The topic it's in, before anything is known of it. */
+  topicID?: string;
+  /** Nothing is known of it yet, so what's written waits in the box. */
+  early?: boolean;
   under?: ChatMessage;
   empty: ReactNode;
   /** Stands in the box's place, saying why there's none. */
@@ -90,7 +94,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
   const now = Date.now();
   const own = conversation?.memo === true;
   const say = own ? IN_MEMO : IN_CHAT;
-  const kept = under?.id ?? (githubID === undefined ? conversation?.id ?? '' : String(githubID));
+  const kept = under?.id ?? topicID ?? (githubID === undefined ? conversation?.id ?? '' : String(githubID));
   const [draft, setDraft] = useState(() => drafts.get(kept) ?? '');
   const [replyTo, setReplyTo] = useState<LogRow['message'] | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -356,15 +360,15 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
         value={typed} onChange={event => { type(event.target.value); picker.follow(event.target); }} onBlur={picker.close} {...picker.inputProps} notice={picker.list}
         onKeyDown={event => { if (!picker.keyDown(event) && event.key === 'Escape' && (editing !== null || replyTo !== null)) { event.preventDefault(); setEditing(null); setReplyTo(null); } }}
         onPaste={event => { const pasted = room === undefined ? [] : pastedFiles(event.clipboardData); if (pasted.length > 0) { event.preventDefault(); add(pasted); } }}
-        add={room !== undefined && editing === null && <AttachButton title="Add pictures or files (⌘U)" enabled onAttach={() => picks.current?.click()} />}
-        onSubmit={submit} submitEnabled={over <= 0 && (editing !== null ? text !== '' : (text !== '' || files.length > 0) && files.every(file => file.ready !== null))} submitLabel={editing === null ? say.send : 'Save'} submitTitle={`${editing === null ? say.send : 'Save'} (Enter)`}
+        add={(early || room !== undefined) && editing === null && <AttachButton title="Add pictures or files (⌘U)" enabled={!early} onAttach={() => picks.current?.click()} />}
+        onSubmit={submit} submitEnabled={!early && over <= 0 && (editing !== null ? text !== '' : (text !== '' || files.length > 0) && files.every(file => file.ready !== null))} submitLabel={editing === null ? say.send : 'Save'} submitTitle={`${editing === null ? say.send : 'Save'} (Enter)`}
         header={<>{(editing !== null || replyTo !== null) && <div className="chat-quote chat-quote--composer">
           <span className="chat-two"><span>{editing === null ? `Reply to ${replyTo?.from.id === you.id ? 'yourself' : replyTo?.from.login}` : say.edit}</span>
             <span className="chat-cut">{wordsOf(replyTo ?? byID.get(editing?.id ?? '') ?? { text: '' })}</span></span>
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Cancel" title="Cancel (Esc)" onClick={() => { setEditing(null); setReplyTo(null); }}><X size={16} aria-hidden="true" /></Button>
         </div>}{editing === null && files.length > 0 && <Waiting files={files} label={say.goes} onLeaveOut={id => { leaveOut(kept, id); setTroubles([]); input.current?.focus(); }} />}</>}
         end={over > 0 ? <span className="chat-error chat-small" role="status">Too long by {plural(over, 'character')}</span>
-          : end ?? <span className="chat-muted chat-small">{say.hint}{under === undefined && <>{people !== undefined && ' · @ names someone'} · # links a pull request or issue</>}</span>} />}
+          : end ?? <span className="chat-muted chat-small">{!early && say.hint}{under === undefined && <>{people !== undefined && ' · @ names someone'}{!early && ' · '}# links a pull request or issue</>}</span>} />}
       <input ref={picks} type="file" multiple hidden aria-label="Pictures and files" onChange={event => { add([...event.target.files ?? []]); event.target.value = ''; }} />
     </div>
     {dropping && <div className="chat-drop"><ImagePlus size={20} aria-hidden="true" /><b>{say.drop}</b><span className="chat-muted">Pictures and files, up to 20 MB each</span></div>}

@@ -26,6 +26,7 @@ import { openProfile, useProfile } from './PersonCard';
 import { ReportDialog } from './Report';
 import { useFindHere } from './search';
 import { Talk } from './Talk';
+import { useComing } from './useComing';
 
 /** One conversation with a person: who they are, and what you both wrote. */
 export default function DirectChat({ githubID }: { githubID: number }) {
@@ -38,9 +39,13 @@ export default function DirectChat({ githubID }: { githubID: number }) {
   const [reporting, setReporting] = useState(false);
   const [side, setSide] = useState<'search' | 'pins' | null>(null);
   const { act, error } = useChatAct();
+  const coming = useComing();
   useFindHere(() => { if (conversation !== undefined) setSide('search'); });
 
-  if (who === null) return <ChatPane label="Chat">{!state.catching && state.people !== null && <p className="chat-none">This person isn’t on this server.</p>}</ChatPane>;
+  if (who === null) {
+    if (coming === null) return <ChatPane label="Chat"><p className="chat-none">This person isn’t on this server.</p></ChatPane>;
+    return earlyChat('Chat', <Talk key={githubID} early name="this person" conversation={undefined} githubID={githubID} placeholder="Message" empty={coming} deleting="" />);
+  }
   const { login } = who.github;
   const friend = state.people?.friends.some(each => each.github.id === githubID) === true;
   const blocked = state.people?.blocked.some(each => each.github.id === githubID) === true;
@@ -65,7 +70,7 @@ export default function DirectChat({ githubID }: { githubID: number }) {
         onClick={event => setMenu(menu === null ? { label: 'Chat', items: chatItems, anchor: event.currentTarget } : null)}><Ellipsis size={16} aria-hidden="true" /></Button>
     </header>
     {error !== null && <p className="chat-error chat-head__error" role="alert">{error}</p>}
-    <Talk name={login} conversation={conversation} githubID={githubID} empty={`No messages with ${login} yet.`} deleting={`It goes for ${login} too.`}
+    <Talk key={githubID} name={login} conversation={conversation} githubID={githubID} empty={coming ?? `No messages with ${login} yet.`} deleting={`It goes for ${login} too.`}
       instead={blocked ? <div className="chat-note chat-note--row">You blocked {login}.<Button type="button" variant="outline" size="sm" onClick={() => void act({ kind: 'unblock', githubID })}>Unblock</Button></div>
         : conversation?.status === 'request' ? <div className="chat-note chat-note--row"><span>{login} isn’t a friend. They don’t know you’ve seen this until you accept.</span><RequestButtons id={conversation.id} act={act} /></div>
           : conversation?.status === 'waiting' ? <p className="chat-note">You can write more once {login} accepts your message.</p> : undefined} />
@@ -106,6 +111,12 @@ export const blocking = ({ id, login }: RemoteGitHubUser): Asked => ({ title: `B
 export function BackToChats() {
   return <a className="chat-back" href="#/chats" aria-label="All chats" title="All chats"><ChevronLeft size={20} aria-hidden="true" /></a>;
 }
+
+/** A chat nothing is known of yet. Its box is the one the chat goes on with, found again by its key, so what's typed meanwhile stays where it is. */
+export const earlyChat = (label: string, talk: ReactNode): ReactNode => <><ChatPane label={label}>
+  <header className="chat-head"><BackToChats /><div className="chat-two"><h2>{label}</h2></div></header>
+  {talk}
+</ChatPane></>;
 
 export function ChatPane({ label, children }: { label: string; children: ReactNode }) {
   return <section className="chat-pane" aria-label={label}>{children}</section>;

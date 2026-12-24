@@ -21,6 +21,8 @@ let state = NO_CHAT;
 /** The last update held; null until main said where it stands, while `early` keeps what comes meanwhile. */
 let held: number | null = null;
 let early: ChatUpdate[] = [];
+/** Why main couldn't say where it stands. */
+let unread: string | null = null;
 let started = false;
 const { subscribe: listen, notify } = createListeners();
 
@@ -34,21 +36,26 @@ function take(update: ChatUpdate): void {
   }
 }
 
+/** Asks main where it stands: once as the window first shows any of it, and again where that failed. */
+export async function readChat(): Promise<void> {
+  try {
+    const snapshot = await window.bridge.getChat();
+    held = snapshot.number;
+    state = snapshot.state;
+    unread = null;
+    for (const update of early) take(update);
+    early = [];
+  }
+  catch (failure) { unread = errorMessage(failure); }
+  notify();
+}
+
 function subscribe(listener: () => void): () => void {
   const stop = listen(listener);
   if (!started) {
     started = true;
     // A window whose bridge has no chat (a test's, say) shows none.
-    Promise.resolve().then(() => {
-      window.bridge.onChat(take);
-      return window.bridge.getChat();
-    }).then(snapshot => {
-      held = snapshot.number;
-      state = snapshot.state;
-      for (const update of early) take(update);
-      early = [];
-      notify();
-    }).catch(() => undefined);
+    Promise.resolve().then(() => { window.bridge.onChat(take); return readChat(); }).catch(() => undefined);
   }
   return stop;
 }
@@ -57,6 +64,8 @@ function subscribe(listener: () => void): () => void {
 export function useChat<T>(select: (state: ChatState) => T): T {
   return useSyncExternalStore(subscribe, () => select(state), () => select(NO_CHAT));
 }
+
+export const useChatUnread = (): string | null => useSyncExternalStore(subscribe, () => unread, () => null);
 
 /** The message sent under `id` once the server has it; null when it was taken off the outbox instead. */
 export function whenSent(id: string): Promise<ChatMessage | null> {

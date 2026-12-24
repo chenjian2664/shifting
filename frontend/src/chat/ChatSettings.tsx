@@ -27,6 +27,7 @@ import { saveChatSettings, useChat } from './chatStore';
 import { inCommon } from './model';
 import SentFiles from './SentFiles';
 import { ServerRow } from './ServerRow';
+import { useComing } from './useComing';
 import '../css/chat.css';
 
 const WHO = [{ value: 'friends', label: 'Friends only' }, { value: 'shared', label: 'Friends and shared repositories' }, { value: 'anyone', label: 'Anyone on this server' }] as const;
@@ -35,6 +36,7 @@ const ASKERS = [{ value: 'shared', label: 'People who share a repository' }, { v
 /** Settings → Chat: your server, who can reach you there, and what notifies you. */
 export default function ChatSettings() {
   const { link, people } = useChat(state => state);
+  const coming = useComing();
   const [status, setStatus] = useState<RemoteServerStatus | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [sentOpen, setSentOpen] = useState(false);
@@ -67,6 +69,7 @@ export default function ChatSettings() {
       {sentOpen && <SentFiles onClose={() => setSentOpen(false)} />}
       <p className="setw-footnote">Only members of this server can reach you. It keeps your messages, so a new device shows them all, and whoever runs it can read them.</p>
     </>}
+    {people === null && (link === 'unknown' || link === 'connecting' || link === 'connected') && coming}
     {people !== null && <>
       <h2 className="setw-section">Privacy</h2>
       <SettingsCard>

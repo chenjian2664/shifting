@@ -13,7 +13,7 @@
  */
 
 /* What could not be read, or what is not there: one shape for a whole page and one line for a part of it. */
-.slate-state { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: clamp(var(--space-8), 14vh, 120px) var(--space-6) var(--space-8); text-align: center; animation: appear var(--fade-in); }
+.slate-state { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: clamp(var(--space-8), 14vh, 120px) var(--space-6) var(--space-8); color: var(--foreground); text-align: center; animation: appear var(--fade-in); }
 .slate-state__icon { display: grid; width: 32px; height: 32px; place-items: center; margin-bottom: var(--space-1-5); border-radius: var(--radius-md); background: var(--muted); color: var(--muted-foreground); }
 .slate-state__icon.is-failed { background: var(--warning-subtle); color: var(--warning-text); }
 .slate-state__words { display: contents; overflow-wrap: anywhere; }

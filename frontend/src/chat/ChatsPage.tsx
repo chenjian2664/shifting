@@ -40,11 +40,11 @@ import '../css/chat.css';
  */
 export default function ChatsPage({ onSetUp }: { onSetUp?: () => void }) {
   const link = useChat(state => state.link);
-  const unnamed = useChat(state => state.link === 'connected' && state.people === null);
+  const friends = useChat(state => state.people?.friends);
+  const account = useNameless();
   const target = CHAT_ROUTE.exec(useHash())?.[1];
   const [asking, setAsking] = useState<'friend' | 'group' | 'link' | null>(null);
   const close = useCallback(() => setAsking(null), []);
-  const friends = useChat(state => state.people?.friends);
   const wasOff = useRef(false);
   // Turned on while this page shows, it opens the chat with whoever gave this person their code: their one friend from the start.
   useEffect(() => {
@@ -54,14 +54,20 @@ export default function ChatsPage({ onSetUp }: { onSetUp?: () => void }) {
       if (friends.length === 1 && target === undefined) window.location.hash = chatRoute(friends[0].github);
     }
   }, [link, friends, target]);
-  if (link === 'unknown') return null;
   if (link === 'off') return <TurnOnChat />;
   if (link === 'unsupported') return <p className="chat-none">Your server is too old for chat. Its admin updates it to the latest version.</p>;
   if (link === 'suspended') return <Suspended />;
-  if (unnamed) return <Unnamed />;
+  if (account !== null) {
+    if (account.connectsGitHub === true) return <TurnOnChat />;
+    const page = pageName(cloudServer());
+    return <div className="chat-none">
+      <p>Chat needs your GitHub username. {account.admin ? `Add it beside your email in Settings → ${page}.` : `Ask an admin of ${nameOf(account.host)} to add it.`}</p>
+      {account.admin && <Button type="button" onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>Open {page}</Button>}
+    </div>;
+  }
   return <FromChat.Provider value><div className="chat-page">
     <ChatList target={target} onAdd={() => setAsking('friend')} onNewGroup={() => setAsking('group')} onJoin={() => setAsking('link')} onSetUp={onSetUp} />
-    {target === undefined ? <ChatPane label="Chat"><p className="chat-none"><MessageSquare size={20} aria-hidden="true" />Pick a chat</p></ChatPane>
+    {target === undefined ? <ChatPane label="Chat">{friends !== undefined && <p className="chat-none"><MessageSquare size={20} aria-hidden="true" />Pick a chat</p>}</ChatPane>
       : target === 'memo' ? <MemoChat /> : target === 'requests' ? <Requests /> : target === 'reports' ? <Reports /> : target.startsWith('topic/') ? <GroupChat topicID={target.slice('topic/'.length)} />
         : target.startsWith('join/') ? <JoinGroup code={target.slice('join/'.length)} /> : <DirectChat key={target} githubID={Number(target)} />}
     {asking === 'friend' && <AddFriend onClose={close} />}
@@ -79,17 +85,12 @@ function Suspended() {
   </div>;
 }
 
-/** Connected, but the server doesn't know who this person is on GitHub, so nobody could find them. */
-function Unnamed() {
+/** The account of someone connected whom the server doesn't know on GitHub, so nobody could find them; null for everyone else, and until that's known. */
+function useNameless(): (NonNullable<RemoteServerStatus['account']> & { host: string }) | null {
+  const quiet = useChat(state => state.link === 'connected' && state.people === null);
   const [status, setStatus] = useState<RemoteServerStatus | null>(null);
-  usePoll(() => window.bridge.getRemoteServer(), 5_000, setStatus);
-  if (status?.account === undefined || status.account.github !== undefined) return null;
-  if (status.account.connectsGitHub === true) return <TurnOnChat />;
-  const page = pageName(cloudServer());
-  return <div className="chat-none">
-    <p>Chat needs your GitHub username. {status.account.admin ? `Add it beside your email in Settings → ${page}.` : `Ask an admin of ${nameOf(status.host)} to add it.`}</p>
-    {status.account.admin && <Button type="button" onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>Open {page}</Button>}
-  </div>;
+  usePoll(() => window.bridge.getRemoteServer(), quiet ? 5_000 : null, setStatus);
+  return quiet && status?.account !== undefined && status.account.github === undefined ? { ...status.account, host: status.host } : null;
 }
 
 /** A clicked notification opens its chat, and a group's link, sent as `join/` and its code, that group's page, from wherever the window is. */

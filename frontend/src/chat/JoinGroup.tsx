@@ -14,16 +14,18 @@
 import { useEffect } from 'react';
 import { Link, ShieldCheck, UsersRound } from 'lucide-react';
 import { plural, shortDate } from '@shifting/ui/displayText';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { useChat, useChatAct } from './chatStore';
 import { BackToChats, ChatPane } from './DirectChat';
 import { routeOf } from './model';
+import { useComing } from './useComing';
 
 /** The group behind a link, before joining it. A link to a group you're in opens the group. */
 export default function JoinGroup({ code }: { code: string }) {
   const state = useChat(all => all);
   const { act, error } = useChatAct();
+  const coming = useComing();
   const ready = state.link === 'connected' && !state.catching;
   useEffect(() => { if (ready) void act({ kind: 'look', code }); }, [act, code, ready]);
   const looked = state.looked?.code === code ? state.looked : null;
@@ -37,6 +39,7 @@ export default function JoinGroup({ code }: { code: string }) {
     <div className="chat-join">
       <BackToChats />
       {error !== null && <p className="chat-error" role="alert">{error}</p>}
+      {looked === null && error === null && (coming ?? <Loading>Looking up the link…</Loading>)}
       {looked !== null && invite === undefined && <><h1>This link doesn’t work</h1><p className="chat-muted">It may have ended or been used up, or it’s for a group on another server. Ask whoever sent it for a new one.</p>
         <Button type="button" variant="outline" onClick={() => { window.location.hash = '#/chats'; }}>All chats</Button></>}
       {invite !== undefined && open === undefined && <>

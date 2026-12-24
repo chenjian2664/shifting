@@ -286,6 +286,7 @@ a.chat-note:hover { background-image: linear-gradient(var(--hover) 0 0); }
 /* Requests */
 :is(.chat-requests, .chat-reports__head) > .chat-title { display: flex; align-items: center; gap: var(--space-1-5); }
 .chat-requests { display: flex; flex: 1; flex-direction: column; gap: var(--space-4); min-width: 0; overflow: auto; padding: var(--space-6) var(--space-8); }
+.chat-requests > .slate-loading { padding: 0; }
 :is(.chat-requests, .chat-on, .chat-cloud) h1 { font-size: var(--font-size-h3); font-weight: var(--font-weight-semibold); line-height: 32px; }
 .chat-group { display: flex; min-width: 0; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; border: 0; }
 .chat-group > legend { float: left; padding: 0; }

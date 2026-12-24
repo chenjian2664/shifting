@@ -25,6 +25,7 @@ import { Cover, FileIcon, FileName, SmallPicture } from './Files';
 import { dayLabel, listTime, topicShort } from './model';
 import { openProfile, PersonCard } from './PersonCard';
 import { REASONS } from './Report';
+import { useComing } from './useComing';
 import { fileSize } from '../WebDownloads';
 
 /** Where what's reported was, as far as an admin may know. */
@@ -46,6 +47,7 @@ export default function Reports() {
   const people = useChat(state => state.people);
   const you = useChat(state => Object.values(state.conversations)[0]?.members[0]?.github.id);
   const { act, error } = useChatAct();
+  const coming = useComing();
   const [picked, setPicked] = useState<string | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const { waiting, done } = people?.reports ?? { waiting: [], done: [] };
@@ -59,7 +61,7 @@ export default function Reports() {
     <section className="chat-requests" aria-label="Reports">
       <div className="chat-reports__head"><div className="chat-title"><BackToChats /><h1>Reports</h1></div><span className="chat-muted">You see only the message and the 5 before it.</span></div>
       {error !== null && <p className="chat-error" role="alert">{error}</p>}
-      {waiting.length === 0 && <p className="chat-muted">No report is waiting.</p>}
+      {waiting.length === 0 && (coming ?? <p className="chat-muted">No report is waiting.</p>)}
       {waiting.length > 0 && <div className="chat-group">
         <h2>Waiting <span className="chat-muted">{waiting.length}</span></h2>
         {waiting.map(report => <article key={report.id} className="chat-request" data-picked={report === chosen ? '' : undefined}>

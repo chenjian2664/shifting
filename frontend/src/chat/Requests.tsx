@@ -24,11 +24,13 @@ import { BackToChats, blocking, RequestButtons } from './DirectChat';
 import { canReport, chatRoute, inCommon, keptWords, messageRequests, other, person } from './model';
 import { openProfile, PersonCard } from './PersonCard';
 import { Kept, ReportDialog, type Reported } from './Report';
+import { useComing } from './useComing';
 
 /** Who asks to be your friend, who writes without being one, and whom you asked; the person picked shows beside them. */
 export default function Requests() {
   const state = useChat(all => all);
   const { act, error } = useChatAct();
+  const coming = useComing();
   const [picked, setPicked] = useState<number | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [menu, setMenu] = useState<OpenRowMenu | null>(null);
@@ -55,7 +57,7 @@ export default function Requests() {
     <section className="chat-requests" aria-label="Requests">
       <div className="chat-title"><BackToChats /><h1>Requests</h1></div>
       {error !== null && <p className="chat-error" role="alert">{error}</p>}
-      {everyone.length === 0 && <p className="chat-muted">Nobody’s waiting.</p>}
+      {everyone.length === 0 && (coming ?? <p className="chat-muted">Nobody’s waiting.</p>)}
       {incoming.length > 0 && <div className="chat-group">
         <h2>Friend requests <span className="chat-muted">{incoming.length}</span></h2>
         {incoming.map(({ id, person: { github, shared }, note, askedAt, offensive }) => box(id, github, [inCommon(shared), ago(askedAt)],

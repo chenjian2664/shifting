@@ -23,6 +23,7 @@ import { memoOf } from './model';
 import { EmptyMemo, MemoTile } from './Notes';
 import { useFindHere } from './search';
 import { Talk } from './Talk';
+import { useComing } from './useComing';
 
 /** A long memo comes a page at a time, no faster than the server answers one person. */
 const PAGE_MS = 300;
@@ -31,7 +32,7 @@ const PAGE_MS = 300;
 export default function MemoChat() {
   const memo = useChat(memoOf);
   const connected = useChat(state => state.link === 'connected' && !state.catching);
-  const starting = useChat(state => state.catching || state.people === null);
+  const coming = useComing();
   const [side, setSide] = useState<'search' | 'pins' | null>(null);
   useFindHere(() => { if (memo !== undefined) setSide('search'); });
   // All of it comes here: the server can't look for a word in it, or tell a picture from a file.
@@ -44,7 +45,10 @@ export default function MemoChat() {
     return () => clearTimeout(timer);
   }, [id, older]);
 
-  if (memo === undefined) return <ChatPane label="Memo">{!starting && <p className="chat-none">Your memo isn’t on this server.</p>}</ChatPane>;
+  if (memo === undefined) return <ChatPane label="Memo">{coming === null ? <p className="chat-none">Your memo isn’t on this server.</p> : <>
+    <header className="chat-head"><BackToChats /><MemoTile /><div className="chat-two"><h2>Memo</h2></div></header>
+    <div className="chat-none">{coming}</div>
+  </>}</ChatPane>;
   return <><ChatPane label="Memo">
     <header className="chat-head">
       <BackToChats />
@@ -52,7 +56,7 @@ export default function MemoChat() {
       <div className="chat-two"><h2>Memo</h2><WhoOpensIt /></div>
       <BesideButtons side={side} onSide={setSide} own />
     </header>
-    <Talk name="your memo" conversation={memo} placeholder="Write a note, or drop anything here" empty={starting || memo.loading ? null : <EmptyMemo />} deleting="It goes from all your devices." />
+    <Talk name="your memo" conversation={memo} placeholder="Write a note, or drop anything here" empty={coming ?? (memo.loading ? null : <EmptyMemo />)} deleting="It goes from all your devices." />
   </ChatPane>
   {side === 'search' ? <SearchPanel within={memo.id} own={memo} onClose={() => setSide(null)} />
     : side === 'pins' ? <PinsPanel conversation={memo} onClose={() => setSide(null)} /> : <InThisChat conversation={memo} />}</>;

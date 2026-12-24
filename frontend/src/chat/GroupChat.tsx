@@ -23,7 +23,7 @@ import { AskedDialog, type Asked } from './AskedDialog';
 import { PinsPanel, SearchPanel } from './Beside';
 import { NewTopic } from './ChatDialogs';
 import { useChat, useChatAct } from './chatStore';
-import { BackToChats, BesideButtons, ChatPane, keepItems } from './DirectChat';
+import { BackToChats, BesideButtons, ChatPane, earlyChat, keepItems } from './DirectChat';
 import { replyOnGitHub, threadStart } from './githubReplies';
 import GroupDetails from './GroupDetails';
 import InThisChat from './InThisChat';
@@ -33,6 +33,7 @@ import { calls, cleaned, routeOf, topicsOf } from './model';
 import { usePreview, usePreviews } from './previews';
 import { useFindHere } from './search';
 import { Talk } from './Talk';
+import { useComing } from './useComing';
 import { useWaitingFiles } from './waitingFiles';
 
 /** One topic of a group, under the strip of all its topics; beside it a thread, or who is in the group. */
@@ -48,11 +49,13 @@ export default function GroupChat({ topicID }: { topicID: string }) {
   const [renaming, setRenaming] = useState<{ id: string; name: string; label: string; anchor: HTMLElement } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const { act, error } = useChatAct();
+  const coming = useComing();
   useFindHere(() => setSide('search'));
   const people = useMemo(() => group?.people.map(each => each.github), [group?.people]);
 
   if (topic?.topic === undefined || group === undefined) {
-    return <ChatPane label="Group">{!state.catching && state.people !== null && <div className="chat-none"><p>You aren’t in this group, or you hid this topic.</p><a href="#/chats">All chats</a></div>}</ChatPane>;
+    if (coming === null) return <ChatPane label="Group"><div className="chat-none"><p>You aren’t in this group, or you hid this topic.</p><a href="#/chats">All chats</a></div></ChatPane>;
+    return earlyChat('Group', <Talk key={topicID} early name="this group" conversation={undefined} topicID={topicID} placeholder="Message" empty={coming} deleting="" />);
   }
   const you = topic.members[0].github.id;
   const admin = group.people.some(each => each.github.id === you && each.admin);
@@ -92,7 +95,7 @@ export default function GroupChat({ topicID }: { topicID: string }) {
     </nav>
     {error !== null && <p className="chat-error chat-head__error" role="alert">{error}</p>}
     <Talk key={topic.id} name={topicAbout(name)?.short ?? name} conversation={topic} people={people} admin={admin} deleting="It goes for everyone in the group." openThread={under?.id}
-      empty={general ? 'No messages yet.' : 'No messages about this yet.'} placeholder={`Message ${general ? group.name : topicAbout(name)?.short ?? name}`}
+      empty={coming ?? (general ? 'No messages yet.' : 'No messages about this yet.')} placeholder={`Message ${general ? group.name : topicAbout(name)?.short ?? name}`}
       onThread={id => { const thread = find(id); if (thread !== undefined) setSide({ topic: topic.id, thread, from: side === 'search' ? side : opened?.from ?? null }); }} />
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
     <AskedDialog asked={asked} act={act} onClose={() => setAsked(null)} />

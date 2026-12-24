@@ -13,20 +13,21 @@
  */
 import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { ChevronRight, Flag, Link, ListChecks, Plus, SquarePen, UserPlus, UsersRound } from 'lucide-react';
-import { Button, ChannelAvatar, ConversationItem } from '@shifting/ui/slate';
+import { Button, ChannelAvatar, ConversationItem, Loading } from '@shifting/ui/slate';
 import { MOST_TEXT, type ChatConversation, type ChatHit } from '@shifting/remote/contracts';
 import { plural } from '@shifting/ui/displayText';
 import Avatar from '../Avatar';
 import { errorMessage } from '../errorMessage';
 import { Segmented } from '../settings/primitives';
 import { RowMenu, type OpenRowMenu } from '../WorkRowMenu';
-import { useChat, useChatAct } from './chatStore';
+import { useChat, useChatAct, useChatUnread } from './chatStore';
 import { hideItem, keepItems } from './DirectChat';
 import { jumpToHit } from './jump';
 import { chatList, chatRoute, cleaned, friendsWithout, inCommon, keptWords, listTime, MEMO_ROUTE, memoOf, memoPreview, messageRequests, other, placeOf, preview, REPORTS_ROUTE, REQUESTS_ROUTE, routeOf, type ListedChat, type ListFilter } from './model';
 import { MemoTile } from './Notes';
 import { topicAbout } from './links';
 import { excerpt, FindField, Marked, rowKeys, useSearch } from './search';
+import { useComing } from './useComing';
 import { useNear } from './useNear';
 import { addToMemo, useAdding } from './waitingFiles';
 
@@ -42,6 +43,8 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin, onSetUp }:
   const [picked, setPicked] = useState<string | null>(null);
   const [menu, setMenu] = useState<OpenRowMenu | null>(null);
   const { act, error } = useChatAct();
+  const unread = useChatUnread();
+  const coming = useComing();
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -56,6 +59,7 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin, onSetUp }:
   const chats = picking ? [] : chatList(state, finding ? 'all' : show, typed);
   const pinned = finding ? [] : chats.filter(({ conversation }) => conversation.pinned);
   const friends = picking || finding ? friendsWithout(picking ? { ...state, conversations: {} } : state, typed) : [];
+  const none = chats.length === 0 && friends.length === 0 && found.hits.length === 0 && !(finding && showsMemo) && !found.waiting && found.trouble === null;
   const done = () => { setPicking(false); setTyped(''); setPicked(null); };
   const openGroup = target?.startsWith('topic/') ? state.conversations[target.slice('topic/'.length)]?.topic?.group : undefined;
   const chat = ({ conversation, name, group, latest, unread, named }: ListedChat) => {
@@ -124,7 +128,9 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin, onSetUp }:
       {found.hits.length > 0 && <><div className="chat-list__label">Messages</div>{found.hits.map(hit)}</>}
       {found.trouble !== null && <p className="chat-list__none" role="alert">{found.trouble}</p>}
       <div ref={end} />
-      {chats.length === 0 && friends.length === 0 && found.hits.length === 0 && !(finding && showsMemo) && !found.waiting && found.trouble === null && state.people !== null && !state.catching && <p className="chat-list__none">
+      {/* What's open beside the list says itself why it can't be read. */}
+      {none && coming !== null && (unread === null ? <Loading>Loading your chats…</Loading> : target === undefined && coming)}
+      {none && coming === null && <p className="chat-list__none">
         {finding ? 'No chat or message has these words.' : typed.trim() !== '' ? 'Nobody by that name.' : picking ? 'No friends here yet.' : show === 'unread' ? 'Nothing unread.' : show === 'groups' ? 'You’re in no group yet.' : 'No chats yet.'}
         {show === 'groups' && !picking ? <Button type="button" variant="outline" size="sm" onClick={onNewGroup}><UsersRound size={14} aria-hidden="true" />New group</Button>
           : show !== 'unread' && <Button type="button" variant="outline" size="sm" onClick={onAdd}><UserPlus size={14} aria-hidden="true" />Add a friend</Button>}
