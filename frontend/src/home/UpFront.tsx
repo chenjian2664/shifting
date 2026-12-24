@@ -20,7 +20,7 @@ import { createPortal } from 'react-dom';
 import {
   AlarmClock, ArrowRight, ArrowUpRight, AtSign, Bell, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleArrowRight, CircleCheck, CircleDot, CircleMinus,
   CirclePause, CircleX, Clock, Eye, EyeOff, FileDiff, FileSearch, FileText, GitMerge, GitPullRequest, GitPullRequestDraft, Info, Link, ListChecks, ListTodo,
-  MessageCircleQuestion, MessageSquareReply, MessagesSquare, PackageCheck, RotateCcw, Scale, Send, ShieldAlert, Sparkle, SquareKanban, TriangleAlert, Undo2, Wrench,
+  MessageCircleQuestion, MessageSquareReply, MessagesSquare, PackageCheck, RotateCcw, Scale, Send, ShieldAlert, Sparkle, SquareKanban, TriangleAlert, Wrench,
   type LucideIcon } from 'lucide-react';
 import { useRunningTasks } from '../agents/RunningTasks';
 import type { RunningTask } from '../agents/runningTaskModel';
@@ -59,7 +59,8 @@ import { ruleCase, ruleJob, ruleWords, starterQuestion } from '../rules/ruleWord
 import { reviewRoute } from '../reviews/route';
 import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
-import { BACK_MS, HOLD_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdState, isActing, shownHolds, toggle, undo, undoSeconds, useKept, usePageHolds, type Acting, type Held,
+import { HoldSign, spaced } from './HoldSign';
+import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdState, isActing, shownHolds, toggle, undo, useKept, usePageHolds, type Acting, type Held,
   type Hold, type HoldScope, type HoldSubject, type HoldWords, type PartHold } from './hold';
 import WeekCard from './WeekCard';
 import UpdatesCard, { happened } from './Updates';
@@ -641,10 +642,11 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const waitingHold = (tab === 'today' ? decisionHolds : holds).findLast(each => each.phase === 'held');
   const recent = shownHolds(decisionHolds, clock).findLast(each => each.phase !== 'failed');
   const noted = waitingHold ?? recent;
+  const note = noted && actingOf(noted);
   const decisionInProgress = decisionHolds.some(each => each.phase === 'held') || recent !== undefined;
   const acting = (key: string): Acting | undefined => {
     const held = busyOf(key);
-    return held === null ? undefined : actingOf(held, now, undo);
+    return held === null ? undefined : actingOf(held);
   };
   // A part of a card, such as a comment being posted, holds under its card's key and its own name.
   const isPartOf = (card: QueueCard, key: string) => key.startsWith(`${card.key}:`);
@@ -714,8 +716,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     const held = holds.find(each => each.key === key);
     return {
       hold: (words, subject, run) => holdLogged(key, words, { ...about, ...subject }, run),
-      undo: () => undo(key),
-      phase: held === undefined || held.phase === 'done' ? null : held.phase,
+      acting: held === undefined || held.phase === 'done' ? undefined : actingOf(held),
       ...held?.phase === 'failed' ? { failed: held.error ?? undefined, failedAt: held.doneAt ?? undefined } : {},
     };
   };
@@ -837,20 +838,8 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
           </button>
         );
       })()}
-      {noted !== undefined && (
-        <span className="upfront__note" role="status">
-          {noted.phase === 'held' && <HoldRing left={undoSeconds(noted, now)} />}
-          <span className="upfront__note-text" title={`${noted.phase === 'held' ? `${noted.pending}. Nothing happens for ${undoSeconds(noted, now)} more seconds` : noted.phase === 'running' ? noted.pending : noted.done} · ${noted.verdict}`}>
-            {noted.phase === 'done' ? noted.done : noted.pending}
-          </span>
-          {noted.itemKey !== '' && <span className="upfront__note-key">{noted.itemKey}</span>}
-          {noted.phase === 'held' && <>
-            <span className="upfront__note-left">{undoSeconds(noted, now)}s</span>
-            <button type="button" className="upfront__undo" title="Take it back before anything happens" onClick={undoNewest}>
-              <Undo2 size={14} aria-hidden="true" />Undo
-            </button>
-          </>}
-        </span>
+      {noted !== undefined && note !== undefined && (
+        <span key={`${noted.key}:${noted.at}`} className="upfront__note" role="status" title={noted.verdict}><HoldSign acting={{ ...note, onUndo: undoNewest }} item={spaced(noted.itemKey)} /></span>
       )}
       <div className="upfront__navigation">
         {noted === undefined && tab === 'decide' && position !== null && (
@@ -942,16 +931,6 @@ const holdSubject = (card: NoticeItem, refs: RefItem[]): HoldSubject => ({
   itemKey: refs.find(ref => ref.kind === 'pr')?.key ?? card.notice.repository.slice(card.notice.repository.lastIndexOf('/') + 1),
 });
 
-/** How much of an action's five seconds is left, as a ring that empties. */
-function HoldRing({ left }: { left: number }) {
-  return (
-    <svg className="upfront__ring" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="6" pathLength="1" />
-      <circle className="upfront__ring-left" cx="8" cy="8" r="6" pathLength="1" strokeDasharray={`${left * 1000 / HOLD_MS} 1`} transform="rotate(-90 8 8)" />
-    </svg>
-  );
-}
-
 /** What the user did here last that a question about a rule counts; undefined when they did those times somewhere else. */
 export const doneHere = (notice: AppNotice, holds: readonly Held[]): RefItem | undefined =>
   holds.filter(each => each.phase === 'done').flatMap(each => each.refs ?? []).findLast(({ target }) => ruleCase(notice, targetKey(target)) !== undefined);
@@ -1023,7 +1002,7 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
   if (isStepsCard(first)) {
     const { repository, number, title } = first.planned;
     const part = onPart(first.key, { verdict: title, itemKey: repository === null ? '' : `${repository}#${number}`, by: title });
-    return <StepsDecideCard key={first.key} work={first.planned} answering={({ id }) => ({ held: part(id), acting: acting(`${first.key}:${id}`), onAnswer: onStep })} />;
+    return <StepsDecideCard key={first.key} work={first.planned} answering={({ id }) => ({ held: part(id), onAnswer: onStep })} />;
   }
   if (isAgendaCard(first)) {
     return <QueueItemCard key={`${workKey(first)}:${first.key}`} card={first} today={today} now={now} hold={onHoldItem} onPart={onPart} failed={failedOf(first.key)} acting={acting(first.key)}
@@ -1473,7 +1452,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
   // A review request shows none: its newest thread stays there, where it can be answered.
   const shown = new Set((item.reason === 'asked' && card.group === 'work' ? asked : thread === null || item.action === 'review' ? [] : [thread]).map(each => each.remoteId));
   // Try again repeats the card's own action, never a thread's: that one still has its words and its button.
-  const threadFailed = threads.some(each => ['reply', 'resolve'].some(part => onPart(card.key, subject)(`${part}:${threadStart(each)}`).phase === 'failed'));
+  const threadFailed = threads.some(each => ['reply', 'resolve'].some(part => onPart(card.key, subject)(`${part}:${threadStart(each)}`).failed !== undefined));
   // A thread's Reply opens its desk at its end. The one the card's own answer is for needs no Reply of its own.
   const desk: ThreadDesks = to => {
     const start = threadStart(to);

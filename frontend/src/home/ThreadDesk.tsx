@@ -13,8 +13,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Lock, MessageCircleReply, Undo2 } from 'lucide-react';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Lock, MessageCircleReply } from 'lucide-react';
+import { Button } from '@shifting/ui/slate';
 import BotFace from '../BotFace';
 import Composer from '../Composer';
 import { SharePanel, ShareButton, sharedIds, useTalkOffer } from '../agents/SharedTalk';
@@ -35,6 +35,7 @@ import { AskPeople, DEV, REVIEWER, TALK_AGENTS, namedFirst, useAsk, withoutName,
 import { keepDraft, returnWords, showThreadDesk, useAskDraft, useDeskPlace } from './askTarget';
 import { pickedWording, withWordsNow, type CommentWords } from './commentWords';
 import type { HoldWords, PartHold } from './hold';
+import { HoldSign } from './HoldSign';
 import { PrivateTalk } from './PrivateTalk';
 import { ReplyBox, caretAtEnd } from './ReplyBox';
 import type { StoredThread } from './storedThreads';
@@ -225,17 +226,14 @@ export function ThreadDesk({ id, target, tip, thread, head, answered, mine, how,
   const hint = `Ask the ${name} about this thread`;
   const close = <Button variant="ghost" size={replying ? 'default' : 'sm'} type="button" title="Close (Esc)" onClick={ask.leave}>Close</Button>;
   const talked = talk.messages.length > 0 || talk.waiting !== null;
-  const { held } = send;
+  const { acting } = send.held;
   return createPortal(
     <div ref={root} className="thread-desk__body" role="group" aria-label={replying ? 'Your reply' : 'Ask privately'}>
       {changed !== null && <p className="thread-desk__note is-new" role="status">{changed} Your reply is as you left it.</p>}
-      {held.phase === 'held' || held.phase === 'running' ? <>
+      {acting !== undefined ? <>
         <CommentHeading viewer={ask.viewer}>You</CommentHeading>
         <MarkdownBody body={text} repository={target.repo ?? undefined} />
-        <div className="thread-desk__held" role="status">
-          <Spinner size={16} />{held.phase === 'held' ? 'Posts in 5 seconds' : 'Posting'}
-          {held.phase === 'held' && <Button variant="outline" size="sm" type="button" onClick={held.undo}><Undo2 aria-hidden="true" />Undo</Button>}
-        </div>
+        <div className="thread-desk__held" role="status"><HoldSign acting={acting}>{acting.phase === 'held' ? 'Posts in' : 'Posting'}</HoldSign></div>
       </> : <>
         {talked && (
           <PrivateTalk name="Private talk" messages={talk.messages} waiting={talk.waiting} only={agent}
@@ -285,18 +283,14 @@ export function ThreadDesk({ id, target, tip, thread, head, answered, mine, how,
 }
 
 /** Resolves a thread for everyone, or takes that back, in its own row of buttons, after five seconds with Undo. */
-export function ResolveThread({ resolved, held, onResolve }: { resolved: boolean; held: PartHold; onResolve: () => Promise<void> }) {
+export function ResolveThread({ resolved, held: { hold, acting, failed }, onResolve }: { resolved: boolean; held: PartHold; onResolve: () => Promise<void> }) {
   const name = resolved ? 'Unresolve' : 'Resolve';
   const words: HoldWords = { pending: resolved ? 'Unresolving thread' : 'Resolving thread', done: resolved ? 'Thread unresolved' : 'Thread resolved', icon: MessageCircleReply, tone: 'link' };
   return (
     <span className="thread-resolve">
-      {held.phase === 'held' ? <>
-        <span role="status">{name}s in 5 seconds</span>
-        <button className="lrc__action" type="button" onClick={held.undo}>Undo</button>
-      </> : <>
-        {held.phase === 'failed' && <span className="thread-desk__error" role="alert">It did not work: {held.failed ?? 'try again'}</span>}
-        <ResolveButton resolved={resolved} disabled={held.phase === 'running'} title={`${name}s the thread for everyone, after 5 seconds with Undo`}
-          onClick={() => held.hold(words, {}, onResolve)} />
+      {acting !== undefined ? <span className="thread-desk__held" role="status"><HoldSign acting={acting} small>{acting.phase === 'held' ? `${name}s in` : acting.label}</HoldSign></span> : <>
+        {failed !== undefined && <span className="thread-desk__error" role="alert">It did not work: {failed}</span>}
+        <ResolveButton resolved={resolved} title={`${name}s the thread for everyone, after 5 seconds with Undo`} onClick={() => hold(words, {}, onResolve)} />
       </>}
     </span>
   );

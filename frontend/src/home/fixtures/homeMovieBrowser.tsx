@@ -13,7 +13,7 @@
  */
 import { flushSync } from 'react-dom';
 import { controlClock, createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, controlTimers } from '../../fixtures/harness';
+import { assert, controlTimers, takeBack } from '../../fixtures/harness';
 import { HOLD_MS } from '../hold';
 import { AGENDA_CHANGED } from '../useTodayAgenda';
 import { confirmStart, startItemFixture } from './startItem';
@@ -187,9 +187,9 @@ const until = async (done: () => boolean, what: string) => {
 };
 const shown = () => host.querySelector('.upfront__body')?.textContent ?? '';
 const upNext = () => host.querySelector('.upfront-next__title')?.textContent ?? null;
-/** The seconds an action still waits, beside the tabs in Decide or in a pick's own card on Today. */
-const waits = (seconds: number) => shown().includes(`acts in ${seconds}s`) || host.querySelector('.upfront__undo') !== null && host.querySelector('.upfront__note-left')?.textContent === `${seconds}s`;
-const barNote = () => host.querySelector('.upfront__note-text')?.textContent ?? null;
+/** Whether an action waits, with these seconds left: beside the tabs, or in a pick's own card on Today. */
+const waits = (seconds: number) => [...host.querySelectorAll('.hold-sign__back:not([inert]) .slate-wait-seconds')].some(each => each.textContent === `${seconds}s`);
+const barNote = () => host.querySelector('.upfront__note .hold-sign__words')?.textContent ?? null;
 const click = (label: string) => {
   const found = [...host.querySelectorAll<HTMLButtonElement>('.upfront__body button')].find(each => each.textContent?.startsWith(label));
   assert(found !== undefined, `Up front offers ${label}: ${shown()}`);
@@ -295,7 +295,7 @@ async function undoTicketStart() {
   await wait(20);
   await confirmStart(host);
   await until(() => waits(5), 'The confirmed start can be undone');
-  host.querySelector<HTMLButtonElement>('.upfront__undo')?.click();
+  await takeBack(host.querySelector<HTMLButtonElement>('.upfront__note .hold-undo'));
   await until(() => !waits(5) && shown().includes(ticket.title), 'Undo keeps the card in Decide');
   click('Start');
   await until(() => host.querySelector('dialog[open] select') !== null, 'The ticket start can be reopened');
@@ -347,7 +347,7 @@ async function* scenes(act: (label: string, after: () => boolean, what: string) 
   await until(() => waits(5), 'The pick waits on Today');
   host.querySelector<HTMLButtonElement>('.upfront__tab.is-updates')?.click();
   await until(() => host.querySelector('.home-updates') !== null && waits(5), 'Undo remains available on Updates');
-  host.querySelector<HTMLButtonElement>('.upfront__undo')?.click();
+  await takeBack(host.querySelector<HTMLButtonElement>('.upfront__note .hold-undo'));
   await until(() => host.querySelector('.home-updates') !== null && !waits(5), 'Undo cancels the pick without opening Decide');
   host.querySelector<HTMLButtonElement>('.upfront__tab.is-today')?.click();
   await until(() => shown().includes(START.why) && !waits(5), 'The cancelled pick is ready to start again');

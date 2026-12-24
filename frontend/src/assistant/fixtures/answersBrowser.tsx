@@ -14,7 +14,7 @@
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, changeInput, controlTimers, element, runScenarios, settle, showPage, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
 import { HOLD_MS } from '../../home/hold';
 import type { AppNotice } from '../../notices/contracts';
 import type { AnswerFixDto, AnswersClickDto, Bridge, ReviewAnswerDto, ReviewAnswersDto } from '../../types';
@@ -371,8 +371,7 @@ async function holdsTheClickOnThePage(): Promise<void> {
     button('Push and reply', shown.host).click();
     await settle();
     assert(calls.length === 0 && shown.text().includes('Pushing 1 commit and posting 2 replies'), `Nothing is sent yet: ${calls.join('|')}`);
-    element<HTMLButtonElement>('.hold-status__undo', shown.host, 'Undo shows').click();
-    await settle();
+    await takeBack(shown.host.querySelector<HTMLButtonElement>('.hold-undo'));
     assert(timers.tick() === 0 && calls.length === 0 && !shown.text().includes('Pushing'), 'Undo sends nothing');
     button('Push and reply', shown.host).click();
     await settle();

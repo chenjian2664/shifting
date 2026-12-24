@@ -24,7 +24,8 @@ import { ActivitySection, AnswerField, Answers, AskLine, DecisionHead, DecisionN
 import { MoreMenu, type MoreChoice } from '../home/MoreMenu';
 import { CoversLine, withAlso } from '../home/PullCovers';
 import type { PinnedRequest } from '../home/DecisionTimeline';
-import { HOLD_MS, Stopped, useHoldScope, useKept, type Acting, type HeldRun, type HoldSubject, type HoldWords, type Holding } from '../home/hold';
+import { HoldSign } from '../home/HoldSign';
+import { Stopped, useHoldScope, useKept, type Acting, type HeldRun, type HoldSubject, type HoldWords } from '../home/hold';
 import { zoomReference } from '../githubReference';
 import { clock, plural } from '@shifting/ui/displayText';
 import { ago, relativeTime } from '@shifting/ui/relativeTime';
@@ -313,7 +314,7 @@ export function CardRow({ strip, state, tip, verdict, source, agent, rule, subje
   // On Home a card is a decision card, an agent's question, or a request, which ends in the event that waits on the user.
   if (scope !== null && decision !== undefined) {
     const { ask, failed, acting } = scope;
-    const answered = decision.answered !== undefined && acting !== undefined ? { ...decision.answered, left: acting.left } : undefined;
+    const answered = decision.answered !== undefined && acting !== undefined ? { ...decision.answered, acting } : undefined;
     const now: DecisionNow = { who: decision.who, at: decision.at, question: plainLine(verdict), last: decision.last ?? null, answered,
       body: <div ref={answer.ref} className="decision-answer">
         {ask?.line}{ask?.thread}<CoversLine decision={scope.merged} />{children}{actions}
@@ -329,8 +330,6 @@ export function CardRow({ strip, state, tip, verdict, source, agent, rule, subje
             {decision.agent}
             <span>{answered === undefined ? `asked ${ago(decision.at)}` : 'you answered just now'}</span>
             {answered === undefined && decision.lineage}
-            {answered !== undefined && acting?.left != null && <button type="button" className="slate-tl-link decision-card__undo"
-              title="Take it back before anything happens" onClick={acting.onUndo}>Undo · {acting.left}s</button>}
           </>}
           ask={{ icon: CircleQuestionMark, tone: 'needs', text: plainLine(verdict) }} needs={decision.needs} people={decision.people} />
         {failed !== undefined && <FailTile why={failed} />}
@@ -377,34 +376,12 @@ export function CardRow({ strip, state, tip, verdict, source, agent, rule, subje
 }
 
 /**
- * A held action inside its card: what Shifting is about to do, the seconds left, Undo, and a line draining along the bottom. With reduced
- * motion the line steps down each second instead (upfront.css).
- */
-export function HoldStatus({ label, left, onUndo }: Holding) {
-  return (
-    <div className="hold-status" role="status">
-      <Clock size={14} className="hold-status__icon" aria-hidden="true" />
-      <span className="hold-status__label" title={label}>{label}</span>
-      <span className="hold-status__note">Shifting acts in {left}s</span>
-      <button type="button" className="hold-status__undo" title="Cancel it before Shifting acts" onClick={onUndo}><Undo2 size={14} aria-hidden="true" />Undo {left}s</button>
-      <span className="hold-status__bar" aria-hidden="true" style={{ '--left': `${left / (HOLD_MS / 1000) * 100}%` } as CSSProperties}><span /></span>
-    </div>
-  );
-}
-
-/**
- * A Decide card's buttons while its own action waits or runs: what it is doing, with Undo while it waits, then every button, off until it
- * ends, so nothing on the card can be clicked twice.
+ * A card's buttons while its own action waits or runs, and for a moment after: what it is doing, with Undo while it waits, then every button,
+ * off until it ends, so nothing on the card can be clicked twice.
  */
 export function ActingButtons({ acting, children }: { acting?: Acting; children: ReactNode }) {
   return <>
-    {acting !== undefined && <span className="card-acting" role="status">
-      <Spinner />{acting.label}
-      {/* It takes the place of the button that was clicked, so the second click of a double click must not take the answer back. */}
-      {acting.left !== null && <button type="button" className="hold-status__undo" title="Take it back before anything happens" onClick={({ detail }) => { if (detail < 2) acting.onUndo(); }}>
-        <Undo2 size={14} aria-hidden="true" />Undo {acting.left}s
-      </button>}
-    </span>}
+    {acting !== undefined && <span className="card-acting" role="status"><HoldSign acting={acting} /></span>}
     <fieldset className="card-acting__buttons" disabled={acting !== undefined}>{children}</fieldset>
   </>;
 }

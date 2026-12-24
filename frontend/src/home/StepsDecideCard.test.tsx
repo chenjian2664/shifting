@@ -19,7 +19,7 @@ import type { PartHold } from './hold';
 import { StepsDecideCard } from './StepsDecideCard';
 
 const card = (work: WaitingSteps, held: Partial<PartHold> = {}) => renderToStaticMarkup(<StepsDecideCard work={work}
-  answering={() => ({ held: { hold: () => {}, undo: () => {}, phase: null, ...held }, onAnswer: async () => {} })} />);
+  answering={() => ({ held: { hold: () => {}, ...held }, onAnswer: async () => {} })} />);
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(match => words(match[1])).filter(label => label !== '');
 /** What the card says under its head, without the bar that repeats the first question once the head has scrolled away. */
@@ -45,8 +45,8 @@ describe('StepsDecideCard', () => {
 
   it('says once, as an alert, why the last click did nothing', () => {
     const failed = waitingStep({ state: 'FAILED', detail: 'Google sign-in ended', button: 'Try again' });
-    expect(words(body(card(waitingSteps(failed), { phase: 'failed', failed: 'Google sign-in ended' })))).toMatch(/pull\/40 Try again Leave out Google sign-in ended$/);
-    const refused = body(card(waitingSteps(waitingStep()), { phase: 'failed', failed: 'Open Slack first' }));
+    expect(words(body(card(waitingSteps(failed), { failed: 'Google sign-in ended' })))).toMatch(/pull\/40 Try again Leave out Google sign-in ended$/);
+    const refused = body(card(waitingSteps(waitingStep()), { failed: 'Open Slack first' }));
     expect(words(refused)).toMatch(/Merged 3 days ago Send Leave out Open Slack first$/);
     expect(refused).toMatch(/role="alert"[^>]*>Open Slack first</);
   });

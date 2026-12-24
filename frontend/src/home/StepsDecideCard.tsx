@@ -23,7 +23,7 @@ import { placeOf, whyItAsks } from '../pulls/StepRow';
 import { STEPS_CHANGED, type StepAnswer, type WaitingStep, type WaitingSteps } from '../pulls/steps';
 import { useAsyncAction } from '../useAsyncAction';
 import { useAsk } from './askInCard';
-import { useKept, type Acting, type HoldWords, type PartHold } from './hold';
+import { useKept, type HoldWords, type PartHold } from './hold';
 import { DecisionHead, type DecisionAsk } from './HomeCard';
 import { ItemFacts } from './RefChips';
 import { AGENDA_CHANGED } from './useTodayAgenda';
@@ -100,12 +100,11 @@ const LEFT_OUT: HoldWords = { pending: 'Leaving it out', done: 'Left out', icon:
 type StepAnswering = {
   /** Holds an answer for five seconds with Undo. The step stays meanwhile, and says so. */
   held: PartHold;
-  acting?: Acting;
   onAnswer: OnStepAnswer;
 };
 
 /** One step: its question unless the card's head asks it (`led`), the words that go out, why it asks, and its own buttons. */
-function Step({ step, led, held, acting, onAnswer }: StepAnswering & { step: WaitingStep; led: boolean }) {
+function Step({ step, led, held, onAnswer }: StepAnswering & { step: WaitingStep; led: boolean }) {
   const { busy, error, setError, run } = useAsyncAction();
   // The attempt that the user has looked for.
   const [looked, setLooked] = useKept<number | null>(`step:${step.id}`, 'looked', null);
@@ -134,7 +133,7 @@ function Step({ step, led, held, acting, onAnswer }: StepAnswering & { step: Wai
       {/* What the last click ended in stands under its button. */}
       {why !== failed && <p className="steps-decide__why">{why}</p>}
       <div ref={answer.ref} className="decision-answer">
-        <AnswerButtons acting={acting} error={failed}>
+        <AnswerButtons acting={held.acting} error={failed}>
           {place !== undefined && looked !== step.revision
             ? <Button size="sm" type="button" {...main} disabled={busy} onClick={() => void run(async () => { try { await place(); } finally { setLooked(step.revision); } })}>Look</Button>
             : unsure && <Button size="sm" type="button" {...main} title="It is done then, and nothing is sent" onClick={say('found', FOUND)}>It is there</Button>}

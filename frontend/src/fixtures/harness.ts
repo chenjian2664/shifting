@@ -120,6 +120,16 @@ export function textButton(label: string, root: ParentNode = document, message =
   return found;
 }
 
+/** Takes back what waits. For its first 0.4 seconds Undo is still the second press of a double click, so the clock is past that. */
+export async function takeBack(undo: HTMLButtonElement | null | undefined): Promise<void> {
+  assert(undo != null, 'Something waits, with Undo');
+  const clock = Date.now;
+  Date.now = () => clock() + 400;
+  try { undo.click(); }
+  finally { Date.now = clock; }
+  await settle();
+}
+
 /** Runs in order and records each failure without preventing the next scenario from exercising its own setup. */
 export async function runScenarios(
   scenarios: readonly (readonly [string, () => unknown])[],

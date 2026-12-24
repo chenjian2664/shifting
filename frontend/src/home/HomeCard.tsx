@@ -14,11 +14,13 @@
 import { Fragment, useContext, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, FolderPen, MessageCircleQuestion,
   MessageSquareText, RotateCcw, Sparkle, TriangleAlert, UserRound, type LucideIcon } from 'lucide-react';
-import { ActivityTimeline, Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner, TimelineDecision, TimelineItem, type ContextLogLine, type ContextWords } from '@shifting/ui/slate';
+import { ActivityTimeline, Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, TimelineDecision, TimelineItem, WaitMark, WaitSeconds, type ContextLogLine, type ContextWords } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { TO_AGENT } from '../agents/pasted';
 import RepoAvatar from '../RepoAvatar';
 import UserAvatar, { ReadsAsYou } from '../UserAvatar';
+import { HOLD_MS, type Acting } from './hold';
+import { UndoButton, answerWords } from './HoldSign';
 import { stepTime } from './today';
 import { useNow } from '../useNow';
 import '../css/home-cards.css';
@@ -64,7 +66,7 @@ export type DecisionNow = {
   /** The agent's last words in the turn that asked, the tail of the question's context. */
   last: ReactNode | null;
   body: ReactNode;
-  answered?: { answer: string; own: boolean; recommended: boolean; left: number | null };
+  answered?: { answer: string; own: boolean; recommended: boolean; acting: Acting };
 };
 
 /** One line of the task's log, as the question's context lists it. */
@@ -114,14 +116,16 @@ export function DecisionNowItem({ now, asked, log = [], since }: { now: Decision
   const clock = useNow(true);
   const { answered } = now;
   if (answered !== undefined) {
+    const { acting } = answered;
     return <>
       <TimelineItem icon={answered.own ? <MessageSquareText /> : <CircleCheck />} tone="decision" actor="You"
         action={answered.own ? 'answered in your own words' : 'decided'} time="just now">
         <TimelineDecision question={now.question} answer={answered.answer}
           badge={answered.recommended ? <><Sparkle aria-hidden="true" />Recommended</> : undefined} />
       </TimelineItem>
-      <TimelineItem icon={<Spinner size={16} />} tone="running" actor={now.who}
-        action={answered.left === null ? 'is working on your answer' : `gets your answer in ${answered.left}s`} />
+      <TimelineItem icon={<WaitMark phase={acting.phase} since={acting.at} ms={HOLD_MS} />} tone={acting.phase === 'running' ? 'running' : 'decision'} actor={now.who}
+        action={<>{answerWords(acting)}{acting.phase === 'held' && <>{' '}<WaitSeconds since={acting.at} ms={HOLD_MS} /></>}</>}
+        link={acting.phase === 'held' && <UndoButton key={acting.at} acting={acting} small />} />
     </>;
   }
   const context = <QuestionContext asked={asked} log={log} since={since}

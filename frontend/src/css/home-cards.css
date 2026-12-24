@@ -373,7 +373,6 @@
 .thread-desk__body > .markdown-body { padding: 0; }
 .thread-desk__starters { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .thread-desk__held { display: flex; align-items: center; gap: var(--space-2); }
-.thread-desk__held > button { margin-left: auto; }
 .thread-desk__note, .thread-desk__error { margin: 0; line-height: 20px; overflow-wrap: anywhere; }
 .thread-desk__note { color: var(--muted-foreground); }
 .thread-desk__note.is-new { color: var(--foreground); }

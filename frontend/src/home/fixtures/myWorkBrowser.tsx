@@ -13,7 +13,7 @@
  */
 import { flushSync } from 'react-dom';
 import '../../index.css';
-import { assert, button, changeInput, controlTimers, element, press, runScenarios, settle, showPage, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, press, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { PREVIEW_CATALOG, previewTask } from '../../agents/fixtures/previewBridge';
 import { forgetCached } from '../../dataCache';
@@ -268,8 +268,7 @@ async function mergesOnceAfterItsWait(): Promise<void> {
     merge().click();
     await settle();
     assert(merge().textContent === 'Undo' && view.row(42).querySelector('.mw-row__state')?.textContent === 'Merging', 'A click waits, with Undo in its place');
-    merge().click();
-    await settle();
+    await takeBack(merge());
     assert(merge().textContent === 'Merge' && calls.length === 0, 'Undo takes it back before anything is sent');
     merge().click();
     await view.pass();
@@ -499,8 +498,7 @@ async function movesTicketsFromTheList(): Promise<void> {
     ticketStep(host, 'ENG-3').click();
     await settle();
     assert(ticketStep(host, 'ENG-3').textContent === 'Undo', 'Moving to Done waits, with Undo');
-    ticketStep(host, 'ENG-3').click();
-    await settle();
+    await takeBack(ticketStep(host, 'ENG-3'));
     assert(calls.filter(call => call.operation === 'move').length === 2, 'Undo takes it back before Jira hears of it');
   }
   finally { view.dispose(); }
@@ -937,13 +935,11 @@ async function startsAFixWithUndo(): Promise<void> {
     button('Fix it', checks).click();
     await settle();
     assert(act(view.row(1)).textContent === 'Undo' && button('Undo', checks) !== undefined, 'The fix in the details waits as the row’s own button');
-    button('Undo', checks).click();
-    await settle();
+    await takeBack(button('Undo', checks));
     act(view.row(1)).click();
     await settle();
     assert(act(view.row(1)).textContent === 'Undo' && view.row(1).querySelector('.mw-row__state')?.textContent === 'Starting the fix', 'It waits, with Undo in its place');
-    act(view.row(1)).click();
-    await settle();
+    await takeBack(act(view.row(1)));
     assert(act(view.row(1)).textContent === 'Fix it' && fixed.length === 0, 'Undo takes it back before anything happens');
     act(view.row(1)).click();
     await view.pass();
@@ -1416,9 +1412,8 @@ async function answersAnAgentInTheDetails(): Promise<void> {
 
     button('Go ahead', card()).click();
     await settle();
-    assert(card().textContent === 'You decidedUndo · 5sAsk riley to review #47 again?Go aheadClaude gets your answer in 5s', `The answer waits: ${card().textContent}`);
-    button('Undo · 5s', card()).click();
-    await settle();
+    assert(card().textContent === 'You decidedAsk riley to review #47 again?Go aheadClaude gets your answer in5sUndo', `The answer waits: ${card().textContent}`);
+    await takeBack(button('Undo', card()));
     assert(sent().length === 0 && button('Go ahead', card()) !== null, 'Undo takes it back before anything is sent');
 
     // Its card closes before the wait ends, and the answer still goes.
@@ -1456,7 +1451,7 @@ async function answersATaskFromItsCard(): Promise<void> {
       assert(corner.querySelector('[role="radio"][aria-checked="true"]') === null, 'Typing unpicks them');
       field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }));
       await settle();
-      assert(corner.querySelector('.small-card')?.textContent?.startsWith('You answered in your own wordsUndo · 5s') === true, `⌘↵ sends them: ${corner.querySelector('.small-card')?.textContent}`);
+      assert(corner.querySelector('.small-card')?.textContent?.startsWith('You answered in your own words') === true && button('Undo', corner) !== undefined, `⌘↵ sends them: ${corner.querySelector('.small-card')?.textContent}`);
       await view.pass();
       assert(calls.find(call => call.operation === 'send')?.args[1] === 'Keep it until March', 'With just those words');
     }

@@ -14,14 +14,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Check } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
-import { Choices, HoldStatus } from '../assistant/Cards';
+import { ActingButtons, Choices } from '../assistant/Cards';
 import type { WaitingCard } from '../assistant/model';
 import type { ResultDigest } from '../assistant/results';
 import type { AppNotice } from '../notices/contracts';
 import { waitingStep, waitingSteps } from '../pulls/fixtures/waitingSteps';
 import { Delivered, FailedChecks, MergeFacts } from './HomeCard';
 import { handoffChip } from './SlackHandoffTalk';
-import { BACK_MS, HOLD_MS, HoldContext, LINGER_MS, holdState, shownHolds, undoSeconds, type Held } from './hold';
+import { BACK_MS, HOLD_MS, HoldContext, LINGER_MS, actingOf, holdState, shownHolds, undoSeconds, type Held } from './hold';
 import type { AgendaItemDto, AgentRuleRunDto, EventReadDto, PullDecisionDto, SlackCardDto, SlackHandoffDto, WaitingDto } from '../types';
 import { ruleRunHistory } from '../assistant/ResultCards';
 import { BUILT_IN, ruleNotice, startNotice } from '../rules/fixtures/builtInRules';
@@ -502,14 +502,14 @@ describe('Hold and linger', () => {
     expect(LINGER_MS).toBe(10_000);
   });
 
-  it('says inside the card what it is about to do, the seconds left, and Undo, over a draining line', () => {
-    const html = renderToStaticMarkup(<HoldStatus label="Sending: Only the recent tables" left={3} onUndo={() => {}} />);
-    expect(html).toContain('role="status"');
-    expect(html).toContain('title="Sending: Only the recent tables">Sending: Only the recent tables<');
-    expect(html).toMatch(/Shifting acts in (<!-- -->)?3(<!-- -->)?s/);
-    expect(html).toContain('title="Cancel it before Shifting acts"');
-    expect(html).toMatch(/Undo (<!-- -->)?3(<!-- -->)?s/);
-    expect(html).toContain('--left:60%');
+  it('says in its card what it is about to do with the seconds left and Undo, then that it does it, then what it did', () => {
+    const words = (held: Held) => renderToStaticMarkup(<ActingButtons acting={actingOf(held)}><button type="button">Merge</button></ActingButtons>);
+    const two = held({ pending: 'Merging', at: Date.now() - 2_100 });
+    expect(words(two)).toMatch(/data-phase="held".*Merging.*3s.*Undo.*<fieldset[^>]* disabled=""/);
+    expect(words({ ...two, phase: 'running' })).toMatch(/data-phase="running".*Merging.*inert=""/);
+    expect(words({ ...two, phase: 'done', done: 'Merge requested' })).toMatch(/data-phase="done".*lucide-check.*Merge requested/);
+    // One that failed gives the card its buttons back.
+    expect(words({ ...two, phase: 'failed' })).toBe('<fieldset class="card-acting__buttons"><button type="button">Merge</button></fieldset>');
   });
 });
 

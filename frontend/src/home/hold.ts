@@ -13,6 +13,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import type { WaitPhase } from '@shifting/ui/slate';
 import type { CardAsk } from './askInCard';
 import type { PinnedRequest } from './DecisionTimeline';
 import type { DecisionNow } from './HomeCard';
@@ -24,6 +25,8 @@ import type { DecisionEventDto, PullDecisionDto } from '../types';
 
 /** Every action from Home's Up front window waits this long, with Undo, before it does anything. */
 export const HOLD_MS = 5000;
+/** The second press of a double click comes within this, and still means the button it came from, never the Undo that took its place. */
+const TWICE_MS = 400;
 /** A done action's row stays this long in the past tense, then fades out. */
 export const LINGER_MS = 10000;
 /** A new decision while Today is open waits this long before Decide takes over. */
@@ -80,13 +83,13 @@ export function holdState(held: Held, now: number): 'held' | 'running' | 'linger
   return held.doneAt !== null && now - held.doneAt <= LINGER_MS ? 'lingering' : 'gone';
 }
 
-/** Whole seconds of the hold left, as Undo counts them down: 5 to 1. */
+/** Whole seconds of the hold left, from 5 to 1, for words that can't hold Slate's own countdown, such as a tip. */
 export const undoSeconds = (held: Pick<Held, 'at'>, now: number): number =>
   Math.min(HOLD_MS / 1000, Math.max(1, Math.ceil((held.at + HOLD_MS - now) / 1000)));
 
-/** A held or running action as its card shows it. */
-export const actingOf = (held: Held, now: number, undo: (key: string) => void): Acting =>
-  ({ label: held.pending, left: held.phase === 'held' ? undoSeconds(held, now) : null, onUndo: () => undo(held.key) });
+/** An action as its card shows it; one that failed gives the card back its buttons. */
+export const actingOf = ({ key, at, phase, pending, done }: Held): Acting | undefined =>
+  phase === 'failed' ? undefined : { label: phase === 'done' ? done : pending, at, phase, onUndo: () => undo(key) };
 
 /** Once done, an action stands for its work this long at most: by then what it did shows, or the work still needs it. */
 const SETTLES_MS = 60_000;
@@ -159,10 +162,11 @@ async function start(key: string, run: HeldRun): Promise<void> {
 
 /** Takes back an action that still waits, before it did anything. */
 export function undo(key: string): void {
-  if (list.find(held => held.key === key)?.phase !== 'held') return;
+  const held = list.find(each => each.key === key);
+  if (held?.phase !== 'held' || Date.now() - held.at < TWICE_MS) return;
   clearTimeout(runs.get(key)?.timer);
   runs.delete(key);
-  set(list.filter(held => held.key !== key));
+  set(list.filter(each => each !== held));
 }
 
 /** Opens a row of what an action did, or folds it. Folding starts its linger again, so it does not vanish the moment it closes. */
@@ -193,19 +197,15 @@ export function usePageHolds(page: HoldPage): readonly Held[] {
 /** An action on one part of a card, such as posting one of its comments. It waits with Undo like any other, and its card stays. */
 export type PartHold = {
   hold: (words: HoldWords, subject: Partial<HoldSubject>, run: () => Promise<void>) => void;
-  undo: () => void;
-  /** Where the action is; null once it is done or undone. */
-  phase: 'held' | 'running' | 'failed' | null;
+  /** Where the action stands while it waits or runs. */
+  acting?: Acting;
   /** Why it failed, and when it did. */
   failed?: string;
   failedAt?: number;
 };
 
-/** A held pick as Today's card shows it, in place of the card's footer: what it is about to do, the seconds left, and Undo. */
-export type Holding = { label: string; left: number; onUndo: () => void };
-
-/** A Decide card's own action while it waits or runs, ahead of the card's buttons, which stay off until it ends; `left` is null once it runs. */
-export type Acting = { label: string; left: number | null; onUndo: () => void };
+/** A card's own action while it waits since `at`, runs, or has just run, in place of the card's buttons, which stay off until it ends. */
+export type Acting = { label: string; at: number; phase: WaitPhase; onUndo: () => void };
 
 /**
  * A card drawn in the Up front window: its actions go through the window's hold, and the window adds what the card shows of its own,

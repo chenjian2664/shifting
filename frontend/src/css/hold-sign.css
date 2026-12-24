@@ -1,0 +1,30 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* An action that waits with Undo, runs or has just run (home/HoldSign.tsx). Its parts stand in the line of the place that shows it. */
+.hold-sign__words, .hold-sign__item { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hold-sign__item { color: var(--muted-foreground); }
+/* Once it runs, what could take it back folds away, so what stands beside it closes up rather than jumps. */
+.hold-sign__back { display: grid; flex: none; grid-template-columns: 1fr; transition: grid-template-columns var(--motion-base), opacity var(--fade-out), visibility var(--motion-base); }
+.hold-sign__back[inert] { grid-template-columns: 0fr; visibility: hidden; opacity: 0; }
+/* With room for the ring of the button at its end. */
+.hold-sign__back > span { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); overflow: clip; overflow-clip-margin: var(--space-1); }
+.hold-sign__back .slate-wait-seconds { color: var(--muted-foreground); }
+/* Dim for as long as a press still means the button it came from, which is TWICE_MS in home/hold.ts. */
+.hold-undo { animation: undo-ready 400ms linear backwards; }
+@keyframes undo-ready { 0%, 80% { opacity: 0.5; } }
+
+.small-card__line > .hold-sign__back { margin: -2px 0 -2px calc(-1 * var(--space-1)); }
+.slate-tl-text > .hold-undo { margin: -3px 0 -3px var(--space-2); vertical-align: middle; }
+.slate-tl-node > .slate-wait-mark { width: 16px; height: 16px; }

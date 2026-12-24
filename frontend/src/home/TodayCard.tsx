@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { AlarmClock, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronDown, CircleMinus, FlaskConical, LockOpen, Map as MapIcon, Sparkle, SlidersHorizontal, Sun, Users, type LucideIcon } from 'lucide-react';
 import { Button, Spinner } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
-import { HoldStatus, StatePill } from '../assistant/Cards';
+import { ActingButtons, StatePill } from '../assistant/Cards';
 import { RuleSource } from '../cards/RuleSource';
 import type { RunningTask } from '../agents/runningTaskModel';
 import { useSeeded } from '../dataCache';
@@ -26,7 +26,7 @@ import { useAsk, useCardAsk, type CardAsk } from './askInCard';
 import { cardAgents } from './cardAgents';
 import { useFold } from './foldState';
 import { Fold, Folds } from './Folds';
-import { undo, undoSeconds, type Held, type HoldWords, type Hold, type Holding } from './hold';
+import { actingOf, type Acting, type Held, type Hold, type HoldWords } from './hold';
 import { CardHead, FailTile, type CardKind } from './HomeCard';
 import { TicketFolds } from './KindFacts';
 import { MoreMenu } from './MoreMenu';
@@ -47,10 +47,6 @@ export const PICK_WORDS: Record<'done' | 'tomorrow' | 'less', HoldWords> = {
   tomorrow: { pending: 'Setting aside', done: 'Tomorrow', icon: AlarmClock, tone: 'muted' },
   less: { pending: 'Fewer like this', done: 'Less like this', icon: CircleMinus, tone: 'muted' },
 };
-
-/** What a held action's card shows in place of its buttons. */
-const holdingOf = (held: Held | null, now: number, label: string, onUndo: () => void): Holding | undefined =>
-  held === null ? undefined : { label, left: undoSeconds(held, now), onUndo };
 
 /**
  * The pick Today shows as its card: the one whose action waits out its hold, else the one the user chose, else the first nothing works on.
@@ -150,7 +146,7 @@ export function Today({ today, picks, tasks, now, hold, heldOf, heldRow, ran, re
     return <>
       {aim}
       <PickHead key={head.ref} item={head} group={groups.find(group => group.picks.includes(head.ref))} about={about[head.ref]} today={today} hold={hold} cardHead={cardHead} heldRow={heldRow} plan={side}
-        holding={holdingOf(held, now, `${held?.pending ?? ''} · ${head.title}`, () => undo(`pick:${head.ref}`))} />
+        acting={held === null ? undefined : actingOf(held)} />
     </>;
   }
   return (
@@ -178,7 +174,7 @@ const GAINS: Record<PickGainDto['kind'], LucideIcon> = { PLAN: MapIcon, UNBLOCKS
 const NO_NOTES: PickReadDto['notes'] = [];
 
 /** The pick Today leads with: what it is, why it is here, what it changes with its long parts folded, and its buttons. */
-function PickHead({ item, group, about, today, hold, holding, cardHead, heldRow, plan }: {
+function PickHead({ item, group, about, today, hold, acting, cardHead, heldRow, plan }: {
   item: AgendaItemDto;
   /** The longer work it is a piece of. */
   group: PlanGroupDto | undefined;
@@ -186,7 +182,7 @@ function PickHead({ item, group, about, today, hold, holding, cardHead, heldRow,
   today: TodayAgenda;
   hold: Hold;
   /** The pick's action while it waits out its hold, in place of the buttons. */
-  holding?: Holding;
+  acting?: Acting;
   /** The card's header, with Back while the user asks. */
   cardHead: (back?: ReactNode) => ReactNode;
   heldRow: ReactNode;
@@ -244,7 +240,7 @@ function PickHead({ item, group, about, today, hold, holding, cardHead, heldRow,
             <PickWork item={item} intent={written?.what ?? read?.intent ?? null} notes={written?.notes ?? NO_NOTES} talk={ask.talk} />
           </>}
           <footer className="home-today__foot">
-            {holding !== undefined ? <HoldStatus {...holding} /> : <>
+            <ActingButtons acting={acting}>
               <Button size="sm" type="button" disabled={step.starting || step.rerunning} title={step.title} onClick={primary}><Step size={16} aria-hidden="true" />{step.label}</Button>
               <Button variant="ghost" size="sm" type="button" title="Set aside until tomorrow" onClick={() => held(PICK_WORDS.tomorrow, async () => today.mark(item.ref, 'TOMORROW'))}>
                 <AlarmClock size={16} aria-hidden="true" />Tomorrow
@@ -261,7 +257,7 @@ function PickHead({ item, group, about, today, hold, holding, cardHead, heldRow,
                   Open{item.target.number === null ? '' : ` #${item.target.number}`}<ArrowUpRight size={16} aria-hidden="true" />
                 </Button>
               )}
-            </>}
+            </ActingButtons>
           </footer>
         </div>
         {plan}

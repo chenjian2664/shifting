@@ -131,32 +131,8 @@
 /* The newest action still waiting, with its Undo, or the one that just ran; it takes the place of where the open card stands. */
 .upfront__bar:has(.upfront__note) > .upfront__spacer { display: none; }
 .upfront__note { display: inline-flex; min-width: 0; max-width: min(100%, 400px); flex: 1 1 200px; margin-left: auto; justify-content: flex-end; align-items: center;
-  gap: var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
+  gap: var(--space-1-5); color: var(--foreground); font-size: var(--font-size-sm); animation: appear var(--fade-in); }
 .upfront__note + .upfront__navigation { margin-left: 0; }
-.upfront__note-text { overflow: hidden; text-overflow: ellipsis; }
-.upfront__note-key { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.upfront__note-left { flex: none; font-variant-numeric: tabular-nums; }
-.upfront__ring { flex: none; fill: none; stroke-width: 2; }
-.upfront__ring > circle { stroke: var(--border); }
-.upfront__ring > .upfront__ring-left { stroke: var(--foreground); stroke-linecap: round; transition: stroke-dasharray 1s linear; }
-
-.upfront__undo {
-  display: inline-flex;
-  height: var(--control-height-sm);
-  flex: none;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--control-radius);
-  background: var(--muted);
-  color: var(--foreground);
-  font: var(--action-font);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-
-.upfront__undo:hover { background-image: linear-gradient(var(--hover) 0 0); }
 /* Where the open card stands in the queue, at the bar's end. */
 .upfront__position { flex: none; padding: 0 var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
@@ -178,7 +154,7 @@
 
 .upfront-note > svg { color: var(--success-text); }
 
-/* The held action: Undo and a draining bar for five seconds, then the past tense with a grey bar, fading at the end. */
+/* What an action on a pick did, in the past tense over a grey bar, fading at the end. */
 .upfront-held {
   position: relative;
   display: flex;
@@ -233,54 +209,8 @@
 @keyframes upfront-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @keyframes upfront-linger { 0%, 94% { opacity: 1; } 100% { opacity: 0; } }
 
-/* A held action inside its card, in place of the footer: what Shifting is about to do, the seconds left, Undo, and a draining line. */
-.hold-status {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  min-height: 36px;
-  box-sizing: border-box;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1-5) var(--space-2-5);
-  margin: 0 var(--space-3-5) var(--card-pad-y);
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  font-size: var(--ui-font-size);
-}
-
-.hold-status__icon { flex: none; color: var(--muted-foreground); }
-.hold-status__label { min-width: 0; flex: 1 1 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hold-status__note { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-.hold-status__undo {
-  display: inline-flex;
-  height: var(--control-height-sm);
-  flex: none;
-  box-sizing: border-box;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-2-5);
-  border: 1px solid var(--border);
-  border-radius: var(--control-radius);
-  background: transparent;
-  color: var(--foreground);
-  font: var(--action-font);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.hold-status__undo > svg { color: var(--muted-foreground); }
-.hold-status__undo:hover { border-color: var(--muted-foreground); background: var(--hover); }
-:is(.upfront, .answers-page) :is(.card-acting, .hold-status) > .hold-status__undo { order: -1; }
-.hold-status__bar { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; }
-.hold-status__bar > span { display: block; width: 100%; height: 2px; background: var(--info); transform-origin: left center; animation: upfront-drain 5000ms linear forwards; }
-
-/* Undo takes the place of disabled actions while a decision waits or runs. */
-.card-acting { display: inline-flex; min-height: var(--control-height); flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--foreground); font-size: var(--ui-font-size); }
+/* What the card does takes the place of its actions while they are off (hold-sign.css). */
+.card-acting { display: inline-flex; min-width: 0; min-height: var(--control-height-sm); align-items: center; gap: var(--space-2); color: var(--foreground); font-size: var(--ui-font-size); animation: appear var(--fade-in); }
 .card-acting__buttons { display: contents; }
 :is(.upfront, .answers-page) .card-acting__buttons:disabled { display: none; }
 
@@ -490,10 +420,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .upfront-held.is-sent:not(.is-open),
-  .upfront-held__bar > span,
-  .hold-status__bar > span { animation: none; }
-  /* The line steps down each second instead of draining. */
-  .hold-status__bar > span { width: var(--left); }
+  .upfront-held__bar > span { animation: none; }
   .upfront-back__bar > span { transition: none; }
 }
 
@@ -578,7 +505,6 @@ button.decision-card__repo:hover { text-decoration: underline; text-underline-of
 :is(.decision-card__repo, .decision-card__who, .decision-card__checks) { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1-5); color: var(--foreground); }
 .decision-card__checks.is-good { color: var(--success-text); }
 .decision-card__checks.is-bad { color: var(--destructive); }
-.decision-card__facts > .decision-card__undo { margin-left: auto; }
 .decision-card__ask { display: flex; align-items: flex-start; gap: var(--space-2-5); }
 /* Centred on the ask's first line. */
 .decision-card__ask-icon { flex: none; margin-top: 3px; }

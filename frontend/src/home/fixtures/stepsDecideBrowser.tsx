@@ -15,12 +15,12 @@ import { flushSync } from 'react-dom';
 import { SHOW_GROUP_PAGE } from '../../browserGroups';
 import { forgetCached } from '../../dataCache';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, controlTimers, element, runScenarios, settle, showPage, until } from '../../fixtures/harness';
+import { assert, button, controlTimers, element, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
 import { ZOOM_REFERENCE } from '../../githubReference';
 import { waitingStep, waitingSteps } from '../../pulls/fixtures/waitingSteps';
 import { STEPS_CHANGED, type StepAction, type WaitingStep, type WaitingSteps } from '../../pulls/steps';
 import type { Bridge } from '../../types';
-import { HOLD_MS } from '../hold';
+import { HOLD_MS, forgetHolds } from '../hold';
 import UpFront, { forgetDecideCard } from '../UpFront';
 import { AGENDA_CHANGED, type TodayAgenda } from '../useTodayAgenda';
 import '../../index.css';
@@ -51,6 +51,7 @@ type Answer = Bridge['answerWaitingStep'];
  */
 async function showHome(rows: { waiting: WaitingSteps[] }, answer: Answer = async () => rows.waiting, stubs: Partial<Bridge> = {}) {
   forgetDecideCard();
+  forgetHolds();
   forgetCached('seed:');
   const calls: string[] = [];
   window.bridge = { listWaitingSteps: async () => rows.waiting, readNoticeDigests: async () => [], listRunningTasks: async () => [], homeDecisions: async () => [],
@@ -84,8 +85,8 @@ async function showHome(rows: { waiting: WaitingSteps[] }, answer: Answer = asyn
       await settle();
     },
     /** What the bar beside the tabs says of the newest answer. */
-    note: () => fixture.host.querySelector('.upfront__note-text')?.textContent,
-    tab: () => fixture.host.querySelector('.upfront__tab.is-on')?.textContent,
+    note: () => fixture.host.querySelector('.upfront__note .hold-sign__words')?.textContent,
+    tab: () => fixture.host.querySelector('.upfront__tab[aria-selected="true"]')?.textContent,
     title: () => fixture.host.querySelector('.steps-decide .decision-card__name')?.textContent,
     /** Another page, and Home again. */
     comeBack: () => { fixture.dispose(); fixture = mount(); },
@@ -127,9 +128,9 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       ['answers each step by its own buttons, five seconds later, and shows what waits then', onHome(both, async home => {
         await home.say('Send', LATE.question);
         const acting = element('.card-acting', step(LATE.question, home.host)).textContent;
-        assert(acting === 'Sending messageUndo 5s' && home.note() === 'Sending message' && home.calls.length === 0, `It says what it is about to do: ${acting}, ${home.note()}`);
+        assert(acting === 'Sending message5sUndo' && home.note() === 'Sending message' && home.calls.length === 0, `It says what it is about to do: ${acting}, ${home.note()}`);
         assert(!button('Try again', step(FAILED.question, home.host)).disabled, 'The other step can still be answered');
-        button('Undo 5s', home.host).click();
+        await takeBack(button('Undo', step(LATE.question, home.host)));
         await until(() => home.host.querySelector('.card-acting') === null, 'Undo takes it back');
         assert(home.calls.length === 0 && home.shown() === 2, 'Nothing was sent');
         await home.say('Send', LATE.question);

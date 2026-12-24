@@ -66,6 +66,17 @@ it('does nothing at all once it is taken back', async () => {
   expect([holds().length, run.mock.calls.length]).toEqual([0, 0]);
 });
 
+it('takes the second press of a double click for the button it came from, not for Undo', async () => {
+  const run = vi.fn(async () => {});
+  merge(run);
+  await vi.advanceTimersByTimeAsync(160);
+  undo('work:pr:42');
+  expect(phase()).toBe('held');
+  await vi.advanceTimersByTimeAsync(240);
+  undo('work:pr:42');
+  expect(phase()).toBe('');
+});
+
 it('keeps why it failed, and whether it stopped itself before it did anything', async () => {
   merge(async () => { throw new Error('Branch protection changed'); });
   hold('question:1', { ...WORDS, pending: 'Sending' }, SUBJECT, async () => { throw new Stopped('Its pull request moved. Nothing was sent.'); });
