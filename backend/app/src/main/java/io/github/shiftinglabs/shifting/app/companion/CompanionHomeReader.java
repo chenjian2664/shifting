@@ -145,7 +145,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -159,7 +158,7 @@ import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.path;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.text;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionTaskReader.firstSentence;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.counting;
 import static java.util.stream.Collectors.groupingBy;
@@ -640,7 +639,7 @@ public class CompanionHomeReader
      */
     private static Card untasked(AppNotice notice)
     {
-        String id = "notice:" + UUID.nameUUIDFromBytes(notice.id().getBytes(UTF_8));
+        String id = "notice:" + stableId(notice.id());
         Subject subject = new Subject("task", "waiting", text(notice.title(), 512), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty());
         List<String> context = notice.kind() == AppNotice.Kind.QUESTION ? ImmutableList.of("Answer it in Shifting on the Mac.") : ImmutableList.of();
@@ -1514,8 +1513,10 @@ public class CompanionHomeReader
 
     // ---- Today -------------------------------------------------------------------------------------------------------------------------
 
-    /** One of today's open picks, with the step its button takes as the Mac's pick card takes it. */
-    /** A pick for one of today's items; Less like this is offered on every one, and on a queued pull request it means Not interested. */
+    /**
+     * One of today's open picks, with the step its button takes as the Mac's pick card takes it. Less like this is offered on every one, and
+     * on a queued pull request it means Not interested.
+     */
     private Pick pick(AgendaView.Item item, AgendaView view)
     {
         String why = Optional.ofNullable(view.reads().get(item.ref())).map(EventRead::why).orElse(item.why());

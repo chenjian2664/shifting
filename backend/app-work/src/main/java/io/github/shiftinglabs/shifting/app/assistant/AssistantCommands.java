@@ -55,7 +55,6 @@ import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Component;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
@@ -68,6 +67,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.QUESTION_TOOL;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -268,7 +268,7 @@ class AssistantCommands
         Workspace workspace = matches.getFirst();
         guard.before(key, "command", Operation.START_TASK, "ws:" + workspace.id());
         String input = "assistant-command:" + conversationId + ":" + key;
-        TaskId taskId = new TaskId(UUID.nameUUIDFromBytes(input.getBytes(StandardCharsets.UTF_8)));
+        TaskId taskId = new TaskId(stableId(input));
         ItemTaskStarter.Started started = starts.start(files.with(starts.freeText(workspace.id(), typed(words)), conversationId, added), Optional.empty(), taskId, input)
                 .orElseThrow(() -> new AgentConflictException("The agent for " + workspace.monitoredRepository().fullName() + " isn't ready"));
         startedFromHome(started, words);
@@ -449,7 +449,7 @@ class AssistantCommands
         if (task.state() != TaskState.OPEN || task.archivedAt().isPresent()) {
             // An ended task takes no new turn, so the words start the next one in its repository.
             String workspace = task.workspaceId().orElseThrow(() -> new IllegalArgumentException("That task has no repository to start the next one in"));
-            TaskId next = new TaskId(UUID.nameUUIDFromBytes(input.getBytes(StandardCharsets.UTF_8)));
+            TaskId next = new TaskId(stableId(input));
             // Before the start, since a stop right after it would lose what the task came from.
             links.save(new WorkLink(WorkLink.task(next.toString()), WorkLink.Kind.CAME_FROM, WorkLink.task(taskId), workspace, clock.instant(),
                     WorkLink.taskTitle(clip(task.title(), 200)), Optional.empty()));

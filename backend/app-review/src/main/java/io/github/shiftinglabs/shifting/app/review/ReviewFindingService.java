@@ -50,7 +50,7 @@ import static io.github.shiftinglabs.shifting.app.review.AgentReviewService.idle
 import static io.github.shiftinglabs.shifting.app.review.AgentReviewService.latestFindingsRun;
 import static io.github.shiftinglabs.shifting.app.review.AgentReviewService.requireOpen;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /** The user's private questions and messages on a review, and the local decisions on its findings, each under the review's lock. */
@@ -107,7 +107,7 @@ public class ReviewFindingService
         if (requireNonNull(idempotencyKey, "idempotencyKey is null").isBlank()) {
             throw new ReviewInvalidRequestException("idempotencyKey must not be blank");
         }
-        String messageId = UUID.nameUUIDFromBytes(("review-ask:" + reviewId + ":" + idempotencyKey).getBytes(UTF_8)).toString();
+        String messageId = stableId("review-ask:" + reviewId + ":" + idempotencyKey).toString();
         return withLock(locks.lock(reviewId), () -> {
             Optional<ReviewMessage> asked = store.findMessage(messageId);
             if (asked.isPresent()) {

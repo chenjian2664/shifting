@@ -407,15 +407,13 @@ public class AssistantController
 
     /**
      * @param conversationId the conversation the message goes on; the panel names a new one itself
+     * @param typed the part of the text the user typed, without what a button put in front of it, such as the subject of a mail it is about;
+     *         missing only from an older app on another of the user's computers
      * @param visible the refs of the cards on screen when the message was sent
      * @param onScreen the ref of the page the user is looking at
      * @param key the sender's own key for this message, so sending it twice adds it once
      * @param ask a question asked in the browser: its pages and selected text, whose records check their own limits
      * @param intent what the user picked the message to do in the bar; empty leaves it to the assistant
-     */
-    /**
-     * @param typed the part of the text the user typed, without what a button put in front of it, such as the subject of a mail it is about;
-     *         missing only from an older app on another of the user's computers
      * @param target what the user pointed at from the bar
      */
     public record MessageRequest(String conversationId, String text, Optional<String> typed, Optional<List<String>> visible, Optional<String> onScreen, String key,

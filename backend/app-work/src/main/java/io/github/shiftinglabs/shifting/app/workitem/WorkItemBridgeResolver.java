@@ -47,15 +47,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 
 @Component
@@ -155,7 +154,7 @@ public class WorkItemBridgeResolver
                 }
                 case "CREATE" -> {
                     String operation = text(args, "operationKey", 100);
-                    String id = UUID.nameUUIDFromBytes(("agent-work:" + taskId + ":" + operation).getBytes(UTF_8)).toString();
+                    String id = stableId("agent-work:" + taskId + ":" + operation).toString();
                     String title = text(args, "title", 500);
                     String description = text(args, "description", 65536);
                     WorkItemView created = args.has("epicId")

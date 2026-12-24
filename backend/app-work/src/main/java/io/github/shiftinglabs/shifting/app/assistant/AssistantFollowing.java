@@ -83,7 +83,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Semaphore;
@@ -99,6 +98,7 @@ import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.read
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.unfence;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
@@ -383,7 +383,7 @@ class AssistantFollowing
 
     private static String id(String key)
     {
-        return UUID.nameUUIDFromBytes(key.getBytes(UTF_8)).toString();
+        return stableId(key).toString();
     }
 
     /** Whether the card shows the Assistant's read of an earlier line of this finish, so its current line waits for a read of its own. */

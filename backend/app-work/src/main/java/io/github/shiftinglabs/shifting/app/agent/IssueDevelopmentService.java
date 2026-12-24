@@ -57,7 +57,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -72,7 +71,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.function.Function.identity;
@@ -227,7 +226,7 @@ public class IssueDevelopmentService
     private void comment(WorkItem item, WorkItemLink attempt, String state, String url)
     {
         String id = attempt.reference().key();
-        String operation = UUID.nameUUIDFromBytes((id + "\n" + state + "\n" + url).getBytes(UTF_8)).toString();
+        String operation = stableId(id + "\n" + state + "\n" + url).toString();
         String body = "Pull request " + state + ": " + url;
         if (item.history().stream().anyMatch(event -> event.operationId().equals(operation))) {
             return;

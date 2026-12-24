@@ -65,7 +65,6 @@ import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -74,7 +73,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.function.BiFunction;
@@ -89,6 +87,7 @@ import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkSha;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /** One bounded transition per tick. Existing execution, publication and CI services do the work. */
@@ -226,7 +225,7 @@ public class BackportChainService
     private BackportChain saveAccepted(String taskId, TurnId turnId, Request request)
     {
         AgentTask owner = requireTurn(taskId, turnId);
-        String id = request.chainId().orElseGet(() -> UUID.nameUUIDFromBytes((taskId + ":" + request.operationKey()).getBytes(StandardCharsets.UTF_8)).toString());
+        String id = request.chainId().orElseGet(() -> stableId(taskId + ":" + request.operationKey()).toString());
         checkArgument(chains.list().stream().filter(chain -> chain.requestingTaskId().equals(Optional.of(taskId)))
                         .filter(chain -> chain.acceptances().stream().anyMatch(acceptance -> acceptance.operationKey().equals(request.operationKey())))
                         .allMatch(chain -> chain.id().equals(id)),
@@ -303,7 +302,7 @@ public class BackportChainService
     public BackportChain start(String workspaceId, StartRequest request)
     {
         checkArgument(workspaces.findById(workspaceId).isPresent(), "Workspace is unavailable");
-        String id = UUID.nameUUIDFromBytes(("commits:" + workspaceId + ":" + request).getBytes(StandardCharsets.UTF_8)).toString();
+        String id = stableId("commits:" + workspaceId + ":" + request).toString();
         Lock lock = locks.get(id);
         return withLock(lock, () -> {
             Optional<BackportChain> existing = chains.find(id);

@@ -39,14 +39,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.UUID;
 import java.util.function.Function;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.oneLine;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -118,7 +117,7 @@ public class AssistantFindings
         String reviewer = AssistantRows.taskId(reviewed.review().taskId()).flatMap(tasks::find).map(found -> lanes.label(found.laneId())).orElse("Agent review");
         List<Optional<String>> waits = each(chosen, "Sent", wanted -> {
             ReviewFinding finding = reviews.findFinding(wanted.id()).orElseThrow(() -> new AssistantWork.Refused(wanted.label() + " is gone"));
-            String key = ReviewFixTurns.KEY_PREFIX + UUID.nameUUIDFromBytes((identity + "\n" + finding.id()).getBytes(UTF_8));
+            String key = ReviewFixTurns.KEY_PREFIX + stableId(identity + "\n" + finding.id());
             return send(task.id(), typed(FIX_WORDS).followedBy(fixRequest(finding, reviewer, task.id().toString())), key);
         });
         String fixes = chosen.size() == 1 ? "a fix of " + chosen.getFirst().label() : "fixes of " + labels(chosen);

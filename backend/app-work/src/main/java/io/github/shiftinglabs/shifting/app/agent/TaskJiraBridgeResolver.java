@@ -48,14 +48,13 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /** A task started from Jira stays bound to its original ticket. A retired attempt keeps only its snapshot. Any other task names its ticket on each call. */
@@ -243,7 +242,7 @@ public class TaskJiraBridgeResolver
 
     private Prepared prepareComment(TaskId task, TurnId turn, JiraIssue issue, String body, Runnable requireCurrent)
     {
-        String operation = UUID.nameUUIDFromBytes((task + "\n" + turn + "\n" + body).getBytes(UTF_8)).toString();
+        String operation = stableId(task + "\n" + turn + "\n" + body).toString();
         JiraDtos.Account author = account(issue);
         return new Prepared(where(issue, author) + "\n\n" + body, () -> {
             requireCurrent.run();

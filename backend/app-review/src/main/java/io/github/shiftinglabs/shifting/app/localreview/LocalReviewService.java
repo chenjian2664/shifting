@@ -60,6 +60,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.cut;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 
@@ -153,7 +154,7 @@ public class LocalReviewService
         return findingsForAgent(taskId).stream().filter(value -> value.finding().id().equals(findingId)).findFirst().map(target -> {
             checkArgument(operationKey != null && !operationKey.isBlank() && operationKey.length() <= 100, "Invalid operation key");
             // The same key on the same finding names the same reply, so a retry returns it instead of adding another.
-            String messageId = UUID.nameUUIDFromBytes(("developer-reply:" + taskId + ":" + findingId + ":" + operationKey).getBytes(UTF_8)).toString();
+            String messageId = stableId("developer-reply:" + taskId + ":" + findingId + ":" + operationKey).toString();
             return reviewFindings.replyFromDeveloper(target.review().id(), findingId, taskId, messageId, normalizedBody(body));
         });
     }
@@ -315,7 +316,7 @@ public class LocalReviewService
             // or uncertain row leaves the queue first, so resuming the queue cannot deliver the message a second time.
             delivery.queued().filter(input -> input.state() == QueuedAgentInput.State.PAUSED || input.state() == QueuedAgentInput.State.UNCERTAIN)
                     .ifPresent(input -> turns.removeQueued(taskId, input.id()));
-            String retryKey = "local-review:" + UUID.nameUUIDFromBytes(key.getBytes(UTF_8));
+            String retryKey = "local-review:" + stableId(key);
             store.update(thread.update(thread.resolved(), thread.messages().stream()
                     .map(value -> value.id().equals(messageId) ? value.withInputKey(retryKey) : value).collect(toImmutableList()), thread.operations(), Instant.now(clock)));
             key = retryKey;
@@ -349,7 +350,7 @@ public class LocalReviewService
 
     private static LocalReviewMessage userMessage(String threadId, String id, String body, Instant now)
     {
-        String inputKey = "local-review:" + UUID.nameUUIDFromBytes((threadId + ":" + id).getBytes(UTF_8));
+        String inputKey = "local-review:" + stableId(threadId + ":" + id);
         return new LocalReviewMessage(id, Author.USER, normalizedBody(body), now, Optional.of(inputKey), Optional.empty(), Optional.empty());
     }
 

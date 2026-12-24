@@ -70,7 +70,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.function.BooleanSupplier;
@@ -92,7 +91,7 @@ import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.WAITIN
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.AGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.DISAGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.EDITED;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -606,7 +605,7 @@ public class RuleWork
         // An issue's run is known by "issue:<id>:<host>" and is about "owner/repo#number"; a ticket's run key is its own ref.
         String ref = run.key().startsWith("jira:") ? run.key() : "issue:" + run.subject();
         String key = "rule:" + rule.id() + ":" + run.key();
-        TaskId taskId = new TaskId(UUID.nameUUIDFromBytes(key.getBytes(UTF_8)));
+        TaskId taskId = new TaskId(stableId(key));
         ItemTaskStarter.Start item = starter.item(ref);
         // This task only commits, so the rule's text stays outside the user's words: a rule that says push must not make it one.
         return starter.start(item.saying(item.message().followedBy("\n\n" + rule.rule().body())), Optional.empty(), taskId, key, DevelopmentAutomation.COMMIT_ONLY)

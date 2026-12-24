@@ -38,13 +38,11 @@ import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.springframework.stereotype.Component;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
@@ -55,6 +53,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
 import static io.github.shiftinglabs.shifting.app.assistant.AssistantToolCalls.read;
 import static io.github.shiftinglabs.shifting.app.assistant.AssistantToolCalls.reply;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -182,7 +181,7 @@ class AssistantHandoff
             guard.before(key, "handoff", Operation.START_TASK, workspace);
             // The task investigates only: whatever the user's automation does with other tasks, nothing it leaves is committed, pushed or proposed.
             ItemTaskStarter.Start asked = starts.freeText(workspace.substring("ws:".length()), brief(card, message.said(), questions, branch));
-            TaskId taskId = new TaskId(UUID.nameUUIDFromBytes(input.getBytes(StandardCharsets.UTF_8)));
+            TaskId taskId = new TaskId(stableId(input));
             // Before the start, since a stop right after it would lose what the task came from.
             links.save(origin(taskId, workspace.substring("ws:".length()), card));
             Optional<ItemTaskStarter.Started> start = starts.start(files.with(asked, message.conversationId(), message.files()), text(body, "agent"), taskId, input,
