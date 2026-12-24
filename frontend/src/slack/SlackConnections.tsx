@@ -19,7 +19,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { errorMessage } from '../errorMessage';
 import { ProviderIcon, providerBrand } from '../agents/ProviderIcon';
 import { modelOptions } from '../settings/ModelsPage';
-import { SelectPill, SettingsCard } from '../settings/primitives';
+import { SelectPill, SettingsCard, SettingsRow } from '../settings/primitives';
 import { useMcpLanes } from '../settings/mcpLanes';
 import { SlackMark } from './SlackMark';
 import { publishSlackView, useSlackView } from './slackWorkspaces';
@@ -194,15 +194,15 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
     publishSlackView(await window.bridge.addSlackCodexWorkspace({ configId: value.slice(0, separator), model: value.slice(separator + 2) }));
   });
 
-  const choose = (workspace: SlackWorkspaceDto, value: string) => step(async () => {
+  const choose = async (workspace: SlackWorkspaceDto, value: string) => {
     const separator = value.indexOf('::');
     const next = await window.bridge.chooseSlackAgent(workspace.serverId,
       value === DEFAULT_AGENT ? null : { configId: value.slice(0, separator), model: value.slice(separator + 2) });
     publishSlackView(next);
     if (workspace.codex) setCodexFailures(({ [workspace.serverId]: _, ...rest }) => rest);
     const chosen = next.workspaces.find(entry => entry.serverId === workspace.serverId);
-    if (chosen !== undefined && chosen.agent.claude) await recheck([chosen.serverId], chosen.agent.laneId);
-  });
+    if (chosen !== undefined && chosen.agent.claude) void recheck([chosen.serverId], chosen.agent.laneId);
+  };
 
   const removeAll = () => step(async () => {
     publishSlackView(await window.bridge.removeSlack());
@@ -280,21 +280,15 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
                   ))}
                 </div>
               </div>
-              <div className="setw-row">
-                <div className="setw-row-main">
-                  <div className="setw-row-title">Agent</div>
-                  <div className="setw-row-sub">{workspace.codex ? 'Reads this workspace for @Slack through its Slack app' : 'Signs in to this workspace and reads it for @Slack'}</div>
-                </div>
-                <div className="setw-row-controls">
-                  <SelectPill wide ariaLabel={`Agent for ${name === 'Account' ? 'Slack' : name}`} value={agentValue} disabled={busy}
-                    label={workspace.agent.explicit ? agentName(workspace.agent) : `Default · ${agentName(workspace.agent)}`}
-                    icon={<ProviderIcon id={workspace.agent.laneId} />}
-                    options={workspace.codex
-                      ? codexOptions.filter(option => !codexTaken(workspace.serverId).has(laneOfOption(option.value)))
-                      : [{ value: DEFAULT_AGENT, label: 'Default', note: 'Messages in Settings → Models' }, ...claudeOptions]}
-                    onSelect={value => void choose(workspace, value)} />
-                </div>
-              </div>
+              <SettingsRow title="Agent" subtitle={workspace.codex ? 'Reads this workspace for @Slack through its Slack app' : 'Signs in to this workspace and reads it for @Slack'}>
+                <SelectPill wide ariaLabel={`Agent for ${name === 'Account' ? 'Slack' : name}`} value={agentValue}
+                  label={workspace.agent.explicit ? agentName(workspace.agent) : `Default · ${agentName(workspace.agent)}`}
+                  icon={<ProviderIcon id={workspace.agent.laneId} />}
+                  options={workspace.codex
+                    ? codexOptions.filter(option => !codexTaken(workspace.serverId).has(laneOfOption(option.value)))
+                    : [{ value: DEFAULT_AGENT, label: 'Default', note: 'Messages in Settings → Models' }, ...claudeOptions]}
+                  onSelect={value => choose(workspace, value)} />
+              </SettingsRow>
             </SettingsCard>
           </Fragment>
         );

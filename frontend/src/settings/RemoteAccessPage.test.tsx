@@ -20,8 +20,8 @@ import { RemoteAccessContents } from './RemoteAccessPage';
 const base: CompanionView = { enabled: false, availability: 'disabled', macName: null, invitation: null, pendingPhone: null,
   phones: [], localNetworkDenied: false, lastSyncedAt: null, contentBytes: null, message: null };
 function render(value: Partial<CompanionView>, now = 100, lidClosed: LidClosedStatus | null = null, busy = false) {
-  return renderToStaticMarkup(<RemoteAccessContents value={{ ...base, ...value }} busy={busy} name="Office Mac" setName={() => {}} copied={false} now={now}
-    act={() => {}} renamePhone={() => {}} copy={() => {}} openLocalNetwork={() => {}} lidClosed={lidClosed} />);
+  return renderToStaticMarkup(<RemoteAccessContents value={{ ...base, ...value }} busy={busy} name="Office Mac" copied={false} now={now}
+    allow={async () => {}} rename={async () => {}} renamePhone={async () => {}} act={() => {}} copy={() => {}} openLocalNetwork={() => {}} lidClosed={lidClosed} />);
 }
 
 it('points to the lid setting only while it keeps phones from reaching a closed Mac', () => {
@@ -94,7 +94,7 @@ it('says what iPhone access shares, the iCloud connection and the synced storage
   expect(html).toContain('Connected · last sync');
   expect(html).toContain('38 MB in iCloud');
   expect(html).toContain('setw-btn is-danger');
-  expect(html).toContain('<input aria-label="iPhone name" class="setw-phone-name" maxLength="120" value="Work iPhone"/>');
+  expect(html).toContain('<input aria-label="iPhone name" maxLength="120" class="setw-phone-name" value="Work iPhone"/>');
   expect(html.indexOf('>iCloud connection<')).toBeLessThan(html.indexOf('>Wi-Fi link<'));
   expect(render({ enabled: true })).toContain('No successful sync yet.');
 });

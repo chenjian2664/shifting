@@ -11,15 +11,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button } from '@shifting/ui/slate';
 import { ChevronRight, EyeOff, Hash, Lock, Radio, RotateCw, Search } from 'lucide-react';
 import type { InAppBrowserState, SlackGroupChannelDto, SlackGroupChannelRule, SlackGroupDay, SlackGroupReach, SlackGroupWorkspaceDto } from '../types';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { WorkspaceTile as Tile } from '../BrowserGroup';
 import { pageTeam } from '../browserGroups';
-import { Segmented } from './primitives';
+import { SaveState, Segmented, useSetting } from './primitives';
 import { useBrowserState } from './useBrowserState';
+import { useKept } from './saves';
+import { Unread } from './Unread';
 import '../css/slack-group-settings.css';
 
 const REACH: Record<SlackGroupReach, string> = { EVERY_MESSAGE: 'Every message', MENTIONS: 'Mentions only', CATCH_UP: 'Catch-up', OFF: 'Off' };
@@ -34,10 +36,40 @@ function message(cause: unknown): string {
 }
 
 /** What a kind of DM brings to Home. */
-function ReachSelect({ label, value, onPick, catchUp = false }: { label: string; value: SlackGroupReach; onPick: (value: SlackGroupReach) => void; catchUp?: boolean }) {
-  return <select className="sgs-select" aria-label={label} value={value} onChange={event => onPick(event.target.value as SlackGroupReach)}>
+function ReachSelect({ label, value, onPick, catchUp = false }: { label: string; value: SlackGroupReach; onPick: (value: SlackGroupReach) => unknown; catchUp?: boolean }) {
+  const [shown, change] = useSetting(value, onPick);
+  return <select className="sgs-select" aria-label={label} value={shown} onChange={event => change(event.target.value as SlackGroupReach)}>
     {(Object.keys(REACH) as SlackGroupReach[]).filter(reach => catchUp || reach !== 'CATCH_UP').map(reach => <option key={reach} value={reach}>{REACH[reach]}</option>)}
   </select>;
+}
+
+/** What both kinds of DM bring to Home: one setting, so what is changed quickly one after the other is saved together. */
+function DmReach({ workspace, onChange }: { workspace: SlackGroupWorkspaceDto; onChange: (reach: Pick<SlackGroupWorkspaceDto, 'dms' | 'mpims'>) => Promise<unknown> }) {
+  const [{ dms, mpims }, change] = useSetting({ dms: workspace.dms, mpims: workspace.mpims }, onChange);
+  return <>
+    <label className="sgs-row">DMs<ReachSelect label="DMs" value={dms} onPick={next => change({ dms: next, mpims })} /></label>
+    <label className="sgs-row">Multi-person DMs<ReachSelect label="Multi-person DMs" value={mpims} onPick={next => change({ dms, mpims: next })} /></label>
+  </>;
+}
+
+/** What a channel brings to Home, and how often: one setting in the last two cells of its row. */
+function ChannelRule({ name, rule, workspace, mark, onChange }: {
+  name: string; rule: SlackGroupChannelRule; workspace: SlackGroupWorkspaceDto; mark: ReactNode; onChange: (rule: SlackGroupChannelRule) => Promise<unknown>;
+}) {
+  const [{ reach, days }, change] = useSetting(rule, onChange);
+  return <>
+    <span className="sgs-reach" role="cell">{mark}<ReachSelect label={`${name} reaches Home`} value={reach} catchUp
+      onPick={next => change({ reach: next, days: next === 'CATCH_UP' ? days.length > 0 ? days : ['MONDAY'] : [] })} /></span>
+    <span className="sgs-how" role="cell">
+      {reach === 'CATCH_UP'
+        ? DAYS.map(([day, short]) => <button key={day} type="button" aria-pressed={days.includes(day)} className={`sgs-day${days.includes(day) ? ' is-on' : ''}`}
+          aria-label={`${name} on ${day.toLowerCase()}`} disabled={days.length === 1 && days.includes(day)}
+          onClick={() => change({ reach, days: days.includes(day) ? days.filter(other => other !== day) : [...days, day] })}>{short}</button>)
+        : reach === 'OFF' ? <span className="sgs-muted sgs-row"><EyeOff size={14} aria-hidden="true" />Not read</span>
+          : workspace.live ? <span className="sgs-live"><Radio size={14} aria-hidden="true" />Live</span>
+            : <span className="sgs-muted">{workspace.everyMinutes === 0 ? 'Not checked' : `Every ${workspace.everyMinutes} min`}</span>}
+    </span>
+  </>;
 }
 
 /** Each workspace under the group whose Slack page shows it, then Slack pages outside groups, then workspaces with no page. */
@@ -66,9 +98,9 @@ function Heading() {
  */
 export default function SlackPagesSettings() {
   const [error, setError] = useState<string | null>(null);
-  const onError = useCallback((text: string) => setError(text), []);
+  const report = useCallback((cause: unknown) => setError(message(cause)), []);
   const browser = useBrowserState(() => {});
-  const [workspaces, setWorkspaces] = useState<SlackGroupWorkspaceDto[] | null>(null);
+  const { value: workspaces, keep, error: unread, read } = useKept(() => window.bridge.getSlackGroupSettings());
   const [picked, setPicked] = useState<string | null>(null);
   const [channels, setChannels] = useState<SlackGroupChannelDto[] | null>(null);
   const [find, setFind] = useState('');
@@ -76,24 +108,22 @@ export default function SlackPagesSettings() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<SlackGroupReach>('MENTIONS');
   const [checking, setChecking] = useState(false);
-  const read = useCallback(() => window.bridge.getSlackGroupSettings().then(setWorkspaces, cause => onError(message(cause))), [onError]);
-  useEffect(() => { void read(); }, [read]);
   const workspace = workspaces?.find(found => found.team === picked) ?? workspaces?.[0] ?? null;
   useEffect(() => {
     setChannels(null);
     setSelected(new Set());
     if (workspace === null) return;
-    void window.bridge.listSlackGroupChannels(workspace.team).then(setChannels, cause => { setChannels([]); onError(message(cause)); });
-  }, [workspace?.team, onError]); // eslint-disable-line react-hooks/exhaustive-deps
+    void window.bridge.listSlackGroupChannels(workspace.team).then(setChannels, cause => { setChannels([]); report(cause); });
+  }, [workspace?.team, report]); // eslint-disable-line react-hooks/exhaustive-deps
   const change = (team: string, next: Parameters<typeof window.bridge.updateSlackGroupSettings>[1]) =>
-    void window.bridge.updateSlackGroupSettings(team, next).then(read, cause => onError(message(cause)));
+    keep(() => window.bridge.updateSlackGroupSettings(team, next).then(() => window.bridge.getSlackGroupSettings()));
   const rule = (channel: string): SlackGroupChannelRule => workspace?.channels[channel] ?? { reach: 'MENTIONS', days: [] };
   const counts = useMemo(() => {
     const all = channels ?? [];
     const by = (reach: SlackGroupReach) => all.filter(channel => (workspace?.channels[channel.id]?.reach ?? 'MENTIONS') === reach).length;
     return { ALL: all.length, MENTIONS: by('MENTIONS'), EVERY_MESSAGE: by('EVERY_MESSAGE'), CATCH_UP: by('CATCH_UP'), OFF: by('OFF') };
   }, [channels, workspace]);
-  if (workspaces === null) return <div className="sgs" aria-busy="true" />;
+  if (workspaces === null) return <div className="sgs"><Heading /><Unread what="your Slack pages" error={unread} read={read} line /></div>;
   if (workspace === null) {
     return <div className="sgs"><Heading />
       <p className="sgs-muted">Set a page's type to Slack and sign in there, and its workspace shows here.</p>
@@ -102,12 +132,8 @@ export default function SlackPagesSettings() {
   }
   const words = find.trim().toLowerCase();
   const shown = (channels ?? []).filter(channel => (filter === 'ALL' || rule(channel.id).reach === filter) && channel.name.toLowerCase().includes(words));
-  const setChannel = (id: string, next: SlackGroupChannelRule) => change(workspace.team, { channels: { [id]: next } });
-  const pickReach = (id: string, reach: SlackGroupReach) => setChannel(id, { reach, days: reach === 'CATCH_UP' ? rule(id).days.length > 0 ? rule(id).days : ['MONDAY'] : [] });
-  const apply = () => {
-    change(workspace.team, { channels: Object.fromEntries([...selected].map(id => [id, { reach: bulk, days: bulk === 'CATCH_UP' ? ['MONDAY'] as SlackGroupDay[] : [] }])) });
-    setSelected(new Set());
-  };
+  const apply = () => change(workspace.team, { channels: Object.fromEntries([...selected].map(id => [id, { reach: bulk, days: bulk === 'CATCH_UP' ? ['MONDAY'] as SlackGroupDay[] : [] }])) })
+    .then(() => setSelected(now => new Set([...now].filter(id => !selected.has(id)))));
   const allShown = shown.length > 0 && shown.every(channel => selected.has(channel.id));
   return <div className="sgs">
     <Heading />
@@ -116,14 +142,14 @@ export default function SlackPagesSettings() {
       <section className="sgs-workspaces" aria-label="Workspaces">
         <div className="sgs-row"><h2>Workspaces</h2><span className="sgs-muted sgs-grow">{workspaces.length} signed in</span>
           <Button variant="outline" size="sm" type="button" disabled={checking}
-            onClick={() => { setChecking(true); void window.bridge.checkSlack().then(read, cause => onError(message(cause))).finally(() => setChecking(false)); }}>
+            onClick={() => { setChecking(true); void window.bridge.checkSlack().then(read).catch(report).finally(() => setChecking(false)); }}>
             <RotateCw size={14} aria-hidden="true" />{checking ? 'Checking…' : 'Check now'}
           </Button>
         </div>
         <div className="sgs-box">
           {placed(workspaces, browser).map(section => <Fragment key={section.name}>
             <div className="sgs-place">{section.name}</div>
-            {section.workspaces.map(found => <div key={found.team} className={`sgs-workspace${found.team === workspace.team ? ' is-on' : ''}`}>
+            {section.workspaces.map(found => <SaveState key={found.team}>{({ mark, failure }) => <div className={`sgs-workspace${found.team === workspace.team ? ' is-on' : ''}`}>
               <button type="button" className="sgs-workspace__pick" onClick={() => setPicked(found.team)} aria-current={found.team === workspace.team}>
                 <Tile name={found.name} />
                 <span className="sgs-workspace__name">{found.name}</span>
@@ -132,20 +158,21 @@ export default function SlackPagesSettings() {
               </button>
               {found.live
                 ? <span className="sgs-live"><Radio size={14} aria-hidden="true" />Live<span className="sgs-muted">· has a page</span></span>
-                : <Segmented size="sm" label={`Check ${found.name} every`} value={String(found.everyMinutes)}
+                : <span className="sgs-schedule"><Segmented size="sm" label={`Check ${found.name} every`} value={String(found.everyMinutes)}
                   onChange={minutes => change(found.team, { everyMinutes: Number(minutes) })}
-                  options={EVERY.map(minutes => ({ value: String(minutes), label: minutes === 0 ? 'Off' : `${minutes} min` }))} />}
-            </div>)}
+                  options={EVERY.map(minutes => ({ value: String(minutes), label: minutes === 0 ? 'Off' : `${minutes} min` }))} />{mark}</span>}
+              {failure}
+            </div>}</SaveState>)}
           </Fragment>)}
         </div>
         <p className="sgs-muted">A workspace with a Slack page is live. Others are checked on their schedule.</p>
       </section>
       <section className="sgs-detail" aria-label={workspace.name}>
         <div className="sgs-row"><Tile name={workspace.name} /><h2>{workspace.name}</h2>{channels !== null && <span className="sgs-muted">{channels.length} channels</span>}</div>
-        <div className="sgs-row sgs-wrap">
-          <label className="sgs-row">DMs<ReachSelect label="DMs" value={workspace.dms} onPick={dms => change(workspace.team, { dms })} /></label>
-          <label className="sgs-row">Multi-person DMs<ReachSelect label="Multi-person DMs" value={workspace.mpims} onPick={mpims => change(workspace.team, { mpims })} /></label>
-        </div>
+        <SaveState key={workspace.team}>{({ mark, failure }) => <div className="sgs-row sgs-wrap">
+          <DmReach workspace={workspace} onChange={reach => change(workspace.team, reach)} />
+          {mark}{failure}
+        </div>}</SaveState>
         <div className="sgs-row sgs-wrap">
           <span>Team mentions</span>
           {workspace.mentions.length === 0 ? <span className="sgs-muted">None</span> : workspace.mentions.map(mention => <span key={mention.id} className="sgs-handle">@{mention.handle}</span>)}
@@ -159,40 +186,30 @@ export default function SlackPagesSettings() {
           </div>
         </div>
         <div className="sgs-box sgs-table" role="table" aria-label="Channels">
-          {selected.size > 0 && <div className="sgs-trow is-head">
+          {selected.size > 0 && <SaveState>{({ save, mark, failure }) => <div className="sgs-trow is-head sgs-wrap">
             <input type="checkbox" aria-label="Select all shown" checked={allShown} onChange={() => setSelected(allShown ? new Set() : new Set(shown.map(channel => channel.id)))} />
-            <span className="sgs-grow">{selected.size} selected</span>
+            <span className="sgs-grow">{selected.size} selected {mark}</span>
             <span className="sgs-muted">Set to</span>
             <Segmented size="sm" label="Set to" value={bulk} onChange={setBulk}
               options={(Object.keys(REACH) as SlackGroupReach[]).map(reach => ({ value: reach, label: REACH[reach] }))} />
-            <Button size="sm" type="button" onClick={apply}>Apply to {selected.size}</Button>
-          </div>}
+            <Button size="sm" type="button" onClick={() => save(apply)}>Apply to {selected.size}</Button>
+            {failure}
+          </div>}</SaveState>}
           <div className="sgs-trow is-head" role="row">
             {selected.size === 0 && <input type="checkbox" aria-label="Select all shown" checked={false} onChange={() => setSelected(new Set(shown.map(channel => channel.id)))} />}
             <span className="sgs-grow" role="columnheader">Channel</span><span className="sgs-reach" role="columnheader">Reaches Home</span><span className="sgs-how" role="columnheader">How often</span>
           </div>
           {channels === null && <div className="sgs-trow sgs-muted">Reading the channels…</div>}
-          {shown.map(channel => {
-            const current = rule(channel.id);
-            return <div key={channel.id} role="row" className={`sgs-trow${selected.has(channel.id) ? ' is-on' : ''}`}>
-              <input type="checkbox" aria-label={`Select ${channel.name}`} checked={selected.has(channel.id)}
-                onChange={() => setSelected(set => { const next = new Set(set); if (next.has(channel.id)) next.delete(channel.id); else next.add(channel.id); return next; })} />
-              <span className="sgs-grow sgs-row" role="cell">
-                {channel.private ? <Lock size={13} aria-label="Private" className="sgs-muted" /> : <Hash size={13} aria-hidden="true" className="sgs-muted" />}
-                <span className="sgs-cut">{channel.name}</span>
-              </span>
-              <span className="sgs-reach" role="cell"><ReachSelect label={`${channel.name} reaches Home`} value={current.reach} catchUp onPick={reach => pickReach(channel.id, reach)} /></span>
-              <span className="sgs-how" role="cell">
-                {current.reach === 'CATCH_UP'
-                  ? DAYS.map(([day, short]) => <button key={day} type="button" aria-pressed={current.days.includes(day)} className={`sgs-day${current.days.includes(day) ? ' is-on' : ''}`}
-                    aria-label={`${channel.name} on ${day.toLowerCase()}`} disabled={current.days.length === 1 && current.days.includes(day)}
-                    onClick={() => setChannel(channel.id, { reach: 'CATCH_UP', days: current.days.includes(day) ? current.days.filter(other => other !== day) : [...current.days, day] })}>{short}</button>)
-                  : current.reach === 'OFF' ? <span className="sgs-muted sgs-row"><EyeOff size={14} aria-hidden="true" />Not read</span>
-                    : workspace.live ? <span className="sgs-live"><Radio size={14} aria-hidden="true" />Live</span>
-                      : <span className="sgs-muted">{workspace.everyMinutes === 0 ? 'Not checked' : `Every ${workspace.everyMinutes} min`}</span>}
-              </span>
-            </div>;
-          })}
+          {shown.map(channel => <SaveState key={channel.id}>{({ mark, failure }) => <div role="row" className={`sgs-trow${selected.has(channel.id) ? ' is-on' : ''}`}>
+            <input type="checkbox" aria-label={`Select ${channel.name}`} checked={selected.has(channel.id)}
+              onChange={() => setSelected(set => { const next = new Set(set); if (next.has(channel.id)) next.delete(channel.id); else next.add(channel.id); return next; })} />
+            <div className="sgs-grow" role="cell">
+              <span className="sgs-row">{channel.private ? <Lock size={13} aria-label="Private" className="sgs-muted" /> : <Hash size={13} aria-hidden="true" className="sgs-muted" />}
+                <span className="sgs-cut">{channel.name}</span></span>
+              {failure}
+            </div>
+            <ChannelRule name={channel.name} rule={rule(channel.id)} workspace={workspace} mark={mark} onChange={next => change(workspace.team, { channels: { [channel.id]: next } })} />
+          </div>}</SaveState>)}
         </div>
       </section>
     </div>

@@ -17,6 +17,7 @@ import ErrorDetails from '../ErrorDetails';
 import { providerName } from '../pulls/PullRequestWorkspace';
 import { errorMessage } from '../errorMessage';
 import type { GitLabCliStatusDto, HostingConnectionDto, HostingPermissionsDto, HostingServerDto } from '../types';
+import { SaveState, useSetting } from '../settings/primitives';
 import '../css/settings-window.css';
 import './hosting.css';
 
@@ -144,6 +145,25 @@ export function clearGitLabPermissions(accounts: HostingConnectionDto[], server:
     && account.instance.apiBaseUrl === server.apiBaseUrl ? { ...account, permissions: null } : account);
 }
 
+function AccountSelect({ name, selected, choices, disabled, onSelect }: {
+  name: string;
+  selected?: number;
+  choices: HostingConnectionDto[];
+  disabled: boolean;
+  onSelect: (account: HostingConnectionDto) => void | Promise<void>;
+}) {
+  const [shown, change] = useSetting(selected, id => {
+    const account = choices.find(row => row.account.id === id);
+    return account && onSelect(account);
+  });
+  return <select aria-label={`${name} account`} value={shown ?? ''} disabled={disabled} onChange={event => change(Number(event.target.value))}>
+    <option value="" disabled>Choose an account</option>
+    {choices.map(account => <option key={account.account.id} value={account.account.id} disabled={!account.connected}>
+      {account.account.login} · {account.instance.webBaseUrl}{account.connected ? '' : ' · disconnected'}
+    </option>)}
+  </select>;
+}
+
 export default function GitLabAccounts({ selected, server, onSelect, autoSelectFirst = false, disabled = false }: {
   selected?: number;
   server?: HostingServerDto;
@@ -154,7 +174,6 @@ export default function GitLabAccounts({ selected, server, onSelect, autoSelectF
   const [accounts, setAccounts] = useState<HostingConnectionDto[]>([]);
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Without a server this is GitLab onboarding, which picks the server in its form.
   const provider = server?.provider ?? 'GITLAB';
@@ -176,23 +195,19 @@ export default function GitLabAccounts({ selected, server, onSelect, autoSelectF
     || account.instance.webBaseUrl === server.webBaseUrl && account.instance.apiBaseUrl === server.apiBaseUrl));
   const permissions = choices.find(account => account.account.id === selected)?.permissions ?? null;
   const choose = async (account: HostingConnectionDto) => {
-    setBusy(true); setError(null);
+    setError(null);
     try { await onSelect(account); }
     catch (failure) { setError(errorMessage(failure)); }
-    finally { setBusy(false); }
   };
   const connected = (account: HostingConnectionDto) => {
     setAccounts(rows => [...rows.filter(row => row.account.id !== account.account.id), account]); setAdding(false); void choose(account);
   };
   return <div className="hosting-accounts">
     {loading ? <p role="status">Loading {name} accounts…</p> : <>
-      {choices.length > 0 && <label>{name} account<select aria-label={`${name} account`} value={selected ?? ''} disabled={busy || disabled}
-        onChange={event => { const account = choices.find(row => row.account.id === Number(event.target.value)); if (account) void choose(account); }}>
-        <option value="" disabled>Choose an account</option>
-        {choices.map(account => <option key={account.account.id} value={account.account.id} disabled={!account.connected}>
-          {account.account.login} · {account.instance.webBaseUrl}{account.connected ? '' : ' · disconnected'}
-        </option>)}
-      </select></label>}
+      {choices.length > 0 && <SaveState>{({ mark, failure }) => <>
+        <label>{name} account<AccountSelect name={name} selected={selected} choices={choices} disabled={disabled} onSelect={onSelect} />{mark}</label>
+        {failure}
+      </>}</SaveState>}
       {permissions !== null && <GitLabPermissions permissions={permissions} />}
       {(adding || choices.length === 0) ? provider === 'GITHUB' && server !== undefined ? <GitHubConnectionForm server={server} onConnected={connected} />
         : <GitLabConnectionForm server={server} onConnecting={target => setAccounts(rows => clearGitLabPermissions(rows, target))} onConnected={connected} />

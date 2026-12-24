@@ -30,13 +30,22 @@ export async function run(): Promise<{ name: string }[]> {
   let server: RemoteServerStatus | null = null;
   const decided: string[] = [];
   const renames: string[] = [];
+  let refused: string | null = null;
   let finishCheck: ((next: CompanionView) => void) | undefined;
+  // What main does before it has a change, and the iCloud sync its answer waits for after that. It makes one change after the other.
+  let before = Promise.resolve(), sync = Promise.resolve(), last: Promise<unknown> = Promise.resolve();
+  const inTurn = (change: () => Promise<CompanionView>) => { const next = last.then(change); last = next; return next; };
   const publish = (change: Partial<CompanionView>) => { value = { ...value, ...change }; receive?.(value); return value; };
   const bridge: CompanionBridge = {
     readCompanion: async () => value,
     checkCompanion: () => new Promise(resolve => { finishCheck = resolve; }),
-    enableCompanion: async name => publish({ enabled: true, macName: name, availability: 'ready' }),
-    renameCompanion: async name => { renames.push(name); return publish({ macName: name }); },
+    enableCompanion: name => inTurn(async () => { await before; return publish({ enabled: true, macName: name, availability: 'ready' }); }),
+    // What goes wrong comes back as a view, as from main.
+    renameCompanion: name => inTurn(async () => {
+      renames.push(name); await before;
+      publish(refused === null ? { macName: name, message: null } : { availability: 'error', message: refused });
+      await sync; return value;
+    }),
     disableCompanion: async () => publish({ enabled: false, phones: [], invitation: null, pendingPhone: null }),
     createCompanionInvitation: async () => publish({ invitation: { invitationID: 'invitation', issuedAt: Date.now(), expiresAt: Date.now() + 300_000, code: '123456' } }),
     approveCompanion: async (invitationID, claimID) => {
@@ -103,11 +112,39 @@ export async function run(): Promise<{ name: string }[]> {
     await settle();
     assert(shown() === 'Desk Mac' && renames.length === 2 && document.querySelector('[role="alert"]') === null, 'An emptied Mac name goes back to the saved one');
 
+    refused = 'The helper on this Mac stopped.';
+    changeInput(field, 'Loft Mac');
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    await until(() => document.querySelector('[role="alert"] > span')?.textContent === 'Not saved. The helper on this Mac stopped.', 'A name that was not kept says why on its row');
+    assert(document.querySelectorAll('[role="alert"]').length === 1 && field.closest('.setw-row')?.querySelector('[role="alert"]') !== null, 'and nowhere else');
+    assert(shown() === 'Desk Mac', 'where the saved name is back');
+    refused = null;
+    button('Try again')?.click();
+    await until(() => shown() === 'Loft Mac' && document.querySelector('[role="alert"]') === null, 'Another try gives it the name after all');
+    publish({ availability: 'error', message: 'The helper on this Mac stopped.' }); await settle();
+    assert(document.querySelector('.setw-error')?.textContent === 'The helper on this Mac stopped.', 'When the same goes wrong later on its own, the page says so');
+    publish({ availability: 'ready', message: null }); await settle();
+
     const phoneName = () => element<HTMLInputElement>('input[aria-label="iPhone name"]');
     changeInput(phoneName(), '  Work iPhone ');
     phoneName().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
     await until(() => value.phones[0]?.name === 'Work iPhone' && phoneName().value === 'Work iPhone' && !phoneName().disabled, 'The phone takes the name given here');
+    const later = Promise.withResolvers<void>(), synced = Promise.withResolvers<void>();
+    before = later.promise; sync = synced.promise;
+    changeInput(field, 'Attic Mac');
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    await until(() => document.querySelector('[aria-label="Saving"]') !== null, 'A name that takes a while says so');
+    changeInput(phoneName(), 'Old iPhone');
+    phoneName().dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    await until(() => value.phones[0]?.name === 'Old iPhone', 'Meanwhile a phone is renamed');
+    later.resolve();
+    await until(() => document.querySelector('[aria-label="Saving"]') === null, 'The Mac’s row still hears of its own name, before the sync is through');
+    assert(shown() === 'Attic Mac', 'which it shows');
+    before = Promise.resolve(); synced.resolve();
+    changeInput(phoneName(), 'Work iPhone');
+    phoneName().dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    await until(() => value.phones[0]?.name === 'Work iPhone', 'The phone has its name back');
     changeInput(phoneName(), ' ');
     phoneName().dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     await settle();
@@ -153,7 +190,20 @@ export async function run(): Promise<{ name: string }[]> {
     toggle()?.click();
     await until(() => !value.enabled && value.phones.length === 0, 'Disable removes local authority');
     finishCheck?.(value);
-    return [{ name: 'Explicit pairing approval' }, { name: 'Rename with access on' }, { name: 'Name a paired phone' }, { name: 'Take a lost phone off the account' }, { name: 'Disable during a pending check' }];
+
+    const on = Promise.withResolvers<void>();
+    before = on.promise;
+    toggle()?.click(); await settle();
+    const given = element<HTMLInputElement>('input[aria-label="Mac name"]');
+    changeInput(given, 'Studio Mac');
+    given.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    await settle();
+    on.resolve();
+    await until(() => value.enabled && value.macName === 'Studio Mac', 'A name given while access is being turned on follows it');
+    await settle();
+    assert(element<HTMLInputElement>('input[aria-label="Mac name"]').value === 'Studio Mac', 'and is not lost from the field');
+    return [{ name: 'Explicit pairing approval' }, { name: 'Rename with access on' }, { name: 'Say why a name was not kept' }, { name: 'Two names at once' }, { name: 'Name a paired phone' },
+      { name: 'Take a lost phone off the account' }, { name: 'Disable during a pending check' }, { name: 'Name the Mac while access turns on' }];
   }
   finally { dispose(); }
 }

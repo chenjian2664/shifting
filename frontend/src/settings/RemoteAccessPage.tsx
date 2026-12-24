@@ -15,15 +15,16 @@ import type { RemoteServerStatus } from '@shifting/remote/contracts';
 import { LostPhone, RemoteHostProvider, RemoveDevice, mayRemove } from '@shifting/remote/renderer';
 import { Button, Spinner } from '@shifting/ui/slate';
 import { Cloud, Server, Smartphone, TriangleAlert, Wifi } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CompanionView } from '../companion/contracts';
 import { errorMessage } from '../errorMessage';
 import { useAsyncAction } from '../useAsyncAction';
 import { useLidClosed } from './LidClosedCard';
 import { lidClosedStopsPhones, type LidClosedStatus } from './lidClosedModel';
-import { Dialog, SettingsCard, SettingsRow, Toggle } from './primitives';
+import { Dialog, NameField, SaveState, SettingsCard, SettingsRow, Toggle } from './primitives';
 import { remoteHost } from './RemoteServerPage';
 import { settingsRoute } from './routes';
+import { Unread } from './Unread';
 
 /** "just now", "3 min ago", "2 h ago", or the day after a day. */
 export function reachedAgo(at: number, now: number): string {
@@ -47,18 +48,7 @@ function PhoneRoute({ phone, now }: { phone: CompanionView['phones'][number]; no
   </div>;
 }
 
-/** iOS reports most phones as "iPhone", so the name on the row is the user's to change; it saves on blur or Enter, and an empty one
- * goes back to the saved name. The row remounts when the saved name changes. */
-function PhoneName({ phone, busy, rename }: { phone: CompanionView['phones'][number]; busy: boolean; rename(grantID: string, name: string): void }) {
-  const [name, setName] = useState(phone.name);
-  const save = () => {
-    const next = name.trim();
-    if (!next) setName(phone.name);
-    else if (next !== phone.name) rename(phone.grantID, next);
-  };
-  return <input aria-label="iPhone name" className="setw-phone-name" value={name} disabled={busy} maxLength={120} onChange={event => setName(event.target.value)}
-    onBlur={save} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) save(); }} />;
-}
+type CompanionAction = 'check' | 'invite' | 'approve' | 'revoke';
 
 /**
  * Asks before an iPhone goes. Where it's in its person's account it goes from there, and so from each of their Macs: a lost one would go on with the others,
@@ -83,11 +73,10 @@ function RemovePhone({ phone, revoke, close }: { phone: CompanionView['phones'][
   </Dialog>;
 }
 
-type CompanionAction = 'enable' | 'disable' | 'rename' | 'check' | 'invite' | 'approve' | 'revoke';
-
-export function RemoteAccessContents({ value, busy, name, setName, copied, now, act, renamePhone, copy, openLocalNetwork, lidClosed = null }: {
-  value: CompanionView; busy: boolean; name: string; setName(name: string): void; copied: boolean; now: number;
-  act(action: CompanionAction, id?: string): void; renamePhone(grantID: string, name: string): void; copy(): void; openLocalNetwork(): void;
+export function RemoteAccessContents({ value, busy, name, copied, now, allow, rename, renamePhone, act, copy, openLocalNetwork, lidClosed = null }: {
+  value: CompanionView; busy: boolean; name: string; copied: boolean; now: number;
+  allow(enabled: boolean): Promise<unknown>; rename(name: string): void | Promise<unknown>; renamePhone(grantID: string, name: string): Promise<unknown>;
+  act(action: CompanionAction, id?: string): void; copy(): void; openLocalNetwork(): void;
   /** The Lid closed setting, read with the page; its row shows only while it keeps phones from reaching this Mac. */
   lidClosed?: LidClosedStatus | null;
 }) {
@@ -98,24 +87,14 @@ export function RemoteAccessContents({ value, busy, name, setName, copied, now, 
   const unavailable = value.availability === 'unavailable';
   // Turning access on waits for a whole iCloud sync, which can run for minutes and keeps the buttons off until it ends.
   const connecting = value.availability === 'connecting';
-  // With access off, the name waits for the switch; with it on, a changed name saves and an emptied one goes back to the saved name.
-  const rename = () => {
-    if (!value.enabled) return;
-    if (!name.trim()) setName(value.macName ?? '');
-    else if (name.trim() !== value.macName) act('rename');
-  };
   return <div className="setw-page">
     <h1>iPhone access</h1>
     {value.message !== null && <div className={value.availability === 'error' ? 'setw-error' : 'setw-row-empty'} role={value.availability === 'error' ? 'alert' : 'status'}>{value.message}</div>}
     <SettingsCard footer={unavailable ? <div className="setw-foot-row"><span>This build cannot connect to iCloud. Use a signed Shifting companion build.</span></div> : undefined}>
       <SettingsRow title="Allow iPhone access" subtitle="Paired iPhones can see and answer this Mac’s work. The work still runs on this Mac. Off also stops the Wi-Fi link.">
-        <Toggle label="Allow iPhone access" on={value.enabled} disabled={!value.enabled && (busy || unavailable || !name.trim())}
-          onChange={enabled => act(enabled ? 'enable' : 'disable')} />
+        <Toggle label="Allow iPhone access" on={value.enabled} disabled={!value.enabled && unavailable} onChange={allow} />
       </SettingsRow>
-      <SettingsRow title="Mac name">
-        <input aria-label="Mac name" className="setw-input" value={name} disabled={busy} maxLength={120} onChange={event => setName(event.target.value)}
-          onBlur={rename} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) rename(); }} />
-      </SettingsRow>
+      <SettingsRow title="Mac name"><NameField aria-label="Mac name" name={name} maxLength={120} onSave={rename} /></SettingsRow>
       <SettingsRow title="iCloud connection" subtitle={connecting ? <span className="setw-link-note">
         <Spinner />
         {value.lastSyncedAt === null ? 'Connecting to iCloud. The first sync can take a while.' : 'Connecting to iCloud…'}
@@ -157,16 +136,19 @@ export function RemoteAccessContents({ value, busy, name, setName, copied, now, 
     </>}
     <div className="setw-section"><span className="setw-section-title">Paired iPhones</span></div>
     <SettingsCard>
-      {value.phones.length === 0 ? <div className="setw-row-empty">No iPhones paired.</div> : value.phones.map(phone => <div key={phone.grantID} className="setw-row setw-phone">
-        <span className="setw-phone-tile"><Smartphone size={16} aria-hidden /></span>
-        <div className="setw-row-main">
-          <div className="setw-row-title"><PhoneName key={phone.name} phone={phone} busy={busy} rename={renamePhone} /></div>
-          <div className="setw-row-sub"><PhoneRoute phone={phone} now={now} /></div>
-        </div>
-        <div className="setw-row-controls">
-          <Button variant="destructive" type="button" className="setw-btn is-danger" disabled={busy} onClick={() => setRemoving(phone)}>Remove</Button>
-        </div>
-      </div>)}
+      {value.phones.length === 0 ? <div className="setw-row-empty">No iPhones paired.</div> : value.phones.map(phone => <SaveState key={phone.grantID}>
+        {({ mark, failure }) => <div className="setw-row setw-phone">
+          <span className="setw-phone-tile"><Smartphone size={16} aria-hidden /></span>
+          <div className="setw-row-main">
+            <div className="setw-row-title"><NameField aria-label="iPhone name" className="setw-phone-name" name={phone.name} maxLength={120} onSave={name => renamePhone(phone.grantID, name)} /></div>
+            <div className="setw-row-sub"><PhoneRoute phone={phone} now={now} /></div>
+            {failure}
+          </div>
+          <div className="setw-row-controls">{mark}
+            <Button variant="destructive" type="button" className="setw-btn is-danger" disabled={busy} onClick={() => setRemoving(phone)}>Remove</Button>
+          </div>
+        </div>}
+      </SaveState>)}
     </SettingsCard>
     {removing !== null && <RemovePhone phone={removing} revoke={() => act('revoke', removing.grantID)} close={() => setRemoving(null)} />}
   </div>;
@@ -174,49 +156,64 @@ export function RemoteAccessContents({ value, busy, name, setName, copied, now, 
 
 export default function RemoteAccessPage() {
   const [value, setValue] = useState<CompanionView | null>(null);
-  const [name, setName] = useState('My Mac');
-  const [busy, setBusy] = useState(false);
+  // A name given to this Mac while access is off waits here for the switch.
+  const [given, setGiven] = useState<string | null>(null);
+  const [busy, setBusy] = useState<CompanionAction | 'enable' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // What a row says about its own change isn't said again above it.
+  const [unsaved, setUnsaved] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [lidClosed] = useLidClosed();
-  // Every sync publishes the view; only a saved name that changed replaces what is in the field, so typing is never overwritten.
-  const savedName = useRef<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    const receive = (next: CompanionView) => {
-      if (!active) return;
-      setValue(next);
-      if (next.macName !== null && next.macName !== savedName.current) { savedName.current = next.macName; setName(next.macName); }
-    };
-    const unsubscribe = window.bridge.onCompanionChanged(receive);
-    void window.bridge.readCompanion().then(receive).catch(failure => { if (active) setError(errorMessage(failure)); });
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => { active = false; unsubscribe(); clearInterval(timer); };
+  const waiting = useRef(new Set<(view: CompanionView) => void>());
+  const receive = useCallback((next: CompanionView) => {
+    setValue(next);
+    if (next.enabled) setGiven(null);
+    waiting.current.forEach(hear => hear(next));
   }, []);
-  const act = (action: CompanionAction, id?: string) => {
-    if (busy && action !== 'disable' || value === null) return;
-    const pending = value.pendingPhone;
-    if (action === 'approve' && pending === null || action === 'revoke' && id === undefined) return;
-    setBusy(true); setError(null); setCopied(false);
-    const request = action === 'enable' ? window.bridge.enableCompanion(name.trim())
-      : action === 'rename' ? window.bridge.renameCompanion(name.trim())
-      : action === 'disable' ? window.bridge.disableCompanion()
-        : action === 'check' ? window.bridge.checkCompanion()
-          : action === 'invite' ? window.bridge.createCompanionInvitation()
-            : action === 'approve' && pending !== null ? window.bridge.approveCompanion(pending.invitationID, pending.claimID)
-              : id !== undefined ? window.bridge.revokeCompanion(id) : Promise.resolve(value);
-    void request.then(setValue).catch(failure => setError(errorMessage(failure))).finally(() => setBusy(false));
+  const read = useCallback(() => window.bridge.readCompanion().then(receive).then(() => setError(null), failure => setError(errorMessage(failure))), [receive]);
+  useEffect(() => {
+    const unsubscribe = window.bridge.onCompanionChanged(receive);
+    void read();
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => { unsubscribe(); clearInterval(timer); };
+  }, [receive, read]);
+  if (value === null) return <div className="setw-page"><h1>iPhone access</h1><Unread what="iPhone access" error={error} read={read} /></div>;
+  const name = value.enabled ? value.macName ?? '' : given ?? value.macName ?? 'My Mac';
+  /** A change is kept once the view has it: its answer also waits for a whole iCloud sync, and brings what went wrong as a view too. */
+  const keep = async (answer: Promise<CompanionView>, has: (view: CompanionView) => boolean) => {
+    const { promise: kept, resolve } = Promise.withResolvers<null>();
+    const hear = (view: CompanionView) => { if (has(view)) resolve(null); };
+    waiting.current.add(hear);
+    try {
+      const refused = await Promise.race([kept, answer.then(view => { receive(view); return has(view) ? null : view; })]);
+      setUnsaved(refused?.message ?? null);
+      if (refused !== null) throw new Error(refused.message ?? 'iPhone access changed meanwhile.');
+    }
+    finally { waiting.current.delete(hear); }
   };
-  const renamePhone = (grantID: string, phoneName: string) => {
-    if (busy) return;
-    setBusy(true); setError(null);
-    void window.bridge.renameCompanionPhone(grantID, phoneName).then(setValue).catch(failure => setError(errorMessage(failure))).finally(() => setBusy(false));
+  const allow = (enabled: boolean) => {
+    if (!enabled) return keep(window.bridge.disableCompanion(), view => !view.enabled);
+    setBusy('enable');
+    return keep(window.bridge.enableCompanion(name).finally(() => setBusy(null)), view => view.enabled);
+  };
+  // What turns access on has the name from before with it, so a name given meanwhile follows it.
+  const rename = (next: string) => value.enabled || busy === 'enable' ? keep(window.bridge.renameCompanion(next), view => view.macName === next) : setGiven(next);
+  const act = (action: CompanionAction, id?: string) => {
+    const pending = value.pendingPhone;
+    if (busy !== null || action === 'approve' && pending === null || action === 'revoke' && id === undefined) return;
+    setBusy(action); setError(null); setCopied(false);
+    const request = action === 'check' ? window.bridge.checkCompanion()
+      : action === 'invite' ? window.bridge.createCompanionInvitation()
+        : action === 'approve' && pending !== null ? window.bridge.approveCompanion(pending.invitationID, pending.claimID)
+          : id !== undefined ? window.bridge.revokeCompanion(id) : Promise.resolve(value);
+    void request.then(receive).catch(failure => setError(errorMessage(failure))).finally(() => setBusy(now => now === action ? null : now));
   };
   return <>{error !== null && <div className="setw-error" role="alert">{error}</div>}
-    {value === null ? <div className="setw-row-empty">Loading iPhone access…</div> : <RemoteAccessContents value={value} busy={busy} name={name} setName={setName}
-      copied={copied} now={now} act={act} renamePhone={renamePhone} lidClosed={lidClosed} openLocalNetwork={() => void window.bridge.openLocalNetworkPrivacy().catch(failure => setError(errorMessage(failure)))} copy={() => {
+    <RemoteAccessContents value={value.message === unsaved ? { ...value, message: null } : value} busy={busy !== null} name={name} allow={allow} rename={rename}
+      renamePhone={(grantID, next) => keep(window.bridge.renameCompanionPhone(grantID, next), view => view.phones.some(phone => phone.grantID === grantID && phone.name === next))}
+      copied={copied} now={now} act={act} lidClosed={lidClosed} openLocalNetwork={() => void window.bridge.openLocalNetworkPrivacy().catch(failure => setError(errorMessage(failure)))} copy={() => {
         if (value.invitation !== null) void navigator.clipboard.writeText(value.invitation.code).then(() => setCopied(true)).catch(failure => setError(errorMessage(failure)));
-      }} />}
+      }} />
   </>;
 }

@@ -12,34 +12,23 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { useEffect, useState } from 'react';
-import { errorMessage } from '../errorMessage';
+import { useState } from 'react';
 import type { DailyLearningDto } from '../memory/contracts';
+import { SaveState } from '../settings/primitives';
+import { Unread } from '../settings/Unread';
+import { useSettingsGroup, type SettingsGroup } from '../settings/saves';
 import { tokenCount } from './TokenCharts';
 
 /** Settings → Usage → Daily learning: loads the cap, and saves a new one. */
 export default function DailyLearning() {
-  const [daily, setDaily] = useState<DailyLearningDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    void window.bridge.getDailyLearning().then(setDaily).catch(cause => setError(errorMessage(cause)));
-  }, []);
-  const save = (cap: number) => {
-    setBusy(true);
-    void window.bridge.saveDailyLearning(cap).then(value => { setDaily(value); setError(null); }).catch(cause => setError(errorMessage(cause)))
-      .finally(() => setBusy(false));
-  };
-  return <DailyLearningCard daily={daily} error={error} busy={busy} onSave={save} />;
+  return <DailyLearningCard learning={useSettingsGroup(() => window.bridge.getDailyLearning(), next => window.bridge.saveDailyLearning(next.cap))} />;
 }
 
 /**
  * The input tokens a day that the runs memory starts on its own may use across workspaces, and what today's used: daily learning, folds and a
  * new workspace's guides read. None starts once today's runs have used the cap; 0 turns them off.
  */
-export function DailyLearningCard({ daily, error, busy, onSave }: {
-  daily: DailyLearningDto | null; error: string | null; busy: boolean; onSave: (cap: number) => void;
-}) {
+export function DailyLearningCard({ learning: { value: daily, change, ...unread } }: { learning: SettingsGroup<DailyLearningDto> }) {
   const [draft, setDraft] = useState<string | null>(null);
   const value = draft ?? (daily === null ? '' : String(daily.cap));
   const cap = Number(value);
@@ -50,13 +39,16 @@ export function DailyLearningCard({ daily, error, busy, onSave }: {
       <p className="usage-note">Memory learns on its own each day from the pull requests closed the day before, in every workspace whose agents use memory,
         folds its learned rules once a month, and reads a new workspace’s guides. It starts none of these runs once today’s have used this many input
         tokens; 0 turns them off.</p>
-      {daily !== null && <div className="usage-krow">
-        <label className="usage-grow">Input tokens a day <input className="setw-input usage-cap" type="number" min={0} step={100_000} value={value}
-          aria-label="Input tokens a day" onChange={event => setDraft(event.target.value)} /></label>
-        <Button size="sm" variant="outline" type="button" disabled={busy || !valid || cap === daily.cap} onClick={() => { onSave(cap); setDraft(null); }}>Save</Button>
-        <span className="usage-muted">{daily.cap === 0 ? 'Off' : `Used today: ${tokenCount(daily.usedToday)} of ${tokenCount(daily.cap)}`}</span>
-      </div>}
-      {error !== null && <p className="usage-note" role="alert">{error}</p>}
+      {daily === null ? <Unread {...unread} what="the daily limit" line /> : <SaveState>{({ save, mark, failure }) => <>
+        <div className="usage-krow">
+          <label className="usage-grow">Input tokens a day <input className="setw-input usage-cap" type="number" min={0} step={100_000} value={value}
+            aria-label="Input tokens a day" onChange={event => setDraft(event.target.value)} />{mark}</label>
+          <Button size="sm" variant="outline" type="button" disabled={!valid || cap === daily.cap}
+            onClick={() => save(() => change({ cap }).then(() => setDraft(now => now === draft ? null : now)))}>Save</Button>
+          <span className="usage-muted">{daily.cap === 0 ? 'Off' : `Used today: ${tokenCount(daily.usedToday)} of ${tokenCount(daily.cap)}`}</span>
+        </div>
+        {failure}
+      </>}</SaveState>}
     </div>
   </section>;
 }

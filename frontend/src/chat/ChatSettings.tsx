@@ -13,16 +13,17 @@
  */
 import { useState } from 'react';
 import { Images, ShieldCheck } from 'lucide-react';
-import { pageName, type ChatNotifications, type ChatPrivacy, type RemoteServerStatus } from '@shifting/remote/contracts';
+import { pageName, type ChatPrivacy, type RemoteServerStatus } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { cloudServer } from '../cloudServer';
 import { errorMessage } from '../errorMessage';
 import { usePoll } from '../resources/live';
-import { SelectPill, SettingsCard, SettingsRow, Toggle } from '../settings/primitives';
+import { SaveState, SelectPill, SettingsCard, SettingsRow, Toggle } from '../settings/primitives';
 import { settingsRoute } from '../settings/routes';
+import { useInOrder } from '../settings/saves';
 import { fileSize } from '../WebDownloads';
-import { useChat, useChatAct } from './chatStore';
+import { saveChatSettings, useChat } from './chatStore';
 import { inCommon } from './model';
 import SentFiles from './SentFiles';
 import { ServerRow } from './ServerRow';
@@ -34,22 +35,20 @@ const ASKERS = [{ value: 'shared', label: 'People who share a repository' }, { v
 /** Settings → Chat: your server, who can reach you there, and what notifies you. */
 export default function ChatSettings() {
   const { link, people } = useChat(state => state);
-  const { act, error } = useChatAct();
   const [status, setStatus] = useState<RemoteServerStatus | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [sentOpen, setSentOpen] = useState(false);
   usePoll(() => window.bridge.getRemoteServer(), 5_000, setStatus, link);
   const github = status?.account?.github;
   const contact = people?.contact;
-  const change = (privacy: Partial<ChatPrivacy>, notifications: Partial<ChatNotifications> = {}) => {
-    if (people !== null) void act({ kind: 'settings', privacy: { ...people.privacy, ...privacy }, notifications: { ...people.notifications, ...notifications } });
-  };
+  const inOrder = useInOrder();
+  const change = (part: Parameters<typeof saveChatSettings>[0]) => inOrder(() => saveChatSettings(part));
   const open = (route: string) => { window.location.hash = route; };
   const off = link !== 'connected';
   const cover = `Cover ${people?.room === undefined ? '' : 'pictures and '}offensive messages from people who aren’t friends`;
   return <div className="setw-page">
     <h1>Chat</h1>
-    {(error ?? failure) !== null && <div className="setw-error" role="alert">{error ?? failure}</div>}
+    {failure !== null && <div className="setw-error" role="alert">{failure}</div>}
     {link === 'off' && <SettingsCard><SettingsRow title="Chat is off" subtitle="Message the people you work with on GitHub.">
       <Button type="button" onClick={() => open('#/chats')}>Turn on chat</Button></SettingsRow></SettingsCard>}
     {link !== 'off' && link !== 'unknown' && <>
@@ -72,25 +71,25 @@ export default function ChatSettings() {
       <h2 className="setw-section">Privacy</h2>
       <SettingsCard>
         <SettingsRow title="Who can message you"><SelectPill ariaLabel="Who can message you" value={people.privacy.messages} options={[...WHO]} disabled={off}
-          label={WHO.find(option => option.value === people.privacy.messages)?.label ?? ''} onSelect={messages => change({ messages: messages as ChatPrivacy['messages'] })} /></SettingsRow>
+          label={WHO.find(option => option.value === people.privacy.messages)?.label ?? ''} onSelect={messages => change({ privacy: { messages: messages as ChatPrivacy['messages'] } })} /></SettingsRow>
         <SettingsRow title="Who can send you friend requests"><SelectPill ariaLabel="Who can send you friend requests" value={people.privacy.requests} options={[...ASKERS]} disabled={off}
-          label={ASKERS.find(option => option.value === people.privacy.requests)?.label ?? ''} onSelect={requests => change({ requests: requests as ChatPrivacy['requests'] })} /></SettingsRow>
-        <SettingsRow title="Let people find you by GitHub username"><Toggle label="Let people find you by GitHub username" on={people.privacy.findable} disabled={off} onChange={findable => change({ findable })} /></SettingsRow>
-        <SettingsRow title="Show when you’ve read a message"><Toggle label="Show when you’ve read a message" on={people.privacy.receipts} disabled={off} onChange={receipts => change({ receipts })} /></SettingsRow>
-        {people.privacy.cover !== undefined && <SettingsRow title={cover}><Toggle label={cover} on={people.privacy.cover} disabled={off} onChange={on => change({ cover: on })} /></SettingsRow>}
+          label={ASKERS.find(option => option.value === people.privacy.requests)?.label ?? ''} onSelect={requests => change({ privacy: { requests: requests as ChatPrivacy['requests'] } })} /></SettingsRow>
+        <SettingsRow title="Let people find you by GitHub username"><Toggle label="Let people find you by GitHub username" on={people.privacy.findable} disabled={off} onChange={findable => change({ privacy: { findable } })} /></SettingsRow>
+        <SettingsRow title="Show when you’ve read a message"><Toggle label="Show when you’ve read a message" on={people.privacy.receipts} disabled={off} onChange={receipts => change({ privacy: { receipts } })} /></SettingsRow>
+        {people.privacy.cover !== undefined && <SettingsRow title={cover}><Toggle label={cover} on={people.privacy.cover} disabled={off} onChange={on => change({ privacy: { cover: on } })} /></SettingsRow>}
       </SettingsCard>
       {people.blocked.length > 0 && <>
         <h2 className="setw-section">Blocked</h2>
-        <SettingsCard>{people.blocked.map(({ github: { id, login }, shared }) => <div key={id} className="chat-server"><Avatar login={login} size={32} />
-          <span className="chat-two"><span>{login}</span><span className="chat-muted chat-small">{inCommon(shared)}</span></span>
-          <Button type="button" variant="outline" size="sm" disabled={off} onClick={() => void act({ kind: 'unblock', githubID: id })}>Unblock</Button></div>)}</SettingsCard>
+        <SettingsCard>{people.blocked.map(({ github: { id, login }, shared }) => <SaveState key={id}>{({ save, mark, failure: why }) => <div className="chat-server"><Avatar login={login} size={32} />
+          <span className="chat-two"><span>{login}</span><span className="chat-muted chat-small">{inCommon(shared)}</span>{why}</span>{mark}
+          <Button type="button" variant="outline" size="sm" disabled={off} onClick={() => save(() => window.bridge.chat({ kind: 'unblock', githubID: id }), 'Not unblocked.')}>Unblock</Button></div>}</SaveState>)}</SettingsCard>
       </>}
       <h2 className="setw-section">Notifications</h2>
       <SettingsCard>
-        <SettingsRow title="Direct messages"><Toggle label="Direct messages" on={people.notifications.direct} disabled={off} onChange={direct => change({}, { direct })} /></SettingsRow>
-        <SettingsRow title="Mentions and replies in groups" subtitle="They reach you in muted groups too."><Toggle label="Mentions and replies in groups" on={people.notifications.mentions} disabled={off} onChange={mentions => change({}, { mentions })} /></SettingsRow>
-        <SettingsRow title="Every message in groups"><Toggle label="Every message in groups" on={people.notifications.groups} disabled={off} onChange={groups => change({}, { groups })} /></SettingsRow>
-        <SettingsRow title="Show message text in notifications"><Toggle label="Show message text in notifications" on={people.notifications.showText} disabled={off} onChange={showText => change({}, { showText })} /></SettingsRow>
+        <SettingsRow title="Direct messages"><Toggle label="Direct messages" on={people.notifications.direct} disabled={off} onChange={direct => change({ notifications: { direct } })} /></SettingsRow>
+        <SettingsRow title="Mentions and replies in groups" subtitle="They reach you in muted groups too."><Toggle label="Mentions and replies in groups" on={people.notifications.mentions} disabled={off} onChange={mentions => change({ notifications: { mentions } })} /></SettingsRow>
+        <SettingsRow title="Every message in groups"><Toggle label="Every message in groups" on={people.notifications.groups} disabled={off} onChange={groups => change({ notifications: { groups } })} /></SettingsRow>
+        <SettingsRow title="Show message text in notifications"><Toggle label="Show message text in notifications" on={people.notifications.showText} disabled={off} onChange={showText => change({ notifications: { showText } })} /></SettingsRow>
       </SettingsCard>
     </>}
   </div>;

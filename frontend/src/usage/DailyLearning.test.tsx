@@ -13,10 +13,10 @@
  */
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { kept } from '../settings/fixtures/kept';
 import { DailyLearningCard } from './DailyLearning';
 
-const render = (cap: number, usedToday: number) => renderToStaticMarkup(<DailyLearningCard daily={{ cap, usedToday }} error={null} busy={false}
-  onSave={() => {}} />);
+const render = (cap: number, usedToday: number) => renderToStaticMarkup(<DailyLearningCard learning={kept({ cap, usedToday })} />);
 
 describe('DailyLearningCard', () => {
   it('shows the daily cap and what today used', () => {

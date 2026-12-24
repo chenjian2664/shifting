@@ -19,6 +19,8 @@
 .setw-page .usage-head h1 { flex: 1; min-width: 0; margin: 0; line-height: 32px; }
 .usage-page section + section { margin-top: var(--space-6); }
 .usage-card { padding: var(--card-pad-y) var(--space-4); }
+/* This card has sides of its own. */
+.setw-card.usage-card > :is(.slate-state.is-line, .slate-loading) { padding-inline: 0; }
 .usage-card > .usage-empty:first-child { margin: 0; }
 .usage-icon-button { display: inline-flex; align-items: center; justify-content: center; width: var(--control-height-sm); height: var(--control-height-sm); padding: 0; color: var(--muted-foreground); border: 0; background: transparent; border-radius: var(--control-radius); cursor: pointer; }
 .usage-icon-button:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }

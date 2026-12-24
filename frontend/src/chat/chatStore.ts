@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useCallback, useState, useSyncExternalStore } from 'react';
-import { applied, NO_CHAT, type ChatAction, type ChatMessage, type ChatState, type ChatUpdate, type ChatWho } from '@shifting/remote/contracts';
+import { applied, NO_CHAT, type ChatAction, type ChatMessage, type ChatNotifications, type ChatPrivacy, type ChatState, type ChatUpdate, type ChatWho } from '@shifting/remote/contracts';
 import { errorMessage } from '../errorMessage';
 import { createListeners } from '../listeners';
 
@@ -79,6 +79,24 @@ export function useChatAct() {
   const [error, setError] = useState<string | null>(null);
   const act = useCallback((action: ChatAction): Promise<boolean> => window.bridge.chat(action).then(() => { setError(null); return true; }, failure => { setError(errorMessage(failure)); return false; }), []);
   return { act, error };
+}
+
+/** How long a change waits for the server's news of it, which mostly comes just after the answer. */
+const NEWS_MS = 2_000;
+const holds = <T extends object>(kept: T, part: Partial<T>) => (Object.keys(part) as (keyof T)[]).every(key => kept[key] === part[key]);
+
+/** Changes who can reach you or what notifies you, over what holds by then. It has once the window's own copy says so. */
+export async function saveChatSettings({ privacy = {}, notifications = {} }: { privacy?: Partial<ChatPrivacy>; notifications?: Partial<ChatNotifications> }): Promise<void> {
+  const { people } = state;
+  if (people === null) return;
+  await window.bridge.chat({ kind: 'settings', privacy: { ...people.privacy, ...privacy }, notifications: { ...people.notifications, ...notifications } });
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const look = () => { if (state.people !== null && holds(state.people.privacy, privacy) && holds(state.people.notifications, notifications)) resolve(); };
+  const stop = subscribe(look), timer = setTimeout(resolve, NEWS_MS);
+  look();
+  await promise;
+  stop();
+  clearTimeout(timer);
 }
 
 /** Settles once the server heard who may message you, where that was left to say. */

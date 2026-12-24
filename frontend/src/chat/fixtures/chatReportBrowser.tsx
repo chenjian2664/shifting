@@ -230,6 +230,19 @@ export async function settings(): Promise<void> {
   same(opened, ['mailto:admins@example.com'], 'Whom it goes to');
   await click(element('[aria-label="Cover offensive messages from people who aren’t friends"]'));
   assert(last('settings')?.privacy.cover === false, 'Not covered any more');
+
+  await people({ blocked: [{ github: GRUMPY, shared: 2 }] });
+  const { chat: asks } = window.bridge;
+  window.bridge.chat = async () => { throw new Error('The server did not answer'); };
+  await click(textButton('Unblock'));
+  await until(() => document.querySelector('[role="alert"]') !== null, 'One who could not be unblocked');
+  same(texts('.chat-server [role="alert"] > span'), ['Not unblocked. The server did not answer'], 'It says so on their row');
+  assert(document.querySelectorAll('[role="alert"]').length === 1, 'and nowhere else');
+  window.bridge.chat = asks;
+  await click(textButton('Try again'));
+  await until(() => document.querySelector('[role="alert"]') === null, 'Another try');
+  same(last('unblock'), { kind: 'unblock', githubID: GRUMPY.id }, 'Whom it lets through again');
+  await people({ blocked: [] });
 }
 
 export async function suspended(): Promise<void> {

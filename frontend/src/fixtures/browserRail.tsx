@@ -803,6 +803,7 @@ async function slackPagesSettings() {
     everyMinutes: 15, dms: 'EVERY_MESSAGE', mpims: 'MENTIONS', channels: {}, checkedAt: null });
   const acmeView = { ...workspace('T1', 'Acme', true), mentions: [{ id: 'S1', handle: 'release-crew' }] };
   const changes: string[] = [];
+  let answer = Promise.resolve();
   window.bridge = {
     getInAppBrowserState: async () => ({ tabs: [acme, initech, page('a')], activeTabId: null, spaces: [WORK, team], linksSpace: null }),
     onInAppBrowserState: () => () => {},
@@ -811,6 +812,7 @@ async function slackPagesSettings() {
       ? [{ id: 'C1', name: 'release', private: false }, { id: 'C2', name: 'random', private: false }, { id: 'C3', name: 'oncall', private: true }] : [],
     updateSlackGroupSettings: async (id, change) => {
       changes.push(`${id} ${JSON.stringify(change)}`);
+      await answer;
       Object.assign(acmeView.channels, change.channels ?? {});
     },
   } satisfies Partial<Bridge> as unknown as Bridge;
@@ -838,9 +840,15 @@ async function slackPagesSettings() {
     await settle();
     [...element('[aria-label="Set to"]').querySelectorAll<HTMLButtonElement>('button')].find(entry => entry.textContent === 'Off')?.click();
     await settle();
+    const applying = Promise.withResolvers<void>();
+    answer = applying.promise;
     button('Apply to 2').click();
     await until(() => changes.length === 2, 'Set to saves the selected channels at once');
     assert(changes[1] === 'T1 {"channels":{"C2":{"reach":"OFF","days":[]},"C3":{"reach":"OFF","days":[]}}}', `Both turn off: ${changes[1]}`);
+    element<HTMLInputElement>('[aria-label="Select release"]').click(); await settle();
+    applying.resolve();
+    await until(() => document.querySelector('.sgs-table')?.textContent?.includes('1 selected') === true, 'One ticked meanwhile stays selected, the two that are done do not');
+    assert(element<HTMLInputElement>('[aria-label="Select release"]').checked, 'and it is that one');
     assert([...document.querySelectorAll('.sgs button')].every(entry => getComputedStyle(entry).borderTopStyle !== 'outset'), 'Its buttons keep no native frame');
   }
   finally { fixture.dispose(); }
