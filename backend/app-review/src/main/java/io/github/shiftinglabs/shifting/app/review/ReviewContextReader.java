@@ -47,6 +47,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssueDetail;
+import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewAnchor;
 import io.github.shiftinglabs.shifting.core.review.ReviewCandidate;
@@ -61,9 +62,9 @@ import io.github.shiftinglabs.shifting.core.review.ReviewPerspectiveAssessment;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
 import io.github.shiftinglabs.shifting.core.review.ReviewStep;
 import io.github.shiftinglabs.shifting.core.review.ReviewValidation;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -134,7 +135,7 @@ final class ReviewContextReader
     private final Clock clock;
     private final ReviewLocks locks;
     private final ReviewToolAssignment assignments;
-    private final PullRequestTaskStore sourceAssignments;
+    private final ObjectProvider<ReviewedRequest> request;
     private final ReviewDraftStore drafts;
     private final ReviewVoice voice;
     private final ReviewCodeContext codeContext;
@@ -155,7 +156,7 @@ final class ReviewContextReader
             Clock clock,
             ReviewLocks locks,
             ReviewToolAssignment assignments,
-            PullRequestTaskStore sourceAssignments,
+            ObjectProvider<ReviewedRequest> request,
             ReviewDraftStore drafts,
             ReviewVoice voice,
             TalkShareStore talkShares)
@@ -174,7 +175,7 @@ final class ReviewContextReader
         this.clock = requireNonNull(clock, "clock is null");
         this.locks = requireNonNull(locks, "locks is null");
         this.assignments = requireNonNull(assignments, "assignments is null");
-        this.sourceAssignments = requireNonNull(sourceAssignments, "sourceAssignments is null");
+        this.request = requireNonNull(request, "request is null");
         this.drafts = requireNonNull(drafts, "drafts is null");
         this.voice = requireNonNull(voice, "voice is null");
         this.talkShares = requireNonNull(talkShares, "talkShares is null");
@@ -481,28 +482,28 @@ final class ReviewContextReader
         }
     }
 
-    /** Saved source intent is reference text, kept out of the generated user request. */
+    /** What the change was asked to do is reference text, kept out of the generated user request. */
     private JsonNode origin(ReviewToolCall call)
     {
-        String text;
-        if (call.review().sourceTaskId().isPresent()) {
-            String taskId = call.review().sourceTaskId().orElseThrow();
-            String request = events.readAfter(TaskId.valueOf(taskId), 0, 100).stream().map(event -> event.payload())
-                    .filter(AgentEventPayload.UserMessage.class::isInstance).map(AgentEventPayload.UserMessage.class::cast).findFirst()
-                    .map(AgentEventPayload.UserMessage::shown).orElse("The original development request is no longer available in retained history.");
-            text = "Initial development request (reference only; no developer actions authorized in review):\n" + request
-                    + sourceAssignments.findByTaskId(taskId).filter(link -> link.workspaceId().equals(call.review().workspaceId())
-                            && link.taskId().equals(taskId) && link.repo().equalsIgnoreCase(call.review().repo()))
-                            .map(link -> "\nRetained PR assignment (historical excerpts):\n" + link.initialContext()).orElse("");
+        AgentReview review = call.review();
+        int page = page(call.arguments());
+        if (review.replay().isPresent()) {
+            return ReviewContextPages.page("origin", "A replay reads no pull request text, since its title and description may have changed after the review it replays. "
+                    + "The commit messages in scope are the change's intent.", page);
         }
-        else if (call.review().replay().isPresent()) {
-            text = "A replay reads no pull request text, since its title and description may have changed after the review it replays. "
-                    + "The commit messages in scope are the change's intent.";
+        Optional<String> asked;
+        try {
+            asked = request.getObject().read(review);
         }
-        else {
-            text = "Read kind pr for this pull request's description.";
+        catch (RuntimeException failure) {
+            log.warn("Review {} could not read what its change was asked to do", review.id(), failure);
+            throw new ReviewInvalidRequestException("origin: what the change was asked to do could not be read; go by its commits, and by kind pr when it has a pull request");
         }
-        return ReviewContextPages.page("origin", text, page(call.arguments()));
+        ObjectNode node = ReviewContextPages.page("origin", asked.orElseGet(() -> "Nothing that Shifting keeps says what this change was asked to do."
+                + (review.number().isPresent() ? " Read kind pr for the pull request's description." : "")), page);
+        asked.ifPresent(text -> node.put("evidenceRef", registerEvidence(call, "What the change was asked to do",
+                "how the work before the change was started, as Shifting keeps it; it says nothing of what the code does", bounded(text, MAX_EXCERPT))));
+        return node;
     }
 
     List<String> requiredFiles(ReviewToolCall call)

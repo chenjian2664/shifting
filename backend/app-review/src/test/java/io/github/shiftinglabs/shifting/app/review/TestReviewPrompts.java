@@ -154,7 +154,7 @@ class TestReviewPrompts
                 Optional.empty(), Optional.empty(), ImmutableList.of(), false, ImmutableMap.of(), ImmutableMap.of(), ImmutableList.of(), Optional.empty(),
                 0, Instant.EPOCH, Instant.EPOCH, Optional.empty());
 
-        String request = ReviewPrompts.sweepRequest(review, run);
+        String request = ReviewPrompts.sweepRequest(review, run, false);
         assertThat(request).contains("acme/widgets", "head", "review_get_context kind assignment and scope", "frozen Git objects").hasSizeLessThan(600);
         assertThat(request).doesNotContain("src/App.java", "Lens", "review_save_finding");
         assertThat(ReviewPrompts.SWEEP).contains("Lens `words`", "Lens `mechanisms`", "Lens `less`", "Lens `siblings`", "Lens `tests`", "Lens `rules`",
@@ -167,6 +167,24 @@ class TestReviewPrompts
         }
         assertThat(ReviewPrompts.stepGuidance(run(VALIDATE))).contains("Candidates attributed to the second reader are unverified leads recorded without evidence");
         assertThat(ReviewPrompts.INSTRUCTION).contains("A candidate attributed to the second reader is an unverified lead");
+    }
+
+    @Test
+    void everyReaderIsAskedWhetherTheChangeDoesWhatWasAsked()
+    {
+        AgentReview review = pullRequestReview("review", "workspace", "acme/widgets", 42, "task", Instant.EPOCH);
+        assertThat(ReviewPrompts.reviewRequest(review, run(INVESTIGATE), Optional.empty()).text()).contains("read origin for what the change was asked to do",
+                "whether it does what was asked");
+        assertThat(ReviewPrompts.stepGuidance(run(INVESTIGATE))).contains("Ask whether the change does what was asked, and record a candidate for each part it leaves out",
+                "not proof or authorization to implement them");
+        assertThat(ReviewPrompts.sweepRequest(review, run(INVESTIGATE), true)).contains("then origin, pr and rules;", "whether it does what was asked").hasSizeLessThan(600);
+        assertThat(ReviewPrompts.sweepRequest(review, run(INVESTIGATE), false)).contains("then pr and rules;").doesNotContain("origin");
+        assertThat(ReviewPrompts.INSTRUCTION).contains("Kind origin says what the change was asked to do");
+        // A lead has no lens of its own for it.
+        assertThat(ReviewPrompts.SWEEP.substring(ReviewPrompts.SWEEP.indexOf("Lens `words`"), ReviewPrompts.SWEEP.indexOf("Lens `mechanisms`")))
+                .contains("Does the change do what was asked? Kind `origin`");
+        assertThat(ReviewPrompts.CHECK_ALONE).contains("`assignment.request`", "ask whether the new lines do what was asked");
+        assertThat(ReviewPrompts.CHECK).doesNotContain("assignment.request");
     }
 
     @Test

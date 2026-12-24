@@ -69,6 +69,8 @@ import static java.util.Objects.requireNonNull;
 public class PullRequestTaskService
 {
     private static final Logger log = LoggerFactory.getLogger(PullRequestTaskService.class);
+    /** How the creation fingerprint of a pull request's task begins; the repository, "#" and the number follow. It stays when the task moves to another pull request. */
+    public static final String FINGERPRINT = "assigned-pr:";
 
     private final PullRequestTaskStore assignments;
     private final AgentTaskStore taskStore;
@@ -203,7 +205,7 @@ public class PullRequestTaskService
             String title = detail.title();
             AgentTask task = taskStore.find(id).orElseGet(() -> tasks.createInteractive(new CreateInteractiveAgentTaskCommand(
                     id, workspaceId, lane, WorkflowAgentTasks.repositoryIdentity(workspace.selectedRepository()), head,
-                    TaskBranches.generate(id, login, "PR " + number), title, taskDefaults, "assigned-pr:" + repository + "#" + number, Optional.empty(), false)));
+                    TaskBranches.generate(id, login, "PR " + number), title, taskDefaults, FINGERPRINT + repository + "#" + number, Optional.empty(), false)));
             if (!task.workspaceId().equals(Optional.of(workspaceId)) || !task.interactive()
                     || task.taskWorktree().filter(worktree -> worktree.startCommit().equals(head)).isEmpty()) {
                 throw new AgentConflictException("This pull request's earlier task has a different checkout; open it from Tasks on the Mac");

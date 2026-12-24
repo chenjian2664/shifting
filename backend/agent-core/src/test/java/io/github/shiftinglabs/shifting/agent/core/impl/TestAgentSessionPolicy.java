@@ -181,7 +181,7 @@ class TestAgentSessionPolicy
         assertThat(context.scope().readOnlySubagents()).isTrue();
 
         assertThat(context.scope().standingInstructions()).contains("This is a private code review",
-                "gh, glab and every saved login are closed to this review").doesNotContain("Route publication");
+                "gh, glab and every saved login are closed to this review", "says out of everything that is published").doesNotContain("Route publication");
         assertThat(context.scope().reviewerRules()).hasSizeGreaterThan(1);
         assertThat(context.managedInstructions()).doesNotContain("This task holds something private");
         var options = TaskSessions.plan(context, ImmutableMap.of("HOME", "/home/ana"), CLOSED_FILES).options();

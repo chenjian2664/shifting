@@ -64,7 +64,6 @@ import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssueDetail;
@@ -100,7 +99,6 @@ import io.github.shiftinglabs.shifting.core.review.ReviewTestCheck;
 import io.github.shiftinglabs.shifting.core.review.ReviewThreadVerdict;
 import io.github.shiftinglabs.shifting.core.review.ReviewValidation;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -139,6 +137,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.discoveryCandidate;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.perspectives;
+import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.provider;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.withSource;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
@@ -218,7 +217,7 @@ class TestReviewTools
     private ReviewLocks locks;
     private InMemoryMemoryStore memoryStore;
     private LocalRunStore localRuns;
-    private PullRequestTaskStore sourceAssignments;
+    private ReviewedRequest request;
     private ReviewDraftStore drafts;
     private PrDetailStore details;
     private final MemoryTalkShareStore talkShares = new MemoryTalkShareStore();
@@ -243,7 +242,7 @@ class TestReviewTools
         objectMapper = new ObjectMapper().findAndRegisterModules();
         assignments = mock(ReviewToolAssignment.class);
         localRuns = mock(LocalRunStore.class);
-        sourceAssignments = mock(PullRequestTaskStore.class);
+        request = mock(ReviewedRequest.class);
         drafts = mock(ReviewDraftStore.class);
         details = mock(PrDetailStore.class);
         locks = new ReviewLocks();
@@ -257,7 +256,7 @@ class TestReviewTools
         memoryStore = new InMemoryMemoryStore();
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         ReviewContextReader context = new ReviewContextReader(store, pullRequests, selectedPullRequests, selectedPullRequestDiffs, selectedCommitPullRequests,
-                historySources, issues, events, workspaces, git, objectMapper, clock, locks, assignments, sourceAssignments, drafts,
+                historySources, issues, events, workspaces, git, objectMapper, clock, locks, assignments, provider(request), drafts,
                 new ReviewVoice(details, drafts, store), talkShares);
         tools = new ReviewTools(store, context, objectMapper, locks, assignments, new MemoryService(memoryStore, new InMemoryAppSettingsStore(), objectMapper, clock),
                 memoryStore, localRuns, clock);
@@ -269,29 +268,41 @@ class TestReviewTools
     }
 
     @Test
-    void developmentOriginPagesTheSavedRequestAndAssignmentWithoutAuthorizingWrites()
+    void originTellsWhatWasAskedForAndAFindingMayCiteIt()
     {
-        String source = TaskId.random().toString();
-        AgentReview original = store.findReview(REVIEW_ID).orElseThrow();
-        store.updateReview(withSource(original, OptionalInt.empty(), OptionalLong.empty(), Optional.of(source), Optional.empty()));
-        String request = "initial request " + "long reference ".repeat(2000) + "request end";
-        when(events.readAfter(TaskId.valueOf(source), 0, 100)).thenReturn(ImmutableList.of(new AgentEventEnvelope(
-                AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 1, TaskId.valueOf(source), Optional.empty(), AgentEventSource.root(), NOW,
-                new AgentEventPayload.UserMessage(request, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty()))));
-        when(sourceAssignments.findByTaskId(source)).thenReturn(Optional.of(new PullRequestTask(source, WORKSPACE_ID, original.repo(), 7, "saved assignment end")));
-        StringBuilder restored = new StringBuilder();
-        int page = 1;
-        do {
-            JsonNode result = call("review_get_context", ImmutableMap.of("kind", "origin", "page", page));
-            assertThat(result.path("referenceOnly").asBoolean()).isTrue();
-            restored.append(result.path("text").asText());
-            page = result.path("nextPage").asInt(0);
-        }
-        while (page > 0);
-        assertThat(restored.toString()).contains(request, "no developer actions authorized", "saved assignment end");
-        when(sourceAssignments.findByTaskId(source)).thenReturn(Optional.of(new PullRequestTask(source, "other-workspace", original.repo(), 7, "private other task")));
-        assertThat(call("review_get_context", ImmutableMap.of("kind", "origin", "page", 3)).path("text").asText()).doesNotContain("private other task");
+        String asked = "What this change was asked to do\n- Ticket “DEMO-7 Uploads fail over 10 MB”:\n" + "The largest upload is 10 MB. ".repeat(300);
+        when(request.read(store.findReview(REVIEW_ID).orElseThrow())).thenReturn(Optional.of(asked));
+
+        JsonNode origin = call("review_get_context", ImmutableMap.of("kind", "origin"));
+
+        assertThat(origin.path("referenceOnly").asBoolean()).isTrue();
+        assertThat(origin.path("text").asText()).isEqualTo(asked);
+        assertThat(origin.path("nextPage").isNull()).isTrue();
+        String ref = origin.path("evidenceRef").asText();
+        ReviewEvidence evidence = store.findRun(RUN_ID).orElseThrow().evidence().get(ref);
+        assertThat(evidence.source()).isEqualTo("What the change was asked to do");
+        assertThat(evidence.provenance()).contains("says nothing of what the code does");
+        assertThat(evidence.excerpt()).startsWith("What this change was asked to do\n- Ticket “DEMO-7").hasSizeLessThanOrEqualTo(4014);
+        assertThat(call("review_save_finding", finding("missing", "The limit stays at 10 MB", "A2", ImmutableList.of(evidence(ref)))).path("revision").asInt()).isEqualTo(1);
         verifyNoInteractions(selectedPullRequests);
+    }
+
+    @Test
+    void originSaysWhenNothingTellsWhatWasAskedForOrItCouldNotBeRead()
+    {
+        AgentReview original = store.findReview(REVIEW_ID).orElseThrow();
+        JsonNode nothing = call("review_get_context", ImmutableMap.of("kind", "origin"));
+        assertThat(nothing.path("text").asText()).isEqualTo("Nothing that Shifting keeps says what this change was asked to do. Read kind pr for the pull request's description.");
+        AgentReview local = withSource(original, OptionalInt.empty(), OptionalLong.empty(), Optional.of(TaskId.random().toString()), Optional.empty());
+        store.updateReview(local);
+        assertThat(call("review_get_context", ImmutableMap.of("kind", "origin")).path("text").asText()).endsWith("what this change was asked to do.");
+
+        when(request.read(any())).thenThrow(new IllegalStateException("The task log is gone"));
+        JsonNode failed = call("review_get_context", ImmutableMap.of("kind", "origin"));
+        assertThat(failed.at("/error/field").asText()).isEqualTo("origin");
+        assertThat(failed.at("/error/message").asText()).contains("could not be read").doesNotContain("The task log is gone");
+        // Neither is something a finding could rest on.
+        assertThat(store.findRun(RUN_ID).orElseThrow().evidence()).isEmpty();
     }
 
     @Test
@@ -1507,6 +1518,7 @@ class TestReviewTools
         when(pullRequests.findWorkspacePullRequestDetail(WORKSPACE_ID, original.repo(), 31188)).thenReturn(Optional.of(cached));
         assertThat(call("review_get_context", ImmutableMap.of("kind", "origin")).path("text").asText()).contains("A replay reads no pull request text")
                 .doesNotContain("Cached description");
+        verifyNoInteractions(request);
         verify(pullRequests, never()).findWorkspacePullRequestDetail(WORKSPACE_ID, original.repo(), 31188);
         verify(pullRequests, never()).findPullRequestDetail(anyString(), anyInt());
         assertThat(call("review_get_context", ImmutableMap.of("kind", "assignment")).path("replayRestriction").asText()).contains("Do not read PR discussion");

@@ -102,11 +102,13 @@ public final class AgentCommandPolicy
             not change the task's permissions.
 
             """ + VERIFICATION_SCOPE + "\n" + REVIEW_RESTRICTIONS.stream().map(rule -> "- " + rule).collect(joining("\n"));
+    private static final String KEEP_PRIVATE = "Keep what a ticket, page or private repository says out of everything that is published.";
+    /** What a review that holds something private says to whoever reads for it. They run no commands, but the user may post what they write. */
+    public static final String PRIVATE_READER = "Everyone can read this repository, and the user may post there what you write. " + KEEP_PRIVATE;
     private static final String PRIVATE_REVIEW = """
             Unlike what stands above, gh, glab and every saved login are closed to this review: it holds something private and
-            its repository is public. It also saves nothing to repository memory. Keep what a ticket, page or private
-            repository says out of everything that is published.
-            """.strip();
+            its repository is public. It also saves nothing to repository memory.
+            """ + KEEP_PRIVATE;
     private static final String CI_INSTRUCTIONS = """
             ## Shifting CI Repair Scope
 

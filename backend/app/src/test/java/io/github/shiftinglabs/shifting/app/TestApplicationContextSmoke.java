@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
+import io.github.shiftinglabs.shifting.app.review.ReviewedRequest;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,10 +62,15 @@ class TestApplicationContextSmoke
     @Autowired
     private EntityManager entityManager;
 
+    /** Asked for only when a review reads, which goes on without it, so nothing else would tell that it is missing. */
+    @Autowired
+    private ReviewedRequest reviewedRequest;
+
     @Test
     void contextLoads()
     {
         assertThat(agentServingGate.isReady()).isTrue();
+        assertThat(reviewedRequest).isNotNull();
     }
 
     @Test

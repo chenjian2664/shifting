@@ -74,7 +74,7 @@ final class ReviewToolDefinitions
                         + "command_output (latest completed command, optional commandId), "
                         + "investigation (its candidates and their validations come " + CANDIDATE_PAGE + " to a page; read every nextPage), findings "
                         + "(omit target for the list; target=findingId for its body and historical evidence), "
-                        + "assignment (current pass guidance), origin (paged development request or replay description), "
+                        + "assignment (current pass guidance), origin (what the change was asked to do), "
                         + "discussion (target; a DEVELOPER message is the development agent's own unverified claim), "
                         + "shared (target=the id the user's message gives: what they and the development agent said, unverified; not during a review), or evidence (ref). "
                         + "Only current-review diff lines carry anchor ids; related patch pages and other source reads return evidence refs. "

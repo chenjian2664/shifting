@@ -51,6 +51,7 @@ import io.github.shiftinglabs.shifting.agent.core.UpdateAgentTaskDefaultsCommand
 import io.github.shiftinglabs.shifting.agent.core.WorktreeMutationClaim;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeService;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeSnapshot;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentCapabilities;
@@ -160,6 +161,7 @@ import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.discoveryCandidate;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.perspectives;
+import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.provider;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.withSource;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.abbreviate;
@@ -4178,8 +4180,9 @@ class TestAgentReviewService
                 checked.add(ImmutableSet.copyOf(invocation.<Set<String>>getArgument(3)));
                 return ImmutableList.of();
             });
-            ReviewSweep sweeps = new ReviewSweep(store, mock(PullRequestService.class), mock(MemoryDelivery.class), tokens, jobs::add, (_, _, _, _) -> answer.get());
-            fixture = new Fixture(false, store, sweeps, new ReviewChecker(store, tools, sweeps, tokens, jobs::add, (_, _, _, _) -> {
+            ReviewSweep sweeps = new ReviewSweep(store, mock(PullRequestService.class), mock(MemoryDelivery.class), tokens, provider(_ -> Optional.empty()), jobs::add,
+                    (_, _, _, _) -> answer.get());
+            fixture = new Fixture(false, store, sweeps, new ReviewChecker(store, tools, sweeps, tokens, mock(AgentTaskStore.class), jobs::add, (_, _, _, _) -> {
                 check.accept(checked.getLast());
                 return Usage.NONE;
             }));

@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.ReviewCandidate;
 import io.github.shiftinglabs.shifting.core.review.ReviewPerspectiveAssessment;
+import org.springframework.beans.factory.ObjectProvider;
 
 import java.time.Instant;
 import java.util.Arrays;
@@ -26,10 +27,20 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public final class ReviewTestData
 {
     private ReviewTestData() {}
+
+    /** What tells the review's readers what its change was asked to do. */
+    static ObjectProvider<ReviewedRequest> provider(ReviewedRequest request)
+    {
+        ObjectProvider<ReviewedRequest> provider = mock();
+        when(provider.getObject()).thenReturn(request);
+        return provider;
+    }
 
     public static AgentReview pullRequestReview(String id, String workspaceId, String repo, int number, String taskId, Instant now)
     {

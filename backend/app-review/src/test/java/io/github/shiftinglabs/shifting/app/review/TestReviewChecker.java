@@ -24,6 +24,8 @@ import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TitleSource;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentCommandPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
@@ -74,6 +76,7 @@ class TestReviewChecker
     private InMemoryReviewStore store;
     private ReviewTools tools;
     private ReviewSweep sweeps;
+    private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final List<Set<String>> batches = new ArrayList<>();
     private final List<BooleanSupplier> actives = new ArrayList<>();
 
@@ -165,7 +168,7 @@ class TestReviewChecker
     {
         store.insertRun(investigating(1, 2, 3, 4, 5, 6));
         List<Runnable> queued = new ArrayList<>();
-        ReviewChecker checker = new ReviewChecker(store, tools, sweeps, new ReviewHelperTokens(store, new ReviewLocks()), queued::add,
+        ReviewChecker checker = new ReviewChecker(store, tools, sweeps, new ReviewHelperTokens(store, new ReviewLocks()), tasks, queued::add,
                 (task, prompt, sessionTools, started) -> Usage.NONE);
         AtomicInteger ended = new AtomicInteger();
         BooleanSupplier nudge = () -> checker.nudge(REVIEW, store.findRun("run").orElseThrow(), TASK, ended::incrementAndGet);
@@ -194,6 +197,7 @@ class TestReviewChecker
         store.insertRun(investigating(scope, 1));
         when(sweeps.said(any(), any())).thenReturn("- src/App.java line 3, open. the user: why not throw here");
         when(sweeps.rules(any(), any())).thenReturn("[m1] Comments\nKeep comments short.");
+        when(sweeps.asked(any())).thenReturn(Optional.of("Raise the upload limit"));
 
         nudge(checker((task, prompt, sessionTools, started) -> Usage.NONE));
 
@@ -209,7 +213,22 @@ class TestReviewChecker
             assertThat(given.path("rules").asText()).endsWith(ReviewPrompts.CHECK_ALONE);
             assertThat(given.path("earlierComments").asText()).contains("why not throw here");
             assertThat(given.path("repositoryRules").asText()).contains("[m1] Comments");
+            assertThat(given.path("request").asText()).isEqualTo("Raise the upload limit");
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ReviewRun.Scope.class, names = {"FULL", "INCREMENTAL"})
+    void aFindingKeepsWhatTheReviewHoldsPrivate(ReviewRun.Scope scope)
+    {
+        store.insertRun(investigating(scope, 1));
+        when(tasks.markedPrivate(TASK_ID)).thenReturn(true);
+
+        nudge(checker((task, prompt, sessionTools, started) -> Usage.NONE));
+
+        ArgumentCaptor<JsonNode> assignment = ArgumentCaptor.forClass(JsonNode.class);
+        verify(tools).checkerTools(eq("review"), eq("run"), assignment.capture(), any(), any());
+        assertThat(assignment.getValue().path("rules").asText()).startsWith(ReviewPrompts.CHECK).endsWith("\n\n" + AgentCommandPolicy.PRIVATE_READER);
     }
 
     /** As the review does: the end of a batch looks for the next one. */
@@ -220,7 +239,7 @@ class TestReviewChecker
 
     private ReviewChecker checker(ReviewChecker.Checker session)
     {
-        return new ReviewChecker(store, tools, sweeps, new ReviewHelperTokens(store, new ReviewLocks()), Runnable::run, session);
+        return new ReviewChecker(store, tools, sweeps, new ReviewHelperTokens(store, new ReviewLocks()), tasks, Runnable::run, session);
     }
 
     private void record(String candidate, ReviewCandidateCheck.Outcome outcome)

@@ -6,7 +6,9 @@ discussions, resumed turns, and report repair.
 1. **Map changed responsibilities.** Establish what changes against the frozen
    base, why, and which independent contracts must hold. Read the PR, actual
    commits, linked requirements and relevant discussion; distinguish intent from
-   inference. A new assertion or another reviewer's opinion alone does not
+   inference. Kind origin says what the change was asked to do: ask whether it
+   does what was asked, and make each part it leaves out or does otherwise a
+   candidate. A new assertion or another reviewer's opinion alone does not
    establish the contract. For backports, check upstream intent against the
    target branch's APIs, prerequisites and adaptations. Give each responsibility
    a stable local name, such as R1. In the change map connect its producer,

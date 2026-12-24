@@ -57,7 +57,8 @@ final class ReviewContextPages
                 return JsonNodeFactory.instance.objectNode().put("error", failure.getMessage()).toString();
             }
         };
-        return ReviewTool.of("review_get_context", "Read this independent pass's captured assignment, scope, pr, facts or rules. Follow nextPage; no other review data or writes",
+        return ReviewTool.of("review_get_context", "Read this independent pass's captured assignment, scope, pr, rules, origin (what the change was asked to do) or said. "
+                        + "Follow nextPage; no other review data or writes",
                 object(ImmutableMap.of(
                         "kind", ImmutableMap.of("type", "string", "enum", ImmutableList.copyOf(saved.keySet())),
                         "page", ImmutableMap.of("type", "integer", "minimum", 1, "maximum", Integer.MAX_VALUE)),

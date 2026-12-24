@@ -526,13 +526,24 @@ public class RelatedWorkspaceWork
     /** The task that split this one off, while it is still there. A split that took over a pull request whose task was already at work did not start it. */
     public Optional<AgentTask> sourceTask(AgentTask task)
     {
-        return request(task).filter(link -> !link.createdAt().isAfter(task.createdAt())).flatMap(link -> tasks.find(TaskId.valueOf(link.sourceTaskId())));
+        return split(task).flatMap(link -> tasks.find(TaskId.valueOf(link.sourceTaskId())));
+    }
+
+    /** What the agent asked for that split this task off, also when its own task is gone. The task's first message is this, so nobody typed that one. */
+    public Optional<String> splitRequest(AgentTask task)
+    {
+        return split(task).map(link -> link.request().question());
     }
 
     /** The task whose request this one carries out, also when this one was at work already and only took it over. */
     public Optional<AgentTask> requester(AgentTask task)
     {
         return request(task).flatMap(link -> tasks.find(TaskId.valueOf(link.sourceTaskId())));
+    }
+
+    private Optional<Link> split(AgentTask task)
+    {
+        return request(task).filter(link -> !link.createdAt().isAfter(task.createdAt()));
     }
 
     private Optional<Link> request(AgentTask task)

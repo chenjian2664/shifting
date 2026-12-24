@@ -564,6 +564,7 @@ class TestRelatedWorkspaceWork
         AgentTask started = created(target.id(), target.workspaceId(), true, target.title(), target.laneId(), target.repository(), target.worktree(), target.defaults(),
                 Instant.now());
         assertThat(service.sourceTask(started)).contains(source);
+        assertThat(service.splitRequest(started)).contains("Move the logging change into its own pull request");
         verify(relationships, never()).requireRelated(anyString(), anyString());
         assertThatThrownBy(() -> bridge.call().apply("""
                 {"action":"START","operationKey":"look","purpose":"INVESTIGATE","question":"Check API behavior","commit":"%s","revision":"v1"}
@@ -603,6 +604,7 @@ class TestRelatedWorkspaceWork
         assertThatThrownBy(() -> closed.call().apply("{\"action\":\"READ\",\"operationKey\":\"pr-102\"}")).hasMessage("It is private");
         // It was at work before the split asked, so the split did not start it.
         assertThat(service.sourceTask(pullRequestTask)).isEmpty();
+        assertThat(service.splitRequest(pullRequestTask)).isEmpty();
         // It still has the request, with all that the task which sent it knows.
         assertThat(service.requester(pullRequestTask)).contains(source);
         assertThat(service.started(source)).containsExactly(pullRequestTask);

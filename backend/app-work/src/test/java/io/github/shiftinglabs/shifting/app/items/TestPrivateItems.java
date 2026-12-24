@@ -397,6 +397,33 @@ class TestPrivateItems
     }
 
     @Test
+    void aReviewHoldsWhatTheTasksItLooksAtWereAskedToDo()
+    {
+        // The work came from a ticket, and its task has had no turn that would have marked it.
+        when(origins.of(WorkLink.task(task.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from(WorkLink.jira("cloud", "10042"))));
+        AgentTask reviewer = task("public");
+        when(reviews.findReviewByTask(reviewer.id().toString())).thenReturn(Optional.of(openReview("review", "public", "owner/repo", OptionalInt.of(7), reviewer.id().toString(),
+                Optional.empty(), NOW)));
+        AgentTask ownReviewer = task("public");
+        when(reviews.findReviewByTask(ownReviewer.id().toString())).thenReturn(Optional.of(openReview("own", "public", "owner/repo", OptionalInt.empty(),
+                ownReviewer.id().toString(), Optional.of(task.id().toString()), NOW)));
+        assertThat(items.holds(ownReviewer)).isTrue();
+        assertThat(items.holds(reviewer)).isFalse();
+
+        when(ownership.taskIds("public", 7)).thenReturn(ImmutableSet.of(task.id().toString()));
+        assertThat(items.given(reviewer)).isTrue();
+        // What it finds waits for the next turn of any other task of the pull request.
+        AgentTask other = task("public");
+        PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pull.number()).thenReturn(7);
+        when(ownership.linkedPullRequest(other)).thenReturn(Optional.of(pull));
+        when(reviews.listReviews("public")).thenReturn(ImmutableList.of(openReview("review", "public", "owner/repo", OptionalInt.of(7), reviewer.id().toString(), Optional.empty(),
+                NOW)));
+        assertThat(items.refusalAlongside(other.id().toString())).isPresent();
+        assertThat(items.given(other)).isTrue();
+    }
+
+    @Test
     void whatShiftingKeepsAboutAPublicIssueIsTheUsersAlone()
     {
         when(origins.of(WorkLink.task(task.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from("ISSUE:github.com:7001")));

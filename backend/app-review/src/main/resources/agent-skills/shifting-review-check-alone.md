@@ -20,5 +20,8 @@ what the rules above say about it:
   the comment was wrong; the finding says so then. A comment of the user's own
   that the change still does not do is no repeat: when the source shows that,
   save it as a finding.
+- `assignment.request`, when it is there, says what the change was asked to do:
+  ask whether the new lines do what was asked before you call a claim
+  `INTENDED`.
 - A claim about code that is not new is `NOT_THIS_CHANGE`, unless the new
   lines made that code wrong, unused or repeated.

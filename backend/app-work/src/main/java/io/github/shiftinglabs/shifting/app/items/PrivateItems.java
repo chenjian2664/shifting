@@ -320,12 +320,17 @@ public class PrivateItems
         }
     }
 
-    /** Whether the task, one it came from, or another agent on the same change was given something private, while its repository is public. */
+    /**
+     * Whether the task, one it came from, or another agent on the same change was given something private, while its repository is public. A
+     * review is told what the tasks whose change it reads were asked to do, so it holds what they hold.
+     */
     boolean holds(AgentTask task)
     {
-        if (!publicTask(task)) {
-            return false;
-        }
+        return publicTask(task) && Stream.concat(Stream.of(task), reviewed(task)).anyMatch(this::holdsItself);
+    }
+
+    private boolean holdsItself(AgentTask task)
+    {
         if (tasks.markedPrivate(task.id())) {
             return true;
         }
@@ -373,6 +378,15 @@ public class PrivateItems
                 from.stream().flatMap(link -> WorkLink.taskId(link.to()).stream()));
         return Stream.of(Stream.of(task), splits.requester(task).stream(), others.flatMap(id -> tasks.find(TaskId.valueOf(id)).stream())).flatMap(each -> each).distinct()
                 .collect(toImmutableList());
+    }
+
+    /** The user's tasks whose change this one reviews. */
+    private Stream<AgentTask> reviewed(AgentTask task)
+    {
+        return reviews.findReviewByTask(task.id().toString()).stream()
+                .flatMap(review -> Stream.concat(review.sourceTaskId().stream(), review.number().stream().boxed()
+                        .flatMap(number -> ownership.taskIds(review.workspaceId(), number).stream())))
+                .flatMap(id -> tasks.find(TaskId.valueOf(id)).stream()).filter(AgentTask::interactive);
     }
 
     /** The other agents on the same change. What one of them learned reaches the others in findings and in talks the user shares. */

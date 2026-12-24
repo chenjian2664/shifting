@@ -59,6 +59,8 @@ identifier the change adds, or leaves next to code it changed:
 - A commit message that disagrees with the final diff, or a commit that is not
   correct on its own.
 - A comment the change deletes although its reason still holds: it should stay.
+- Does the change do what was asked? Kind `origin`, when you have it, says what
+  that was. A part the change leaves out or does otherwise is a lead.
 
 ## Lens `mechanisms`: every new mechanism earns its place
 
