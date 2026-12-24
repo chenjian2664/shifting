@@ -16,7 +16,7 @@ import { testBrowserScenarios } from '../../fixtures/browserScenarios';
 testBrowserScenarios([
   {
     name: 'configures a review before starting without changing global settings',
-    expected: 5, timeout: 30_000,
+    expected: 6, timeout: 30_000,
     fixture: {
       prefix: 'shifting-review-start-', entry: 'src/pulls/agent-review/fixtures/reviewStartBrowser.tsx', global: 'ReviewStartTests',
       styles: true, charset: true, width: 900, height: 800,
@@ -72,7 +72,7 @@ testBrowserScenarios([
   },
   {
     name: 'reviews local work, routes questions and fixes, and inspects changing worktree history in Chromium',
-    expected: 7, timeout: 30_000,
+    expected: 9, timeout: 30_000,
     fixture: { prefix: 'shifting-workbench-',
       entry: 'src/pulls/agent-review/fixtures/workbenchBrowser.tsx', global: 'WorkbenchTests', styles: true, charset: true, width: 700, height: 800 },
   },

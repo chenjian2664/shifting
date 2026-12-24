@@ -26,7 +26,7 @@ const source: WorktreeChangesDto = { branch: 'feature', baseSha: 'a'.repeat(40),
   commits: [{ sha: 'b'.repeat(40), parentSha: 'a'.repeat(40), message: 'Fix configuration', author: null, authoredAt: null }], files: [] };
 
 function state(review: AgentReviewDto | null, overrides: Partial<TaskReview> = {}): TaskReview {
-  return { review, loading: false, error: null, source, starting: false, unavailable: null, changeReview: () => {}, retry: () => {},
+  return { review, loading: false, unread: null, error: null, source, starting: false, unavailable: null, changeReview: () => {}, load: async () => {},
     start: async () => {}, ...overrides };
 }
 
@@ -40,6 +40,12 @@ describe('the agent review on a development task Summary', () => {
     expect(html).toContain('title="Includes committed, staged, unstaged, and new files in this working copy.">main → bbbbbbb</span>');
     expect(html).toContain('Review changes</span>');
     expect(section(state(null, { unavailable: 'The development task is closed' }))).toMatch(/disabled=""[^>]*><span class="slate-wait__label">Review changes</);
+  });
+
+  it('leaves Review changes there to press again when the reviewer could not start', () => {
+    const html = section(state(null, { error: 'No agent is signed in' }));
+    expect(html).toContain('<div class="sm-error" role="alert">No agent is signed in</div>');
+    expect(html).not.toMatch(/disabled=""[^>]*><span class="slate-wait__label">Review changes</);
   });
 
   it('allows review when all changes are uncommitted', () => {

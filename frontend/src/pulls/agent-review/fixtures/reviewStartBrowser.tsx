@@ -51,6 +51,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   const requests: Parameters<Bridge['startAgentReview']>[] = [];
   const received: AgentReviewDto[] = [];
   let providers = PROVIDERS;
+  let unread = false;
   let finish: (review: AgentReviewDto) => void = () => {};
   let fail: (failure: Error) => void = () => {};
   const catalog = (workspaceId?: string): ModelSettingsDto => ({
@@ -60,7 +61,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     providers, apiKeys: [], keyProviders: [],
   });
   const bridge = {
-    getModelSettings: async (workspaceId?: string) => catalog(workspaceId),
+    getModelSettings: async (workspaceId?: string) => {
+      if (unread) throw new Error('The backend is starting');
+      return catalog(workspaceId);
+    },
     refreshModelSettings: async (_refresh, workspaceId) => catalog(workspaceId),
     fetchPrDiffCommits: async () => [],
     startAgentReview: (...args) => {
@@ -107,6 +111,16 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   };
   try {
     return await runScenarios([
+      ['Settings that cannot be read say why, and come where that stood', async () => {
+        unread = true;
+        await mount().catch(() => {});
+        const failure = host.querySelector('.slate-state');
+        assert(failure?.textContent?.includes('Couldn’t load the review settings') === true && failure.textContent.includes('The backend is starting')
+          && button('Start review', host).disabled, `It must say why nothing can be started: ${host.textContent}`);
+        unread = false;
+        button('Try again', host).click(); await settle();
+        assert(host.querySelector('.slate-state') === null && !button('Start review', host).disabled, 'Try again must bring the settings');
+      }],
       ['An untouched review uses global Review settings instead of repository defaults', async () => {
         await mount();
         assert(!host.textContent?.includes('Review configuration') && !host.textContent?.includes('Using global review settings')

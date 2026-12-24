@@ -511,11 +511,11 @@ describe('DiffViewer', () => {
     expect(html.indexOf('Moved discussion')).toBeGreaterThan(html.indexOf('</table>'));
   });
 
-  it('reports unavailable review comments without hiding the code', () => {
+  it('reports unavailable review comments, and a way to try again, without hiding the code', () => {
     const html = renderToStaticMarkup(<DiffViewer files={[file]}
       reviewThreads={{ ...reviewThreads([]), unavailable: true }} />);
 
-    expect(html).toContain('role="alert">Review comments could not be loaded. Refresh the pull request to try again.');
+    expect(html).toMatch(/role="alert">.*Couldn’t load the review comments<.*Try again</);
     expect(html).toContain('aVeryLongReplacementValue');
   });
 

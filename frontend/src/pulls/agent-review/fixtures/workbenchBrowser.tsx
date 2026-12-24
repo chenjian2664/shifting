@@ -18,7 +18,7 @@ import { createFixtureRoot } from '../../../fixtures/reactFixture';
 import type { AgentTaskDto, Bridge } from '../../../types';
 import { parseAgentTask } from '../../../agents/contracts';
 import taskFixture from '../../../agents/fixtures/agent-contracts-v1.json';
-import { textButton, element as fixtureElement, assert, changeInput, settle } from '../../../fixtures/harness';
+import { textButton, element as fixtureElement, assert, changeInput, settle, showPage } from '../../../fixtures/harness';
 import { TaskSummary } from '../TaskReviewSummary';
 import ReviewFindingCard from '../ReviewFindingCard';
 import { useFindingActions } from '../useFindingActions';
@@ -94,6 +94,22 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const post = await menuItem('Post now', card);
       assert(!offers('Add to review') && post.disabled && post.title === 'Private local review' && (await menuItem('Edit text before posting', card)).disabled,
         'A local-only review must not offer GitHub publication');
+    });
+    await scenario('A reviewer that cannot be read is not offered as a new one', async () => {
+      let answer = () => Promise.reject<AgentReviewDto | null>(new Error('The backend is starting'));
+      install({ findTaskAgentReview: () => answer(), readWorktreeChanges: async () => changes,
+        getBrief: async () => ({ artifactId: null, writingSince: null, failure: null, pages: [] }), getBriefRules: async () => ({ everywhere: '', repository: '', builtIn: [] }) });
+      flushSync(() => root.render(<TaskSummary task={task} options={{ workspaceId: task.workspaceId, onNavigateToChanges: () => {} }} repo="owner/repo" pull={null} />));
+      await settle();
+      const failure = fixtureElement('.slate-state.is-line', host, 'A reviewer that cannot be read must say so');
+      assert(failure.textContent?.includes('Couldn’t load the reviewer') === true && failure.textContent.includes('The backend is starting') && button('Review changes').disabled,
+        `It must say why, and start no second one: ${failure.textContent}`);
+      let arrive: () => void = () => {};
+      answer = () => new Promise(resolve => { arrive = () => resolve(null); });
+      button('Try again').click(); await settle();
+      assert(failure.isConnected && button('Try again').getAttribute('aria-busy') === 'true', 'Trying again must wait where it was pressed');
+      arrive(); await settle();
+      assert(host.querySelector('.slate-state') === null && !button('Review changes').disabled, 'Once it is known that there is none, one can be started');
     });
     await scenario('Reviewer questions and explicit developer fixes stay in separate conversations', async () => {
       const discussionReview = { ...review, messages: reviewFixture().messages.map(message => ({ ...message, findingId: review.findings[0].id })) };
@@ -317,6 +333,34 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       details.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle();
       assert(details.getAttribute('aria-expanded') === 'false', 'Escape must dismiss the metadata disclosure');
       assert(host.scrollWidth <= host.clientWidth + 1, 'The controls and diff must fit the panel');
+    });
+    await scenario('A working copy that cannot be read is not called unchanged', async () => {
+      let answer = () => Promise.reject<WorktreeChangesDto>(new Error('The working copy is locked'));
+      install({ readWorktreeChanges: () => answer() });
+      const every = window.setInterval;
+      let poll = () => {};
+      const tick = async () => { const hide = showPage(); try { poll(); } finally { hide(); } await settle(); };
+      window.setInterval = ((run: () => void, delay?: number) => { if (delay === 5000) poll = run; return every(run, delay); }) as typeof window.setInterval;
+      try { flushSync(() => root.render(<WorktreeChanges host={{ kind: 'task', taskId: task.id, workspaceId: task.workspaceId }} />)); await settle(); }
+      finally { window.setInterval = every; }
+      const says = (text: string) => host.textContent?.includes(text) === true;
+      assert(says('Couldn’t load the changed files') && says('The working copy is locked') && !says('No changed files reported'), `It must say what could not be read, and why: ${host.textContent}`);
+      let arrive: () => void = () => {};
+      answer = () => new Promise(resolve => { arrive = () => resolve(changes); });
+      button('Try again').click(); await settle();
+      assert(says('The working copy is locked') && button('Try again').getAttribute('aria-busy') === 'true', 'Trying again must wait where it was pressed');
+      arrive(); await settle();
+      assert(says('working.ts') && !says('Couldn’t load'), 'The changes must take its place');
+      answer = () => Promise.reject(new Error('The working copy is locked'));
+      const refresh = async () => { fixtureElement<HTMLButtonElement>('[aria-label="Refresh changes"]', host).click(); await settle(); };
+      await refresh();
+      const why = () => host.querySelector('[role="alert"]')?.textContent;
+      assert(says('working.ts') && why() === 'The working copy is locked', 'A refresh you press for that fails must say so, and leave them where they are');
+      await tick();
+      assert(why() === 'The working copy is locked', 'The next read by itself, which fails too, must not take that away');
+      answer = async () => changes;
+      await tick();
+      assert(says('working.ts') && why() === undefined, 'One that works must');
     });
     await scenario('Reassessed findings open the validated revision instead of their original run', async () => {
       const requests: Parameters<Bridge['readWorktreeChanges']>[1][] = [];

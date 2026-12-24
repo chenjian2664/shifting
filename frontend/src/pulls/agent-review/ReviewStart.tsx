@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 import { AgentSetupNotice, usableAgentProviders, useAgentAvailability } from '../../agents/availability';
 import { ModelPicker } from '../../agents/ModelPicker';
@@ -36,8 +36,8 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
   const workspaceAvailability = useAgentAvailability(workspaceId);
   const [catalog, setCatalog] = useState<{ providers: ModelProviderDto[]; defaults: ReviewModelSelection | null } | null>(null);
   const [override, setOverride] = useState<ReviewModelSelection | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
   const [starting, setStarting] = useState(false);
   const submitting = useRef(false);
   const mounted = useRef(true);
@@ -45,24 +45,24 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  useEffect(() => {
-    let live = true;
-    setError(null);
-    void Promise.all([
-      globalAvailability.settings ?? window.bridge.getModelSettings(),
-      workspaceAvailability.settings ?? window.bridge.getModelSettings(workspaceId),
-    ])
-      .then(([global, workspace]) => {
-        if (!live) return;
-        const review = global.agents.find(agent => agent.type === 'REVIEW');
-        setCatalog({
-          providers: usableAgentProviders(workspace, workspaceId).filter(provider => provider.capabilities.permissionPolicies.includes('AUTO')),
-          defaults: review === undefined ? null : { laneId: review.configId, model: review.model, effort: review.effort || null, serviceTier: null },
-        });
-      })
-      .catch(failure => { if (live) setError(errorMessage(failure)); });
-    return () => { live = false; };
-  }, [workspaceId, reload, globalAvailability.settings, workspaceAvailability.settings]);
+  const latest = useRef(0);
+  const load = useCallback(async () => {
+    const request = ++latest.current;
+    try {
+      const [global, workspace] = await Promise.all([
+        globalAvailability.settings ?? window.bridge.getModelSettings(),
+        workspaceAvailability.settings ?? window.bridge.getModelSettings(workspaceId),
+      ]);
+      if (request !== latest.current) return;
+      const review = global.agents.find(agent => agent.type === 'REVIEW');
+      setCatalog({
+        providers: usableAgentProviders(workspace, workspaceId).filter(provider => provider.capabilities.permissionPolicies.includes('AUTO')),
+        defaults: review === undefined ? null : { laneId: review.configId, model: review.model, effort: review.effort || null, serviceTier: null },
+      });
+    }
+    catch (failure) { if (request === latest.current) setUnread(errorMessage(failure)); }
+  }, [workspaceId, globalAvailability.settings, workspaceAvailability.settings]);
+  useEffect(() => { void load(); }, [load]);
   const selected = override ?? catalog?.defaults ?? null;
   const providers = catalog?.providers ?? [];
   const provider = providers.find(item => item.id === selected?.laneId);
@@ -88,7 +88,7 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
       <Tile tone="neutral" size="lg"><Search size={16} aria-hidden="true" /></Tile>
       <div className="sm-start__txt">
         <div className="sm-start__name"><span>Review</span><span className="sm-muted sm-small">{scope}</span></div>
-        {catalog === null ? error === null ? <Loading className="p-0 text-xs">Loading review settings…</Loading> : <span className="sm-muted sm-small" role="status">Review settings could not be loaded.</span>
+        {catalog === null ? unread === null && <Loading className="p-0 text-xs">Loading review settings…</Loading>
           : <div className="sm-start__ctl" role="group" aria-label="Review configuration" title={override === null ? 'Using global review settings' : 'For this review only'}>
             {commitPicker}
             <ProviderPicker providers={providers} selectedId={selected?.laneId ?? ''} disabled={starting || providers.length === 0}
@@ -109,12 +109,11 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
       </div>
       <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" pending={starting} disabled={!ready} onClick={() => { void start(); }}>Start review</Button>
     </div>
-    {(error !== null || (catalog !== null && !ready)) && <div className="sm-rows__more">
+    {(error !== null || (catalog === null ? unread !== null : !ready)) && <div className="sm-rows__more">
+      {catalog === null && unread !== null && <Failure line className="p-0" title="Couldn’t load the review settings" why={unread} onRetry={load} />}
       {catalog !== null && !ready && (providers.length === 0 ? <AgentSetupNotice workspaceId={workspaceId} />
         : <span className="sm-muted sm-small">Choose an available provider and model to start this review.</span>)}
-      {error !== null && <div className="sm-error" role="alert">{error}
-        {catalog === null && <> <button type="button" className="sm-tl" onClick={() => setReload(value => value + 1)}>Retry</button></>}
-      </div>}
+      {error !== null && <div className="sm-error" role="alert">{error}</div>}
     </div>}
   </>;
 }

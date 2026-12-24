@@ -29,7 +29,7 @@ import fixture from './fixtures/agent-events-v2.json';
 import { parseAgentEventSequence, type AgentEventEnvelope } from './events';
 import { initialAgentTaskState, type AgentTaskState } from './model';
 import { taskMenu } from './AgentTaskBody';
-import { NO_PULL_REQUEST_CHANGES, samePullRequest, taskPullRequest } from './TaskPullRequestPanel';
+import { NO_PULL_REQUEST_CHANGES, samePullRequest, taskPullRequest, TaskPullRequestView } from './TaskPullRequestPanel';
 import { displayModelName } from '../settings/model';
 import { projectTranscript, turnKey } from './transcript';
 import { pr, prDetail } from '../pulls/fixtures/pullRequest';
@@ -816,6 +816,14 @@ describe('agent task side panel', () => {
     });
     expect(markup).toContain('No pull request yet');
     expect(markup).toContain('<span class="agt-nopr__branch" title="reuse-resolved-field-index">reuse-resolved-field-index</span>');
+  });
+
+  it('says why its pull request could not be read, with a way to try again', () => {
+    const view = (error: string | null, loading: boolean) => renderToStaticMarkup(<TaskPullRequestView pr={pullRequest(482, 'Fix preview output limit')} detail={null} loading={loading} error={error}
+      onRefresh={async () => {}} onDetailUpdate={() => {}} onDetailChange={() => {}} />);
+    expect(view('GitHub did not answer', false)).toContain('Couldn’t load the pull request</p><p class="slate-state__why">GitHub did not answer</p>');
+    expect(view('GitHub did not answer', true)).toContain('Try again');
+    expect(view(null, true)).toContain('Reading the pull request…');
   });
 
   it('offers a re-check only while the branch has no pull request of its own', () => {

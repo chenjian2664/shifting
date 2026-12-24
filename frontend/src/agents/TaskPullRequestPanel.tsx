@@ -13,7 +13,7 @@
  */
 
 import React, { type ComponentProps } from 'react';
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import type { LocalReviewThreads } from '../pulls/local-review/types';
 import PullChanges, { pullReviewThreads, type AgentReviewProjection, type CommitRange, type DiffAgentComment } from '../pulls/PullChanges';
 import type { PendingReviewCommentChange } from '../pulls/ReviewDrafts';
@@ -109,10 +109,11 @@ export function TaskPullRequestView({
   onDetailChange: (detail: PullRequestDetailDto) => void;
 }): React.JSX.Element {
   const privateThreads = usePrivateThreads(useReviewCommentHistory(source, pr, workspaceId, true));
+  if (detail === null && error !== null) return <Failure title="Couldn’t load the pull request" why={error} onRetry={onRefresh} />;
   if (detail === null) {
     return (
       <div className="agt-muted agt-panel__empty">
-        {error ?? (loading ? <Loading className="p-0">Reading the pull request…</Loading> : `#${pr.number} ${pr.title}`)}
+        {loading ? <Loading className="p-0">Reading the pull request…</Loading> : `#${pr.number} ${pr.title}`}
       </div>
     );
   }

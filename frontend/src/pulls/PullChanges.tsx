@@ -573,9 +573,7 @@ export function DiffViewer({
           </article>}
           {loading && <Loading>{commitRange === null ? 'Loading files…' : 'Loading the chosen commits…'}</Loading>}
           {error !== null && files.length > 0 && <p className="pull-diff-file__content-error" role="alert">{error}</p>}
-          {reviewThreads?.unavailable && <p className="pull-diff-file__content-error" role="alert">
-            Review comments could not be loaded. Refresh the pull request to try again.
-          </p>}
+          {reviewThreads?.unavailable && <Failure line title="Couldn’t load the review comments" onRetry={reviewThreads.onRefresh} />}
           {!loading && files.length === 0 && (error !== null && onRetry !== undefined
             ? <Failure title="Couldn’t load the changed files" why={error} onRetry={onRetry} />
             : <div className="hp-empty">No changed files reported.</div>)}

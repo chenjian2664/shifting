@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { shortSha } from '@shifting/ui/displayText';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ReviewCardFocus } from '../../agents/InstructionCard';
@@ -48,26 +48,33 @@ export function useTaskReview(task: AgentTaskDto, options: TaskReviewOptions | u
   const [review, setReview] = useState<AgentReviewDto | null>(null);
   const [loading, setLoading] = useState(workspaceId !== undefined);
   const [starting, setStarting] = useState(false);
+  const [unread, setUnread] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [startFailed, setStartFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
   const [source, setSource] = useState<WorktreeChangesDto | null>(null);
   const changeReview = useCallback((value: AgentReviewDto) => {
     setReview(current => mergeReviewFindings(current, value));
     onReviewChange?.(value);
   }, [onReviewChange]);
-  useEffect(() => {
+  const latest = useRef(0);
+  const load = useCallback(async () => {
     if (workspaceId === undefined) return;
-    let live = true;
-    setLoading(true);
-    setError(null);
-    setStartFailed(false);
-    void Promise.resolve().then(() => window.bridge.findTaskAgentReview(workspaceId, task.id))
-      .then(value => { if (live) { setReview(current => value === null ? null : mergeReviewFindings(current, value)); if (value !== null) onReviewChange?.(value); } })
-      .catch(cause => { if (live) setError(errorMessage(cause)); })
-      .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
-  }, [workspaceId, task.id, retry, onReviewChange]);
+    const request = ++latest.current;
+    try {
+      const value = await window.bridge.findTaskAgentReview(workspaceId, task.id);
+      if (request !== latest.current) return;
+      setUnread(null);
+      setReview(current => value === null ? null : mergeReviewFindings(current, value));
+      if (value !== null) onReviewChange?.(value);
+    }
+    catch (cause) { if (request === latest.current) setUnread(errorMessage(cause)); }
+    finally { if (request === latest.current) setLoading(false); }
+  }, [workspaceId, task.id, onReviewChange]);
+  useEffect(() => {
+    setLoading(workspaceId !== undefined);
+    setUnread(null);
+    void load();
+    return () => { latest.current += 1; };
+  }, [workspaceId, load]);
   useEffect(() => {
     if (workspaceId === undefined || !active || task.checkoutRemovedAt !== null) return;
     let live = true;
@@ -84,17 +91,14 @@ export function useTaskReview(task: AgentTaskDto, options: TaskReviewOptions | u
     if (starting || workspaceId === undefined) return;
     setStarting(true);
     setError(null);
-    setStartFailed(false);
     try { changeReview(await window.bridge.startTaskAgentReview(workspaceId, task.id)); }
-    catch (cause) { setError(errorMessage(cause)); setStartFailed(true); }
+    catch (cause) { setError(errorMessage(cause)); }
     finally { setStarting(false); }
   };
   return {
-    review, loading, error, source, starting, changeReview, start,
+    review, loading, /** Why it is not known whether there is a reviewer. */ unread, load, /** Why the reviewer could not start. */ error, source, starting, changeReview, start,
     unavailable: task.checkoutRemovedAt !== null ? 'The development working copy was removed'
       : task.state !== 'OPEN' ? 'The development task is closed' : null,
-    // Retry repeats what failed: a failed start starts again rather than only reloading.
-    retry: () => { if (startFailed) void start(); else setRetry(value => value + 1); },
   };
 }
 
@@ -126,7 +130,7 @@ export function TaskReviewColumn({ task, options, viewer, brief, pending, state:
 }) {
   const own = useTaskReview(task, shared === undefined ? options : undefined);
   const state = shared ?? own;
-  const { review, source, loading, error, starting, unavailable } = state;
+  const { review, source, loading, unread, error, starting, unavailable } = state;
   if (review !== null) {
     return <AgentReviewTab workspaceId={options.workspaceId} viewer={viewer} review={review} onReviewChange={state.changeReview} brief={brief} pending={pending}
       ownStream={options.active ?? true} focusFindingId={options.focusFindingId ?? null} focusReviewCard={options.focusReviewCard} headSha={source?.headSha}
@@ -141,10 +145,11 @@ export function TaskReviewColumn({ task, options, viewer, brief, pending, state:
           <span className="sm-muted sm-small" title="Includes committed, staged, unstaged, and new files in this working copy.">
             {loading ? <Loading className="inline p-0">Loading reviewer…</Loading> : unavailable ?? (source === null ? 'Development changes' : `${source.baseLabel} → ${shortSha(source.headSha)}`)}</span>
         </div>
-        {error !== null && <div className="sm-error" role="alert">{error} <button type="button" className="sm-tl" onClick={state.retry}>Retry</button></div>}
+        {error !== null && <div className="sm-error" role="alert">{error}</div>}
       </div>
-      <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" pending={starting} disabled={loading || unavailable !== null || error !== null}
+      <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" pending={starting} disabled={loading || unavailable !== null || unread !== null}
         title={unavailable ?? 'A reviewer inspects all changes in this task’s working copy'} onClick={() => { void state.start(); }}>Review changes</Button>
     </div>
+    {unread !== null && <div className="sm-rows__more"><Failure line className="p-0" title="Couldn’t load the reviewer" why={unread} onRetry={state.load} /></div>}
   </ReviewStartFrame>;
 }
