@@ -11,30 +11,24 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
-import { useEffect, useState } from 'react';
-import { SettingsCard, SettingsRow, Toggle } from './primitives';
+import { SaveButton, SettingsCard, SettingsRow, Toggle } from './primitives';
+import { useKept } from './saves';
+import { Unread } from './Unread';
 
 /** Settings → Browser → Downloads: where web pages save files. */
 export function DownloadsCard() {
-  const [settings, setSettings] = useState<{ folder: string; ask: boolean } | null>(null);
-  useEffect(() => {
-    let current = true;
-    void window.bridge.getDownloadSettings().then(next => { if (current) setSettings(next); }, () => {});
-    return () => { current = false; };
-  }, []);
-  if (settings === null) return null;
-  const change = (part: Partial<typeof settings>) => setSettings(now => now === null ? null : { ...now, ...part });
+  const { value: settings, error, read } = useKept(() => window.bridge.getDownloadSettings());
   return <>
     <div className="setw-section"><span className="setw-section-title">Downloads</span></div>
     <SettingsCard>
-      <SettingsRow title="Save files to" subtitle={<span className="setw-mono">{settings.folder.replace(/^\/Users\/[^/]+/, '~')}</span>}>
-        {save => <Button variant="outline" type="button" className="setw-btn"
-          onClick={() => save(() => window.bridge.chooseDownloadsFolder().then(folder => { if (folder !== null) change({ folder }); return folder; }))}>Change…</Button>}
-      </SettingsRow>
-      <SettingsRow title="Ask where to save each file">
-        <Toggle on={settings.ask} label="Ask where to save each file" onChange={ask => window.bridge.setDownloadsAsk(ask).then(() => change({ ask }))} />
-      </SettingsRow>
+      {settings === null ? <Unread what="the download settings" error={error} read={read} line /> : <>
+        <SettingsRow title="Save files to" subtitle={<span className="setw-mono">{settings.folder.replace(/^\/Users\/[^/]+/, '~')}</span>}>
+          <SaveButton variant="outline" className="setw-btn" onClick={() => window.bridge.chooseDownloadsFolder().then(folder => folder === null ? null : read())}>Change…</SaveButton>
+        </SettingsRow>
+        <SettingsRow title="Ask where to save each file">
+          <Toggle on={settings.ask} label="Ask where to save each file" onChange={ask => window.bridge.setDownloadsAsk(ask).then(read)} />
+        </SettingsRow>
+      </>}
     </SettingsCard>
   </>;
 }

@@ -11,30 +11,27 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
-import { useCallback, useEffect, useState } from 'react';
-import { SettingsCard, SettingsRow } from './primitives';
+import { useEffect } from 'react';
+import { SaveButton, SettingsCard, SettingsRow } from './primitives';
+import { useKept } from './saves';
+import { Unread } from './Unread';
 
 /** Settings → Browser → Default web browser: links from other apps open in Shifting. */
 export function DefaultBrowserCard() {
-  const [state, setState] = useState<{ isDefault: boolean; canSet: boolean } | null>(null);
-  const check = useCallback(() => window.bridge.getDefaultBrowser().then(setState, () => {}), []);
+  const { value: state, error, read } = useKept(() => window.bridge.getDefaultBrowser());
   // macOS confirms the change in its own dialog; coming back to Shifting shows the answer.
   useEffect(() => {
-    const read = () => { void check(); };
-    read();
-    window.addEventListener('focus', read);
-    return () => window.removeEventListener('focus', read);
-  }, [check]);
-  if (state === null) return null;
+    const look = () => { void read(); };
+    window.addEventListener('focus', look);
+    return () => window.removeEventListener('focus', look);
+  }, [read]);
   return <SettingsCard>
-    <SettingsRow title="Default web browser" subtitle={state.isDefault
+    {state === null ? <Unread what="your default browser" error={error} read={read} line /> : <SettingsRow title="Default web browser" subtitle={state.isDefault
       ? 'Links from other apps, such as Slack, Mail and the terminal, open here.'
       : state.canSet ? 'Open links from other apps, such as Slack, Mail and the terminal, in Shifting.' : 'Works in the installed Shifting app.'}>
-      {save => state.isDefault
+      {state.isDefault
         ? <span className="setw-row-sub">Shifting is your default browser</span>
-        : <Button variant="outline" type="button" className="setw-btn" disabled={!state.canSet}
-          onClick={() => save(() => window.bridge.makeDefaultBrowser().then(check), 'Not changed.')}>Make Shifting the default</Button>}
-    </SettingsRow>
+        : <SaveButton variant="outline" className="setw-btn" unsaved="Not changed." disabled={!state.canSet} onClick={() => window.bridge.makeDefaultBrowser().then(read)}>Make Shifting the default</SaveButton>}
+    </SettingsRow>}
   </SettingsCard>;
 }

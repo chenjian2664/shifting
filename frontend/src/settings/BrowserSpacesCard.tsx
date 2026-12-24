@@ -20,6 +20,7 @@ import { GROUP_LIMIT } from '../browserGroups';
 import type { BrowserSpace } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { AddAction, Dialog, SelectPill, SettingsCard, SettingsRow } from './primitives';
+import { Unread } from './Unread';
 import { useBrowserState } from './useBrowserState';
 
 const LAST_USED = 'last';
@@ -54,10 +55,12 @@ export function BrowserSpacesCard() {
   const [naming, setNaming] = useState<BrowserSpace | 'new' | null>(null);
   const [removing, setRemoving] = useState<BrowserSpace | null>(null);
   const [makingGroup, setMakingGroup] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const state = useBrowserState(cause => setError(message(cause)));
+  const { value: state, ...unread } = useBrowserState();
 
-  if (state === null) return null;
+  if (state === null) return <>
+    <div className="setw-section"><span className="setw-section-title">Sign-in spaces</span></div>
+    <SettingsCard><Unread {...unread} what="your sign-in spaces" line /></SettingsCard>
+  </>;
   // Groups have their own section, and links never open in one.
   const spaces = state.spaces.filter(space => !space.group);
   const groups = state.spaces.filter(space => space.group);
@@ -100,7 +103,6 @@ export function BrowserSpacesCard() {
         </SettingsRow>;
       })}
     </SettingsCard>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
     {makingGroup && <NewGroupDialog onCancel={() => setMakingGroup(false)} onMade={() => setMakingGroup(false)} />}
     {naming !== null && <NameDialog space={naming === 'new' ? null : naming} onCancel={() => setNaming(null)}
       onSave={async name => {

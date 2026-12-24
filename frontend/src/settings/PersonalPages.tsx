@@ -31,7 +31,7 @@ import { Segmented, SelectPill, SettingsCard, SettingsRow, TimePill, Toggle, use
 import { isClientWindow } from '../clientWindow';
 import { PartsCard, WorkPlaceCard } from './WorkPlaceCard';
 import { Unread } from './Unread';
-import type { SettingsGroup } from './saves';
+import { useKept, type SettingsGroup } from './saves';
 
 const RETENTION_DAYS = [3, 7, 14, 30, 90];
 const RECENT_DAYS = [7, 14, 30, 90];
@@ -187,17 +187,6 @@ export function PageOpeningCard({ noteClass }: { noteClass: string }) {
 }
 
 export function BrowserPage() {
-  const [zoom, setZoom] = useState<number | null>(null);
-  // undefined until loaded; null never sleeps.
-  const [sleep, setSleep] = useState<number | null | undefined>(undefined);
-  const [closeUnused, setCloseUnused] = useState<boolean | null>(null);
-  useEffect(() => {
-    let current = true;
-    void window.bridge.getDefaultPageZoom().then(level => { if (current) setZoom(level); }, () => {});
-    void window.bridge.getPageSleep().then(minutes => { if (current) setSleep(minutes); }, () => {});
-    void window.bridge.getCloseUnusedPages().then(enabled => { if (current) setCloseUnused(enabled); }, () => {});
-    return () => { current = false; };
-  }, []);
   // Passwords is a page under Browser: #/settings/app/browser/passwords.
   const [hash, setHash] = useState(window.location.hash);
   useEffect(() => {
@@ -218,27 +207,44 @@ export function BrowserPage() {
       <DownloadsCard />
       <div className="setw-section"><span className="setw-section-title">Pages</span></div>
       <SettingsCard>
-        {zoom !== null && <SettingsRow title="Page zoom" subtitle="Sites with custom zoom keep their settings.">
-          <SelectPill ariaLabel="Page zoom" value={String(zoom)} label={zoomLabel(zoom)}
-            options={ZOOM_STEPS.map(level => ({ value: String(level), label: zoomLabel(level) }))}
-            onSelect={value => window.bridge.setDefaultPageZoom(Number(value)).then(() => setZoom(Number(value)))} />
-        </SettingsRow>}
-        {sleep !== undefined && <SettingsRow title="Sleep unused pages"
-          subtitle={`Sleeping pages free up memory and reload where you left off. When your Mac is short on memory, they sleep after ${SHORT_MEMORY_SLEEP_MINUTES} minutes.`}>
-          <SelectPill ariaLabel="Sleep unused pages" value={String(sleep)} label={sleepLabel(sleep)}
-            options={[...SLEEP_MINUTES, null].map(minutes => ({ value: String(minutes), label: sleepLabel(minutes) }))}
-            onSelect={value => {
-              const minutes = value === 'null' ? null : Number(value);
-              return window.bridge.setPageSleep(minutes).then(() => setSleep(minutes));
-            }} />
-        </SettingsRow>}
-        {closeUnused !== null && <SettingsRow title="Close unused pages"
-          subtitle="Close pages after two days without a visit. Pin a page to keep it open.">
-          <Toggle label="Close unused pages" on={closeUnused} onChange={enabled => window.bridge.setCloseUnusedPages(enabled).then(() => setCloseUnused(enabled))} />
-        </SettingsRow>}
+        <PageZoomRow />
+        <SleepRow />
+        <CloseUnusedRow />
       </SettingsCard>
       <div className="setw-footnote">Saved on this Mac.</div>
       <HistoryDataCard />
     </div>
   );
+}
+
+function PageZoomRow() {
+  const { value: zoom, keep, ...unread } = useKept(() => window.bridge.getDefaultPageZoom());
+  if (zoom === null) return <Unread {...unread} what="page zoom" line />;
+  return <SettingsRow title="Page zoom" subtitle="Sites with custom zoom keep their settings.">
+    <SelectPill ariaLabel="Page zoom" value={String(zoom)} label={zoomLabel(zoom)} options={ZOOM_STEPS.map(level => ({ value: String(level), label: zoomLabel(level) }))}
+      onSelect={value => keep(() => window.bridge.setDefaultPageZoom(Number(value)).then(() => Number(value)))} />
+  </SettingsRow>;
+}
+
+function SleepRow() {
+  // In an object, since null minutes never sleep.
+  const { value: sleep, keep, ...unread } = useKept(async () => ({ minutes: await window.bridge.getPageSleep() }));
+  if (sleep === null) return <Unread {...unread} what="“Sleep unused pages”" line />;
+  return <SettingsRow title="Sleep unused pages"
+    subtitle={`Sleeping pages free up memory and reload where you left off. When your Mac is short on memory, they sleep after ${SHORT_MEMORY_SLEEP_MINUTES} minutes.`}>
+    <SelectPill ariaLabel="Sleep unused pages" value={String(sleep.minutes)} label={sleepLabel(sleep.minutes)}
+      options={[...SLEEP_MINUTES, null].map(minutes => ({ value: String(minutes), label: sleepLabel(minutes) }))}
+      onSelect={value => {
+        const minutes = value === 'null' ? null : Number(value);
+        return keep(() => window.bridge.setPageSleep(minutes).then(() => ({ minutes })));
+      }} />
+  </SettingsRow>;
+}
+
+function CloseUnusedRow() {
+  const { value: closes, keep, ...unread } = useKept(() => window.bridge.getCloseUnusedPages());
+  if (closes === null) return <Unread {...unread} what="“Close unused pages”" line />;
+  return <SettingsRow title="Close unused pages" subtitle="Close pages after two days without a visit. Pin a page to keep it open.">
+    <Toggle label="Close unused pages" on={closes} onChange={enabled => keep(() => window.bridge.setCloseUnusedPages(enabled).then(() => enabled))} />
+  </SettingsRow>;
 }

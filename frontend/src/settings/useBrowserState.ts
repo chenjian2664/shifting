@@ -11,17 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import type { InAppBrowserState } from '../types';
+import { useKept, type Known } from './saves';
 
-/** The in-app browser's pages and spaces, kept current while the caller shows; a failed first read goes to `onFail`. */
-export function useBrowserState(onFail: (cause: unknown) => void): InAppBrowserState | null {
-  const [state, setState] = useState<InAppBrowserState | null>(null);
-  useEffect(() => {
-    let current = true;
-    void window.bridge.getInAppBrowserState().then(next => { if (current) setState(next); }, onFail);
-    const off = window.bridge.onInAppBrowserState(next => setState(next));
-    return () => { current = false; off(); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- read once; the caller's handler may be a new function each render
+/** The in-app browser's pages and spaces, kept current while the caller shows. */
+export function useBrowserState(): Known<InAppBrowserState> {
+  const { receive, ...state } = useKept(() => window.bridge.getInAppBrowserState());
+  useEffect(() => window.bridge.onInAppBrowserState(receive), [receive]);
   return state;
 }

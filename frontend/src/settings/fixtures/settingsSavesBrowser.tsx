@@ -97,6 +97,9 @@ export async function run() {
         getVoiceSettings: { enabled: false, spoken: null, written: null }, getVoiceLanguages: { spoken: [], written: [] }, checkVoice: { state: 'no-microphone', macos: '26.0' },
         listHostingAccounts: [], getGitLabCliStatus: { ready: false, homebrewAvailable: true }, getWorkspaceHosting: null,
         getWorkspaceSettings: branch('main'), listWorkspaces: [repository], getWorkspaceRelationships: { links: [], related: [], line: [] },
+        getDefaultBrowser: { isDefault: true, canSet: true }, getDownloadSettings: { folder: '/Users/someone/Downloads', ask: false }, getDefaultPageZoom: 1, getPageSleep: 60, getCloseUnusedPages: true,
+        getInAppBrowserState: { tabs: [], activeTabId: null, spaces: [], linksSpace: null }, listPasswords: { logins: [], never: [], trusted: [], offers: true },
+        getPasswordCheckUp: { marks: {}, leaksCheckedAt: null }, listSiteSettings: [], getSourceLimits: [], listBookmarks: { items: [], lastFolder: null },
       };
       let failing = '';
       Object.defineProperty(window, 'bridge', { configurable: true, value: new Proxy({}, { get: (_, name: string) => name.startsWith('on') ? () => () => {}
@@ -107,6 +110,12 @@ export async function run() {
         ['ws-account', 'getWorkspaceHosting', 'Couldn’t load this workspace’s account', 'The token is stored encrypted on this Mac.'],
         ['ws-account', 'listHostingAccounts', 'Couldn’t load GitHub accounts', 'The token is stored encrypted on this Mac.'],
         ['ws-repository', 'getWorkspaceRelationships', 'Couldn’t load related workspaces', 'No related workspaces'],
+        ['browser', 'getDefaultBrowser', 'Couldn’t load your default browser', 'Shifting is your default browser'],
+        ['browser', 'getInAppBrowserState', 'Couldn’t load your sign-in spaces', 'Add a space'],
+        ['browser', 'getDownloadSettings', 'Couldn’t load the download settings', 'Save files to'],
+        ['browser', 'getDefaultPageZoom', 'Couldn’t load page zoom', 'Sites with custom zoom keep their settings.'],
+        ['browser', 'getPageSleep', 'Couldn’t load “Sleep unused pages”', 'Sleeping pages free up memory'],
+        ['browser', 'getCloseUnusedPages', 'Couldn’t load “Close unused pages”', 'Close pages after two days'],
       ] as const) {
         const view = createFixtureRoot(), says = (words: string) => view.host.textContent?.includes(words) === true;
         failing = call;

@@ -889,11 +889,14 @@ async function slackPagesSettings() {
   const acmeView = { ...workspace('T1', 'Acme', true), mentions: [{ id: 'S1', handle: 'release-crew' }] };
   const changes: string[] = [];
   let answer = Promise.resolve();
+  let refuses: string | null = null, checks = 0;
+  const refusable = () => { if (refuses !== null) throw new Error(refuses); };
   window.bridge = {
+    checkSlack: async () => { checks += 1; await answer; refusable(); return []; },
     getInAppBrowserState: async () => ({ tabs: [acme, initech, page('a')], activeTabId: null, spaces: [WORK, team], linksSpace: null }),
     onInAppBrowserState: () => () => {},
     getSlackGroupSettings: async () => [acmeView, workspace('T2', 'Globex', false), workspace('T3', 'Initech', true)],
-    listSlackGroupChannels: async (id: string) => id === 'T1'
+    listSlackGroupChannels: async (id: string) => (refusable(), id === 'T1')
       ? [{ id: 'C1', name: 'release', private: false }, { id: 'C2', name: 'random', private: false }, { id: 'C3', name: 'oncall', private: true }] : [],
     updateSlackGroupSettings: async (id, change) => {
       changes.push(`${id} ${JSON.stringify(change)}`);
@@ -935,6 +938,23 @@ async function slackPagesSettings() {
     await until(() => document.querySelector('.sgs-table')?.textContent?.includes('1 selected') === true, 'One ticked meanwhile stays selected, the two that are done do not');
     assert(element<HTMLInputElement>('[aria-label="Select release"]').checked, 'and it is that one');
     assert([...document.querySelectorAll('.sgs button')].every(entry => getComputedStyle(entry).borderTopStyle !== 'outset'), 'Its buttons keep no native frame');
+
+    refuses = 'Slack did not answer';
+    [...document.querySelectorAll<HTMLButtonElement>('.sgs-workspace__pick')].find(entry => entry.textContent?.includes('Initech'))?.click();
+    const table = () => element('.sgs-table').textContent ?? '';
+    await until(() => table().includes('Couldn’t load the channels'), 'Channels that could not be read say so');
+    assert(table().includes('Slack did not answer') && !element('.sgs-detail').textContent?.includes('0'), `and why, and are not counted as none: ${element('.sgs-detail').textContent}`);
+    const checking = Promise.withResolvers<void>();
+    answer = checking.promise;
+    button('Check now').click(); await settle();
+    button('Check now').click();
+    await until(() => button('Check now').dataset.shows === 'spinner', 'Check now waits in its place');
+    checking.resolve();
+    await until(() => document.querySelector('.sgs-workspaces [role="alert"] > span')?.textContent === 'Not checked. Slack did not answer', 'and says why it did not');
+    assert(checks === 1, 'It was pressed once');
+    refuses = null;
+    button('Try again', element('.sgs-table')).click();
+    await until(() => element('.sgs-detail').textContent?.includes('0 channels') === true, 'Read, there are none, and now that is said');
   }
   finally { fixture.dispose(); }
 }

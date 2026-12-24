@@ -11,10 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
 import type { SiteSettings } from '../types';
 import { zoomLabel } from '../zoomSteps';
-import { SettingsCard, SettingsRow } from './primitives';
+import { SaveButton, SettingsCard, SettingsRow } from './primitives';
 import { useKept } from './saves';
 import { Unread } from './Unread';
 
@@ -36,8 +35,7 @@ export function SitePermissionsCard() {
       {sites === null && <Unread {...known} what="site permissions" line />}
       {sites?.length === 0 && <SettingsRow title="No site has its own settings" subtitle="Sites you answer or zoom show here." />}
       {sites?.map(site => <SettingsRow key={site.origin} title={site.origin.replace(/^https:\/\//, '')} subtitle={siteSummary(site)}>
-        {save => <Button variant="outline" type="button" className="setw-btn"
-          onClick={() => save(() => window.bridge.resetSiteSettings(site.origin).then(known.read), 'Not reset.')}>Reset</Button>}
+        <SaveButton variant="outline" className="setw-btn" unsaved="Not reset." onClick={() => window.bridge.resetSiteSettings(site.origin).then(known.read)}>Reset</SaveButton>
       </SettingsRow>)}
     </SettingsCard>
   </>;
