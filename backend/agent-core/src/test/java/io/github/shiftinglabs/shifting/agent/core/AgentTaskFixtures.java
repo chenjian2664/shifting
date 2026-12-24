@@ -30,7 +30,7 @@ public final class AgentTaskFixtures
     public static TaskToolCatalogBuilder toolCatalog()
     {
         return TaskToolCatalog.builder().privateGiven(_ -> false).reviews(_ -> Optional.empty()).issueContexts(_ -> Optional.empty()).pullRequestContexts(_ -> Optional.empty())
-                .pullRequestLookups(_ -> Optional.empty()).workItems(_ -> Optional.empty()).pullRequestChecks(_ -> Optional.empty()).ciMemory((taskId, query) -> "")
+                .lookUps(_ -> Optional.empty()).workItems(_ -> Optional.empty()).pullRequestChecks(_ -> Optional.empty()).ciMemory((taskId, query) -> "")
                 .localReviews(_ -> Optional.empty()).memories(_ -> Optional.empty()).relatedWork(_ -> Optional.empty()).pullRequestReplacements(_ -> Optional.empty())
                 .taskJira(_ -> Optional.empty()).taskMail(_ -> Optional.empty()).taskPublications(_ -> Optional.empty()).pullRequestEdits(_ -> Optional.empty())
                 .developments(_ -> Optional.empty()).mcpServers(_ -> ImmutableList.of())

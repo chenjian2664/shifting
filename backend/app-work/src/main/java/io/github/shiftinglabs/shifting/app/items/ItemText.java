@@ -1,0 +1,85 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.items;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static java.util.stream.Collectors.joining;
+
+/** How items read in an answer. */
+final class ItemText
+{
+    private static final int TITLE = 200;
+    private static final int LABELS = 20;
+    private static final Pattern HIDDEN = Pattern.compile("(?s)<!--.*?(?:-->|\\z)");
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
+    // With its offset, since an agent compares it with times from elsewhere.
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("d MMM yyyy HH:mm xxx", Locale.ENGLISH);
+
+    private ItemText() {}
+
+    static String day(Instant at)
+    {
+        return DAY.format(at.atZone(ZoneId.systemDefault()));
+    }
+
+    static String time(Instant at)
+    {
+        return TIME.format(at.atZone(ZoneId.systemDefault()));
+    }
+
+    /** A name that other people gave. It cannot end the quote and go on as if Shifting said it. */
+    static String quoted(String title)
+    {
+        return "“" + clip(title, TITLE).replace('“', '"').replace('”', '"') + "”";
+    }
+
+    /** What somebody said, below a line that tells who. Indented, since a text may hold a line that looks the same. */
+    static String said(String text)
+    {
+        return text.strip().indent(2).stripTrailing();
+    }
+
+    /** A Markdown text without the comments that its page hides, such as a template's advice to write "Fixes #1234". */
+    static String visible(String markdown)
+    {
+        return HIDDEN.matcher(markdown).replaceAll(" ");
+    }
+
+    static String labels(List<String> labels)
+    {
+        return labels.isEmpty() ? "" : " · labels: " + labels.stream().limit(LABELS).map(ItemText::quoted).collect(joining(", "))
+                + (labels.size() > LABELS ? " and " + (labels.size() - LABELS) + " more" : "");
+    }
+
+    static String ago(Duration age)
+    {
+        return age.toHours() >= 48 ? age.toDays() + " days" : age.toMinutes() >= 120 ? age.toHours() + " hours" : Math.max(1, age.toMinutes()) + " min";
+    }
+
+    /** A text that other people wrote, between two lines that it cannot imitate. */
+    static String fenced(String text)
+    {
+        String mark = UUID.randomUUID().toString().substring(0, 8);
+        return "[" + mark + " begins]\n" + text + "\n[" + mark + " ends]";
+    }
+}

@@ -43,14 +43,14 @@ public record TaskPullRequestEditBridge(
     public static final int MAXIMUM_LABELS = 20;
     public static final String INSTRUCTION = """
             Use update_task_pull_request_description to edit this task's existing linked PR description after publication.
-            Read the full current body first with lookup_pull_requests READ, then send it unchanged as expectedBody and
+            Read the full current body first with look_up READ, then send it unchanged as expectedBody and
             supply the complete replacement as body. Preserve unrelated content and make only the requested change.
             Shifting refuses an update if the remote description changed. For a public destination, inspect the proposed
             text for private repository details before calling. Do not include credentials or local execution details.
             Report the verified result. Only the root agent may call this tool.
 
             For the same pull request, update_task_pull_request_title renames it; set_task_pull_request_labels sets its complete
-            label list (read the current labels first and keep the ones that should stay); mark_task_pull_request_ready takes it
+            label list (read the current labels first with look_up READ and keep the ones that should stay); mark_task_pull_request_ready takes it
             out of draft and mark_task_pull_request_draft turns it back into one; request_task_pull_request_reviewers asks people
             (logins) or teams (org/team) to review it; comment_task_pull_request posts a top-level comment, while replies on
             review threads go through reply_task_pull_request_threads.

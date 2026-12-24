@@ -25,10 +25,12 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static java.util.Objects.requireNonNull;
@@ -96,6 +98,12 @@ public class SqliteIssueDevelopmentStore
     public Optional<IssueTask> findByTaskId(String taskId)
     {
         return tasks.findById(taskId).map(IssueTaskEntity::toDomain);
+    }
+
+    @Override
+    public List<String> findTaskIds(String host, long issueId)
+    {
+        return tasks.findByHostAndIssueIdOrderByCreatedAtAsc(host.toLowerCase(Locale.ROOT), issueId).stream().map(IssueTaskEntity::getId).collect(toImmutableList());
     }
 
     @Override

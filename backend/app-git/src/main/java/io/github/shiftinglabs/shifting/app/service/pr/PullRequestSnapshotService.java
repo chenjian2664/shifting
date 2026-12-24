@@ -249,9 +249,7 @@ public class PullRequestSnapshotService
     StoredPrDetail saveMetadata(long prId, PrRawDetail raw, boolean viewerCanWrite, PullRequestRead route)
     {
         Optional<StoredPrDetail> previous = details.find(prId);
-        StoredPrDetail existing = previous.orElseGet(() -> new StoredPrDetail(raw, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
-                ImmutableList.of(StoredPrDetail.REVIEWS, StoredPrDetail.TIMELINE, StoredPrDetail.COMMENTS, StoredPrDetail.COMMITS,
-                        StoredPrDetail.REVIEW_THREADS, StoredPrDetail.REACTIONS, StoredPrDetail.CHECKS), viewerCanWrite));
+        StoredPrDetail existing = previous.orElseGet(() -> StoredPrDetail.unread(raw));
         boolean headChanged = !Objects.equals(existing.raw().headSha(), raw.headSha());
         List<String> unavailable = new ArrayList<>(existing.unavailableSections());
         boolean commitsChanged = headChanged || !Objects.equals(existing.raw().baseSha(), raw.baseSha());

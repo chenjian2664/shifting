@@ -17,6 +17,7 @@ import io.github.shiftinglabs.shifting.core.domain.IssueEpic;
 import io.github.shiftinglabs.shifting.core.domain.IssueTask;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -36,6 +37,9 @@ public interface IssueDevelopmentStore
     Map<Long, IssueTask> findTasks(String host, Collection<Long> issueIds);
 
     Optional<IssueTask> findByTaskId(String taskId);
+
+    /** Every task that was started from the issue, earlier attempts too, oldest first. */
+    List<String> findTaskIds(String host, long issueId);
 
     void insertTask(IssueTask task);
 

@@ -491,7 +491,7 @@ public final class GitLabPullRequestWriter
         GitLabDiffPosition position = root.position();
         List<PrTimelineComment> comments = discussion.notes().stream().map(note -> new PrTimelineComment(note.id(), note.author().username(), note.author().avatarUrl(), false,
                 Instant.parse(note.createdAt()), note.body(), url + "#note_" + note.id(), null, note == root ? null : root.id(), ImmutableList.of())).collect(toImmutableList());
-        PrTimelinePayload.Builder payload = PrTimelinePayload.builder().comments(comments).resolved(root.resolved()).htmlUrl(url + "#note_" + root.id());
+        PrTimelinePayload.Builder payload = PrTimelinePayload.builder().comments(comments).resolved(root.resolved()).htmlUrl(url + "#note_" + root.id()).state(root.state());
         if (position != null) {
             position.applyTo(payload, current.sha(), current.diffRefs() == null ? null : current.diffRefs().startSha());
         }

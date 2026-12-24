@@ -97,10 +97,7 @@ public class UnsavedPullRequests
         HostingTarget target = repository.target();
         HostingIntegration integration = integration(repository);
         PrRawDetail raw = current(repository, number);
-        List<String> missing = ImmutableList.of(StoredPrDetail.REVIEWS, StoredPrDetail.TIMELINE, StoredPrDetail.COMMENTS, StoredPrDetail.COMMITS,
-                StoredPrDetail.REVIEW_THREADS, StoredPrDetail.REACTIONS, StoredPrDetail.CHECKS);
-        StoredPrDetail discussed = integration.contents().discussion(target, number, new StoredPrDetail(raw, ImmutableList.of(), ImmutableList.of(),
-                ImmutableList.of(), missing, false), Optional.empty());
+        StoredPrDetail discussed = integration.contents().discussion(target, number, StoredPrDetail.unread(raw), Optional.empty());
         List<String> unavailable = new ArrayList<>(discussed.unavailableSections());
         unavailable.remove(StoredPrDetail.CHECKS);
         PullRequestContentReader.Checks checks = raw.headSha() == null || raw.headSha().isBlank()

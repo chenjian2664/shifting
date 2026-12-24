@@ -136,7 +136,7 @@ class TestGitLabPullRequestContentReader
                 "head_sha":"%s","start_sha":"%s"},"resolved":true}]}]
                 """.formatted(HEAD, BASE));
         responses.put(PREFIX + "/discussions?per_page=100&page=2", """
-                [{"id":"discussion-two","individual_note":true,"notes":[{"id":11,"body":"Ready","created_at":"2026-01-01T01:00:00Z","author":{"id":4,"username":"author"}}]},
+                [{"id":"discussion-two","individual_note":true,"notes":[{"id":11,"body":"Ready","internal":true,"created_at":"2026-01-01T01:00:00Z","author":{"id":4,"username":"author"}}]},
                 {"id":"system-note","notes":[{"id":12,"body":"changed title","system":true,"created_at":"2026-01-01T02:00:00Z",
                 "author":{"id":4,"username":"author"}}]}]
                 """);
@@ -152,6 +152,7 @@ class TestGitLabPullRequestContentReader
             assertThat(review.state()).isEqualTo("APPROVED");
         });
         assertThat(detail.timeline()).extracting(event -> event.event()).containsExactly("review_thread", "commented", "system_note", "description_reactions");
+        assertThat(detail.timeline()).extracting(event -> event.payload().internal()).containsExactly(false, true, false, false);
         assertThat(detail.timeline().get(2).remoteId()).isEqualTo(12L);
         assertThat(detail.timeline().get(2).body()).isEqualTo("changed title");
         assertThat(detail.timeline().getFirst().payload().resolved()).isTrue();

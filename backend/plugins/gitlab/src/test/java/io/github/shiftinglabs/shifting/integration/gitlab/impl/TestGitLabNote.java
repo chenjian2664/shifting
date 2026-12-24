@@ -40,11 +40,11 @@ class TestGitLabNote
     {
         String body = "Please see **this** <br> [link](https://example.com)";
 
-        assertThat(new GitLabNote(1L, body, null, "2026-01-01T00:00:00Z", false, false, null, null).timelineBody()).isEqualTo(body);
+        assertThat(new GitLabNote(1L, body, null, "2026-01-01T00:00:00Z", false, false, null, null, false, false).timelineBody()).isEqualTo(body);
     }
 
     private static GitLabNote system(String body)
     {
-        return new GitLabNote(1L, body, null, "2026-01-01T00:00:00Z", true, false, null, null);
+        return new GitLabNote(1L, body, null, "2026-01-01T00:00:00Z", true, false, null, null, false, false);
     }
 }

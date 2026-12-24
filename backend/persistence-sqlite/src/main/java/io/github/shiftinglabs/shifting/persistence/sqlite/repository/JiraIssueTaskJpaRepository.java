@@ -16,10 +16,13 @@ package io.github.shiftinglabs.shifting.persistence.sqlite.repository;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.JiraIssueTaskEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface JiraIssueTaskJpaRepository
         extends JpaRepository<JiraIssueTaskEntity, String>
 {
     Optional<JiraIssueTaskEntity> findBySourceSlot(String sourceSlot);
+
+    List<JiraIssueTaskEntity> findByCloudIdAndIssueIdOrderByCreatedAtAsc(String cloudId, String issueId);
 }

@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.integration.gitlab.impl;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 
 import java.util.List;
 import java.util.regex.Pattern;
@@ -22,11 +23,17 @@ import java.util.regex.Pattern;
 /** A note created only by quick actions has no ID and reports its command results in the summary. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 record GitLabNote(Long id, String body, GitLabUser author, @JsonProperty("created_at") String createdAt, boolean system, boolean resolved,
-        GitLabDiffPosition position, List<String> summary)
+        GitLabDiffPosition position, List<String> summary, boolean internal, boolean confidential)
 {
     private static final Pattern LINK = Pattern.compile("\\[([^\\]]*)]\\([^)]*\\)");
     private static final Pattern TAG = Pattern.compile("<[^>]+>");
     private static final Pattern MARKUP = Pattern.compile("\\*\\*|\\{[+-]|[+-]\\}|`");
+
+    /** What its timeline event says of who sees it. Older servers call an internal note confidential. */
+    String state()
+    {
+        return internal || confidential ? PrTimelinePayload.INTERNAL : null;
+    }
 
     /** A system note is GitLab Markdown with inline HTML and project-relative links, so the timeline shows its first line as plain text. */
     String timelineBody()

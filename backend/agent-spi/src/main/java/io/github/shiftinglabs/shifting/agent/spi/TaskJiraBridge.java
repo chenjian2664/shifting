@@ -30,7 +30,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
-/** Only a ticket's own development task can read its content live. Other tasks name a ticket by key or link to comment on it or change its status. */
+/** Jira for a task: a ticket's own development task works on that ticket, other tasks name one to comment on it or change its status. {@code look_up} reads any ticket. */
 public sealed interface TaskJiraBridge
 {
     String READ = "read_task_jira";

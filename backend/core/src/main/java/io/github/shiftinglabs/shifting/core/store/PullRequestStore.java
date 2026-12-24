@@ -100,6 +100,9 @@ public interface PullRequestStore
     /** One repository's merged rows, newest merge first; a non-blank search matches the title or a #number. */
     List<PullRequest> findMergedRepositoryPullRequests(long hostingRepositoryId, String search, int limit);
 
+    /** Requests of any repository whose title, branch or saved description names the ticket with this key, the most recently updated first. */
+    List<PullRequest> findNaming(String key, int limit);
+
     /** The request at a repository path; when servers share the path, the most recently updated one. */
     Optional<Long> findIdByRepoAndNumber(String repo, int number);
 

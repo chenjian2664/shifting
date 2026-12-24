@@ -86,7 +86,7 @@ import static java.util.Objects.requireNonNull;
  * requests, repository issues, cached Jira tickets, tasks, work items and Epics. No hosting, Jira or provider request is made here.
  */
 @Component
-class AssistantRows
+public class AssistantRows
 {
     private static final Logger log = LoggerFactory.getLogger(AssistantRows.class);
     // About a hundred words, as a pull request's excerpt; the panel folds a quote's Markdown to one line and cuts that.
@@ -431,13 +431,15 @@ class AssistantRows
      *
      * @param exact whether the query is its number or key, which ranks it first
      */
-    record Found(String ref, String title, Optional<String> state, Optional<Instant> at, AgendaTarget target, boolean exact) {}
+    public record Found(String ref, String title, Optional<String> state, Optional<Instant> at, AgendaTarget target, boolean exact) {}
 
     /**
      * The items whose title holds every word of the query, or whose number or key is the query: exact numbers and keys first, then
      * the newest.
+     *
+     * @param asking whether a ticket that is not saved yet may be read from Jira when the query is its key
      */
-    List<Found> search(String query)
+    public List<Found> search(String query, boolean asking)
     {
         String asked = query.strip();
         List<String> words = Splitter.on(Pattern.compile("\\s+")).omitEmptyStrings().splitToList(asked.toLowerCase(Locale.ROOT));
@@ -472,7 +474,7 @@ class AssistantRows
             }
         }
         String key = asked.toUpperCase(Locale.ROOT);
-        if (!savedKey && TICKET_KEY.matcher(key).matches()) {
+        if (asking && !savedKey && TICKET_KEY.matcher(key).matches()) {
             unsaved(key).ifPresent(ticket -> add(found, found(ticket, true)));
         }
         for (AgentTask task : tasks.listRecent(TASKS)) {

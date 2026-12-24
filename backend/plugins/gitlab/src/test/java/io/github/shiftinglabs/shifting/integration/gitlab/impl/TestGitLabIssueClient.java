@@ -85,6 +85,7 @@ class TestGitLabIssueClient
         repository = new HostingRepository(900, 1, "42", "group/subgroup/repo", URI.create(base + "/group/subgroup/repo"),
                 URI.create(base + "/group/subgroup/repo.git"), Optional.empty(), Optional.of("main"));
         client = new GitLabIssueClient(http, MAPPER, GitLabRelease.CURRENT);
+        replies.put("GET /gitlab/api/v4/projects/42", new Reply(200, "{\"issues_access_level\":\"enabled\"}", false));
         replies.put("GET /gitlab/api/v4/projects/42/issues/7", new Reply(200, issue("opened"), false));
     }
 
@@ -241,6 +242,32 @@ class TestGitLabIssueClient
         replies.put("GET /gitlab/api/v4/projects/42/issues/7", new Reply(200, issue("opened").replaceFirst("\\{", "{\"confidential\":true,"), false));
         assertThat(client.preview(target(), 7).confidential()).isTrue();
         assertThat(client.find(target(), 7)).hasValueSatisfying(issue -> assertThat(issue.confidential()).isTrue());
+    }
+
+    @Test
+    void aPublicProjectMayShowItsIssuesToMembersOnly()
+    {
+        assertThat(client.preview(target(), 7).confidential()).isFalse();
+
+        replies.put("GET /gitlab/api/v4/projects/42", new Reply(200, "{\"visibility\":\"public\",\"issues_access_level\":\"private\"}", false));
+        // It seldom changes, so it is asked now and then.
+        assertThat(client.preview(target(), 7).confidential()).isFalse();
+        GitLabIssueClient later = new GitLabIssueClient(http, MAPPER, GitLabRelease.CURRENT);
+        assertThat(later.preview(target(), 7).confidential()).isTrue();
+        assertThat(later.find(target(), 7)).hasValueSatisfying(issue -> assertThat(issue.confidential()).isTrue());
+    }
+
+    @Test
+    void tellsANoteThatOnlyMembersSee()
+    {
+        // Older servers call it confidential.
+        replies.put("GET /gitlab/api/v4/projects/42/issues/7/notes?sort=asc&order_by=created_at&per_page=100&page=1", new Reply(200, "[" + note() + ","
+                + note().replaceFirst("\\{", "{\"internal\":true,") + "," + note().replaceFirst("\\{", "{\"confidential\":true,") + "]", false));
+        for (String events : ImmutableList.of("resource_state_events", "resource_label_events", "resource_milestone_events")) {
+            replies.put("GET /gitlab/api/v4/projects/42/issues/7/" + events + "?per_page=100&page=1", new Reply(200, "[]", false));
+        }
+
+        assertThat(client.detail(target(), 7).timeline()).extracting(event -> event.payload().internal()).containsExactly(false, true, true);
     }
 
     @Test

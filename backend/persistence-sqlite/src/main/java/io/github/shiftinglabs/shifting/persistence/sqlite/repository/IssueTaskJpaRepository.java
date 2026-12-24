@@ -26,4 +26,6 @@ public interface IssueTaskJpaRepository
     Optional<IssueTaskEntity> findBySourceSlot(String sourceSlot);
 
     List<IssueTaskEntity> findBySourceSlotIn(Collection<String> sourceSlots);
+
+    List<IssueTaskEntity> findByHostAndIssueIdOrderByCreatedAtAsc(String host, long issueId);
 }

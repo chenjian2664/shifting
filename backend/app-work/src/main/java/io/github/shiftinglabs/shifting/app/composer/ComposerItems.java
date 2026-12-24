@@ -176,8 +176,8 @@ public class ComposerItems
 
     /**
      * The message with what Shifting has stored for each item it picked, and each Jira ticket it links by address: title, link and
-     * description. The agent cannot read Jira tickets or work items itself, and the user's message keeps only their labels. A message that
-     * names none, or only items no longer stored, is returned as it is.
+     * description, so that the agent starts with them. The user's message keeps only their labels. A message that names none, or only items
+     * no longer stored, is returned as it is.
      *
      * @param words the part of the message that may name items
      * @param reading hears each linked ticket read from Jira now, by its step's item id, as a {@link #JIRA_READ} step that starts and then ends

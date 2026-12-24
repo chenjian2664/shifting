@@ -166,6 +166,16 @@ class TestReviewCommentReader
         assertThat(reader.find(12, REPO, 12, "review:3")).isEmpty();
     }
 
+    @Test
+    void aThreadThatOnlyMembersSeeIsNotWorkedOn()
+    {
+        cache(ImmutableList.of(), ImmutableList.of(thread(PrTimelinePayload.builder(), comment(101L, "alice", NOW, "Close the stream", null)),
+                thread(PrTimelinePayload.builder().state(PrTimelinePayload.INTERNAL), comment(201L, "alice", NOW, "A customer hit this", null))));
+        when(pullRequests.findIdByRepoAndNumber(REPO, 12)).thenReturn(Optional.of(12L));
+
+        assertThat(reader.openThreads(REPO, 12)).hasSize(1).first().satisfies(thread -> assertThat(thread.toString()).contains("Close the stream"));
+    }
+
     private void cache(List<PrReviewState> reviews, List<PrTimelineEvent> timeline)
     {
         when(details.find(12L)).thenReturn(Optional.of(new StoredPrDetail(raw(), reviews, timeline, ImmutableList.of(), ImmutableList.of(), false)));

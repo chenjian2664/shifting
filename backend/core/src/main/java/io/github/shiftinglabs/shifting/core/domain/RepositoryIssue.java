@@ -73,4 +73,14 @@ public record RepositoryIssue(
         requireNonNull(updatedAt, "updatedAt is null");
         requireNonNull(status, "status is null");
     }
+
+    /**
+     * What everyone who may read it sees of it.
+     *
+     * @param state open or closed
+     */
+    public HostedIssuePreview preview(String state)
+    {
+        return new HostedIssuePreview(id, title, body, author, labels, updatedAt, state, false, htmlUrl, authorAvatarUrl, confidential);
+    }
 }

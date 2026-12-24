@@ -18,6 +18,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssuePreview;
@@ -45,6 +47,7 @@ import io.github.shiftinglabs.shifting.core.hosting.RepositoryOverview;
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
@@ -88,6 +91,8 @@ public final class GitLabIssueClient
 
     private final GitLabHttpClient http;
     private final GitLabRelease release;
+    // A project that everyone sees can show its issues to members only. That seldom changes, and every read asks.
+    private final Cache<String, Boolean> membersOnly = CacheBuilder.newBuilder().maximumSize(100).expireAfterWrite(Duration.ofMinutes(10)).build();
 
     public GitLabIssueClient(HttpClient http, ObjectMapper mapper, GitLabRelease release)
     {
@@ -99,6 +104,7 @@ public final class GitLabIssueClient
     public IssueSyncPage list(HostingTarget target, Optional<Instant> since, int page)
     {
         checkArgument(page > 0, "page must be positive");
+        boolean membersOnly = membersOnly(target);
         String path = projectPath(target) + "/issues?scope=all&state=" + (since.isPresent() ? "all" : "opened")
                 + (since.isPresent() ? "&order_by=updated_at&sort=asc" : "&order_by=created_at&sort=desc")
                 + "&per_page=100&page=" + page + since.map(value -> "&updated_after=" + encode(value.toString())).orElse("");
@@ -106,7 +112,7 @@ public final class GitLabIssueClient
         ImmutableList.Builder<RepositoryIssue> open = ImmutableList.builder();
         ImmutableList.Builder<Integer> closed = ImmutableList.builder();
         for (GitLabIssueResponse issue : response.body().orElseThrow()) {
-            RepositoryIssue card = card(target, issue);
+            RepositoryIssue card = card(target, issue, membersOnly);
             if ("closed".equals(issue.state())) {
                 closed.add(card.number());
             }
@@ -121,7 +127,7 @@ public final class GitLabIssueClient
     public Optional<RepositoryIssue> find(HostingTarget target, int number)
     {
         GitLabIssueResponse issue = read(target, number);
-        RepositoryIssue card = card(target, issue);
+        RepositoryIssue card = card(target, issue, membersOnly(target));
         return "closed".equals(issue.state()) ? Optional.empty() : Optional.of(card);
     }
 
@@ -129,9 +135,7 @@ public final class GitLabIssueClient
     public HostedIssuePreview preview(HostingTarget target, int number)
     {
         GitLabIssueResponse response = read(target, number);
-        RepositoryIssue issue = card(target, response);
-        return new HostedIssuePreview(issue.title(), issue.body(), issue.author(), issue.labels(), issue.updatedAt(),
-                "closed".equals(response.state()) ? "closed" : "open", false, issue.htmlUrl(), issue.authorAvatarUrl(), issue.confidential());
+        return card(target, response, membersOnly(target)).preview("closed".equals(response.state()) ? "closed" : "open");
     }
 
     @Override
@@ -221,14 +225,14 @@ public final class GitLabIssueClient
         List<Long> ids = assignees == null ? null : assignees.stream().map(login -> http.user(target.access(), login).id()).collect(toImmutableList());
         GitLabIssueResponse updated = http.put(target.access(), issuePath(target, number),
                 new MetadataChange(ids, labels == null ? null : String.join(",", labels)), GitLabIssueResponse.class).body().orElseThrow();
-        RepositoryIssue card = card(target, updated);
+        RepositoryIssue card = card(target, updated, false);
         return new IssueMetadata(card.assignees(), card.labels(), card.updatedAt());
     }
 
     @Override
     public IssueActivity activity(HostingTarget target, int number)
     {
-        RepositoryIssue issue = card(target, read(target, number));
+        RepositoryIssue issue = card(target, read(target, number), false);
         return new IssueActivity(issue.commentCount(), issue.updatedAt());
     }
 
@@ -282,18 +286,32 @@ public final class GitLabIssueClient
         if (!Integer.valueOf(number).equals(issue.iid())) {
             throw new HostingFailure(INVALID_RESPONSE, "GitLab returned another issue");
         }
-        card(target, issue);
+        card(target, issue, false);
         return issue;
     }
 
+    private boolean membersOnly(HostingTarget target)
+    {
+        String project = target.access().server().webBaseUrl() + " " + target.repository().remoteId();
+        Boolean known = membersOnly.getIfPresent(project);
+        if (known == null) {
+            known = "private".equals(http.get(target.access(), projectPath(target), Optional.empty(), ProjectAccess.class).body().orElseThrow().issues());
+            membersOnly.put(project, known);
+        }
+        return known;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record ProjectAccess(@JsonProperty("issues_access_level") String issues) {}
+
     private static HostedIssueSource source(HostingTarget target, GitLabIssueResponse response)
     {
-        RepositoryIssue issue = card(target, response);
+        RepositoryIssue issue = card(target, response, false);
         return new HostedIssueSource(target.access().server().host(), issue.id(), target.repository().fullPath(), issue.number(), issue.htmlUrl(),
                 issue.title(), issue.body(), issue.updatedAt());
     }
 
-    private static RepositoryIssue card(HostingTarget target, GitLabIssueResponse issue)
+    private static RepositoryIssue card(HostingTarget target, GitLabIssueResponse issue, boolean membersOnly)
     {
         return mapped("issue", () -> {
             checkArgument(target.repository().remoteId().equals(requireNonNull(issue.projectId(), "projectId is null").toString()), "Issue belongs to another project");
@@ -302,7 +320,7 @@ public final class GitLabIssueClient
             return new RepositoryIssue(issue.id(), issue.iid(), issue.title(), Optional.ofNullable(issue.description()).orElse(""),
                     issue.author().username(), Optional.ofNullable(issue.author().avatarUrl()).orElse(""), url, issue.labels(),
                     issue.assignees().stream().map(GitLabUser::username).collect(toImmutableList()), issue.commentCount(),
-                    Instant.parse(issue.createdAt()), Instant.parse(issue.updatedAt()), Optional.empty(), issue.confidential());
+                    Instant.parse(issue.createdAt()), Instant.parse(issue.updatedAt()), Optional.empty(), membersOnly || issue.confidential());
         });
     }
 
@@ -312,7 +330,7 @@ public final class GitLabIssueClient
             return new PrTimelineEvent(null, "system", null, null, String.join("\n", note.summary()), PrTimelinePayload.empty(), Optional.empty());
         }
         return new PrTimelineEvent(note.id(), note.system() ? "system" : "commented", note.author().username(), Instant.parse(note.createdAt()), note.timelineBody(),
-                PrTimelinePayload.builder().actorAvatarUrl(note.author().avatarUrl()).htmlUrl(issueUrl + "#note_" + note.id()).build(), Optional.empty());
+                PrTimelinePayload.builder().actorAvatarUrl(note.author().avatarUrl()).htmlUrl(issueUrl + "#note_" + note.id()).state(note.state()).build(), Optional.empty());
     }
 
     private static String color(String color)

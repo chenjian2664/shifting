@@ -145,12 +145,13 @@ final class PullRequestAttention
 
     /**
      * Stored rows hold a hash over threads' text with no start side in it, so the side is left out of the text and those rows keep
-     * reading as unchanged. A thread stored without one learns it on a later read, which is no activity.
+     * reading as unchanged. A thread stored without one learns it on a later read, which is no activity. Nor is it when a note learns
+     * that only members see it.
      */
     private static String textWithoutStartSide(PrTimelineEvent event)
     {
         String text = new PrTimelineEvent(event.remoteId(), event.event(), event.actor(), event.timestamp(), event.body(),
-                event.payload().toBuilder().startSide(null).build(), event.localEventKey()).toString();
+                event.payload().toBuilder().startSide(null).state(event.payload().internal() ? null : event.payload().state()).build(), event.localEventKey()).toString();
         // Only the end of the text: a comment's words can hold the same characters.
         String after = "], localEventKey=" + event.localEventKey() + "]";
         String side = ", startSide=null" + after;

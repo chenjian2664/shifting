@@ -96,8 +96,14 @@ public interface JiraClient
 
     List<JiraIssue> searchableCachedIssues();
 
+    /** The saved tickets with this key: one for each site that has such a project. */
+    List<JiraIssue> cachedIssuesWithKey(String key);
+
     /** The projects of every ticket saved so far, such as DEMO; a name such as UTF-8 is no ticket. */
     Set<String> projects();
+
+    /** The same for one site. */
+    Set<String> projects(String connectionId, String cloudId);
 
     List<JiraIssue> attention();
 

@@ -18,11 +18,9 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaPages;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.items.Discussion;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
-import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
-import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
-import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
@@ -36,16 +34,13 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 
 import static com.google.common.base.Preconditions.checkArgument;
-import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static java.util.Objects.requireNonNull;
@@ -87,7 +82,7 @@ class AssistantDiscussion
         Optional<PullRequest> found = AgendaRefs.numbered(ref).flatMap(numbered -> pullRequests.findIdByRepoAndNumber(numbered.repo(), numbered.number()))
                 .flatMap(pullRequests::findById);
         if (found.isEmpty()) {
-            return new AssistantReader.Page(new Discussion("discussion", ref, Optional.empty(), Optional.empty(), ImmutableList.of(), Optional.empty()), ImmutableMap.of());
+            return new AssistantReader.Page(new Read("discussion", ref, Optional.empty(), Optional.empty(), ImmutableList.of(), Optional.empty()), ImmutableMap.of());
         }
         PullRequest pr = found.orElseThrow();
         String canonical = AgendaRefs.pull(pr.repo(), pr.number());
@@ -100,12 +95,12 @@ class AssistantDiscussion
             note = Optional.of(detail.isEmpty() ? "Shifting has not read this pull request's discussion yet; it is reading it now"
                     : "Newer activity is not in this copy yet; Shifting is reading it again");
         }
-        List<Entry> said = detail.map(AssistantDiscussion::entries).orElse(ImmutableList.of());
+        List<Discussion.Entry> said = detail.map(stored -> Discussion.entries(stored.timeline(), body -> clip(body, TEXT))).orElse(ImmutableList.of());
         int from = Math.min(said.size(), page * AgendaPages.PAGE);
         int to = Math.min(said.size(), from + AgendaPages.PAGE);
         Optional<String> workspace = pullRequests.findHostingIdentity(pr.id()).flatMap(identity -> workspaces.findByHostingRepositoryId(identity.repositoryId()))
                 .map(Workspace::id);
-        return new AssistantReader.Page(new Discussion("discussion", canonical, asOf, note, said.subList(from, to), to < said.size() ? Optional.of(page + 1) : Optional.empty()),
+        return new AssistantReader.Page(new Read("discussion", canonical, asOf, note, said.subList(from, to), to < said.size() ? Optional.of(page + 1) : Optional.empty()),
                 ImmutableMap.of(canonical, Optional.of(AgendaTarget.pull(pr.id(), pr.repo(), pr.number(), workspace))));
     }
 
@@ -134,56 +129,6 @@ class AssistantDiscussion
         }
     }
 
-    /** Reviews that say something, inline threads and conversation comments, newest first by what was said last. */
-    static List<Entry> entries(StoredPrDetail detail)
-    {
-        ImmutableList.Builder<Entry> entries = ImmutableList.builder();
-        for (PrTimelineEvent event : detail.timeline()) {
-            PrTimelinePayload payload = event.payload();
-            Optional<String> text = Optional.ofNullable(event.body()).filter(body -> !body.isBlank()).map(body -> clip(body, TEXT));
-            switch (Optional.ofNullable(event.event()).orElse("")) {
-                // A review that only carries inline comments says nothing of its own; those comments are in their threads.
-                case "reviewed" -> {
-                    String verdict = Optional.ofNullable(payload.state()).orElse("commented").toLowerCase(Locale.ROOT);
-                    if (text.isPresent() || !verdict.equals("commented")) {
-                        entries.add(new Entry("review", by(event.actor()), bot(payload.actorBot()), Optional.ofNullable(event.timestamp()), Optional.of(verdict),
-                                Optional.empty(), Optional.empty(), text, ImmutableList.of()));
-                    }
-                }
-                case "commented" -> text.ifPresent(body -> entries.add(new Entry("comment", by(event.actor()), bot(payload.actorBot()), Optional.ofNullable(event.timestamp()),
-                        Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(body), ImmutableList.of())));
-                case "review_thread" -> {
-                    if (!payload.comments().isEmpty()) {
-                        Optional<Integer> line = Optional.ofNullable(payload.line()).or(() -> Optional.ofNullable(payload.originalLine()));
-                        Optional<String> where = Optional.ofNullable(payload.path()).map(path -> path + line.map(number -> ":" + number).orElse(""));
-                        String state = payload.resolved() ? "resolved" : payload.outdated() ? "outdated" : "open";
-                        List<Comment> comments = payload.comments().stream().map(AssistantDiscussion::comment).collect(toImmutableList());
-                        entries.add(new Entry("thread", Optional.empty(), Optional.empty(), comments.getLast().at(), Optional.empty(), where, Optional.of(state), Optional.empty(),
-                                comments));
-                    }
-                }
-                default -> {}
-            }
-        }
-        return entries.build().stream().sorted(Comparator.comparing((Entry entry) -> entry.at().orElse(Instant.MIN)).reversed()).collect(toImmutableList());
-    }
-
-    private static Comment comment(PrTimelineComment comment)
-    {
-        return new Comment(Optional.ofNullable(comment.actor()).orElse("someone"), bot(comment.actorBot()), Optional.ofNullable(comment.timestamp()),
-                clip(Optional.ofNullable(comment.body()).orElse(""), TEXT));
-    }
-
-    private static Optional<String> by(String actor)
-    {
-        return Optional.of(Optional.ofNullable(actor).orElse("someone"));
-    }
-
-    private static Optional<Boolean> bot(boolean bot)
-    {
-        return bot ? Optional.of(true) : Optional.empty();
-    }
-
     /**
      * A pull request's discussion as the assistant reads it.
      *
@@ -191,18 +136,5 @@ class AssistantDiscussion
      * @param note why the copy may miss what was said lately, when it may
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    record Discussion(String kind, String ref, Optional<Instant> asOf, Optional<String> note, List<Entry> entries, Optional<Integer> nextPage) {}
-
-    /**
-     * One thing said: a review with its verdict, a conversation comment, or an inline thread with where it is and each comment in it, oldest
-     * first; the newest thread comment dates the thread.
-     *
-     * @param state an inline thread's state: open, resolved or outdated
-     */
-    @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    record Entry(String type, Optional<String> by, Optional<Boolean> bot, Optional<Instant> at, Optional<String> verdict, Optional<String> where, Optional<String> state,
-            Optional<String> text, List<Comment> comments) {}
-
-    @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    record Comment(String by, Optional<Boolean> bot, Optional<Instant> at, String text) {}
+    record Read(String kind, String ref, Optional<Instant> asOf, Optional<String> note, List<Discussion.Entry> entries, Optional<Integer> nextPage) {}
 }

@@ -2212,6 +2212,8 @@ class TestPullRequestService
         // Learning the side on a later read is not activity. A change to the thread still is.
         assertThat(PullRequestAttention.activityFingerprints(withThread(thread.payload().toBuilder().startSide("LEFT").build(), thread)))
                 .isEqualTo(PullRequestAttention.activityFingerprints(detail));
+        assertThat(PullRequestAttention.activityFingerprints(withThread(thread.payload().toBuilder().state(PrTimelinePayload.INTERNAL).build(), thread)))
+                .isEqualTo(PullRequestAttention.activityFingerprints(detail));
         assertThat(PullRequestAttention.activityFingerprints(withThread(thread.payload().toBuilder().startSide("LEFT").resolved(true).build(), thread)))
                 .isNotEqualTo(PullRequestAttention.activityFingerprints(detail));
     }

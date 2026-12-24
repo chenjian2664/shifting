@@ -271,9 +271,15 @@ class TestDefaultJiraClient
             throws Exception
     {
         doReturn(ticket()).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/ENG-7?"), eq("GET"), any());
+        JiraDtos.Connection connection = remote.get("connection");
+        when(remote.list()).thenReturn(ImmutableList.of(connection));
         assertThat(jira.projects()).isEmpty();
         assertThat(jira.refreshIssueByKey("connection", "cloud", "ENG-7").id()).isEqualTo("1001");
         assertThat(jira.projects()).containsExactly("ENG");
+        assertThat(jira.projects("connection", "cloud")).containsExactly("ENG");
+        assertThat(jira.projects("connection", "elsewhere")).isEmpty();
+        assertThat(jira.cachedIssuesWithKey("ENG-7")).extracting(JiraIssue::id).containsExactly("1001");
+        assertThat(jira.cachedIssuesWithKey("ENG-70")).isEmpty();
         assertThat(jira.issue("connection", "cloud", "1001").key()).isEqualTo("ENG-7");
         assertThatThrownBy(() -> jira.issue("connection", "cloud", "ENG-7")).isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> jira.refreshIssueByKey("connection", "cloud", "1001")).isInstanceOf(IllegalArgumentException.class);

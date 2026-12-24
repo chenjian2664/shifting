@@ -1,0 +1,314 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.items;
+
+import com.google.common.base.Splitter;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.jira.JiraContextReader;
+import io.github.shiftinglabs.shifting.app.jira.JiraService;
+import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
+import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
+import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
+import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
+import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
+import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
+import org.springframework.stereotype.Component;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.ago;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.labels;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.said;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.time;
+import static io.github.shiftinglabs.shifting.integration.jira.JiraText.unescape;
+import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
+
+/** Jira tickets on the sites the user connected. */
+@Component
+class Tickets
+        implements ItemReader
+{
+    private static final int REQUESTS = 50;
+    private static final Pattern PICK = Pattern.compile("\\bjira:[\\w-]+:\\d+");
+    // As Jira writes the time of a comment, with an offset such as +0000.
+    private static final DateTimeFormatter SAID = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS[XXX][Z]");
+
+    private final JiraConnections connections;
+    private final JiraClient jira;
+    private final JiraService service;
+    private final JiraContextReader reader;
+    private final JiraIssueTaskStore starts;
+    private final PullRequestStore pullRequests;
+    private final HostingIdentityStore identities;
+    private final Clock clock;
+
+    Tickets(JiraConnections connections, JiraClient jira, JiraService service, JiraContextReader reader, JiraIssueTaskStore starts, PullRequestStore pullRequests,
+            HostingIdentityStore identities, Clock clock)
+    {
+        this.connections = requireNonNull(connections, "connections is null");
+        this.jira = requireNonNull(jira, "jira is null");
+        this.service = requireNonNull(service, "service is null");
+        this.reader = requireNonNull(reader, "reader is null");
+        this.starts = requireNonNull(starts, "starts is null");
+        this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
+        this.identities = requireNonNull(identities, "identities is null");
+        this.clock = requireNonNull(clock, "clock is null");
+    }
+
+    @Override
+    public Optional<String> name(Viewer viewer, String asked)
+    {
+        // A pick names the ticket by its site and id, and a board's page in its query.
+        List<String> pick = Splitter.on(':').splitToList(asked);
+        String reference = pick.size() == 3 && pick.getFirst().equals("jira") ? jira.cachedIssue(pick.get(1), pick.get(2)).map(JiraIssue::url).orElse(asked) : asked;
+        // What stands behind the key in an address, such as the comment it goes to.
+        String plain = reference.replaceFirst("(?i)^(https://[^/]+)/.*[?&]selectedIssue=([a-z][a-z0-9_]*-\\d+).*$", "$1/browse/$2").replaceFirst("/?[?#].*$", "");
+        try {
+            return Optional.of(usual(plain));
+        }
+        catch (IllegalArgumentException notATicket) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public List<String> named(Viewer viewer, String text, Optional<String> home)
+    {
+        List<String> candidates = JiraTicketReference.candidates(text);
+        // "UTF-8" is no ticket, so a key alone counts only when Shifting has one like it.
+        Set<String> projects = candidates.isEmpty() ? ImmutableSet.of() : jira.projects();
+        return Stream.concat(PICK.matcher(text).results().map(MatchResult::group),
+                        candidates.stream().filter(candidate -> candidate.contains("/") || projects.contains(JiraTicketReference.project(candidate))))
+                .flatMap(candidate -> named(viewer, candidate).stream()).distinct().collect(toImmutableList());
+    }
+
+    private Optional<String> named(Viewer viewer, String candidate)
+    {
+        try {
+            return name(viewer, candidate);
+        }
+        catch (ItemUnavailableException unclear) {
+            return Optional.empty();
+        }
+    }
+
+    /** What a ticket goes by: its key when only its site is connected, else its address. */
+    private String usual(String name)
+    {
+        JiraTicketReference ticket = ticket(name);
+        return JiraTicketReference.keyIsEnough(connections, ticket.cloudId()) ? ticket.key()
+                : saved(ticket).map(JiraIssue::url).orElseGet(() -> name.substring(0, name.lastIndexOf('/') + 1) + ticket.key());
+    }
+
+    /**
+     * Where a ticket is. One that is saved tells it when no sign-in does: its site's ended, or a key alone could be on several sites.
+     *
+     * @throws ItemUnavailableException when the name does not say which ticket is meant
+     */
+    private JiraTicketReference ticket(String name)
+    {
+        try {
+            JiraTicketReference connected = JiraTicketReference.resolve(connections, name);
+            // The only connected site need not be the one that has this project.
+            return name.contains("/") || jira.projects(connected.connectionId(), connected.cloudId()).contains(JiraTicketReference.project(connected.key())) ? connected
+                    : onlySaved(name).orElse(connected);
+        }
+        catch (IllegalStateException unclear) {
+            return onlySaved(name).orElseThrow(() -> new ItemUnavailableException(why(name, unclear)));
+        }
+    }
+
+    /** The saved ticket that a name means, when there is just one. */
+    private Optional<JiraTicketReference> onlySaved(String name)
+    {
+        List<JiraIssue> found = jira.cachedIssuesWithKey(name.substring(name.lastIndexOf('/') + 1).toUpperCase(Locale.ROOT)).stream()
+                .filter(ticket -> !name.contains("/") || ticket.url().equalsIgnoreCase(name)).collect(toImmutableList());
+        return found.size() == 1 ? Optional.of(new JiraTicketReference(found.getFirst().connectionId(), found.getFirst().cloudId(), found.getFirst().key())) : Optional.empty();
+    }
+
+    private String why(String name, IllegalStateException unclear)
+    {
+        // A site stays listed when its sign-in ends.
+        boolean ended = connections.list().stream().filter(connection -> !connection.state().equals("connected"))
+                .anyMatch(connection -> !JiraTicketReference.available(connections) || connection.sites().stream().anyMatch(site -> name.startsWith(site.url() + "/")));
+        return ended ? "sign-in ended" : name.contains("/") || !JiraTicketReference.available(connections) ? unclear.getMessage()
+                : "several Jira sites are connected; SEARCH " + name + " tells its address";
+    }
+
+    private Optional<JiraIssue> saved(JiraTicketReference ticket)
+    {
+        return jira.cachedIssuesWithKey(ticket.key()).stream().filter(issue -> issue.cloudId().equals(ticket.cloudId())).findFirst();
+    }
+
+    @Override
+    public Optional<String> closed(Viewer viewer, String name)
+    {
+        JiraTicketReference ticket = ticket(name);
+        return viewer.closed(names(name, ticket, saved(ticket)));
+    }
+
+    @Override
+    public Optional<String> line(Viewer viewer, String name)
+    {
+        return saved(ticket(name)).map(ticket -> line(ticket.title(), ticket.status()));
+    }
+
+    private static String line(String title, JiraDtos.Status status)
+    {
+        return quoted(title) + " · ticket, " + status.name();
+    }
+
+    @Override
+    public Item read(Viewer viewer, String name)
+    {
+        JiraTicketReference ticket = ticket(name);
+        Optional<JiraIssue> known = saved(ticket);
+        viewer.check(shared(ticket) ? name : ticket.key(), names(name, ticket, known));
+        if (viewer.attended()) {
+            try {
+                // An old key still leads to a ticket that was moved.
+                String id = known.map(JiraIssue::id).orElseGet(() -> jira.refreshIssueByKey(ticket.connectionId(), ticket.cloudId(), ticket.key()).id());
+                return item(viewer, ticket, jira.detail(ticket.connectionId(), ticket.cloudId(), id, true), "read now");
+            }
+            catch (RuntimeException failure) {
+                String reason = ItemUnavailableException.reason(failure);
+                return known.map(issue -> copy(viewer, ticket, issue, "; reading it again failed: " + reason)).orElseThrow(() -> new ItemUnavailableException(reason));
+            }
+        }
+        return known.map(issue -> copy(viewer, ticket, issue, ""))
+                .orElseThrow(() -> new ItemUnavailableException("not saved yet, and Shifting asks Jira only in a turn the user starts"));
+    }
+
+    @Override
+    public String file(Viewer viewer, Item item, String id)
+    {
+        if (!viewer.attended()) {
+            throw new ItemUnavailableException("Shifting asks Jira only in a turn the user starts");
+        }
+        JiraTicketReference ticket = ticket(item.name());
+        return reader.file(ticket.connectionId(), ticket.cloudId(), item.key().substring(item.key().lastIndexOf(':') + 1), id, viewer.lane(), viewer.model(),
+                Optional.of(viewer.workspaceId()));
+    }
+
+    private Item copy(Viewer viewer, JiraTicketReference ticket, JiraIssue issue, String why)
+    {
+        JiraDtos.Detail detail = jira.detail(ticket.connectionId(), ticket.cloudId(), issue.id(), false);
+        // One that was only listed or linked somewhere came without the rest. Every other one has a field, such as when it was created.
+        String age = detail.fetchedAt().map(at -> "saved " + ago(Duration.between(at, clock.instant())) + " ago" + (detail.fieldValues().isEmpty()
+                        ? ", without its fields and files" : ""))
+                .orElseGet(() -> "saved without its comments, links, fields and files, last changed " + time(issue.updatedAt()));
+        return item(viewer, ticket, detail, age + why);
+    }
+
+    private Item item(Viewer viewer, JiraTicketReference ticket, JiraDtos.Detail detail, String age)
+    {
+        JiraIssue issue = detail.issue();
+        String site = issue.url().substring(0, issue.url().lastIndexOf('/') + 1);
+        // Jira tells the title and state of what it links. Of the parent it tells the title alone, which a saved one knows better.
+        Map<String, String> told = new HashMap<>();
+        issue.parent().filter(parent -> jira.cachedIssuesWithKey(parent.key()).isEmpty()).ifPresent(parent -> told.put(parent.key(), quoted(parent.title()) + " · ticket"));
+        detail.links().stream().map(JiraDtos.IssueLink::issue).forEach(other -> told.put(other.key(), line(other.title(), other.status())));
+        ImmutableList.Builder<Item.Link> links = ImmutableList.builder();
+        service.linkedTickets(issue, detail.links()).forEach(linked -> links.add(new Item.Link(capital(linked.relation()), name(ticket, site + linked.key()),
+                Optional.ofNullable(told.get(linked.key())))));
+        detail.children().forEach(child -> links.add(new Item.Link("Parts", name(ticket, site + child.key()), Optional.of(line(child.title(), child.status())))));
+        naming(viewer, ImmutableSet.of(issue.key(), ticket.key())).forEach(request -> links.add(new Item.Link(LookUp.NAMED_BY,
+                HostedItems.name(viewer, path(request), true, request.number()))));
+        String fields = detail.fieldValues().stream().map(field -> field.name() + ": " + field.value()).collect(joining("\n"));
+        return new Item(WorkLink.jira(issue.cloudId(), issue.id()), name(ticket, issue.url()), issue.title(),
+                "ticket, " + issue.status().name() + (issue.key().equals(ticket.key()) ? "" : ", moved from " + ticket.key()), age, true,
+                ImmutableSet.copyOf(starts.findTaskIds(issue.cloudId(), issue.id())), Optional.empty(),
+                Stream.of(issue.type() + " · for " + issue.assignee().map(person -> quoted(person.displayName())).orElse("nobody")
+                                + issue.priority().map(choice -> " · priority " + choice.name()).orElse("") + labels(issue.labels()),
+                        issue.url(), detail.commentsTruncated() ? "Its oldest comments are not here" : "", detail.childrenTruncated() ? "It has more parts than are here" : "")
+                        .filter(fact -> !fact.isEmpty()).collect(toImmutableList()),
+                (unescape(issue.body()) + (fields.isEmpty() ? "" : "\n\nFields\n" + fields)).strip(),
+                detail.comments().reversed().stream().map(comment -> comment.author().displayName() + " · " + when(comment.created()) + "\n" + said(unescape(comment.body())))
+                        .collect(toImmutableList()),
+                links.build(),
+                detail.attachments().stream().map(file -> file.id() + " · " + file.filename() + " · " + file.mimeType() + " · " + Math.max(1, file.size() / 1024) + " KB")
+                        .collect(toImmutableList()));
+    }
+
+    /** Saved pull requests on the task's own host whose title, branch or description names the ticket by one of its keys. */
+    private Stream<PullRequest> naming(Viewer viewer, Set<String> keys)
+    {
+        return keys.stream().flatMap(key -> pullRequests.findNaming(key, REQUESTS).stream()).distinct()
+                .filter(request -> !identities.findRepositories(viewer.server(), path(request)).isEmpty());
+    }
+
+    /** The present path of its repository. The row keeps the one from when it was read. */
+    private String path(PullRequest request)
+    {
+        return pullRequests.findHostingIdentity(request.id()).flatMap(row -> identities.findRepository(row.repositoryId())).map(HostingRepository::fullPath).orElse(request.repo());
+    }
+
+    private static String when(String created)
+    {
+        try {
+            return time(OffsetDateTime.parse(created, SAID).toInstant());
+        }
+        catch (DateTimeParseException e) {
+            return created;
+        }
+    }
+
+    /** What the ticket with this address on the same site goes by. */
+    private String name(JiraTicketReference near, String address)
+    {
+        return JiraTicketReference.keyIsEnough(connections, near.cloudId()) ? address.substring(address.lastIndexOf('/') + 1) : address;
+    }
+
+    /** Everything the ticket goes by: its address, its key unless two sites have it, a pick's ref and its own key. */
+    private List<String> names(String name, JiraTicketReference ticket, Optional<JiraIssue> saved)
+    {
+        return ImmutableList.<String>builder().add(name).addAll(shared(ticket) ? ImmutableList.of() : ImmutableList.of(ticket.key()))
+                .addAll(saved.stream().flatMap(issue -> Stream.of(AgendaRefs.jira(issue.cloudId(), issue.id()), WorkLink.jira(issue.cloudId(), issue.id()))).iterator())
+                .build();
+    }
+
+    private boolean shared(JiraTicketReference ticket)
+    {
+        return jira.cachedIssuesWithKey(ticket.key()).stream().anyMatch(issue -> !issue.cloudId().equals(ticket.cloudId()));
+    }
+
+    /** How a link reads as a heading. A site need not name each direction of its links. */
+    private static String capital(String relation)
+    {
+        return relation.isEmpty() ? "Linked" : relation.substring(0, 1).toUpperCase(Locale.ROOT) + relation.substring(1);
+    }
+}

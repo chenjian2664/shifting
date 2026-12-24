@@ -358,7 +358,7 @@ class AssistantReader
     Page search(String query, int page)
     {
         checkArgument(query.strip().length() >= 2, "search needs a query of at least 2 characters");
-        List<AssistantRows.Found> found = rows.search(query);
+        List<AssistantRows.Found> found = rows.search(query, true);
         int from = Math.min(found.size(), page * AgendaPages.PAGE);
         int to = Math.min(found.size(), from + AgendaPages.PAGE);
         Map<String, Optional<AgendaTarget>> refs = new LinkedHashMap<>();

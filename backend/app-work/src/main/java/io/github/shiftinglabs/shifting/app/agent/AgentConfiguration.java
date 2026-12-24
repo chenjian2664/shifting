@@ -54,10 +54,10 @@ import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.IssueContextBridge;
 import io.github.shiftinglabs.shifting.agent.spi.LocalReviewBridge;
+import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge;
 import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestCiBridge;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestContextBridge;
-import io.github.shiftinglabs.shifting.agent.spi.PullRequestLookupBridge;
 import io.github.shiftinglabs.shifting.agent.spi.RelatedWorkspaceBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
@@ -267,7 +267,7 @@ public class AgentConfiguration
             BridgeResolver<ReviewBridge> reviewBridges,
             BridgeResolver<IssueContextBridge> issueContexts,
             BridgeResolver<PullRequestContextBridge> pullRequestContexts,
-            BridgeResolver<PullRequestLookupBridge> pullRequestLookups,
+            BridgeResolver<LookUpBridge> lookUps,
             BridgeResolver<WorkItemBridge> workItems,
             McpServerRegistry mcpServers,
             BridgeResolver<PullRequestCiBridge> pullRequestChecks,
@@ -307,7 +307,7 @@ public class AgentConfiguration
                         .reviews(reviewBridges)
                         .issueContexts(issueContexts)
                         .pullRequestContexts(pullRequestContexts)
-                        .pullRequestLookups(pullRequestLookups)
+                        .lookUps(lookUps)
                         .workItems(workItems)
                         .mcpServers(task -> mcpServers.sessionServers(task.workspaceId().orElseThrow(), task.defaults().mcpServerIds()))
                         .privateGiven(task -> privateItems.getObject().given(task))

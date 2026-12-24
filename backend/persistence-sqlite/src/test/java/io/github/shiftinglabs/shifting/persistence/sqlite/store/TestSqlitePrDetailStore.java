@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrStateSummary;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.StartedThread;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
@@ -77,6 +78,9 @@ class TestSqlitePrDetailStore
 
     @Autowired
     private SqlitePrDetailStore store;
+
+    @Autowired
+    private SqlitePullRequestStore requests;
 
     @Autowired
     private PrDetailJpaRepository details;
@@ -756,6 +760,45 @@ class TestSqlitePrDetailStore
         assertThat(timeline.findByPrIdOrderByTimestampAscIdAsc(prId))
                 .hasSize(2)
                 .allSatisfy(row -> assertThat(row.getId()).isEqualTo(rowIds.get(row.getEvent())));
+    }
+
+    @Test
+    void findsPullRequestsThatNameATicketInTheirTitleBranchOrDescription()
+    {
+        request(43, "DEMO-7: Stream uploads", "stream");
+        request(44, "Raise the limit", "ana/demo-7-limit");
+        long described = request(45, "Tidy up", "tidy");
+        request(46, "Another thing", "other");
+        request(47, "Fix DEMO-70 and OLDDEMO-7", "demo-71");
+        store.saveCached(described, new StoredPrDetail(new PrRawDetail(null, null, null, null, null, null, null, null, "Belongs to DEMO-7", ImmutableList.of(), null,
+                ImmutableList.of(), null, false, true, "clean", 1, 1, 1, 0, ImmutableList.of(), "a".repeat(40), "tidy", null), ImmutableList.of(), ImmutableList.of(),
+                ImmutableList.of(), ImmutableList.of(), false));
+        entities.flush();
+        entities.clear();
+
+        assertThat(requests.findNaming("DEMO-7", 10)).as("the most recently updated first").extracting(PullRequest::number).containsExactly(45, 44, 43);
+        assertThat(requests.findNaming("DEMO-7", 1)).extracting(PullRequest::number).containsExactly(45);
+        assertThat(requests.findNaming("DEMO-8", 10)).isEmpty();
+    }
+
+    private long request(int number, String title, String branch)
+    {
+        PullRequestEntity row = new PullRequestEntity();
+        row.setHostingRepository(repositories.getReferenceById(hostingRepositoryId));
+        row.setRepo(PULL_REQUEST.repoFullName());
+        row.setNumber(number);
+        row.setTitle(title);
+        row.setAuthor("ana");
+        row.setState("open");
+        row.setHtmlUrl("https://github.com/shifting/sample/pull/" + number);
+        row.setCreatedAt(NOW);
+        row.setHeadRef(branch);
+        row.setUpdatedAt(NOW.plusSeconds(number));
+        row.setOrigin("AUTHORED");
+        row.setLabels(ImmutableList.of());
+        row.setLabelColors(ImmutableMap.of());
+        row.setSyncedAt(NOW);
+        return pullRequests.saveAndFlush(row).getId();
     }
 
     private static StoredPrDetail avatarDetail(String avatarUrl)

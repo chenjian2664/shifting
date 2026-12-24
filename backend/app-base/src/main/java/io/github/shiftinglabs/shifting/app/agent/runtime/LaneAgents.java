@@ -296,6 +296,17 @@ public class LaneAgents
         antigravityAccounts.checkWorkspaceAccess(lane.value(), workspaceId);
     }
 
+    /**
+     * Whether the account behind the lane may be used for the workspace: one that belongs to a repository serves only that one.
+     *
+     * @param workspaceId empty for a repository without a workspace
+     */
+    public boolean availableIn(AgentLaneId lane, Optional<String> workspaceId)
+    {
+        return claudeAccounts.availableIn(lane.value(), workspaceId) && codexAccounts.availableIn(lane.value(), workspaceId)
+                && antigravityAccounts.availableIn(lane.value(), workspaceId);
+    }
+
     /** Every configured lane's status, in display order; a lane that could not be checked says so instead of hiding the others. */
     public List<AgentProviderStatus> statuses()
     {

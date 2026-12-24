@@ -170,7 +170,8 @@ public final class JiraDtos
     public record Detail(JiraIssue issue, List<Comment> comments, List<Transition> transitions, List<Field> editableFields,
             List<Person> assignees, Optional<Instant> fetchedAt, Optional<String> error, boolean commentsTruncated,
             int hierarchyLevel, List<RelatedIssue> children, boolean childrenTruncated, List<IssueLink> links, List<RichTextField> richTextFields,
-            Optional<String> project, Optional<Person> reporter, List<PeopleField> peopleFields, List<TeamField> teamFields)
+            Optional<String> project, Optional<Person> reporter, List<PeopleField> peopleFields, List<TeamField> teamFields, List<FieldValue> fieldValues,
+            List<Attachment> attachments)
     {
         public Detail
         {
@@ -184,6 +185,8 @@ public final class JiraDtos
             richTextFields = richTextFields == null ? ImmutableList.of() : ImmutableList.copyOf(richTextFields);
             peopleFields = peopleFields == null ? ImmutableList.of() : ImmutableList.copyOf(peopleFields);
             teamFields = teamFields == null ? ImmutableList.of() : ImmutableList.copyOf(teamFields);
+            fieldValues = fieldValues == null ? ImmutableList.of() : ImmutableList.copyOf(fieldValues);
+            attachments = attachments == null ? ImmutableList.of() : ImmutableList.copyOf(attachments);
         }
     }
 

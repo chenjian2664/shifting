@@ -841,7 +841,9 @@ class TestTaskPublicationService
                 new PullRequestDetail.ActivityItem("bot", "commented", Instant.EPOCH, "Thanks", 5L, PrTimelinePayload.empty()),
                 thread(PrTimelinePayload.builder().path("src/Order.java").line(7), comment(101, null, "alice", "Please keep the order stable."),
                         comment(102, 101L, "contributor", "Why?")),
-                thread(PrTimelinePayload.builder().resolved(true).outdated(true), comment(201, null, "bob", "Typo"))));
+                thread(PrTimelinePayload.builder().resolved(true).outdated(true), comment(201, null, "bob", "Typo")),
+                // Only members of a GitLab project see this one.
+                thread(PrTimelinePayload.builder().state(PrTimelinePayload.INTERNAL), comment(301, null, "bob", "A customer hit this"))));
         when(requests.refreshForAction(route)).thenReturn(detail);
         return route;
     }

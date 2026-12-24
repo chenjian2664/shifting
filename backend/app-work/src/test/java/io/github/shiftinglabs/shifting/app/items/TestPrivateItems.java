@@ -90,6 +90,7 @@ import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PRIVATE;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.UNKNOWN;
@@ -259,6 +260,43 @@ class TestPrivateItems
     }
 
     @Test
+    void whatItsAgentOpenedOnceStaysOpen()
+    {
+        // An open ticket linked to this one, which the user never named.
+        said(task, typed("Do what DEMO-7 asks"));
+        assertThat(items.given(task)).isTrue();
+        assertThat(items.refusal(task, "DEMO-9", ImmutableList.of("DEMO-9"))).isPresent();
+
+        String key = WorkLink.task(task.id().toString());
+        when(links.from(key)).thenReturn(ImmutableList.of(new WorkLink(key, READ, WorkLink.jira("cloud", "10099"), "public", NOW, "DEMO-9 Blank error", Optional.empty()),
+                new WorkLink(key, READ, "WORK:3f2a", "public", NOW, "work:3f2a Upload limits", Optional.empty())));
+        assertThat(items.refusal(task, "DEMO-9", ImmutableList.of("DEMO-9"))).isEmpty();
+        assertThat(items.refusal(task, "DEMO-10", ImmutableList.of("DEMO-10"))).isPresent();
+        // Anything else may have been open to everyone when it was read, and private since.
+        assertThat(items.refusal(task, "work:3f2a", ImmutableList.of("work:3f2a"))).isPresent();
+    }
+
+    @Test
+    void whatATaskReadWhileItsRepositoryWasPrivateItStillHolds()
+    {
+        said(task, typed("Now open the pull request"));
+        String key = WorkLink.task(task.id().toString());
+        repository(9, "owner/service");
+        for (WorkLink open : ImmutableList.of(new WorkLink(key, READ, "ISSUE:github.com:7031", "public", NOW, "owner/repo#31 Blank error", Optional.empty()),
+                new WorkLink(key, READ, WorkLink.pullRequest(8, 12), "public", NOW, "owner/repo#12 Stream uploads", Optional.empty()),
+                new WorkLink(key, READ, "WORK:3f2a", "public", NOW, "work:3f2a Upload limits", Optional.empty()))) {
+            when(links.from(key)).thenReturn(ImmutableList.of(open));
+            assertThat(items.given(task)).as(open.title()).isFalse();
+        }
+        for (WorkLink hidden : ImmutableList.of(new WorkLink(key, READ, WorkLink.jira("cloud", "10099"), "public", NOW, "DEMO-9 Blank error", Optional.empty()),
+                new WorkLink(key, READ, "ISSUE:github.com:9005", "public", NOW, "owner/service#5 A secret plan", Optional.empty()),
+                new WorkLink(key, READ, WorkLink.pullRequest(9, 6), "public", NOW, "owner/service#6 A secret change", Optional.empty()))) {
+            when(links.from(key)).thenReturn(ImmutableList.of(hidden));
+            assertThat(items.holds(task)).as(hidden.title()).isTrue();
+        }
+    }
+
+    @Test
     void whatIsNamedInARunningTurnOpensWithTheNextMessage()
     {
         said(task, typed("Raise the limit"));
@@ -367,7 +405,12 @@ class TestPrivateItems
         assertThat(items.given(task)).isFalse();
 
         when(item.acceptanceCriteria()).thenReturn("The customer needs it in March");
-        assertThat(items.given(task)).isTrue();
+        assertThat(items.holds(task)).isTrue();
+        // So is a title of theirs.
+        when(item.acceptanceCriteria()).thenReturn("");
+        assertThat(items.holds(task)).isFalse();
+        when(item.title()).thenReturn("The customer leaves in March unless this works");
+        assertThat(items.holds(task)).isTrue();
     }
 
     @Test
@@ -419,6 +462,7 @@ class TestPrivateItems
         WorkItemLink link = new WorkItemLink("ISSUE:github.com:" + issue.issueId(), new GoalItem(GoalItemKind.ISSUE, issue.repo() + "#" + issue.number(), "#" + issue.number(),
                 issue.title(), NOW), Optional.of(issue), Optional.empty());
         when(item.links()).thenReturn(ImmutableList.of(link));
+        when(item.title()).thenReturn(issue.title());
         when(workItems.findByIdentity(WorkLink.task(task.id().toString()))).thenReturn(Optional.of(item));
         return item;
     }
@@ -428,6 +472,7 @@ class TestPrivateItems
         WorkItem item = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
         when(item.id()).thenReturn(id);
         when(item.acceptanceCriteria()).thenReturn("");
+        when(item.title()).thenReturn("Upload limits");
         when(item.epicId()).thenReturn(Optional.empty());
         when(item.links()).thenReturn(ImmutableList.of());
         when(item.contextLinks()).thenReturn(ImmutableList.of());
@@ -486,8 +531,38 @@ class TestPrivateItems
         PrTimelineEvent open = new PrTimelineEvent(3L, "cross-referenced", "ana", NOW, null, PrTimelinePayload.builder().sourceTitle("Follow-up")
                 .sourceUrl("https://github.com/owner/repo/issues/32").build(), Optional.empty());
 
-        assertThat(items.tellable(task, ImmutableList.of(comment, hidden, open))).containsExactly(comment, open);
-        assertThat(items.tellable(task("private"), ImmutableList.of(comment, hidden, open))).containsExactly(comment, hidden, open);
+        // Only members of a GitLab project see it.
+        PrTimelineEvent note = new PrTimelineEvent(4L, "commented", "ana", NOW, "Contoso hit this", PrTimelinePayload.builder().state(PrTimelinePayload.INTERNAL).build(),
+                Optional.empty());
+
+        assertThat(items.tellable(task, ImmutableList.of(comment, hidden, open, note))).containsExactly(comment, open);
+        assertThat(items.everyones(ImmutableList.of(comment, hidden, open, note))).containsExactly(comment, open);
+        assertThat(items.tellable(task("private"), ImmutableList.of(comment, hidden, open, note))).containsExactly(comment, hidden, open, note);
+    }
+
+    @Test
+    void onGitLabASavedTimelineTellsAPublicTaskNothingThatAnybodyWrote()
+    {
+        Workspace project = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(project.server()).thenReturn(new HostingServer(HostingProvider.GITLAB, URI.create("https://gitlab.com"), URI.create("https://gitlab.com/api/v4")));
+        when(workspaces.findById("public")).thenReturn(Optional.of(project));
+        PrTimelineEvent closed = new PrTimelineEvent(1L, "closed", "ana", NOW, null, PrTimelinePayload.empty(), Optional.empty());
+        // It may be for members only, which a note that an older version saved does not say.
+        PrTimelineEvent note = new PrTimelineEvent(2L, "commented", "ana", NOW, "Contoso hit this", PrTimelinePayload.empty(), Optional.empty());
+        PrTimelineEvent mention = new PrTimelineEvent(3L, "system", "ana", NOW, "mentioned in issue owner/takeover#5", PrTimelinePayload.empty(), Optional.empty());
+
+        assertThat(items.tellable(task, ImmutableList.of(closed, note, mention))).containsExactly(closed);
+    }
+
+    @Test
+    void aTicketTheTaskCameFromOpensAlsoWhenItIsNoLongerSaved()
+    {
+        when(origins.of(WorkLink.task(task.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(new WorkLink(WorkLink.task(task.id().toString()), CAME_FROM,
+                WorkLink.jira("cloud", "10042"), "public", NOW, "DEMO-7 Uploads fail", Optional.empty())));
+
+        assertThat(items.given(task)).isTrue();
+        assertThat(items.refusal(task, "DEMO-7", ImmutableList.of("DEMO-7"))).isEmpty();
+        assertThat(items.refusal(task, "DEMO-9", ImmutableList.of("DEMO-9"))).isPresent();
     }
 
     @Test

@@ -84,7 +84,8 @@ public class PullRequestContextBridgeResolverImpl
         PullRequestTask assignment = scope(taskId).orElseThrow(() -> new AgentConflictException("This task no longer has readable PR context."));
         ObjectNode result = mapper.createObjectNode().put("pullRequest", assignment.repo() + "#" + assignment.number())
                 .put("section", query.section()).put("referenceOnly", true).put("source", "Shifting local storage; no remote request")
-                .put("warning", "Historical or cached text may be stale or incomplete. Missing data does not mean no discussion. Verify claims against current code.");
+                .put("warning", "Historical or cached text may be stale or incomplete. Missing data does not mean no discussion: look_up with part=comments reads it now. "
+                        + "Verify claims against current code.");
         String text;
         if (query.section().equals("snapshot")) {
             result.put("status", "retained").put("coverage", "Assignment-time excerpts, including historical checks; use CI tools for current checks and logs.");

@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -35,7 +36,8 @@ import static com.google.common.collect.ImmutableSet.toImmutableSet;
 /** A link selects a saved account and site. Never send credentials to a host supplied by a page or an agent. */
 public record JiraTicketReference(String connectionId, String cloudId, String key)
 {
-    private static final Pattern TICKET = Pattern.compile("(?i)(?:(https://[a-z0-9.-]+)/browse/)?([a-z][a-z0-9_]*-[1-9][0-9]*)");
+    // A key starts and ends where a word does: a long word is gone through only once, and "demo-9f8c7d" is no ticket.
+    private static final Pattern TICKET = Pattern.compile("(?i)(?:(https://[a-z0-9.-]+)/browse/)?(?<![a-z0-9_])([a-z][a-z0-9_]*-[1-9][0-9]*)(?![a-z0-9])");
 
     private record SiteAccount(String connectionId, JiraDtos.Site site) {}
 
@@ -57,6 +59,19 @@ public record JiraTicketReference(String connectionId, String cloudId, String ke
         return sites(connections).size() == 1;
     }
 
+    /** Whether a key alone names a ticket of this site: it is the only one connected. */
+    public static boolean keyIsEnough(JiraConnections connections, String cloudId)
+    {
+        List<SiteAccount> sites = sites(connections);
+        return sites.size() == 1 && sites.getFirst().site().id().equals(cloudId);
+    }
+
+    /** What may name a ticket in a text, in its order: an address on any site, or a key alone. */
+    public static List<String> candidates(String text)
+    {
+        return TICKET.matcher(text).results().map(MatchResult::group).distinct().collect(toImmutableList());
+    }
+
     /** The keys of the tickets whose address a text holds, on any site the user ever connected. */
     public static List<String> linked(JiraConnections connections, String text)
     {
@@ -74,7 +89,8 @@ public record JiraTicketReference(String connectionId, String cloudId, String ke
         return Stream.concat(linked(connections, text).stream(), alone.stream().filter(key -> projects.contains(project(key)))).collect(toImmutableList());
     }
 
-    private static String project(String key)
+    /** The project of a key as Jira writes it, such as DEMO. */
+    public static String project(String key)
     {
         return key.substring(0, key.lastIndexOf('-')).toUpperCase(Locale.ROOT);
     }

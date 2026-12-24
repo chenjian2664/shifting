@@ -75,6 +75,7 @@ import java.util.stream.Stream;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Position.DOWNSTREAM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.UNKNOWN;
@@ -183,7 +184,17 @@ public class PrivateItems
      */
     public Optional<String> refusal(AgentTask task, String name, Collection<String> names)
     {
-        if (!brought(task).test(names)) {
+        return refusal(task, name, names, brought(task));
+    }
+
+    /**
+     * The same, for a tool that knows more of what was brought.
+     *
+     * @param brought whether something that goes by these names was
+     */
+    Optional<String> refusal(AgentTask task, String name, Collection<String> names, Predicate<Collection<String>> brought)
+    {
+        if (!brought.test(names)) {
             asked.computeIfAbsent(task.id(), _ -> ConcurrentHashMap.newKeySet()).add(ImmutableList.copyOf(names));
             return Optional.of(name + " is private and this repository is public, so only the user can bring it in. If you need it, end the turn with a question "
                     + "that offers “Open " + name + "” and “Go on without it”.");
@@ -225,10 +236,23 @@ public class PrivateItems
                 .anyMatch(repository -> issues.find(repository.id(), number).map(RepositoryIssue::confidential).orElse(host.provider() == GITLAB)));
     }
 
-    /** What a host lists on an issue or a pull request, as the task may read it: a public one tells nothing of another repository that is not. */
+    /**
+     * What is saved of an issue's or a pull request's timeline, as the task may read it. On GitLab a note may be for members only, and a
+     * saved one need not say so, so there a task that everyone reads gets nothing that anybody wrote. {@code look_up} asks the host.
+     */
     public List<PrTimelineEvent> tellable(AgentTask task, List<PrTimelineEvent> timeline)
     {
-        return !publicTask(task) ? timeline : timeline.stream()
+        if (!publicTask(task)) {
+            return timeline;
+        }
+        boolean unsure = task.workspaceId().flatMap(workspaces::findById).filter(workspace -> workspace.server().provider() == GITLAB).isPresent();
+        return everyones(timeline).stream().filter(event -> !unsure || Strings.isNullOrEmpty(event.body()) && event.payload().comments().isEmpty()).collect(toImmutableList());
+    }
+
+    /** What everyone reads of it: no note for members only, and nothing of another repository that is not public. */
+    List<PrTimelineEvent> everyones(List<PrTimelineEvent> timeline)
+    {
+        return timeline.stream().filter(event -> !event.payload().internal())
                 .filter(event -> Strings.isNullOrEmpty(event.payload().sourceUrl()) || publicPage(event.payload().sourceUrl())).collect(toImmutableList());
     }
 
@@ -255,7 +279,7 @@ public class PrivateItems
 
     /**
      * Whether something private that goes by any of these names was brought to the task: the user named it there or in a task this one came from,
-     * or the work came from it. Always true for a task whose repository is not public.
+     * the work came from it, or the task's agent opened the ticket before. Always true for a task whose repository is not public.
      */
     public Predicate<Collection<String>> brought(AgentTask task)
     {
@@ -266,7 +290,9 @@ public class PrivateItems
         List<AgentTask> line = line(task, from);
         List<AgentTask> started = splits.started(task);
         List<String> words = line.stream().flatMap(each -> words(each, messages(each).orElse(ImmutableList.of())).stream()).collect(toImmutableList());
-        Set<String> known = Stream.of(from.stream().map(WorkLink::to), backports(task, words).map(this::repository),
+        Set<String> known = Stream.of(from.stream().flatMap(PrivateItems::names), backports(task, words).map(this::repository),
+                        // Anything else may have been open to everyone when it was read, and private since.
+                        read(task).filter(link -> link.to().startsWith("JIRA:")).flatMap(PrivateItems::names),
                         Stream.concat(line.stream(), started.stream()).filter(each -> !each.id().equals(task.id()))
                                 .flatMap(each -> Stream.concat(Stream.of(WorkLink.task(each.id().toString())), each.workspaceId().stream().map(this::repository))),
                         linked.list(task.id().toString()).stream().map(TaskPullRequestLink::repo))
@@ -295,8 +321,8 @@ public class PrivateItems
         }
     }
 
-    /** Whether the task, one it came from, or another agent on the same change was given something private. */
-    private boolean holds(AgentTask task)
+    /** Whether the task, one it came from, or another agent on the same change was given something private, while its repository is public. */
+    boolean holds(AgentTask task)
     {
         if (!publicTask(task)) {
             return false;
@@ -313,7 +339,27 @@ public class PrivateItems
                         .anyMatch(workspaceId -> !task.workspaceId().equals(Optional.of(workspaceId)) && hosting.visibility(workspaceId) != PUBLIC)
                 || linked.list(task.id().toString()).stream().anyMatch(link -> knownPrivate(link.repo()))
                 || line.stream().anyMatch(this::told)
+                || read(task).anyMatch(link -> readPrivate(task, link))
                 || alongside(task).anyMatch(tasks::markedPrivate);
+    }
+
+    /** What the other thing of a saved link goes by: its own key, and its name. */
+    private static Stream<String> names(WorkLink link)
+    {
+        return Stream.concat(Stream.of(link.to()), LookUp.name(link.to(), link.title()).stream());
+    }
+
+    private Stream<WorkLink> read(AgentTask task)
+    {
+        return links.from(WorkLink.task(task.id().toString())).stream().filter(link -> link.kind() == READ);
+    }
+
+    /** Whether not everyone reads what the agent opened. While the repository was private it could walk to any ticket, issue or pull request. */
+    private boolean readPrivate(AgentTask task, WorkLink link)
+    {
+        String key = link.to();
+        return key.startsWith("JIRA:") || WorkLink.repositoryId(key).isPresent() && privateKey(task, key)
+                || key.startsWith("ISSUE:") && (privateKey(task, key) || !isPublic(task, HostedItems.Named.of(LookUp.name(key, link.title()).orElseThrow()).path()));
     }
 
     private List<WorkLink> from(AgentTask task)
@@ -383,11 +429,12 @@ public class PrivateItems
     }
 
     /** Whether nothing in the item is the user's alone: the task made it, or it is an issue everyone reads with no text of theirs beside it. */
-    private boolean open(AgentTask task, WorkItem item)
+    boolean open(AgentTask task, WorkItem item)
     {
         return made(task, item) || item.links().stream().noneMatch(link -> link.reference().kind() == GoalItemKind.JIRA)
                 && item.links().stream().flatMap(link -> link.issueSource().stream()).anyMatch(issue -> !privateIssue(task, issue.repo() + "#" + issue.number())
-                        // Work that was published as an issue has its text there.
+                        // Work that was published as an issue has its title and text there.
+                        && item.title().strip().equals(issue.title().strip())
                         && (item.acceptanceCriteria().isBlank() || item.acceptanceCriteria().strip().equals(issue.body().strip())));
     }
 

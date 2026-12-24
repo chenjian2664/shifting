@@ -644,7 +644,7 @@ public class TaskPublicationService
         // Threads change between list refreshes, so a reply names a thread as the host has it now.
         Linked pr = linked(id, turnId);
         List<ActivityItem> threads = pr.detail().recentActivity().stream()
-                .filter(item -> "review_thread".equals(item.eventType()) && item.payload() != null && !item.payload().comments().isEmpty())
+                .filter(item -> "review_thread".equals(item.eventType()) && item.payload() != null && !item.payload().comments().isEmpty() && !item.payload().internal())
                 .filter(item -> item.payload().comments().stream().anyMatch(comment -> comment.remoteId() != null))
                 .collect(toImmutableList());
         return new Threads(pr, threads);

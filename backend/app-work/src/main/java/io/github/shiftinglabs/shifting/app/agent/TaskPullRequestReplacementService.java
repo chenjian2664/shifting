@@ -200,6 +200,7 @@ public class TaskPullRequestReplacementService
                     pullRequests.prepareRead(operation.workspaceId(), operation.baseRepository().fullName(), replacement.pullRequest().number()));
             checkState(detail.number() == replacement.pullRequest().number(), "The replacement PR cache could not be verified");
             PullRequestReplacement verified = operation;
+            String context = PullRequestTaskService.initialContext(selected.session().access().server().provider(), detail, verified.headSha(), baseline.route().baseSha());
             reviewFixes.pullRequestReplaced(id, operation.baseRepository().fullName(), operation.previousNumber(), () -> {
                 synchronized (runtime.taskLock(id)) {
                     requireTask(id, turnId);
@@ -210,7 +211,7 @@ public class TaskPullRequestReplacementService
                         checkState(previous.isEmpty() || previous.filter(value -> value.number() == verified.previousNumber()
                                 || value.number() == replacement.pullRequest().number()).isPresent(), "The task's linked PR changed during replacement");
                         PullRequestTask next = new PullRequestTask(id.toString(), verified.workspaceId(), verified.baseRepository().fullName(),
-                                replacement.pullRequest().number(), PullRequestTaskService.initialContext(detail, verified.headSha(), baseline.route().baseSha()));
+                                replacement.pullRequest().number(), context);
                         checkState(assignments.reassign(next, previous), "The task's PR assignment changed during replacement");
                         ownership.replaced(Optional.of(task), verified.workspaceId(), verified.previousNumber(), replacement.pullRequest().number());
                         replacements.save(verified);

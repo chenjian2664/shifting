@@ -34,13 +34,13 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.DraftPullRequestPublisher;
 import io.github.shiftinglabs.shifting.agent.spi.IssueContextBridge;
 import io.github.shiftinglabs.shifting.agent.spi.LocalReviewBridge;
+import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge;
 import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestCiBridge;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestContextBridge;
-import io.github.shiftinglabs.shifting.agent.spi.PullRequestLookupBridge;
 import io.github.shiftinglabs.shifting.agent.spi.RelatedWorkspaceBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
@@ -61,6 +61,7 @@ import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -103,12 +104,15 @@ public final class TaskToolCatalog
     private static final String PULL_REQUEST_CONTEXT_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
             "section", ImmutableMap.of("type", "string", "enum", ImmutableList.of("snapshot", "description", "discussion")),
             "offset", ImmutableMap.of("type", "integer", "minimum", 0, "maximum", Integer.MAX_VALUE)), "section"));
-    private static final String PULL_REQUEST_LOOKUP_DESCRIPTION = "Read live PR titles/descriptions (READ), search OPEN or MERGED titles/numbers (SEARCH), "
-            + "find merged PRs for a commit (COMMIT), or read an issue (ISSUE), through this workspace's account on the same hosting server";
-    private static final String PULL_REQUEST_LOOKUP_SCHEMA = json(ToolSchemas.object(ImmutableMap.<String, Object>builder()
-            .put("action", ImmutableMap.of("type", "string", "enum", ImmutableList.of("READ", "SEARCH", "COMMIT", "ISSUE")))
-            .put("repository", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 300))
-            .put("number", ImmutableMap.of("type", "integer", "minimum", 1, "maximum", Integer.MAX_VALUE))
+    private static final String LOOK_UP_DESCRIPTION = "Open an issue, pull or merge request, ticket, work item, Epic or task with what it links to (OPEN), search saved items "
+            + "and the host's pull requests (SEARCH), find a commit's merged pull requests (COMMIT), or read a pull request's exact description (READ)";
+    private static final String LOOK_UP_SCHEMA = json(ToolSchemas.object(ImmutableMap.<String, Object>builder()
+            .put("action", ImmutableMap.of("type", "string", "enum", ImmutableList.of("OPEN", "SEARCH", "COMMIT", "READ")))
+            .put("item", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 2000,
+                    "description", "What to open, as you found it: an address, owner/repo#12, owner/repo!12, DEMO-7 or task:…; without it, this task's own list"))
+            .put("part", ImmutableMap.of("type", "string", "enum", ImmutableList.of("text", "comments", "links", "file")))
+            .put("file", ImmutableMap.of("type", "string", "maxLength", 128, "description", "A file's id from part=file"))
+            .put("repository", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 300, "description", "For SEARCH and COMMIT; this task's repository without it"))
             .put("text", ImmutableMap.of("type", "string", "maxLength", 500))
             .put("sha", ImmutableMap.of("type", "string", "pattern", "^([0-9a-f]{40}|[0-9a-f]{64})$"))
             .put("merged", ImmutableMap.of("type", "boolean"))
@@ -338,7 +342,7 @@ public final class TaskToolCatalog
     private final BridgeResolver<ReviewBridge> reviews;
     private final BridgeResolver<IssueContextBridge> issueContexts;
     private final BridgeResolver<PullRequestContextBridge> pullRequestContexts;
-    private final BridgeResolver<PullRequestLookupBridge> pullRequestLookups;
+    private final BridgeResolver<LookUpBridge> lookUps;
     private final BridgeResolver<WorkItemBridge> workItems;
     private final BridgeResolver<PullRequestCiBridge> pullRequestChecks;
     private final CiMemoryReader ciMemory;
@@ -357,7 +361,7 @@ public final class TaskToolCatalog
 
     @Builder
     private TaskToolCatalog(BridgeResolver<ReviewBridge> reviews, BridgeResolver<IssueContextBridge> issueContexts,
-            BridgeResolver<PullRequestContextBridge> pullRequestContexts, BridgeResolver<PullRequestLookupBridge> pullRequestLookups,
+            BridgeResolver<PullRequestContextBridge> pullRequestContexts, BridgeResolver<LookUpBridge> lookUps,
             BridgeResolver<WorkItemBridge> workItems,
             BridgeResolver<PullRequestCiBridge> pullRequestChecks, CiMemoryReader ciMemory, BridgeResolver<LocalReviewBridge> localReviews, BridgeResolver<MemoryBridge> memories,
             BridgeResolver<RelatedWorkspaceBridge> relatedWork, BridgeResolver<TaskPullRequestReplacementBridge> pullRequestReplacements,
@@ -369,7 +373,7 @@ public final class TaskToolCatalog
         this.reviews = requireNonNull(reviews, "reviews is null");
         this.issueContexts = requireNonNull(issueContexts, "issueContexts is null");
         this.pullRequestContexts = requireNonNull(pullRequestContexts, "pullRequestContexts is null");
-        this.pullRequestLookups = requireNonNull(pullRequestLookups, "pullRequestLookups is null");
+        this.lookUps = requireNonNull(lookUps, "lookUps is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
         this.pullRequestChecks = requireNonNull(pullRequestChecks, "pullRequestChecks is null");
         this.ciMemory = requireNonNull(ciMemory, "ciMemory is null");
@@ -500,9 +504,9 @@ public final class TaskToolCatalog
         }
         // A review stays within the code under review.
         if (!scope.review()) {
-            pullRequestLookups.resolve(taskId).ifPresent(ignored -> {
-                tools.add(pullRequestLookupTool(taskId));
-                instructions.add(PullRequestLookupBridge.INSTRUCTION);
+            lookUps.resolve(taskId).ifPresent(ignored -> {
+                tools.add(lookUpTool(taskId));
+                instructions.add(LookUpBridge.INSTRUCTION);
             });
             developments.resolve(taskId).ifPresent(bridge -> {
                 tools.add(developmentResultTool(taskId, bridge));
@@ -625,43 +629,43 @@ public final class TaskToolCatalog
         }).forSubagents();
     }
 
-    private Tool pullRequestLookupTool(String taskId)
+    private Tool lookUpTool(String taskId)
     {
-        return Tool.withSchema(PullRequestLookupBridge.TOOL_NAME, PULL_REQUEST_LOOKUP_DESCRIPTION, PULL_REQUEST_LOOKUP_SCHEMA, arguments -> {
-            PullRequestLookupBridge.Query query = pullRequestLookupQuery(arguments);
+        return Tool.withSchema(LookUpBridge.TOOL_NAME, LOOK_UP_DESCRIPTION, LOOK_UP_SCHEMA, arguments -> {
+            LookUpBridge.Query query = lookUpQuery(arguments);
             try {
-                String result = pullRequestLookups.resolve(taskId).orElseThrow(() -> new IllegalStateException("PR lookup is no longer available"))
-                        .read().apply(query);
-                checkState(result.length() <= PullRequestLookupBridge.MAXIMUM_OUTPUT_LENGTH, "PR lookup exceeded the response limit; no partial result was returned");
+                String result = lookUps.resolve(taskId).orElseThrow(() -> new IllegalStateException("it is no longer available to this task")).read().apply(query);
+                checkState(result.length() <= LookUpBridge.MAXIMUM_OUTPUT_LENGTH, "the answer is too long; ask for less");
                 return result;
             }
             catch (RuntimeException failure) {
-                throw new IllegalStateException("Pull request lookup stopped: " + message(failure), failure);
+                throw new IllegalStateException("look_up stopped: " + message(failure), failure);
             }
         }).forSubagents();
     }
 
-    private static PullRequestLookupBridge.Query pullRequestLookupQuery(String arguments)
+    private static LookUpBridge.Query lookUpQuery(String arguments)
     {
         JsonNode input = object(arguments);
         checkArgument(input.path("action").isTextual(), "action is required");
-        PullRequestLookupBridge.Action action = PullRequestLookupBridge.Action.valueOf(input.path("action").textValue());
+        LookUpBridge.Action action = LookUpBridge.Action.valueOf(input.path("action").textValue());
         Set<String> allowed = switch (action) {
-            case READ, ISSUE -> ImmutableSet.of("action", "repository", "number", "offset");
+            case OPEN -> ImmutableSet.of("action", "item", "part", "file", "offset");
+            case READ -> ImmutableSet.of("action", "item", "offset");
             case SEARCH -> ImmutableSet.of("action", "repository", "text", "merged", "page");
             case COMMIT -> ImmutableSet.of("action", "repository", "sha");
         };
         checkArgument(Streams.stream(input.fieldNames()).allMatch(allowed::contains), "Unexpected arguments for %s", action);
-        for (String field : ImmutableList.of("number", "page", "offset")) {
+        for (String field : ImmutableList.of("page", "offset")) {
             checkArgument(!input.has(field) || input.get(field).isIntegralNumber() && input.get(field).canConvertToInt(), "%s must be an integer", field);
         }
         checkArgument(!input.has("merged") || input.get("merged").isBoolean(), "merged must be a boolean");
-        return new PullRequestLookupBridge.Query(action, lookupText(input, "repository"),
-                input.has("number") ? Optional.of(input.get("number").intValue()) : Optional.empty(), lookupText(input, "text"), lookupText(input, "sha"),
-                input.path("merged").asBoolean(false), input.path("page").asInt(1), input.path("offset").asInt(0));
+        return new LookUpBridge.Query(action, lookUpText(input, "item"), lookUpText(input, "part").map(part -> LookUpBridge.Part.valueOf(part.toUpperCase(Locale.ROOT))),
+                lookUpText(input, "file"), lookUpText(input, "repository"), lookUpText(input, "text"), lookUpText(input, "sha"), input.path("merged").asBoolean(false),
+                input.path("page").asInt(1), input.path("offset").asInt(0));
     }
 
-    private static Optional<String> lookupText(JsonNode input, String field)
+    private static Optional<String> lookUpText(JsonNode input, String field)
     {
         checkArgument(!input.has(field) || input.get(field).isTextual(), "%s must be a string", field);
         return input.has(field) ? Optional.of(input.get(field).textValue()) : Optional.empty();
@@ -1043,7 +1047,7 @@ public final class TaskToolCatalog
             Optional<String> words = input.has("workItemId") ? words(input, ISSUE_ARGUMENTS, "workItemId")
                     : input.has("repository") ? words(input, ISSUE_ARGUMENTS, "title", "body", "repository")
                     : words(input, ISSUE_ARGUMENTS, "title", "body");
-            IssueRequest request = new IssueRequest(lookupText(input, "workItemId"), lookupText(input, "repository"), lookupText(input, "title"), lookupText(input, "body"));
+            IssueRequest request = new IssueRequest(lookUpText(input, "workItemId"), lookUpText(input, "repository"), lookUpText(input, "title"), lookUpText(input, "body"));
             try {
                 TaskPublicationBridge bridge = taskPublications.resolve(taskId).orElseThrow(() -> new IllegalStateException("Creating issues is no longer available"));
                 return authorized(bridge.issue().apply(request, words), approvals, "Create issue", TaskPublicationBridge.ISSUE_TOOL_NAME,

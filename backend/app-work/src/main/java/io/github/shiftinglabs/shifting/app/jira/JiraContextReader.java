@@ -133,6 +133,13 @@ public class JiraContextReader
         });
     }
 
+    /** One of a ticket's files as text: a log, a picture as the model describes it, or a table's first rows. */
+    public String file(String connectionId, String cloudId, String issueId, String attachmentId, AgentLaneId lane, Optional<String> model, Optional<String> workspaceId)
+    {
+        checkArgument(attachmentId.matches("[0-9]{1,128}"), "Choose a file by its id");
+        return attachments.read(client.attachment(connectionId, cloudId, issueId, attachmentId), lane, model, workspaceId);
+    }
+
     private static int offset(JsonNode input, String field)
     {
         if (!input.has(field)) {

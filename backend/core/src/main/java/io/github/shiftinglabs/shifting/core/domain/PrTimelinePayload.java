@@ -21,6 +21,7 @@ import java.util.List;
  * Event-specific fields for the finite PR overview timeline variants. Fields
  * that do not apply to an event stay null; collection fields are never null.
  *
+ * @param state the verdict of a review, or {@link #INTERNAL} on a comment or a thread that only members of its project see
  * @param startSide the diff side a review thread's range starts on, which can differ from the {@code side} it ends on. Null for a thread
  *         on one line, and for a range stored before this was read. It stays last: the activity fingerprint leaves it out of the text.
  */
@@ -57,10 +58,18 @@ public record PrTimelinePayload(
         List<PrTimelineComment> comments,
         String startSide)
 {
+    public static final String INTERNAL = "internal";
+
     public PrTimelinePayload
     {
         reactions = ImmutableList.copyOf(reactions);
         comments = ImmutableList.copyOf(comments);
+    }
+
+    /** Whether only members of the project see it. */
+    public boolean internal()
+    {
+        return INTERNAL.equals(state);
     }
 
     public static PrTimelinePayload empty()

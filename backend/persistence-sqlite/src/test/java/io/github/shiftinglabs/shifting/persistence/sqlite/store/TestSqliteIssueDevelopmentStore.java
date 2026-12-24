@@ -156,6 +156,8 @@ class TestSqliteIssueDevelopmentStore
         assertThat(store.findTask("github.com", source.issueId())).contains(second);
         assertThat(store.findTasks("GitHub.COM", ImmutableList.of(source.issueId(), 999L))).isEqualTo(ImmutableMap.of(source.issueId(), second));
         assertThat(store.findByTaskId("task-1")).as("the earlier attempt keeps its source").contains(first);
+        assertThat(store.findTaskIds("GitHub.COM", source.issueId())).as("both attempts, oldest first").containsExactly("task-1", "task-2");
+        assertThat(store.findTaskIds("gitlab.com", source.issueId())).isEmpty();
         assertThatThrownBy(() -> store.insertTask(new IssueTask("task-3", "workspace-1", source, Optional.empty(), NOW)))
                 .as("the issue still has one current attempt")
                 .isInstanceOf(DataAccessException.class);

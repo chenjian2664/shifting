@@ -35,9 +35,9 @@ public final class PrivateItemsFixtures
         return provider(items);
     }
 
-    public static ObjectProvider<PrivateItems> provider(PrivateItems items)
+    public static <T> ObjectProvider<T> provider(T items)
     {
-        ObjectProvider<PrivateItems> provider = mock();
+        ObjectProvider<T> provider = mock();
         when(provider.getObject()).thenReturn(items);
         return provider;
     }

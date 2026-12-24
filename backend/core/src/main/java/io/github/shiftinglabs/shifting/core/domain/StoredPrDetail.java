@@ -37,6 +37,13 @@ public record StoredPrDetail(
 
     private static final List<String> TIMELINE_SOURCES = ImmutableList.of(TIMELINE, COMMENTS, COMMITS, REVIEW_THREADS, REACTIONS);
 
+    /** A request of which only its metadata was read. */
+    public static StoredPrDetail unread(PrRawDetail raw)
+    {
+        return new StoredPrDetail(raw, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
+                ImmutableList.of(REVIEWS, TIMELINE, COMMENTS, COMMITS, REVIEW_THREADS, REACTIONS, CHECKS), false);
+    }
+
     public StoredPrDetail
     {
         requireNonNull(raw, "raw is null");

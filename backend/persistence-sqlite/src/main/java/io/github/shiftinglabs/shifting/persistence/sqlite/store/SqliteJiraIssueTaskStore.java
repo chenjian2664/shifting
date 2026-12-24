@@ -21,8 +21,10 @@ import io.github.shiftinglabs.shifting.persistence.sqlite.repository.JiraIssueTa
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
 
 @Repository
@@ -48,6 +50,13 @@ public class SqliteJiraIssueTaskStore
     public Optional<JiraIssueTask> findByTaskId(String taskId)
     {
         return tasks.findById(taskId).map(JiraIssueTaskEntity::toDomain);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> findTaskIds(String cloudId, String issueId)
+    {
+        return tasks.findByCloudIdAndIssueIdOrderByCreatedAtAsc(cloudId, issueId).stream().map(JiraIssueTaskEntity::getId).collect(toImmutableList());
     }
 
     @Override

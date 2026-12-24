@@ -29,6 +29,7 @@ import java.util.Optional;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class TestJiraMapping
 {
@@ -386,6 +387,18 @@ class TestJiraMapping
         assertThat(JiraMapping.mine(Optional.empty(), comment)).isFalse();
         assertThat(JiraMapping.comment("https://example.atlassian.net", Optional.empty(), mapper.readTree("{}"))).isEqualTo(new JiraDtos.Comment("", Optional.empty(),
                 new JiraDtos.Person("", "Unknown user", Optional.empty()), "", "", "", false, Optional.empty()));
+    }
+
+    @Test
+    void aFieldReadsAsItIsInJira()
+            throws Exception
+    {
+        ObjectNode ticket = ticket("done");
+        ((ObjectNode) ticket.path("fields")).put("customfield_1", "^Upload\\.java$").set("customfield_2",
+                mapper.readTree("{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Same as DEMO-9.\"}]}]}"));
+
+        assertThat(JiraMapping.fieldValues("https://example.atlassian.net", ticket)).extracting(JiraDtos.FieldValue::id, JiraDtos.FieldValue::value)
+                .contains(tuple("customfield_1", "^Upload\\.java$"), tuple("customfield_2", "Same as DEMO-9."));
     }
 
     private ObjectNode ticket(String category)

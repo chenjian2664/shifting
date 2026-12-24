@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.core.store;
 
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface JiraIssueTaskStore
@@ -23,6 +24,9 @@ public interface JiraIssueTaskStore
     Optional<JiraIssueTask> findBySource(String cloudId, String issueId);
 
     Optional<JiraIssueTask> findByTaskId(String taskId);
+
+    /** Every task that was started from the ticket, earlier attempts too, oldest first. */
+    List<String> findTaskIds(String cloudId, String issueId);
 
     void insert(JiraIssueTask task);
 

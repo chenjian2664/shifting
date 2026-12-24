@@ -166,17 +166,35 @@ the pull request and what each one started from, back to the first thing.
 assignments and branch names together, and which pull requests a task has, from its
 assignment or else its branches. Whatever runs, waits or stops for a task's pull
 request asks the second one, so nothing happens because of a saved link. The
-`work_link` table keeps two kinds of facts, each once, by the two things it joins. A
+`work_link` table keeps three kinds of facts, each once, by the two things it joins. A
 task *works on* a pull request: saved when Shifting opens it or delivers to it, when
 the task's page looks for its pull requests, and with each pull request refresh for
 every open task, which also finds one opened by hand or right before a stop. One
 that takes another's place is saved for every task of that one. And something *came
 from* something else: a task from a Slack message or an ended task, a ticket from an
 agent's answer, a pull request from the one it replaced or brings over as a
-backport. A start from an issue, a ticket, a work item, a pull request or a task that
-split it off stays in its own table. A pull request is named by its hosting
-repository's own row and its number, so a renamed repository keeps its history, and a
-workspace that switches between a fork and its upstream does not mix theirs.
+backport. And a task *read* what its agent opened. A start from an issue, a ticket, a
+work item, a pull request or a task that split it off stays in its own table. A pull
+request is named by its hosting repository's own row and its number, so a renamed
+repository keeps its history, and a workspace that switches between a fork and its
+upstream does not mix theirs.
+
+`look_up` is the one tool that opens what a task's work touches and shows what that
+links to. `LookUp` asks its readers: `HostedItems` for issues and requests on the
+task's own host, `Tickets` for the connected Jira sites, and `OwnItems` for the tasks,
+work items and Epics of the same workspace. A reader knows a thing's usual name, who
+may read it and its saved line for a list. Of an issue or a request it gives the saved
+copy while the host is not known to have more. A ticket is read from Jira in a turn the
+user starts, and as it is saved in any other. When a read fails, an old copy comes with
+its age and the reason. A name only picks a connected service and a thing there, so no
+address in a text is ever requested, and an issue that was moved is not followed. An
+answer names the first links of each kind: what the service says, what the text names,
+and what is saved in both directions. Then comes a page of the text between two marks
+that no text can imitate, and what people said stands indented under who said it. What
+could not be read is said in the first line. What is saved counts for a task when its
+own account read it, or when everyone can read it, and a model account that belongs to
+another repository gets only the latter. On GitLab a saved copy counts only for its own
+account, and not at all in a public project, since it may hold notes for members only.
 
 Answering a root agent's question retires its provisional question in the
 same transaction while preserving the delivery hold. Home and the task
@@ -1301,7 +1319,7 @@ gets these tools. A direct request naming one unambiguous destination can
 authorize a status change. Other transitions and all comments need a one-time
 approval of the exact change. The connector rechecks the ticket revision and
 workflow before a transition, and records comment attempts to prevent duplicate
-sends. Unlinking preserves the task's saved context and withdraws live access.
+sends. Unlinking preserves the task's saved context and takes these tools away.
 
 An attended development task started without a Jira source can comment on a
 ticket or change its status when given the ticket's key or link. The backend
@@ -1505,29 +1523,34 @@ with Google.
 gets a ticket, a page, a message, a local work item or a private repository only
 when the user named it in words they typed, picked or attached it, or the work
 came from it, as `WorkOrigins` tells. Each turn's start asks whether the task, one
-it came from, or another agent on the same pull request was given one; a review that
-reads the developer's checkout is asked too. A yes is kept on the task's row, because
-a conversation keeps what it was told. Such a turn
-starts without the host's command line, `git push` and sign-in files; every
-command is checked, memory is read and not written, and Shifting's own tools
+it came from, or another agent on the same pull request was given one, or whether it
+read one while its repository was private. A review that reads the developer's checkout
+is asked too. A yes is kept on the task's row, because a conversation keeps what it was
+told. Such a turn starts without the host's command line, `git push` and sign-in files;
+every command is checked, memory is read and not written, and Shifting's own tools
 publish. A review in that state keeps its own orders and loses the command line
 too; a repair or a cherry-pick has none of this anyway. A turn that started without
 anything private gets nothing private: the tool refuses it until the user's next
 message, and a private page or a picked item sent into the turn is refused. What a
 reviewer says that was given something private meanwhile waits for that message too.
 
-These tools ask this class: a named ticket, the host lookup for another repository
-and for an issue that only members see, work items, linked work, another
+These tools ask this class: a named ticket, `look_up`, work items, linked work, another
 repository's memory, and the list of watched projects. `read_issue_context` needs no
 check for the work itself, since a task counts as holding something private when its
 work is a ticket or an item of the user's, or has their text, an Epic or a link to such
 a thing. It and `read_pull_request_context` leave out where a private repository
-mentions a public issue or pull request. The command line and the MCP servers a user
-picks are not asked: the agent's orders tell it to stay with public repositories
-there. A repository counts as public when the
-one it pushes to or the one its pull requests go to is public. The host's answer is
-kept on the repository's row with every read of it; without one, a task's own
-repository counts as public and any other as private.
+mentions a public issue or pull request, and in a public GitLab project everything that
+people wrote there, since a saved note need not say that it is for members only. The
+command line and the MCP servers a user picks are not asked: the agent's orders tell it
+to stay with public repositories there. In `look_up` a private thing leads on: what it
+links to opens too, and a ticket that was opened once stays open to the task. What
+Shifting's own texts name waits for the user, since an agent's answer or a stranger's
+issue title may stand in a task, a work item or an Epic. So does what an issue names
+that only members see, for anyone can file one, and what the user tied to work that
+everyone may read.
+A repository counts as public when the one it pushes to or the one its pull requests
+go to is public. The host's answer is kept on the repository's row with every read of
+it; without one, a task's own repository counts as public and any other as private.
 
 A session in a checkout cannot read Shifting's database or its credential key with
 Claude or Antigravity; Codex has no setting for that, and a Maven build runs outside

@@ -365,6 +365,16 @@ public class SqlitePullRequestStore
                 .collect(toImmutableList());
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<PullRequest> findNaming(String key, int limit)
+    {
+        // DEMO-12 is not DEMO-1200. The query says so itself, since its limit would keep only the newest of all of them.
+        String name = key.toLowerCase(Locale.ROOT);
+        return jpaRepository.findNaming("%" + name + "%", "*[^a-z0-9]" + name + "[^0-9]*", PageRequest.of(0, limit)).stream()
+                .map(entity -> entity.toDomain(null)).collect(toImmutableList());
+    }
+
     private PullRequestPage toPage(Page<PullRequestEntity> rows, int page, int pageSize, long openPullRequests)
     {
         Set<Long> ids = rows.stream()

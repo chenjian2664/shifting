@@ -514,7 +514,9 @@ final class ReviewContextReader
     {
         SelectedPullRequestReader.Read read = selectedPullRequest(call, number, SelectedPullRequestReader.Section.TIMELINE);
         PullRequestDetail detail = read.detail();
-        List<PullRequestDetail.ActivityItem> items = detail.recentActivity();
+        // Everyone may read what the review posts, so a note that only members of its project see stays out of it.
+        List<PullRequestDetail.ActivityItem> items = detail.recentActivity().stream().filter(item -> item.payload() == null || !item.payload().internal())
+                .collect(toImmutableList());
         int from = (int) Math.min(items.size(), (long) (page - 1) * TIMELINE_PAGE);
         int to = Math.min(items.size(), from + TIMELINE_PAGE);
         ObjectNode node = pullRequestSource(call, number, read).put("page", page).put("pages", Math.max(1, (items.size() + TIMELINE_PAGE - 1) / TIMELINE_PAGE))
@@ -563,7 +565,7 @@ final class ReviewContextReader
         SelectedPullRequestReader.Read read = selectedPullRequest(call, number, SelectedPullRequestReader.Section.TIMELINE);
         PullRequestDetail.ActivityItem thread = read.detail().recentActivity().stream()
                 .filter(item -> item.remoteId() != null && item.remoteId().toString().equals(id)
-                        && item.payload() != null && !item.payload().comments().isEmpty())
+                        && item.payload() != null && !item.payload().comments().isEmpty() && !item.payload().internal())
                 .findFirst().orElseThrow(() -> new ReviewInvalidRequestException(
                         "threadId: thread is not available in this PR's captured timeline; read timeline and its freshness gaps"));
         StringBuilder text = new StringBuilder();
@@ -762,9 +764,7 @@ final class ReviewContextReader
             }
         }
         String provenance = "Cached open issue projection; synced at " + syncedAt.map(Instant::toString).orElse("unknown") + "; issue updated at " + issue.updatedAt();
-        HostedIssuePreview preview = new HostedIssuePreview(issue.title(), issue.body(), issue.author(), issue.labels(), issue.updatedAt(), "open", false,
-                issue.htmlUrl(), issue.authorAvatarUrl());
-        ObjectNode node = issueNode(call, issue.number(), preview, "workspace-issue-cache", provenance);
+        ObjectNode node = issueNode(call, issue.number(), issue.preview("open"), "workspace-issue-cache", provenance);
         syncedAt.ifPresentOrElse(at -> node.put("projectionSyncedAt", at.toString()), () -> node.putNull("projectionSyncedAt"));
         node.put("commentCount", issue.commentCount());
         ObjectNode activity = objectMapper.createObjectNode()

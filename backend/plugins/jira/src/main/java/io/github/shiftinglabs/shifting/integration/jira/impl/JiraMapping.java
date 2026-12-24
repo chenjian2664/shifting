@@ -50,6 +50,8 @@ import java.util.stream.StreamSupport;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
+import static io.github.shiftinglabs.shifting.integration.jira.JiraText.escape;
+import static io.github.shiftinglabs.shifting.integration.jira.JiraText.unescape;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.stream.Collectors.joining;
 
@@ -268,7 +270,7 @@ final class JiraMapping
             return value.asText("");
         }
         if (value.path("type").asText().equals("doc")) {
-            return markdown(siteUrl, value).strip();
+            return unescape(markdown(siteUrl, value)).strip();
         }
         if (value.hasNonNull("key") && value.has("fields")) {
             JiraDtos.RelatedIssue ticket = related(value);
@@ -588,12 +590,6 @@ final class JiraMapping
     private static String raw(JsonNode node)
     {
         return node.path("type").asText().equals("text") ? node.path("text").asText() : nodes(node.path("content")).stream().map(JiraMapping::raw).collect(joining());
-    }
-
-    private static String escape(String value)
-    {
-        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                .replaceAll("([\\\\`*_\\[\\]#!+().~-])", "\\\\$1");
     }
 
     private record IssueRow(Optional<String> id, Optional<String> key, @JsonProperty("fields") Optional<IssueFields> fieldValues)

@@ -82,8 +82,8 @@ public class DefaultJiraClient
     private final ObjectMapper responses;
     private final ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<Scope, FutureTask<JiraDtos.IssuePage>> refreshes = new ConcurrentHashMap<>();
-    // Going through every saved ticket is slow, so it happens once and each save adds its own.
-    private final Supplier<Set<String>> projects = Suppliers.memoize(this::savedProjects);
+    // Which rows hold the ticket with a key. Going through every saved ticket is slow, so it happens once and each save adds its own.
+    private final Supplier<Map<String, Set<String>>> rows = Suppliers.memoize(this::savedRows);
 
     public DefaultJiraClient(DefaultJiraConnections connections, JiraCache cache, JiraActivityLog activity, JiraIssueContext context, ObjectMapper responses)
     {
@@ -355,10 +355,10 @@ public class DefaultJiraClient
         return cache.read(issueKey(connectionId, cloudId, issueId) + ".detail", JiraDtos.Detail.class)
                 .map(saved -> new JiraDtos.Detail(issue, issue.comments(), saved.transitions(), saved.editableFields(), saved.assignees(), saved.fetchedAt(),
                         saved.error(), issue.commentsTruncated(), saved.hierarchyLevel(), saved.children(), saved.childrenTruncated(), saved.links(), saved.richTextFields(),
-                        saved.project(), saved.reporter(), saved.peopleFields(), saved.teamFields()))
+                        saved.project(), saved.reporter(), saved.peopleFields(), saved.teamFields(), saved.fieldValues(), saved.attachments()))
                 .orElseGet(() -> new JiraDtos.Detail(issue, issue.comments(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), Optional.empty(),
                         Optional.empty(), issue.commentsTruncated(), 0, ImmutableList.of(), false, ImmutableList.of(), ImmutableList.of(), Optional.empty(), Optional.empty(),
-                        ImmutableList.of(), ImmutableList.of()));
+                        ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of()));
     }
 
     @Override
@@ -460,7 +460,7 @@ public class DefaultJiraClient
                     nodes(children.path("issues")).stream().map(JiraMapping::related).collect(toImmutableList()), JiraMapping.text(children, "nextPageToken").isPresent(),
                     JiraMapping.links(value.path("fields").path("issuelinks")), JiraMapping.richTextFields(siteUrl, value),
                     JiraMapping.text(value.path("fields").path("project"), "name"), JiraMapping.reporter(value),
-                    JiraMapping.peopleFields(value), JiraMapping.teamFields(value));
+                    JiraMapping.peopleFields(value), JiraMapping.teamFields(value), JiraMapping.fieldValues(siteUrl, value), JiraMapping.attachments(value));
             cache.write(issueKey(connectionId, cloudId, issueId) + ".detail", detail);
             return detail;
         }
@@ -613,7 +613,7 @@ public class DefaultJiraClient
                 return new JiraDtos.Detail(detail.issue(), detail.comments(), detail.transitions(), detail.editableFields(), detail.assignees(), detail.fetchedAt(),
                         Optional.of("Jira saved your reply as a new comment instead of a reply."), detail.commentsTruncated(), detail.hierarchyLevel(),
                         detail.children(), detail.childrenTruncated(), detail.links(), detail.richTextFields(), detail.project(), detail.reporter(), detail.peopleFields(),
-                        detail.teamFields());
+                        detail.teamFields(), detail.fieldValues(), detail.attachments());
             }
             return detail;
         });
@@ -689,22 +689,43 @@ public class DefaultJiraClient
     }
 
     @Override
-    public Set<String> projects()
+    public List<JiraIssue> cachedIssuesWithKey(String key)
     {
-        return ImmutableSet.copyOf(projects.get());
+        Set<String> savedConnections = connections.list().stream().map(JiraDtos.Connection::id).collect(toImmutableSet());
+        // A ticket that was moved keeps its row and has another key now.
+        return cachedIssues(ImmutableList.copyOf(rows.get().getOrDefault(key, ImmutableSet.of())), _ -> true,
+                issue -> issue.key().equals(key) && savedConnections.contains(issue.connectionId()));
     }
 
-    private Set<String> savedProjects()
+    @Override
+    public Set<String> projects()
     {
-        Set<String> saved = ConcurrentHashMap.newKeySet();
-        cache.keys().stream().filter(key -> ISSUE_CACHE_KEY.matcher(key).matches()).flatMap(key -> cache.read(key, JiraIssue.class).stream())
-                .map(DefaultJiraClient::project).forEach(saved::add);
+        return rows.get().keySet().stream().map(DefaultJiraClient::project).collect(toImmutableSet());
+    }
+
+    @Override
+    public Set<String> projects(String connectionId, String cloudId)
+    {
+        String site = siteKey(connectionId, cloudId) + ".issue.";
+        return rows.get().entrySet().stream().filter(saved -> saved.getValue().stream().anyMatch(row -> row.startsWith(site))).map(saved -> project(saved.getKey()))
+                .collect(toImmutableSet());
+    }
+
+    private Map<String, Set<String>> savedRows()
+    {
+        Map<String, Set<String>> saved = new ConcurrentHashMap<>();
+        cache.keys().stream().filter(row -> ISSUE_CACHE_KEY.matcher(row).matches()).forEach(row -> cache.read(row, JiraIssue.class).ifPresent(issue -> add(saved, issue, row)));
         return saved;
     }
 
-    private static String project(JiraIssue issue)
+    private static void add(Map<String, Set<String>> rows, JiraIssue issue, String row)
     {
-        return issue.key().substring(0, issue.key().lastIndexOf('-'));
+        rows.computeIfAbsent(issue.key(), _ -> ConcurrentHashMap.newKeySet()).add(row);
+    }
+
+    private static String project(String key)
+    {
+        return key.substring(0, key.lastIndexOf('-'));
     }
 
     private List<JiraIssue> cachedIssues(List<String> keys, Predicate<Matcher> includeKey, Predicate<JiraIssue> included)
@@ -811,7 +832,7 @@ public class DefaultJiraClient
             result = new JiraDtos.Detail(saved.issue(), saved.comments(), ImmutableList.of(), ImmutableList.of(), saved.assignees(), saved.fetchedAt(),
                     Optional.of("Saved to Jira, but refreshing failed. Refresh before making another change."), saved.commentsTruncated(), saved.hierarchyLevel(),
                     saved.children(), saved.childrenTruncated(), saved.links(), saved.richTextFields(), saved.project(), saved.reporter(), saved.peopleFields(),
-                    saved.teamFields());
+                    saved.teamFields(), saved.fieldValues(), saved.attachments());
         }
         context.jiraAction(result.issue(), reason, 0);
         return result;
@@ -920,7 +941,7 @@ public class DefaultJiraClient
             }
             activity.observe(previous, saved, includeComments);
             cache.write(key, saved);
-            projects.get().add(project(saved));
+            add(rows.get(), saved, key);
             return metadata(saved);
         });
     }

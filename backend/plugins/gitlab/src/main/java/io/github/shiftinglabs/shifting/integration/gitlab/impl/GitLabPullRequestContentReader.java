@@ -271,7 +271,7 @@ public final class GitLabPullRequestContentReader
             if (discussion.individualNote() || root.system()) {
                 for (GitLabNote note : discussion.notes()) {
                     events.add(new PrTimelineEvent(note.id(), note.system() ? "system_note" : "commented", note.author().username(), instant(note.createdAt()), note.timelineBody(),
-                            PrTimelinePayload.builder().actorAvatarUrl(note.author().avatarUrl()).htmlUrl(url + "#note_" + note.id())
+                            PrTimelinePayload.builder().actorAvatarUrl(note.author().avatarUrl()).htmlUrl(url + "#note_" + note.id()).state(note.state())
                                     .reactions(reactions.getOrDefault(note.id(), ImmutableList.of())).build(), Optional.empty()));
                 }
                 continue;
@@ -280,7 +280,7 @@ public final class GitLabPullRequestContentReader
             List<PrTimelineComment> comments = discussion.notes().stream().map(note -> new PrTimelineComment(note.id(), note.author().username(), note.author().avatarUrl(),
                     false, instant(note.createdAt()), note.body(), url + "#note_" + note.id(), null, note == root ? null : root.id(),
                     reactions.getOrDefault(note.id(), ImmutableList.of()))).collect(toImmutableList());
-            PrTimelinePayload.Builder payload = PrTimelinePayload.builder().actorAvatarUrl(root.author().avatarUrl()).htmlUrl(url + "#note_" + root.id())
+            PrTimelinePayload.Builder payload = PrTimelinePayload.builder().actorAvatarUrl(root.author().avatarUrl()).htmlUrl(url + "#note_" + root.id()).state(root.state())
                     .resolved(root.resolved()).comments(comments);
             if (position != null) {
                 position.applyTo(payload, raw.headSha(), raw.baseSha());

@@ -485,7 +485,7 @@ class TestAssistantContext
             throws Exception
     {
         AgendaTarget pull = AgendaTarget.pull(12, "example/harbor", 12, Optional.of("ws1"));
-        when(discussions.read("pr:example/harbor#12", 1)).thenReturn(new AssistantReader.Page(new AssistantDiscussion.Discussion("discussion", "pr:example/harbor#12",
+        when(discussions.read("pr:example/harbor#12", 1)).thenReturn(new AssistantReader.Page(new AssistantDiscussion.Read("discussion", "pr:example/harbor#12",
                 Optional.of(NOW), Optional.empty(), ImmutableList.of(), Optional.empty()), ImmutableMap.of("pr:example/harbor#12", Optional.of(pull))));
         AssistantContext context = context(Optional.empty(), ImmutableMap.of());
 
@@ -504,7 +504,8 @@ class TestAssistantContext
                 pull(8, 31377, "Add Warehouse snapshot cache", NOW.minusSeconds(7200))));
         when(issues.findPage(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.eq(0), ArgumentMatchers.eq(200))).thenReturn(new RepositoryIssuePage(1,
                 RepoRef.of("owner", "repository"),
-                ImmutableList.of(new RepositoryIssue(901, 77, "Snapshot ids in $snapshots", "body", "marlo-t", "", "https://github.com/owner/repository/issues/77", ImmutableList.of(),
+                ImmutableList.of(new RepositoryIssue(901, 77, "Snapshot ids in $snapshots", "body", "marlo-t", "", "https://github.com/owner/repository/issues/77",
+                        ImmutableList.of(),
                         ImmutableList.of(), 0, NOW.minusSeconds(86400), NOW.minusSeconds(600), Optional.empty())), 0, 200, 1, false, Optional.empty()));
         when(jira.searchableCachedIssues()).thenReturn(ImmutableList.of(new JiraIssue("connection", "cloud", "10042", "ICE-7", "https://company.atlassian.net/browse/ICE-7",
                 "Expire snapshots by branch", "As described", "Story", new JiraDtos.Status("3", "In progress", "indeterminate"), Optional.empty(), ImmutableList.of(),

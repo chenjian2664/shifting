@@ -2002,11 +2002,12 @@ In a public repository, an agent gets a ticket, a web page, a Slack message, a
 mail, a local work item or anything of a private repository only when you bring
 it in: you start from it, attach it, pick it or name it in your own words. A name
 that only someone else wrote, such as a ticket's key in a comment, opens nothing.
+From a private thing you brought in, the agent may follow the links it holds.
 An agent that needs it asks you, with **Open DEMO-9** as one of the answers, and
 the Assistant always leaves that question to you. An issue, a pull request or code
-of a public GitHub repository is not private. On GitLab an issue counts as private,
-because only members may see it. What Ask answered counts as private too: it may
-have looked at your tickets.
+of a public GitHub repository is not private. On GitLab an issue you attach counts as
+private, because it may be for members only, and notes for members only never get
+there. What Ask answered counts as private too: it may have looked at your tickets.
 
 Once a task in a public repository holds something private, its agent can't use
 `gh`, `glab` or `git push` itself, each of its commands is checked, and it saves
@@ -2064,10 +2065,16 @@ else's PR it posts at once when your message says reply or resolve; otherwise a
 ask only for replies don't resolve threads. A long reply goes back to the agent
 to be shortened, unless you dictated it.
 
-The task's agent can look up current PR titles and descriptions, search open or
-merged PRs, and find merged PRs containing a commit. These reads use the
-workspace's selected hosting account, including other repositories on that same
-server, so you can ask it to find the source PR for a backport.
+The task's agent can open what its work touches and follow what that links to: an
+issue, a PR, a Jira ticket, or a task, work item or Epic of the same repository. From
+a ticket it finds the tickets linked to it, the PRs that name it and the tasks that
+worked on it; from a PR, the ticket and the request it came from. From another task
+it reads what you asked and what the agent answered. It uses what Shifting has saved
+while that is current, and says how old a copy is. In a turn that Shifting starts by
+itself, it reads tickets only as they are saved. It can also search open or merged
+PRs and find merged PRs containing a commit. These reads use the workspace's
+selected hosting account, including other repositories on that same server, so you
+can ask it to find the source PR for a backport.
 
 On your own open PR, the agent keeps the description, title and labels current
 without asking, such as adding a source PR link or a backport label. Shifting
@@ -2602,8 +2609,8 @@ can comment on and move only its original ticket, using its original account.
 
 Choose **Unlink task** beside **View task** to release the ticket for a fresh
 attempt. The old task keeps its conversation, checkout, PR and saved ticket
-context. It loses live Jira access and its future PRs no longer post to this
-ticket. Then choose **Start development** again.
+context. It no longer counts as this ticket’s task, and its future PRs no longer
+post to this ticket. Then choose **Start development** again.
 
 **Open in Jira** handles anything Shifting doesn’t.
 

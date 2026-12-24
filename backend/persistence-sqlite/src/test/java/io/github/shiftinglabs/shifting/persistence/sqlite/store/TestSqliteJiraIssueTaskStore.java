@@ -97,6 +97,8 @@ class TestSqliteJiraIssueTaskStore
 
         assertThat(sources.findBySource("cloud", "10001")).contains(secondLink);
         assertThat(sources.findByTaskId(first.id().toString())).as("the earlier attempt keeps its source").contains(firstLink);
+        assertThat(sources.findTaskIds("cloud", "10001")).as("both attempts, oldest first").containsExactly(first.id().toString(), second.id().toString());
+        assertThat(sources.findTaskIds("cloud", "10002")).isEmpty();
         assertThatThrownBy(() -> sources.insert(new JiraIssueTask(third.id().toString(), "workspace", SOURCE, "Third", NOW)))
                 .as("the ticket still has one current attempt")
                 .isInstanceOf(DataAccessException.class);

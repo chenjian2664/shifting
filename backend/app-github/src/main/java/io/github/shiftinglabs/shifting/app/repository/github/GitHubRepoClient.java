@@ -308,6 +308,7 @@ public class GitHubRepoClient
                     .filter(value -> "open".equals(value.state()) || "closed".equals(value.state()))
                     .orElseThrow(() -> new ResponseStatusException(HttpStatusCode.valueOf(502), "Incomplete issue response from GitHub"));
             return new HostedIssuePreview(
+                    issue.id(),
                     issue.title(),
                     Optional.ofNullable(issue.body()).orElse(""),
                     Optional.ofNullable(issue.user()).map(GitHubUser::login).orElse("unknown"),
@@ -316,7 +317,8 @@ public class GitHubRepoClient
                     issue.state(),
                     issue.pullRequest() != null,
                     Optional.ofNullable(issue.htmlUrl()).orElse("https://github.com/" + repo.fullName() + "/issues/" + issueNumber),
-                    Optional.ofNullable(issue.user()).map(GitHubUser::avatarUrl).orElse(""));
+                    Optional.ofNullable(issue.user()).map(GitHubUser::avatarUrl).orElse(""),
+                    false);
         });
     }
 

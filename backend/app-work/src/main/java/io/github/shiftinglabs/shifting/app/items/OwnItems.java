@@ -1,0 +1,339 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.items;
+
+import com.google.common.base.Splitter;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TaskSummary;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaReader;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
+import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
+import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
+import io.github.shiftinglabs.shifting.core.domain.Epic;
+import io.github.shiftinglabs.shifting.core.domain.GoalItem;
+import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
+import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemContextLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.EpicStore;
+import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
+import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
+import org.springframework.stereotype.Component;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.day;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.time;
+import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
+
+/** What only Shifting keeps: tasks, work items and Epics, each open to the tasks of its own repository. */
+@Component
+class OwnItems
+        implements ItemReader
+{
+    private static final Pattern NAME = Pattern.compile("\\b(?:task|work|epic):[\\w.:-]*\\w");
+
+    private final AgentTaskStore tasks;
+    private final TaskRequests requests;
+    private final WorkItemStore workItems;
+    private final EpicStore epics;
+    private final AgendaReader agenda;
+    private final RelatedWorkspaceWork splits;
+    private final TaskPullRequestOwnership ownership;
+    private final RepositoryIssueStore issues;
+    private final WorkLinkStore links;
+
+    OwnItems(AgentTaskStore tasks, TaskRequests requests, WorkItemStore workItems, EpicStore epics, AgendaReader agenda, RelatedWorkspaceWork splits,
+            TaskPullRequestOwnership ownership, RepositoryIssueStore issues, WorkLinkStore links)
+    {
+        this.tasks = requireNonNull(tasks, "tasks is null");
+        this.requests = requireNonNull(requests, "requests is null");
+        this.workItems = requireNonNull(workItems, "workItems is null");
+        this.epics = requireNonNull(epics, "epics is null");
+        this.agenda = requireNonNull(agenda, "agenda is null");
+        this.splits = requireNonNull(splits, "splits is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
+        this.issues = requireNonNull(issues, "issues is null");
+        this.links = requireNonNull(links, "links is null");
+    }
+
+    @Override
+    public Optional<String> name(Viewer viewer, String asked)
+    {
+        if (!NAME.matcher(asked).matches()) {
+            return Optional.empty();
+        }
+        if (about(viewer, asked).isEmpty()) {
+            throw new ItemUnavailableException("no longer kept, or not of this repository");
+        }
+        return Optional.of(asked);
+    }
+
+    @Override
+    public List<String> named(Viewer viewer, String text, Optional<String> home)
+    {
+        return NAME.matcher(text).results().map(MatchResult::group).filter(name -> about(viewer, name).isPresent()).distinct().collect(toImmutableList());
+    }
+
+    @Override
+    public Optional<String> closed(Viewer viewer, String name)
+    {
+        return isPrivate(viewer, name) ? given(viewer, name).closed(names(name)) : Optional.empty();
+    }
+
+    @Override
+    public Optional<String> line(Viewer viewer, String name)
+    {
+        return about(viewer, name);
+    }
+
+    /** Its title, kind and state, when it is of the task's own repository. */
+    private Optional<String> about(Viewer viewer, String name)
+    {
+        String id = AgendaRefs.id(name);
+        return switch (AgendaRefs.kind(name)) {
+            case TASK -> task(viewer, id).map(task -> quoted(task.title()) + " · " + state(task));
+            case WORK -> work(viewer, id).map(item -> quoted(item.title()) + " · " + state(item));
+            case EPIC -> epicSource(viewer, id).map(source -> quoted(source.title()) + " · Epic");
+            default -> Optional.empty();
+        };
+    }
+
+    private Optional<AgendaReader.EpicSource> epicSource(Viewer viewer, String id)
+    {
+        try {
+            return agenda.epicSource(viewer.workspace(), id);
+        }
+        catch (IllegalArgumentException notAnEpic) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public Item read(Viewer viewer, String name)
+    {
+        if (isPrivate(viewer, name)) {
+            given(viewer, name).check(name, names(name));
+        }
+        String id = AgendaRefs.id(name);
+        return switch (AgendaRefs.kind(name)) {
+            case TASK -> task(viewer, name, task(viewer, id).orElseThrow());
+            case WORK -> work(viewer, name, work(viewer, id).orElseThrow());
+            default -> epic(viewer, name, id);
+        };
+    }
+
+    /**
+     * Whether a task whose repository is public must be given it: the user's own text and order, and what another task answered that was given
+     * something private.
+     */
+    private boolean isPrivate(Viewer viewer, String name)
+    {
+        String id = AgendaRefs.id(name);
+        return viewer.guarded() && switch (AgendaRefs.kind(name)) {
+            case TASK -> task(viewer, id).filter(other -> !other.id().equals(viewer.task().id())).filter(viewer.gate()::holds).isPresent();
+            case WORK -> work(viewer, id).filter(item -> viewer.gate().open(viewer.task(), item)).isEmpty();
+            // Its order is the user's, also when everyone reads the issue it is.
+            default -> EpicSources.localId(id).flatMap(local -> work(viewer, local)).filter(item -> viewer.gate().made(viewer.task(), item)).isEmpty();
+        };
+    }
+
+    /** The task came with its own work item, that item's Epic and the Epic's other work, so nobody needs to name them. */
+    private Viewer given(Viewer viewer, String name)
+    {
+        return own(viewer, AgendaRefs.id(name)) ? viewer.following(ImmutableSet.of(name.toLowerCase(Locale.ROOT))) : viewer;
+    }
+
+    private static List<String> names(String name)
+    {
+        String id = AgendaRefs.id(name);
+        return switch (AgendaRefs.kind(name)) {
+            case TASK -> ImmutableList.of(name, WorkLink.task(id));
+            case WORK -> ImmutableList.of(name, id, WorkLink.work(id));
+            default -> ImmutableList.of(name, id);
+        };
+    }
+
+    private boolean own(Viewer viewer, String id)
+    {
+        return workItems.findByIdentity(WorkLink.task(viewer.task().id().toString())).filter(item -> item.id().equals(id) || item.epicId().equals(Optional.of(id))
+                || item.epicId().isPresent() && work(viewer, id).filter(other -> other.epicId().equals(item.epicId())).isPresent()).isPresent();
+    }
+
+    private Item task(Viewer viewer, String name, AgentTask task)
+    {
+        List<TaskRequests.Request> said = said(task);
+        // A split or a rule starts a task without any words of the user's.
+        Optional<String> asked = said.stream().findFirst().map(TaskRequests.Request::message)
+                .map(message -> message.words().isBlank() ? "It was started with:\n" + ItemText.said(message.text()) : "The user asked:\n" + ItemText.said(message.words()));
+        // A task whose log is gone still has its final answer.
+        Optional<String> answer = said.stream().flatMap(request -> request.answer().stream()).reduce((_, later) -> later)
+                .or(() -> task.summary().map(TaskSummary::finalResponse).filter(text -> !text.isBlank()));
+        String text = Stream.of(asked, answer.map(last -> "The agent's last answer:\n" + ItemText.said(last))).flatMap(Optional::stream).collect(joining("\n\n"));
+        String key = WorkLink.task(task.id().toString());
+        ImmutableList.Builder<Item.Link> found = ImmutableList.builder();
+        // One without a saved link.
+        ownership.linkedPullRequest(task).ifPresent(pull -> found.add(new Item.Link("Pull requests", HostedItems.name(viewer, pull.repo(), true, pull.number()))));
+        workItems.findByIdentity(key).ifPresent(item -> {
+            found.add(new Item.Link("Work item", AgendaRefs.work(item.id())));
+            item.epicId().ifPresent(epic -> found.add(new Item.Link("Epic", AgendaRefs.epic(epic))));
+        });
+        splits.started(task).forEach(other -> found.add(new Item.Link("Started", AgendaRefs.task(other.id().toString()))));
+        return new Item(key, name, task.title(), state(task), "read now", viewer.gate().holds(task), ImmutableSet.of(), Optional.of(viewer.repository()), ImmutableList.of(), text,
+                said.reversed().stream().map(OwnItems::told).filter(exchange -> !exchange.isEmpty()).collect(toImmutableList()), found.build(), ImmutableList.of());
+    }
+
+    private List<TaskRequests.Request> said(AgentTask task)
+    {
+        try {
+            return requests.read(task.id());
+        }
+        catch (AgentStorageException e) {
+            return ImmutableList.of();
+        }
+    }
+
+    private static String told(TaskRequests.Request request)
+    {
+        String words = request.message().words();
+        return words.isBlank() && request.answer().isEmpty() ? ""
+                : time(request.at()) + (words.isBlank() ? "" : "\nThe user:\n" + ItemText.said(words)) + request.answer().map(answer -> "\nThe agent:\n" + ItemText.said(answer))
+                        .orElse("");
+    }
+
+    private Item work(Viewer viewer, String name, WorkItem item)
+    {
+        ImmutableList.Builder<Item.Link> found = ImmutableList.builder();
+        item.epicId().ifPresent(epic -> found.add(new Item.Link("Epic", AgendaRefs.epic(epic))));
+        item.blockedBy().forEach(id -> found.add(new Item.Link("Waits on", AgendaRefs.work(id))));
+        item.links().stream().map(WorkItemLink::reference).forEach(link -> found.add(new Item.Link("Belongs to it", name(viewer, link))));
+        item.contextLinks().forEach(link -> found.add(new Item.Link("Links to", name(viewer, link))));
+        // One that everyone may read leads nowhere, though the user may have tied private work to it.
+        boolean restricted = (own(viewer, item.id()) || isPrivate(viewer, name)) && !byAgent(item.id());
+        return new Item(WorkLink.work(item.id()), name, item.title(), state(item), "read now", restricted, ImmutableSet.of(), Optional.of(viewer.repository()),
+                ImmutableList.of(), item.acceptanceCriteria(), ImmutableList.of(), found.build(), ImmutableList.of());
+    }
+
+    /** The Epic with its work in the user's order. Its own text is its source's, which opens like any other item. */
+    private Item epic(Viewer viewer, String name, String epicId)
+    {
+        ImmutableList.Builder<Item.Link> found = ImmutableList.builder();
+        AgendaReader.EpicSource source = epicSource(viewer, epicId).orElseThrow();
+        source(source).ifPresent(link -> found.add(new Item.Link("Its own text", link)));
+        Optional<Epic> epic = epics.find(epicId).filter(known -> known.workspaceId().equals(viewer.workspaceId()));
+        workItems.list(viewer.workspaceId()).stream().filter(item -> item.epicId().equals(Optional.of(epicId)))
+                .sorted(Comparator.comparingLong(WorkItem::epicRank).thenComparing(WorkItem::createdAt)).forEach(item -> found.add(new Item.Link("Work, in order",
+                        AgendaRefs.work(item.id()))));
+        epic.stream().flatMap(known -> known.unsynced().stream()).forEach(child -> found.add(new Item.Link("Parts without work here",
+                child.kind() == GoalItemKind.JIRA ? child.label() : child.key(),
+                Optional.of(quoted(child.title()) + (child.kind() == GoalItemKind.JIRA ? " · ticket, " : " · issue, ") + (child.closed() ? "closed as " : "") + child.status())
+                        // What is public of another repository is not known here.
+                        .filter(_ -> !viewer.guarded()))));
+        Optional<WorkItem> local = EpicSources.localId(epicId).flatMap(id -> work(viewer, id));
+        return new Item("EPIC:" + epicId, name, source.title(), epic.flatMap(Epic::concludedAt).map(at -> "Epic, concluded " + day(at)).orElse("Epic"), "read now",
+                // Anyone may have written an issue.
+                source.target().kind() != AgendaTarget.Kind.ISSUE && local.filter(item -> byAgent(item.id())).isEmpty(), ImmutableSet.of(), Optional.of(viewer.repository()),
+                epic.filter(Epic::childrenTruncated).map(_ -> "It has more parts than are here").stream().collect(toImmutableList()),
+                local.map(WorkItem::acceptanceCriteria).orElse(""), ImmutableList.of(), found.build(), ImmutableList.of());
+    }
+
+    /** Whether an agent wrote the work item down. It may link what anybody told that agent. */
+    private boolean byAgent(String id)
+    {
+        return links.from(WorkLink.work(id)).stream().anyMatch(link -> WorkLink.taskId(link.to()).isPresent());
+    }
+
+    private static Optional<String> source(AgendaReader.EpicSource source)
+    {
+        AgendaTarget target = source.target();
+        return switch (target.kind()) {
+            case ISSUE -> Optional.of(target.repo().orElseThrow() + "#" + target.number().orElseThrow());
+            // A ticket's title begins with its key.
+            case JIRA -> Optional.of(Splitter.on(' ').splitToList(source.title()).getFirst());
+            default -> Optional.empty();
+        };
+    }
+
+    private static String name(Viewer viewer, GoalItem link)
+    {
+        return switch (link.kind()) {
+            case TASK -> AgendaRefs.task(link.key());
+            case JIRA -> link.label();
+            case ISSUE -> link.key();
+            case PULL_REQUEST -> {
+                List<String> parts = Splitter.on('#').splitToList(link.key());
+                yield HostedItems.name(viewer, parts.getFirst(), true, parts.getLast());
+            }
+        };
+    }
+
+    /** What opens the other side of a context link: work kept here, or the ticket or issue that has none. */
+    private String name(Viewer viewer, WorkItemContextLink link)
+    {
+        String key = link.targetId();
+        return workItems.findByIdentity(key).or(() -> workItems.find(key)).map(other -> AgendaRefs.work(other.id()))
+                .or(() -> EpicSources.ticket(key).map(ticket -> AgendaRefs.jira(ticket.cloudId(), ticket.issueId())))
+                .or(() -> Optional.of(key).filter(target -> target.startsWith("ISSUE:"))
+                        .flatMap(target -> issues.findByRemoteId(viewer.binding().monitoredRepositoryId(), EpicSources.issueId(target)))
+                        .map(issue -> viewer.repository() + "#" + issue.number()))
+                // Anyone may have written the title of an issue, so it is no name.
+                .orElseGet(() -> quoted(link.title()));
+    }
+
+    /** A task of the same repository. Repairs and cherry-picks are for nobody else to read, but know themselves. */
+    private Optional<AgentTask> task(Viewer viewer, String id)
+    {
+        try {
+            return tasks.find(TaskId.valueOf(id)).filter(task -> task.id().equals(viewer.task().id())
+                    || task.interactive() && task.workspaceId().equals(Optional.of(viewer.workspaceId())));
+        }
+        catch (IllegalArgumentException notATask) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<WorkItem> work(Viewer viewer, String id)
+    {
+        return workItems.find(id).filter(item -> item.workspaceId().equals(viewer.workspaceId()));
+    }
+
+    private static String state(AgentTask task)
+    {
+        return "task, " + task.terminalAt().map(at -> "ended " + day(at)).orElse("open");
+    }
+
+    private static String state(WorkItem item)
+    {
+        return "work item, " + item.state().name().toLowerCase(Locale.ROOT);
+    }
+}

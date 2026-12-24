@@ -319,7 +319,8 @@ class TestContextHistoryReader
     private void preview(String state, boolean pullRequest, Instant updated)
     {
         when(issues.preview("workspace", NUMBER)).thenReturn(
-                new HostedIssuePreview("Issue title", "Issue body", "alice", ImmutableList.of(), updated, state, pullRequest, "https://github.com/owner/repo/issues/42", ""));
+                new HostedIssuePreview(7001, "Issue title", "Issue body", "alice", ImmutableList.of(), updated, state, pullRequest,
+                        "https://github.com/owner/repo/issues/42", "", false));
     }
 
     private static SelectedPullRequestDiffReader.Read diff(List<DiffFile> files)

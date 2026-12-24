@@ -78,7 +78,8 @@ public final class ReviewCommentReader
     /**
      * The unresolved review threads in the cached detail, each with its latest comment captured like {@link #find}'s.
      * Outdated threads are included and marked: a push that changes the commented lines outdates a thread without
-     * resolving it. A thread whose latest comment has no id or is over its budget is left out.
+     * resolving it. A thread whose latest comment has no id or is over its budget is left out, and so is one that only
+     * members of the project see.
      */
     List<ReviewThreadItem> openThreads(String repo, int number)
     {
@@ -90,7 +91,7 @@ public final class ReviewCommentReader
         ImmutableList.Builder<ReviewThreadItem> threads = ImmutableList.builder();
         for (PrTimelineEvent event : detail.get().timeline()) {
             PrTimelinePayload payload = event.payload();
-            if (!"review_thread".equals(event.event()) || payload.resolved() || payload.comments().isEmpty()) {
+            if (!"review_thread".equals(event.event()) || payload.resolved() || payload.internal() || payload.comments().isEmpty()) {
                 continue;
             }
             List<PrTimelineComment> thread = payload.comments();

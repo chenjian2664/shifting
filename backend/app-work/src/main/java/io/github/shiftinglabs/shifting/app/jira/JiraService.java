@@ -59,6 +59,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
+import static io.github.shiftinglabs.shifting.integration.jira.JiraText.unescape;
 import static java.util.Objects.requireNonNull;
 
 /** Application workflows and scheduling around the independently compiled Jira connector. */
@@ -382,9 +383,8 @@ public class JiraService
         issue.parent().ifPresent(parent -> linked.put(parent.key(), "parent"));
         links.forEach(link -> linked.putIfAbsent(link.issue().key(), link.relation()));
         Optional<String> site = host(issue.url());
-        Set<String> projects = Stream.concat(Stream.of(issue), cachedIssues(issue.connectionId(), issue.cloudId()).stream())
-                .map(ticket -> project(ticket.key())).collect(toImmutableSet());
-        MENTION.matcher(issue.body()).results()
+        Set<String> projects = ImmutableSet.<String>builder().add(project(issue.key())).addAll(client.projects(issue.connectionId(), issue.cloudId())).build();
+        MENTION.matcher(unescape(issue.body())).results()
                 .flatMap(mention -> mention.group(3) != null
                         ? Stream.of(mention.group(3)).filter(key -> projects.contains(project(key)))
                         : Stream.of(mention.group(2)).filter(key -> site.filter(mention.group(1)::equalsIgnoreCase).isPresent()))

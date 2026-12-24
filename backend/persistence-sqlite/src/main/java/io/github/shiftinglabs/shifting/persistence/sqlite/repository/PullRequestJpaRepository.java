@@ -71,6 +71,13 @@ public interface PullRequestJpaRepository
             + "AND (:search = '' OR LOWER(e.title) LIKE CONCAT('%', CONCAT(LOWER(:search), '%')) OR e.number = :number) ORDER BY e.mergedAt DESC, e.id DESC")
     List<PullRequestEntity> findMerged(@Param("repositoryId") long repositoryId, @Param("search") String search, @Param("number") Integer number, Pageable pageable);
 
+    // LIKE rules out nearly every text much faster than the exact pattern does.
+    @Query("SELECT e FROM PullRequestEntity e WHERE LOWER(e.title) LIKE :holds AND function('glob', :names, CONCAT(' ', LOWER(e.title), ' ')) = 1 "
+            + "OR LOWER(e.headRef) LIKE :holds AND function('glob', :names, CONCAT(' ', LOWER(e.headRef), ' ')) = 1 "
+            + "OR EXISTS (SELECT d.prId FROM PrDetailEntity d WHERE d.prId = e.id AND LOWER(d.body) LIKE :holds "
+            + "AND function('glob', :names, CONCAT(' ', LOWER(d.body), ' ')) = 1) ORDER BY e.updatedAt DESC, e.id DESC")
+    List<PullRequestEntity> findNaming(@Param("holds") String holds, @Param("names") String names, Pageable pageable);
+
     List<PullRequestEntity> findByMergedAtGreaterThanEqualAndMergedAtLessThanOrderByMergedAtAsc(Instant from, Instant to);
 
     @Query("SELECT e.repo AS repo, e.number AS number, e.commentCount AS comments, e.additions AS additions, e.deletions AS deletions "

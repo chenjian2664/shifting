@@ -51,8 +51,8 @@ class TestRepoControllerIssuePreview
         when(credentials.resolveGitHubToken()).thenReturn("pat");
         when(gitHub.fetchIssuePreview("pat", RepoRef.of("owner", "repository"), 30611))
                 .thenReturn(new HostedIssuePreview(
-                        "Kerberos container times out", "Details", "alice", ImmutableList.of("bug"), Instant.parse("2026-08-21T00:00:00Z"), "closed", false,
-                        "https://github.com/owner/repository/issues/30611", ""));
+                        7001, "Kerberos container times out", "Details", "alice", ImmutableList.of("bug"), Instant.parse("2026-08-21T00:00:00Z"), "closed", false,
+                        "https://github.com/owner/repository/issues/30611", "", false));
 
         standaloneSetup(controller).build().perform(get("/api/repos/owner/repository/issues/30611/preview"))
                 .andExpect(status().isOk())

@@ -669,10 +669,15 @@ class TestReviewTools
                 new PrTimelineComment(52L, "author", null, false, NOW, replyBody, null, 7L, 51L, ImmutableList.of()));
         PullRequestDetail.ActivityItem thread = new PullRequestDetail.ActivityItem("reviewer", "review_thread", NOW, null, 51L,
                 PrTimelinePayload.builder().path(DIFF_PATH).line(2).side("RIGHT").resolved(true).outdated(true).comments(comments).build());
+        // Only members of a GitLab project see this one.
+        PullRequestDetail.ActivityItem note = new PullRequestDetail.ActivityItem("reviewer", "review_thread", NOW, null, 61L,
+                PrTimelinePayload.builder().state(PrTimelinePayload.INTERNAL).comments(comments).build());
         when(selectedPullRequests.read(WORKSPACE_ID, REPO, 42, SelectedPullRequestReader.Section.TIMELINE))
-                .thenReturn(selected(pullRequestDetail(42, "Metadata", ImmutableList.of(thread), ImmutableList.of(), ImmutableList.of()), Optional.of(HEAD_SHA), false));
+                .thenReturn(selected(pullRequestDetail(42, "Metadata", ImmutableList.of(thread, note), ImmutableList.of(), ImmutableList.of()), Optional.of(HEAD_SHA), false));
 
         JsonNode timeline = call("review_get_context", ImmutableMap.of("kind", "timeline"));
+        assertThat(timeline.path("items")).hasSize(1);
+        assertThat(call("review_get_context", ImmutableMap.of("kind", "thread", "threadId", "61")).at("/error/field").asText()).isEqualTo("threadId");
         assertThat(timeline.at("/items/0/threadId").asText()).isEqualTo("51");
         assertThat(timeline.at("/items/0/commentCount").asInt()).isEqualTo(2);
         assertThat(timeline.at("/items/0/body").asText()).startsWith("Please preserve both paths.");
@@ -1104,8 +1109,8 @@ class TestReviewTools
     void uncachedIssueUsesOnlyTheExactSelectedPreview()
     {
         when(issues.preview(WORKSPACE_ID, 42))
-                .thenReturn(new HostedIssuePreview("Closed issue", "Retained limitation", "alice", ImmutableList.of("bug"), NOW, "closed", false,
-                        "https://github.com/acme/widgets/issues/42", ""));
+                .thenReturn(new HostedIssuePreview(7001, "Closed issue", "Retained limitation", "alice", ImmutableList.of("bug"), NOW, "closed", false,
+                        "https://github.com/acme/widgets/issues/42", "", false));
 
         JsonNode context = call("review_get_context", ImmutableMap.of("kind", "issue", "number", 42));
 

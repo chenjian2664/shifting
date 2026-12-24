@@ -40,6 +40,8 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
         CAME_FROM,
         /** The task opened the pull request, was started on it, or has it on its branch. */
         WORKS_ON,
+        /** The task's agent opened the other thing. */
+        READ,
     }
 
     public WorkLink
