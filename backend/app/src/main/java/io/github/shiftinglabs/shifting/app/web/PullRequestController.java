@@ -167,7 +167,7 @@ public class PullRequestController
             @RequestParam(value = "preview", defaultValue = "false") boolean preview, PullRequestRoute route)
     {
         PullRequestRead read = pullRequests.prepareRead(route, repo, number);
-        return preview ? pullRequests.getPullRequestDetail(read) : pullRequests.openPullRequestDetail(read);
+        return preview ? pullRequests.previewPullRequestDetail(read) : pullRequests.openPullRequestDetail(read);
     }
 
     @PostMapping("/prs/detail/refresh")

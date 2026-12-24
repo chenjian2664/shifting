@@ -152,6 +152,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -3005,6 +3006,69 @@ class TestPullRequestService
         assertThat(result.body()).isEqualTo("body");
         verify(service).refreshPullRequestDetailFromRemote(route);
         verify(detailStore).find(12L);
+    }
+
+    @Test
+    void aFirstPreviewDoesNotWaitForTheDiffWhichOpeningReadsOnce()
+    {
+        cacheDetail(null, PrDetailFreshness.unknown());
+        PullRequestRef ref = PullRequestRef.of("owner", "repo", 7);
+        AtomicBoolean diffStored = new AtomicBoolean();
+        when(diffStore.defaultDiffValidated(12L, "base", "head")).thenAnswer(invocation -> diffStored.get());
+        doAnswer(invocation -> {
+            diffStored.set(true);
+            return null;
+        }).when(diffStore).saveDefault(eq(12L), any(), any());
+        when(requests.refresh(eq(session), eq(20L), eq(7), anyBoolean())).thenReturn(snapshot(pullRequest()));
+        when(actions.refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq("head"), anyList(), any(), any()))
+                .thenReturn(new PrCheckRunsFetch(ImmutableList.of(), Optional.empty(), Optional.empty()));
+        when(gitHub.fetchPrDiffFiles(eq("pat"), eq(ref), anyList(), any())).thenReturn(new ConditionalList<>(Optional.of(ImmutableList.of()), Optional.empty()));
+        when(gitHub.fetchPrDiffCommits(eq("pat"), eq(ref), anyList(), any())).thenReturn(new ConditionalList<>(Optional.of(ImmutableList.of()), Optional.empty()));
+        PullRequestRead route = service.prepareRead("owner/repo", 7);
+
+        assertThat(service.previewPullRequestDetail(route).body()).isEqualTo("body");
+
+        verify(gitHub).fetchPrIssueComments("pat", ref);
+        verify(gitHub, never()).fetchPrDiffFiles(anyString(), any(), anyList(), any());
+
+        // As the page does: what is stored, then a refresh for having been opened, then one while it stays open.
+        service.openPullRequestDetail(route);
+        service.refreshOpenedPullRequestDetailFromRemote(route);
+        service.refreshPullRequestDetailFromRemote(route);
+
+        verify(gitHub).fetchPrDiffFiles(eq("pat"), eq(ref), anyList(), any());
+        verify(gitHub).fetchPrIssueComments("pat", ref);
+    }
+
+    @Test
+    void readsTwoFirstPreviewsAtATimeWhileAStoredOneNeverWaits()
+            throws Exception
+    {
+        cacheDetail(stored(), freshTimes());
+        Semaphore asked = new Semaphore(0);
+        CountDownLatch release = new CountDownLatch(1);
+        when(requests.refresh(eq(session), eq(20L), anyInt(), eq(false))).thenAnswer(invocation -> {
+            asked.release();
+            assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            throw new HostingFailure(HostingFailure.Kind.UNAVAILABLE, "Offline");
+        });
+        List<Thread> cards = IntStream.of(21, 22, 23)
+                .mapToObj(number -> Thread.ofVirtual().start(() -> catchThrowable(() -> service.previewPullRequestDetail(read(PullRequestRef.of("owner", "repo", number))))))
+                .toList();
+        try {
+            assertThat(asked.tryAcquire(2, 5, TimeUnit.SECONDS)).isTrue();
+            assertThat(asked.tryAcquire(200, TimeUnit.MILLISECONDS)).isFalse();
+
+            assertThat(service.previewPullRequestDetail(read(PullRequestRef.of("owner", "repo", 7))).body()).isEqualTo("body");
+        }
+        finally {
+            release.countDown();
+            for (Thread card : cards) {
+                card.join(5000);
+            }
+        }
+        // A failed read lets the next one in too.
+        assertThat(asked.tryAcquire()).isTrue();
     }
 
     @Test

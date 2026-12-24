@@ -144,7 +144,7 @@ class TestPullRequestRefreshControllers
             throws Exception
     {
         PullRequestService pullRequests = pullRequests();
-        when(pullRequests.getPullRequestDetail(read("owner/repo", 7))).thenReturn(detail());
+        when(pullRequests.previewPullRequestDetail(read("owner/repo", 7))).thenReturn(detail());
         when(pullRequests.openPullRequestDetail(read("owner/repo", 7))).thenReturn(detail());
 
         routed(new PullRequestController(pullRequests, mock(PullRequestRefreshService.class))).build()
@@ -153,7 +153,7 @@ class TestPullRequestRefreshControllers
 
         verify(pullRequests).prepareRead(PullRequestRoute.of(null, null), "owner/repo", 7);
         if (preview) {
-            verify(pullRequests).getPullRequestDetail(read("owner/repo", 7));
+            verify(pullRequests).previewPullRequestDetail(read("owner/repo", 7));
         }
         else {
             verify(pullRequests).openPullRequestDetail(read("owner/repo", 7));

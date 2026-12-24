@@ -99,6 +99,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -134,6 +135,7 @@ public class PullRequestService
     // The tables the rows of that list come from.
     private static final List<String> CANDIDATE_TABLES = ImmutableList.of("pull_requests", "pr_view_state", "watched_repo_workspaces");
     private final Map<DetailKey, DetailWork> detailRefreshes = new ConcurrentHashMap<>();
+    private final Semaphore firstPreviews = new Semaphore(2, true);
     private final StoredFacts<String> authorAvatars;
     private final StoredFacts<String> headShas;
     private final StoredFacts<PrActivitySummary> latestActivities;
@@ -810,6 +812,23 @@ public class PullRequestService
     }
 
     /**
+     * The detail for a link's card: a first read answers before anything reads the diff, and nothing dates the viewer's last look. A pasted
+     * list asks for many at once; two are read at a time, so its first cards show early rather than all of them at the end.
+     */
+    public PullRequestDetail previewPullRequestDetail(PullRequestRead route)
+    {
+        return findPullRequestDetail(route).orElseGet(() -> {
+            firstPreviews.acquireUninterruptibly();
+            try {
+                return refreshDetailOnce(route, RefreshPolicy.preview()).detail();
+            }
+            finally {
+                firstPreviews.release();
+            }
+        });
+    }
+
+    /**
      * Captures account and repository identity once before reading desktop projections. A stored request the desktop sign-in does not read,
      * such as a GitLab merge request, opens the way Needs attention opens it; any other request reads through the desktop sign-in.
      */
@@ -1108,9 +1127,9 @@ public class PullRequestService
         Stream.of(stored.timelineComplete() ? attentionActivityAt(stored.timeline(), login) : Optional.<Instant>empty(), describedAt)
                 .flatMap(Optional::stream).filter(Objects::nonNull).max(Comparator.naturalOrder())
                 .ifPresent(at -> store.observeAttentionActivity(current.id(), at));
-        // Patches are most of what a pull request downloads, so a warm pass keeps them only for the viewer's own work; opening another
-        // pull request, or starting a review of it, reads its diff then.
-        if ((!policy.checksOnly() || missing) && (!policy.warm() || PullRequestDiscoverySync.viewersWork(current))
+        // Patches are most of what a pull request downloads, so a preview reads none and a warm pass keeps them only for the viewer's own
+        // work; opening another pull request, or starting a review of it, reads its diff then.
+        if (policy.diff() && (!policy.checksOnly() || missing) && (!policy.warm() || PullRequestDiscoverySync.viewersWork(current))
                 && (policy.force() || !snapshots.defaultDiffMatches(current.id(), detail.raw()))) {
             syncDiffQuietly(route, current);
         }

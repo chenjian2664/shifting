@@ -17,7 +17,7 @@ import java.time.Duration;
 
 import static java.util.Objects.requireNonNull;
 
-record RefreshPolicy(Duration freshness, Duration discussionFreshness, boolean checksOnly, boolean force, boolean warm)
+record RefreshPolicy(Duration freshness, Duration discussionFreshness, boolean checksOnly, boolean force, boolean warm, boolean diff)
 {
     RefreshPolicy
     {
@@ -27,27 +27,33 @@ record RefreshPolicy(Duration freshness, Duration discussionFreshness, boolean c
 
     static RefreshPolicy detail()
     {
-        return new RefreshPolicy(Duration.ofSeconds(60), Duration.ofMinutes(30), false, false, false);
+        return new RefreshPolicy(Duration.ofSeconds(60), Duration.ofMinutes(30), false, false, false, true);
+    }
+
+    /** For a link's card, which shows no diff and so doesn't wait for it; opening the pull request reads it. */
+    static RefreshPolicy preview()
+    {
+        return new RefreshPolicy(Duration.ofSeconds(60), Duration.ofMinutes(30), false, false, false, false);
     }
 
     static RefreshPolicy background(Duration freshness)
     {
-        return new RefreshPolicy(freshness, Duration.ofMinutes(30), false, false, true);
+        return new RefreshPolicy(freshness, Duration.ofMinutes(30), false, false, true, true);
     }
 
     static RefreshPolicy opened()
     {
-        return new RefreshPolicy(Duration.ofSeconds(60), Duration.ofSeconds(60), false, false, false);
+        return new RefreshPolicy(Duration.ofSeconds(60), Duration.ofSeconds(60), false, false, false, true);
     }
 
     static RefreshPolicy checks()
     {
-        return new RefreshPolicy(Duration.ofSeconds(30), Duration.ofMinutes(30), true, false, false);
+        return new RefreshPolicy(Duration.ofSeconds(30), Duration.ofMinutes(30), true, false, false, true);
     }
 
     static RefreshPolicy forced()
     {
-        return new RefreshPolicy(Duration.ZERO, Duration.ZERO, false, true, false);
+        return new RefreshPolicy(Duration.ZERO, Duration.ZERO, false, true, false, true);
     }
 
     boolean canReuse(RefreshPolicy running)
@@ -55,6 +61,7 @@ record RefreshPolicy(Duration freshness, Duration discussionFreshness, boolean c
         return (!force || running.force())
                 && (checksOnly || !running.checksOnly())
                 && (warm || !running.warm())
+                && (!diff || running.diff())
                 && freshness.compareTo(running.freshness()) >= 0
                 && (checksOnly || discussionFreshness.compareTo(running.discussionFreshness()) >= 0);
     }
