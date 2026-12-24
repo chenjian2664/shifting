@@ -278,9 +278,9 @@ struct ChatTalk<Header: View, Instead: View>: View {
           }
           ForEach(under == nil ? rows : Array(rows.dropFirst()), id: \.key) { message($0, byID, me: me) }
           Color.clear.frame(height: 12).id(ConversationColumn.end)
-            .onGeometryChange(for: End.self) { proxy in
-              proxy.bounds(of: .scrollView).map { End(near: $0.maxY > -80, far: $0.maxY < -$0.height) } ?? End()
-            } action: { end = $0 }
+            .onGeometryChange(for: CGRect?.self) { $0.bounds(of: .scrollView) } action: { shown in
+              end = shown.map { End(near: $0.maxY > -80, far: $0.maxY < -$0.height) } ?? End()
+            }
         }
         .padding(.horizontal, 16)
       }
@@ -537,7 +537,9 @@ struct ChatTalk<Header: View, Instead: View>: View {
         Color.clear.frame(height: 1)
       }
     }
-    .onGeometryChange(for: Bool.self) { proxy in proxy.bounds(of: .scrollView).map { $0.minY < 40 } ?? false } action: { reached = $0 }
+    // Where it is, not whether it shows: on a busy iPhone SwiftUI may take a yes or no that changed back and forth for one it told, and
+    // not tell it later either. A place is another one as soon as anything moves.
+    .onGeometryChange(for: CGRect?.self) { $0.bounds(of: .scrollView) } action: { shown in reached = shown.map { $0.minY < 40 } ?? false }
     .onChange(of: reached && older) { _, asks in
       if asks, let conversation, let first {
         // Those of a memo that came for a search only have to be drawn, but for the ones that show nothing.

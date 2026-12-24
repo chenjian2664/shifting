@@ -1127,32 +1127,87 @@ struct ChatsTests {
   /// The chat as its screen shows it, kept up with the messages that come.
   private struct Shown: View {
     @Environment(Chats.self) private var chats
+    @Environment(Shell.self) private var shell
     let conversation: UUID
+    /// From the list, as with a tap on its row.
+    let slides: Bool
 
     var body: some View {
-      ChatTalk(conversation: chats.state.conversations[conversation], empty: "", prompt: "", deleting: "") {} instead: {}
+      @Bindable var shell = shell
+      if slides {
+        NavigationStack(path: $shell.chatsPath) {
+          ChatsHome().inTab().navigationDestination(for: ChatsRoute.self) { ChatsHome.page($0).inTab() }
+        }
+        .task {
+          try? await Task.sleep(for: .milliseconds(300))
+          shell.area = .chats
+          shell.push(ChatsRoute.chat(conversation))
+        }
+      } else {
+        ChatTalk(conversation: chats.state.conversations[conversation], empty: "", prompt: "", deleting: "") {} instead: {}
+      }
     }
   }
 
   /// On screen until the window goes.
-  private func show(_ conversation: UUID, _ chats: Chats, _ companion: CompanionServer) throws -> (window: UIWindow, view: UIView) {
+  private func show(_ conversation: UUID, _ chats: Chats, _ companion: CompanionServer, slides: Bool = false) throws -> (window: UIWindow, view: UIView) {
     let store = try AppStore(defaults: #require(UserDefaults(suiteName: "chats-\(UUID())")), recentFile: nil)
     let sync = CompanionSyncService(isEnabled: false)
     sync.enterSample(store: store, board: .answered)
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
-    let host = UIHostingController(rootView: Shown(conversation: conversation).environment(chats).environment(store).environment(sync).environment(companion).environment(Shell()).environment(Overlays())
+    let host = UIHostingController(rootView: Shown(conversation: conversation, slides: slides).environment(chats).environment(store).environment(sync).environment(companion).environment(Shell()).environment(Overlays())
       .environment(HomeMemory()).environment(Talk()))
     window.rootViewController = host
     window.isHidden = false
     return (window, host.view)
   }
 
-  private func scroll(in view: UIView) -> UIScrollView? {
-    if let scroll = view as? UIScrollView, !(view is UITextView) {
+  private func scroll(in view: UIView, taller least: CGFloat = 0) -> UIScrollView? {
+    if let scroll = view as? UIScrollView, !(view is UITextView), scroll.contentSize.height >= least {
       return scroll
     }
-    return view.subviews.lazy.compactMap { scroll(in: $0) }.first
+    return view.subviews.lazy.compactMap { scroll(in: $0, taller: least) }.first
+  }
+
+  /// Messages of Sam's, as one page of the chat.
+  private func lines(_ numbers: Range<Int>, _ rest: String) -> String {
+    let messages = numbers.map { #"{"id":"\#(id($0))","number":\#($0),"change":\#($0),"from":{"id":1003,"login":"sam-example"},"text":"Message \#($0)","reaches":[],"sentAt":1,"deleted":false,"reactions":[]}"# }
+    return #"{"type":"chat","frame":{"kind":"messages","conversation":"\#(talk)",\#(rest),"messages":[\#(messages.joined(separator: ","))]}}"#
+  }
+
+  /// On a busy iPhone too: one whose top counts as scrolled up to asks for the page before, which then holds the top in place.
+  @Test func aChatOpenedFromTheListShowsItsNewestMessage() async throws {
+    let (chats, companion, servers) = try await connect()
+    try await eventually { servers.all.count == 1 }
+    let server = servers.all[0]
+    try welcome(server)
+    [Self.state, Self.opened, lines(251 ..< 301, #""gap":true"#), Self.caughtUp].forEach(server.deliver)
+    try await eventually { chats.state.caughtUp }
+    await OnScreen.take()
+    defer { OnScreen.free() }
+    let busy = Task {
+      while !Task.isCancelled {
+        Self.blocks(for: 0.04)
+        try? await Task.sleep(for: .milliseconds(4))
+      }
+    }
+    defer { busy.cancel() }
+    let (window, shown) = try show(talk, chats, companion, slides: true)
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+    }
+    try await Task.sleep(for: .milliseconds(1800))
+    let view = try #require(scroll(in: shown, taller: 1000))
+    let left = view.contentSize.height + view.adjustedContentInset.bottom - view.bounds.maxY
+    #expect(left < 2, "\(left) points above the newest message")
+    #expect(asked(server).allSatisfy { !$0.contains(#""kind":"older""#) }, "Nobody scrolled up")
+  }
+
+  /// As other work on the main thread does.
+  private static func blocks(for seconds: TimeInterval) {
+    Thread.sleep(forTimeInterval: seconds)
   }
 
   /// Going back down from the first message shows the newest ones with their top on screen for a moment, which asked for the page
@@ -1162,18 +1217,14 @@ struct ChatsTests {
     try await eventually { servers.all.count == 1 }
     let server = servers.all[0]
     try welcome(server)
-    func page(_ numbers: Range<Int>, _ rest: String) -> String {
-      let messages = numbers.map { #"{"id":"\#(id($0))","number":\#($0),"change":\#($0),"from":{"id":1003,"login":"sam-example"},"text":"Message \#($0)","reaches":[],"sentAt":1,"deleted":false,"reactions":[]}"# }
-      return #"{"type":"chat","frame":{"kind":"messages","conversation":"\#(talk)",\#(rest),"messages":[\#(messages.joined(separator: ","))]}}"#
-    }
-    [Self.state, Self.opened, page(251 ..< 301, #""gap":true"#), Self.caughtUp].forEach(server.deliver)
+    [Self.state, Self.opened, lines(251 ..< 301, #""gap":true"#), Self.caughtUp].forEach(server.deliver)
     try await eventually { chats.state.caughtUp }
     var answered = 0
     let answers = Task {
       while !Task.isCancelled {
         let older = asked(server).compactMap { $0.firstMatch(of: /"before":(\d+)/).flatMap { Int($0.1) } }
         for before in older.dropFirst(answered) {
-          server.deliver(page(max(1, before - 50) ..< before, #""gap":false,"before":\#(before)"#))
+          server.deliver(lines(max(1, before - 50) ..< before, #""gap":false,"before":\#(before)"#))
         }
         answered = older.count
         try? await Task.sleep(for: .milliseconds(5))
