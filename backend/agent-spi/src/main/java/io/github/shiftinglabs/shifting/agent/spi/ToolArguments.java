@@ -22,9 +22,11 @@ import com.google.common.collect.Streams;
 
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
 
 /** The JSON arguments an agent passes a native or MCP tool. Each tool words its own refusal, which the agent reads to fix its call. */
 public final class ToolArguments
@@ -56,11 +58,22 @@ public final class ToolArguments
         return object(arguments).orElseThrow(() -> new IllegalArgumentException(refusal));
     }
 
+    /** What a tool reads from its arguments. When it refuses them, the agent hears why, so it can call again. */
+    public static <T> T read(String tool, Supplier<T> arguments)
+    {
+        try {
+            return arguments.get();
+        }
+        catch (IllegalArgumentException refused) {
+            throw new IllegalArgumentException("Invalid " + tool + " arguments: " + message(refused), refused);
+        }
+    }
+
     /** Refuses arguments that are not exactly these. */
     public static void checkFields(JsonNode arguments, Set<String> fields)
     {
-        checkArgument(arguments.size() == fields.size(), "arguments do not match the tool schema");
         fields.forEach(field -> checkArgument(arguments.has(field), "missing argument: %s", field));
+        arguments.fieldNames().forEachRemaining(field -> checkArgument(fields.contains(field), "unknown argument: %s", field));
     }
 
     public static String text(JsonNode arguments, String field, int maximumCharacters)

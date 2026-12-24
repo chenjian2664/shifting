@@ -45,6 +45,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.checkFields;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.optionalText;
+import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.read;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.require;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.text;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.json;
@@ -221,7 +222,7 @@ public class DevelopmentTools
     {
         return Tool.withSchema(DevelopmentResultTool.TOOL_NAME, REPORT_DESCRIPTION, json(DevelopmentResultTool.schema(started.replies())), arguments -> {
             Running now = current(started, "Development reporting is unavailable for this turn");
-            DevelopmentResultReport report = checked(DevelopmentResultTool.TOOL_NAME, () -> DevelopmentResultTool.parse(require(arguments), now.replies()));
+            DevelopmentResultReport report = read(DevelopmentResultTool.TOOL_NAME, () -> DevelopmentResultTool.parse(require(arguments), now.replies()));
             return DevelopmentResultTool.receipt(now.turn().id().toString(), report);
         });
     }
@@ -231,12 +232,13 @@ public class DevelopmentTools
         return Tool.withSchema(RENAME_TOOL_NAME, RENAME_DESCRIPTION, RENAME_SCHEMA, arguments -> {
             Running now = current(started, NAMING_UNAVAILABLE);
             checkState(nameable(now), NAMING_UNAVAILABLE);
-            Supplier<String> rename = checked(RENAME_TOOL_NAME, () -> {
+            Supplier<String> rename = read(RENAME_TOOL_NAME, () -> {
                 JsonNode input = require(arguments);
                 checkFields(input, input.has("branch") ? ImmutableSet.of("title", "branch") : ImmutableSet.of("title"));
                 String title = text(input, "title", TaskTitles.MAX_LENGTH);
                 Optional<String> branch = input.has("branch") ? Optional.of(text(input, "branch", 64)) : Optional.empty();
-                checkArgument(branch.stream().allMatch(value -> value.matches("[a-z][a-z0-9]*(?:-[a-z0-9]+)+")), "Expected a descriptive branch suffix");
+                checkArgument(branch.stream().allMatch(value -> value.matches("[a-z][a-z0-9]*(?:-[a-z0-9]+)+")),
+                        "branch must be lowercase words joined by hyphens, without a prefix, such as retry-failed-uploads");
                 return () -> names.getObject().rename(now.task().id(), now.turn().id(), title, branch);
             });
             return naming("Task naming was refused", rename);
@@ -247,27 +249,16 @@ public class DevelopmentTools
     private Tool publish(String taskId)
     {
         return Tool.withSchema(PUBLISH_TOOL_NAME, PUBLISH_DESCRIPTION, PUBLISH_SCHEMA, arguments -> {
-            Supplier<String> publish = checked(PUBLISH_TOOL_NAME, () -> {
+            Supplier<String> publish = read(PUBLISH_TOOL_NAME, () -> {
                 JsonNode input = require(arguments);
                 checkFields(input, ImmutableSet.of("title", "body"));
                 String title = text(input, "title", MAXIMUM_TITLE_CHARACTERS);
                 String body = optionalText(input, "body").orElseThrow();
-                checkArgument(body.length() <= MAXIMUM_BODY_CHARACTERS, "body is too long");
+                checkArgument(body.length() <= MAXIMUM_BODY_CHARACTERS, "body must be text of at most %s characters", MAXIMUM_BODY_CHARACTERS);
                 return () -> development.getObject().publishDraftPullRequest(taskId, title, body);
             });
             return naming("Publication was refused", publish);
         });
-    }
-
-    /** Reads what the agent sent. */
-    private static <T> T checked(String tool, Supplier<T> arguments)
-    {
-        try {
-            return arguments.get();
-        }
-        catch (IllegalArgumentException failure) {
-            throw new IllegalArgumentException("Invalid " + tool + " arguments", failure);
-        }
     }
 
     private boolean nameable(Running running)

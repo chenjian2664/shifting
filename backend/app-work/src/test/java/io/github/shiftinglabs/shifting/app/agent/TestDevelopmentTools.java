@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.agent;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
@@ -162,6 +163,12 @@ class TestDevelopmentTools
         assertThat(reportFields(task)).contains("reviewReplies").doesNotContain("tests");
         assertThat(offered(task).instructions()).contains(POSTS_ITS_ANSWERS).doesNotContain(HOLDS_ITS_ANSWERS);
 
+        // The rules of a reply reach the agent that broke them.
+        Tool posting = tools(feature, attended(task.id().toString())).get("report_development_result");
+        assertThatThrownBy(() -> posting.call("{\"readyForDelivery\":true,\"reviewReplies\":[{\"commentId\":7,\"body\":\"" + "word ".repeat(26) + "\",\"fixed\":true}]}"))
+                .hasMessage("Invalid report_development_result arguments: reviewReplies for comment 7: The reply has 26 words and the limit is 25. "
+                        + "Keep the answer and at most one reason, as the user would type it");
+
         accept(task, Optional.of(DevelopmentAutomation.COMMIT_ONLY), AgentTurn.HELD_PREFIX + "prepare:1");
         assertThat(reportFields(task)).contains("reviewReplies", "tests");
         assertThat(offered(task).instructions()).contains(HOLDS_ITS_ANSWERS).doesNotContain(POSTS_ITS_ANSWERS);
@@ -226,13 +233,19 @@ class TestDevelopmentTools
             assertThat(value.readyForDelivery()).isTrue();
             assertThat(value.message()).contains("done");
         });
-        for (String input : ImmutableList.of(
-                "{}", "{\"readyForDelivery\":\"true\"}", "{\"readyForDelivery\":true,\"threadId\":\"root\"}",
-                "{\"readyForDelivery\":true,\"stopAfter\":\"draft\"}", "{\"readyForDelivery\":true,\"message\":null}",
-                "{\"readyForDelivery\":true,\"message\":\"" + "a".repeat(4001) + "\"}",
-                "{\"readyForDelivery\":true,\"reviewReplies\":[{\"commentId\":7,\"body\":\"done\",\"fixed\":true}]}")) {
-            assertThatThrownBy(() -> report.call(input)).as(input).isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid report_development_result arguments");
-        }
+        assertRefused(report, ImmutableMap.<String, String>builder()
+                .put("not json", "arguments must be an object")
+                .put("{}", "readyForDelivery must be a boolean")
+                .put("{\"readyForDelivery\":\"true\"}", "readyForDelivery must be a boolean")
+                .put("{\"readyForDelivery\":true,\"threadId\":\"root\"}", "unknown argument: threadId")
+                .put("{\"readyForDelivery\":true,\"stopAfter\":\"draft\"}", "unknown argument: stopAfter")
+                .put("{\"readyForDelivery\":true,\"message\":null}", "message must be a string")
+                .put("{\"readyForDelivery\":true,\"message\":\"" + "a".repeat(4001) + "\"}", "message exceeds 4000 characters")
+                .put("{\"readyForDelivery\":false,\"question\":\"Keep the old name?\"}", "question must be an object")
+                .put("{\"readyForDelivery\":true,\"question\":{\"text\":\"Keep the old name?\"}}", "a ready report has no open question")
+                .put("{\"readyForDelivery\":true,\"reviewReplies\":[{\"commentId\":7,\"body\":\"done\",\"fixed\":true}]}",
+                        "reviewReplies are only accepted while Auto-Review fix is on")
+                .buildOrThrow());
         accept(task, Optional.of(AUTOMATION));
         assertThatThrownBy(() -> report.call("{\"readyForDelivery\":true}")).hasMessage("Development reporting is unavailable for this turn");
     }
@@ -252,11 +265,18 @@ class TestDevelopmentTools
         assertThat(rename.call("{\"title\":\"Convert storage time millis\",\"branch\":\"convert-storage-time-millis-to-micro\"}")).isEqualTo("Renamed the task and its branch");
         assertThat(rename.call("{\"title\":\"Keep the user's branch\"}")).isEqualTo("Renamed the task");
         assertThatThrownBy(() -> rename.call("{\"title\":\"Fix it.\"}")).isInstanceOf(IllegalStateException.class).hasMessage("Task naming was refused: title must be plain text");
-        for (String invalid : ImmutableList.of("{}", "{\"branch\":\"fix-bug\"}", "{\"title\":\" \"}", "{\"title\":\"%s\"}".formatted("x".repeat(37)),
-                "{\"title\":\"Fix\",\"branch\":\"user/shifting/fix-bug\"}", "{\"title\":\"Fix\",\"branch\":\"../main\"}", "{\"title\":\"Fix\",\"branch\":\" \"}",
-                "{\"title\":\"Fix\",\"taskId\":\"other\"}", "{\"title\":\"Fix\",\"branch\":\"fix-bug\",\"taskId\":\"other\"}")) {
-            assertThatThrownBy(() -> rename.call(invalid)).as(invalid).isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid rename_task arguments");
-        }
+        String branchForm = "branch must be lowercase words joined by hyphens, without a prefix, such as retry-failed-uploads";
+        assertRefused(rename, ImmutableMap.<String, String>builder()
+                .put("{}", "missing argument: title")
+                .put("{\"branch\":\"fix-bug\"}", "missing argument: title")
+                .put("{\"title\":\" \"}", "title must be text of at most 36 characters")
+                .put("{\"title\":\"%s\"}".formatted("x".repeat(37)), "title must be text of at most 36 characters")
+                .put("{\"title\":\"Fix\",\"branch\":\"user/shifting/fix-bug\"}", branchForm)
+                .put("{\"title\":\"Fix\",\"branch\":\"../main\"}", branchForm)
+                .put("{\"title\":\"Fix\",\"branch\":\" \"}", "branch must be text of at most 64 characters")
+                .put("{\"title\":\"Fix\",\"taskId\":\"other\"}", "unknown argument: taskId")
+                .put("{\"title\":\"Fix\",\"branch\":\"fix-bug\",\"taskId\":\"other\"}", "unknown argument: taskId")
+                .buildOrThrow());
         assertThat(offered(task).instructions()).contains("provider process is verified stopped", "candidate is not the active branch", "actual diff", "instead of git branch -m")
                 .doesNotContain("Use the returned full branch name");
 
@@ -288,15 +308,25 @@ class TestDevelopmentTools
         assertThatThrownBy(() -> publish.call("{\"title\":\"Closed window\",\"body\":\"Why it changed\"}"))
                 .hasMessage("Publication was refused: Shifting is not requesting a draft pull request for this task right now");
         verify(development, times(3)).publishDraftPullRequest(anyString(), anyString(), anyString());
-        for (String input : ImmutableList.of(
-                "{}", "{\"title\":\"Only a title\"}", "{\"body\":\"Only a body\"}",
-                "{\"title\":\"  \",\"body\":\"blank title\"}", "{\"title\":42,\"body\":\"wrong type\"}", "{\"title\":\"Add a thing\",\"body\":42}",
-                "{\"title\":\"Add a thing\",\"body\":\"x\",\"draft\":false}",
-                "{\"title\":\"" + "a".repeat(257) + "\",\"body\":\"too long\"}",
-                "{\"title\":\"Too long\",\"body\":\"" + "a".repeat(60_001) + "\"}")) {
-            assertThatThrownBy(() -> publish.call(input)).as(input).isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid create_draft_pull_request arguments");
-        }
+        assertRefused(publish, ImmutableMap.<String, String>builder()
+                .put("{}", "missing argument: title")
+                .put("{\"title\":\"Only a title\"}", "missing argument: body")
+                .put("{\"body\":\"Only a body\"}", "missing argument: title")
+                .put("{\"title\":\"  \",\"body\":\"blank title\"}", "title must be text of at most 256 characters")
+                .put("{\"title\":42,\"body\":\"wrong type\"}", "title must be text of at most 256 characters")
+                .put("{\"title\":\"" + "a".repeat(257) + "\",\"body\":\"too long\"}", "title must be text of at most 256 characters")
+                .put("{\"title\":\"Add a thing\",\"body\":42}", "body must be a string")
+                .put("{\"title\":\"Too long\",\"body\":\"" + "a".repeat(60_001) + "\"}", "body must be text of at most 60000 characters")
+                .put("{\"title\":\"Add a thing\",\"body\":\"x\",\"draft\":false}", "unknown argument: draft")
+                .buildOrThrow());
         verify(development, times(3)).publishDraftPullRequest(anyString(), anyString(), anyString());
+    }
+
+    /** The agent reads only this one line, so it has to say what to do differently. */
+    private static void assertRefused(Tool tool, ImmutableMap<String, String> reasons)
+    {
+        reasons.forEach((input, reason) -> assertThatThrownBy(() -> tool.call(input)).as(input).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Invalid " + tool.name() + " arguments: " + reason));
     }
 
     private SessionTools offered(AgentTask task)

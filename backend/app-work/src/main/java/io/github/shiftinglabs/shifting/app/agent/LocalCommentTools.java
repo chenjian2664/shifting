@@ -50,6 +50,7 @@ import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_ABSENT;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.checkFields;
+import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.read;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.require;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.cut;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
@@ -174,14 +175,7 @@ public class LocalCommentTools
             catch (RuntimeException failure) {
                 throw new IllegalStateException("Local review is unavailable for this task", failure);
             }
-            Supplier<String> work;
-            try {
-                work = request.apply(taskId, require(arguments));
-            }
-            catch (IllegalArgumentException failure) {
-                throw new IllegalArgumentException("Invalid " + name + " arguments: " + failure.getMessage(), failure);
-            }
-            return naming("Local review operation failed", work);
+            return naming("Local review operation failed", read(name, () -> request.apply(taskId, require(arguments))));
         });
     }
 

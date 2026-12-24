@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.agent.core;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
@@ -135,6 +136,24 @@ class TestDevelopmentResultTool
             assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + replies + "}"), ReviewReplies.HELD))
                     .isInstanceOf(IllegalArgumentException.class);
         }
+    }
+
+    @Test
+    void aReasonNamesThePartOfTheReportThatIsWrong()
+    {
+        String reply = "\"reviewReplies\":[{\"commentId\":42,\"fixed\":false,\"body\":";
+        ImmutableMap.<String, String>builder()
+                .put("\"question\":\"Which name?\"", "question must be an object")
+                .put("\"question\":{\"text\":\"Which name?\",\"options\":[\"a\",\"b\",\"c\",\"d\"]}", "a question has at most 3 options")
+                .put("\"tests\":\"PASSED\"", "tests must be an object")
+                .put("\"reviewReplies\":{}", "reviewReplies must be an array of at most 10 replies")
+                .put("\"reviewReplies\":[\"done\"]", "each reply must be an object")
+                .put(reply + "\"" + "x".repeat(4001) + "\"}]", "body exceeds 4000 characters")
+                .put(reply + "\"x\",\"decision\":\"Retry it?\"}]", "decision must be an object")
+                .put(reply + "\"x\",\"decision\":{\"question\":\"Retry it?\",\"choices\":[\"yes\",\"no\"]}}]", "each choice must be an object")
+                .buildOrThrow()
+                .forEach((part, reason) -> assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":false," + part + "}"))).as(part)
+                        .isInstanceOf(IllegalArgumentException.class).hasMessage(reason));
     }
 
     @Test

@@ -53,8 +53,20 @@ class TestToolArguments
     {
         ToolArguments.checkFields(ToolArguments.require("{\"ticket\":\"DEMO-7\"}"), ImmutableSet.of("ticket"));
         assertThatThrownBy(() -> ToolArguments.checkFields(ToolArguments.require("{\"ticket\":\"DEMO-7\",\"site\":\"other\"}"), ImmutableSet.of("ticket")))
-                .hasMessage("arguments do not match the tool schema");
+                .hasMessage("unknown argument: site");
         assertThatThrownBy(() -> ToolArguments.checkFields(ToolArguments.require("{\"site\":\"other\"}"), ImmutableSet.of("ticket"))).hasMessage("missing argument: ticket");
+    }
+
+    @Test
+    void theAgentHearsWhichToolRefusedItsArgumentsAndWhy()
+    {
+        assertThat(ToolArguments.<String>read("rename_task", () -> "Fix ordering")).isEqualTo("Fix ordering");
+        assertThatThrownBy(() -> ToolArguments.read("rename_task", () -> ToolArguments.require("[]")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid rename_task arguments: arguments must be an object");
+        // What fails for another reason is not the agent's mistake.
+        assertThatThrownBy(() -> ToolArguments.read("rename_task", () -> {
+            throw new IllegalStateException("The task is closed");
+        })).isInstanceOf(IllegalStateException.class).hasMessage("The task is closed");
     }
 
     @Test

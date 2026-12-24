@@ -55,8 +55,7 @@ public record DevelopmentResultReport(boolean readyForDelivery, Optional<String>
 
     public DevelopmentResultReport
     {
-        checkOptionalText(message, "message");
-        message.ifPresent(value -> checkArgument(value.length() <= MAXIMUM_MESSAGE_LENGTH, "message is too long"));
+        checkOptionalText(message, "message", MAXIMUM_MESSAGE_LENGTH);
         reviewReplies = ImmutableList.copyOf(reviewReplies);
         checkArgument(reviewReplies.size() <= MAXIMUM_REVIEW_REPLIES, "too many review replies");
         requireNonNull(question, "question is null");

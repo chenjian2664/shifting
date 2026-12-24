@@ -59,7 +59,7 @@ public final class DevelopmentResultTool
 
     public static DevelopmentResultReport parse(JsonNode arguments)
     {
-        object(arguments, ARGUMENTS);
+        object("arguments", arguments, ARGUMENTS);
         checkArgument(arguments.path("readyForDelivery").isBoolean(), "readyForDelivery must be a boolean");
         return new DevelopmentResultReport(arguments.get("readyForDelivery").booleanValue(), text(arguments, "message"),
                 arguments.has("reviewReplies") ? replies(arguments.get("reviewReplies")) : ImmutableList.of(),
@@ -168,7 +168,7 @@ public final class DevelopmentResultTool
 
     private static DevelopmentQuestion question(JsonNode value)
     {
-        object(value, QUESTION_FIELDS);
+        object("question", value, QUESTION_FIELDS);
         JsonNode options = value.path("options");
         checkArgument(options.isMissingNode() || options.isArray(), "options must be an array");
         ImmutableList.Builder<String> answers = ImmutableList.builder();
@@ -202,10 +202,11 @@ public final class DevelopmentResultTool
 
     private static List<ReviewThreadReply> replies(JsonNode value)
     {
-        checkArgument(value.isArray() && value.size() <= DevelopmentResultReport.MAXIMUM_REVIEW_REPLIES, "reviewReplies must be a bounded array");
+        checkArgument(value.isArray() && value.size() <= DevelopmentResultReport.MAXIMUM_REVIEW_REPLIES, "reviewReplies must be an array of at most %s replies",
+                DevelopmentResultReport.MAXIMUM_REVIEW_REPLIES);
         ImmutableList.Builder<ReviewThreadReply> replies = ImmutableList.builder();
         value.forEach(reply -> {
-            object(reply, REPLY_FIELDS);
+            object("each reply", reply, REPLY_FIELDS);
             checkArgument(reply.path("commentId").canConvertToExactIntegral() && reply.path("fixed").isBoolean(), "commentId must be an integer and fixed a boolean");
             replies.add(new ReviewThreadReply(reply.get("commentId").longValue(), requiredText(reply, "body"), reply.get("fixed").booleanValue(),
                     text(reply, "test"), reply.has("decision") ? Optional.of(decision(reply.get("decision"))) : Optional.empty()));
@@ -215,11 +216,11 @@ public final class DevelopmentResultTool
 
     private static ReviewDecision decision(JsonNode value)
     {
-        object(value, DECISION_FIELDS);
+        object("decision", value, DECISION_FIELDS);
         checkArgument(value.path("choices").isArray(), "choices must be an array");
         ImmutableList.Builder<ReviewDecision.Choice> choices = ImmutableList.builder();
         value.get("choices").forEach(choice -> {
-            object(choice, CHOICE_FIELDS);
+            object("each choice", choice, CHOICE_FIELDS);
             checkArgument(choice.path("change").isBoolean(), "change must be a boolean");
             choices.add(new ReviewDecision.Choice(requiredText(choice, "label"), requiredText(choice, "reason"), requiredText(choice, "reply"),
                     choice.get("change").booleanValue()));
@@ -229,16 +230,16 @@ public final class DevelopmentResultTool
 
     private static TestRun tests(JsonNode value)
     {
-        object(value, TEST_FIELDS);
+        object("tests", value, TEST_FIELDS);
         String result = requiredText(value, "result");
         return new TestRun(Stream.of(TestRun.Result.values()).filter(each -> each.name().equals(result)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("unknown test result: " + result)), text(value, "failing"));
     }
 
-    private static void object(JsonNode value, Set<String> fields)
+    private static void object(String name, JsonNode value, Set<String> fields)
     {
-        checkArgument(value != null && value.isObject(), "arguments must be an object");
-        value.fieldNames().forEachRemaining(name -> checkArgument(fields.contains(name), "unknown argument: %s", name));
+        checkArgument(value != null && value.isObject(), "%s must be an object", name);
+        value.fieldNames().forEachRemaining(field -> checkArgument(fields.contains(field), "unknown argument: %s", field));
     }
 
     private static Optional<String> text(JsonNode arguments, String name)

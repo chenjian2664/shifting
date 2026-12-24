@@ -34,7 +34,7 @@ public record DevelopmentQuestion(String text, List<String> options)
     {
         checkText(text, "text", MAXIMUM_TEXT_LENGTH);
         options = ImmutableList.copyOf(options);
-        checkArgument(options.size() <= MAXIMUM_OPTIONS, "too many options");
+        checkArgument(options.size() <= MAXIMUM_OPTIONS, "a question has at most %s options", MAXIMUM_OPTIONS);
         options.forEach(option -> checkText(option, "option", MAXIMUM_OPTION_LENGTH));
     }
 }

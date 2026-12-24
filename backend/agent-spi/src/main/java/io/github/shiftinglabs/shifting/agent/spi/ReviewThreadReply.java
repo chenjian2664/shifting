@@ -39,8 +39,7 @@ public record ReviewThreadReply(long commentId, String body, boolean fixed, Opti
     public ReviewThreadReply
     {
         checkArgument(commentId > 0, "commentId must be positive");
-        checkText(body, "body");
-        checkArgument(body.length() <= MAXIMUM_BODY_LENGTH, "body is too long");
+        checkText(body, "body", MAXIMUM_BODY_LENGTH);
         checkOptionalText(test, "test", TestRun.MAXIMUM_NAME_LENGTH);
         requireNonNull(decision, "decision is null");
         checkArgument(decision.isEmpty() || !fixed, "a comment the user decides on is not fixed yet");
