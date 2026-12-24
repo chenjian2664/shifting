@@ -72,7 +72,7 @@ import { usePullDecisions } from './usePullDecisions';
 import { REASONS } from './PickParts';
 import PicksSheet from './PicksSheet';
 import { StartItemDialog } from '../agents/StartItemDialog';
-import { ItemFacts, RefChips, StoredMergeFacts, noticeRefs, openRef, pickRefs, type RefItem } from './RefChips';
+import { ItemFacts, RefChips, StoredMergeFacts, noticeRefs, openRef, pickRefs, repoKey, type RefItem } from './RefChips';
 import { EventBody, PullParts, RequestLine, RequestThreads, type ThreadDesks } from './PullActivity';
 import type { PullEvent } from './pullTimeline';
 import { dayText, pickKey } from './today';
@@ -466,8 +466,9 @@ export function updateKey(item: AttentionItem): string | null {
   if (item.jira !== undefined) return `jira:${item.jira.cloudId}:${item.jira.id}`;
   return item.type === 'task' ? null : `${item.repo}#${item.number}`.toLowerCase();
 }
+/** An update's short key, as what is asked of it says it. */
+const updateShort = ({ reference, repo, number }: AttentionItem): string => reference ?? (repo === '' ? `#${number}` : repoKey(repo, number));
 const NO_ATTENTION: readonly AttentionItem[] = [];
-const NO_KEYS: ReadonlySet<string> = new Set();
 const UPDATES_HOLD = 'updates:';
 const UPDATE_START = `${UPDATES_HOLD}start:`;
 const WEEK_HOLD = 'week:report:';
@@ -536,12 +537,11 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const [state, setState] = useState<WindowState>(INITIAL_WINDOW);
   const [sheet, setSheet] = useState(false);
   const [update, setUpdate] = useState<AttentionItem | null>(null);
-  // Updates marked read and waiting out their holds, one row or all at once: they are gone until each runs or is undone.
-  const [marking, setMarking] = useState<readonly { key: string; items: readonly string[] }[]>([]);
-  const markingNow = useMemo(() => {
-    const keys = marking.filter(each => heldOf(each.key) !== null).flatMap(each => each.items);
-    return keys.length === 0 ? NO_KEYS : new Set(keys);
-  }, [marking, heldOf]);
+  // Updates marked as read or put off, one row or all at once, each with the action that does it.
+  const marking = useMemo(() => new Map(holds.flatMap(held => {
+    const acting = actingOf(held);
+    return acting === undefined ? [] : (held.updates ?? []).map(key => [key, { acting, all: held.updates?.length ?? 1 }] as const);
+  })), [holds]);
   const login = viewer?.login ?? null;
   const waiting = today.agenda?.waiting ?? NO_WAITING;
   const slackCards = useSlackCards();
@@ -910,12 +910,12 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
         </>}
         {tab === 'updates' && failedUpdate && <FailTile why={failedOf(`${UPDATE_START}${failedUpdate.key}`) ?? 'Task could not start'}
           onRetry={() => setUpdate(failedUpdate)} />}
-        {tab === 'updates' && <UpdatesCard attention={attention} skip={skipUpdate} viewerLogin={login} marking={markingNow} finished={<><TimelineList /><FinishedFold today={today} cards={cards} day={day} /></>}
+        {tab === 'updates' && <UpdatesCard attention={attention} skip={skipUpdate} viewerLogin={login} marking={marking} finished={<><TimelineList /><FinishedFold today={today} cards={cards} day={day} /></>}
           onOpen={item => onOpenUpdate?.(item)}
-          onStart={setUpdate} onMarkRead={(items, words, run) => {
-            const key = `${UPDATES_HOLD}read:${Date.now()}:${items[0]}`;
-            setMarking(now => [...now.filter(each => heldOf(each.key) !== null), { key, items }]);
-            hold(key, words, { verdict: items.length === 1 ? '1 update' : `${items.length} updates`, itemKey: '', by: 'Updates' }, run);
+          onStart={setUpdate} onMark={(items, words, run) => {
+            const [one] = items.length === 1 ? items : [];
+            hold(`${UPDATES_HOLD}mark:${Date.now()}:${items[0].key}`, words, { verdict: one?.title ?? `${items.length} updates`, by: 'Updates', updates: items.map(({ key }) => key),
+              itemKey: one === undefined ? '' : updateShort(one) }, run);
           }} />}
         {tab === 'week' && <WeekCard today={today} recap={recap} viewer={login} growth={growth} onGrowth={setGrowth} onOpen={openTarget}
           onReport={week => hold(`${WEEK_HOLD}${week}`,
@@ -927,7 +927,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       {update !== null && <StartItemDialog itemRef={update.key} title={update.title} onCancel={() => setUpdate(null)} onStart={choice => {
         setUpdate(null);
         hold(`${UPDATE_START}${update.key}`, { pending: 'Starting task', done: 'Task started', icon: Bot, tone: 'link' },
-          { verdict: update.title, itemKey: update.reference ?? update.key, by: 'Updates' }, () => today.start(update.key, choice, true));
+          { verdict: update.title, itemKey: updateShort(update), by: 'Updates' }, () => today.start(update.key, choice, true));
       }} />}
       {sheet && <PicksSheet onClose={() => setSheet(false)} onChanged={today.reload} />}
     </section>

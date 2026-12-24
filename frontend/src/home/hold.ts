@@ -58,6 +58,8 @@ export type HoldSubject = {
   covers?: string[];
   /** The words of the row's button that started it, whose box it keeps. */
   button?: string;
+  /** The updates it marks as read or puts off, by their keys. */
+  updates?: readonly string[];
 };
 
 export type Held = HoldWords & HoldSubject & {

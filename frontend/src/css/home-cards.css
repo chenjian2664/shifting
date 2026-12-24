@@ -242,6 +242,7 @@
 .home-updates { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-4); font-size: var(--ui-font-size); line-height: 20px; }
 .home-updates__since { min-width: 0; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
 /* With room for the ring of what lies at their edges, which a box that scrolls would cut. */
+.home-updates__body { --row-surface: var(--card); position: relative; }
 .home-updates__body, .home-updates__talk { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-3); margin: calc(-1 * var(--space-2)); padding: var(--space-2); overflow-x: hidden; overflow-y: auto; }
 /* Nothing in the scrolling middle shrinks, so a list that clips its corners, such as Approved by me, keeps its height. */
 .home-updates__body > * { flex: none; }
@@ -273,6 +274,18 @@
 .home-updates__where { display: inline-flex; min-width: 0; max-width: 40%; flex: 0 1 auto; align-items: center; gap: var(--space-1-5); }
 .home-updates__said > .home-updates__where { max-width: 100%; }
 .home-updates__new { flex: none; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* One that is marked, or about to be, keeps its place and dims, with Undo where its two buttons were. */
+.home-updates__marks { display: inline-flex; width: calc(2 * var(--control-height-sm) + var(--space-2-5)); min-height: var(--control-height-sm); align-items: center; gap: var(--space-2-5); }
+.home-updates__marks > svg { margin-left: 6px; color: var(--muted-foreground); }
+.home-updates__marks > .mw-step { width: 100%; font-weight: var(--font-weight-regular); }
+:is(.home-updates__line, .home-updates__opened, .home-updates__lead) > :not(.home-updates__marks) { transition: opacity var(--fade-in); }
+:is(.is-marked > .home-updates__line, .is-marked > .home-updates__opened, .home-updates__lead.is-marked) > :not(.home-updates__marks) { opacity: 0.5; }
+/* What follows the updates, in one piece as they close up. */
+.home-updates__rest { display: flex; min-width: 0; flex-direction: column; gap: var(--space-3); }
+.home-updates__rest:empty { display: none; }
+/* The words for an empty list wait until the last are gone. */
+.home-updates__body > .upfront-note { transition: opacity var(--fade-in); }
+.home-updates__body:has(> [data-leaving]) > .upfront-note { opacity: 0; transition: none; }
 /* An update opened in place: what was said, where, then Open and Ask. */
 .home-updates__opened { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1-5); padding: 0 0 var(--space-3) var(--space-5); }
 .home-updates__path { color: var(--muted-foreground); font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }

@@ -17,7 +17,7 @@ import { createRoot } from 'react-dom/client';
 import AppSidebar from '../../AppSidebar';
 import { taskAttentionItem } from '../../agents/attention';
 import { previewTask } from '../../agents/fixtures/previewBridge';
-import { assert, controlTimers, runScenarios, settle, until, element } from '../../fixtures/harness';
+import { assert, closeMenu, controlTimers, runScenarios, settle, until, element } from '../../fixtures/harness';
 import { jiraAttentionItem } from '../../jira/attention';
 import { jiraIssue } from '../../jira/fixtures/jira';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
@@ -29,6 +29,7 @@ import { getCached, setCached } from '../../dataCache';
 import { useWorkspaceAttention } from '../../workspaces/workspaceAttention';
 import { holdAttentionPrs } from '../attentionPrs';
 import { loadPinned } from '../pinned';
+import UpdatesCard from '../Updates';
 import { useAttentionVisit, type AttentionAction } from '../useAttentionVisit';
 import '../../css/base.css';
 import '../../css/home.css';
@@ -620,6 +621,27 @@ async function newSinceLooked(): Promise<void> {
   }
 }
 
+/** The menu of an update hangs on its button, so its row stays there while it is open. */
+async function newsUnderMenu(): Promise<void> {
+  const f = mount([]), host = document.createElement('div');
+  document.body.append(host);
+  Object.assign(window.bridge, { cardThread: async () => null });
+  const root = createRoot(host), marking = new Map(), skip = () => false;
+  const show = (newest: number) => flushSync(() => root.render(<UpdatesCard skip={skip} viewerLogin="viewer" marking={marking} onMark={noOp} onOpen={noOp}
+    attention={[81, 82, 83].map(number => number === newest ? { ...item(number), updatedAt: '2026-09-02T00:00:00Z' } : item(number))} />));
+  const order = () => [...host.querySelectorAll<HTMLElement>('[data-row]')].flatMap(row => /\d+$/.exec(row.dataset.row ?? '') ?? []).join(' ');
+  try {
+    show(81); await settle();
+    assert(order() === '81 82 83', `The newest leads: ${order()}`);
+    const more = button(element('.home-updates__list', host), 'More for this update');
+    more.click(); await settle();
+    show(83); await settle();
+    assert(order() === '81 82 83' && more.ariaExpanded === 'true', `News waits while the menu of one is open: ${order()}`);
+    closeMenu(); await until(() => order() === '83 81 82', 'and comes in once it is closed');
+  }
+  finally { flushSync(() => root.unmount()); host.remove(); await f.dispose(); }
+}
+
 async function paging(): Promise<void> {
   const f = mount(Array.from({ length: 30 }, (_, index) => item(index + 100)));
   try {
@@ -640,7 +662,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([['viewed until close', viewing], ['successful action status', actions], ['canonical post-write snapshot', canonicalSnapshot],
     ['global pins', pinning], ['timed snoozes', snoozing], ['retained reminders', retainedReminder], ['hover cards', hoverCards],
     ['latest summary wins', latestSummary], ['workspace reads only its pushes', workspacePushes], ['persistent own PRs', myPullRequests],
-    ['quiet approved PRs', approvedPullRequests], ['new since you looked', newSinceLooked], ['show more folds back', paging]]);
+    ['quiet approved PRs', approvedPullRequests], ['new since you looked', newSinceLooked], ['news under an open menu', newsUnderMenu], ['show more folds back', paging]]);
 }
 
 let preview: ReturnType<typeof mount> | null = null;

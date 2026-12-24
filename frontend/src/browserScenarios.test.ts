@@ -47,7 +47,7 @@ testBrowserScenarios([
   },
   {
     name: 'handles attention visits, actions, global pins and timed reminders in Chromium',
-    expected: 13, timeout: 70_000,
+    expected: 14, timeout: 70_000,
     fixture: {
       prefix: 'shifting-attention-lifecycle-',
       entry: 'src/home/fixtures/attentionLifecycleBrowser.tsx',

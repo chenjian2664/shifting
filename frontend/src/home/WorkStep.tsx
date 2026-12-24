@@ -30,8 +30,8 @@ export function StepButton({ step: { key, label, title, acting, disabled, run },
   </Button>;
 }
 
-/** Undo is dim for its first moment, when a second press still means the step. */
-function StepNow({ acting: { phase, at } }: { acting: Acting }) {
+/** What stands in a button's box while its action waits or runs. Undo is dim for its first moment, when a second press still means the step. */
+export function StepNow({ acting: { phase, at } }: { acting: Acting }) {
   const [delay] = useState(() => at - Date.now());
   return <span className="mw-step__now" style={{ animationDelay: `${delay}ms` }}><WaitMark phase={phase} since={at} ms={HOLD_MS} /><span><span>Undo</span></span></span>;
 }

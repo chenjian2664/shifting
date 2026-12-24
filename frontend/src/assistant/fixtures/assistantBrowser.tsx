@@ -48,7 +48,7 @@ import { forgetCached } from '../../dataCache';
 import { settingsRoute } from '../../settings/routes';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { BUILT_IN, foundIn, ruleNotice, startNotice } from '../../rules/fixtures/builtInRules';
-import { saveHandled, type AttentionItem } from '../../home/attention';
+import { loadHandled, saveHandled, type AttentionItem } from '../../home/attention';
 import type { WorkItem } from '../../home/work';
 import HomeComposer from '../HomeComposer';
 import { SmallCards } from '../SmallCard';
@@ -4990,7 +4990,8 @@ function updateRows(now: number): AttentionItem[] {
 /**
  * Updates takes Needs attention's place: what asks something of the user first, with what it asks, the newest in full with its words and
  * file, a line for each other one, Older updates for more, Approved by me folded under them, and each one's menu. Mark as read clears one,
- * Mark all read all of them, once its hold ends; Undo keeps them.
+ * Mark all read all of them, and Snooze puts one off, once its hold ends. Until then a row keeps its place, dimmed with Undo, and longer while a
+ * hand is at work in the list, so no press lands on an update that came up under it.
  */
 async function listsUpdates(): Promise<void> {
   const clock = Date.now;
@@ -5056,35 +5057,51 @@ async function listsUpdates(): Promise<void> {
     const offered = [...document.querySelectorAll('.atn-menu .slate-menu__label')].map(each => each.textContent);
     assert(JSON.stringify(offered) === '["Pin to the sidebar","Snooze for an hour","Snooze until tomorrow","Snooze until next Monday"]',
       `It pins and snoozes, as Needs attention's rows did; a pull request offers no Start: ${JSON.stringify(offered)}`);
+    const rows = () => [...card.querySelectorAll<HTMLElement>('.home-updates__row:not([data-leaving])')];
+    const marked = () => rows().filter(each => each.matches('.is-marked')).map(each => each.querySelector('.home-updates__text')?.textContent);
+    const undoIn = (at: number) => rows()[at].querySelector<HTMLButtonElement>('[aria-label="Undo"]');
+    const markIn = (at: number) => element<HTMLButtonElement>('[aria-label="Mark as read"]', rows()[at], 'Each update can be marked read');
+    const note = () => `${barNote(view.host)} ${view.host.querySelector('.upfront__note .hold-sign__item')?.textContent ?? ''}`.trim();
+    const all = texts();
     [...document.querySelectorAll<HTMLButtonElement>('.atn-menu .slate-menu__item')][1].click();
     await settle();
-    assert(texts().length === 5 && !texts().includes('sam approved “Read the end of the table log in parallel”'), `A snoozed update leaves: ${JSON.stringify(texts())}`);
-    // Mark as read takes one update; a second marked before the first runs keeps both away, and both stay read.
-    const read = texts().slice(0, 2);
-    element<HTMLButtonElement>('.home-updates__row [aria-label="Mark as read"]', card, 'Each update can be marked read').click();
+    assert(JSON.stringify([texts(), marked()]) === JSON.stringify([all, [all[0]]]) && undoIn(0) !== null && note() === 'Snoozing for an hour repository #41' && loadHandled()['pr:41'] === undefined,
+      `One that is snoozed keeps its place, dimmed with Undo, and nothing is saved yet: ${JSON.stringify(marked())} ${note()}`);
+    await takeBack(undoIn(0));
+    assert(marked().length === 0 && timers.tick() === 0, `Undo in the row takes it back: ${JSON.stringify(marked())}`);
+
+    // The second press of a double click means the same update, and the rows below never move up under it.
+    const place = markIn(1).getBoundingClientRect().top;
+    markIn(0).click();
     await settle();
-    element<HTMLButtonElement>('.home-updates__row [aria-label="Mark as read"]', card, 'The next one too').click();
+    undoIn(0)?.click();
     await settle();
-    assert(texts().length === 3 && read.every(text => !texts().includes(text)) && barNote(view.host) === 'Marking it as read',
-      `Each leaves at once, the first still gone while the second waits: ${JSON.stringify(texts())} ${barNote(view.host)}`);
+    markIn(1).click();
+    await settle();
+    assert(JSON.stringify([texts(), marked()]) === JSON.stringify([all, all.slice(0, 2)]) && undoIn(1)?.getBoundingClientRect().top === place && note() === 'Marking as read repository #43',
+      `Both wait in their places, and the note names the newest: ${JSON.stringify(marked())} ${note()}`);
+    rows()[2].dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
     now += HOLD_MS;
     assert(timers.tick() === 2, 'Both holds run');
     await settle();
-    assert(texts().length === 3 && read.every(text => !texts().includes(text)), `Both stay read: ${JSON.stringify(texts())}`);
+    assert(JSON.stringify([texts(), marked()]) === JSON.stringify([all, all.slice(0, 2)]) && undoIn(0) === null && loadHandled()['pr:41'] !== undefined,
+      `Read by now, they stay under the hand that works in the list: ${JSON.stringify(marked())}`);
+    rows()[2].dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
+    await until(() => JSON.stringify(texts()) === JSON.stringify(all.slice(2)), 'Once it has left, they go');
+
     buttonIn(card, 'Mark all read')?.click();
     await settle();
-    assert(view.host.querySelector('.home-updates__lead') === null && barNote(view.host) === 'Marking 4 as read' && barUndo(view.host) !== null,
-      `Mark all read takes them away at once and waits with Undo: ${barNote(view.host)}`);
+    const head = () => card.querySelector('.home-head .card-acting')?.textContent;
+    assert(head() === 'Marking 5 as read5sUndo' && note() === 'Marking 5 as read' && marked().length === 4 && card.querySelector('.home-updates__lead.is-marked') !== null && undoIn(0) === null,
+      `Mark all read dims them all, with one Undo in the head: ${head()} ${marked().length}`);
     await takeBack(barUndo(view.host));
-    assert(view.host.querySelector('.upfront__tab.is-updates')?.getAttribute('aria-selected') === 'true' && view.host.querySelector('.home-updates__lead') !== null
-      && texts().length === 3, `Undo brings them back, unmarked, and Updates stays: ${texts().length}`);
-    buttonIn(element<HTMLElement>('.home-updates', view.host), 'Mark all read')?.click();
+    assert(view.host.querySelector('.upfront__tab.is-updates')?.getAttribute('aria-selected') === 'true' && marked().length === 0 && texts().length === 4 && buttonIn(card, 'Mark all read') !== undefined,
+      `Undo beside the tabs takes that back too, and Updates stays: ${marked().length}`);
+    buttonIn(card, 'Mark all read')?.click();
     await settle();
     now += HOLD_MS;
     assert(timers.tick() > 0, 'The hold runs after its Undo window');
-    await settle();
-    assert(view.host.querySelector('.home-updates__lead') === null && view.host.querySelector('.home-updates')?.textContent?.includes('No updates right now.') === true,
-      'Once it runs, they stay read');
+    await until(() => card.querySelector('.home-updates__lead:not([data-leaving])') === null && card.textContent?.includes('No updates right now.') === true, 'Once it runs, they are gone');
   }
   finally {
     view.dispose();
