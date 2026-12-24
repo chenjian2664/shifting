@@ -71,7 +71,7 @@ public class SentSources
     {
         // One without a typed part may hold a page in the same text, too.
         String beside = message.typed().isPresent() ? message.beside() : message.text();
-        return Stream.concat(AttachedPage.addresses(beside).stream().map(address -> new Source(WEB, address)),
+        return Stream.concat(Stream.concat(AttachedPage.addresses(beside).stream(), AttachedPage.about(beside).stream()).map(address -> new Source(WEB, address)),
                 ComposerItems.picked(message.words()).stream().flatMap(ref -> held.sources(ref).stream())).collect(toImmutableSet());
     }
 

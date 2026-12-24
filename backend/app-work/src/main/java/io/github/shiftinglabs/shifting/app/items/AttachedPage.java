@@ -40,6 +40,8 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
     private static final Pattern ADDRESS = Pattern.compile("(?dm)^(?:Text|Picture) of “.*” from (\\S+?)[,.:]?(?=\\s|$)");
     // The page stands in the first line of the fence, where nothing of its text can be.
     private static final Pattern MARKED = Pattern.compile("(?dm)^Added here: “What I marked on the page”.*\\n`{3,}\\nFrom (\\S+)$");
+    // A page or a ticket that something else in the message is about, by its address alone.
+    private static final Pattern ABOUT = Pattern.compile("(?dm)^Added here: “The (?:page|ticket) I [^”]*”.*\\n`{3,}\\n(https?://\\S+)$");
     private static final Pattern START = Pattern.compile("(?:\\A|\\n\\n)(?=(?:Picture of|Text of|File|Pull request) “|Added here: “)");
     private static final Pattern TEXT = Pattern.compile("(?d)Text of “(.*?)” from (\\S+?)(?::|\\. Written by the page.*)\\n(`{3,})\\n");
     private static final Pattern SAVED = Pattern.compile("(?d)Text of “(.*?)” from (\\S+), saved as (\\S+) \\([^()\\n]+\\)\\. .*");
@@ -76,6 +78,12 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
     static List<String> addresses(String beside)
     {
         return Stream.of(ADDRESS, MARKED).flatMap(where -> where.matcher(beside).results()).map(page -> page.group(1)).collect(toImmutableList());
+    }
+
+    /** Where the pages are that a text says it is about, such as those that Ask was asked about. What Ask answered may retell them. */
+    static List<String> about(String beside)
+    {
+        return ABOUT.matcher(beside).results().map(page -> page.group(1)).collect(toImmutableList());
     }
 
     /** The pages of a message. Only blocks that end it count, so nothing that a message quotes is taken for one. */

@@ -363,6 +363,9 @@ async function marksBelongToTheirPage() {
     press(question(), 'Enter');
     await until(() => browser.sent.length === 1, 'The question goes');
     assert(browser.sent[0].ask?.quote === 'Roll back first.', 'A question to the Assistant quotes the words alone');
+    // The answer may retell the marked words, so a task that gets it goes only where their page may go.
+    assert(JSON.stringify(browser.sent[0].ask?.pages.map(page => [page.url, page.read])) === JSON.stringify([[issue, 'WHOLE'], [CI.url, 'LEFT_OUT']]),
+      `The page of the marked words counts as asked about: ${JSON.stringify(browser.sent[0].ask?.pages)}`);
     await until(() => question().value === '', 'The question clears');
   }
   finally { selection = QUOTE; selectedAt = null; browser.dispose(); }

@@ -199,8 +199,11 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
     // Read now, not when Ask opened, so the question goes with the page as it is.
     const reads = await Promise.all(pages.map(page => window.bridge.readInAppPage(page.id, page.withText).catch((): null => null)));
     const jira = omitTicket ? undefined : ticketSite(ticket, reads[0]);
-    const ask: AssistantAskDto = { pages: reads.filter((read): read is WebPageRead => read !== null), ...(quote === null ? {} : { quote: quote.text }),
-      ...(jira && { jira }) };
+    const read = reads.filter((page): page is WebPageRead => page !== null);
+    // Marked text can be of a page that is not in front any more. The answer may retell it, so its page counts as asked about, by its address.
+    const markedOn = quote === null ? null : withoutSecrets(quote.url);
+    if (markedOn !== null && read.length < MAX_PAGES && !read.some(page => page.url === markedOn)) read.push({ url: markedOn, title: '', read: 'LEFT_OUT' });
+    const ask: AssistantAskDto = { pages: read, ...(quote === null ? {} : { quote: quote.text }), ...(jira && { jira }) };
     if (await send(question, [], null, ask)) {
       // Cleared here too: Ask can close before the answer to this send arrives.
       unsent = null;
