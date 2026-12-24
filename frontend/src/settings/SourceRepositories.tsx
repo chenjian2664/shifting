@@ -16,6 +16,7 @@ import { plural } from '@shifting/ui/displayText';
 import { Button } from '@shifting/ui/slate';
 import { Globe, ListChecks, Ticket } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { errorMessage } from '../errorMessage';
 import RepoAvatar from '../RepoAvatar';
 import type { SourceLimitDto, SourceTaskDto, WorkspaceDto } from '../types';
@@ -70,10 +71,11 @@ function useSourceLimits() {
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     setError(null);
-    void window.bridge.getSourceLimits().then(setLines, cause => setError(errorMessage(cause)));
+    void window.bridge.getSourceLimits().then(setLines, cause => setError(`Could not read the limits. ${errorMessage(cause)}`));
   }, []);
   useEffect(load, [load]);
-  return { lines, setLines, error, load };
+  const removeAll = () => void window.bridge.removeAllSourceLimits().then(load, cause => setError(`Could not remove the limits. ${errorMessage(cause)}`));
+  return { lines, setLines, error, load, removeAll };
 }
 
 /** Settings → Jira → Sites: which repositories may use each site's tickets. */
@@ -98,13 +100,15 @@ function Sources({ title, sources, limits, adds = false, foot }: {
   title: string; sources: Source[]; limits: ReturnType<typeof useSourceLimits>; adds?: boolean; foot?: string;
 }) {
   const [open, setOpen] = useState<Source | 'new' | null>(null);
-  const { lines, setLines, error, load } = limits;
+  const [removing, setRemoving] = useState(false);
+  const { lines, setLines, error, load, removeAll } = limits;
   const lineOf = (source: Source) => lines?.find(line => line.kind === source.kind && line.id === source.id);
   const summary = (line: SourceLimitDto | undefined) => line === undefined || line.allRepositories ? 'All repositories'
     : line.workspaceIds.length === 0 ? 'No repository' : plural(line.workspaceIds.length, 'repository', 'repositories');
   return <>
     <div className="setw-section"><span className="setw-section-title">{title}</span></div>
-    {error !== null ? <div className="setw-error" role="alert">{error} <Button variant="outline" type="button" className="setw-btn" onClick={load}>Try again</Button></div>
+    {error !== null ? <div className="setw-error" role="alert">{error} <Button variant="outline" type="button" className="setw-btn" onClick={load}>Try again</Button>
+      <Button variant="outline" type="button" className="setw-btn" onClick={() => setRemoving(true)}>Remove all limits</Button></div>
       : lines !== null && <SettingsCard footer={adds ? <AddAction label="Add a website" onClick={() => setOpen('new')} /> : undefined}>
         {sources.map(source => <div key={source.id} className="setw-row">
           {source.kind === 'JIRA' ? <Ticket size={16} className="setw-source-icon" aria-hidden="true" /> : <Globe size={16} className="setw-source-icon" aria-hidden="true" />}
@@ -115,9 +119,13 @@ function Sources({ title, sources, limits, adds = false, foot }: {
           <div className="setw-row-controls"><Button variant="outline" type="button" className="setw-btn" aria-label={`Edit ${source.name}`} onClick={() => setOpen(source)}>Edit</Button></div>
         </div>)}
       </SettingsCard>}
-    {foot !== undefined && <div className="setw-footnote">{foot}</div>}
+    {foot !== undefined && error === null && <div className="setw-footnote">{foot}</div>}
     {open !== null && <SourceDialog source={open === 'new' ? null : open} saved={open === 'new' ? undefined : lineOf(open)} onClose={() => setOpen(null)}
       onSaved={next => { setLines(next); setOpen(null); }} />}
+    {removing && <ConfirmDialog title="Remove all limits?" confirmLabel="Remove all limits" destructive onCancel={() => setRemoving(false)}
+      onConfirm={() => { setRemoving(false); removeAll(); }}>
+      Every repository may then use every Jira site and website, until you set limits again.
+    </ConfirmDialog>}
   </>;
 }
 

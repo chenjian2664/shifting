@@ -126,6 +126,13 @@ public class SourceLimitController
         return access.remove(kind, id);
     }
 
+    /** Removes every line at once, also from a list that no longer reads, in which no single one can be changed. */
+    @DeleteMapping("/all")
+    public List<SourceLimit> removeAll()
+    {
+        return access.removeAll();
+    }
+
     /**
      * The open tasks that have something of the source already.
      *

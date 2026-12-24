@@ -544,6 +544,7 @@ const bridge: Bridge = {
   getSourceLimits: invoke('source-limits:list'),
   saveSourceLimit: invoke('source-limits:save'),
   removeSourceLimit: invoke('source-limits:remove'),
+  removeAllSourceLimits: invoke('source-limits:remove-all'),
   getSourceTasks: invoke('source-limits:tasks'),
   getPublicRepositories: invoke('source-limits:public'),
   getClosedRepositories: invoke('source-limits:closed'),

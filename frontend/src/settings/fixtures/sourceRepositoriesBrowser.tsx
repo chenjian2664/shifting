@@ -60,6 +60,12 @@ export async function mount(saved: SourceLimitDto[], read: SourceTaskDto[] = [],
       limits = limits.filter(line => line.id !== id);
       return limits;
     },
+    removeAllSourceLimits: async () => {
+      writes.push('remove all');
+      failing = null;
+      limits = [];
+      return limits;
+    },
     itemStartOptions: async ref => ({ kind: 'JIRA', sourceId: 'JIRA:5:cloud:7', label: 'DEMO-7', workspaceId: ref === 'jira:cloud:7' ? null : 'app', revision: null,
       completionRule: 'MERGED_DELIVERY', closeRule: null, closedWorkspaceIds: ['app', 'long'] }),
     getModelSettings: async () => PREVIEW_CATALOG,
@@ -98,13 +104,32 @@ export async function run() {
     },
     async 'never shows a list it could not read as no limits'() {
       await mount([]);
-      failing = 'The allowed repositories could not be read';
+      failing = 'Internal server error';
       root?.render(<WebsitesCard key="again" />);
       await until(() => document.querySelector('[role=alert]') !== null, 'The failure is shown');
-      assert(document.querySelector('.setw-card') === null, 'Neither rows nor Add stand where nothing was read');
+      assert(document.querySelector('.setw-card') === null && !document.body.textContent?.includes('may be used by every repository'), 'Neither rows nor Add stand where nothing was read, nor that the rest is open');
       failing = null;
       button('Try again').click();
       await until(() => document.querySelector('.setw-card') !== null, 'Trying again reads the list');
+      assert(!document.body.textContent?.includes('Remove all limits'), 'A list that reads changes one line at a time');
+    },
+    async 'takes every limit away when the list no longer reads, once that is confirmed'() {
+      await mount(limited);
+      failing = 'Internal server error';
+      root?.render(<WebsitesCard key="again" />);
+      await until(() => document.querySelector('[role=alert]')?.textContent?.startsWith('Could not read the limits. Internal server error') === true, 'The failure says what could not be read');
+      const [again, all] = [button('Try again'), button('Remove all limits')].map(each => each.getBoundingClientRect());
+      assert(all.left - again.right === 12 && Math.abs(all.top - again.top) < 1, `Both ways out stand together: ${again.right} ${all.left}`);
+      noSideways();
+      button('Remove all limits').click(); await settle();
+      const question = () => document.querySelector<HTMLDialogElement>('dialog.sh-confirm-dialog');
+      assert(question()?.textContent?.includes('Every repository may then use every Jira site and website, until you set limits again.') === true, `It says what that opens: ${question()?.textContent}`);
+      button('Cancel', question() ?? document).click(); await settle();
+      assert(question() === null && writes.length === 0 && document.querySelector('.setw-card') === null, 'Cancel leaves the list as it is');
+      button('Remove all limits').click(); await settle();
+      button('Remove all limits', question() ?? document).click();
+      await until(() => document.querySelector('.setw-card') !== null, 'The list reads again');
+      assert(question() === null && writes.join() === 'remove all' && rows().length === 0, `Nothing is limited any more: ${writes.join()} ${rows().join('|')}`);
     },
     async 'closes a site to a repository only once one is chosen, and names what stays'() {
       await mount([], [{ taskId: 't1', workspaceId: 'app', title: LONG_TITLE }, { taskId: 't2', workspaceId: 'service', title: 'Raise the limit' }]);

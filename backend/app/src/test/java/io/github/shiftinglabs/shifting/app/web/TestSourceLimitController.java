@@ -154,7 +154,13 @@ class TestSourceLimitController
         settings.put("sources.limits", "broken");
         mvc.perform(get(PATH)).andExpect(status().is5xxServerError());
         save("JIRA", "cloud", true, "").andExpect(status().is5xxServerError());
+        mvc.perform(delete(PATH).param("kind", "JIRA").param("id", "cloud")).andExpect(status().is5xxServerError());
         assertThat(settings.get("sources.limits")).contains("broken");
+
+        // Only taking every limit away gets out of a list that no longer reads.
+        mvc.perform(delete(PATH + "/all")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        assertThat(settings.get("sources.limits")).isEmpty();
+        mvc.perform(get(PATH)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
     }
 
     private ResultActions save(String kind, String id, boolean all, String workspaceIds)

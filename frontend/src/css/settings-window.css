@@ -897,6 +897,7 @@
 }
 
 .setw-error > .setw-btn { margin-left: auto; }
+.setw-error > .setw-btn + .setw-btn { margin-left: 0; }
 
 :root .related-card-heading {
   padding: var(--card-pad-y) var(--space-4);

@@ -2011,6 +2011,7 @@ function registerIpc(): void {
   ipcMain.handle('source-limits:save', (event, limit: Omit<SourceLimitDto, 'host'>) => backendJson(sourceLimitsUrl(event), jsonInit('PUT', limit)).then(parseSourceLimits));
   ipcMain.handle('source-limits:remove', (event, kind: string, id: string) =>
     backendJson(sourceLimitsUrl(event, '', { kind, id }), { method: 'DELETE' }).then(parseSourceLimits));
+  ipcMain.handle('source-limits:remove-all', event => backendJson(sourceLimitsUrl(event, '/all'), { method: 'DELETE' }).then(parseSourceLimits));
   ipcMain.handle('source-limits:tasks', (event, kind: string, id: string) => backendJson(sourceLimitsUrl(event, '/tasks', { kind, id })).then(parseSourceTasks));
   ipcMain.handle('source-limits:public', event => backendJson(sourceLimitsUrl(event, '/public')).then(parseRepositoryIds));
   ipcMain.handle('source-limits:closed', (event, address: string) => closedRepositories(sourceLimitsUrl(event, '/closed', { address })));

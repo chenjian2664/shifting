@@ -106,7 +106,7 @@ class TestSourceAccess
     {
         assertThat(access.pageRefusal("ws1", "about:blank")).isEmpty();
         access.save(new SourceLimit(WEB, "demo.example", "demo.example", false, ImmutableList.of()));
-        assertThat(access.pageRefusal("ws1", "about:blank")).isPresent();
+        assertThat(access.pageRefusal("ws1", "about:blank")).contains("Shifting can't tell which website this page is from, so it stays closed.");
         assertThat(access.pageRefusal("ws1", "https://demo.example@other.example/")).isEmpty();
         assertThat(SourceAccess.host("https://bücher.example/a")).contains("xn--bcher-kva.example");
         // The browser calls this one xn--strae-oqa.example, and Java would take it for strasse.example.
@@ -121,12 +121,29 @@ class TestSourceAccess
         settings.put("sources.limits", "[{\"kind\":\"JIRA\"");
 
         assertThatThrownBy(access::list).isInstanceOf(IllegalStateException.class);
-        assertThat(access.refusal("ws1", "cloud").orElseThrow()).contains("nothing opens");
+        // The iPhone shows no longer reason than this.
+        assertThat(access.refusal("ws1", "cloud").orElseThrow()).contains("nothing opens", "Remove all limits in Settings").hasSizeLessThanOrEqualTo(100);
         assertThat(access.pageRefusal("ws1", "https://wiki.demo.example/a")).isPresent();
         assertThat(access.openSites("ws1")).rejects("cloud");
         assertThat(access.limited("ws1")).isTrue();
         assertThat(access.openToAll("https://wiki.demo.example/a")).isFalse();
         assertThatThrownBy(() -> access.save(new SourceLimit(JIRA, "cloud", "demo.atlassian.net", true, ImmutableList.of()))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> access.remove(JIRA, "cloud")).isInstanceOf(IllegalStateException.class);
         assertThat(settings.get("sources.limits").orElseThrow()).startsWith("[{");
+    }
+
+    @Test
+    void removingEveryLimitIsTheWayOutOfABrokenList()
+    {
+        // A later version knew a source that this one does not.
+        settings.put("sources.limits", "[{\"kind\":\"SLACK\",\"id\":\"T1\",\"host\":\"demo.slack.com\",\"allRepositories\":false,\"workspaceIds\":[]}]");
+        assertThat(access.refusal("ws1", "cloud")).isPresent();
+
+        assertThat(access.removeAll()).isEmpty();
+        assertThat(access.list()).isEmpty();
+        assertThat(access.refusal("ws1", "cloud")).isEmpty();
+        assertThat(access.pageRefusal("ws1", "https://wiki.demo.example/a")).isEmpty();
+        access.save(new SourceLimit(JIRA, "cloud", "demo.atlassian.net", false, ImmutableList.of()));
+        assertThat(access.refusal("ws1", "cloud")).isPresent();
     }
 }

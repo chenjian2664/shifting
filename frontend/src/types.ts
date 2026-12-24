@@ -3472,6 +3472,8 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   getSourceLimits: () => Promise<SourceLimitDto[]>;
   saveSourceLimit: (limit: Omit<SourceLimitDto, 'host'>) => Promise<SourceLimitDto[]>;
   removeSourceLimit: (kind: SourceLimitDto['kind'], id: string) => Promise<SourceLimitDto[]>;
+  /** Opens every source to every repository again. It works on a list that no longer reads too, which nothing else changes. */
+  removeAllSourceLimits: () => Promise<SourceLimitDto[]>;
   /** The open tasks that have something of the source already, which stays in their conversations. */
   getSourceTasks: (kind: SourceLimitDto['kind'], id: string) => Promise<SourceTaskDto[]>;
   /** The watched repositories that anyone can read. */

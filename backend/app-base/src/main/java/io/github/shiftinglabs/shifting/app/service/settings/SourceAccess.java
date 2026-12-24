@@ -45,7 +45,8 @@ public class SourceAccess
     /** What an agent sees beside the name of something from a source that is closed to its repository. */
     public static final String NOT_ALLOWED = "not allowed in this repository";
     private static final String KEY = "sources.limits";
-    private static final String UNREADABLE = "Shifting can't read which repositories may use it, so nothing opens. Set it again in Settings.";
+    // Names the button that Settings shows then. The iPhone passes on a reason of at most 100 characters.
+    private static final String UNREADABLE = "Shifting can't read which repositories may use it, so nothing opens. Remove all limits in Settings.";
     // Up to the path, without a name and password before the host, which may look like one, and without its port.
     private static final Pattern HOST = Pattern.compile("(?i)^https?://(?:[^/?#\\\\]*@)?(\\[[^\\]]+]|[^/?#:@\\\\]+)(?::\\d*)?(?:[/?#\\\\].*)?$");
 
@@ -73,7 +74,7 @@ public class SourceAccess
                 return ImmutableList.copyOf(mapper.readValue(json, SourceLimit[].class));
             }
             catch (JsonProcessingException | IllegalArgumentException | NullPointerException failure) {
-                throw new IllegalStateException("The allowed repositories could not be read", failure);
+                throw new IllegalStateException(UNREADABLE, failure);
             }
         }).orElse(ImmutableList.of());
     }
@@ -88,6 +89,13 @@ public class SourceAccess
     public synchronized List<SourceLimit> remove(SourceLimit.Kind kind, String id)
     {
         return write(without(kind, id));
+    }
+
+    /** Every source is open to every repository again. The list is not read, so this is also the way out of one that no longer reads. */
+    public synchronized List<SourceLimit> removeAll()
+    {
+        settings.delete(KEY);
+        return ImmutableList.of();
     }
 
     private List<SourceLimit> without(SourceLimit.Kind kind, String id)
@@ -160,7 +168,7 @@ public class SourceAccess
             return line.apply(list()).filter(limit -> !limit.allows(workspaceId)).map(limit -> limit.host() + " is " + NOT_ALLOWED);
         }
         catch (IllegalStateException unreadable) {
-            return Optional.of(UNREADABLE);
+            return Optional.of(unreadable.getMessage());
         }
     }
 
@@ -174,7 +182,7 @@ public class SourceAccess
         if (limits.isEmpty()) {
             return Optional.empty();
         }
-        String host = host(address).orElseThrow(() -> new IllegalStateException("The page has no readable address"));
+        String host = host(address).orElseThrow(() -> new IllegalStateException("Shifting can't tell which website this page is from, so it stays closed."));
         return limits.stream().filter(limit -> limit.kind() == JIRA && limit.host().equals(host)).findFirst()
                 .or(() -> limits.stream().filter(limit -> limit.kind() == WEB && limit.covers(host))
                         .max(comparingInt(limit -> limit.host().length())));
