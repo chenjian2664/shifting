@@ -413,6 +413,19 @@ class TestStartList
     }
 
     @Test
+    void theTasksOwnNameInAMessageKeepsNothingFromBeingTold()
+    {
+        items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "As saved");
+        String itself = "task:" + task.id();
+        answered(sent(SentWords.typed("Fix DEMO-7")), false);
+
+        assertThat(sent(SentWords.typed("As " + itself + " says. See DEMO-7")).before()).contains("- named in this message: DEMO-7 “Uploads fail over 10 MB”");
+        answered(Reference.NONE, true);
+        assertThat(read(sent(SentWords.typed("Go on")))).contains("- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress · saved 3 hours ago\n");
+        assertThat(items.kept).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(NAMED, WorkLink.jira(CLOUD, "7")));
+    }
+
+    @Test
     void neverFailsTheTurn()
     {
         when(items.gate.given(any())).thenThrow(new IllegalStateException("database is locked"));

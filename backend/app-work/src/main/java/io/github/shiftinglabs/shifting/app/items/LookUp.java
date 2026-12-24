@@ -143,9 +143,7 @@ public class LookUp
         Part shown = part.orElse(asked.isEmpty() ? Part.LINKS : Part.TEXT);
         try {
             Item item = item(viewer, wanted, shown == Part.TEXT && offset == 0);
-            if (!item.key().equals(task)) {
-                save(viewer, READ, item);
-            }
+            save(viewer, READ, item);
             Links linked = links(viewer, item, item.key().equals(task));
             String again = item.failure().map(why -> "; reading it again failed: " + why).orElse("");
             return item.name() + " " + quoted(item.ref().title()) + " · " + ellipsize(about(item.ref()), ABOUT) + " · " + item.age() + again + "\n" + switch (shown) {
@@ -201,10 +199,13 @@ public class LookUp
         return found(viewer, address).filter(found -> !(found.reader() instanceof Pages)).isPresent();
     }
 
+    /** Saves what a thing is to the task. The task itself is left out: its agent repeats its name, and the user may quote that. */
     void save(Viewer viewer, WorkLink.Kind kind, Item item)
     {
         String task = WorkLink.task(viewer.task().id().toString());
-        links.save(new WorkLink(task, kind, item.key(), viewer.workspaceId(), clock.instant(), clip(item.name() + " " + item.ref().title(), 200), item.ref().address()));
+        if (!item.key().equals(task)) {
+            links.save(new WorkLink(task, kind, item.key(), viewer.workspaceId(), clock.instant(), clip(item.name() + " " + item.ref().title(), 200), item.ref().address()));
+        }
     }
 
     /** Something that could not be opened, with the reason as a person reads it. */

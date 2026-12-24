@@ -96,6 +96,13 @@ class TestLookUp
     }
 
     @Test
+    void aTaskThatOpensItselfReadNothing()
+    {
+        assertThat(items.open("task:" + items.task.id())).startsWith("task:" + items.task.id() + " “Raise the upload limit”");
+        assertThat(items.kept).isEmpty();
+    }
+
+    @Test
     void whatWorkInAnotherRepositoryCameFromStaysThere()
     {
         ItemsFixture.Ticket ticket = items.ticket("10042", "DEMO-7", "Uploads fail over 10 MB", "");
