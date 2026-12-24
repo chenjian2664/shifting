@@ -28,7 +28,6 @@ import io.github.shiftinglabs.codej.Usage;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentResultTool;
 import io.github.shiftinglabs.shifting.agent.core.impl.FakeAgent;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.app.agent.runtime.CliLane;
 
@@ -92,7 +91,7 @@ public final class DeterministicAgent
         if (!textOnly) {
             // The report tool's completed root call, named as a provider names a Shifting tool, with the receipt the tool returns for this turn.
             Optional.ofNullable(nextDevelopmentResult.getAndSet(null)).ifPresent(report -> turn.emit(new AgentEvent.ToolCall(Source.root(), "report-" + UUID.randomUUID(),
-                    "shifting/" + DevelopmentResultBridge.TOOL_NAME, AgentEvent.Activity.COMPLETED, Optional.of(DevelopmentResultBridge.TOOL_NAME), Optional.empty(),
+                    "shifting/" + DevelopmentResultTool.TOOL_NAME, AgentEvent.Activity.COMPLETED, Optional.of(DevelopmentResultTool.TOOL_NAME), Optional.empty(),
                     Optional.of(report(turn, report)))));
         }
         if (!textOnly && holdNextTurn.compareAndSet(true, false)) {
@@ -108,7 +107,7 @@ public final class DeterministicAgent
     {
         try {
             // The receipt's report is the tool's own argument shape.
-            return turn.call(DevelopmentResultBridge.TOOL_NAME, JSON.readTree(DevelopmentResultTool.receipt("", report)).get("report").toString());
+            return turn.call(DevelopmentResultTool.TOOL_NAME, JSON.readTree(DevelopmentResultTool.receipt("", report)).get("report").toString());
         }
         catch (Exception failure) {
             throw new IllegalStateException("The report tool failed", failure);

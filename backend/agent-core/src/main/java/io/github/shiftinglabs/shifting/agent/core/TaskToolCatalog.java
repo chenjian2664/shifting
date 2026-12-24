@@ -13,9 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.agent.core;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Maps;
 import io.github.shiftinglabs.codej.McpServer;
 import io.github.shiftinglabs.codej.Tool;
@@ -23,29 +21,18 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentApprovalHandler;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionScope;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
-import io.github.shiftinglabs.shifting.agent.spi.DraftPullRequestPublisher;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
-import io.github.shiftinglabs.shifting.agent.spi.ToolArguments;
 import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import lombok.Builder;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import static com.google.common.base.Preconditions.checkArgument;
-import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.require;
-import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.text;
-import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.json;
-import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
-import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -71,36 +58,18 @@ public final class TaskToolCatalog
             Later tasks read repository memory, so this task cannot save to it.
             """;
 
-    private static final String DEVELOPMENT_RESULT_DESCRIPTION = "Report current root development readiness; the user's accepted automation settings control delivery";
-    private static final int MAXIMUM_DRAFT_TITLE_CHARACTERS = 256;
-    private static final int MAXIMUM_DRAFT_BODY_CHARACTERS = 60_000;
-    private static final String DRAFT_PULL_REQUEST_DESCRIPTION =
-            "Publish this task's verified revision as a draft pull request; Shifting owns the push and the pull request";
-    private static final String DRAFT_PULL_REQUEST_SCHEMA = json(object(ImmutableMap.of(
-            "title", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", MAXIMUM_DRAFT_TITLE_CHARACTERS),
-            "body", ImmutableMap.of("type", "string", "maxLength", MAXIMUM_DRAFT_BODY_CHARACTERS)), "title", "body"));
-    private static final String RENAME_TASK_DESCRIPTION = "Name the task while its names are provisional: the title shows at once; "
-            + "the optional branch is applied after verified provider shutdown. Keep using the current branch during this turn";
-    private static final String RENAME_TASK_SCHEMA = json(object(ImmutableMap.of(
-            "title", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskTitles.MAX_LENGTH),
-            "branch", ImmutableMap.of("type", "string", "minLength", 3, "maxLength", 64)), "title"));
-
     private final BridgeResolver<ReviewBridge> reviews;
     private final Map<ToolGroup, TaskTools> features;
-    private final BridgeResolver<DevelopmentResultBridge> developments;
-    private final DraftPullRequestPublisher draftPullRequests;
     private final Function<AgentTask, List<McpServer>> mcpServers;
     private final Predicate<String> issueBound;
     private final Predicate<AgentTask> privateGiven;
 
     @Builder
-    private TaskToolCatalog(BridgeResolver<ReviewBridge> reviews, List<TaskTools> features, BridgeResolver<DevelopmentResultBridge> developments,
-            DraftPullRequestPublisher draftPullRequests, Function<AgentTask, List<McpServer>> mcpServers, Predicate<String> issueBound, Predicate<AgentTask> privateGiven)
+    private TaskToolCatalog(BridgeResolver<ReviewBridge> reviews, List<TaskTools> features, Function<AgentTask, List<McpServer>> mcpServers, Predicate<String> issueBound,
+            Predicate<AgentTask> privateGiven)
     {
         this.reviews = requireNonNull(reviews, "reviews is null");
         this.features = Maps.uniqueIndex(features, TaskTools::group);
-        this.developments = requireNonNull(developments, "developments is null");
-        this.draftPullRequests = requireNonNull(draftPullRequests, "draftPullRequests is null");
         this.mcpServers = requireNonNull(mcpServers, "mcpServers is null");
         this.issueBound = requireNonNull(issueBound, "issueBound is null");
         this.privateGiven = requireNonNull(privateGiven, "privateGiven is null");
@@ -174,24 +143,14 @@ public final class TaskToolCatalog
                 // Follows what the agent reads about memory, which such a task may not save to.
                 instructions.add(PRIVATE_INSTRUCTION);
             }
-            if (!group.offeredTo(scope)) {
-                continue;
-            }
-            if (group == ToolGroup.DEVELOPMENT) {
-                developments.resolve(taskId).ifPresent(bridge -> {
-                    tools.add(developmentResultTool(taskId, bridge));
-                    bridge.taskRenamer().ifPresent(ignored -> tools.add(renameTaskTool(taskId, bridge)));
-                    tools.add(draftPullRequestTool(taskId));
-                    instructions.add(bridge.instruction());
+            if (group.offeredTo(scope)) {
+                Optional.ofNullable(features.get(group)).flatMap(feature -> feature.offer(session)).ifPresent(offered -> {
+                    tools.addAll(offered.tools());
+                    if (!offered.instructions().isEmpty()) {
+                        instructions.add(offered.instructions());
+                    }
                 });
-                continue;
             }
-            Optional.ofNullable(features.get(group)).flatMap(feature -> feature.offer(session)).ifPresent(offered -> {
-                tools.addAll(offered.tools());
-                if (!offered.instructions().isEmpty()) {
-                    instructions.add(offered.instructions());
-                }
-            });
         }
         return new SessionTools(tools.build(), String.join("\n\n", instructions.build()));
     }
@@ -204,90 +163,5 @@ public final class TaskToolCatalog
                 .orElseThrow(() -> new IllegalStateException("The review is no longer available"))
                 .call(arguments));
         return tool.subagents() ? current.forSubagents() : current;
-    }
-
-    /**
-     * Returns a receipt rather than recording the report: the receipt counts only when it is the root agent's own call of the
-     * current turn, which only the provider's event stream shows. A subagent may call it like the root, as before.
-     */
-    private Tool developmentResultTool(String taskId, DevelopmentResultBridge bound)
-    {
-        return Tool.withSchema(DevelopmentResultBridge.TOOL_NAME, DEVELOPMENT_RESULT_DESCRIPTION, json(DevelopmentResultTool.schema(bound)), arguments -> {
-            DevelopmentResultBridge bridge = currentDevelopment(taskId, bound, "Development reporting is unavailable for this turn");
-            DevelopmentResultReport report;
-            try {
-                report = DevelopmentResultTool.parse(require(arguments), bridge);
-            }
-            catch (IllegalArgumentException failure) {
-                throw new IllegalArgumentException("Invalid report_development_result arguments", failure);
-            }
-            return DevelopmentResultTool.receipt(bridge.turnId(), report);
-        }).forSubagents();
-    }
-
-    private Tool renameTaskTool(String taskId, DevelopmentResultBridge bound)
-    {
-        return Tool.withSchema(DevelopmentResultBridge.RENAME_TASK_TOOL_NAME, RENAME_TASK_DESCRIPTION, RENAME_TASK_SCHEMA, arguments -> {
-            BiFunction<String, Optional<String>, String> renamer = currentDevelopment(taskId, bound, "Task naming is unavailable for this turn").taskRenamer()
-                    .orElseThrow(() -> new IllegalStateException("Task naming is unavailable for this turn"));
-            String title;
-            Optional<String> branch;
-            try {
-                JsonNode input = ToolArguments.object(arguments).filter(value -> value.size() == (value.has("branch") ? 2 : 1))
-                        .orElseThrow(() -> new IllegalArgumentException("Expected only title and branch"));
-                title = requireText(input, "title", TaskTitles.MAX_LENGTH);
-                branch = input.has("branch") ? Optional.of(requireText(input, "branch", 64)) : Optional.empty();
-                checkArgument(branch.stream().allMatch(value -> value.matches("[a-z][a-z0-9]*(?:-[a-z0-9]+)+")), "Expected a descriptive branch suffix");
-            }
-            catch (IllegalArgumentException failure) {
-                throw new IllegalArgumentException("Invalid rename_task arguments", failure);
-            }
-            try {
-                return renamer.apply(title, branch);
-            }
-            catch (RuntimeException failure) {
-                throw new IllegalStateException("Task naming was refused: " + message(failure), failure);
-            }
-        }).forSubagents();
-    }
-
-    private Tool draftPullRequestTool(String taskId)
-    {
-        return Tool.withSchema(DevelopmentResultBridge.PUBLISH_TOOL_NAME, DRAFT_PULL_REQUEST_DESCRIPTION, DRAFT_PULL_REQUEST_SCHEMA, arguments -> {
-            String title;
-            String body;
-            try {
-                JsonNode input = require(arguments);
-                input.fieldNames().forEachRemaining(name -> checkArgument(name.equals("title") || name.equals("body"), "unknown argument: %s", name));
-                title = requireText(input, "title", MAXIMUM_DRAFT_TITLE_CHARACTERS);
-                body = requireText(input, "body", MAXIMUM_DRAFT_BODY_CHARACTERS);
-            }
-            catch (IllegalArgumentException failure) {
-                throw new IllegalArgumentException("Invalid " + DevelopmentResultBridge.PUBLISH_TOOL_NAME + " arguments", failure);
-            }
-            try {
-                return draftPullRequests.publish(taskId, title, body);
-            }
-            catch (RuntimeException failure) {
-                throw new IllegalStateException("Publication was refused: " + message(failure), failure);
-            }
-        }).forSubagents();
-    }
-
-    /** The development bridge of the turn the session started in; a later turn's report or name is not this session's. */
-    private DevelopmentResultBridge currentDevelopment(String taskId, DevelopmentResultBridge bound, String unavailable)
-    {
-        return developments.resolve(taskId).filter(current -> current.turnId().equals(bound.turnId()))
-                .orElseThrow(() -> new IllegalStateException(unavailable));
-    }
-
-    private static String requireText(JsonNode arguments, String field, int maximumCharacters)
-    {
-        JsonNode value = arguments.get(field);
-        checkArgument(value != null && value.isTextual(), "%s must be a string", field);
-        String text = value.asText();
-        checkArgument(text.length() <= maximumCharacters, "%s is too long", field);
-        checkArgument(!field.equals("title") || !text.isBlank(), "title is blank");
-        return text;
     }
 }

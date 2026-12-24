@@ -56,34 +56,4 @@ class TestAgentCommandPolicy
                 .startsWith("## Shifting Private Review Scope").doesNotContain("Automatic Approval Scope")
                 .contains("Never ask the user to run a command by hand");
     }
-
-    @Test
-    void publicationToolsFollowTheSessionScopeAndKeepReplacementInShifting()
-    {
-        assertThat(DevelopmentResultBridge.INSTRUCTION).contains(
-                "use your tool for asking the user a\nquestion with options",
-                "readyForDelivery=false before asking for an unresolved decision",
-                "not authorized local commits of finished work",
-                "can review uncommitted changes; a review request does not require a commit",
-                "Keep readyForDelivery=false while publication",
-                "Missing or invalid reports never authorize delivery",
-                "During Shifting's generated draft-publication step",
-                "use the tool without duplicating its writes",
-                "command-based publication is available only when the session's command scope permits it",
-                "Source-backed tasks must use Shifting's publication actions",
-                "replace_task_pull_request action when available");
-        assertThat(DevelopmentResultBridge.INSTRUCTION).doesNotContain("never run git push", "never ask\nfor credentials");
-    }
-
-    @Test
-    void publicationPrivacyUsesTheApplicationVisibilityFlag()
-    {
-        assertThat(DevelopmentResultBridge.INSTRUCTION).contains(
-                "follow its publicPublication flag: check privacy only when",
-                "skip the publication privacy inspection when false",
-                "do not search GitHub, GitLab, gh, browsers or APIs",
-                "report readyForDelivery=false",
-                "Follow the turn's editing", "never rewrite shared commits",
-                "without a separate content reviewer");
-    }
 }

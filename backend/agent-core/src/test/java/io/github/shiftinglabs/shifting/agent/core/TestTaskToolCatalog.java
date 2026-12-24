@@ -112,12 +112,12 @@ class TestTaskToolCatalog
     {
         List<ToolGroup> asked = new ArrayList<>();
         // Registered in another order than the table's.
-        List<TaskTools> features = Stream.of(ToolGroup.values()).sorted(Comparator.reverseOrder()).filter(group -> group != ToolGroup.DEVELOPMENT)
+        List<TaskTools> features = Stream.of(ToolGroup.values()).sorted(Comparator.reverseOrder())
                 .map(group -> feature(group, _ -> asked.add(group), tool(Ascii.toLowerCase(group.name())))).collect(toImmutableList());
         TaskToolCatalog table = AgentTaskFixtures.toolCatalog().features(features).build();
         for (AgentPermissionScope scope : ImmutableList.of(FULL, FULL.withReview(true), FULL.withPolicy(AgentPermissionPolicy.CI_AUTOFIX),
                 FULL.withPolicy(AgentPermissionPolicy.CHERRY_PICK), FULL.withAccess(SessionAccess.READ_ONLY), FULL.withAccess(SessionAccess.REVIEW_READ_ONLY))) {
-            List<ToolGroup> expected = Stream.of(ToolGroup.values()).filter(group -> group != ToolGroup.DEVELOPMENT && group.offeredTo(scope)).collect(toImmutableList());
+            List<ToolGroup> expected = Stream.of(ToolGroup.values()).filter(group -> group.offeredTo(scope)).collect(toImmutableList());
             asked.clear();
             SessionTools offered = table.forSession("task-1", scope, NO_APPROVALS);
             assertThat(asked).as(scope.toString()).isEqualTo(expected);

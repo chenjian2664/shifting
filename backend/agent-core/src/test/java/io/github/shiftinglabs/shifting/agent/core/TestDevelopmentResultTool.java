@@ -16,8 +16,6 @@ package io.github.shiftinglabs.shifting.agent.core;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge.ReviewReplies;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.agent.spi.TestRun;
@@ -31,7 +29,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestDevelopmentResultTool
 {
     private final ObjectMapper json = new ObjectMapper();
-    private final DevelopmentResultBridge bridge = new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.INSTRUCTION, ReviewReplies.NONE, Optional.empty());
 
     @Test
     void reportsRoundTripWithoutChangingReadiness()
@@ -57,12 +54,12 @@ class TestDevelopmentResultTool
         var report = DevelopmentResultTool.parse(json.readTree("""
                 {"readyForDelivery":false,"message":"Two callers still read the old setting name.",
                  "question":{"text":"Keep the old setting name?","options":["Keep it","Remove it"]}}
-                """), bridge);
+                """), ReviewReplies.NONE);
         assertThat(report.question()).hasValue(new DevelopmentQuestion("Keep the old setting name?", ImmutableList.of("Keep it", "Remove it")));
         assertThat(DevelopmentResultTool.readReceipt(DevelopmentResultTool.receipt("turn-1", report), "turn-1")).contains(report);
         assertThat(DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":false,\"question\":{\"text\":\"Which name?\"}}")).question())
                 .hasValueSatisfying(question -> assertThat(question.options()).isEmpty());
-        assertThat(json.valueToTree(DevelopmentResultTool.schema(bridge)).at("/properties/question/required")).isEqualTo(json.readTree("[\"text\"]"));
+        assertThat(json.valueToTree(DevelopmentResultTool.schema(ReviewReplies.NONE)).at("/properties/question/required")).isEqualTo(json.readTree("[\"text\"]"));
 
         for (String question : ImmutableList.of("{\"options\":[\"Yes\"]}", "{\"text\":\" \"}", "{\"text\":\"Go?\",\"options\":[\"a\",\"b\",\"c\",\"d\"]}",
                 "{\"text\":\"Go?\",\"options\":[1]}", "{\"text\":\"Go?\",\"why\":\"x\"}", "{\"text\":\"%s\"}".formatted("x".repeat(DevelopmentQuestion.MAXIMUM_TEXT_LENGTH + 1)))) {
@@ -78,25 +75,24 @@ class TestDevelopmentResultTool
     void reviewRepliesAreAcceptedOnlyWhileReviewFixIsOn()
             throws Exception
     {
-        DevelopmentResultBridge reviewFix = new DevelopmentResultBridge("turn-1", bridge.instruction(), ReviewReplies.POSTED, Optional.empty());
         var input = json.readTree("""
                 {"readyForDelivery":true,"reviewReplies":[
                   {"commentId":42,"body":"Renamed it","fixed":true},{"commentId":43,"body":"Kept the name: it is public API.","fixed":false}]}
                 """);
-        var report = DevelopmentResultTool.parse(input, reviewFix);
+        var report = DevelopmentResultTool.parse(input, ReviewReplies.POSTED);
         assertThat(report.reviewReplies()).containsExactly(
                 new ReviewThreadReply(42, "Renamed it", true), new ReviewThreadReply(43, "Kept the name: it is public API.", false));
-        assertThatThrownBy(() -> DevelopmentResultTool.parse(input, bridge)).hasMessageContaining("only accepted while Auto-Review fix is on");
+        assertThatThrownBy(() -> DevelopmentResultTool.parse(input, ReviewReplies.NONE)).hasMessageContaining("only accepted while Auto-Review fix is on");
 
         assertThat(DevelopmentResultTool.readReceipt(DevelopmentResultTool.receipt("turn-1", report), "turn-1")).contains(report);
         assertThat(DevelopmentResultTool.receipt("turn-1", DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true}")))).doesNotContain("reviewReplies");
 
-        assertThat(DevelopmentResultTool.schema(bridge).toString()).doesNotContain("reviewReplies");
-        var replySchema = json.valueToTree(DevelopmentResultTool.schema(reviewFix)).at("/properties/reviewReplies/items");
+        assertThat(DevelopmentResultTool.schema(ReviewReplies.NONE).toString()).doesNotContain("reviewReplies");
+        var replySchema = json.valueToTree(DevelopmentResultTool.schema(ReviewReplies.POSTED)).at("/properties/reviewReplies/items");
         assertThat(replySchema.path("required")).isEqualTo(json.readTree("[\"commentId\",\"body\",\"fixed\"]"));
         for (String reply : ImmutableList.of("{\"commentId\":\"42\",\"body\":\"x\",\"fixed\":true}", "{\"commentId\":42,\"body\":\"x\"}",
                 "{\"commentId\":42,\"body\":\"x\",\"fixed\":true,\"resolve\":true}", "{\"commentId\":0,\"body\":\"x\",\"fixed\":true}")) {
-            assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true,\"reviewReplies\":[" + reply + "]}"), reviewFix))
+            assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true,\"reviewReplies\":[" + reply + "]}"), ReviewReplies.POSTED))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -105,7 +101,6 @@ class TestDevelopmentResultTool
     void onlyHeldWorkReportsItsTestsAndLeavesADecisionToTheUser()
             throws Exception
     {
-        DevelopmentResultBridge held = new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.HELD_REPLY_INSTRUCTION, ReviewReplies.HELD, Optional.empty());
         String decision = """
                 {"question":"Retry a 404 too?","choices":[{"label":"Only a 503","reason":"A 404 does not come back.","reply":"only a 503, a 404 stays","change":false},
                   {"label":"Both","reason":"Some mirrors lag.","reply":"both now","change":true}]}""";
@@ -113,31 +108,31 @@ class TestDevelopmentResultTool
                 {"readyForDelivery":true,"tests":{"result":"PASSED"},"reviewReplies":[{"commentId":42,"body":"done","fixed":true,"test":"TestRetry"},
                   {"commentId":43,"body":"only a 503, a 404 stays","fixed":false,"decision":%s}]}
                 """.formatted(decision));
-        var report = DevelopmentResultTool.parse(input, held);
+        var report = DevelopmentResultTool.parse(input, ReviewReplies.HELD);
         assertThat(report.tests()).hasValue(new TestRun(TestRun.Result.PASSED, Optional.empty()));
         assertThat(report.reviewReplies()).containsExactly(new ReviewThreadReply(42, "done", true, Optional.of("TestRetry"), Optional.empty()),
                 new ReviewThreadReply(43, "only a 503, a 404 stays", false, Optional.empty(), Optional.of(new ReviewDecision("Retry a 404 too?", ImmutableList.of(
                         new ReviewDecision.Choice("Only a 503", "A 404 does not come back.", "only a 503, a 404 stays", false),
                         new ReviewDecision.Choice("Both", "Some mirrors lag.", "both now", true))))));
         assertThat(DevelopmentResultTool.readReceipt(DevelopmentResultTool.receipt("turn-1", report), "turn-1")).contains(report);
-        assertThat(DevelopmentResultTool.schema(held).toString()).contains("choices", "failing", "once the user sends them");
+        assertThat(DevelopmentResultTool.schema(ReviewReplies.HELD).toString()).contains("choices", "failing", "once the user sends them");
 
-        DevelopmentResultBridge posted = new DevelopmentResultBridge("turn-1", bridge.instruction(), ReviewReplies.POSTED, Optional.empty());
-        assertThatThrownBy(() -> DevelopmentResultTool.parse(input, posted)).hasMessageContaining("only accepted in a turn Shifting holds");
-        assertThat(DevelopmentResultTool.schema(posted).toString()).doesNotContain("choices", "failing");
+        assertThatThrownBy(() -> DevelopmentResultTool.parse(input, ReviewReplies.POSTED)).hasMessageContaining("only accepted in a turn Shifting holds");
+        assertThat(DevelopmentResultTool.schema(ReviewReplies.POSTED).toString()).doesNotContain("choices", "failing");
 
         String changed = "\"reviewReplies\":[{\"commentId\":42,\"body\":\"done\",\"fixed\":true}]}";
-        assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + changed), held)).hasMessageContaining("tests must say");
-        assertThat(DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + changed), posted).tests()).isEmpty();
+        assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + changed), ReviewReplies.HELD)).hasMessageContaining("tests must say");
+        assertThat(DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + changed), ReviewReplies.POSTED).tests()).isEmpty();
 
         // Work whose tests fail is never ready, and a comment the user decides on is not fixed yet.
         String failed = "\"tests\":{\"result\":\"FAILED\",\"failing\":\"TestRetry\"}";
-        assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + failed + "}"), held)).hasMessageContaining("not ready");
-        assertThat(DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":false," + failed + "}"), held).tests().orElseThrow().failing()).contains("TestRetry");
+        assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + failed + "}"), ReviewReplies.HELD)).hasMessageContaining("not ready");
+        assertThat(DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":false," + failed + "}"), ReviewReplies.HELD).tests().orElseThrow().failing())
+                .contains("TestRetry");
         for (String reply : ImmutableList.of("\"fixed\":true,\"decision\":" + decision, "\"fixed\":false,\"decision\":{\"question\":\"Go?\",\"choices\":[]}",
                 "\"fixed\":false,\"decision\":" + decision.replace("both now", "word ".repeat(60).strip()))) {
             String replies = "\"reviewReplies\":[{\"commentId\":42,\"body\":\"x\"," + reply + "}]";
-            assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + replies + "}"), held))
+            assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + replies + "}"), ReviewReplies.HELD))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -146,9 +141,8 @@ class TestDevelopmentResultTool
     void aLongReviewReplyIsSentBackButAStoredOneStillReads()
             throws Exception
     {
-        DevelopmentResultBridge reviewFix = new DevelopmentResultBridge("turn-1", bridge.instruction(), ReviewReplies.POSTED, Optional.empty());
         String report = "{\"readyForDelivery\":true,\"reviewReplies\":[{\"commentId\":42,\"body\":\"" + "word ".repeat(30) + "\",\"fixed\":true}]}";
-        assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree(report), reviewFix))
+        assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree(report), ReviewReplies.POSTED))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("comment 42").hasMessageContaining("30 words");
         assertThat(DevelopmentResultTool.readReceipt("{\"turnId\":\"turn-1\",\"report\":" + report + "}", "turn-1")).isPresent();

@@ -29,7 +29,6 @@ import org.springframework.test.context.support.DependencyInjectionTestExecution
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
@@ -84,8 +83,7 @@ class TestApplicationContextSmoke
     @Test
     void oneFeatureBringsTheToolsOfEachGroup()
     {
-        // The report on a development turn is still the tool list's own.
-        assertThat(taskTools).extracting(TaskTools::group).containsExactlyInAnyOrderElementsOf(EnumSet.complementOf(EnumSet.of(ToolGroup.DEVELOPMENT)));
+        assertThat(taskTools).extracting(TaskTools::group).containsExactlyInAnyOrder(ToolGroup.values());
     }
 
     @Test

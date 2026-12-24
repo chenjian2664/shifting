@@ -23,8 +23,6 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge.ReviewReplies;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewReplyForm;
@@ -47,6 +45,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
  */
 public final class DevelopmentResultTool
 {
+    public static final String TOOL_NAME = "report_development_result";
     private static final ObjectMapper MAPPER = new ObjectMapper().registerModule(new Jdk8Module()).setSerializationInclusion(JsonInclude.Include.NON_ABSENT);
     private static final Set<String> ARGUMENTS = ImmutableSet.of("readyForDelivery", "message", "reviewReplies", "question", "tests");
     private static final Set<String> REPLY_FIELDS = ImmutableSet.of("commentId", "body", "fixed", "test", "decision");
@@ -68,14 +67,14 @@ public final class DevelopmentResultTool
                 arguments.has("tests") ? Optional.of(tests(arguments.get("tests"))) : Optional.empty());
     }
 
-    public static DevelopmentResultReport parse(JsonNode arguments, DevelopmentResultBridge bridge)
+    public static DevelopmentResultReport parse(JsonNode arguments, ReviewReplies replies)
     {
         DevelopmentResultReport report = parse(arguments);
-        checkAllowed(bridge, report);
+        checkAllowed(replies, report);
         return report;
     }
 
-    public static Map<String, Object> schema(DevelopmentResultBridge bridge)
+    public static Map<String, Object> schema(ReviewReplies replies)
     {
         ImmutableMap.Builder<String, Object> properties = ImmutableMap.<String, Object>builder()
                 .put("readyForDelivery", ImmutableMap.of("type", "boolean"))
@@ -92,8 +91,8 @@ public final class DevelopmentResultTool
                                 + "text is a direct question in plain words, such as Keep the old setting name working for one more release?, "
                                 + "with no commit hash, file path, or tool name. options are short answers to click, your recommendation first, such as Keep it and Remove it; "
                                 + "omit them when the answer needs the user's own words."));
-        if (bridge.reviewReplies() != ReviewReplies.NONE) {
-            boolean held = bridge.reviewReplies() == ReviewReplies.HELD;
+        if (replies != ReviewReplies.NONE) {
+            boolean held = replies == ReviewReplies.HELD;
             ImmutableMap.Builder<String, Object> reply = ImmutableMap.<String, Object>builder()
                     .put("commentId", ImmutableMap.of("type", "integer", "minimum", 1))
                     .put("body", string(ReviewThreadReply.MAXIMUM_BODY_LENGTH))
@@ -180,12 +179,12 @@ public final class DevelopmentResultTool
         return new DevelopmentQuestion(requiredText(value, "text"), answers.build());
     }
 
-    private static void checkAllowed(DevelopmentResultBridge bridge, DevelopmentResultReport report)
+    private static void checkAllowed(ReviewReplies replies, DevelopmentResultReport report)
     {
-        checkArgument(bridge.reviewReplies() != ReviewReplies.NONE || report.reviewReplies().isEmpty(), "reviewReplies are only accepted while Auto-Review fix is on");
-        checkArgument(bridge.reviewReplies() == ReviewReplies.HELD || report.tests().isEmpty() && report.reviewReplies().stream().noneMatch(reply -> reply.decision().isPresent()),
+        checkArgument(replies != ReviewReplies.NONE || report.reviewReplies().isEmpty(), "reviewReplies are only accepted while Auto-Review fix is on");
+        checkArgument(replies == ReviewReplies.HELD || report.tests().isEmpty() && report.reviewReplies().stream().noneMatch(reply -> reply.decision().isPresent()),
                 "tests and decision are only accepted in a turn Shifting holds for the user");
-        checkArgument(bridge.reviewReplies() != ReviewReplies.HELD || !report.readyForDelivery() || report.tests().isPresent()
+        checkArgument(replies != ReviewReplies.HELD || !report.readyForDelivery() || report.tests().isPresent()
                         || report.reviewReplies().stream().noneMatch(ReviewThreadReply::fixed),
                 "a reply says the code changed, so tests must say how the tests that cover it ended");
         report.reviewReplies().forEach(reply -> {

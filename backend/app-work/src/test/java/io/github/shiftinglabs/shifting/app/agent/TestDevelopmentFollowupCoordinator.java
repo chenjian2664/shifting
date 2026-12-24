@@ -34,7 +34,6 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
@@ -355,7 +354,7 @@ class TestDevelopmentFollowupCoordinator
         generated(CREATE_DRAFT_PR, true);
         advance();
         verify(turns).startGeneratedTurn(eq(taskId), eq(origin(AUTO_COMMIT)), contains("Do not push"));
-        verify(turns).startGeneratedTurn(eq(taskId), eq(origin(CREATE_DRAFT_PR)), contains(DevelopmentResultBridge.PUBLISH_TOOL_NAME));
+        verify(turns).startGeneratedTurn(eq(taskId), eq(origin(CREATE_DRAFT_PR)), contains(DevelopmentTools.PUBLISH_TOOL_NAME));
         verify(ci).startDevelopment(any(), eq(taskId), eq(pr(HEAD, true)), eq(NOW));
         verify(writes, never()).markReady(any(), anyInt());
         verify(turns).finishDevelopmentContinuation(taskId, source.id());
@@ -643,7 +642,7 @@ class TestDevelopmentFollowupCoordinator
 
         advance();
 
-        verify(turns).startGeneratedTurn(eq(taskId), eq(origin(CREATE_DRAFT_PR)), contains(DevelopmentResultBridge.PUBLISH_TOOL_NAME));
+        verify(turns).startGeneratedTurn(eq(taskId), eq(origin(CREATE_DRAFT_PR)), contains(DevelopmentTools.PUBLISH_TOOL_NAME));
         verify(ci).startDevelopment(any(), eq(taskId), eq(pr(HEAD, true)), eq(NOW));
         verify(turns).finishDevelopmentContinuation(taskId, source.id());
     }
@@ -1694,7 +1693,7 @@ class TestDevelopmentFollowupCoordinator
                 "upstream", "release", BASE, route.headBranch(), Optional.empty());
         var baseline = new DevelopmentBaseline(worktree, fork, local(BASE, false));
         String prompt = DevelopmentFollowupCoordinator.publicationPrompt(baseline, local(HEAD, false), Optional.empty(), true);
-        assertThat(prompt).contains(HEAD, "upstream/repo", "'release'", "forker/repo", DevelopmentResultBridge.PUBLISH_TOOL_NAME, "Do not commit", "stop without");
+        assertThat(prompt).contains(HEAD, "upstream/repo", "'release'", "forker/repo", DevelopmentTools.PUBLISH_TOOL_NAME, "Do not commit", "stop without");
         assertThat(prompt).doesNotContain("--force-with-lease", "pr create", "--repo", "--base '");
     }
 
@@ -1703,7 +1702,7 @@ class TestDevelopmentFollowupCoordinator
     {
         String prompt = DevelopmentFollowupCoordinator.publicationPrompt(new DevelopmentBaseline(worktree, route, local(BASE, false)),
                 local(HEAD, false), Optional.of(pr(BASE, true)), true);
-        assertThat(prompt).contains(DevelopmentResultBridge.PUBLISH_TOOL_NAME, "already tracks this branch",
+        assertThat(prompt).contains(DevelopmentTools.PUBLISH_TOOL_NAME, "already tracks this branch",
                 "Shifting owns the push and the pull request", "never read or ask for credentials");
         assertThat(prompt).contains("Never run git push, a gh or glab command");
         assertThat(prompt).doesNotContain("--force-with-lease", "pr create", "--body-file");

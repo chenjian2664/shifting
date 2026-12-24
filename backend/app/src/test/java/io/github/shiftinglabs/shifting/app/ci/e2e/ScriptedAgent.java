@@ -28,7 +28,6 @@ import io.github.shiftinglabs.codej.Usage;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentResultTool;
 import io.github.shiftinglabs.shifting.agent.core.impl.FakeAgent;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.app.agent.runtime.CliLane;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
@@ -188,11 +187,11 @@ final class ScriptedAgent
             }
             return;
         }
-        if (succeeded && options.tools().stream().anyMatch(tool -> tool.name().equals(DevelopmentResultBridge.TOOL_NAME))) {
+        if (succeeded && options.tools().stream().anyMatch(tool -> tool.name().equals(DevelopmentResultTool.TOOL_NAME))) {
             // The report tool's completed root call, named as a provider names a Shifting tool, with the receipt the tool returns for this turn.
-            String receipt = call(turn, DevelopmentResultBridge.TOOL_NAME, arguments(action.report()));
-            turn.emit(new AgentEvent.ToolCall(Source.root(), "report-" + UUID.randomUUID(), "shifting/" + DevelopmentResultBridge.TOOL_NAME,
-                    AgentEvent.Activity.COMPLETED, Optional.of(DevelopmentResultBridge.TOOL_NAME), Optional.empty(), Optional.of(receipt)));
+            String receipt = call(turn, DevelopmentResultTool.TOOL_NAME, arguments(action.report()));
+            turn.emit(new AgentEvent.ToolCall(Source.root(), "report-" + UUID.randomUUID(), "shifting/" + DevelopmentResultTool.TOOL_NAME,
+                    AgentEvent.Activity.COMPLETED, Optional.of(DevelopmentResultTool.TOOL_NAME), Optional.empty(), Optional.of(receipt)));
         }
         turn.finish(action.result());
     }

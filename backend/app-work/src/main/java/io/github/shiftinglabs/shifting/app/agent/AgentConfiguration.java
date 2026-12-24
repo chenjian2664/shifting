@@ -50,7 +50,6 @@ import io.github.shiftinglabs.shifting.agent.core.store.SteerDeliveryStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
@@ -252,7 +251,6 @@ public class AgentConfiguration
             BridgeResolver<ReviewBridge> reviewBridges,
             McpServerRegistry mcpServers,
             List<TaskTools> taskTools,
-            BridgeResolver<DevelopmentResultBridge> developmentResults,
             RepositorySignIn signIn,
             ObjectProvider<PrivateItems> privateItems,
             ObjectProvider<WorkOrigins> workOrigins,
@@ -284,8 +282,6 @@ public class AgentConfiguration
                         .issueBound(taskId -> workOrigins.getObject().bound(taskId))
                         .privateGiven(task -> privateItems.getObject().given(task))
                         .features(taskTools)
-                        .developments(developmentResults)
-                        .draftPullRequests((taskId, title, body) -> development.getObject().publishDraftPullRequest(taskId, title, body))
                         .build(),
                 new ReviewTurnInputResolver()
                 {

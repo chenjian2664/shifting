@@ -91,10 +91,7 @@ public final class AgentTaskFixtures
     public static TaskToolCatalogBuilder toolCatalog()
     {
         return TaskToolCatalog.builder().issueBound(_ -> false).privateGiven(_ -> false).reviews(_ -> Optional.empty()).features(ImmutableList.of())
-                .developments(_ -> Optional.empty()).mcpServers(_ -> ImmutableList.of())
-                .draftPullRequests((taskId, title, body) -> {
-                    throw new IllegalStateException("Draft pull request publication is unavailable");
-                });
+                .mcpServers(_ -> ImmutableList.of());
     }
 
     public static AgentTask created(

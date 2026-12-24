@@ -220,8 +220,6 @@ class TestSessionTools
                 .issueBound(_ -> false)
                 .privateGiven(_ -> false)
                 .mcpServers(_ -> ImmutableList.of())
-                .developments(new DevelopmentResultBridgeResolverImpl(tasks, turns, reviews, provider(naming)))
-                .draftPullRequests((_, _, _) -> "")
                 .features(ImmutableList.of(
                         new WorkItemTools(tasks, mock(), mock(), mock(), mock(WorkItemStore.class), mock(WorkLinkStore.class), mock(), nothingClosed(), mock(), mapper,
                                 Clock.systemUTC()),
@@ -232,6 +230,7 @@ class TestSessionTools
                         new LocalCommentTools(provider(comments), new MemoryTalkShareStore(), nothingClosed(), mapper),
                         new MemoryTools(tasks, reviews, memories, mock(MemorySources.class), mapper, mock(WorkspaceRelationships.class), mock(ReviewToolAssignment.class), mock()),
                         new LookUpTools(tasks, turns, workspaces, mock(HostingIntegrations.class), nothingClosed(), mock(), mock(), mock(), mapper, Clock.systemUTC()),
+                        new DevelopmentTools(tasks, turns, reviews, provider(naming), mock()),
                         new RelatedWorkTools(provider(related), tasks, turns, mapper, mock(), nothingClosed(), mock()),
                         new JiraTools(provider(publications), turns, tickets, mock(JiraClient.class), mock(JiraConnections.class), mock(SourceAccess.class),
                                 mock(TaskTurnWords.class), nothingClosed(), mock(), mapper),

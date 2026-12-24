@@ -25,7 +25,6 @@ import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
@@ -758,7 +757,7 @@ public class DevelopmentFollowupCoordinator
                 otherwise report readiness.
                 """.formatted(quote(baseline.worktree().canonicalWorktree().toString()), quote(baseline.worktree().generatedBranch()), local.headSha(),
                         route.baseRepository().fullName(), quote(route.baseBranch()), route.headRepository().fullName(), quote(route.headBranch()),
-                        publicPublication, prInstruction, route.baseSha(), local.headSha(), DevelopmentResultBridge.PUBLISH_TOOL_NAME);
+                        publicPublication, prInstruction, route.baseSha(), local.headSha(), DevelopmentTools.PUBLISH_TOOL_NAME);
     }
 
     private static String quote(String value)

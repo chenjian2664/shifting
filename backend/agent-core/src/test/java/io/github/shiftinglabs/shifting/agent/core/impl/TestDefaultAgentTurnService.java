@@ -105,7 +105,6 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentTurnFailureKind;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.CodeQueryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
-import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
@@ -3117,8 +3116,8 @@ class TestDefaultAgentTurnService
 
     private static AgentEvent.ToolCall reportCall(String receipt, Source source, String callId)
     {
-        return new AgentEvent.ToolCall(source, callId, "shifting/" + DevelopmentResultBridge.TOOL_NAME, AgentEvent.Activity.COMPLETED,
-                Optional.of(DevelopmentResultBridge.TOOL_NAME), Optional.empty(), Optional.of(receipt));
+        return new AgentEvent.ToolCall(source, callId, "shifting/" + DevelopmentResultTool.TOOL_NAME, AgentEvent.Activity.COMPLETED,
+                Optional.of(DevelopmentResultTool.TOOL_NAME), Optional.empty(), Optional.of(receipt));
     }
 
     @Test
