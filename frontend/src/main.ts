@@ -46,7 +46,7 @@ import {
   parseSlackView, slackAgentChoice, slackCard, slackFaces, slackId, slackReply, slackSend, slackTeam, slackTicketRequest, slackTs,
 } from './settings/slackContracts';
 import { AGY_INSTALL_COMMAND } from './settings/model';
-import { isAssistantShortcut, isNextTaskShortcut, isStarredShortcut } from './assistantShortcut';
+import { isAssistantShortcut, isNextTaskShortcut, isStarredShortcut, isUsedLastShortcut } from './assistantShortcut';
 import { APP_NAVIGATION_SHORTCUTS, type AppNavigationTarget } from './appNavigation';
 import { registerGoogleIpc } from '@shifting/google/main';
 import { GitHubLink, RemoteInvites, registerRemoteIpc, type RemoteOperation } from '@shifting/remote/main';
@@ -3228,19 +3228,25 @@ function startWithEngine(): void {
   app.quit();
 }
 
-// A focused browser or editor view keeps its keys from the renderer, so ⌘J, ⇧⌘J and ⌘L are caught before any page sees them.
+// A focused browser or editor view keeps its keys from the renderer, so ⌘J, ⇧⌘J, ⌘L and ⌃Tab are caught before any page sees them.
 app.on('web-contents-created', (_event, contents) => {
   contents.on('before-input-event', (event, input) => {
     const window = mainWindow;
     const assistant = isAssistantShortcut(input);
     const starred = isStarredShortcut(input);
-    if ((!assistant && !starred && !isNextTaskShortcut(input)) || !window || window.isDestroyed() || !window.isFocused()) return;
+    const usedLast = isUsedLastShortcut(input);
+    if ((!assistant && !starred && !usedLast && !isNextTaskShortcut(input)) || !window || window.isDestroyed() || !window.isFocused()) return;
+    // The window's own page hears ⌃Tab itself.
+    if (usedLast && contents === window.webContents) return;
     event.preventDefault();
     if (input.isAutoRepeat) return;
+    // A page whose last key was kept from it hears no key let go until the next press, and ⌃ let go is what opens the row.
+    if (usedLast) window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Control', modifiers: ['control'] });
     // The composer can take focus only once the window's own page has it back from a native view.
     if (contents !== window.webContents) window.webContents.focus();
     if (assistant) window.webContents.send('assistant:toggle');
     else if (starred) window.webContents.send('starred:toggle');
+    else if (usedLast) window.webContents.send('used-last:press', input.shift ? -1 : 1);
     else void appNotices.next().catch(error => console.warn('Unable to open the next waiting task', error));
   });
 });

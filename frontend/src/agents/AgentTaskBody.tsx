@@ -17,6 +17,7 @@ import { Archive, ArchiveRestore, CircleCheck, CodeXml, FileDiff, Pin, PinOff, S
 import React, { useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import '../css/agents.css';
 import type { IdeUnsavedChanges } from '../ide/contracts';
+import { useUsedName } from '../lastUsed';
 import { useNoticeSource } from '../notices/useNoticeSource';
 import type { CommitRange, DiffAgentComment } from '../pulls/PullChanges';
 import { usePointTarget } from '../assistant/pointTargets';
@@ -562,6 +563,7 @@ export function AgentTaskBody({
   const rename = useRenameDraft(task?.title ?? 'Agent task', task === null ? undefined : onRename);
   const pin = task === null ? null : { key: `task:${task.id}`, title: task.title, reference: 'Task', target: { kind: 'task' as const, workspaceId: task.workspaceId, taskId: task.id } };
   const pinned = usePinnedItems().some(item => item.key === pin?.key);
+  useUsedName(pin?.key ?? null, { type: 'TASK', title: pin?.title ?? '', repo: repository, reasonLabel: 'Task' });
   const needsYou = question !== null || waiting;
   const taskStatus = needsYou ? 'needs-you' as const : status === 'running' ? 'running' as const : null;
   const taskChoices = taskMenu(state, { pinned, onPin: pin === null ? undefined : () => setPinned(pin, !pinned), onRename: onRename === undefined ? undefined : rename.start,

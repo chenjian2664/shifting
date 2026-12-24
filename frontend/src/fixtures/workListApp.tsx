@@ -48,14 +48,19 @@ export function openWorkListApp() {
       setBrowser({ tabs: browser.tabs.filter(tab => tab.id !== id) });
     },
     active: () => browser.activeTabId,
+    change: (id: string, next: Partial<InAppBrowserTab>) => setBrowser({ tabs: browser.tabs.map(tab => tab.id === id ? { ...tab, ...next } : tab) }),
+    /** ⌃Tab pressed in the page, as the main process passes it on. */
+    pressUsedLast: (direction: -1 | 1) => usedLast(direction),
     stepOf,
   };
   const taskId = preview.events[0].taskId;
   const running = (id: string, title: string, kind: RunningTask['kind'], pullRequestNumber: number | null): RunningTask => ({ id, targetId: id, title, kind, pullRequestNumber,
     workspaceId: workspace.id, repository: repo, status: 'RUNNING', startedAt: new Date().toISOString(), endedAt: null, expiresAt: null, branch: null, parentId: null,
     model: null, issueNumber: null, jiraKey: null, waiting: false });
+  let usedLast: (direction: -1 | 1) => void = () => {};
   const stubs = {
     ...preview,
+    onUsedLast: (listener: (direction: -1 | 1) => void) => { usedLast = listener; return () => {}; },
     listRunningTasks: async () => [running(taskId, 'Explain the overflow check', 'TASK', null), running('review-1', 'Check the retry limits', 'REVIEW', 12),
       running('pick-1', 'Backport the retry fix', 'CHERRY_PICK', null)],
     listHostingAccounts: async () => [],

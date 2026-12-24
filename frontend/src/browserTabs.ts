@@ -74,14 +74,13 @@ export function gitHubLink(url: string, watched: ReadonlySet<string>): boolean {
 }
 
 /** What a key does to the page in front; see the Keyboard shortcuts page. */
-export type PageKey = 'fill' | 'bookmark' | 'find' | 'ask' | 'new' | 'close' | 'reload' | 'hard-reload' | 'back' | 'forward' | 'next' | 'previous'
+export type PageKey = 'fill' | 'bookmark' | 'find' | 'ask' | 'new' | 'close' | 'reload' | 'hard-reload' | 'back' | 'forward'
   | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'print' | 'inspect' | 'copy-link' | `page-${number}`;
 
 /** The page key an input means, by physical key so ⌥ and keyboard layouts don't change it. */
 export function pageKey(input: Pick<Electron.Input, 'type' | 'code' | 'meta' | 'shift' | 'control' | 'alt'>): PageKey | null {
   if (input.type !== 'keyDown') return null;
   const { code, meta, shift, control, alt } = input;
-  if (control && !meta && !alt && code === 'Tab') return shift ? 'previous' : 'next';
   if ((meta || control) && !alt && !shift && code === 'KeyF') return 'find';
   if (!meta || control) return null;
   // ⌘1–⌘9 belong to the column's places, so pages take ⌥⌘1–⌥⌘9.
@@ -1879,10 +1878,9 @@ export class BrowserTabs {
   private runKey(key: PageKey, tab: Tab): void {
     const window = this.window();
     const contents = tab.view && !tab.view.webContents.isDestroyed() ? tab.view.webContents : null;
-    const order = this.railOrder();
-    const at = order.indexOf(tab);
     const page = key.startsWith('page-') ? Number(key.slice(5)) : 0;
     if (page) {
+      const order = this.railOrder();
       const target = page === 9 ? order.at(-1) : order[page - 1];
       if (target) this.select(target.state.id);
       return;
@@ -1911,12 +1909,6 @@ export class BrowserTabs {
       case 'hard-reload': return contents ? contents.reloadIgnoringCache() : this.reload(tab.state.id);
       case 'back': return this.stepApp(-1);
       case 'forward': return this.stepApp(1);
-      case 'next':
-      case 'previous': {
-        const target = order[(at + (key === 'next' ? 1 : order.length - 1)) % order.length];
-        if (target && target !== tab) this.select(target.state.id);
-        return;
-      }
       case 'zoom-in': return this.setZoom(tab.state.id, 'in');
       case 'zoom-out': return this.setZoom(tab.state.id, 'out');
       case 'zoom-reset': return this.setZoom(tab.state.id, 'reset');

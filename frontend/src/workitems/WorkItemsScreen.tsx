@@ -13,6 +13,7 @@
  */
 
 import { Button } from '@shifting/ui/slate';
+import { useUsedName } from '../lastUsed';
 import { useAsyncAction } from '../useAsyncAction';
 import { useAgentAvailability } from '../agents/availability';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -225,6 +226,7 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
   const work = item.work;
   const repository = `${workspace.monitoredOwner}/${workspace.monitoredRepo}`;
   const provider = useProviderName();
+  useUsedName(`work:${work.id}`, { type: 'TASK', title: item.title, repo: repository, reasonLabel: 'Work item' });
   const [workShown, setWorkShown] = useState(work.isEpic);
   const unmark = useUnmarkEpic();
   const open = isOpen(work);

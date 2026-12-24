@@ -15,7 +15,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { EventEmitter } from 'node:events';
+import { EventEmitter } from 'node:events';
 import type { OpeningState, PullRequestDto, ReminderDto } from './types';
 import { reminderNotice, type AppNotice } from './notices/contracts';
 import { reviewFixture } from './pulls/agent-review/fixtures/review';
@@ -201,6 +201,35 @@ it.each([false, true])('starts nothing after quitting during startup (backend re
   expect(opening().ready).toBe(false);
   expect(desktop.startNotices).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('takes ⌃Tab from a web page, with the keys that follow, and leaves the window its own', async () => {
+  await import('./main');
+  await desktop.listeners.get('ready')?.();
+  const window = desktop.windows[0] as EventEmitter & { isFocused: () => boolean; webContents: EventEmitter & { focus: ReturnType<typeof vi.fn>; sendInputEvent: ReturnType<typeof vi.fn> } };
+  window.isFocused = () => true;
+  window.webContents.sendInputEvent = vi.fn();
+  const created = desktop.listeners.get('web-contents-created') as unknown as (event: unknown, contents: EventEmitter) => void;
+  const page = new EventEmitter();
+  created({}, page);
+  created({}, window.webContents);
+  const press = (contents: EventEmitter, input: Partial<Electron.Input> = {}) => {
+    const event = { preventDefault: vi.fn() };
+    contents.emit('before-input-event', event, { type: 'keyDown', key: 'Tab', code: 'Tab', control: true, meta: false, alt: false, shift: false, isAutoRepeat: false, ...input });
+    return event.preventDefault.mock.calls.length > 0;
+  };
+  desktop.send.mockClear();
+  expect(press(page)).toBe(true);
+  expect(window.webContents.sendInputEvent.mock.calls).toEqual([[{ type: 'keyDown', keyCode: 'Control', modifiers: ['control'] }]]);
+  expect(window.webContents.focus).toHaveBeenCalledOnce();
+  expect(desktop.send).toHaveBeenLastCalledWith('used-last:press', 1);
+  expect(press(page, { shift: true })).toBe(true);
+  expect(desktop.send).toHaveBeenLastCalledWith('used-last:press', -1);
+  desktop.send.mockClear();
+  // A held key repeats nothing, and the window's own page hears its own keys.
+  expect(press(page, { isAutoRepeat: true })).toBe(true);
+  expect(press(window.webContents)).toBe(false);
+  expect(desktop.send).not.toHaveBeenCalled();
 });
 
 it('says why a start failed, and starts the backend again on Try again', async () => {

@@ -36,7 +36,7 @@ export function layerKey(layer: ZoomedReference): string {
 }
 
 /** The target without what it was asked to do once, such as sending a drafted instruction, which coming back to it must not repeat. */
-function seen(target: ZoomedReference): ZoomedReference {
+export function seen(target: ZoomedReference): ZoomedReference {
   return target.kind === 'jira' ? { kind: 'jira', connectionId: target.connectionId, cloudId: target.cloudId, issueId: target.issueId } : target;
 }
 

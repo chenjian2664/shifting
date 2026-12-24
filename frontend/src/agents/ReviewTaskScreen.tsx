@@ -31,6 +31,7 @@ import type { ReviewCardFocus } from './InstructionCard';
 import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import { mergeReviewFindings } from '../pulls/agent-review/model';
 import { errorMessage } from '../errorMessage';
+import { useUsedName } from '../lastUsed';
 import { rememberReviewTask } from '../resources/useScreenTimeFocus';
 import PinButton from '../home/PinButton';
 import { setPinned, usePinnedItems } from '../home/pinned';
@@ -59,7 +60,15 @@ export default function ReviewTaskScreen({ workspaceId, reviewId, onBack, header
     return () => { active = false; };
   }, [reviewId, workspaceId, retry, updateReview]);
 
-  if (review === null) return <section className="agt-screen" aria-label="Review task">
+  const pin = review === null ? null : {
+    key: `review:${review.id}`,
+    title: review.pullRequest?.title ?? `${review.repo} ${review.replay !== undefined ? `replay of #${review.replay.number}`
+      : review.number === null ? 'local review' : `#${review.number} review`}`,
+    reference: 'Review',
+    target: { kind: 'review' as const, workspaceId, reviewId: review.id },
+  };
+  useUsedName(pin?.key ?? null, { type: 'TASK', title: pin?.title ?? '', repo: review?.repo ?? null, reasonLabel: 'Review' });
+  if (review === null || pin === null) return <section className="agt-screen" aria-label="Review task">
     <TaskHeader title="WorkBench" onBack={onBack} actions={headerAction} />
     <div className="agr-workspace-status" role={error === null ? 'status' : 'alert'}>
       {error === null && <span className="agr-spinner" aria-hidden="true" />}
@@ -67,13 +76,6 @@ export default function ReviewTaskScreen({ workspaceId, reviewId, onBack, header
       {error !== null && <Button variant="outline" size="sm" type="button" className="agt-action" onClick={() => setRetry(value => value + 1)}>Retry</Button>}
     </div>
   </section>;
-  const pin = {
-    key: `review:${review.id}`,
-    title: review.pullRequest?.title ?? `${review.repo} ${review.replay !== undefined ? `replay of #${review.replay.number}`
-      : review.number === null ? 'local review' : `#${review.number} review`}`,
-    reference: 'Review',
-    target: { kind: 'review' as const, workspaceId, reviewId: review.id },
-  };
   if (review.number === null) return <LocalReviewWorkspace key={review.id} review={review} onReviewChange={updateReview} onBack={onBack}
     headerAction={<><PinButton className="agt-headbtn" item={pin} />{headerAction}</>} />;
   const pinned = pins.some(item => item.key === pin.key);

@@ -3237,6 +3237,8 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   onStarredPagesChanged: (callback: (list: StarredList) => void) => () => void;
   /** ⌘L, from any page, web page or editor. */
   onStarredToggle: (callback: () => void) => () => void;
+  /** ⌃Tab, or ⌃⇧Tab for -1, pressed in a web page or an editor; the window has the keys by then. */
+  onUsedLast: (callback: (direction: -1 | 1) => void) => () => void;
   /** Sends the first 5 characters of each password's SHA-1 hash to Have I Been Pwned, then marks the leaked ones. */
   checkPasswordLeaks: () => Promise<PasswordCheckUp>;
   removeTrustedSite: (origin: string) => Promise<void>;

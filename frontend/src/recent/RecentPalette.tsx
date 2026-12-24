@@ -16,7 +16,7 @@ import { PageIcon } from '../BrowserTiles';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../css/recent.css';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { findPages, foundKey, foundRows, useWork, type Found, type FoundRow, type GoMatch, type PageMatch } from '../search/everything';
+import { findPages, foundKey, foundRows, isStored, useWork, type Found, type FoundRow, type GoMatch, type PageMatch } from '../search/everything';
 import { moveTab } from '../tabNavigation';
 import type { Bookmark, InAppBrowserTab, RecentChangeDto, RecentRowDto, RecentWebPage, RecentWordHitDto } from '../types';
 import { useModalDialog } from '../useModalDialog';
@@ -329,9 +329,10 @@ function withSeparators(parts: ReactNode[]): ReactNode[] {
   return parts.filter(Boolean).flatMap((part, index) => (index === 0 ? [part] : [<span key={`sep-${index}`} className="rc-row__sep">·</span>, part]));
 }
 
-type RowProps = { active: boolean; onHover: () => void; onOpen: () => void };
+/** `used` is when ⌃Tab's list last had it on screen, in place of the row's own time. */
+type RowProps = { active: boolean; onHover: () => void; onOpen: () => void; used?: string };
 
-function ItemRow({ row, change, active, onHover, onOpen }: RowProps & { row: RecentRowDto; change: RecentChangeDto | undefined }) {
+export function ItemRow({ row, change, active, onHover, onOpen, used }: RowProps & { row: RecentRowDto; change: RecentChangeDto | undefined }) {
   const state = workState(row);
   const flagged = Boolean(change?.moved || change?.wantsYou);
   const activity = change?.moved && change.summary
@@ -341,7 +342,7 @@ function ItemRow({ row, change, active, onHover, onOpen }: RowProps & { row: Rec
   return (
     <button type="button" className={`rc-item${active ? ' is-active' : ''}`}
       onFocus={onHover} onMouseMove={onHover} onClick={onOpen}>
-      <WorkIcon row={row} />
+      <WorkIcon row={row} quiet={used === undefined && isStored(row)} />
       <span className="rc-item__body">
         <span className="rc-item__title">{row.title}</span>
         <span className="rc-item__meta">
@@ -355,13 +356,13 @@ function ItemRow({ row, change, active, onHover, onOpen }: RowProps & { row: Rec
       </span>
       <span className="rc-item__end">
         {flagged && <span className="rc-dot is-moved" role="img" aria-label="New since you read it" />}
-        <span className="rc-item__time">{relativeTime(row.touchedAt, { suffix: false })}</span>
+        <span className="rc-item__time">{used ?? relativeTime(row.touchedAt, { suffix: false })}</span>
       </span>
     </button>
   );
 }
 
-function PageRow({ page, active, onHover, onOpen }: RowProps & { page: PageMatch }) {
+export function PageRow({ page, active, onHover, onOpen, used }: RowProps & { page: PageMatch }) {
   const url = pageUrl(page);
   const title = page.kind === 'page' ? page.tab.name ?? page.tab.title : page.kind === 'mark' ? page.bookmark.title : page.page.title;
   const icon = page.kind === 'page' ? page.tab : page.kind === 'mark' ? { favicon: page.bookmark.favicon ?? null, url } : page.page;
@@ -374,12 +375,12 @@ function PageRow({ page, active, onHover, onOpen }: RowProps & { page: PageMatch
         <span className="rc-item__meta">
           {withSeparators([
             <span key="source" className="rc-item__source">{host(url, true)}</span>,
-            page.kind !== 'visit' && <span key="kind">{page.kind === 'page' ? 'Open page' : 'Bookmark'}</span>,
+            page.kind !== 'visit' && <span key="kind">{page.kind === 'mark' ? 'Bookmark' : page.tab.private ? 'Private page' : 'Open page'}</span>,
           ])}
         </span>
       </span>
       <span className="rc-item__end">
-        {page.kind === 'visit' && <span className="rc-item__time">{relativeTime(page.page.visitedAt, { suffix: false })}</span>}
+        {(used !== undefined || page.kind === 'visit') && <span className="rc-item__time">{used ?? (page.kind === 'visit' && relativeTime(page.page.visitedAt, { suffix: false }))}</span>}
       </span>
     </button>
   );

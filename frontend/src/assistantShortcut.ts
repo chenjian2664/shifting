@@ -25,6 +25,11 @@ export function isStarredShortcut(input: ShortcutInput): boolean {
   return input.type === 'keyDown' && input.meta && !input.shift && !input.alt && !input.control && input.key.toLowerCase() === 'l';
 }
 
+/** Whether a press is ⌃Tab or ⌃⇧Tab, which go through what was used last. */
+export function isUsedLastShortcut(input: ShortcutInput): boolean {
+  return input.type === 'keyDown' && input.control && !input.meta && !input.alt && input.key === 'Tab';
+}
+
 /** Whether a press is ⇧⌘J, which opens the task that has waited longest on the user, then the next on each press. */
 export function isNextTaskShortcut(input: ShortcutInput): boolean {
   return input.type === 'keyDown' && input.meta && input.shift && !input.alt && !input.control && input.key.toLowerCase() === 'j';

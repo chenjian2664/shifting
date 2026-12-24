@@ -27,6 +27,7 @@ import MarkdownBody, { linkIssueNumbers } from '../pulls/MarkdownBody';
 import { PullColumns, usePullDetails } from '../pulls/PullDetails';
 import { ActivityLine, CardHeader, DiscussionComposer, groupTimelineActivities, onRails, type QuoteRequest } from '../pulls/PullOverview';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
+import { useUsedName } from '../lastUsed';
 import { useViewer } from '../pulls/useViewer';
 import { reactionEmoji } from '../pulls/PullReactions';
 import { useDevelopmentTask } from '../pulls/usePullWork';
@@ -435,6 +436,8 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     ...issueAttentionItem(selected, repository, workspaceId),
     issueState: selected === previewIssue ? previewIssue.state : closedIssueId === selected.id ? 'closed' : 'open',
   }, selected !== null);
+  useUsedName(selected === null ? null : issueAttentionKey(repository, selected.number, workspaceId),
+    { type: 'ISSUE', title: selected?.title ?? '', repo: repository, number: selected?.number ?? null });
   const provider = useProviderName();
   const inTab = useContext(PageInTab);
   const asPage = useContext(ZoomAsPage);

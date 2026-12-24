@@ -26,6 +26,7 @@ import { agentTaskReducer, historyBefore, initialAgentTaskState, startAgentConve
 import { projectTranscript, withApprovalAuthority, type TranscriptTurn } from '../agents/transcript';
 import { mergePull } from '../assistant/pullActions';
 import { PullRequestChip } from '../pulls/PullRequestChip';
+import { useUsedName } from '../lastUsed';
 import { usePullRequestDetail } from '../pulls/usePullRequestDetail';
 import { errorMessage } from '../errorMessage';
 import type { AgentApprovalDecision, AgentPendingApprovalDto, AgentTurnDto, CherryPickExecution, CiAutofixRunDto, ModelOptionDto, PullRequestDetailDto } from '../types';
@@ -157,6 +158,7 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
       .then(() => approvals.refresh(), failure => setNotice(errorMessage(failure)));
   };
 
+  useUsedName(`cherry:${execution.executionId}`, { type: 'TASK', title: shortTitle(execution), repo: execution.repository, reasonLabel: 'Backport' });
   const status = cherryPickStatus(execution, rounds);
   const waits = cherryPickWaitsFor(execution, rounds);
   const held = execution.status === 'PAUSED' || lifecycle.hold != null;

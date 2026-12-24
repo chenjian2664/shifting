@@ -1657,15 +1657,15 @@ const key = (code: string, modifiers: Partial<Record<'meta' | 'shift' | 'control
 it('reads page keys by the physical key', () => {
   expect([
     pageKey(key('KeyW')), pageKey(key('KeyR', { meta: true, shift: true })), pageKey(key('BracketLeft')),
-    pageKey(key('Tab', { control: true })), pageKey(key('Tab', { control: true, shift: true })), pageKey(key('Digit3', { meta: true, alt: true })), pageKey(key('Digit0')),
+    pageKey(key('Digit3', { meta: true, alt: true })), pageKey(key('Digit0')),
     pageKey(key('Equal', { meta: true, shift: true })), pageKey(key('KeyI', { meta: true, alt: true })), pageKey(key('KeyC', { meta: true, shift: true })),
     pageKey(key('Backslash', { meta: true, alt: true })), pageKey(key('KeyD')),
-  ]).toEqual(['close', 'hard-reload', 'back', 'next', 'previous', 'page-3', 'zoom-reset', 'zoom-in', 'inspect', 'copy-link', 'fill', 'bookmark']);
+  ]).toEqual(['close', 'hard-reload', 'back', 'page-3', 'zoom-reset', 'zoom-in', 'inspect', 'copy-link', 'fill', 'bookmark']);
   // ⌘L opens the starred pages, from a web page too.
   expect([pageKey(key('KeyL')), pageKey(key('KeyL', {})), pageKey(key('KeyJ')), pageKey(key('KeyT', { meta: true, shift: true })), pageKey({ ...key('KeyW'), type: 'keyUp' })])
     .toEqual([null, null, null, null, null]);
-  // ⌘1–⌘9 open the column's places, so they pass the page by.
-  expect(pageKey(key('Digit3'))).toBeNull();
+  // ⌘1–⌘9 open the column's places, and ⌃Tab goes through all that was used last, so they pass the page by.
+  expect([pageKey(key('Digit3')), pageKey(key('Tab', { control: true }))]).toEqual([null, null]);
 });
 
 it('runs page keys from the page and from the app, never closing or reloading Shifting', () => {
@@ -1687,7 +1687,7 @@ it('runs page keys from the page and from the app, never closing or reloading Sh
   expect(tabs.getState().activeTabId).toBe(two);
   press('Digit2', { meta: true, alt: true });
   expect(tabs.getState().activeTabId).toBe(one);
-  expect(press('Tab', { control: true }, view(0).webContents)).toBe(true);
+  press('Digit1', { meta: true, alt: true }, view(0).webContents);
   expect(tabs.getState().activeTabId).toBe(two);
   expect(tabs.appKey({ ...key('KeyL'), key: 'l', isAutoRepeat: false } as Electron.Input)).toBe(false);
   expect(tabs.appKey({ ...key('KeyF'), key: 'f', isAutoRepeat: false } as Electron.Input)).toBe(false);

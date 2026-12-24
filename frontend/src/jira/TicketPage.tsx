@@ -24,6 +24,7 @@ import { PullMark } from '../home/WorkRows';
 import { DetailSection } from '../pulls/DetailSection';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { PullColumns, usePullDetails } from '../pulls/PullDetails';
+import { useUsedName } from '../lastUsed';
 import { useDevelopmentTask } from '../pulls/usePullWork';
 import { fileSize } from '../WebDownloads';
 import WorkHeader, { useHeading, type WorkChoice } from '../WorkHeader';
@@ -85,6 +86,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
     root.current?.focus();
     return () => { if (before instanceof HTMLElement && before.isConnected) before.focus(); };
   }, []);
+  useUsedName(issue === null ? null : `jira:${at.cloudId}:${at.issueId}`, { type: 'JIRA', title: issue?.title ?? '', subtitle: issue?.key ?? null });
   // Left with its start dialog open, the ticket comes back without it: drawn again, the dialog would start its task again.
   useEffect(() => () => setLaunch(null), []);
   useEffect(() => {

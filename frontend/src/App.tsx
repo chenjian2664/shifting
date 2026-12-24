@@ -69,7 +69,9 @@ import { starKey } from './starred/model';
 import { useStarredPages } from './starred/useStarredPages';
 import { recentItemTarget } from './recent/routes';
 import { noteOpened, taskIdOf } from './recent/focus';
+import { useUsedLast, type UsedThing } from './lastUsed';
 import { keepPage, layerKey, useScreenHistory, type Screen } from './screenHistory';
+import UsedLast from './UsedLast';
 import { isStored, type GoMatch, type PageMatch } from './search/everything';
 import SettingsWindow from './settings/SettingsWindow';
 import {
@@ -286,6 +288,7 @@ function AppContent() {
     wasOver.current = over;
   }, [over]);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [usedShown, setUsedShown] = useState(false);
   const [starredOpen, setStarredOpen] = useState(false);
   // A page starred while all eight slots were taken waits in the box for one to be removed.
   const [starredPending, setStarredPending] = useState<StarCard | null>(null);
@@ -962,7 +965,7 @@ function AppContent() {
       return;
     }
     // Native accelerators bypass dialog handlers; reference layers allow navigation, but their form dialogs do not.
-    if ([...document.querySelectorAll('dialog[open], [aria-modal="true"]:not([data-navigation-layer])')].some(dialog => dialog.checkVisibility())) return;
+    if (formOpen()) return;
     if (target === 'new-page') {
       browserAction(browserTab?.private ? window.bridge.newPrivateInAppBrowserPage() : window.bridge.newInAppBrowserPage(browserTab?.spaceId));
       return;
@@ -1008,6 +1011,26 @@ function AppContent() {
   const workScreen = visibleLayer?.kind === 'review' ? `review:${visibleLayer.reviewId}`
     : visibleLayer?.kind === 'cherry-pick' ? `cherry:${visibleLayer.executionId}`
     : visibleLayer === undefined && initialCherryPickId !== null ? `cherry:${initialCherryPickId}` : onScreen;
+  const usedThings = useUsedLast({
+    work: appCovered || workScreen === null ? null : { ref: workScreen, target: visibleLayer ?? null, hash: window.location.hash },
+    web: browserTab?.id ?? null,
+    tabs: browser.tabs,
+  });
+  const openUsed = (thing: UsedThing) => {
+    if (thing.kind === 'page') {
+      browserAction(window.bridge.selectInAppBrowserTab(thing.tab.id));
+      return;
+    }
+    if (appCovered) backToApp();
+    const { ref, target, hash } = thing.work;
+    // Under the web page it is still as it was left.
+    if (ref === workScreen) return;
+    const leave = () => {
+      openPage(target === null ? hash : window.location.hash);
+      if (target !== null) openFromWorkList(target);
+    };
+    if (window.dispatchEvent(new CustomEvent(LEAVE_PAGE, { cancelable: true, detail: leave }))) leave();
+  };
 
   if (status !== 'ready') {
     if (status === 'needs-setup' && setup !== null) return <SetupFlow initial={setup} connected={hostingConnected} revisit={revisitSetup}
@@ -1262,6 +1285,7 @@ function AppContent() {
           onOpenWordHit={hit => { if (appCovered) backToApp(); openRecentWordHit(hit); }}
         />
       )}
+      <UsedLast things={() => formOpen() ? null : usedThings()} onOpen={openUsed} onNone={() => setPaletteOpen(true)} onShown={setUsedShown} />
       {!appCovered && <FindBar />}
       {taskSwitcher !== null && !appCovered && <TaskOverview workspaceId={taskSwitcher.workspaceId} activeTaskId={taskSwitcher.activeTaskId}
         onOpenTask={(taskId, workspaceId) => {
@@ -1285,7 +1309,7 @@ function AppContent() {
         <InAppBrowser tab={browserTab} group={tabGroup} tabs={browser.tabs} spaces={browserSpaces} railPeek={railPeek && !inSettings} beside={besideShown}
           besideFits={besideFits(room)} onBeside={on => { setBeside(on); saveBeside(on); }}
           error={browserError} onError={setBrowserError} onBack={backToApp}
-          backTo={placeLabel(page, placeFlags)} searching={paletteOpen} groups={browserGroups} onOpenGroup={openGroup}
+          backTo={placeLabel(page, placeFlags)} searching={paletteOpen || usedShown} groups={browserGroups} onOpenGroup={openGroup}
           onOpenWork={row => { if (appCovered) backToApp(); openRecentRow(row); }}
           assistantOn={assistantEnabled} onStartTask={draft => void startTaskWithDraft(draft)}
           attachTo={attachTarget?.name ?? null} onAttach={attachPage} />
@@ -1300,6 +1324,9 @@ function AppContent() {
     </FocusBreakProvider>
   );
 }
+
+/** Whether a form or a box stands over the page, which a key that leaves the page must not close. */
+const formOpen = () => [...document.querySelectorAll('dialog[open], [aria-modal="true"]:not([data-navigation-layer])')].some(dialog => dialog.checkVisibility());
 
 const GROUP_LEAVE_KEY = 'shifting.group-leave-told';
 

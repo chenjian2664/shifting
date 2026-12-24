@@ -21,6 +21,7 @@ import { useShareToChat } from '../chat/ShareToChat';
 import type { MoreChoice } from '../home/MoreMenu';
 import { setPinned, usePinnedItems } from '../home/pinned';
 import { recordAttentionAction } from '../home/useAttentionVisit';
+import { useUsedName } from '../lastUsed';
 import { useLearnFromPull } from '../memory/useLearnFromPull';
 import { useReplayReview } from '../memory/useReplayReview';
 import RepoCrumb from '../RepoCrumb';
@@ -119,6 +120,8 @@ function PullHeader({ pr, detail, workspaceId, threads, refreshing, onRefresh, t
   const branch = detail?.headRef ?? pr.headRef ?? null;
   const reviewers = detail?.reviewers ?? [];
   const { share, asking } = useShareToChat();
+  const shown = { state: state === 'Merged' || state === 'Closed' ? state.toLowerCase() : 'open', draft: state === 'Draft', queued: state === 'Queued' };
+  useUsedName(pullRef(pr.repo, pr.number), { type: 'PULL_REQUEST', title: name, repo: pr.repo, number: pr.number, pullRequest: shown });
   const menu: WorkChoice[] = [
     { id: 'open', label: `Open on ${provider}`, icon: <ExternalLink aria-hidden="true" />, hint: '', run: () => { void bridge.openInAppBrowser(url, undefined, true); } },
     { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void navigator.clipboard.writeText(url); } },
@@ -133,7 +136,7 @@ function PullHeader({ pr, detail, workspaceId, threads, refreshing, onRefresh, t
   ].map(choice => ({ ...choice, section: 'Pull request' as const }));
   // Put away, the details leave their two counts in this line.
   const folded = host.details?.shown !== true;
-  const mark = <PullRequestStateIcon pullRequest={{ state: state === 'Merged' || state === 'Closed' ? state.toLowerCase() : 'open', draft: state === 'Draft', queued: state === 'Queued' }} size={16} />;
+  const mark = <PullRequestStateIcon pullRequest={shown} size={16} />;
   return <>{asking}<WorkHeader {...host} star={pullCard(pr, name, workspaceId)}
     point={{ kind: 'pull', ref: pullRef(pr.repo, pr.number), label: `#${pr.number} ${name}` }}
     title={title}
