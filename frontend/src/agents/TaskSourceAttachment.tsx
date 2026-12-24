@@ -70,7 +70,7 @@ function sourceCard(item: ReferenceCardItem, body: string, label: string, url: s
   return {
     item,
     body: <MarkdownBody body={previewMarkdown(body) || 'No description.'} repository={item.repo || undefined} />,
-    actions: <Button variant="outline" size="sm" type="button" aria-label={label} onClick={() => { void window.bridge.openInAppBrowser(url); }}>
+    actions: <Button variant="outline" size="sm" type="button" aria-label={label} onClick={() => { void window.bridge.openInAppBrowser(url, undefined, true); }}>
       View in browser <ExternalLink aria-hidden="true" />
     </Button>,
   };
