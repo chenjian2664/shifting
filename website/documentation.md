@@ -1415,7 +1415,11 @@ Watch the repository and pick a ready Review model first.
    finding's **More** menu has **Edit text before posting**, **Post now** for
    that one comment, and **Request fix → Send to developer**, which asks the
    development agent to fix it instead.
-4. **Review latest** checks new commits. Once a review has run more than once,
+4. **Review latest** checks new commits. With 300 new lines or fewer it reads only
+   those lines, otherwise the whole change. Findings you have not posted stay,
+   marked **Outdated** when their code changed, and a comment of yours that is
+   still not addressed can come back as a finding. After such a short read,
+   **Review again** covers the whole change. Once a review has run more than once,
    the **Round** menu shows one round or all of them.
 
 The code icon on a finding, **View in Changes**, opens it on the displayed diff. Findings from an
