@@ -503,12 +503,27 @@
                 do.
               </li>
               <li>
+                <strong>Rerun failed checks</strong> also starts at
+                <strong>Watch</strong>: when checks fail on your own pull
+                request, it records whether you reran them. Once you choose
+                <strong>Act</strong> and confirm, the Assistant reads the failed
+                logs. If your change did not cause the failure, as with a
+                timeout or a failed download, it reruns the failed checks when
+                the others finish, once for each push. If your change did, it
+                reruns nothing, and the card says which check failed and why. It
+                works where you have write access, also in repositories you
+                don't watch.
+              </li>
+              <li>
                 <strong>Hand off chores</strong> also starts at
                 <strong>Watch</strong>: when checks fail or a conflict waits on
                 your own pull request, it records whether you pushed the fix.
                 Once you choose <strong>Act</strong> and confirm, it sends the chore to
                 the pull request's task as <strong>Fix</strong> does; the task
                 still asks before it pushes, unless Decide for me allows pushes.
+                With <strong>Rerun failed checks</strong> at
+                <strong>Act</strong> too, it takes only the failures a rerun did
+                not or could not solve.
               </li>
               <li>
                 <strong>Check finished tasks</strong> also starts at
@@ -625,7 +640,8 @@
               changing the work first counts as edited. Suggestions and automatic
               private reviews share a limit of 3 starts per rule and
               10 total per local day. Merges and permission resolutions are outside
-              that budget. Skips and their reasons appear in the rule’s history.
+              that budget, and reruns have their own: 10 per rule and day. Skips and
+              their reasons appear in the rule’s history.
             </p>
             <h3>Activate a rule</h3>
             <p>

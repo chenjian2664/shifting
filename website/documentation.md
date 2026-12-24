@@ -2174,11 +2174,19 @@ does**, each marked **Built in**. A drop-down on each row turns it **On** or
   start at **Watch**, so they only record what they would have done until
   their record earns a move up, as your own rules do. **Prepare reviews** counts
   a request that names you, not one that asks only your team.
+- **Rerun failed checks** also starts at **Watch**: when checks fail on your own
+  pull request, it records whether you reran them. Once you choose **Act** and
+  confirm, the Assistant reads the failed logs. If your change did not cause the
+  failure, as with a timeout or a failed download, it reruns the failed checks
+  when the others finish, once for each push. If your change did, it reruns
+  nothing, and the card says which check failed and why. It works where you have
+  write access, also in repositories you don't watch.
 - **Hand off chores** also starts at **Watch**: when checks fail or a conflict
   waits on your own pull request, it records whether you pushed the fix. Once
   you choose **Act** and confirm, it sends the chore to the pull request's task as
   **Fix** does; the task still asks before it pushes, unless Decide for me
-  allows pushes.
+  allows pushes. With **Rerun failed checks** at **Act** too, it takes only the
+  failures a rerun did not or could not solve.
 - **Check finished tasks** also starts at **Watch**: when a development task's
   agent says its work is ready, it records whether you then asked the task for
   changes. Once you choose **Act** and confirm, it writes the task's brief by
@@ -2250,7 +2258,8 @@ to publish, push, or continue it, or **Dismiss** it. A
 finding published as written agrees; changing the work first counts as edited.
 Suggestions and automatic private reviews share a limit of 3 starts per rule
 and 10 total per local day. Merges and permission resolutions
-are outside that budget. Skips and their reasons appear in the rule’s history.
+are outside that budget, and reruns have their own: 10 per rule and day.
+Skips and their reasons appear in the rule’s history.
 
 ### Activate a rule
 
