@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { LockKeyhole, Search, X } from 'lucide-react';
 import Composer from '../Composer';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
@@ -21,7 +21,9 @@ import type { EpicDraftDto, EpicDraftMessage, UnifiedWorkItem } from '../workite
 import { notifyJiraChanged } from '../jira/contracts';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
-import { useModalDialog } from '../useModalDialog';
+import { useKept } from '../settings/saves';
+import { useAsyncAction } from '../useAsyncAction';
+import { useConfirm, useModalDialog } from '../useModalDialog';
 import { createLocalEpic, ticketEpicId } from './epics';
 import { notifyIssueDevelopmentChanged } from './issueDevelopment';
 import { errorMessage } from '../errorMessage';
@@ -50,7 +52,8 @@ export default function CreateEpicDialog({ workspaceId, marked, jiraConnected, o
   marked: ReadonlySet<string>;
   jiraConnected: boolean;
   onClose: () => void;
-  onCreated: (created: CreatedEpic) => void;
+  /** Closes the dialog, which waits for it. */
+  onCreated: (created: CreatedEpic) => void | Promise<void>;
 }) {
   const issueProvider = useProviderName();
   const dialog = useModalDialog();
@@ -60,34 +63,26 @@ export default function CreateEpicDialog({ workspaceId, marked, jiraConnected, o
   const [fields, setFields] = useState<EpicDraftDto>(EMPTY);
   // One id for every attempt: creating is idempotent for the same request, so a retry never makes a second item.
   const [itemId] = useState(() => crypto.randomUUID());
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAsyncAction();
+  /** The issue or ticket whose own button was pressed. */
+  const [marking, setMarking] = useState<string | null>(null);
 
-  const createLocal = async (value: EpicDraftDto): Promise<void> => {
-    setCreating(true);
-    setError(null);
-    try {
-      await createLocalEpic(workspaceId, { id: itemId, title: value.title.trim(), description: value.description, context: value.context });
-      conversations.delete(workspaceId);
-      onCreated({ kind: 'local', itemId });
-    }
-    catch (cause) {
-      setError(errorMessage(cause));
-      setCreating(false);
-    }
-  };
+  const createLocal = (value: EpicDraftDto): Promise<void> => run(async () => {
+    await createLocalEpic(workspaceId, { id: itemId, title: value.title.trim(), description: value.description, context: value.context });
+    conversations.delete(workspaceId);
+    await onCreated({ kind: 'local', itemId });
+  });
 
-  const markRemote = async (item: UnifiedWorkItem): Promise<void> => {
-    const key = item.reference?.key;
-    if (key === undefined) return;
-    setCreating(true);
-    setError(null);
-    try {
+  const markRemote = (item: UnifiedWorkItem): Promise<void> => {
+    setMarking(item.id);
+    return run(async () => {
+      const key = item.reference?.key;
+      if (key === undefined) return;
       if (item.source === 'ISSUE') {
         const number = Number(key.slice(key.lastIndexOf('#') + 1));
         await window.bridge.setWorkspaceIssueEpic(workspaceId, number, true);
         notifyIssueDevelopmentChanged();
-        onCreated({ kind: 'remote', epicId: item.id.startsWith('ISSUE:') ? item.id : null });
+        await onCreated({ kind: 'remote', epicId: item.id.startsWith('ISSUE:') ? item.id : null });
       }
       else {
         // A ticket's key is connection:cloud:issue.
@@ -96,56 +91,56 @@ export default function CreateEpicDialog({ workspaceId, marked, jiraConnected, o
         const cloudId = rest.join(':');
         await window.bridge.setJiraEpic({ connectionId, cloudId, issueId }, true);
         notifyJiraChanged();
-        onCreated({ kind: 'remote', epicId: ticketEpicId({ cloudId, id: issueId }) });
+        await onCreated({ kind: 'remote', epicId: ticketEpicId({ cloudId, id: issueId }) });
       }
-    }
-    catch (cause) {
-      setError(errorMessage(cause));
-      setCreating(false);
-    }
+    });
   };
+  const confirm = useConfirm({ pending: busy, disabled: mode !== 'manual' || source !== 'LOCAL' || fields.title.trim() === '', error, onConfirm: () => { void createLocal(fields); } });
+  const why = error !== null && <p className="dialog-error" role="alert">{error}</p>;
 
   const sources: [Source, string][] = [['LOCAL', 'Local'], ['ISSUE', `${issueProvider} issue`], ...(jiraConnected ? [['JIRA', 'Jira ticket'] as [Source, string]] : [])];
   return (
-    <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog create-epic" aria-labelledby={titleId} aria-modal="true" aria-busy={creating}
+    <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog create-epic" aria-labelledby={titleId} aria-modal="true" aria-busy={busy}
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (!creating) onClose();
+        if (!busy) onClose();
       }}
-      onKeyDown={(event) => event.stopPropagation()}>
+      onKeyDown={(event) => { event.stopPropagation(); confirm.onKeyDown(event); }}>
       <header className="create-epic__head">
         <h2 id={titleId} className="sh-confirm-dialog__title">Create Epic</h2>
-        <button type="button" className="create-epic__close" aria-label="Close Create Epic" title="Close (Esc)" disabled={creating} onClick={onClose}><X size={16} aria-hidden="true" /></button>
+        <button type="button" className="create-epic__close" aria-label="Close Create Epic" title="Close (Esc)" disabled={busy} onClick={onClose}><X size={16} aria-hidden="true" /></button>
       </header>
       <div className="create-epic__tabs" data-tabs="choice" role="group" aria-label="How to create the Epic">
-        <button type="button" aria-pressed={mode === 'talk'} onClick={() => setMode('talk')}>Talk it through</button>
-        <button type="button" aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}>Create yourself</button>
+        <button type="button" aria-pressed={mode === 'talk'} onClick={() => { setMode('talk'); setError(null); }}>Talk it through</button>
+        <button type="button" aria-pressed={mode === 'manual'} onClick={() => { setMode('manual'); setError(null); }}>Create yourself</button>
       </div>
       {mode === 'talk'
-        ? <Talk workspaceId={workspaceId} busy={creating} onCreate={createLocal} onEdit={(draft) => {
+        ? <Talk workspaceId={workspaceId} creating={busy} why={why} onCreate={createLocal} onEdit={(draft) => {
           setFields(draft);
           setSource('LOCAL');
           setMode('manual');
+          setError(null);
         }} />
         : <>
           <div className="create-epic__sources" data-tabs="page" data-size="sm" role="group" aria-label="Create the Epic from">
             {sources.map(([value, label]) => (
-              <button type="button" key={value} aria-pressed={source === value} onClick={() => setSource(value)}>{label}</button>
+              <button type="button" key={value} aria-pressed={source === value} onClick={() => { setSource(value); setError(null); }}>{label}</button>
             ))}
           </div>
           {source === 'LOCAL'
-            ? <LocalForm fields={fields} busy={creating} onChange={setFields} onSubmit={() => { void createLocal(fields); }} />
-            : <Picker workspaceId={workspaceId} issueProvider={issueProvider} source={source} marked={marked} busy={creating} onPick={(item) => { void markRemote(item); }} />}
+            ? <LocalForm fields={fields} creating={busy} why={why} button={confirm.button} onChange={setFields} onCreate={() => { void createLocal(fields); }} />
+            : <Picker workspaceId={workspaceId} issueProvider={issueProvider} source={source} marked={marked} marking={busy ? marking : null} why={why} onPick={(item) => { void markRemote(item); }} />}
         </>}
-      {error !== null && <div className="create-epic__error" role="alert">{error}</div>}
     </dialog>
   );
 }
 
-function Talk({ workspaceId, busy, onCreate, onEdit }: {
+function Talk({ workspaceId, creating, why, onCreate, onEdit }: {
   workspaceId: string;
-  busy: boolean;
+  creating: boolean;
+  /** Why it could not be created. */
+  why: ReactNode;
   onCreate: (draft: EpicDraftDto) => Promise<void>;
   onEdit: (draft: EpicDraftDto) => void;
 }) {
@@ -187,7 +182,7 @@ function Talk({ workspaceId, busy, onCreate, onEdit }: {
   };
   const send = (): void => {
     const words = text.trim();
-    if (words === '' || waiting || busy) return;
+    if (words === '' || waiting || creating) return;
     const next: EpicDraftMessage[] = [...messages, { role: 'USER', text: words }];
     update(next);
     setText('');
@@ -211,7 +206,7 @@ function Talk({ workspaceId, busy, onCreate, onEdit }: {
           return (
             <div key={index} className={`create-epic__message is-${message.role === 'USER' ? 'user' : 'agent'}`}>
               {message.role === 'USER' ? <p>{message.text}</p> : <MarkdownBody body={message.text} />}
-              {draft !== undefined && <DraftCard draft={draft} busy={busy || waiting} onCreate={() => { void onCreate(draft); }} onEdit={() => onEdit(draft)} />}
+              {draft !== undefined && <DraftCard draft={draft} creating={creating} disabled={waiting} onCreate={() => { void onCreate(draft); }} onEdit={() => onEdit(draft)} />}
             </div>
           );
         })}
@@ -219,23 +214,24 @@ function Talk({ workspaceId, busy, onCreate, onEdit }: {
         {unanswered && (
           <div className="create-epic__retry" role={failure === null ? undefined : 'alert'}>
             <span>{failure ?? 'No reply yet.'}</span>
-            <Button variant="outline" size="sm" type="button" className="sh-button" disabled={busy} onClick={() => { void ask(messages); }}>Ask again</Button>
+            <Button variant="outline" size="sm" type="button" className="sh-button" disabled={creating} onClick={() => { void ask(messages); }}>Ask again</Button>
           </div>
         )}
         <div ref={end} />
       </div>
+      {why}
       <Composer variant="thin" aria-label="Message the agent about the Epic" placeholder={messages.length === 0 ? 'What should this Epic achieve?' : 'Reply to the agent'}
         autoFocus value={text} maxLength={MAX_MESSAGE} onChange={(event) => setText(event.target.value)} busy={waiting} onSubmit={send}
-        submitEnabled={text.trim() !== '' && !waiting && !busy} submitLabel="Send to the agent" submitTitle="Send (Enter)">
+        submitEnabled={text.trim() !== '' && !waiting && !creating} submitLabel="Send to the agent" submitTitle="Send (Enter)">
         {messages.length > 0 && (
-          <button type="button" className="agt-compose__chip" disabled={waiting || busy} onClick={() => { update([]); setFailure(null); }}>Start over</button>
+          <button type="button" className="agt-compose__chip" disabled={waiting || creating} onClick={() => { update([]); setFailure(null); }}>Start over</button>
         )}
       </Composer>
     </div>
   );
 }
 
-function DraftCard({ draft, busy, onCreate, onEdit }: { draft: EpicDraftDto; busy: boolean; onCreate: () => void; onEdit: () => void }) {
+function DraftCard({ draft, creating, disabled, onCreate, onEdit }: { draft: EpicDraftDto; creating: boolean; disabled: boolean; onCreate: () => void; onEdit: () => void }) {
   return (
     <section className="create-epic__draft" aria-label={`Draft Epic: ${draft.title}`}>
       <span className="create-epic__label">Draft Epic</span>
@@ -246,19 +242,23 @@ function DraftCard({ draft, busy, onCreate, onEdit }: { draft: EpicDraftDto; bus
         <MarkdownBody body={draft.context} />
       </>}
       <div className="create-epic__actions">
-        <Button variant="outline" size="sm" type="button" className="sh-button" disabled={busy} onClick={onEdit}>Edit</Button>
-        <Button size="sm" type="button" className="sh-button sh-button--primary" disabled={busy} onClick={onCreate}>Create Epic</Button>
+        <Button variant="outline" size="sm" type="button" className="sh-button" disabled={creating || disabled} onClick={onEdit}>Edit</Button>
+        <Button size="sm" type="button" className="sh-button sh-button--primary" pending={creating} disabled={disabled} onClick={onCreate}>Create Epic</Button>
       </div>
     </section>
   );
 }
 
-function LocalForm({ fields, busy, onChange, onSubmit }: { fields: EpicDraftDto; busy: boolean; onChange: (fields: EpicDraftDto) => void; onSubmit: () => void }) {
+function LocalForm({ fields, creating, why, button, onChange, onCreate }: {
+  fields: EpicDraftDto;
+  creating: boolean;
+  why: ReactNode;
+  button: RefObject<HTMLButtonElement | null>;
+  onChange: (fields: EpicDraftDto) => void;
+  onCreate: () => void;
+}) {
   return (
-    <form className="create-epic__form" onSubmit={(event) => {
-      event.preventDefault();
-      if (!busy && fields.title.trim() !== '') onSubmit();
-    }}>
+    <div className="create-epic__form">
       <label>Title<input className="sh-input" autoFocus required maxLength={500} placeholder="What should this Epic deliver?" value={fields.title}
         onChange={(event) => onChange({ ...fields, title: event.target.value })} /></label>
       <label>Description<textarea className="sh-input" rows={6} maxLength={32_000} value={fields.description} onChange={(event) => onChange({ ...fields, description: event.target.value })}
@@ -266,31 +266,27 @@ function LocalForm({ fields, busy, onChange, onSubmit }: { fields: EpicDraftDto;
       <label>Context<textarea className="sh-input" rows={4} maxLength={32_000} value={fields.context} onChange={(event) => onChange({ ...fields, context: event.target.value })}
         placeholder="Background, constraints, links and decisions that planning its work will need." /></label>
       <p className="create-epic__note"><LockKeyhole size={14} aria-hidden="true" />Stays local until you publish it.</p>
+      {why}
       <div className="create-epic__actions">
-        <Button size="sm" type="submit" className="sh-button sh-button--primary" disabled={busy || fields.title.trim() === ''}>{busy ? 'Creating…' : 'Create Epic'}</Button>
+        <Button ref={button} size="sm" type="button" className="sh-button sh-button--primary" pending={creating} disabled={!creating && fields.title.trim() === ''} onClick={onCreate}>Create Epic</Button>
       </div>
-    </form>
+    </div>
   );
 }
 
 /** The workspace's open issues or tickets that can become an Epic: not one already, and not work in another Epic. */
-function Picker({ workspaceId, issueProvider, source, marked, busy, onPick }: {
+function Picker({ workspaceId, issueProvider, source, marked, marking, why, onPick }: {
   workspaceId: string;
   issueProvider: string;
   source: 'ISSUE' | 'JIRA';
   marked: ReadonlySet<string>;
-  busy: boolean;
+  /** The one that is being marked. */
+  marking: string | null;
+  why: ReactNode;
   onPick: (item: UnifiedWorkItem) => void;
 }) {
-  const [items, setItems] = useState<UnifiedWorkItem[] | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const { value: items, error, read } = useKept(() => window.bridge.listUnifiedWorkItems(workspaceId));
   const [query, setQuery] = useState('');
-  useEffect(() => {
-    let active = true;
-    void window.bridge.listUnifiedWorkItems(workspaceId).then((value) => { if (active) setItems(value); })
-      .catch((cause) => { if (active) setFailure(errorMessage(cause)); });
-    return () => { active = false; };
-  }, [workspaceId]);
   const words = query.trim().toLowerCase();
   const found = (items ?? []).filter((item) => item.source === source && !item.closed && item.reference !== null && !marked.has(item.id)
     && item.work?.isEpic !== true && !item.work?.epicId && (words === '' || `${item.reference.label} ${item.title}`.toLowerCase().includes(words)));
@@ -303,13 +299,13 @@ function Picker({ workspaceId, issueProvider, source, marked, busy, onPick }: {
           value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
       <div className="create-epic__results" role="list" aria-label={issue ? 'Open issues' : 'Jira tickets'}>
-        {items === null && failure === null && <Loading className="p-0 text-xs">Loading…</Loading>}
-        {failure !== null && <div className="create-epic__error" role="alert">{failure}</div>}
+        {error !== null ? <Failure title={issue ? 'Couldn’t load the open issues' : 'Couldn’t load the Jira tickets'} why={error} onRetry={read} />
+          : items === null && <Loading className="p-0 text-xs">Loading…</Loading>}
         {found.slice(0, MAX_LISTED).map((item) => (
           <div role="listitem" className="create-epic__result" key={item.id}>
             <span className="create-epic__ref">{item.reference?.label}</span>
             <span className="create-epic__result-title" title={item.title}>{item.title}</span>
-            <Button variant="outline" size="sm" type="button" className="sh-button" disabled={busy} onClick={() => onPick(item)}>Mark as Epic</Button>
+            <Button variant="outline" size="sm" type="button" className="sh-button" pending={marking === item.id} disabled={marking !== null && marking !== item.id} onClick={() => onPick(item)}>Mark as Epic</Button>
           </div>
         ))}
         {items !== null && found.length === 0 && (
@@ -317,6 +313,7 @@ function Picker({ workspaceId, issueProvider, source, marked, busy, onPick }: {
             : 'No Jira ticket in this workspace can become an Epic. Assign a ticket to this workspace in Jira first.'}</p>
         )}
       </div>
+      {why}
       <p className="create-epic__note"><LockKeyhole size={14} aria-hidden="true" />The Epic is local to Shifting; the {issue ? `issue on ${issueProvider}` : 'ticket in Jira'} stays unchanged.</p>
     </div>
   );

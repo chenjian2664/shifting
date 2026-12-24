@@ -15,9 +15,10 @@
 import { expect, it } from 'vitest';
 import { runBrowserFixture, deadline } from '../fixtures/browserFixture';
 
-it('creates an Epic by talking it through, by hand, or from a GitHub or GitLab issue or Jira ticket', async () => {
-  expect(await runBrowserFixture<boolean>({
+it('creates an Epic by talking it through, by hand, or from a GitHub or GitLab issue or Jira ticket, and stays until it worked', async () => {
+  expect(await runBrowserFixture<boolean[]>({
     prefix: 'shifting-create-epic-', entry: 'src/workspaces/fixtures/createEpicDialogBrowser.tsx', global: 'CreateEpicDialogTests',
     styles: true, charset: true, width: 1180, height: 900,
-  })).toBe(true);
+    body: "const results = await window.webContents.executeJavaScript('(async () => [await CreateEpicDialogTests.run(), await CreateEpicDialogTests.waits()])()');",
+  })).toEqual([true, true]);
 }, deadline(30_000));

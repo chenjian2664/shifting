@@ -19,7 +19,8 @@ import type { EpicDraftDto, EpicDraftMessage, EpicDraftReply, UnifiedWorkItem } 
 import { jiraDetail, jiraIssue } from '../../jira/fixtures/jira';
 import type { Bridge, HostingServerDto } from '../../types';
 import { PullRequestWorkspaceProvider } from '../../pulls/PullRequestWorkspace';
-import { assert, changeInput, settle, until, element } from '../../fixtures/harness';
+import { assert, changeInput, press, settle, until, element } from '../../fixtures/harness';
+import { slowAnswers } from './slowAnswers';
 import '../../css/base.css';
 import '../../css/agents.css';
 
@@ -188,4 +189,63 @@ export async function run(): Promise<boolean> {
     return true;
   }
   finally { disposeRoot(); }
+}
+
+/** The dialog waits for what it was asked to do, and says why when that did not work. */
+export async function waits(): Promise<boolean> {
+  const { root, dispose } = createFixtureRoot();
+  const { asked, ask } = slowAnswers();
+  const REFUSED = 'The helper stopped';
+  let offline = true;
+  let created = 0;
+  let closes = 0;
+  window.bridge = {
+    draftEpic: async () => ({ message: 'Here is a draft.', draft: DRAFT, create: false }),
+    createLocalEpic: () => ask('create'), setWorkspaceIssueEpic: async () => { await ask('mark'); return {}; },
+    listUnifiedWorkItems: async () => { if (offline) throw new Error(REFUSED); return [CATALOG[0], remote('ISSUE:github.com:503', 'ISSUE', 'owner/repository#15', '#15', 'Parquet writer')]; },
+  } as unknown as Bridge;
+  const error = (): string | null | undefined => document.querySelector('.dialog-error')?.textContent;
+  try {
+    flushSync(() => root.render(<CreateEpicDialog workspaceId="workspace" marked={new Set()} jiraConnected={false} onClose={() => { closes++; }} onCreated={() => { created++; }} />)); await settle();
+    button('Create yourself').click(); await settle();
+    const title = element<HTMLInputElement>('.create-epic__form input');
+    const enter = (field: Element, metaKey = false): void => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey, bubbles: true, cancelable: true })); };
+    title.focus(); enter(title); await settle();
+    assert(asked.length === 0, 'Without a title there is nothing to create');
+    changeInput(title, 'Cache metadata'); await settle();
+    enter(title); await settle(); enter(title); await settle();
+    assert(Number(asked.length) === 1 && button('Create Epic').ariaBusy === 'true' && button('Create Epic').textContent === 'Create Epic', 'Return in the title creates it once, and the button waits in place');
+    element('dialog').dispatchEvent(new Event('cancel', { cancelable: true })); await settle();
+    assert(closes === 0 && element<HTMLButtonElement>('[aria-label="Close Create Epic"]').disabled, 'The dialog stays while it is created');
+    asked[0].answer.reject(new Error(REFUSED)); await settle();
+    assert(created === 0 && error() === REFUSED && element('.dialog-error').nextElementSibling?.contains(button('Create Epic')) === true && title.value === 'Cache metadata',
+      `Why it was not created stands above the button, over what was typed: ${error()}`);
+    enter(element('.create-epic__form textarea'), true); await settle();
+    assert(error() === undefined && Number(asked.length) === 2, 'Command and Return in a longer field tries again, without the old reason');
+    asked[1].answer.resolve(); await settle();
+    assert(Number(created) === 1, 'It is created');
+
+    button('GitHub issue').click(); await settle();
+    assert(element('.create-epic__results').textContent === `Couldn’t load the open issues${REFUSED}Try again`, `Issues that could not be read are not called missing: ${element('.create-epic__results').textContent}`);
+    offline = false;
+    press(button('Try again')); await until(() => document.querySelectorAll('.create-epic__result').length === 2, 'Try again lists them');
+    const marks = [...document.querySelectorAll<HTMLButtonElement>('.create-epic__result button')];
+    press(marks[1]); await settle();
+    assert(marks[1].ariaBusy === 'true' && marks[0].disabled && document.activeElement === marks[1], 'Only the pressed one waits');
+    asked[2].answer.reject(new Error(REFUSED)); await settle();
+    assert(error() === REFUSED && !marks[0].disabled, 'A refusal says why');
+    button('Local').click(); await settle();
+    assert(error() === undefined, 'It is not about another way to create one');
+
+    // The draft the agent wrote waits and fails the same way, where it can be read over a long talk.
+    button('Talk it through').click(); await settle();
+    await say('Cache metadata');
+    await until(() => document.querySelector('.create-epic__draft') !== null, 'The agent drafts one');
+    press(button('Create Epic')); await settle();
+    assert(button('Create Epic').ariaBusy === 'true' && button('Edit').disabled, 'The draft waits in place');
+    asked[3].answer.reject(new Error(REFUSED)); await settle();
+    assert(error() === REFUSED && element('.dialog-error').closest('.create-epic__log') === null, 'Why it was not created stays in view under the talk');
+    return true;
+  }
+  finally { dispose(); }
 }

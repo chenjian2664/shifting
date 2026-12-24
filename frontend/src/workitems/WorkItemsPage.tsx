@@ -434,7 +434,11 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
     </div>}
     {pane?.kind === 'epic' && epicHome !== undefined && <CreateEpicDialog workspaceId={epicHome} marked={new Set(epics.map(row => row.id))} jiraConnected={jiraConnected}
       onClose={() => { setPane(null); newButton.current?.focus(); }}
-      onCreated={created => { void reload().then(() => setPane(created.kind === 'local' ? { kind: 'row', id: created.itemId } : null), () => {}); }} />}
+      onCreated={async created => {
+        // The Epic is there, also when the list can't be read again now.
+        await reload().catch(() => {});
+        setPane(created.kind === 'local' ? { kind: 'row', id: created.itemId } : null);
+      }} />}
     {starting && <IssueStartDialog workspaceId={starting.workspaceId} repository={starting.repository} number={starting.number} title={starting.title} onCancel={() => setStarting(null)} />}
     {unmarkEpic.dialog}
   </div>;

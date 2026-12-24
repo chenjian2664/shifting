@@ -229,8 +229,5 @@
   white-space: nowrap;
 }
 
-.create-epic__error {
-  flex: none;
-  color: var(--destructive);
-  font-size: var(--font-size-sm);
-}
+/* The parts of this dialog keep their own distance. */
+.create-epic .dialog-error { margin: 0; }
