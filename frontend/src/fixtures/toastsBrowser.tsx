@@ -14,6 +14,7 @@
 import { watchSoft } from '@shifting/ui/soft';
 import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import Said, { copied, say } from '../said';
 import Toast from '../Toast';
 import type { ScenarioResult } from './browserFixture';
 import { assert, button, element, runScenarios, until } from './harness';
@@ -41,7 +42,7 @@ let show: (page: ReactNode) => void;
 function Page() {
   const [page, setPage] = useState<ReactNode>(null);
   show = setPage;
-  return <div className="browser-workspace" style={{ height: '100vh' }}>{page}</div>;
+  return <div className="browser-workspace" style={{ height: '100vh' }}>{page}<Said /></div>;
 }
 const clear = async () => { show(null); await window.movePointer(5, 5); await until(() => document.querySelector('.sh-toast') === null, 'Nothing is left of it'); };
 /** One that goes by itself, as an owner draws it. */
@@ -53,11 +54,12 @@ function Own({ text, ...rest }: { text: string; onUndo?: () => void; actionLabel
 const scenarios: Record<string, () => Promise<void>> = {
   async 'comes up in the middle, where it stays'() {
     await window.resizePage(1300);
+    assert(element('.sh-toasts').ariaLive === 'polite' && toasts().length === 0, 'What a screen reader follows is there before the first words');
     show(<Own text="Cherry-pick started" />);
     await until(() => toasts().length === 1, 'It is there');
     const [toast] = toasts();
     assert(Math.abs(middle(toast.getBoundingClientRect()) - 650) < 1, `It stands in the middle from its first frame: ${middle(toast.getBoundingClientRect())}`);
-    assert(getComputedStyle(toast).animationName === 'arrive-up' && element('.sh-toasts').getAttribute('aria-live') === 'polite', 'It comes up from below, and is read out');
+    assert(getComputedStyle(toast).animationName === 'arrive-up', 'It comes up from below');
   },
   async 'waits while the pointer or the keyboard is on it'() {
     show(<Own text="Archived" onUndo={() => {}} durationMs={2400} />);
@@ -135,6 +137,26 @@ const scenarios: Record<string, () => Promise<void>> = {
     element('.browser-workspace').style.setProperty('--page-beside-width', '500px');
     assert((await box()).right < 500, 'Beside a web page it stays with the app');
     element('.browser-workspace').style.removeProperty('--page-beside-width');
+  },
+  async 'says the last thing once'() {
+    const written: string[] = [], real = Object.getOwnPropertyDescriptor(Navigator.prototype, 'clipboard');
+    let fails = false;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { if (fails) throw new Error('Document is not focused.'); written.push(text); } } });
+    try {
+      await copied('https://github.com/owner/repo/pull/1');
+      await until(() => words().join() === 'Link copied', 'A copied link says so');
+      await copied('# Title', 'Markdown copied');
+      await until(() => words().join() === 'Markdown copied', 'The next line takes its place');
+      assert(written.join() === 'https://github.com/owner/repo/pull/1,# Title', 'Both were copied');
+      fails = true;
+      await copied('text');
+      await until(() => words().join() === 'Couldn’t copy. Document is not focused.', 'One that failed says why');
+      say('Approved #12');
+      await until(() => words().join() === 'Approved #12', 'Anything asked for can say it is done');
+      await until(() => toasts().length === 0, 'and it goes by itself').catch(() => wait(1500));
+      assert(toasts().length === 0, 'Then it is gone');
+    }
+    finally { Reflect.deleteProperty(navigator, 'clipboard'); assert(real === undefined || navigator.clipboard !== undefined, 'The clipboard is back'); }
   },
   async 'leaves softly'() {
     show(<Own text="Saved" durationMs={300} />);

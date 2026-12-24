@@ -325,7 +325,6 @@
 .rc-row__disclosure { flex: none; color: var(--muted-foreground); }
 .rc-row[aria-expanded="true"] .rc-row__disclosure { transform: rotate(90deg); }
 .rc-row__actions { display: none; align-items: center; gap: var(--space-0-5); margin-block: calc(-1 * var(--space-1)); }
-.rc-copy-error { padding: 0 var(--space-3) var(--space-2) var(--space-9); color: var(--destructive); font-size: var(--font-size-sm); }
 .rc-row:is(:hover, :focus-within, .is-open) .rc-row__actions { display: flex; }
 .rc-row:is(:hover, :focus-within, .is-open) .rc-row__actions + .rc-row__time { display: none; }
 

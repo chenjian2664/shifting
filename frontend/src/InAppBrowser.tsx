@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppWindow, ArrowLeft, ArrowRight, Check, ChevronLeft, Columns2, Ellipsis, EyeOff, Globe, KeyRound, Link, Maximize2, Minimize2, Pin, RotateCw, Sparkle, Star, X } from 'lucide-react';
+import { AppWindow, ArrowLeft, ArrowRight, ChevronLeft, Columns2, Ellipsis, EyeOff, Globe, KeyRound, Link, Maximize2, Minimize2, Pin, RotateCw, Sparkle, Star, X } from 'lucide-react';
 import { readPageOpening, type PageOpening } from './pageOpening';
 import type { BrowserSpace, InAppBrowserTab, MarkedText, RecentRowDto } from './types';
 import { SpaceTile } from './BrowserTiles';
@@ -31,6 +31,7 @@ import { CertificateWarning, PasskeyPicker, SiteSignIn } from './PageDialogs';
 import type { AskedPage } from './agents/preparedInput';
 import AskColumn, { ASK_MIN_WIDTH, PAGE_MIN_WIDTH, clampAskWidth, readAskWidth } from './AskColumn';
 import { DownloadsButton, DownloadsPanel, useWebDownloads } from './WebDownloads';
+import { copied } from './said';
 import { zoomLabel } from './zoomSteps';
 import { useFocusBreakSurface } from './focus/background';
 import PictureArea, { type Area, type HeldPicture } from './PictureArea';
@@ -77,19 +78,6 @@ type Props = {
   /** Hands what the page at this address attached, held in main, to that task's composer. */
   onAttach?: (kind: 'picture' | 'text', address: string) => Promise<void>;
 };
-
-function CopyLink({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1_500);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  return <button type="button" className="web-address__tool" aria-label={copied ? 'Link copied' : 'Copy link'} title="Copy link (⇧⌘C)"
-    onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true), () => {})}>
-    {copied ? <Check size={14} /> : <Link size={14} />}
-  </button>;
-}
 
 function coveredByModal(slot: HTMLElement | null): boolean {
   const browser = slot?.closest('.inapp-browser');
@@ -359,7 +347,7 @@ export default function InAppBrowser({ tab, overPage = false, group = null, tabs
             {markOpen && <BookmarkBox tab={tab} run={run} onClose={closeMark} />}
           </span>}
           {tab.type === 'slack' && tab.url && <TypeChip tab={tab} open={typeOpen} onOpen={setTypeOpen} run={run} />}
-          {tab.url && <CopyLink url={tab.url} />}
+          {tab.url && <button type="button" className="web-address__tool" aria-label="Copy link" title="Copy link (⇧⌘C)" onClick={() => void copied(tab.url)}><Link size={14} /></button>}
         </WebAddressForm>
         {group !== null && !tab.pinned && <AddPageButton tab={tab} group={group} run={run} />}
         {group === null && <button type="button" className={`inapp-browser__open-external${tab.pinned ? ' is-pinned' : ''}`}

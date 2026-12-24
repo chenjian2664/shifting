@@ -30,6 +30,7 @@ import { useDevelopmentTask } from '../pulls/usePullWork';
 import { fileSize } from '../WebDownloads';
 import WorkHeader, { useHeading, type WorkChoice } from '../WorkHeader';
 import { openInPlace } from '../workListOpening';
+import { copied } from '../said';
 import { EpicBadge } from '../workspaces/IssueRow';
 import { LayerCovered, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { JiraLaunch, JiraWorkspaceDialog, canDevelop, useEpic, useEpicMark, useTicketActivity } from './JiraHost';
@@ -122,7 +123,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   };
   const menu: WorkChoice[] = [
     { id: 'rename', label: 'Rename', icon: <Pencil aria-hidden="true" />, hint: '', disabled: detail === null || workShown, run: () => setRenaming(issue.title) },
-    { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void navigator.clipboard.writeText(issue.url); } },
+    { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void copied(issue.url); } },
     { id: 'pin', label: pinned ? 'Unpin' : 'Pin to the work list', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '',
       run: () => setPinned({ key: pinKey, title: issue.title, reference: issue.key, target: { kind: 'jira', ...at } }, !pinned) },
     ...issue.status.category === 'done' && !issue.isEpic ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', run: epicMark.mark }],

@@ -32,7 +32,7 @@ import { completeAttentionVisit, recordAttentionAction, useAttentionVisit } from
 import type { MoreChoice } from '../home/MoreMenu';
 import type { NavigationMode } from '../navigationHistory';
 import { useRecentTouch } from '../recent/useRecentTouch';
-import Toast from '../Toast';
+import { say } from '../said';
 import type { AgentTaskDto, Bridge, HostingCapabilitiesDto, HostingServerDto, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, PullRequestDetailDto, PullRequestDto, PullRequestPageDto, PullRequestTaskLink, PullRequestViewer } from '../types';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import UserAvatar from '../UserAvatar';
@@ -471,7 +471,6 @@ function PullsContent({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [monitorError, setMonitorError] = useState<string | null>(null);
   const [monitoringIds, setMonitoringIds] = useState<number[]>([]);
-  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [searchClears, setSearchClears] = useState(0);
   const [query, setQuery] = useState('');
   /** Ordinary searches filter loaded pages; a complete #number can look beyond them. */
@@ -495,7 +494,6 @@ function PullsContent({
   const selectedPullRequest = useRef<{ id: number; key: string; pr: PullRequestDto; paneOpen: boolean } | null>(null);
   const listRequest = useRef(0);
   const manualDetailRefreshRequest = useRef(0);
-  const toastId = useRef(0);
   const listContext = useRef({ workspaceId: scopedWorkspaceId, page });
   const browserWasOpen = useRef(browserOpen);
   const monitorRequests = useRef(new Set<number>());
@@ -613,12 +611,8 @@ function PullsContent({
       if (listContext.current.workspaceId === scopedWorkspaceId
         && (request === null || request === listRequest.current)) {
         const notice = pullRequestSyncNotice(e);
-        if (notice !== null) {
-          toastId.current += 1;
-          setToast({ id: toastId.current, text: notice });
-        } else {
-          setSyncError(errorMessage(e));
-        }
+        if (notice !== null) say(notice);
+        else setSyncError(errorMessage(e));
       }
     }
     finally {
@@ -1386,7 +1380,6 @@ function PullsContent({
       tabIndex={overlay ? -1 : undefined}>
       {sides}
 
-      {toast && <Toast key={toast.id} text={toast.text} onDismiss={() => setToast(null)} />}
       {reviewSheet && reviewable && <ReviewDialog {...reviewProps} pr={selectedPr} detail={detail} onClose={() => setReviewSheet(false)} />}
       {discardDrafts !== null && (
         <ConfirmDialog
@@ -1749,7 +1742,9 @@ export function ReviewDialog({
       void bridge.fetchPullRequestDetailByRef(detail.repo, detail.number)
         .then(reviewed => onReviewSubmitted(reviewed, event), () => {});
       onClose();
-      run?.onSubmitted(event);
+      // In a run the next pull request is the answer.
+      if (run) run.onSubmitted(event);
+      else say(`${event === 'APPROVE' ? 'Approved' : event === 'REQUEST_CHANGES' ? 'Changes requested on' : 'Review posted on'} #${detail.number}`);
     }
     catch (value) {
       failed(value);

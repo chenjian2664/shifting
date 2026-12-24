@@ -408,6 +408,7 @@ const bridge: Bridge = {
   fillPassword: invoke('inapp:password:fill'),
   onInAppBrowserFill: callback => subscribe('inapp:fill', callback),
   onInAppBrowserBookmark: callback => subscribe('inapp:bookmark-box', callback),
+  onInAppBrowserCopied: callback => subscribe('inapp:copied', callback),
   bookmarkInAppPage: invoke('inapp:bookmark'),
   listPasswords: invoke('passwords:list'),
   getPasswordCheckUp: invoke('passwords:check-up'),

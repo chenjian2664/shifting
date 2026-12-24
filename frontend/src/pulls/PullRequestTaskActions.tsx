@@ -16,7 +16,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CodeXml, Eye, LoaderCircle, RefreshCw } from 'lucide-react';
 import type { PageTarget } from '../workListOpening';
 import { errorMessage } from '../errorMessage';
-import Toast from '../Toast';
+import { say } from '../said';
 import { findConversationReview } from '../agents/agentConversations';
 import type { PullRequestTaskLink } from '../types';
 import type { AgentReviewDto } from './agent-review/contracts';
@@ -46,7 +46,6 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
 } {
   const availability = useAgentAvailability(workspaceId);
   const [busy, setBusy] = useState<'development' | 'review' | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState<'development' | 'review' | null>(null);
   const operation = useRef(false);
   const generation = useRef(0);
@@ -54,7 +53,6 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
     const current = ++generation.current;
     operation.current = false;
     setBusy(null);
-    setError(null);
     setStarting(null);
     return () => { generation.current = current + 1; };
   }, [authored, workspaceId, repo, number]);
@@ -70,7 +68,6 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
     if (workspaceId === undefined || repo === undefined || number === undefined || operation.current) return;
     operation.current = true;
     setBusy(kind);
-    setError(null);
     const current = generation.current;
     try {
       const link = await window.bridge.findPullRequestTask(workspaceId, repo, number);
@@ -80,7 +77,7 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
       else if (kind === 'development' ? availability.development : availability.review) setStarting(kind);
     }
     catch (failure) {
-      if (current === generation.current) setError(errorMessage(failure));
+      if (current === generation.current) say(errorMessage(failure));
     }
     finally {
       if (current === generation.current) {
@@ -115,7 +112,6 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
       </button>
     </span>,
     dialog: <>
-      {error !== null && <Toast text={error} onDismiss={() => setError(null)} />}
       {starting !== null && workspaceId !== undefined && repo !== undefined && number !== undefined && <StartPullTaskDialog key={starting} kind={starting} workspaceId={workspaceId} repo={repo} title={title ?? ''} number={number} authored={authored}
         onStart={launch => start(starting, launch)} onCancel={() => setStarting(null)} />}
     </>,

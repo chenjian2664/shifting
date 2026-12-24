@@ -14,7 +14,7 @@
 import { useId, useState } from 'react';
 import { MOST_NOTE, type ChatFile, type ChatReason, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { Choice, ChoiceGroup, Textarea } from '@shifting/ui/slate';
-import Toast from '../Toast';
+import { say } from '../said';
 import { ChatDialog } from './ChatDialogs';
 import { useChat, useChatAct } from './chatStore';
 import { cleaned, wordsOf } from './model';
@@ -31,17 +31,19 @@ export function ReportDialog({ reported: { person, message }, onClose }: { repor
   const [reason, setReason] = useState<ChatReason>();
   const [typed, setTyped] = useState('');
   const [block, setBlock] = useState(true);
-  const [sent, setSent] = useState(false);
   const id = useId();
   const asked = people?.incoming.find(request => request.person.github.id === person.id)?.note;
   const words = message === undefined ? asked : wordsOf(message);
   const blocked = people?.blocked.some(each => each.github.id === person.id) === true;
   const note = cleaned(typed);
-  // A message's own place says so; nothing on the page shows that a person was.
-  if (sent) return <Toast text={`You reported ${person.login}. An admin will look at it.`} onDismiss={onClose} />;
   return <ChatDialog title={message === undefined ? `Report ${person.login}` : 'Report this message'} confirm="Send report" error={error} onClose={onClose} onConfirm={reason === undefined ? null
     : () => void act({ kind: 'report', ...(message === undefined ? { githubID: person.id } : { message: message.id }), reason, ...(note === '' ? {} : { note }), block: block && !blocked })
-      .then(went => { if (went && message === undefined) setSent(true); else if (went) onClose(); })}>
+      .then(went => {
+        if (!went) return;
+        onClose();
+        // A message's own place says so; nothing on the page shows that a person was.
+        if (message === undefined) say(`You reported ${person.login}. An admin will look at it.`);
+      })}>
     {words !== undefined && <div className="chat-report__words"><span>{person.login}</span><span>{message === undefined ? wordsOf({ text: words }) : words}</span></div>}
     <div className="chat-report__part">
       <span>{message === undefined ? 'What’s wrong?' : 'What’s wrong with it?'}</span>

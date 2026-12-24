@@ -88,6 +88,7 @@ import type { TodayAgenda } from './useTodayAgenda';
 import WorkLine from './WorkLine';
 import '../css/upfront.css';
 import { usePointTarget } from '../assistant/pointTargets';
+import { copied } from '../said';
 
 export type UpFrontTab = 'decide' | 'today' | 'updates' | 'week';
 
@@ -1031,7 +1032,7 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
     const link = first.slack.posts[0]?.permalink;
     const opens = link === undefined ? [] : [
       { id: 'open', label: 'Open in Slack', icon: <ArrowUpRight size={14} aria-hidden="true" />, hint: 'in the browser', run: () => { void window.bridge.openInAppBrowser(link); } },
-      { id: 'copy', label: 'Copy link', icon: <Link size={14} aria-hidden="true" />, hint: '', run: () => { void navigator.clipboard.writeText(link); } },
+      { id: 'copy', label: 'Copy link', icon: <Link size={14} aria-hidden="true" />, hint: '', run: () => { void copied(link); } },
     ];
     return <SlackDecideCard key={first.key} card={first.slack} now={now} hold={onHoldItem} failed={failedOf(first.key)} acting={acting(first.key)}
       more={own => own.length + opens.length === 0 ? null : <MoreMenu options={[...opens, ...own]} />} />;

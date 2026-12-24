@@ -114,6 +114,7 @@ async function wholeRun() {
 
     await review('Approve', 'Approve and go to next');
     await until(() => at(4795), 'Submitting goes on to the next review');
+    assert(document.querySelector('.sh-toast') === null, 'which is the answer, so no line says it too');
     assert(app.calls.some(([name, number, event]) => name === 'submit' && number === 503 && event === 'APPROVE'), 'The review was submitted');
     assert(notes()[0] === 'Approved' && row('Stop a sync').hasAttribute('data-sent') && steps() === '2 of 4', `The one done stays in its place: ${notes().join(' | ')}`);
 

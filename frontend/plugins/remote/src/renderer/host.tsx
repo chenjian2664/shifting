@@ -27,6 +27,8 @@ export type RemoteHost = {
   openExternal: (url: string) => Promise<void>;
   /** A GitHub person by username, with their account's ID, through this Mac's own GitHub sign-in; null when GitHub has none. */
   findGitHubUser: (login: string) => Promise<{ id: number; login: string } | null>;
+  /** Copies a text and says `what`, or why not, as every copy in the app does; whether it did. */
+  copied: (text: string, what?: string | null) => Promise<boolean>;
   /** Opens Chats, at the chat with this person when one is named. */
   openChats: (githubID?: number) => void;
   /** A client of the account, which runs no work and has no iPhone access: the page says this computer, never this Mac or iCloud. */

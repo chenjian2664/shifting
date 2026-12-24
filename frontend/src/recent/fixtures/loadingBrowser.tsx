@@ -15,6 +15,7 @@
 import '../../index.css';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import Said from '../../said';
 import type { RecentFilterQuery, RecentRowDto } from '../../types';
 import RecentPage from '../RecentPage';
 import RecentPalette from '../RecentPalette';
@@ -57,7 +58,7 @@ function fixture(active = true) {
   host.style.cssText = 'height: 500px; width: 1000px';
   document.body.append(host);
   const root = createRoot(host);
-  const render = () => flushSync(() => root.render(<RecentPage active={active} onOpenRow={row => openedTargets.push(recentItemTarget(row))} />));
+  const render = () => flushSync(() => root.render(<><RecentPage active={active} onOpenRow={row => openedTargets.push(recentItemTarget(row))} /><Said /></>));
   render();
   const stream = element<HTMLElement>('.rc-stream', host, 'Recent stream is missing');
   return {
@@ -167,11 +168,11 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       } } });
       copy.click();
       await settle();
-      assert(row.textContent?.includes('Copied') === false && view.host.querySelector('[role="alert"]') !== null, 'Copy failure must be visible');
+      assert(element('.sh-toast').textContent === 'Couldn’t copy. Clipboard unavailable', 'Copy failure must be visible');
       fail = false;
       copy.click();
       await settle();
-      assert(copy.textContent === 'Copied' && view.host.querySelector('[role="alert"]') === null, 'A successful retry confirms the copy');
+      assert(element('.sh-toast').textContent === 'Title copied', 'A successful retry confirms the copy');
     }
     finally {
       if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);

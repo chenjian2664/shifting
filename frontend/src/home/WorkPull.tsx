@@ -169,7 +169,7 @@ function Head({ pr, title, pull, detail, state, canChange, update, refresh }: Lo
       {heading.choice !== null && <DetailTool label="Edit title" icon={Pencil} onClick={() => heading.choice?.run()} />}</div>)}
     <div className="mw-facts">
       {!whole && <button type="button" className="mw-link" onClick={() => openTarget(pullTarget(pr))}>{repoName(pr.repo)} #{pr.number}</button>}
-      <StatusMenu current={STATUSES[state]} choices={whole && canChange && state !== 'Merged' ? SETTABLE : []} busy={status.busy} onPick={status.set} />{status.toast}
+      <StatusMenu current={STATUSES[state]} choices={whole && canChange && state !== 'Merged' ? SETTABLE : []} busy={status.busy} onPick={status.set} />
       <span>{state === 'Merged' ? `Merged ${relativeTime(detail.mergedAt ?? detail.updatedAt, { style: 'long' })}` : `Opened ${relativeTime(detail.createdAt, { style: 'long' })}`}</span>
       <DiffStat additions={detail.additions} deletions={detail.deletions} bar={false} />
       {detail.changedFiles > 0 && <span>{plural(detail.changedFiles, 'file')}</span>}

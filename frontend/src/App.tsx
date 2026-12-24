@@ -21,6 +21,7 @@ import TaskPills from './assistant/TaskPills';
 import { conversationFromRoute, screenRef } from './assistant/model';
 import BrowserRail from './BrowserRail';
 import { LeaveGroup, type BrowserGroup } from './BrowserGroup';
+import Said, { say } from './said';
 import Toast from './Toast';
 import { useResizablePane } from './useResizablePane';
 import ChatsPage, { useOpenChat } from './chat/ChatsPage';
@@ -251,6 +252,7 @@ function AppContent() {
   // A pull request or issue link from a page or another app opens Shifting's own page when it can.
   useEffect(() => window.bridge.onInAppBrowserGitHubLink(({ url, tabId }) => browserAction(openGitHubLink(url,
     () => tabId === null ? window.bridge.openInAppBrowser(url, undefined, true) : window.bridge.inAppNavigate(tabId, url, true), besideNow.current))), [browserAction]);
+  useEffect(() => window.bridge.onInAppBrowserCopied(say), []);
   // An empty group opens a New page in it, to find the first page to add.
   const openGroup = useCallback((groupId: string) => {
     const group = browserGroups.find(found => found.space.id === groupId);
@@ -1387,6 +1389,7 @@ function AppContent() {
           area under the row, would turn clicks on the row's buttons into window drags. */}
       <WindowBar fullScreen={windowState.fullScreen} settings={inSettings} folded={listHidden} onToggleWorkList={chatsOnly && !inSettings ? undefined : toggleList} canGoBack={canGoBack} canGoForward={canGoForward}
         onBack={() => step(-1, appCovered)} onForward={() => step(1, appCovered)} />
+      <Said />
       {groupNotice && <Toast key={groupNotice.id} text={groupNotice.text} actionLabel="Show"
         onUndo={() => { setGroupNotice(null); openGroup(groupNotice.id); }} onDismiss={() => setGroupNotice(null)} />}
     </div>

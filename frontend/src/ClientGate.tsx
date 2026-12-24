@@ -18,6 +18,7 @@ import Avatar from './Avatar';
 import { ClientHostContext } from './clientWindow';
 import { knownCloud } from './cloudServer';
 import SetupShell from './onboarding/SetupShell';
+import Said, { copied } from './said';
 import { Dialog } from './settings/primitives';
 import { openChats } from './settings/RemoteServerPage';
 import { RowMenu } from './WorkRowMenu';
@@ -65,6 +66,7 @@ function Gate({ children }: { children: ReactNode }) {
       {status === undefined ? error === null && <p role="status">Loading…</p>
         : <RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} />}
     </div>
+    <Said />
   </SetupShell>;
 }
 
@@ -77,6 +79,7 @@ export default function ClientGate({ children }: { children: ReactNode }) {
     macName: () => window.bridge.computerName(),
     openExternal: url => window.bridge.openExternal(url),
     findGitHubUser: login => window.bridge.findGitHubUser(login),
+    copied,
     openChats,
     Avatar,
     Dialog,

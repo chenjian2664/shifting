@@ -62,6 +62,7 @@ import IssueDetails, { IssueChips, openLinkedIssue, type IssuePerson } from './I
 import { EpicBadge, type Issue } from './IssueRow';
 import { CLOSED_STATUS, IssueMark, IssueStatus, statusCloses, storedStatus } from './IssueStatus';
 import { useUnmarkEpic } from './useUnmarkEpic';
+import { copied } from '../said';
 
 const PAGE_SIZE = 50;
 
@@ -461,7 +462,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     const showTask = () => { if (link !== null) { bringIssue(repository, issue.number); openTask(link); } };
     const menu: WorkChoice[] = [
       { id: 'open', label: `Open on ${provider}`, icon: <ExternalLink aria-hidden="true" />, hint: '', run: () => { void window.bridge.openInAppBrowser(issue.htmlUrl, undefined, true); } },
-      { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void navigator.clipboard.writeText(issue.htmlUrl); } },
+      { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void copied(issue.htmlUrl); } },
       { id: 'pin', label: pinned ? 'Unpin' : 'Pin to the work list', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '',
         run: () => setPinned({ key: pinKey, title: issue.title, reference: `${repository} #${issue.number}`, target: { kind: 'issue', repo: repository, number: issue.number, workspaceId } }, !pinned) },
       // Start took its button, and the details that list it are put away.

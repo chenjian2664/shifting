@@ -18,6 +18,7 @@ import { EMPTY_TIMELINE_PAYLOAD as payload, remotePullRequest } from '../model';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
+import Said from '../../said';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import type { AgentStreamMessage, AgentTaskDto, AgentTurnDto, Bridge, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, LocalMergeDto, PullRequestDetailDto, PullRequestDto, PullRequestPageDto,
   PullRequestTaskLink, StartAgentTurnRequest } from '../../types';
@@ -955,9 +956,9 @@ export async function runReviewSheet(): Promise<string> {
     stored = saved;
     Object.assign(window, { bridge: { ...bridge } });
     flushSync(() => root.render(
-    <ReviewDialog key={++mounted} pr={remotePullRequest(detail, 'bob')}
-    detail={detail} review={withReview ? { ...review, draft: saved } : null} onReviewChange={() => events.push('review')}
-    onReviewSubmitted={(_value, event) => events.push(`submitted ${event}`)} onClose={() => { closed = true; }} />));
+    <><ReviewDialog key={++mounted} pr={remotePullRequest(detail, 'bob')}
+      detail={detail} review={withReview ? { ...review, draft: saved } : null} onReviewChange={() => events.push('review')}
+      onReviewSubmitted={(_value, event) => events.push(`submitted ${event}`)} onClose={() => { closed = true; }} /><Said /></>));
   };
   const submit = async () => {
     host.querySelector<HTMLButtonElement>('.pr-review-sheet__footer .is-primary')?.click();
@@ -1063,6 +1064,16 @@ export async function runReviewSheet(): Promise<string> {
     }
     await submit();
     assert(closed && calls.includes('draft v6 COMMENT ""'), `Text confirmed as posted is never submitted again: ${calls.join(' | ')}`);
+
+    // The sheet is gone, so a line says what went out.
+    for (const [index, said] of ['Review posted on', 'Approved', 'Changes requested on'].entries()) {
+      closed = false;
+      mount({ ...draft, body: 'Looks right.' });
+      host.querySelectorAll<HTMLInputElement>('input[name="review-event"]')[index].click();
+      await settle();
+      await submit();
+      assert(closed && document.querySelector('.sh-toast')?.textContent === `${said} #${detail.number}`, `A sent review says so: ${document.querySelector('.sh-toast')?.textContent}`);
+    }
     return 'Submit review sends every review through the draft and keeps text with an unknown outcome as sent';
   }
   finally {
@@ -1747,9 +1758,9 @@ export async function runAssignedPrActions(): Promise<string> {
     startAgentReview: async (...args) => { reviewed.push(args); return review; },
   };
   const render = (authored: boolean, workspaceId?: string, existing: AgentReviewDto | null = null, key = 'pr', existingTask = false) => {
-    flushSync(() => root.render(<TaskActions key={key} repo="owner/repo" number={7} title="Retry slow downloads" authored={authored} open
+    flushSync(() => root.render(<><TaskActions key={key} repo="owner/repo" number={7} title="Retry slow downloads" authored={authored} open
       workspaceId={workspaceId} loading={false} contextError={null} existingTask={existingTask} review={existing} onRetryContext={() => {}}
-      onOpen={target => { route = target.kind === 'task' ? `task/${target.taskId}` : target.kind === 'review' ? `review/${target.reviewId}` : target.kind; }} />));
+      onOpen={target => { route = target.kind === 'task' ? `task/${target.taskId}` : target.kind === 'review' ? `review/${target.reviewId}` : target.kind; }} /><Said /></>));
   };
   const menuItem = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')]
     .find(item => item.querySelector('.atn-menu__text')?.textContent === name);
@@ -2589,8 +2600,8 @@ export async function runFixComments(): Promise<string> {
   const { host, root, dispose } = createFixtureRoot();
   host.style.cssText = 'width:1250px;height:850px';
   const show = async (number: number) => {
-    flushSync(() => root.render(<PullsScreen key={number} initialPr={{ repo, number }}
-      repositoryScope={{ workspaceId: 'workspace-1', repository: repo }} onClose={() => {}} />));
+    flushSync(() => root.render(<><PullsScreen key={number} initialPr={{ repo, number }}
+      repositoryScope={{ workspaceId: 'workspace-1', repository: repo }} onClose={() => {}} /><Said /></>));
     await until(() => buttons('Ask').length === 2, `Both reviewers' comments must load on #${number}`);
   };
   const buttons = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].filter(button => button.textContent?.trim() === label);

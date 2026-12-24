@@ -17,6 +17,7 @@ import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { assert, changeInput, controlTimers, settle, element, button, until } from '../../fixtures/harness';
 import type { MemoryDto, MemoryPageDto, MemoryPullDto, StartMemoryHarvestRequest } from '../contracts';
 import type { ContextSpecCandidateDto, ContextSpecCheckDto } from '../../repository-context/contracts';
+import Said from '../../said';
 import MemoryPage from '../MemoryPage';
 import '../../css/base.css';
 
@@ -109,7 +110,7 @@ export function mount(withFindings = false, initial = page) {
   host.style.cssText = 'height:100vh';
   document.body.append(host);
   const root = createRoot(host);
-  flushSync(() => root.render(<MemoryPage workspace={workspace} />));
+  flushSync(() => root.render(<><MemoryPage workspace={workspace} /><Said /></>));
   return { host, calls, opened, copied, searches, harvests,
     close: () => { flushSync(() => root.unmount()); host.remove(); } };
 }
@@ -166,7 +167,7 @@ export async function runFindings() {
     assert(window.location.hash.includes('work=local-finding'), 'The full finding is opened as a work item');
     assert(view.calls.includes(`local:check-1:${finding.id}`), 'The selected finding supplies its durable source identity');
     button(findings()[0], 'Copy body').click(); await settle();
-    assert(view.copied[0] === finding.draft?.body, 'Copy body remains available on the page');
+    assert(view.copied[0] === finding.draft?.body && document.querySelector('.sh-toast')?.textContent === 'Issue body copied', 'Copy body remains available on the page, and says so');
     panel.querySelector<HTMLButtonElement>('.rcp-review')?.click(); await settle();
     const drawer = view.host.querySelector('[role="dialog"]');
     assert(drawer !== null && drawer.querySelector('.rcp-finding') === null && drawer.textContent?.includes('Covered: Deletion vectors') === true,

@@ -29,7 +29,7 @@ vi.mock('electron', async () => {
   const { EventEmitter } = await import('node:events');
   return {
     app: { getApplicationNameForProtocol: electron.appForProtocol, configureWebAuthn: electron.configureWebAuthn },
-    clipboard: { writeText: (text: string) => { electron.copied.push(text); }, readText: async () => electron.copied.at(-1) ?? '', clear: () => { electron.copied.push(''); } },
+    clipboard: { writeText: async (text: string) => { electron.copied.push(text); }, readText: async () => electron.copied.at(-1) ?? '', clear: () => { electron.copied.push(''); } },
     webContents: { fromFrame: (frame: { contents?: unknown }) => frame.contents,
       fromId: (id: number) => (electron.views as { webContents: { id: number } }[]).find(view => view.webContents.id === id)?.webContents },
     safeStorage: { isEncryptionAvailable: () => true, encryptString: (text: string) => Buffer.from(`k${text}`), decryptString: (data: Buffer) => data.toString().slice(1) },
@@ -437,7 +437,7 @@ it('minimizes pinned pages and fully closes them only after unpinning', () => {
   expect(tabs.getState()).toMatchObject({ tabs: [], activeTabId: null });
 });
 
-it('pins, unpins, copies and closes a sleeping page from its icon without opening it', () => {
+it('pins, unpins, copies and closes a sleeping page from its icon without opening it', async () => {
   registerBrowserTabIpc(tabs, () => window);
   const behind = open('https://example.com/behind');
   const front = open('https://example.com/front');
@@ -455,6 +455,7 @@ it('pins, unpins, copies and closes a sleeping page from its icon without openin
   expect(menu(behind)).toEqual(['Open page', 'Unpin page', 'Copy link']);
   pick('Copy link');
   expect(electron.copied).toEqual(['https://example.com/behind']);
+  await vi.waitFor(() => expect(sender.send).toHaveBeenLastCalledWith('inapp:copied', 'Link copied'));
   menu(behind);
   pick('Unpin page');
   expect(tabs.getState().tabs[0]).toMatchObject({ id: behind, pinned: false, asleep: true });
@@ -1671,7 +1672,7 @@ it('reads page keys by the physical key', () => {
   expect([pageKey(key('Digit3')), pageKey(key('Tab', { control: true }))]).toEqual([null, null]);
 });
 
-it('runs page keys from the page and from the app, never closing or reloading Shifting', () => {
+it('runs page keys from the page and from the app, never closing or reloading Shifting', async () => {
   const one = open('https://example.com/one');
   const two = open('https://example.com/two');
   tabs.pin(two, true);
@@ -1686,6 +1687,7 @@ it('runs page keys from the page and from the app, never closing or reloading Sh
   expect(view(1).webContents.reloadIgnoringCache).toHaveBeenCalledOnce();
   expect(press('KeyC', { meta: true, shift: true })).toBe(true);
   expect(electron.copied).toEqual(['https://example.com/two']);
+  await vi.waitFor(() => expect(sender.send).toHaveBeenLastCalledWith('inapp:copied', 'Link copied'));
   press('Digit1', { meta: true, alt: true });
   expect(tabs.getState().activeTabId).toBe(two);
   press('Digit2', { meta: true, alt: true });
@@ -1801,7 +1803,7 @@ it('sends pull request links to the app, unless a page was opened to show GitHub
   expect(tabs.getState().tabs.find(tab => tab.id === id)?.url).toBe('https://github.com/o/r/pull/8');
 });
 
-it('right-clicks into a menu for what was clicked, and runs what is picked', () => {
+it('right-clicks into a menu for what was clicked, and runs what is picked', async () => {
   open('https://example.com/');
   const contents = view(0).webContents as unknown as EventEmitter & { downloadURL: ReturnType<typeof vi.fn>; inspectElement: ReturnType<typeof vi.fn> };
   const params = { linkURL: 'https://example.com/next', linkText: 'Next [1]', srcURL: '', mediaType: 'none', selectionText: '', isEditable: false,
@@ -1810,6 +1812,7 @@ it('right-clicks into a menu for what was clicked, and runs what is picked', () 
   const pick = (label: string) => (electron.menus.at(-1)?.find(entry => entry.label === label)?.click as () => void)();
   pick('Copy link as Markdown');
   expect(electron.copied).toEqual(['[Next \\[1\\]](https://example.com/next)']);
+  await vi.waitFor(() => expect(sender.send).toHaveBeenLastCalledWith('inapp:copied', 'Markdown link copied'));
   pick('Save link as…');
   expect(contents.downloadURL).toHaveBeenCalledWith('https://example.com/next');
   pick('Open link in background');

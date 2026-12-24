@@ -57,6 +57,7 @@ const lookups: string[] = [];
 const posted: string[] = [];
 let toggleAssistant: () => void = () => {};
 let clickGitHubLink: Parameters<Bridge['onInAppBrowserGitHubLink']>[0] = () => {};
+let copyInPage: (what: string) => void = () => {};
 
 /** A ticket opened over the app, on its card. */
 const ticketLayer = () => document.querySelector<HTMLElement>('.ticket-page > .zoom-card');
@@ -78,6 +79,7 @@ function installBridge(overrides: Partial<Bridge> = {}) {
     hasPat: async () => true,
     getInAppBrowserState: async () => browser,
     onInAppBrowserGitHubLink: listener => { clickGitHubLink = listener; return () => { clickGitHubLink = () => {}; }; },
+    onInAppBrowserCopied: listener => { copyInPage = listener; return () => { copyInPage = () => {}; }; },
     onInAppBrowserState: (listener: (state: InAppBrowserState) => void) => { showBrowser = listener; return () => {}; },
     getWindowState: async () => ({ fullScreen: false, focused: true }),
     onWindowState: () => () => {},
@@ -322,6 +324,8 @@ async function issueLinkOnAPage(): Promise<void> {
   await withApp('#/home', async () => {
     await window.bridge.openInAppBrowser('https://example.com/');
     await until(() => document.querySelector('.inapp-browser') !== null, 'A page opens over the app');
+    copyInPage('Link copied');
+    await until(() => document.querySelector('.sh-toasts.is-high > .sh-toast')?.textContent === 'Link copied', 'A copy from the page’s own menu is said above the page');
     clickGitHubLink({ url: issue.htmlUrl, tabId: 'jira' });
     await until(() => document.querySelector('.issues-detail.zoom-card h1')?.textContent?.includes(issue.title) === true, 'The issue opens in the app');
     assert(document.querySelector('.inapp-browser') === null && onTop(element('.issues-detail.zoom-card h1')), 'The page makes room for the issue');

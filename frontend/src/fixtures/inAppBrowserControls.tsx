@@ -13,6 +13,7 @@
  */
 import { flushSync } from 'react-dom';
 import InAppBrowser from '../InAppBrowser';
+import Said from '../said';
 import type { BookmarkList, Bridge, BrowserSpace, ComposerItemDto, ComposerItemKind, FindResult, InAppBrowserTab, PullState, RecentWebPage, WebDownload } from '../types';
 import { LeaveGroup, type BrowserGroup } from '../BrowserGroup';
 import { assert, button, changeInput, element, runScenarios, settle, until } from './harness';
@@ -80,9 +81,9 @@ function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: B
   const onError = (message: string | null) => { if (message !== null) throw new Error(message); };
   const render = (next: InAppBrowserTab) => {
     tab = next;
-    flushSync(() => fixture.root.render(<InAppBrowser tab={tab} group={groupNow} tabs={[tab, ...otherTabs]} spaces={spaces} railPeek={false} beside={besideNow} besideFits
+    flushSync(() => fixture.root.render(<><InAppBrowser tab={tab} group={groupNow} tabs={[tab, ...otherTabs]} spaces={spaces} railPeek={false} beside={besideNow} besideFits
       onBeside={on => { actions.push(`beside ${on}`); }} error={null} onError={onError} onBack={onBack} backTo="Pull requests" groups={groupsNow} onOpenGroup={id => actions.push(`open group ${id}`)}
-      assistantOn onStartTask={async () => true} onOpenWork={row => actions.push(`work ${row.title}`)} attachTo={attachTo} onAttach={async kind => { actions.push(`attach ${kind}`); }} />));
+      assistantOn onStartTask={async () => true} onOpenWork={row => actions.push(`work ${row.title}`)} attachTo={attachTo} onAttach={async kind => { actions.push(`attach ${kind}`); }} /><Said /></>));
   };
   const bridge = {
     mountInAppBrowser: async (_id, value) => { bounds = value; mounted = true; },
@@ -503,7 +504,7 @@ async function pageMenu() {
     await until(() => browser.actions.includes('zoom docs reset'), 'Clicking the zoom resets it');
     button('Copy link').click();
     await until(() => copied[0] === page.url, 'The address copies with one click');
-    await until(() => document.querySelector('[aria-label="Link copied"]') !== null, 'The button says the link is copied');
+    await until(() => document.querySelector('.sh-toast')?.textContent === 'Link copied', 'It says the link is copied');
     button('Page menu').click();
     await until(() => document.querySelector('[role="menu"]') !== null, 'The page menu opens');
     await until(() => !browser.mounted() && document.querySelector('.inapp-browser__frozen') !== null, 'A picture of the page stands in while the menu covers it');

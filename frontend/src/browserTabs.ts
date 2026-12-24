@@ -1954,8 +1954,16 @@ export class BrowserTabs {
       case 'zoom-reset': return this.setZoom(tab.state.id, 'reset');
       case 'print': return this.print(tab.state.id);
       case 'inspect': return contents?.openDevTools({ mode: 'detach' });
-      case 'copy-link': if (tab.state.url) void clipboard.writeText(tab.committedUrl || tab.state.url);
+      case 'copy-link': if (tab.state.url) this.copy(tab.committedUrl || tab.state.url);
     }
+  }
+
+  /** Copies from ⇧⌘C or one of macOS's own menus. The window then says so, as after a copy of its own. */
+  private copy(text: string, what = 'Link copied'): void {
+    void clipboard.writeText(text).then(() => {
+      const window = this.window();
+      if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('inapp:copied', what);
+    });
   }
 
   /** Save Link As and Save Image As always ask where. */
@@ -1975,12 +1983,12 @@ export class BrowserTabs {
       case 'open-link-private': return this.addTab(clicked.linkURL, false, tab.state.spaceId, false, true);
       case 'open-link-space': return this.open(clicked.linkURL, value);
       case 'open-link-browser': return void openInOtherBrowser(clicked.linkURL, value).catch(error => console.warn('Unable to open the link elsewhere', error));
-      case 'copy-link': return void clipboard.writeText(clicked.linkURL);
-      case 'copy-link-markdown': return void clipboard.writeText(markdownLink(clicked.linkText, clicked.linkURL));
+      case 'copy-link': return this.copy(clicked.linkURL);
+      case 'copy-link-markdown': return this.copy(markdownLink(clicked.linkText, clicked.linkURL), 'Markdown link copied');
       case 'save-link': return this.saveAs(contents, clicked.linkURL);
       case 'copy-image': return contents.copyImageAt(clicked.x, clicked.y);
       case 'save-image': return this.saveAs(contents, clicked.srcURL);
-      case 'copy-image-address': return void clipboard.writeText(clicked.srcURL);
+      case 'copy-image-address': return this.copy(clicked.srcURL, 'Image address copied');
       case 'copy': return contents.copy();
       case 'cut': tab.typed = true; return contents.cut();
       case 'paste': tab.typed = true; return contents.paste();

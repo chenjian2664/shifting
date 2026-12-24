@@ -11,18 +11,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Zap } from 'lucide-react';
-import Toast from '../Toast';
 import { errorMessage } from '../errorMessage';
 import type { MoreChoice } from '../home/MoreMenu';
+import { say } from '../said';
 import { plural } from '../repository-context/model';
 import { MEMORY_CHANGED } from './model';
 
 /** Learn from this PR: one harvest run over a closed pull request's maintainer threads, saving rules to the workspace's Memory. */
-export function useLearnFromPull(workspaceId: string | undefined, repo: string, number: number): { choice: MoreChoice | null; toast: ReactNode } {
+export function useLearnFromPull(workspaceId: string | undefined, repo: string, number: number): MoreChoice | null {
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const learn = async (id: string): Promise<void> => {
     setBusy(true);
     try {
@@ -30,19 +29,16 @@ export function useLearnFromPull(workspaceId: string | undefined, repo: string, 
       const started = await window.bridge.startMemoryHarvest(id, { requestKey: crypto.randomUUID(), expectedBuildSequence: build.buildRequestSequence,
         pull: number, repo });
       window.dispatchEvent(new CustomEvent(MEMORY_CHANGED, { detail: id }));
-      setToast({ id: Date.now(), text: started.started ? `Learning from #${number} · ${plural(started.threads, 'maintainer thread')} · follow it in Memory`
-        : `#${number} has no new maintainer threads to learn from` });
+      say(started.started ? `Learning from #${number} · ${plural(started.threads, 'maintainer thread')} · follow it in Memory`
+        : `#${number} has no new maintainer threads to learn from`);
     }
     catch (cause) {
-      setToast({ id: Date.now(), text: errorMessage(cause) });
+      say(errorMessage(cause));
     }
     finally {
       setBusy(false);
     }
   };
-  return {
-    choice: workspaceId === undefined ? null : { id: 'learn', label: 'Learn from this PR', icon: <Zap aria-hidden="true" />, disabled: busy,
-      hint: '', run: () => { void learn(workspaceId); } },
-    toast: toast !== null && <Toast key={toast.id} text={toast.text} onDismiss={() => setToast(null)} />,
-  };
+  return workspaceId === undefined ? null : { id: 'learn', label: 'Learn from this PR', icon: <Zap aria-hidden="true" />, disabled: busy,
+    hint: '', run: () => { void learn(workspaceId); } };
 }

@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import type { ContextBuildViewDto, ContextSpecCheckDto } from './contracts';
 import { SpecCheckDrawer, type SpecCheckActions, type SpecCheckData } from './ContextSpecCheck';
 
-const actions: SpecCheckActions = { start: () => {}, stop: () => {}, dismissFinding: () => {}, openIssue: () => {}, say: () => {} };
+const actions: SpecCheckActions = { start: () => {}, stop: () => {}, dismissFinding: () => {}, openIssue: () => {} };
 const check: ContextSpecCheckDto = { id: 'check-1', directory: 'plugin/catalog/', baselineSha: 'a'.repeat(40), requestKey: 'key',
   specs: ['https://table.example.org/spec/'], checkedAgainst: [], labels: [], state: 'CHECKING', candidates: [], covered: [], next: [], reproductions: 0, maxReproductions: 3,
   detail: null, startedAt: '2026-10-02T00:00:00Z', endedAt: null };

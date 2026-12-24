@@ -18,7 +18,7 @@ import type { PasswordCheckUp, SavedLogin } from '../types';
 import { changePasswordAddress } from '../webAddress';
 import { Dialog, SettingsCard, SettingsRow, Toggle } from './primitives';
 import PasswordImport from './PasswordImport';
-import Toast from '../Toast';
+import { say } from '../said';
 import { useAsyncAction } from '../useAsyncAction';
 
 export const PASSWORDS_ROUTE = '#/settings/app/browser/passwords';
@@ -124,7 +124,6 @@ export function PasswordsPage() {
     return () => window.clearTimeout(timer);
   }, [allowedUntil]);
   const allowed = allowedUntil > Date.now();
-  const [copied, setCopied] = useState<string | null>(null);
   const [editing, setEditing] = useState<SavedLogin | null>(null);
   const [removing, setRemoving] = useState<SavedLogin | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -180,7 +179,7 @@ export function PasswordsPage() {
         <Button variant="ghost" size="icon" type="button" aria-label={`Copy the password for ${site(login.origin)}`} onClick={() => act(window.bridge.copyPassword(login.id).then(result => {
           if (result === null) return;
           setAllowedUntil(result.allowedUntil);
-          setCopied(site(login.origin));
+          say(`Password for ${site(login.origin)} copied; the clipboard forgets it in 1 minute`);
         }))}><Copy size={16} /></Button>
         <Button variant="ghost" size="icon" type="button" aria-label={`Edit the sign-in for ${site(login.origin)}`} onClick={() => setEditing(login)}><Pencil size={16} /></Button>
         <Button variant="ghost" size="icon" type="button" aria-label={`Delete the sign-in for ${site(login.origin)}`} onClick={() => setRemoving(login)}><Trash2 size={16} /></Button>
@@ -207,7 +206,6 @@ export function PasswordsPage() {
         </SettingsRow>)}
       </SettingsCard>
     </>}
-    {copied !== null && <Toast key={copied} text={`Password for ${copied} copied; the clipboard forgets it in 1 minute`} onDismiss={() => setCopied(null)} />}
     {editing && <EditDialog login={editing} onCancel={() => setEditing(null)} onDone={() => { setEditing(null); reload(); }} />}
     {removing && <DeleteDialog login={removing} onCancel={() => setRemoving(null)} onDone={() => { setRemoving(null); reload(); }} />}
   </div>;

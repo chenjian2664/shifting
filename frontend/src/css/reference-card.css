@@ -52,7 +52,7 @@
   color: var(--muted-foreground);
 }
 
-.ref-card__ref .pr-copy-button {
+.ref-card__copy {
   display: grid;
   width: 22px;
   height: 22px;
@@ -66,10 +66,7 @@
   cursor: pointer;
 }
 
-.ref-card__ref .pr-copy-button svg { width: 14px; height: 14px; }
-
-.ref-card__ref .pr-copy-button:hover,
-.ref-card__ref .pr-copy-button.is-copied { background: var(--accent); color: var(--foreground); }
+.ref-card__copy:hover { background: var(--accent); color: var(--foreground); }
 
 .ref-card__chip {
   flex: none;

@@ -18,6 +18,7 @@ import BrowserRail from '../BrowserRail';
 import type { BrowserGroup } from '../BrowserGroup';
 import { RailPlaces } from '../RailPlaces';
 import { ClientHostContext } from '../clientWindow';
+import Said from '../said';
 import { BrowserSpacesCard } from '../settings/BrowserSpacesCard';
 import SlackPagesSettings from '../settings/SlackPagesSettings';
 import { DefaultBrowserCard } from '../settings/DefaultBrowserCard';
@@ -320,7 +321,7 @@ async function passwordsSettings() {
     removeNeverSite: async origin => { calls.push(`never ${origin}`); saved = { ...saved, never: [] }; },
     getPasswordCheckUp: async () => ({ marks: {}, leaksCheckedAt: null }),
   } satisfies Partial<Bridge> as unknown as Bridge;
-  flushSync(() => fixture.root.render(<PasswordsPage />));
+  flushSync(() => fixture.root.render(<><PasswordsPage /><Said /></>));
   try {
     await until(() => document.querySelectorAll('.setw-row').length === 4, 'The page has a check-up, and lists sign-ins and sites never saved');
     assert(document.querySelector('.setw-chip') === null, 'A check-up with nothing found shows no counts');

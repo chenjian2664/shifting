@@ -13,12 +13,12 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleDot, GitPullRequest, SquareCheck } from 'lucide-react';
+import { CircleDot, Copy, GitPullRequest, SquareCheck } from 'lucide-react';
 import Avatar from './Avatar';
-import CopyLinkButton from '@shifting/ui/CopyLinkButton';
 import type { AttentionSource, AttentionTone } from './home/attention';
 import { JiraIcon } from '@shifting/jira/renderer';
 import RepoAvatar from './RepoAvatar';
+import { copied } from './said';
 import { ago } from '@shifting/ui/relativeTime';
 
 /** The tallest a card opens; its anchor may leave less room, and then the description scrolls. */
@@ -372,7 +372,8 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
               {item.chip.label}
             </span>
           )}
-          {url !== null && <CopyLinkButton value={url} label={`${KINDS[item.type].toLowerCase()} link`} />}
+          {url !== null && <button type="button" className="ref-card__copy" title="Copy link" aria-label={`Copy ${KINDS[item.type].toLowerCase()} link`} onClick={() => void copied(url)}>
+            <Copy size={14} aria-hidden="true" /></button>}
         </div>
         <div className="ref-card__title">{item.title}</div>
         {byline !== '' && (

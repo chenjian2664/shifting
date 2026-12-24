@@ -177,7 +177,6 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
       const item = await window.bridge.specWorkItem(workspaceId, check.id, candidate.id);
       window.location.hash = workItemRoute(workspaceId, item.id);
     }),
-    say,
   };
   const open = (next: Drawer) => {
     if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement;

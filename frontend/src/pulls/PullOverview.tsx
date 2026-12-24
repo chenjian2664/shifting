@@ -63,6 +63,7 @@ import { mentionCandidates, useMentions, type MentionCandidate } from './useMent
 import { usePrCommentCommand } from './usePrCommentCommand';
 import { usePullDescription } from './usePullDescription';
 import { useViewer } from './useViewer';
+import { copied } from '../said';
 import { pullRef, usePointTarget } from '../assistant/pointTargets';
 
 type Activity = PullRequestDetailDto['recentActivity'][number];
@@ -1066,9 +1067,9 @@ function CardActionsMenu({ actions }: { actions: CardActions }) {
 
   const root = usePopoverDismiss(() => setOpen(false), false, open);
 
-  const copy = async (value: string) => {
-    await navigator.clipboard.writeText(value);
+  const copy = (value: string, what?: string) => {
     setOpen(false);
+    void copied(value, what);
   };
 
   return (
@@ -1080,8 +1081,8 @@ function CardActionsMenu({ actions }: { actions: CardActions }) {
           actions.onEdit?.();
           setOpen(false);
         }}><Pencil size={16} aria-hidden="true" />{actions.editLabel ?? 'Edit'}</button>}
-        <button type="button" role="menuitem" onClick={() => { void copy(actions.link); }}><Link size={16} aria-hidden="true" />Copy link</button>
-        <button type="button" role="menuitem" onClick={() => { void copy(actions.markdown); }}><Copy size={16} aria-hidden="true" />Copy Markdown</button>
+        <button type="button" role="menuitem" onClick={() => copy(actions.link)}><Link size={16} aria-hidden="true" />Copy link</button>
+        <button type="button" role="menuitem" onClick={() => copy(actions.markdown, 'Markdown copied')}><Copy size={16} aria-hidden="true" />Copy Markdown</button>
         {/* A chat draws a review comment with its lines; any other comment would show only its pull request. */}
         {share !== null && /#discussion_r\d+$/.test(actions.link) && <button type="button" role="menuitem" onClick={() => { setOpen(false); share(actions.link, actions.markdown); }}>
           <MessageSquareShare size={16} aria-hidden="true" />Share to chat</button>}

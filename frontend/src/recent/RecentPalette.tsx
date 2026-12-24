@@ -19,6 +19,7 @@ import { relativeTime } from '@shifting/ui/relativeTime';
 import { findPages, foundKey, foundRows, isStored, useWork, type Found, type FoundRow, type GoMatch, type PageMatch } from '../search/everything';
 import { moveTab } from '../tabNavigation';
 import type { Bookmark, InAppBrowserTab, RecentChangeDto, RecentRowDto, RecentWebPage, RecentWordHitDto } from '../types';
+import { copied } from '../said';
 import { useModalDialog } from '../useModalDialog';
 import { host } from '../webAddress';
 import { groupForPalette, highlightParts, isoDay, rememberSearch, rowMarkdown } from './model';
@@ -160,7 +161,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
   }, [active, count]);
 
   const copy = useCallback((value: string) => {
-    void navigator.clipboard.writeText(value);
+    void copied(value, /^https?:\/\//.test(value) ? 'Link copied' : 'Text copied');
     onClose();
   }, [onClose]);
 
@@ -211,10 +212,9 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
       }
       // The copy paths never navigate: the usual errand is getting the text
       // back without losing your place.
-      const copied = item.kind !== 'work' ? pageUrl(item)
-        : event.shiftKey ? item.row.snippet ?? rowMarkdown(item.row) : item.row.htmlUrl ?? rowMarkdown(item.row);
       event.preventDefault();
-      copy(copied);
+      copy(item.kind !== 'work' ? pageUrl(item)
+        : event.shiftKey ? item.row.snippet ?? rowMarkdown(item.row) : item.row.htmlUrl ?? rowMarkdown(item.row));
       return;
     }
     const hit = wordEntries[active]?.item;

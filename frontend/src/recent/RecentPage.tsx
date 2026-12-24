@@ -21,6 +21,7 @@ import Avatar from '../Avatar';
 import { getCached } from '../dataCache';
 import { ATTENTION_SEED } from '../home/attention';
 import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
+import { copied } from '../said';
 import PinButton from '../home/PinButton';
 import { useLinkedWorkAcross } from '../agents/LinkedWorkspaceWork';
 import { pullSplitMarks, taskSplitMarks } from '../agents/splitMarks';
@@ -401,20 +402,6 @@ export function Row({ row, change, link = null, me = null, open, onToggle, onOpe
   onToggle: () => void;
   onOpen: () => void;
 }) {
-  const [copied, setCopied] = useState<'link' | 'markdown' | 'text' | 'failed' | null>(null);
-  const copyTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
-  const copy = async (label: 'link' | 'markdown' | 'text', value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(label);
-    }
-    catch {
-      setCopied('failed');
-    }
-    window.clearTimeout(copyTimer.current);
-    copyTimer.current = window.setTimeout(() => setCopied(null), 1800);
-  };
   const url = row.htmlUrl;
   const repo = splitRepo(row.repo);
   const Icon = TYPE_ICON[row.type];
@@ -471,14 +458,14 @@ export function Row({ row, change, link = null, me = null, open, onToggle, onOpe
             {/* Pin puts a task back in the sidebar, whatever its age. */}
             {taskId !== undefined && row.workspaceId !== null && <PinButton item={{ key: `task:${taskId}`, title: row.title, reference: 'Task',
               target: { kind: 'task', workspaceId: row.workspaceId, taskId } }} />}
-            {url && <Button variant="ghost" size="icon-sm" className="rc-copy" type="button" title="Copy link" aria-label={copied === 'link' ? 'Link copied' : 'Copy link'} onClick={event => {
+            {url && <Button variant="ghost" size="icon-sm" className="rc-copy" type="button" title="Copy link" aria-label="Copy link" onClick={event => {
               event.stopPropagation();
-              void copy('link', url);
-            }}>{copied === 'link' ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}</Button>}
+              void copied(url);
+            }}><Link2 size={14} aria-hidden="true" /></Button>}
             <Button variant="ghost" size="sm" className="rc-copy" type="button" title={url ? 'Copy as Markdown' : 'Copy title'} onClick={event => {
               event.stopPropagation();
-              void copy('markdown', rowMarkdown(row));
-            }}><Copy size={14} aria-hidden="true" />{copied === 'markdown' ? 'Copied' : url ? 'Markdown' : 'Copy title'}</Button>
+              void copied(rowMarkdown(row), url ? 'Markdown copied' : 'Title copied');
+            }}><Copy size={14} aria-hidden="true" />{url ? 'Markdown' : 'Copy title'}</Button>
             {url && (
               <Button variant="ghost" size="icon-sm" type="button" aria-label="Open in browser" title="Open in browser" onClick={event => {
                 event.stopPropagation();
@@ -490,15 +477,14 @@ export function Row({ row, change, link = null, me = null, open, onToggle, onOpe
           {row.snippet && <ChevronRight className="rc-row__disclosure" size={14} aria-hidden="true" />}
         </span>
       </div>
-      {copied === 'failed' && <div className="rc-copy-error" role="alert">Couldn’t copy to the clipboard. Try again.</div>}
       {open && row.snippet && (
         <div className="rc-wrote">
           <div className="rc-wrote__head">What you wrote · {clock(row.touchedAt)}</div>
           <div className="rc-wrote__body">“{row.snippet}”</div>
           <div className="rc-wrote__actions">
             <Button variant="ghost" size="sm" type="button"
-              onClick={() => { void copy('text', row.snippet ?? ''); }}>
-              <Copy size={14} aria-hidden="true" />{copied === 'text' ? 'Copied' : 'Copy this text'}
+              onClick={() => void copied(row.snippet ?? '', 'Text copied')}>
+              <Copy size={14} aria-hidden="true" />Copy this text
             </Button>
             <Button variant="ghost" size="sm" type="button" onClick={onOpen}>Open the thread<ArrowUpRight size={14} aria-hidden="true" /></Button>
           </div>

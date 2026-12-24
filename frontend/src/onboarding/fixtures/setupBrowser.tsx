@@ -79,6 +79,7 @@ function harness(step: SetupStep = 'APPEARANCE', available = true, connected = f
     controlWindow: async () => {},
     getInAppBrowserState: async () => ({ tabs: [], activeTabId: null, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null }),
     onInAppBrowserGitHubLink: () => () => {},
+    onInAppBrowserCopied: () => () => {},
     onInAppBrowserState: () => () => {},
     getWindowState: async () => ({ fullScreen: false, focused: true }),
     onWindowState: () => () => {},

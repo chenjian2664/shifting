@@ -26,7 +26,7 @@ import type { AppNotice } from '../notices/contracts';
 import { useNoticeSource } from '../notices/useNoticeSource';
 import { PullRunContext, type PullRun } from '../pulls/pullRun';
 import { useViewer } from '../pulls/useViewer';
-import Toast from '../Toast';
+import { say } from '../said';
 import { PageView, ZoomAsPage } from '../Zoom';
 import '../css/reviews.css';
 import ReviewLead from './ReviewLead';
@@ -79,7 +79,6 @@ export default function ReviewRun({ notices, prepares, column, onOpen }: {
   const result = (review: Review) => resultOf(review, results, asked);
   const waits = (review: Review) => result(review) === undefined;
   const [unaskedOpen, setUnaskedOpen] = useState<boolean | null>(null);
-  const [failure, setFailure] = useState<{ id: number; text: string } | null>(null);
 
   const target = reviewFromRoute(route);
   const key = target === null ? null : pullKey(target.repo, target.number);
@@ -104,7 +103,7 @@ export default function ReviewRun({ notices, prepares, column, onOpen }: {
     goNext(each);
     void save().then(today.reload, (cause: unknown) => {
       setResults(current => { const next = new Map(current); next.delete(each.key); return next; });
-      setFailure({ id: Date.now(), text: `#${each.number} still waits for you: ${errorMessage(cause)}` });
+      say(`#${each.number} still waits for you: ${errorMessage(cause)}`);
     });
   };
 
@@ -162,7 +161,6 @@ export default function ReviewRun({ notices, prepares, column, onOpen }: {
         : <RunEnd results={entries.flatMap(each => result(each) ?? [])} waiting={entries.filter(waits)} unasked={unasked} onOpen={each => go(reviewRoute(each))} onHome={() => go('#/home')}
           onShow={() => { setUnaskedOpen(true); if (column === null) go(reviewRoute(unasked[0])); }} />}
     {[...prepared.values()].flatMap(({ taskId }) => taskId === null ? [] : <Quiet key={taskId} taskId={taskId} />)}
-    {failure !== null && <Toast key={failure.id} text={failure.text} onDismiss={() => setFailure(null)} />}
   </>;
 }
 

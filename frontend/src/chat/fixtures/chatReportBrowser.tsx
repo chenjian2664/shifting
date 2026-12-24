@@ -17,6 +17,7 @@ import { assert, button, changeInput, element, settle, textButton, until } from 
 import { applyChat, NO_CHAT, type ChatAction, type ChatConversation, type ChatEvent, type ChatMessage, type ChatPeople, type ChatReport, type ChatState, type ChatUpdate } from '@shifting/remote/contracts';
 import { prDetail } from '../../pulls/fixtures/pullRequest';
 import ChatsPage from '../ChatsPage';
+import Said from '../../said';
 import ChatSettings from '../ChatSettings';
 import '../../index.css';
 import '../../css/settings-window.css';
@@ -85,7 +86,7 @@ export async function run(): Promise<{ passed: true }> {
   const made = createFixtureRoot('main');
   root = made.root;
   made.host.style.cssText = 'position:fixed;inset:0;display:block';
-  flushSync(() => root.render(<ChatsPage />));
+  flushSync(() => root.render(<><ChatsPage /><Said /></>));
   await until(() => document.querySelectorAll('.slate-msg').length === 5, 'The chat');
   same(texts('.chat-requests-row .chat-two > span:first-child'), ['Friend requests'], 'Someone who isn’t an admin has no reports');
 
@@ -232,7 +233,7 @@ export async function settings(): Promise<void> {
 }
 
 export async function suspended(): Promise<void> {
-  flushSync(() => root.render(<ChatsPage />));
+  flushSync(() => root.render(<><ChatsPage /><Said /></>));
   await tell({ kind: 'link', link: 'suspended' });
   await click(textButton('Try again'));
   assert(element('.chat-none > p').textContent === 'An admin suspended your account. If that’s a mistake, write to admins@example.com.' && tries === 1, 'Someone suspended is told so, and may try again');

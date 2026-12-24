@@ -20,7 +20,7 @@ import { pullRequestNeedsReview } from '../pulls/model';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import RepoAvatar from '../RepoAvatar';
 import StarButton, { workspaceCard } from '../starred/StarButton';
-import Toast from '../Toast';
+import { say } from '../said';
 import type { CherryPickExecution, PullRequestDto, WorkspaceDto } from '../types';
 import DeleteWorkspaceDialog from './DeleteWorkspaceDialog';
 import UnwatchWorkspaceDialog from './UnwatchWorkspaceDialog';
@@ -83,9 +83,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
   const [deleting, setDeleting] = useState<WorkspaceDto | null>(null);
   const [unwatching, setUnwatching] = useState<string[]>([]);
   const [unwatchTarget, setUnwatchTarget] = useState<WorkspaceDto | null>(null);
-  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const firstSeen = useRef<Record<string, number>>({});
-  const toastId = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -177,11 +175,6 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspaces]);
 
-  function flash(text: string) {
-    toastId.current += 1;
-    setToast({ id: toastId.current, text });
-  }
-
   function openWatch(repositoryId?: number, target?: WorkspaceDto) {
     setWatchTarget(target);
     setWatchRepositoryId(repositoryId);
@@ -198,7 +191,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
       setWorkspaces(previous => previous.filter(row => row.id !== workspace.id));
       setRetired(previous => [workspace, ...previous.filter(row => row.id !== workspace.id)]);
       setRefresh(previous => previous + 1);
-      flash(`Moved ${workspace.monitoredOwner}/${workspace.monitoredRepo} to Retired. Local data kept.`);
+      say(`Moved ${workspace.monitoredOwner}/${workspace.monitoredRepo} to Retired. Local data kept.`);
     }
     catch (failure) {
       setError(errorMessage(failure));
@@ -307,7 +300,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
             setRetired(previous => previous.filter(row => row.id !== dto.id));
             setRefresh(previous => previous + 1);
             setTab('watched');
-            flash(`Watching ${dto.monitoredOwner}/${dto.monitoredRepo} — syncing in the background`);
+            say(`Watching ${dto.monitoredOwner}/${dto.monitoredRepo} — syncing in the background`);
           }}
           onOpenWorkspace={onOpen}
           onClose={() => setShowModal(false)}
@@ -328,13 +321,12 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
           setWorkspaces(previous => previous.filter(row => row.id !== deleting.id));
           setRetired(previous => previous.filter(row => row.id !== deleting.id));
           setRefresh(previous => previous + 1);
-          flash(`Deleted local data for ${deleting.selectedOwner}/${deleting.selectedRepo}.`);
+          say(`Deleted local data for ${deleting.selectedOwner}/${deleting.selectedRepo}.`);
           setDeleting(null);
         }}
         onCancel={() => setDeleting(null)}
       />}
 
-      {toast && <Toast key={toast.id} text={toast.text} onDismiss={() => setToast(null)} />}
     </div>
   );
 }

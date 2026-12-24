@@ -20,6 +20,7 @@ import Avatar from '../Avatar';
 import { Segmented } from '../settings/primitives';
 import { RowMenu, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
 import { AskedDialog, type Asked } from './AskedDialog';
+import { copied } from '../said';
 import { AddPeople } from './ChatDialogs';
 import { useChat, useChatAct } from './chatStore';
 import { chatRoute, groupLink } from './model';
@@ -77,16 +78,14 @@ function GroupLink({ group, act }: { group: ChatGroup; act: ReturnType<typeof us
   const linked = useChat(state => state.linked);
   const [days, setDays] = useState<typeof DAYS[number]['value']>('7');
   const [uses, setUses] = useState<typeof USES[number]['value']>('many');
-  const [copied, setCopied] = useState(false);
   const { link } = group;
   const code = link !== undefined && linked?.group === group.id ? linked.code : null;
-  const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => undefined);
   if (link === undefined) return <section className="chat-links__group">
     <h2>Link to join</h2>
     <div className="chat-link-form">
       <Segmented label="How long it works" value={days} options={[...DAYS]} onChange={setDays} />
       <Segmented label="How many can join" value={uses} options={[...USES]} onChange={setUses} />
-      <Button type="button" variant="outline" size="sm" onClick={() => { setCopied(false); void act({ kind: 'link', group: group.id, days: Number(days), ...(uses === 'one' ? { uses: 1 } : {}) }); }}><Link size={14} aria-hidden="true" />Make a link</Button>
+      <Button type="button" variant="outline" size="sm" onClick={() => { void act({ kind: 'link', group: group.id, days: Number(days), ...(uses === 'one' ? { uses: 1 } : {}) }); }}><Link size={14} aria-hidden="true" />Make a link</Button>
     </div>
   </section>;
   return <section className="chat-links__group">
@@ -95,7 +94,7 @@ function GroupLink({ group, act }: { group: ChatGroup; act: ReturnType<typeof us
       <span className="chat-muted chat-small">{[`Works until ${shortDate(link.expiresAt)}`, link.uses === undefined ? null : `${plural(link.uses, 'more person', 'more people')}`, `made by ${link.from.login}`].filter(part => part !== null).join(' · ')}</span>
       {code === null && <span className="chat-muted chat-small">This link can’t be shown again. Stop it to make another.</span>}
       <div className="chat-request__actions">
-        {code !== null && <Button type="button" variant="outline" size="sm" onClick={() => copy(groupLink(code))}><Copy size={14} aria-hidden="true" />{copied ? 'Copied' : 'Copy link'}</Button>}
+        {code !== null && <Button type="button" variant="outline" size="sm" onClick={() => void copied(groupLink(code))}><Copy size={14} aria-hidden="true" />Copy link</Button>}
         <Button type="button" variant="ghost" size="sm" onClick={() => void act({ kind: 'unlink', group: group.id })}>Stop link</Button>
       </div>
     </div>

@@ -18,7 +18,8 @@ import MarkdownBody, { linkIssueNumbers } from '../pulls/MarkdownBody';
 import type { GitHubIssuePreviewDto } from '../types';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../githubReference';
 import { prDetail } from '../pulls/fixtures/pullRequest';
-import { assert, settle, element, until } from './harness';
+import Said from '../said';
+import { assert, button, settle, element, until } from './harness';
 import '../css/tokens.css';
 import '../css/reference-card.css';
 import '../css/pulls.css';
@@ -45,12 +46,17 @@ export async function run(): Promise<boolean> {
   } });
 
   try {
-    flushSync(() => root.render(<ReferenceCard hover={hover} item={item} body="Details are unavailable." />));
+    flushSync(() => root.render(<><ReferenceCard hover={hover} item={item} body="Details are unavailable." /><Said /></>));
     await settle();
     const card = element<HTMLElement>('.ref-card', document, 'Missing hover card');
     const rect = card.getBoundingClientRect();
     assert(Math.abs(rect.bottom - (anchor.top - 6)) < 12,
       `A short hover card must sit immediately above its link (card=${rect.top}-${rect.bottom}, anchor=${anchor.top}, viewport=${window.innerHeight})`);
+    const written: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { written.push(text); } } });
+    button('Copy issue link', card).click();
+    await until(() => document.querySelector('.sh-toast')?.textContent === 'Link copied', 'Copying the link must say so');
+    assert(written.join() === 'https://github.com/owner/repository/issues/31252', `The card copied ${written.join()}`);
 
     flushSync(() => root.render(<MarkdownBody
       body="- Fixes https://github.com/owner/repository/pull/31252" repository="owner/repository" />));

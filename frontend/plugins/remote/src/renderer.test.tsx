@@ -24,7 +24,7 @@ import { JoinReview, lookUpGitHubUser } from './renderer/RemoteServerSettings';
 
 const invoke = vi.fn();
 const host: RemoteHost = {
-  bridge: createRemoteBridge({ invoke, subscribe: () => () => undefined }, null), service: null, macName: vi.fn(), openExternal: vi.fn(), openChats: vi.fn(),
+  bridge: createRemoteBridge({ invoke, subscribe: () => () => undefined }, null), service: null, macName: vi.fn(), openExternal: vi.fn(), copied: vi.fn(), openChats: vi.fn(),
   findGitHubUser: vi.fn(), Avatar: ({ login }) => <img alt={login} />, RowMenu: () => null, Dialog: ({ title, children, confirmLabel }) => <>{title}{children}<button>{confirmLabel}</button></>,
 };
 const act: RemoteActions = { join: vi.fn(), leave: vi.fn(), retry: vi.fn(), check: vi.fn(), compare: vi.fn(), confirm: vi.fn(), decide: vi.fn(), manage: vi.fn(),

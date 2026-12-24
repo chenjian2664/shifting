@@ -27,7 +27,7 @@ import { useReplayReview } from '../memory/useReplayReview';
 import RepoCrumb from '../RepoCrumb';
 import { pullCard } from '../starred/StarButton';
 import StatusMenu, { type StatusChoice } from '../StatusMenu';
-import Toast from '../Toast';
+import { copied, say } from '../said';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
 import UserAvatar from '../UserAvatar';
 import WorkHeader, { type WorkChoice } from '../WorkHeader';
@@ -92,14 +92,14 @@ function LoadedHeader({ detail, ...props }: Props & { detail: PullRequestDetailD
   const state = displayState(pr, detail);
   const canChange = detail.viewerCanWrite || authored;
   const status = usePullStatus(detail, onDetailUpdate, onRefresh);
-  const learn = useLearnFromPull(workspaceId, detail.repo, detail.number);
-  const replay = useReplayReview(workspaceId, detail.repo, detail.number);
-  const choices: Record<OverviewAction, MoreChoice | null> = { learn: learn.choice, replay: replay.choice };
+  const choices: Record<OverviewAction, MoreChoice | null> = {
+    learn: useLearnFromPull(workspaceId, detail.repo, detail.number), replay: useReplayReview(workspaceId, detail.repo, detail.number),
+  };
   // The title is changed where it shows, which a page's header does not while another view is open.
   const changes = [beside || heading != null ? title.choice : null,
     ...overviewActions(state, workspaceId !== undefined).map(id => choices[id])].filter(choice => choice !== null);
   return <><PullHeader {...props} compact={props.compact && !title.editing} detail={detail} title={title.node} changes={changes}
-    status={<StatusMenu current={STATUSES[state]} choices={canChange && state !== 'Merged' ? SETTABLE : []} busy={status.busy} onPick={status.set} />} />{status.toast}{learn.toast}{replay.toast}</>;
+    status={<StatusMenu current={STATUSES[state]} choices={canChange && state !== 'Merged' ? SETTABLE : []} busy={status.busy} onPick={status.set} />} /></>;
 }
 
 function PullHeader({ pr, detail, workspaceId, threads, refreshing, onRefresh, title, status, changes, choices, taskChoices, ...host }: Omit<Props, 'onDetailUpdate'> & {
@@ -124,7 +124,7 @@ function PullHeader({ pr, detail, workspaceId, threads, refreshing, onRefresh, t
   useUsedName(pullRef(pr.repo, pr.number), { type: 'PULL_REQUEST', title: name, repo: pr.repo, number: pr.number, pullRequest: shown });
   const menu: WorkChoice[] = [
     { id: 'open', label: `Open on ${provider}`, icon: <ExternalLink aria-hidden="true" />, hint: '', run: () => { void bridge.openInAppBrowser(url, undefined, true); } },
-    { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void navigator.clipboard.writeText(url); } },
+    { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void copied(url); } },
     ...share === null || provider !== 'GitHub' ? [] : [{ id: 'share', label: 'Share to chat', icon: <MessageSquareShare aria-hidden="true" />, hint: '', run: () => share(url, `#${pr.number} ${name}`) }],
     { id: 'pin', label: pinned ? 'Unpin' : 'Pin to the work list', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '',
       run: () => setPinned({ key, title: name, reference: `${pr.repo} #${pr.number}`, target: { kind: 'pull', repo: pr.repo, number: pr.number, workspaceId } }, !pinned) },
@@ -197,10 +197,9 @@ export function overviewActions(displayState: string, contributors: boolean): Ov
 }
 
 /** Makes the pull request a draft, open or closed on its host. A closed one opens again as it was, then takes the state asked for. */
-export function usePullStatus(detail: PullRequestDetailDto, onDetailUpdate: PullDetailUpdater, onRefresh: () => Promise<void>): { set: (choice: Pick<StatusChoice, 'id'>) => void; busy: boolean; toast: ReactNode } {
+export function usePullStatus(detail: PullRequestDetailDto, onDetailUpdate: PullDetailUpdater, onRefresh: () => Promise<void>): { set: (choice: Pick<StatusChoice, 'id'>) => void; busy: boolean } {
   const bridge = usePullRequestBridge();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ id: number; text: string } | null>(null);
   const { repo, number } = detail;
   const set = async (id: string) => {
     const closed = detail.state?.toLowerCase() === 'closed';
@@ -220,16 +219,13 @@ export function usePullStatus(detail: PullRequestDetailDto, onDetailUpdate: Pull
       await onRefresh();
     }
     catch (failure) {
-      setError({ id: Date.now(), text: errorMessage(failure) });
+      say(errorMessage(failure));
     }
     finally {
       setBusy(false);
     }
   };
-  return {
-    set: choice => { void set(choice.id); }, busy,
-    toast: error !== null && <Toast key={error.id} text={error.text} onDismiss={() => setError(null)} />,
-  };
+  return { set: choice => { void set(choice.id); }, busy };
 }
 
 /** The pull request's title and, for whoever may change it, the menu's choice that turns it into an editor. */

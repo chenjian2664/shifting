@@ -18,6 +18,7 @@ import { SpaceTile } from './BrowserTiles';
 import { fitsType, PAGE_TYPES } from './browserGroups';
 import type { BrowserSpace, InAppBrowserTab, PageType } from './types';
 import { markdownLink } from './markdownLink';
+import { copied } from './said';
 import { zoomLabel } from './zoomSteps';
 
 /** One row of a page or group menu; a disabled one can say why in its detail. */
@@ -75,9 +76,9 @@ export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSett
     return () => { current = false; };
   }, []);
   return <div ref={host} className="page-menu" role="menu" aria-label="Page menu">
-    <MenuItem icon={<Copy size={14} />} label="Copy link" keys="⇧⌘C" disabled={!web} onSelect={pick(() => navigator.clipboard.writeText(tab.url))} />
+    <MenuItem icon={<Copy size={14} />} label="Copy link" keys="⇧⌘C" disabled={!web} onSelect={pick(() => void copied(tab.url))} />
     <MenuItem icon={<FileText size={14} />} label="Copy as Markdown link" disabled={!web}
-      onSelect={pick(() => navigator.clipboard.writeText(markdownLink(tab.name ?? tab.title, tab.url)))} />
+      onSelect={pick(() => void copied(markdownLink(tab.name ?? tab.title, tab.url), 'Markdown link copied'))} />
     <div className="page-menu__sep" role="separator" />
     {web && !tab.private && <>
       <div className="page-menu__heading" role="presentation">Type</div>

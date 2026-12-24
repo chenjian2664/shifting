@@ -3375,6 +3375,8 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   onInAppBrowserFill: (callback: (id: string) => void) => () => void;
   /** ⌘D saved the page; its star's box opens to edit the bookmark. */
   onInAppBrowserBookmark: (callback: (id: string) => void) => () => void;
+  /** ⇧⌘C or a page's right-click menu copied something; `what` says so. */
+  onInAppBrowserCopied: (callback: (what: string) => void) => () => void;
   bookmarkInAppPage: (id: string) => Promise<Bookmark>;
   openInAppBookmarks: () => Promise<void>;
   /** Beside a page, focus is in the app, which then keeps ⌘[ and ⌘]; other page keys still go to the page. */

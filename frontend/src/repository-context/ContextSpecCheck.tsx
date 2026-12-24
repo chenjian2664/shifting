@@ -15,6 +15,7 @@ import { Button } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { errorMessage } from '../errorMessage';
+import { copied } from '../said';
 import { settingsRoute } from '../settings/routes';
 import { specCheckDirectory, type ContextBuildViewDto, type ContextSpecCandidateDto, type ContextSpecCheckDto, type ContextSpecModuleDto,
   type ContextSpecSourceDto } from './contracts';
@@ -35,7 +36,6 @@ export type SpecCheckActions = {
   /** With a rule, the user's words are also remembered for the finding's file. */
   dismissFinding: (check: ContextSpecCheckDto, candidateId: string, reason: string, rule: string | null) => void;
   openIssue: (check: ContextSpecCheckDto, candidate: ContextSpecCandidateDto) => void;
-  say: (text: string) => void;
 };
 
 /** What a button that starts a check starts and on which model, or why it cannot start. */
@@ -290,7 +290,7 @@ export function SpecFinding({ data, actions, busy, check, candidate }: {
         <Button size="sm" type="button" disabled={busy || candidate.draft === null} onClick={() => actions.openIssue(check, candidate)}>
           <Icon name="link" size={14} />Open local work item</Button>
         {candidate.draft !== null && <Button variant="secondary" size="sm" type="button"
-          onClick={() => void navigator.clipboard.writeText(candidate.draft?.body ?? '').then(() => actions.say('Issue body copied'))}>Copy body</Button>}
+          onClick={() => void copied(candidate.draft?.body ?? '', 'Issue body copied')}>Copy body</Button>}
         <button type="button" className="rcp-link" onClick={() => setDismissing(true)}>Dismiss</button>
         <span className="rcp-finding__hint">Saved locally with the full finding and failing test. Publish later from Work items.</span>
       </div>}

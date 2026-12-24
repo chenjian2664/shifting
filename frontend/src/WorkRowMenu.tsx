@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ExternalLink, Link } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { copied } from './said';
 import './css/top-bar.css';
 import './css/running-tasks.css';
 
@@ -95,7 +96,7 @@ export function linkItems(host: 'GitHub' | 'GitLab' | 'Jira', url: () => Promise
   return [
     { label: host === 'Jira' ? 'Open in Jira' : `Open on ${host}`, icon: <ExternalLink aria-hidden="true" />,
       run: () => { void url().then(found => { if (found !== null) void window.bridge.openInAppBrowser(found, undefined, true); }); } },
-    { label: 'Copy link', icon: <Link aria-hidden="true" />, run: () => { void url().then(found => { if (found !== null) void navigator.clipboard.writeText(found); }); } },
+    { label: 'Copy link', icon: <Link aria-hidden="true" />, run: () => { void url().then(found => { if (found !== null) void copied(found); }); } },
   ];
 }
 

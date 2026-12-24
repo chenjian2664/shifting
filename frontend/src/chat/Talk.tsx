@@ -41,6 +41,7 @@ import { usePreviews, useReads } from './previews';
 import { Kept, ReportDialog } from './Report';
 import { mentions, ReviewRow, reviewLines } from './reviewLines';
 import { markIn } from './search';
+import { copied } from '../said';
 import SentFiles from './SentFiles';
 import { useItemPicker } from './useItemPicker';
 import { useNear } from './useNear';
@@ -294,7 +295,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
     ...(carried.length === 0 ? [] : [{ label: carried.length === 1 ? 'Save to Downloads' : 'Save all to Downloads', icon: <Download aria-hidden="true" />, run: () => { for (const file of carried) void window.bridge.saveChatFile(file).catch(failed); } }, 'separator'] satisfies RowMenuItem[]),
   ];
   const messageMenu = (message: ChatMessage, anchor: HTMLElement) => setMenu({ label: 'Message', anchor, items: [
-    ...(message.text === '' ? [] : [{ label: 'Copy text', icon: <Copy aria-hidden="true" />, run: () => void navigator.clipboard.writeText(message.text) }]),
+    ...(message.text === '' ? [] : [{ label: 'Copy text', icon: <Copy aria-hidden="true" />, run: () => void copied(message.text, 'Text copied') }]),
     ...fileItems(message.files ?? []),
     ...(conversation?.status !== 'open' || instead !== undefined || message.thread !== undefined ? [] : [conversation.pins.some(pin => pin.message.id === message.id)
       ? { label: 'Unpin message', icon: <PinOff aria-hidden="true" />, run: () => void act({ kind: 'pin', id: message.id, pinned: false }) }

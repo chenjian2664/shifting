@@ -16,6 +16,7 @@ import { RemoteServerSettings, type RemoteHost } from '@shifting/remote/renderer
 import Avatar from '../Avatar';
 import { isClientWindow } from '../clientWindow';
 import { knownCloud } from '../cloudServer';
+import { copied } from '../said';
 import { RowMenu } from '../WorkRowMenu';
 import { Dialog } from './primitives';
 
@@ -29,6 +30,7 @@ export const remoteHost = (): RemoteHost => ({
   macName: async () => (isClientWindow() ? null : await window.bridge.readCompanion().then(view => view.macName, () => null)) ?? window.bridge.computerName(),
   openExternal: url => window.bridge.openInAppBrowser(url),
   findGitHubUser: login => window.bridge.findGitHubUser(login),
+  copied,
   openChats,
   Avatar,
   Dialog,

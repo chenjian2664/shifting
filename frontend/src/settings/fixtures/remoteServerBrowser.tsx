@@ -17,6 +17,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import type { Bridge } from '../../types';
 import TurnOnChat from '../../chat/TurnOnChat';
+import Said from '../../said';
 import RemoteServerPage from '../RemoteServerPage';
 import '../../index.css';
 import '../../css/settings-window.css';
@@ -126,7 +127,7 @@ async function show(helper: Partial<Helper> = {}, macName: string | null = 'Stud
   };
   window.bridge = bridge as Bridge;
   root = createRoot(element('#root'));
-  root.render(<RemoteServerPage />);
+  root.render(<><RemoteServerPage /><Said /></>);
   await until(() => document.querySelector('.setw-card') !== null, `The page reads the helper: ${text()}`);
 }
 
@@ -148,6 +149,7 @@ function link(label: string): HTMLAnchorElement {
 }
 
 const dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]');
+const said = () => document.querySelector('.sh-toast')?.textContent;
 
 /** A link clicked in another app, such as a sign-in page's while the page here is open. */
 function clicked(url: string) {
@@ -721,13 +723,13 @@ export async function run() {
 
       button('Copy invite', row(CODES[0])).click();
       await until(() => has('Copied') && text().includes(`${CODES[0]} Copied just now · not used yet`), 'Copying says so, there and for later');
-      const said = (code: string) => `Let’s chat on shifting.example.com. Go to shifting.example.com/register and type this code: ${code}`;
-      assert(copied.join() === said(CODES[0]) && calls.at(-1) === `{"action":"copied","code":"${CODES[0]}"}`, `What a friend gets: ${copied.join()}`);
+      const invite = (code: string) => `Let’s chat on shifting.example.com. Go to shifting.example.com/register and type this code: ${code}`;
+      assert(copied.join() === invite(CODES[0]) && calls.at(-1) === `{"action":"copied","code":"${CODES[0]}"}`, `What a friend gets: ${copied.join()}`);
       const pasted = () => document.querySelector<HTMLElement>('.remote-copied__what:popover-open');
-      assert(pasted()?.innerText.replace(/\s+/g, ' ') === `${said(CODES[0])} This is what you paste to your friend. The address is the same for everyone, and the code isn’t in it.`,
+      assert(pasted()?.innerText.replace(/\s+/g, ' ') === `${invite(CODES[0])} This is what you paste to your friend. The address is the same for everyone, and the code isn’t in it.`,
         `It shows what was copied: ${pasted()?.innerText}`);
       button('Copy invite', row(CODES[1])).click();
-      await until(() => pasted()?.innerText.includes(CODES[1]) === true && copied.at(-1) === said(CODES[1]), 'Another one shows in its place');
+      await until(() => pasted()?.innerText.includes(CODES[1]) === true && copied.at(-1) === invite(CODES[1]), 'Another one shows in its place');
       pasted()?.hidePopover();
       await until(() => !has('Copied') && pasted() === null, 'Closed, its button copies again');
       // One nobody has goes at once; one someone has asks first.
@@ -735,7 +737,14 @@ export async function run() {
       button(`More for ${CODES[1]}`).click();
       await until(() => menu() !== undefined, 'More opens its menu');
       button('Copy code', menu()).click();
-      await until(() => copied.at(-1) === CODES[1] && menu() === undefined, 'Copy code copies only the code');
+      await until(() => copied.at(-1) === CODES[1] && said() === 'Code copied' && menu() === undefined, 'Copy code copies only the code');
+      const before = calls.length;
+      const { clipboard } = navigator;
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('Document is not focused.'); } } });
+      button('Copy invite', row(CODES[2])).click();
+      await until(() => said() === 'Couldn’t copy. Document is not focused.', 'One that wasn’t copied says why');
+      assert(calls.length === before && pasted() === null, 'and nobody has it yet');
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
       // The last one is still nobody's.
       button(`More for ${CODES[2]}`).click();
       await until(() => menu() !== undefined, 'Another row’s menu opens');
