@@ -13,6 +13,9 @@
  */
 package io.github.shiftinglabs.shifting.core.domain;
 
+import lombok.AccessLevel;
+import lombok.Builder;
+
 import java.time.Instant;
 import java.util.Optional;
 
@@ -28,6 +31,7 @@ import static java.util.Objects.requireNonNull;
  * @param story the finished work this conversation's first page tells, when Shifting drafted it as a story
  * @param brief the work this conversation's page briefs, when Shifting wrote it from an agent task's work or a pull request
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record Artifact(String id, String workspaceId, String title, boolean working, Optional<ArtifactSession> session, Optional<MissedQuestion> missed,
         Optional<Story> story, Optional<ArtifactBrief> brief, Instant createdAt, Instant updatedAt)
 {
@@ -73,22 +77,22 @@ public record Artifact(String id, String workspaceId, String title, boolean work
 
     public Artifact working(boolean answering, Instant now)
     {
-        return new Artifact(id, workspaceId, title, answering, session, missed, story, brief, createdAt, now);
+        return toBuilder().working(answering).updatedAt(now).build();
     }
 
     public Artifact continuing(ArtifactSession conversation, Instant now)
     {
-        return new Artifact(id, workspaceId, title, working, Optional.of(conversation), missed, story, brief, createdAt, now);
+        return toBuilder().session(Optional.of(conversation)).updatedAt(now).build();
     }
 
     public Artifact named(String newTitle, Instant now)
     {
-        return new Artifact(id, workspaceId, newTitle, working, session, missed, story, brief, createdAt, now);
+        return toBuilder().title(newTitle).updatedAt(now).build();
     }
 
     public Artifact missing(Optional<MissedQuestion> question, Instant now)
     {
-        return new Artifact(id, workspaceId, title, working, session, question, story, brief, createdAt, now);
+        return toBuilder().missed(question).updatedAt(now).build();
     }
 
     /** A story drafted as a conversation's first page; nobody has written in it yet. */
@@ -99,7 +103,7 @@ public record Artifact(String id, String workspaceId, String title, boolean work
 
     public Artifact decided(boolean keep, Instant now)
     {
-        return new Artifact(id, workspaceId, title, working, session, missed, Optional.of(story.orElseThrow().decided(keep)), brief, createdAt, now);
+        return toBuilder().story(Optional.of(story.orElseThrow().decided(keep))).updatedAt(now).build();
     }
 
     /** A brief written as a conversation's first page; nobody has written in it yet. */
@@ -111,6 +115,6 @@ public record Artifact(String id, String workspaceId, String title, boolean work
     /** The brief after its page was written again, named by that page. */
     public Artifact briefed(String newTitle, ArtifactBrief written, Instant now)
     {
-        return new Artifact(id, workspaceId, newTitle, working, session, missed, story, Optional.of(written), createdAt, now);
+        return toBuilder().title(newTitle).brief(Optional.of(written)).updatedAt(now).build();
     }
 }

@@ -16,6 +16,8 @@ package io.github.shiftinglabs.shifting.app.notices;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -27,6 +29,7 @@ import java.util.Optional;
  * @param workItemId the Epic work a {@link Kind#NEXT_WORK} notice suggests starting next
  * @param expiresAt when the agent stops waiting for a pending approval or question card
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record AppNotice(
         String id,
         Kind kind,
@@ -74,32 +77,27 @@ public record AppNotice(
 
     public AppNotice withRuleRun(RuleRun run)
     {
-        return new AppNotice(id, kind, taskId, workspaceId, turnId, reviewId, title, pullRequest, pullRequestTitle, branch, changes, message, repository, laneId,
-                workItemId, occurredAt, expiresAt, Optional.of(run), delivery, deliveryReason, report, check);
+        return toBuilder().ruleRun(Optional.of(run)).build();
     }
 
     public AppNotice withMessage(String summary)
     {
-        return new AppNotice(id, kind, taskId, workspaceId, turnId, reviewId, title, pullRequest, pullRequestTitle, branch, changes, summary, repository, laneId,
-                workItemId, occurredAt, expiresAt, ruleRun, delivery, deliveryReason, report, check);
+        return toBuilder().message(summary).build();
     }
 
     public AppNotice withReport(AssistantReport value)
     {
-        return new AppNotice(id, kind, taskId, workspaceId, turnId, reviewId, title, pullRequest, pullRequestTitle, branch, changes, message, repository, laneId,
-                workItemId, occurredAt, expiresAt, ruleRun, value.delivery(), value.deliveryReason(), Optional.of(value), check);
+        return toBuilder().delivery(value.delivery()).deliveryReason(value.deliveryReason()).report(Optional.of(value)).build();
     }
 
     public AppNotice delivered(AssistantReport.Delivery value, String reason)
     {
-        return new AppNotice(id, kind, taskId, workspaceId, turnId, reviewId, title, pullRequest, pullRequestTitle, branch, changes, message, repository, laneId,
-                workItemId, occurredAt, expiresAt, ruleRun, value, reason, report.map(item -> item.delivered(value, reason)), check);
+        return toBuilder().delivery(value).deliveryReason(reason).report(report.map(item -> item.delivered(value, reason))).build();
     }
 
     public AppNotice standingOn(Check value)
     {
-        return new AppNotice(id, kind, taskId, workspaceId, turnId, reviewId, title, pullRequest, pullRequestTitle, branch, changes, message, repository, laneId,
-                workItemId, occurredAt, expiresAt, ruleRun, delivery, deliveryReason, report, Optional.of(value));
+        return toBuilder().check(Optional.of(value)).build();
     }
 
     public static AssistantReport.State state(Kind kind)

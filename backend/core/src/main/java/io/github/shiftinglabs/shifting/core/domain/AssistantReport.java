@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.core.domain;
 
 import com.google.common.collect.ImmutableList;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +31,7 @@ import static java.util.Objects.requireNonNull;
  * @param offer a step the result handed back to the user that Shifting can do for them, which only the user's click sends to the task
  * @param options messages the Assistant suggests the user send the task next, its recommendation first; only the user's click sends one
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record AssistantReport(State state, String noticeId, AgendaTarget target, Optional<String> sourceTurnId, Optional<String> assessment,
         List<String> evidence, List<AssistantRuleAction> ruleActions, Optional<String> outcome, Delivery delivery, String deliveryReason, Optional<Offer> offer,
         List<String> options, List<String> checked, List<String> notChecked)
@@ -77,30 +80,28 @@ public record AssistantReport(State state, String noticeId, AgendaTarget target,
 
     public AssistantReport assessed(String text)
     {
-        return new AssistantReport(state, noticeId, target, sourceTurnId, Optional.of(text), evidence, ruleActions, outcome, delivery, deliveryReason, offer, options, checked,
-                notChecked);
+        return toBuilder().assessment(Optional.of(text)).build();
     }
 
     public AssistantReport delivered(Delivery value, String reason)
     {
-        return new AssistantReport(state, noticeId, target, sourceTurnId, assessment, evidence, ruleActions, outcome, value, reason, offer, options, checked, notChecked);
+        return toBuilder().delivery(value).deliveryReason(reason).build();
     }
 
     public AssistantReport offering(Offer value)
     {
-        return new AssistantReport(state, noticeId, target, sourceTurnId, assessment, evidence, ruleActions, outcome, delivery, deliveryReason, Optional.of(value), options,
-                checked, notChecked);
+        return toBuilder().offer(Optional.of(value)).build();
     }
 
     public AssistantReport suggesting(List<String> value)
     {
-        return new AssistantReport(state, noticeId, target, sourceTurnId, assessment, evidence, ruleActions, outcome, delivery, deliveryReason, offer, value, checked, notChecked);
+        return toBuilder().options(value).build();
     }
 
     /** What the result's own evidence shows was checked, and what it leaves unchecked, as the Assistant read them. */
     public AssistantReport checking(List<String> done, List<String> notDone)
     {
-        return new AssistantReport(state, noticeId, target, sourceTurnId, assessment, evidence, ruleActions, outcome, delivery, deliveryReason, offer, options, done, notDone);
+        return toBuilder().checked(done).notChecked(notDone).build();
     }
 
     public static Delivery deliveryFor(State state)

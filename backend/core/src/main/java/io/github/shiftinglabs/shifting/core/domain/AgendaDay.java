@@ -16,6 +16,8 @@ package io.github.shiftinglabs.shifting.core.domain;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -37,6 +39,7 @@ import static java.util.Objects.requireNonNull;
  * @param worth the user's own answer to the recap's optional "Worth it?"
  * @param stepUp one change a size above the user's usual, in an area they are strong in, for the week's look-back; kept once found
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record AgendaDay(
         LocalDate day,
         Instant generatedAt,
@@ -72,16 +75,16 @@ public record AgendaDay(
     public AgendaDay withMarks(Map<String, Mark> next)
     {
         // A changed mark can finish a pick, whose Up next the next read's fill places.
-        return new AgendaDay(day, generatedAt, since, Instant.EPOCH, finished, items, next, calendar, worth, stepUp);
+        return toBuilder().filledAt(Instant.EPOCH).marks(next).build();
     }
 
     public AgendaDay filled(Instant at, Set<String> finishedNow, List<AgendaItem> next, Optional<AgendaItem> stepUpNow)
     {
-        return new AgendaDay(day, generatedAt, since, at, finishedNow, next, marks, calendar, worth, stepUpNow);
+        return toBuilder().filledAt(at).finished(finishedNow).items(next).stepUp(stepUpNow).build();
     }
 
     public AgendaDay withWorth(Optional<Boolean> answer)
     {
-        return new AgendaDay(day, generatedAt, since, filledAt, finished, items, marks, calendar, answer, stepUp);
+        return toBuilder().worth(answer).build();
     }
 }

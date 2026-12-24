@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.core.domain;
 
 import com.google.common.collect.ImmutableMap;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.util.Map;
 import java.util.Optional;
@@ -24,6 +26,7 @@ import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
 /** Durable admission, original authorization and outcome; display cleanup never discards unresolved execution. */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record CompanionRequest(String id, String grantId, String phoneId, String macId, String accountScope, String wireHash, String request,
         long requestExpiresAt, long acceptedAt, long updatedAt, long revision, State state, String message, Optional<Result> result, Map<String, String> actions,
         long cloudRevision, long cloudLeaseExpiresAt, long cloudPublishedAt)
@@ -78,19 +81,16 @@ public record CompanionRequest(String id, String grantId, String phoneId, String
 
     public CompanionRequest outcome(State next, String text, Optional<Result> value, long now)
     {
-        return new CompanionRequest(id, grantId, phoneId, macId, accountScope, wireHash, request, requestExpiresAt, acceptedAt, Math.max(now, updatedAt),
-                Math.addExact(revision, 1), next, text, value, actions, cloudRevision, cloudLeaseExpiresAt, cloudPublishedAt);
+        return toBuilder().updatedAt(Math.max(now, updatedAt)).revision(Math.addExact(revision, 1)).state(next).message(text).result(value).build();
     }
 
     public CompanionRequest published(long expiresAt, long now)
     {
-        return new CompanionRequest(id, grantId, phoneId, macId, accountScope, wireHash, request, requestExpiresAt, acceptedAt, updatedAt,
-                revision, state, message, result, actions, revision, Math.max(cloudLeaseExpiresAt, expiresAt), now);
+        return toBuilder().cloudRevision(revision).cloudLeaseExpiresAt(Math.max(cloudLeaseExpiresAt, expiresAt)).cloudPublishedAt(now).build();
     }
 
     public CompanionRequest actions(Map<String, String> next, long now)
     {
-        return new CompanionRequest(id, grantId, phoneId, macId, accountScope, wireHash, request, requestExpiresAt, acceptedAt, Math.max(now, updatedAt),
-                Math.addExact(revision, 1), state, message, result, next, cloudRevision, cloudLeaseExpiresAt, cloudPublishedAt);
+        return toBuilder().updatedAt(Math.max(now, updatedAt)).revision(Math.addExact(revision, 1)).actions(next).build();
     }
 }

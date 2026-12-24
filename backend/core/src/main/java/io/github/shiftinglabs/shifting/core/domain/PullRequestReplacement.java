@@ -13,6 +13,9 @@
  */
 package io.github.shiftinglabs.shifting.core.domain;
 
+import lombok.AccessLevel;
+import lombok.Builder;
+
 import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -21,6 +24,7 @@ import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
 /** The accepted replacement and its remote receipt; an attempted create must be reconciled before any retry. */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record PullRequestReplacement(
         String taskId,
         String workspaceId,
@@ -67,20 +71,17 @@ public record PullRequestReplacement(
 
     public PullRequestReplacement started()
     {
-        return new PullRequestReplacement(taskId, workspaceId, accountId, repositoryId, headRepository, baseRepository, previousNumber, previousBranch,
-                baseBranch, headSha, branch, title, body, draft, true, replacementNumber, completed);
+        return toBuilder().createStarted(true).build();
     }
 
     public PullRequestReplacement created(int number)
     {
         checkArgument(replacementNumber.isEmpty() || replacementNumber.orElseThrow() == number, "replacement pull request cannot change");
-        return new PullRequestReplacement(taskId, workspaceId, accountId, repositoryId, headRepository, baseRepository, previousNumber, previousBranch,
-                baseBranch, headSha, branch, title, body, draft, true, Optional.of(number), completed);
+        return toBuilder().createStarted(true).replacementNumber(Optional.of(number)).build();
     }
 
     public PullRequestReplacement complete()
     {
-        return new PullRequestReplacement(taskId, workspaceId, accountId, repositoryId, headRepository, baseRepository, previousNumber, previousBranch,
-                baseBranch, headSha, branch, title, body, draft, createStarted, replacementNumber, true);
+        return toBuilder().completed(true).build();
     }
 }

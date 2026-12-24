@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.core.domain;
 
 import com.google.common.collect.ImmutableList;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -39,6 +41,7 @@ import static java.util.Objects.requireNonNullElse;
  * @param outcome what the user accepted the Epic delivered when concluding it
  * @param proposals work the development model proposed, waiting until the user accepts or dismisses each
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record Epic(
         String id,
         String workspaceId,
@@ -91,26 +94,25 @@ public record Epic(
 
     public Epic withChildren(List<EpicChild> read, Instant at, boolean truncated)
     {
-        return new Epic(id, workspaceId, read, Optional.of(at), truncated, synced, dismissed, concludedAt, outcome, proposals);
+        return toBuilder().children(read).childrenReadAt(Optional.of(at)).childrenTruncated(truncated).build();
     }
 
     /** Records the children synced now; a later sync of the same child changes nothing. */
     public Epic withSynced(List<EpicChild> added)
     {
         Set<String> present = synced.stream().map(EpicChild::identity).collect(toImmutableSet());
-        return new Epic(id, workspaceId, children, childrenReadAt, childrenTruncated, ImmutableList.<EpicChild>builder().addAll(synced)
-                .addAll(added.stream().filter(child -> !present.contains(child.identity())).iterator()).build(), ImmutableList.of(), concludedAt, outcome, proposals);
+        return toBuilder().synced(ImmutableList.<EpicChild>builder().addAll(synced)
+                .addAll(added.stream().filter(child -> !present.contains(child.identity())).iterator()).build()).dismissed(ImmutableList.of()).build();
     }
 
     public Epic withDismissed()
     {
-        return new Epic(id, workspaceId, children, childrenReadAt, childrenTruncated, synced,
-                unsynced().stream().map(EpicChild::identity).collect(toImmutableList()), concludedAt, outcome, proposals);
+        return toBuilder().dismissed(unsynced().stream().map(EpicChild::identity).collect(toImmutableList())).build();
     }
 
     public Epic withConcluded(String accepted, Instant at)
     {
-        return new Epic(id, workspaceId, children, childrenReadAt, childrenTruncated, synced, dismissed, Optional.of(at), checkText(accepted, "outcome").trim(), proposals);
+        return toBuilder().concludedAt(Optional.of(at)).outcome(checkText(accepted, "outcome").trim()).build();
     }
 
     /** Adds what the model proposed; a title already proposed is kept once. */
@@ -119,12 +121,11 @@ public record Epic(
         LinkedHashMap<String, EpicProposal> all = new LinkedHashMap<>();
         proposals.forEach(proposal -> all.put(proposal.title().toLowerCase(Locale.ROOT), proposal));
         added.forEach(proposal -> all.putIfAbsent(proposal.title().toLowerCase(Locale.ROOT), proposal));
-        return new Epic(id, workspaceId, children, childrenReadAt, childrenTruncated, synced, dismissed, concludedAt, outcome, ImmutableList.copyOf(all.values()));
+        return toBuilder().proposals(ImmutableList.copyOf(all.values())).build();
     }
 
     public Epic withoutProposal(String proposalId)
     {
-        return new Epic(id, workspaceId, children, childrenReadAt, childrenTruncated, synced, dismissed, concludedAt, outcome,
-                proposals.stream().filter(proposal -> !proposal.id().equals(proposalId)).collect(toImmutableList()));
+        return toBuilder().proposals(proposals.stream().filter(proposal -> !proposal.id().equals(proposalId)).collect(toImmutableList())).build();
     }
 }

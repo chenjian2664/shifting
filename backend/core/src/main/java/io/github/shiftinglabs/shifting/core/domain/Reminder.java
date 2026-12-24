@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.core.domain;
 
 import com.google.common.collect.ImmutableList;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -35,6 +37,7 @@ import static java.util.Objects.requireNonNull;
  * @param snoozedUntil when a snoozed alarm goes off again
  * @param doneAt when a reminder that does not repeat was done
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record Reminder(
         String id,
         String title,
@@ -78,17 +81,17 @@ public record Reminder(
 
     public Reminder at(Instant time)
     {
-        return new Reminder(id, title, note, link, time, alarmMinutes, repeat, notifyMac, notifyPhone, snoozedUntil, doneAt);
+        return toBuilder().at(time).build();
     }
 
     public Reminder snoozed(Optional<Instant> until)
     {
-        return new Reminder(id, title, note, link, at, alarmMinutes, repeat, notifyMac, notifyPhone, until, doneAt);
+        return toBuilder().snoozedUntil(until).build();
     }
 
     public Reminder done(Instant now)
     {
-        return new Reminder(id, title, note, link, at, alarmMinutes, repeat, notifyMac, notifyPhone, Optional.empty(), Optional.of(now));
+        return toBuilder().snoozedUntil(Optional.empty()).doneAt(Optional.of(now)).build();
     }
 
     /** What the reminder is about: a pull request, a task, an email or an event, by its reference, with the title to show. */

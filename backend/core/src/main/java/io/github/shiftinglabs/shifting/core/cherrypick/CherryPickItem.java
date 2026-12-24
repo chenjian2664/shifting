@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.core.cherrypick;
 
 import com.google.common.collect.ImmutableList;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +34,7 @@ import static java.util.Objects.requireNonNull;
  * {@link Result} is what actually happened, and only the program that owns the
  * execution may advance it.
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record CherryPickItem(
         int position,
         String sourceSha,
@@ -79,36 +82,26 @@ public record CherryPickItem(
     public CherryPickItem applied(String createdTargetSha)
     {
         checkArgument(pending(), "item %s is not pending", position);
-        return new CherryPickItem(
-                position,
-                sourceSha,
-                sourceParentSha,
-                title,
-                pullRequest,
-                disposition,
-                Result.APPLIED,
-                Optional.of(checkSha(createdTargetSha, "createdTargetSha")),
-                conflictPaths,
-                agentTurnCount);
+        return toBuilder().result(Result.APPLIED).targetSha(Optional.of(checkSha(createdTargetSha, "createdTargetSha"))).build();
     }
 
     public CherryPickItem emptySkipped()
     {
         checkArgument(pending(), "item %s is not pending", position);
-        return new CherryPickItem(position, sourceSha, sourceParentSha, title, pullRequest, disposition, Result.EMPTY_SKIPPED, Optional.empty(), conflictPaths, agentTurnCount);
+        return toBuilder().result(Result.EMPTY_SKIPPED).targetSha(Optional.empty()).build();
     }
 
     public CherryPickItem withConflict(List<ConflictPath> paths)
     {
         checkArgument(pending(), "item %s is not pending", position);
-        return new CherryPickItem(position, sourceSha, sourceParentSha, title, pullRequest, disposition, result, targetSha, paths, agentTurnCount);
+        return toBuilder().conflictPaths(paths).build();
     }
 
     public CherryPickItem withAgentTurnStarted()
     {
         checkArgument(pending(), "item %s is not pending", position);
         checkArgument(agentTurnCount < MAX_AGENT_TURNS, "item %s exhausted its agent turns", position);
-        return new CherryPickItem(position, sourceSha, sourceParentSha, title, pullRequest, disposition, result, targetSha, conflictPaths, agentTurnCount + 1);
+        return toBuilder().agentTurnCount(agentTurnCount + 1).build();
     }
 
     private static Result initialResult(Disposition disposition)

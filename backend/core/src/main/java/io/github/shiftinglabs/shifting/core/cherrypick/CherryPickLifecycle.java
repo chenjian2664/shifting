@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.core.cherrypick;
 
 import com.google.common.collect.ImmutableList;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.List;
@@ -34,6 +36,7 @@ import static java.util.Objects.requireNonNull;
  * its branch through build, publication, CI, squash and merge; one started by a backport chain
  * stops after {@link Stage#APPLY} and leaves delivery to the chain.
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record CherryPickLifecycle(
         Stage stage,
         boolean delivers,
@@ -70,22 +73,22 @@ public record CherryPickLifecycle(
 
     public CherryPickLifecycle inStage(Stage next)
     {
-        return new CherryPickLifecycle(next, delivers, baseSha, hold, commits, rebases, ciRunIds, squash, readyForReview, notes);
+        return toBuilder().stage(next).build();
     }
 
     public CherryPickLifecycle held(Hold.Reason reason, String summary, Instant at)
     {
-        return new CherryPickLifecycle(stage, delivers, baseSha, Optional.of(new Hold(reason, summary, at)), commits, rebases, ciRunIds, squash, readyForReview, notes);
+        return toBuilder().hold(Optional.of(new Hold(reason, summary, at))).build();
     }
 
     public CherryPickLifecycle released()
     {
-        return new CherryPickLifecycle(stage, delivers, baseSha, Optional.empty(), commits, rebases, ciRunIds, squash, readyForReview, notes);
+        return toBuilder().hold(Optional.empty()).build();
     }
 
     public CherryPickLifecycle withBranch(String base, List<BranchCommit> branch)
     {
-        return new CherryPickLifecycle(stage, delivers, base, hold, branch, rebases, ciRunIds, squash, readyForReview, notes);
+        return toBuilder().baseSha(base).commits(branch).build();
     }
 
     /** Replaces the rebase with the same number, or adds the next one. */
@@ -94,36 +97,34 @@ public record CherryPickLifecycle(
         List<Rebase> updated = rebases.stream().anyMatch(value -> value.number() == rebase.number())
                 ? rebases.stream().map(value -> value.number() == rebase.number() ? rebase : value).collect(toImmutableList())
                 : ImmutableList.<Rebase>builder().addAll(rebases).add(rebase).build();
-        return new CherryPickLifecycle(stage, delivers, baseSha, hold, commits, updated, ciRunIds, squash, readyForReview, notes);
+        return toBuilder().rebases(updated).build();
     }
 
     public CherryPickLifecycle withCiRun(String runId)
     {
         checkText(runId, "runId", 128);
-        return new CherryPickLifecycle(stage, delivers, baseSha, hold, commits, rebases,
-                ImmutableList.<String>builder().addAll(ciRunIds).add(runId).build(), squash, readyForReview, notes);
+        return toBuilder().ciRunIds(ImmutableList.<String>builder().addAll(ciRunIds).add(runId).build()).build();
     }
 
     public CherryPickLifecycle withSquash(Optional<Squash> value)
     {
-        return new CherryPickLifecycle(stage, delivers, baseSha, hold, commits, rebases, ciRunIds, value, readyForReview, notes);
+        return toBuilder().squash(value).build();
     }
 
     public CherryPickLifecycle markedReady()
     {
-        return new CherryPickLifecycle(stage, delivers, baseSha, hold, commits, rebases, ciRunIds, squash, true, notes);
+        return toBuilder().readyForReview(true).build();
     }
 
     public CherryPickLifecycle withNote(Note note)
     {
         checkArgument(notes.size() < MAX_NOTES, "Too many messages are waiting; wait for the agent's next step");
-        return new CherryPickLifecycle(stage, delivers, baseSha, hold, commits, rebases, ciRunIds, squash, readyForReview,
-                ImmutableList.<Note>builder().addAll(notes).add(note).build());
+        return toBuilder().notes(ImmutableList.<Note>builder().addAll(notes).add(note).build()).build();
     }
 
     public CherryPickLifecycle withoutNotes()
     {
-        return new CherryPickLifecycle(stage, delivers, baseSha, hold, commits, rebases, ciRunIds, squash, readyForReview, ImmutableList.of());
+        return toBuilder().notes(ImmutableList.of()).build();
     }
 
     public List<BranchCommit> fixups()

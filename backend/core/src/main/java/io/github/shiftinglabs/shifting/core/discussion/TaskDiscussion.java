@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.core.discussion;
 
 import com.google.common.collect.ImmutableList;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.List;
@@ -50,6 +52,7 @@ import static java.util.Objects.requireNonNull;
  * @param resolved         whether the reader has completed this thread
  * @param version          optimistic-locking version
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record TaskDiscussion(
         String id,
         String taskId,
@@ -104,21 +107,18 @@ public record TaskDiscussion(
     /** Restates the stored version after a read, which the entity owns rather than the payload. */
     public TaskDiscussion withVersion(long value)
     {
-        return new TaskDiscussion(id, taskId, anchor, comment, seed, providerLane, providerModel, sessionReference, messages, resolved,
-                createdAt, updatedAt, value, replyDraft, replyDraftError);
+        return toBuilder().version(value).build();
     }
 
     public TaskDiscussion withReplyDraft(Optional<String> text, Optional<String> error, Instant now)
     {
-        return new TaskDiscussion(id, taskId, anchor, comment, seed, providerLane, providerModel, sessionReference, messages, resolved,
-                createdAt, now, version, text, error);
+        return toBuilder().updatedAt(now).replyDraft(text).replyDraftError(error).build();
     }
 
     /** Replaces the mutable half of the aggregate: its messages, its resolution and its session. */
     public TaskDiscussion update(boolean nextResolved, List<DiscussionMessage> nextMessages, Optional<DiscussionSession> nextSession, Instant now)
     {
-        return new TaskDiscussion(id, taskId, anchor, comment, seed, providerLane, providerModel, nextSession, nextMessages, nextResolved,
-                createdAt, now, version, replyDraft, replyDraftError);
+        return toBuilder().sessionReference(nextSession).messages(nextMessages).resolved(nextResolved).updatedAt(now).build();
     }
 
     /** Adds a message at the end, keeping the resolution as it is. */

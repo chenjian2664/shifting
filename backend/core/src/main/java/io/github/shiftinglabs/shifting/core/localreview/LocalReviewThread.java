@@ -15,6 +15,8 @@ package io.github.shiftinglabs.shifting.core.localreview;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.List;
@@ -30,6 +32,7 @@ import static java.util.Objects.requireNonNull;
  *
  * @param resolvedByAgent whether the task's agent made the current resolution; an agent reopens only such a thread
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record LocalReviewThread(String id, String taskId, String workspaceId, String repo, int number,
         String path, String side, int startLine, int line, Optional<String> baseSha, Optional<String> headSha, String code,
         boolean resolved, long version, Instant createdAt, Instant updatedAt, List<LocalReviewMessage> messages, Map<String, String> operations,
@@ -73,15 +76,14 @@ public record LocalReviewThread(String id, String taskId, String workspaceId, St
 
     public LocalReviewThread withVersion(long value)
     {
-        return new LocalReviewThread(id, taskId, workspaceId, repo, number, path, side, startLine, line, baseSha, headSha, code,
-                resolved, value, createdAt, updatedAt, messages, operations, learningAnchor, resolvedByAgent);
+        return toBuilder().version(value).build();
     }
 
     /** A change of resolution made here is the user's own. */
     public LocalReviewThread update(boolean nextResolved, List<LocalReviewMessage> nextMessages, Map<String, String> nextOperations, Instant now)
     {
-        return new LocalReviewThread(id, taskId, workspaceId, repo, number, path, side, startLine, line, baseSha, headSha, code,
-                nextResolved, version, createdAt, now, nextMessages, nextOperations, learningAnchor, nextResolved == resolved && resolvedByAgent);
+        return toBuilder().resolved(nextResolved).updatedAt(now).messages(nextMessages).operations(nextOperations)
+                .resolvedByAgent(nextResolved == resolved && resolvedByAgent).build();
     }
 
     /** Adds a message at the end, keeping the resolution as it is. */
@@ -93,7 +95,6 @@ public record LocalReviewThread(String id, String taskId, String workspaceId, St
     /** The task's agent resolved or reopened the thread. */
     public LocalReviewThread updateByAgent(boolean nextResolved, Map<String, String> nextOperations, Instant now)
     {
-        return new LocalReviewThread(id, taskId, workspaceId, repo, number, path, side, startLine, line, baseSha, headSha, code,
-                nextResolved, version, createdAt, now, messages, nextOperations, learningAnchor, nextResolved);
+        return toBuilder().resolved(nextResolved).updatedAt(now).operations(nextOperations).resolvedByAgent(nextResolved).build();
     }
 }

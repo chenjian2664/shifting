@@ -13,6 +13,9 @@
  */
 package io.github.shiftinglabs.shifting.core.discussion;
 
+import lombok.AccessLevel;
+import lombok.Builder;
+
 import java.time.Instant;
 import java.util.Optional;
 
@@ -29,6 +32,7 @@ import static java.util.Objects.requireNonNull;
  * @param rootCommentId the comment that opens the review thread, which replies and resolution address
  * @param postAt when a held reply posts, unless the user posts it sooner or keeps it back
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record ReviewFixReply(
         String taskId,
         String repo,
@@ -87,37 +91,31 @@ public record ReviewFixReply(
 
     public ReviewFixReply answered(String body, boolean fixed)
     {
-        return new ReviewFixReply(taskId, repo, number, rootCommentId, commentId, requestKey, requestedAt, Optional.of(body), fixed,
-                Optional.empty(), postStartedAt, postedAt, resolvedAt, Optional.empty());
+        return toBuilder().reply(Optional.of(body)).fixed(fixed).postAt(Optional.empty()).failure(Optional.empty()).build();
     }
 
     public ReviewFixReply heldUntil(Instant at)
     {
-        return new ReviewFixReply(taskId, repo, number, rootCommentId, commentId, requestKey, requestedAt, reply, fixed,
-                Optional.of(at), postStartedAt, postedAt, resolvedAt, failure);
+        return toBuilder().postAt(Optional.of(at)).build();
     }
 
     public ReviewFixReply postStarted(Instant now)
     {
-        return new ReviewFixReply(taskId, repo, number, rootCommentId, commentId, requestKey, requestedAt, reply, fixed,
-                postAt, Optional.of(now), postedAt, resolvedAt, failure);
+        return toBuilder().postStartedAt(Optional.of(now)).build();
     }
 
     public ReviewFixReply posted(Instant now)
     {
-        return new ReviewFixReply(taskId, repo, number, rootCommentId, commentId, requestKey, requestedAt, reply, fixed,
-                postAt, postStartedAt, Optional.of(now), resolvedAt, failure);
+        return toBuilder().postedAt(Optional.of(now)).build();
     }
 
     public ReviewFixReply resolved(Instant now)
     {
-        return new ReviewFixReply(taskId, repo, number, rootCommentId, commentId, requestKey, requestedAt, reply, fixed,
-                postAt, postStartedAt, postedAt, Optional.of(now), failure);
+        return toBuilder().resolvedAt(Optional.of(now)).build();
     }
 
     public ReviewFixReply failed(String reason)
     {
-        return new ReviewFixReply(taskId, repo, number, rootCommentId, commentId, requestKey, requestedAt, reply, fixed,
-                postAt, postStartedAt, postedAt, resolvedAt, Optional.of(reason));
+        return toBuilder().failure(Optional.of(reason)).build();
     }
 }

@@ -15,6 +15,8 @@ package io.github.shiftinglabs.shifting.core.domain;
 
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.Locale;
@@ -32,6 +34,7 @@ import static java.util.Objects.requireNonNull;
  * Personal-fork mode clones the user's fork and monitors the canonical repository through the read-only {@code upstream}
  * for pull requests, issues, and reference metadata.</p>
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record Workspace(
         String id,
         String name,
@@ -103,29 +106,17 @@ public record Workspace(
 
     public Workspace withName(String nextName, Instant now)
     {
-        return new Workspace(
-                id, nextName, selectedRepositoryId, selectedRepository, upstreamRepositoryId,
-                upstreamRepository, monitoredRepositoryId, monitoredRepository, topology,
-                defaultBranch, originCloneUrl, upstreamDefaultBranch, upstreamCloneUrl, localRepositoryPath,
-                lastCodeSyncAt, lastMetadataSyncAt, displayOrder, createdAt, now, server);
+        return toBuilder().name(nextName).updatedAt(now).build();
     }
 
     public Workspace withCodeSyncAt(Optional<Instant> nextLastCodeSyncAt, Instant now)
     {
-        return new Workspace(
-                id, name, selectedRepositoryId, selectedRepository, upstreamRepositoryId,
-                upstreamRepository, monitoredRepositoryId, monitoredRepository, topology,
-                defaultBranch, originCloneUrl, upstreamDefaultBranch, upstreamCloneUrl, localRepositoryPath,
-                nextLastCodeSyncAt, lastMetadataSyncAt, displayOrder, createdAt, now, server);
+        return toBuilder().lastCodeSyncAt(nextLastCodeSyncAt).updatedAt(now).build();
     }
 
     public Workspace withMetadataSyncAt(Optional<Instant> nextLastMetadataSyncAt, Instant now)
     {
-        return new Workspace(
-                id, name, selectedRepositoryId, selectedRepository, upstreamRepositoryId,
-                upstreamRepository, monitoredRepositoryId, monitoredRepository, topology,
-                defaultBranch, originCloneUrl, upstreamDefaultBranch, upstreamCloneUrl, localRepositoryPath,
-                lastCodeSyncAt, nextLastMetadataSyncAt, displayOrder, createdAt, now, server);
+        return toBuilder().lastMetadataSyncAt(nextLastMetadataSyncAt).updatedAt(now).build();
     }
 
     public Workspace withRepositoryRouting(
@@ -140,12 +131,10 @@ public record Workspace(
             Optional<String> nextUpstreamCloneUrl,
             Instant now)
     {
-        return new Workspace(
-                id, name, selectedRepositoryId, nextSelectedRepository, nextUpstreamRepositoryId,
-                nextUpstreamRepository, nextMonitoredRepositoryId,
-                nextMonitoredRepository, nextUpstreamRepositoryId.isPresent() ? Topology.FORK : Topology.DIRECT, nextDefaultBranch, nextOriginCloneUrl,
-                nextUpstreamDefaultBranch, nextUpstreamCloneUrl, localRepositoryPath,
-                lastCodeSyncAt, lastMetadataSyncAt, displayOrder, createdAt, now, server);
+        return toBuilder().selectedRepository(nextSelectedRepository).upstreamRepositoryId(nextUpstreamRepositoryId).upstreamRepository(nextUpstreamRepository)
+                .monitoredRepositoryId(nextMonitoredRepositoryId).monitoredRepository(nextMonitoredRepository)
+                .topology(nextUpstreamRepositoryId.isPresent() ? Topology.FORK : Topology.DIRECT).defaultBranch(nextDefaultBranch).originCloneUrl(nextOriginCloneUrl)
+                .upstreamDefaultBranch(nextUpstreamDefaultBranch).upstreamCloneUrl(nextUpstreamCloneUrl).updatedAt(now).build();
     }
 
     /** How stored issue and Epic sources name this workspace's server. */

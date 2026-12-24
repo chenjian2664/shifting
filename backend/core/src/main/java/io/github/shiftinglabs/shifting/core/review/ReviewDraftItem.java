@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.core.review;
 
 import com.google.common.collect.ImmutableList;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +31,7 @@ import static java.util.Objects.requireNonNull;
  * finding identity and revision it was snapshotted from; its body is the user's to edit and never
  * writes back to the finding. Later finding changes do not affect this snapshot or its publication.
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record ReviewDraftItem(
         String id,
         Source source,
@@ -79,23 +82,22 @@ public record ReviewDraftItem(
 
     public ReviewDraftItem withBody(String updatedBody)
     {
-        return new ReviewDraftItem(id, source, findingId, findingRevision, path, side, line, startLine, updatedBody, included, publication, commitId, replyToCommentId, codeLines);
+        return toBuilder().body(updatedBody).build();
     }
 
     public ReviewDraftItem withIncluded(boolean updatedIncluded)
     {
-        return new ReviewDraftItem(id, source, findingId, findingRevision, path, side, line, startLine, body, updatedIncluded, publication, commitId, replyToCommentId, codeLines);
+        return toBuilder().included(updatedIncluded).build();
     }
 
     public ReviewDraftItem withPublication(Optional<ReviewPublication> updatedPublication)
     {
-        return new ReviewDraftItem(id, source, findingId, findingRevision, path, side, line, startLine, body, included, updatedPublication, commitId, replyToCommentId, codeLines);
+        return toBuilder().publication(updatedPublication).build();
     }
 
     public ReviewDraftItem withCommitId(String updatedCommitId)
     {
-        return new ReviewDraftItem(
-                id, source, findingId, findingRevision, path, side, line, startLine, body, included, publication, Optional.of(updatedCommitId), replyToCommentId, codeLines);
+        return toBuilder().commitId(Optional.of(updatedCommitId)).build();
     }
 
     public record CodeLine(int lineNumber, String prefix, String text) {}

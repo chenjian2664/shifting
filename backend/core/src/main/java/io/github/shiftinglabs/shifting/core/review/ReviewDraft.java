@@ -15,6 +15,8 @@ package io.github.shiftinglabs.shifting.core.review;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableListMultimap;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.List;
@@ -39,6 +41,7 @@ import static java.util.function.Function.identity;
  * the user confirms whether that review landed, the text and event stay as sent and are never
  * submitted again.
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record ReviewDraft(
         String id,
         String repo,
@@ -81,48 +84,43 @@ public record ReviewDraft(
 
     public ReviewDraft withVersion(long updatedVersion)
     {
-        return new ReviewDraft(id, repo, number, body, event, reviewPublication, items, summaryFindingIds, postedSummaryFindingIds, offeredFindingIds,
-                lastSubmission, updatedVersion, updatedAt);
+        return toBuilder().version(updatedVersion).build();
     }
 
     public ReviewDraft withId(String updatedId)
     {
-        return new ReviewDraft(updatedId, repo, number, body, event, reviewPublication, items, summaryFindingIds, postedSummaryFindingIds, offeredFindingIds,
-                lastSubmission, version, updatedAt);
+        return toBuilder().id(updatedId).build();
     }
 
     public ReviewDraft withItems(List<ReviewDraftItem> updatedItems, Instant now)
     {
-        return new ReviewDraft(id, repo, number, body, event, reviewPublication, updatedItems, summaryFindingIds, postedSummaryFindingIds, offeredFindingIds,
-                lastSubmission, version, now);
+        return toBuilder().items(updatedItems).updatedAt(now).build();
     }
 
     public ReviewDraft withReview(String updatedBody, String updatedEvent, Instant now)
     {
-        return new ReviewDraft(id, repo, number, updatedBody, updatedEvent, reviewPublication, items, summaryFindingIds, postedSummaryFindingIds, offeredFindingIds,
-                lastSubmission, version, now);
+        return toBuilder().body(updatedBody).event(updatedEvent).updatedAt(now).build();
     }
 
     public ReviewDraft withReviewPublication(Optional<ReviewPublication> publication, Instant now)
     {
-        return new ReviewDraft(id, repo, number, body, event, publication, items, summaryFindingIds, postedSummaryFindingIds, offeredFindingIds, lastSubmission, version, now);
+        return toBuilder().reviewPublication(publication).updatedAt(now).build();
     }
 
     public ReviewDraft withSummaryFindings(List<String> pending, List<String> posted, Instant now)
     {
-        return new ReviewDraft(id, repo, number, body, event, reviewPublication, items, pending, posted, offeredFindingIds, lastSubmission, version, now);
+        return toBuilder().summaryFindingIds(pending).postedSummaryFindingIds(posted).updatedAt(now).build();
     }
 
     /** Remember which findings already got a draft item, so removing one keeps it out of future automatic additions. */
     public ReviewDraft withOfferedFindings(List<String> offered, Instant now)
     {
-        return new ReviewDraft(id, repo, number, body, event, reviewPublication, items, summaryFindingIds, postedSummaryFindingIds, offered, lastSubmission, version, now);
+        return toBuilder().offeredFindingIds(offered).updatedAt(now).build();
     }
 
     public ReviewDraft withSubmission(String headSha, Instant at)
     {
-        return new ReviewDraft(id, repo, number, body, event, reviewPublication, items, summaryFindingIds, postedSummaryFindingIds, offeredFindingIds,
-                Optional.of(new Submission(headSha, at)), version, updatedAt);
+        return toBuilder().lastSubmission(Optional.of(new Submission(headSha, at))).build();
     }
 
     public Optional<Instant> submittedAt(String headSha)

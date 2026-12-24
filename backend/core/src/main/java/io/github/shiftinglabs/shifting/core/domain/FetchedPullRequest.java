@@ -15,6 +15,8 @@ package io.github.shiftinglabs.shifting.core.domain;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.List;
@@ -32,6 +34,7 @@ import static java.util.Objects.requireNonNull;
  * <p>The fields a given endpoint cannot report are left null: search results
  * carry no reviewers, mergeability or head ref.
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record FetchedPullRequest(
         Long remoteId,
         String repo,
@@ -71,18 +74,12 @@ public record FetchedPullRequest(
 
     public FetchedPullRequest withOrigin(PullRequest.Origin origin)
     {
-        return new FetchedPullRequest(
-                remoteId, repo, number, title, author, htmlUrl, createdAt, updatedAt, origin,
-                labels, labelColors, draft, state, closedAt, mergedAt, requestedReviewers,
-                mergeable, mergeableState, headRef);
+        return toBuilder().origin(origin).build();
     }
 
     public FetchedPullRequest withAuthor(String author)
     {
-        return new FetchedPullRequest(
-                remoteId, repo, number, title, author, htmlUrl, createdAt, updatedAt, origin,
-                labels, labelColors, draft, state, closedAt, mergedAt, requestedReviewers,
-                mergeable, mergeableState, headRef);
+        return toBuilder().author(author).build();
     }
 
     /** This pull request with its relationship to the current account derived from known remote facts. */

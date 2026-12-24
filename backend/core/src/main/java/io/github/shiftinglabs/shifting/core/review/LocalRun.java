@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.core.review;
 
 import com.google.common.collect.ImmutableList;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.List;
@@ -40,6 +42,7 @@ import static java.util.Objects.requireNonNull;
  * @param omittedBytes characters dropped from the middle of the output; empty when the amount is unknown
  * @param treeUnverified the run's processes could not be verified stopped, so it still holds the working copy
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record LocalRun(
         String id,
         String taskId,
@@ -157,16 +160,13 @@ public record LocalRun(
             OptionalLong omittedBytes)
     {
         checkArgument(status != Status.RUNNING, "a finished run cannot be running");
-        return new LocalRun(id, taskId, workspaceId, ordinal, initiator, scope, path, testClass, testMethod, module, command, sourceHeadSha, localPaths,
-                sourceFingerprint, status, startedAt, Optional.of(endedAt), exitCode, counts, outputTruncated, omittedBytes, results, agentEventId, launchId,
-                treeUnverified, version);
+        return toBuilder().status(status).endedAt(Optional.of(endedAt)).exitCode(exitCode).counts(counts).outputTruncated(outputTruncated).omittedBytes(omittedBytes)
+                .results(results).build();
     }
 
     public LocalRun withTreeUnverified(boolean unverified)
     {
-        return new LocalRun(id, taskId, workspaceId, ordinal, initiator, scope, path, testClass, testMethod, module, command, sourceHeadSha, localPaths,
-                sourceFingerprint, status, startedAt, endedAt, exitCode, counts, outputTruncated, omittedBytes, results, agentEventId, launchId, unverified,
-                version);
+        return toBuilder().treeUnverified(unverified).build();
     }
 
     public enum Initiator

@@ -15,6 +15,8 @@ package io.github.shiftinglabs.shifting.core.domain;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -30,6 +32,7 @@ import static java.util.Objects.requireNonNull;
  * @param read the model's answer as it gave it, once the job was read
  * @param facts where the task's pull request stood when this was asked, so a card that waits can be checked once it moves
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record AssistantAssessment(String id, Optional<String> conversationId, String taskId, String fingerprint, Instant at, String sourceLine,
         AssistantReport report, String context, boolean interpret, boolean requested, State state, Optional<AssistantRead> read, Optional<String> facts)
 {
@@ -85,12 +88,12 @@ public record AssistantAssessment(String id, Optional<String> conversationId, St
 
     public AssistantAssessment assessed(AssistantReport result, State resultState, Optional<AssistantRead> resultRead)
     {
-        return new AssistantAssessment(id, conversationId, taskId, fingerprint, at, sourceLine, result, context, interpret, requested, resultState, resultRead, facts);
+        return toBuilder().report(result).state(resultState).read(resultRead).build();
     }
 
     public AssistantAssessment askedOn(Optional<String> standing)
     {
-        return new AssistantAssessment(id, conversationId, taskId, fingerprint, at, sourceLine, report, context, interpret, requested, state, read, standing);
+        return toBuilder().facts(standing).build();
     }
 
     /** Whether this is a finished read the app made itself, rather than one the user asked for, one still waiting, or one thrown away. */
