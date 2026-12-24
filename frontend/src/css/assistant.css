@@ -1014,7 +1014,7 @@
 }
 
 .assistant-talk > * { flex: none; }
-.assistant-talk .agt-user { margin-top: 0; }
+.assistant-talk .agt-user { position: relative; margin-top: 0; }
 .assistant-talk .agt-user__bubble { white-space: pre-wrap; }
 
 .assistant-time {
@@ -1031,7 +1031,25 @@
   text-wrap: pretty;
 }
 
-.assistant-typing, .assistant-thinking { display: inline-flex; height: 20px; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--ui-font-size); }
+/* One that arrives in front of the reader. */
+.assistant-reply.is-fresh { animation: appear var(--fade-in); }
+
+.assistant-typing { display: inline-flex; height: 20px; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--ui-font-size); }
+
+/* What a reply does until it is there: its newest steps, each coming in from below its place, over what it is at now. */
+.assistant-replying { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2); }
+.assistant-replying > [role="status"] { display: flex; flex-direction: column; gap: var(--space-1-5); color: var(--muted-foreground); line-height: 20px; }
+.assistant-replying__step, .assistant-replying__now { display: flex; align-items: center; gap: var(--space-2); }
+.assistant-replying__step { align-items: flex-start; overflow-wrap: anywhere; animation: appear var(--fade-in), step-in var(--motion-base); }
+.assistant-replying__step > svg { flex: none; margin-top: 3px; color: var(--success-text); }
+.assistant-replying__time { font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+@keyframes step-in { from { translate: 0 4px; } }
+
+/* Words that take longer than a moment to go say so under their bubble. It takes no room, so nothing moves when it leaves. */
+.assistant-sending { position: absolute; top: calc(100% + var(--space-1)); right: 0; display: flex; align-items: center; gap: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm);
+  line-height: 16px; animation: appear var(--fade-in) 300ms both; }
+/* What they are about already stands there. */
+.assistant-sending.is-lower { top: calc(100% + var(--space-8)); }
 
 /* A message sent while a reply is written: dashed until its turn comes. */
 .assistant-talk .agt-user.is-waiting .agt-user__bubble {
@@ -1503,19 +1521,6 @@
 
 @keyframes assistant-zoom-fade { from { opacity: 0; } }
 @keyframes assistant-zoom-in { from { opacity: 0; transform: scale(0.97); } }
-
-.assistant-zoom__status {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--info-subtle);
-  color: var(--foreground);
-  font-size: var(--font-size-sm);
-  line-height: 20px;
-}
 
 .medal-moment { line-height: normal; }
 

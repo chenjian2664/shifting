@@ -13,19 +13,20 @@
  */
 import { useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent,
   type ReactNode } from 'react';
-import { Spinner } from '@shifting/ui/slate';
+import { Failure, Loading, Spinner } from '@shifting/ui/slate';
+import { flushSync } from 'react-dom';
 import { ArrowLeft, AtSign, Bot, Check, Copy, FileText, GitPullRequest, Globe, History, ListChecks, Lock, MessageSquare, Play, Plug, Power,
   Quote, Search, Settings, SquarePen, TriangleAlert, X } from 'lucide-react';
 import BotFace from './BotFace';
 import { renderMarkdown } from './agents/markdown';
 import { JiraIcon } from '@shifting/jira/renderer';
-import { stopwatch } from '@shifting/ui/displayText';
 import { AskTicket, ticketSite } from './jira/askTicket';
 import { zoomReference } from './githubReference';
 import { answerBlock, noteBlock } from './agents/pageBlocks';
 import type { AskedPage } from './agents/preparedInput';
-import { linkRefs, openAssistant, refFromHref } from './assistant/model';
-import { useAssistant } from './assistant/useAssistant';
+import { comeBack, linkRefs, openAssistant, refFromHref } from './assistant/model';
+import Replying, { Opening } from './assistant/Replying';
+import { onItsWay, useAssistant } from './assistant/useAssistant';
 import { openTarget } from './home/TodayList';
 import { settingsRoute } from './settings/routes';
 import { host } from './webAddress';
@@ -69,22 +70,31 @@ const pageConversations = new Map<string, string>();
 
 /** The question being written and what it goes with, so closing Ask or leaving the browser doesn't lose it. Kept while Shifting runs. */
 let unsent: { draft: string; extras: string[]; thisPage: boolean; omitTicket: boolean } | null = null;
+/** Changes what is being written in the Ask that is open; null while none is. */
+let openBox: ((change: (now: string) => string) => void) | null = null;
+
+/** A page that hangs doesn't hold its question longer than this, which then goes without it. Main gives a page 10 s to load. */
+const READ_MS = 15_000;
 
 const webPage = (tab: InAppBrowserTab) => /^https?:/i.test(tab.url) && !tab.history;
 const pageName = (tab: InAppBrowserTab) => tab.name || tab.title || host(tab.url, true);
 
-/** What a page in front sends, when it can't send its text: said before the question goes. */
-function pageNote(tab: InAppBrowserTab, withText: boolean): string | null {
-  if (!webPage(tab)) return null;
-  if (!withText) return 'Only this page’s address goes.';
-  if (signInAddress(tab.url)) return 'Sign-in pages are never read. Only the address goes.';
-  if (/\.pdf(?:[?#]|$)/i.test(new URL(tab.url).pathname)) return 'Shifting can’t read the text of a PDF. Only the address goes.';
-  if (tab.error) return 'This page didn’t load. Only its address goes.';
-  return null;
+/** How much of an open web page goes with a question, as far as its tab says. */
+function readOf(tab: InAppBrowserTab, withText: boolean): WebPageRead['read'] {
+  if (!withText) return 'LEFT_OUT';
+  if (signInAddress(tab.url)) return 'SIGN_IN';
+  if (/\.pdf(?:[?#]|$)/i.test(URL.parse(tab.url)?.pathname ?? '')) return 'PDF';
+  return tab.error ? 'NOT_LOADED' : 'WHOLE';
 }
 
+/** What a page in front sends, when it can't send its text: said before the question goes. */
+const NOTES: Partial<Record<WebPageRead['read'], string>> = {
+  LEFT_OUT: 'Only this page’s address goes.', SIGN_IN: 'Sign-in pages are never read. Only the address goes.',
+  PDF: 'Shifting can’t read the text of a PDF. Only the address goes.', NOT_LOADED: 'This page didn’t load. Only its address goes.',
+};
+
 /** A page for a task: read when Ask would read it, else only its address, as a note of this title. */
-const forTask = (tab: InAppBrowserTab, note: string): AskedPage => ({ tabId: tab.private || pageNote(tab, true) !== null ? null : tab.id, url: tab.url, note });
+const forTask = (tab: InAppBrowserTab, note: string): AskedPage => ({ tabId: tab.private || readOf(tab, true) !== 'WHOLE' ? null : tab.id, url: tab.url, note });
 
 function useBrowserModel(): { label: string; usable: boolean } | null {
   const [model, setModel] = useState<{ label: string; usable: boolean } | null>(null);
@@ -126,7 +136,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const [, setPicked] = useState(0);
   const conversation = pageConversations.get(tab.id) ?? crypto.randomUUID();
   pageConversations.set(tab.id, conversation);
-  const { view: chat, conversations, error, sending, send, stop, retry } = useAssistant(true, conversation);
+  const { view: chat, unread, conversations, error, sending, send, stop, retry, refresh } = useAssistant(true, conversation);
   const [history, setHistory] = useState(false);
   const [thisPage, setThisPage] = useState(unsent?.thisPage ?? true);
   const [extras, setExtras] = useState<string[]>(unsent?.extras ?? []);
@@ -171,6 +181,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const ticket = thisPage && front ? offered : null;
   const [omitTicket, setOmitTicket] = useState(unsent?.omitTicket ?? false);
   useEffect(() => { unsent = draft.trim() === '' ? null : { draft, extras, thisPage, omitTicket }; }, [draft, extras, thisPage, omitTicket]);
+  useEffect(() => { openBox = setDraft; return () => { openBox = null; }; }, []);
   const added = extras.map(id => tabs.find(each => each.id === id)).filter((each): each is InAppBrowserTab => each !== undefined && each.id !== tab.id);
   const asking = [...(front === null ? [] : [front]), ...added];
   const count = asking.length;
@@ -200,22 +211,36 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
     const same = JSON.stringify([conversation, question, thisPage, ...asking.map(page => page.id)]);
     if (question === '' || sending || reading.current.has(same) || !assistantOn) return;
     setPicker(null);
-    reading.current.add(same);
-    // Read now, not when Ask opened, so the question goes with the page as it is.
-    const reads = await Promise.all(asking.map(page => window.bridge.readInAppPage(page.id, page !== front || thisPage).catch((): null => null)));
-    reading.current.delete(same);
-    const jira = omitTicket ? undefined : ticketSite(ticket, reads[0]);
-    const read = reads.filter((page): page is WebPageRead => page !== null);
+    const withText = (page: InAppBrowserTab) => page !== front || thisPage;
     // Marked text can be of a page that is not in front any more. The answer may retell it, so its page counts as asked about, by its address.
     const markedOn = quote === null || !/^https?:/i.test(quote.url) ? null : withoutSecrets(quote.url);
-    if (markedOn !== null && !read.some(page => page.url === markedOn)) read.push({ url: markedOn, title: '', read: 'LEFT_OUT' });
-    const ask: AssistantAskDto = { pages: read, ...(quote === null ? {} : { quote: quote.text }), ...(jira && { jira }) };
-    if (await send(question, [], null, ask)) {
-      // Only what was sent leaves the box, which can hold other words by now. Ask can close before the answer to this send arrives.
-      if (unsent?.draft.trim() === question) unsent = null;
-      setDraft(current => current.trim() === question ? '' : current);
-      setQuote(current => current === quote ? null : current);
-    }
+    const about = (pages: AssistantPageDto[]): AssistantAskDto => ({
+      pages: markedOn === null || pages.some(page => page.url === markedOn) ? pages : [...pages, { url: markedOn, title: '', read: 'LEFT_OUT' }],
+      ...(quote === null ? {} : { quote: quote.text }),
+    });
+    // Read now, not when Ask opened, so the question goes with the page as it is.
+    const read = async (): Promise<AssistantAskDto> => {
+      const reads = await Promise.all(asking.map(page =>
+        Promise.race([window.bridge.readInAppPage(page.id, withText(page)), new Promise<never>((_, giveUp) => { setTimeout(giveUp, READ_MS); })]).catch((): null => null)));
+      const jira = omitTicket ? undefined : ticketSite(ticket, reads[0]);
+      return { ...about(reads.filter((page): page is WebPageRead => page !== null)), ...(jira && { jira }) };
+    };
+    // What its bubble says of them until then, as far as their tabs know. A private page never goes, nor one without a web address.
+    const shown = about(asking.filter(page => webPage(page) && !page.private).map(page => ({ url: withoutSecrets(page.url), title: page.title, read: readOf(page, withText(page)) })));
+    const typed = question === draft.trim();
+    if (typed) setDraft('');
+    setQuote(null);
+    reading.current.add(same);
+    const taken = await send(question, [], null, { shown, read });
+    reading.current.delete(same);
+    if (taken) return;
+    setQuote(now => now ?? quote);
+    if (!typed) return;
+    // Ask can be closed by now: the words then wait for it to open again.
+    const back = (now: string) => comeBack(question, now), box = openBox;
+    if (box === null) unsent = { draft: back(unsent?.draft ?? ''), extras, thisPage, omitTicket };
+    // At once: a letter typed before they are drawn would take their place.
+    else flushSync(() => box(back));
   };
 
   const keyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -271,7 +296,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const running = chat?.running ?? false;
   const summary = conversations.find(each => each.id === conversation);
   const title = history ? 'Earlier conversations' : summary?.title ?? 'Ask about this page';
-  const note = front === null ? null : pageNote(front, thisPage);
+  const note = front === null ? undefined : NOTES[readOf(front, thisPage)];
   const blocked = !assistantOn ? 'off' : model?.usable === false ? 'provider' : null;
   const settings = (section: 'features' | 'models') => onLeave(() => { window.location.hash = settingsRoute(section); });
 
@@ -292,7 +317,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
         <button type="button" className="ask-icon" aria-label="Close Ask" title="Close Ask (⇧⌘A)" onClick={onClose}><X size={16} aria-hidden="true" /></button>
       </div>
       {blocked !== null ? <Blocked kind={blocked} onSettings={() => settings(blocked === 'off' ? 'features' : 'models')} />
-        : history ? <Earlier conversations={conversations} current={conversation} onChoose={choose} />
+        : history ? <Earlier conversations={conversations} read={chat !== null} unread={unread} current={conversation} onRetry={refresh} onChoose={choose} />
           : <>
             <div className="ask-body">
               <div className="ask-in">
@@ -301,11 +326,11 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                   try { window.localStorage.setItem(INTRO_KEY, '1'); }
                   catch { /* it shows again next time */ }
                 }} />}
-                {items.length === 0 && !running && <Starters page={front !== null} quote={quote} onAsk={text => void submit(text)} />}
+                {chat === null && <Opening unread={unread} line onRetry={refresh} />}
+                {chat !== null && items.length === 0 && <Starters page={front !== null} quote={quote} onAsk={text => void submit(text)} />}
                 {/* The page in front leads: the same address can be open in another space too, signed in as somebody else. */}
                 <Talk items={items} running={running} waiting={chat?.waiting ?? []} steps={chat?.steps ?? []} log={chat?.log ?? []} conversation={conversation} tabs={[tab, ...tabs]} onLeave={onLeave}
                   starting={starting} onStartTask={startTask} onRetry={retry} onSettings={() => settings('models')} />
-                {error !== null && <p className="ask-error" role="alert">{error}</p>}
               </div>
             </div>
             <div className="ask-foot">
@@ -336,6 +361,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
               {quote !== null && <div className="ask-quote"><Quote size={14} aria-hidden="true" /><span className="ask-grow ask-clamp">{quote.text}</span>
                 <button type="button" className="ask-x" aria-label="Remove the selected text" title="Remove the selected text" onClick={() => setQuote(null)}>
                   <X size={14} aria-hidden="true" /></button></div>}
+              {error !== null && <p className="ask-error" role="alert">{error}</p>}
               <Composer variant="thin" inputRef={input} aria-label="Your question" autoFocus value={draft} disabled={!assistantOn}
                 placeholder={items.length > 0 ? 'Ask a follow-up' : front === null ? 'Ask, or type @ to add open pages' : 'Ask about this page'}
                 onChange={event => change(event.target.value)} onKeyDown={keyDown} onSubmit={() => void submit(draft)} submitEnabled={draft.trim() !== '' && !sending}
@@ -354,7 +380,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                     {added.map(each => <ContextChip key={each.id} icon={<PageIcon tab={each} />} name={pageName(each)} title={each.url} removeLabel={`Remove ${pageName(each)}`}
                       onRemove={() => setExtras(current => current.filter(id => id !== each.id))} />)}
                   </div>}
-                  {note !== null && <div className="ask-note" role="note">{thisPage ? <Lock size={14} aria-hidden="true" /> : <Globe size={14} aria-hidden="true" />}
+                  {note !== undefined && <div className="ask-note" role="note">{thisPage ? <Lock size={14} aria-hidden="true" /> : <Globe size={14} aria-hidden="true" />}
                     <span className="ask-grow">{note}</span>
                     {!thisPage && <button type="button" className="ask-link" onClick={() => setThisPage(true)}>Add page text</button>}</div>}
                 </>}
@@ -498,16 +524,14 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
       <button type="button" className="ask-link" onClick={() => onLeave(() => openAssistant({ conversation }))}>Open in the Assistant</button></div>;
   });
   const asked = items.findLast(item => item.kind === 'USER' && !waiting.includes(item.id));
+  // The pages a question is about are read before it goes.
+  const reading = asked !== undefined && onItsWay(asked) ? asked.ask?.pages.filter(page => page.read === 'WHOLE').length ?? 0 : 0;
   return <div className="ask-talk" onClickCapture={openLink}>
     {nodes}
     {running && <div className="ask-answer"><BotFace who="assistant" /><div className="ask-who">Assistant</div>
-      <div className="ask-steps" role="status">
-        {steps.map(step => <span key={step} className="ask-step"><Check size={14} className="ask-ok" aria-hidden="true" />{step}</span>)}
-        <span className="ask-step"><Spinner />{log.at(-1)?.kind === 'WRITING' ? 'Writing the answer' : 'Thinking'}
-          {/* The conversation is read every second while a reply runs, which redraws this too. */}
-          {asked !== undefined && <span className="ask-time" aria-hidden="true">{stopwatch(Math.max(0, Math.floor((Date.now() - Date.parse(asked.at)) / 1000)))}</span>}</span>
-      </div>
-      {log.length > 0 && <Log lines={log} />}</div>}
+      {/* Each question has a clock of its own, also one that waited in line. */}
+      <Replying key={asked?.key} steps={steps} log={log} asked={items.at(-1)?.kind === 'FAILURE' ? null : asked?.at ?? null}
+        now={reading === 0 ? undefined : `Reading ${reading === 1 ? 'the page' : `${reading} pages`}`}>{log.length > 0 && <Log lines={log} />}</Replying></div>}
   </div>;
 }
 
@@ -561,7 +585,9 @@ function dayOf(iso: string): string {
 }
 
 /** Earlier conversations, the ones about pages first to hand; the Assistant keeps the same ones. */
-function Earlier({ conversations, current, onChoose }: { conversations: AssistantSummaryDto[]; current: string; onChoose: (id: string) => void }) {
+function Earlier({ conversations, read, unread, current, onRetry, onChoose }: {
+  conversations: AssistantSummaryDto[]; read: boolean; unread: string | null; current: string; onRetry: () => unknown; onChoose: (id: string) => void;
+}) {
   const [all, setAll] = useState(false);
   const [search, setSearch] = useState('');
   const shown = conversations.filter(each => (all || each.page) && `${each.title} ${each.page?.url ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()));
@@ -588,7 +614,8 @@ function Earlier({ conversations, current, onChoose }: { conversations: Assistan
           <span className="ask-time">{new Date(each.updatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
         </button>)}
       </div>)}
-      {shown.length === 0 && <p className="ask-sub ask-none">{all ? 'No conversations yet.' : 'No conversations about pages yet.'}</p>}
+      {shown.length === 0 && (read ? <p className="ask-sub ask-none">{search.trim() !== '' ? 'No matching conversations.' : all ? 'No conversations yet.' : 'No conversations about pages yet.'}</p>
+        : unread === null ? <Loading>Loading conversations…</Loading> : <Failure line title="Couldn’t load your conversations" why={unread} onRetry={onRetry} />)}
     </div>
     <p className="ask-sub ask-none">The same conversations are in the Assistant (⌘J).</p>
   </div></div>;

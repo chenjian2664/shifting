@@ -76,7 +76,7 @@ export async function run(): Promise<{ passed: true }> {
     <div style={column}>
       <Part title="Ask the Assistant"><div className="home-chat" style={{ display: 'grid', gap: 16 }}><Transcript conversation="talk" chat={{ assessing: 0, id: 'talk', model: null, running: false, waiting: [], rows: {},
         items: [said('1', 'USER', 'What changed in the retry work since Friday?'), said('2', 'REPLY', 'Two things. The wait is capped at 30 seconds, and kenji-mori opened a draft for the docs. Nothing waits for you.'),
-          said('3', 'USER', 'Start the cache task then.'), said('4', 'REPLY', 'Started “Cache the mirror list” in harbor/mirror.')] }} notices={[]} chatEnabled turns typing onShow={nothing} onOpenReceipt={nothing} onSettings={nothing}
+          said('3', 'USER', 'Start the cache task then.'), said('4', 'REPLY', 'Started “Cache the mirror list” in harbor/mirror.')] }} notices={[]} chatEnabled turns onShow={nothing} onOpenReceipt={nothing} onSettings={nothing}
       onRetry={nothing} onRefresh={nothing} onAnswered={nothing} onOpenNotice={nothing} onClearNotice={nothing} onFailure={nothing} /></div></Part>
       <Part title="What was handled for you"><div className="handled" style={{ margin: -16 }}><AssistantRows now={NOW} day={{ did: [did('a', 48, 'Answered the dev agent: keep the old flag', 'You said so on #455.', true), did('b', 65, 'Merged #482 after the checks passed', 'Auto-merge is on.', false)],
         quiet: [bot(482), bot(491), bot(495)] }} /></div></Part>

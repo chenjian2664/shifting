@@ -376,7 +376,7 @@ async function givesTheWordsBack(): Promise<void> {
     changeInput(box(), 'and tell Dana');
     box().setSelectionRange(3, 3);
     go('Shifting is not connected.');
-    await until(() => box().value === 'Move my 2 pm\nand tell Dana', `Not taken, the words come back before what was written meanwhile: ${box().value}`);
+    await until(() => box().value === 'Move my 2 pm\n\nand tell Dana', `Not taken, the words come back before what was written meanwhile: ${box().value}`);
     assert(box().selectionStart === box().value.length && document.activeElement === box(), 'The caret stands after them');
     assert(reason() === 'Shifting is not connected.', `The reason stands above the box: ${reason()}`);
 
@@ -384,9 +384,10 @@ async function givesTheWordsBack(): Promise<void> {
     go = page.hold();
     await page.key('Enter');
     await until(() => page.calls.length === 2, 'Return sends them again');
+    assert(box().value === '' && [...page.host.querySelectorAll('.agt-user__bubble')].map(each => each.textContent).join('|') === 'Move my 2 pm', 'They stand in the conversation, and no longer in the box');
     assert(page.calls[0] === page.calls[1], `to the same conversation, as the same message: ${page.calls.join(' ')}`);
     go();
-    await until(() => box().value === '' && reason() === null, 'Taken, they leave the box and the reason goes');
+    await until(() => box().value === '' && reason() === null, 'Taken, the box stays empty and the reason goes');
 
     button('Back', page.host).click();
     await settle();

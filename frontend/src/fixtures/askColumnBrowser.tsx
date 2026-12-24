@@ -56,6 +56,8 @@ function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] 
   const sent: { conversation: string; text: string; ask?: AssistantAskDto }[] = [];
   const actions: string[] = [];
   const tasks: { draft: string; pages: AskedPage[] }[] = [];
+  /** What a page's text waits for, why a question is turned away, and why nothing can be read. */
+  const net = { page: Promise.resolve(), refusal: null as string | null, failing: null as string | null };
   let view: AssistantViewDto = { id: '', model: null, running: false, waiting: [], items: [], rows: {}, assessing: 0, steps: [], readsPages: false };
   const tabs = [front, CI, SSO];
   const settings = {
@@ -80,17 +82,19 @@ function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] 
     getModelSettings: async () => settings,
     readInAppPage: async (id, withText) => {
       reads.push([id, withText]);
+      await net.page;
       const page = tabs.find(each => each.id === id) ?? front;
       const read: WebPageRead = withText ? { url: page.url, title: page.title, read: 'WHOLE', text: `${page.title} text` } : { url: page.url, title: page.title, read: 'LEFT_OUT' };
       return read;
     },
-    getAssistantConversation: async id => ({ ...view, id }),
+    getAssistantConversation: async id => { if (net.failing !== null) throw new Error(net.failing); return { ...view, id }; },
     listAssistantConversations: async () => summaries,
-    sendAssistantMessage: async (conversation, text, _visible, _onScreen, _key, _shared, ask) => {
+    sendAssistantMessage: async (conversation, text, _visible, _onScreen, key, _shared, ask) => {
+      if (net.refusal !== null) throw new Error(net.refusal);
       sent.push({ conversation, text, ask });
       const saved = ask?.jira ? { ...ask, jira: { ...ask.jira, issueId: jiraIssue.id, key: jiraIssue.key } } : ask;
-      const user = item('USER', text, { ask: saved ?? null, id: `u${sent.length}` });
-      view = { ...view, id: conversation, running: true, steps: ['Read this page'], items: [...view.items, user] };
+      const user = item('USER', text, { ask: saved ?? null, id: `u${sent.length}`, key });
+      view = { ...view, id: conversation, running: true, steps: ['Read this page'], waiting: view.running ? [...view.waiting, user.id] : [], items: [...view.items, user] };
       return { itemId: user.id };
     },
     stopAssistant: async () => { actions.push('stop'); },
@@ -110,17 +114,21 @@ function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] 
   };
   render();
   return {
-    reads, sent, actions, tasks, tabs, render, dispose: fixture.dispose,
+    reads, sent, actions, tasks, tabs, net, render, dispose: fixture.dispose,
     mounted: () => mounted,
     width: () => bounds?.width ?? 0,
     ask: (ask: Parameters<typeof askRequested>[0]) => askRequested(ask),
     log: (log: AssistantLogLineDto[]) => { view = { ...view, log }; },
-    answer: (reply: AssistantItemDto) => { view = { ...view, running: false, steps: [], log: [], items: [...view.items, reply] }; },
+    answer: (reply: AssistantItemDto) => { view = { ...view, running: false, waiting: [], steps: [], log: [], items: [...view.items, reply] }; },
+    /** The question being answered went that long ago; then it has its answer, and the one in line has its turn. */
+    since: (milliseconds: number) => { view = { ...view, items: view.items.map(each => view.waiting.includes(each.id) ? each : { ...each, at: new Date(Date.now() - milliseconds).toISOString() }) }; },
+    goOn: (reply: AssistantItemDto) => { view = { ...view, waiting: [], items: [...view.items, reply] }; },
   };
 }
 
 const column = () => document.querySelector<HTMLElement>('aside[aria-label="Ask about this page"]');
 const question = () => element<HTMLTextAreaElement>('[aria-label="Your question"]');
+const bubbles = () => [...document.querySelectorAll('.ask-bubble > span:last-child')].map(each => each.textContent).join('|');
 const press = (target: EventTarget, key: string, init: KeyboardEventInit = {}) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
 
@@ -185,12 +193,12 @@ async function asksAboutPages() {
     assert(ask?.pages.map(each => each.url).join(' ') === `${DOCS.url} ${CI.url}` && ask.quote === QUOTE, `The question carries its pages and quote: ${JSON.stringify(ask)}`);
     await until(() => document.querySelector('.ask-quote') === null && question().value === '', 'Sending clears the question and the quote');
     assert([...document.querySelectorAll('.ctx-chip')].length === 2, 'The chips stay for a follow-up');
-    await until(() => document.querySelector('.ask-steps')?.textContent?.includes('Thinking') === true && document.body.textContent?.includes('Read this page') === true, 'The reply shows what it reads');
+    await until(() => document.querySelector('.assistant-replying')?.textContent?.includes('Thinking') === true && document.body.textContent?.includes('Read this page') === true, 'The reply shows what it reads');
     assert(document.querySelector('.ask-log') === null, 'With nothing to show yet there is no log');
     browser.log([{ kind: 'CALLED', text: 'assistant_context kind=lookup ref=pr:owner/repo#123' }, ...Array.from({ length: 12 }, (_, index) => ({ kind: 'CALLED' as const, text: `call ${index}` })),
       { kind: 'WRITING', text: 'Yes, after #123' }]);
     await until(() => document.querySelector('.ask-log')?.textContent?.includes('ref=pr:owner/repo#123') === true, 'The log shows each call with what it was given');
-    assert(document.querySelector('.ask-steps')?.textContent?.includes('Writing the answer') === true, 'Once words come, it is writing');
+    assert(document.querySelector('.assistant-replying')?.textContent?.includes('Writing the answer') === true, 'Once words come, it is writing');
     const log = element('.ask-log').getBoundingClientRect();
     const newest = element('.ask-log__line:last-child').getBoundingClientRect();
     assert(log.height <= 124 && newest.bottom <= log.bottom && newest.top >= log.top, `The log stays small, on its newest line: ${log.height}`);
@@ -356,6 +364,7 @@ async function emptiesOnlyWhatItSent() {
     await settle();
     press(question(), 'Enter');
     await until(() => browser.sent.length === 2 && question().value === '', 'Another question goes meanwhile');
+    await until(() => bubbles() === 'Summarize this page|Who wrote it?|Why does it stop?', `Both stand there: ${bubbles()}`);
     changeInput(question(), 'Why does it stop? Since when?');
     await settle();
     slow.resolve({ url: DOCS.url, title: DOCS.title, read: 'WHOLE', text: 'Text' });
@@ -671,6 +680,123 @@ async function goesWhereItSays() {
   }
 }
 
+async function showsTheQuestionWhileItGoes() {
+  window.localStorage.setItem('shifting.browser.askIntroduced', '1');
+  const browser = mount();
+  try {
+    await openAsk();
+    const page = Promise.withResolvers<void>();
+    browser.net.page = page.promise;
+    changeInput(question(), 'Can we tag today?');
+    press(question(), 'Enter');
+    await until(() => browser.reads.length === 1, 'The page is read first');
+    assert(bubbles() === 'Can we tag today?' && question().value === '' && browser.sent.length === 0, `Its words stand there meanwhile: ${bubbles()}`);
+    assert(document.querySelector('.ask-qchips .ask-mini')?.textContent === 'Release checklist' && document.querySelector('.ask-bq')?.textContent === QUOTE, 'With what goes along');
+    assert(document.querySelector('.assistant-replying__now')?.textContent?.startsWith('Reading the page') === true, 'And it says what it is at');
+    press(question(), 'Enter');
+    page.resolve();
+    await until(() => browser.sent.length > 0, 'Then it goes');
+    await until(() => document.querySelector('.assistant-replying__now')?.textContent?.startsWith('Thinking') === true, 'And is thought about');
+    assert(Number(browser.sent.length) === 1 && bubbles() === 'Can we tag today?', `Once: ${bubbles()}`);
+
+    // A question that can't go waits in the box again, also when Ask was closed meanwhile.
+    browser.net.refusal = 'The backend is busy';
+    changeInput(question(), 'And tomorrow?');
+    press(question(), 'Enter');
+    await until(() => document.querySelector('.ask-error')?.textContent === 'The backend is busy', 'It says why');
+    assert(question().value === 'And tomorrow?' && bubbles() === 'Can we tag today?', `Its words are back: ${question().value}`);
+    const slow = Promise.withResolvers<void>();
+    browser.net.page = slow.promise;
+    press(question(), 'Enter');
+    await until(() => browser.reads.length === 3, 'Once more');
+    button('Close Ask').click();
+    await until(() => column() === null, 'Ask closes');
+    slow.resolve();
+    await settle();
+    await openAsk();
+    await until(() => question().value === 'And tomorrow?', `They wait for it to open again: ${question().value}`);
+    const slower = Promise.withResolvers<void>();
+    browser.net.page = slower.promise;
+    press(question(), 'Enter');
+    await until(() => browser.reads.length === 4, 'And once more');
+    await closeAsk();
+    await openAsk();
+    assert(question().value === '' && bubbles() === 'Can we tag today?|And tomorrow?', `Opened anew, it stands there on its way: ${bubbles()}`);
+    slower.resolve();
+    await until(() => question().value === 'And tomorrow?', `And its words come back to this box: ${question().value}`);
+
+    const last = Promise.withResolvers<void>();
+    browser.net.page = last.promise;
+    press(question(), 'Enter');
+    await until(() => browser.reads.length === 5 && question().value === '', 'And a last time');
+    last.resolve();
+    for (let turn = 0; turn < 100 && question().value === ''; turn++) await null;
+    changeInput(question(), `${question().value}!`);
+    await settle();
+    assert(question().value === 'And tomorrow?!', `A letter typed in the moment they come back takes nothing away: ${question().value}`);
+  }
+  finally {
+    if (column() !== null) changeInput(question(), '');
+    await settle();
+    browser.dispose();
+  }
+}
+
+async function stopsBeforeItWent() {
+  window.localStorage.setItem('shifting.browser.askIntroduced', '1');
+  selection = QUOTE;
+  const browser = mount();
+  const page = Promise.withResolvers<void>();
+  try {
+    await openAsk();
+    browser.net.page = page.promise;
+    changeInput(question(), 'Can we tag today?');
+    press(question(), 'Enter');
+    await until(() => browser.reads.length === 1, 'Its page is read, which takes long');
+    button('Stop this reply').click();
+    await until(() => bubbles() === '', `Stop lets go of it at once: ${bubbles()}`);
+    assert(question().value === 'Can we tag today?' && document.querySelector('.ask-quote')?.textContent === QUOTE && document.querySelector('.ask-error') === null,
+      `It was never asked, so its words and what was marked are in the box again: ${question().value}`);
+    browser.net.page = Promise.resolve();
+    press(question(), 'Enter');
+    await until(() => browser.sent.length === 1, 'The same words can be asked again');
+    const stops = browser.actions.length;
+    page.resolve();
+    await settle();
+    assert(browser.sent.length === 1 && browser.actions.length === stops, `The first one neither goes after all nor stops the second: ${browser.actions.join()}`);
+  }
+  finally {
+    if (column() !== null) changeInput(question(), '');
+    await settle();
+    browser.dispose();
+  }
+}
+
+async function countsForEachQuestion() {
+  window.localStorage.setItem('shifting.browser.askIntroduced', '1');
+  const browser = mount();
+  const clock = () => document.querySelector('.assistant-replying__time')?.textContent;
+  try {
+    await openAsk();
+    changeInput(question(), 'Can we tag today?');
+    press(question(), 'Enter');
+    await until(() => browser.sent.length === 1, 'A question');
+    browser.since(75_000);
+    button('Close Ask').click();
+    await until(() => column() === null, 'Ask closes');
+    await openAsk();
+    await until(() => clock()?.startsWith('1:1') === true, `It counts from when it was asked: ${clock()}`);
+    changeInput(question(), 'And tomorrow?');
+    press(question(), 'Enter');
+    await until(() => browser.sent.length === 2, 'Another one');
+    assert(clock()?.startsWith('1:1') === true, `Waits in line: ${clock()}`);
+    browser.goOn(item('REPLY', 'Yes, today.'));
+    await until(() => document.querySelector('.ask-text')?.textContent === 'Yes, today.', 'The first has its answer');
+    assert(clock()?.startsWith('0:0') === true, `The next one has a clock of its own: ${clock()}`);
+  }
+  finally { browser.dispose(); }
+}
+
 async function asksAboutJira() {
   const front = tab('ticket', jiraIssue.url, jiraIssue.title);
   const browser = mount({ front });
@@ -929,6 +1055,10 @@ async function listsEarlierConversations() {
     assert(!document.body.textContent?.includes('Draft the announcement'), 'About pages leaves the others out');
     button('All').click();
     await until(() => document.body.textContent?.includes('Draft the announcement') === true, 'All lists every conversation');
+    changeInput(element<HTMLInputElement>('.ask-search input'), 'nowhere');
+    await until(() => document.querySelector('.ask-history .ask-none')?.textContent === 'No matching conversations.', 'A search without a match doesn’t say that there are none');
+    changeInput(element<HTMLInputElement>('.ask-search input'), '');
+    await until(() => document.querySelector('.ask-hrow') !== null, 'They are back');
     [...document.querySelectorAll<HTMLButtonElement>('.ask-hrow')].find(row => row.textContent?.includes('Release checklist summary'))?.click();
     await until(() => document.querySelector('.ask-title')?.textContent === 'Release checklist summary', 'Choosing one shows it');
     browser.render(CI);
@@ -937,6 +1067,17 @@ async function listsEarlierConversations() {
     await until(() => document.querySelector('.ask-title')?.textContent === 'Release checklist summary', 'Back on the first page, its conversation is there');
   }
   finally { browser.dispose(); }
+  const down = mount({ front: SSO });
+  down.net.failing = 'The backend is busy';
+  try {
+    await openAsk();
+    button('Earlier conversations').click();
+    await until(() => document.querySelector('.ask-history .slate-state')?.textContent === 'Couldn’t load your conversationsThe backend is busyTry again', 'Conversations that can’t be read say why');
+    down.net.failing = null;
+    button('Try again').click();
+    await until(() => document.querySelector('.ask-history .ask-none')?.textContent === 'No conversations about pages yet.', 'Only then is none called none');
+  }
+  finally { down.dispose(); }
 }
 
 export const run = () => runScenarios([
@@ -949,6 +1090,9 @@ export const run = () => runScenarios([
   ['What Ask hands over joins the new task’s box in the app, with the page’s text and links', joinsTheNewTaskBox],
   ['The new task’s box shows whatever stood before it, and keeps what was not sent', showsTheBoxAndKeepsIt],
   ['The page menu and the picker name where a page goes now, and a refused start says why', goesWhereItSays],
+  ['A question stands there while its pages are read, and comes back when it can’t go', showsTheQuestionWhileItGoes],
+  ['Stop lets go of a question whose pages are still being read', stopsBeforeItWent],
+  ['Each question has a clock of its own', countsForEachQuestion],
   ['A connected Jira page can include its ticket and open a task from the answered question', asksAboutJira],
   ['Leaving This page out sends the address; pages that can\'t be read say so', leavesThePageOut],
   ['Too narrow for both, Ask takes the page area until Back to page', takesThePageAreaWhenNarrow],

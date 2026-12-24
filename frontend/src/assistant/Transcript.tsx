@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, Spinner } from '@shifting/ui/slate';
-import { Fragment, createContext, useContext, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Fragment, createContext, useContext, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { AlarmClock, ArrowDown, ArrowUpRight, Ban, CalendarCheck, CalendarClock, CalendarPlus, CheckCheck, CircleCheck, CircleDot, Clock, Crosshair, EyeOff, Flag, GitBranch, GitCompareArrows, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListEnd, ListPlus, Mail, MessageSquare, MessageSquarePlus, MessageSquareReply, Pencil, Play, RefreshCw, RotateCw, ScrollText, Send, ShieldCheck, SquareLibrary, SquarePlus, Tag, TriangleAlert, Undo2, UserPlus, Wrench, type LucideIcon } from 'lucide-react';
 import BotFace from '../BotFace';
 import { errorMessage } from '../errorMessage';
@@ -36,6 +36,8 @@ import StandardsOfferCard from './StandardsOfferCard';
 import { DurableReportCard, ResultCard, type CardHost } from './ResultCards';
 import { inDecision, laneOf, type ResultDigest } from './results';
 import { answeredOffers, createdDrafts, endedTurns, inAnswerOrder, linkRefs, refFromHref, reportActivity } from './model';
+import Replying from './Replying';
+import { onItsWay } from './useAssistant';
 import { approvePull, closePull, mergePull, type PullAction } from './pullActions';
 
 /**
@@ -53,13 +55,13 @@ function shownItems(items: AssistantItemDto[], notices: AppNotice[]): AssistantI
  * its actions did, and what the tasks it started raised. Links in a reply open where their item's work lives.
  */
 /** Work in progress as Slate draws it: a spinner and the running light across its word. */
-export function Working({ label, className = 'assistant-typing' }: { label: string; className?: string }) {
-  return <span className={className} role="status">
+export function Working({ label }: { label: string }) {
+  return <span className="assistant-typing" role="status">
     <Spinner /><span className="slate-shimmer">{label}</span>
   </span>;
 }
 
-export default function Transcript({ conversation, chat, notices, chatEnabled, turns = false, typing = false, onShow, onOpenReceipt, onSettings, onRetry, onRefresh,
+export default function Transcript({ conversation, chat, notices, chatEnabled, turns = false, onShow, onOpenReceipt, onSettings, onRetry, onRefresh,
   onAnswered, onOpenNotice, onClearNotice, onFailure }: {
   conversation: string;
   /** The conversation as last read. */
@@ -69,8 +71,6 @@ export default function Transcript({ conversation, chat, notices, chatEnabled, t
   chatEnabled: boolean;
   /** Each turn of the Assistant's beside one sparkle tile, the user's own words standing alone, as a conversation window or page draws it. */
   turns?: boolean;
-  /** The Assistant writing shows as three dots, as the design draws it, rather than as "Thinking". */
-  typing?: boolean;
   onShow: (target: AgendaTargetDto) => void;
   onOpenReceipt: (receipt: AssistantReceiptDto) => void;
   onSettings: (section: SettingsSection) => void;
@@ -83,10 +83,12 @@ export default function Transcript({ conversation, chat, notices, chatEnabled, t
 }) {
   const items = chat?.items ?? [];
   const running = chat?.running ?? false;
+  // What was there when the conversation opened is simply there; an answer that arrives in front of the reader fades in.
+  const [early] = useState(() => new Set(items.map(item => item.id)));
   const waitingIds = new Set(chat?.waiting ?? []);
   const shown = shownItems(items, notices);
   // A receipt a card's button left after a failed reply, or a task's report, does not end that exchange, so Retry stays on the failure.
-  const lastExchange = shown.findLast(item => item.kind !== 'RECEIPT' && item.kind !== 'REPORT')?.id;
+  const lastExchange = shown.findLast(item => item.kind !== 'RECEIPT' && item.kind !== 'REPORT');
   const ended = endedTurns(items);
   const targets: Record<string, AgendaTargetDto> = {};
   for (const item of items) Object.assign(targets, item.targets);
@@ -147,17 +149,16 @@ export default function Transcript({ conversation, chat, notices, chatEnabled, t
       onUndo={item.key?.startsWith(REMINDER_KEY) === true && !undone.has(item.key.slice(REMINDER_KEY.length)) ? () => undoReminder(item) : undefined} />
     : item.kind === 'REPORT'
       ? reportEntry(item)
-      : <Entry key={item.id} item={item} waiting={waitingIds.has(item.id)} rows={chat?.rows ?? {}} drafts={drafts} offersAnswered={offersAnswered} model={chat?.model ?? null}
-        retryable={chatEnabled && !running && item.id === lastExchange} onRetry={onRetry} onSettings={onSettings} onOpen={onShow} onComplete={completeTask}
+      : <Entry key={item.id} item={item} fresh={!early.has(item.id)} waiting={waitingIds.has(item.id)} rows={chat?.rows ?? {}} drafts={drafts} offersAnswered={offersAnswered} model={chat?.model ?? null}
+        retryable={chatEnabled && !running && item === lastExchange} onRetry={onRetry} onSettings={onSettings} onOpen={onShow} onComplete={completeTask}
         onPull={actOnPull} onRefresh={onRefresh} />);
-  // Thinking stands under the message being answered, above any still waiting in line.
+  // What the reply does stands under the message being answered, above any still waiting in line.
   const waitingFrom = shown.findIndex(item => waitingIds.has(item.id));
   const said = shown.map(item => item.kind !== 'USER');
   if (running) {
     const at = waitingFrom === -1 ? entries.length : waitingFrom;
-    entries.splice(at, 0, typing
-      ? <Working key="thinking" label="Writing" />
-      : <Working key="thinking" label="Thinking" className="assistant-thinking" />);
+    entries.splice(at, 0, <Replying key="replying" steps={chat?.steps ?? []} log={chat?.log ?? []}
+      asked={lastExchange?.kind === 'FAILURE' ? null : shown.slice(0, at).findLast(item => item.kind === 'USER')?.at ?? null} />);
     said.splice(at, 0, true);
   }
   if (!turns) return <div className="assistant-talk" onClickCapture={openLink} onAuxClickCapture={openLink}>{entries}</div>;
@@ -179,8 +180,10 @@ export default function Transcript({ conversation, chat, notices, chatEnabled, t
   );
 }
 
-function Entry({ item, waiting, rows, drafts, offersAnswered, model, retryable, onRetry, onSettings, onOpen, onComplete, onPull, onRefresh }: {
+function Entry({ item, fresh, waiting, rows, drafts, offersAnswered, model, retryable, onRetry, onSettings, onOpen, onComplete, onPull, onRefresh }: {
   item: AssistantItemDto;
+  /** It came while the conversation was open. */
+  fresh: boolean;
   /** A message still in line behind the reply being written. */
   waiting: boolean;
   rows: Record<string, AssistantRowDto>;
@@ -202,12 +205,13 @@ function Entry({ item, waiting, rows, drafts, offersAnswered, model, retryable, 
     return <>
       <div className="assistant-time">{clockTime(item.at)}</div>
       <div className={`agt-user${waiting ? ' is-waiting' : ''}`}><div className="agt-user__bubble" title={`Sent at ${clockTime(item.at)}`}>
-        <FileChips files={sentFiles(item.files)} /><PickedText text={item.text} /></div></div>
+        <FileChips files={sentFiles(item.files)} /><PickedText text={item.text} /></div>
+        {onItsWay(item) && !waiting && <span className={`assistant-sending${item.target != null ? ' is-lower' : ''}`} role="status"><Clock size={12} aria-hidden="true" />Sending</span>}</div>
       {item.target != null && <div className="assistant-waiting-note is-pointed" title="What the message was about"><Crosshair size={12} aria-hidden="true" />{item.target.label}</div>}
       {waiting && <div className="assistant-waiting-note"><Clock size={12} aria-hidden="true" />Answers after the current reply</div>}
     </>;
   }
-  if (item.kind === 'REPLY') return <div className="assistant-reply">{renderMarkdown(linkRefs(item.text, item.targets))}</div>;
+  if (item.kind === 'REPLY') return <div className={`assistant-reply${fresh ? ' is-fresh' : ''}`}>{renderMarkdown(linkRefs(item.text, item.targets))}</div>;
   if (item.kind === 'LIST') return <AssistantList item={item} rows={rows} onOpen={onOpen} onComplete={onComplete} onPull={onPull} />;
   if (item.kind === 'DRAFT') return <DraftCard item={item} created={item.draft !== null && drafts.has(item.draft.workItemId)} onCreated={onRefresh} onOpen={onOpen} />;
   if (item.kind === 'TASK_DRAFT') return <TaskDraftCard item={item} started={item.taskDraft != null && drafts.has(item.taskDraft.taskId)} onStarted={onRefresh} />;

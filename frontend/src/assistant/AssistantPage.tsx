@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { Spinner } from '@shifting/ui/slate';
+import { Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { CircleCheck, Globe, History, MessageCircleQuestion, Search, SquarePen, TriangleAlert } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import BotFace from '../BotFace';
@@ -27,9 +27,10 @@ import type { AppNotice } from '../notices/contracts';
 import { settingsRoute } from '../settings/routes';
 import { useHash } from '../useHash';
 import type { AgendaTargetDto, AssistantItemDto, AssistantSummaryDto } from '../types';
-import { CONVERSATIONS_ROUTE, conversationFromRoute, conversationRoute, localDay, newShortcut } from './model';
+import { CONVERSATIONS_ROUTE, comeBack, conversationFromRoute, conversationRoute, localDay, newShortcut } from './model';
 import { dropFiles, useMessageFiles, type MessageFile } from './MessageFiles';
 import { openReceipt } from './openReceipt';
+import { Opening } from './Replying';
 import Transcript from './Transcript';
 import { useAssistant } from './useAssistant';
 import '../css/assistant.css';
@@ -55,7 +56,7 @@ export default function AssistantPage({ notices, chatEnabled }: { notices: AppNo
  * them with where each stands now.
  */
 function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: AppNotice[]; chatEnabled: boolean }) {
-  const { view: chat, conversations, error, sending, busy, send, stop, retry, refresh } = useAssistant(true, id);
+  const { view: chat, unread, conversations, error, sending, busy, send, stop, retry, refresh } = useAssistant(true, id);
   const [draft, setDraft] = useState('');
   const [failure, setFailure] = useState<string | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
@@ -72,7 +73,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
   const running = chat?.running ?? false;
   // A card answered here leaves at once; the notice itself goes on the next read.
   const waiting = notices.filter(notice => !answered.has(notice.id));
-  const title = conversations.find(each => each.id === id)?.title ?? items.find(item => item.kind === 'USER')?.text ?? 'New conversation';
+  const title = conversations.find(each => each.id === id)?.title ?? items.find(item => item.kind === 'USER')?.text ?? (chat === null ? null : 'New conversation');
   const started = startedTasks(items);
   // The first words start the conversation; the rest answer it.
   const shape = items.length === 0 ? 'fat' : 'thin';
@@ -96,11 +97,12 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
   const submit = () => {
     const text = draft.trim();
     if (!chatEnabled || text === '' || sending) return;
+    setDraft('');
+    setFiles([]);
     void send(text, [], null, undefined, undefined, undefined, files).then(sent => {
-      if (!sent) return;
-      setDraft(current => current.trim() === text ? '' : current);
-      dropFiles(files);
-      setFiles(now => now.filter(file => !files.includes(file)));
+      if (sent) { dropFiles(files); return; }
+      setDraft(now => comeBack(text, now));
+      setFiles(now => [...files, ...now]);
     });
   };
 
@@ -108,8 +110,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
     <div className="assistant-page" onKeyDown={newOnShortcut}>
       <header className="assistant-page__head">
         <BotFace who="assistant" />
-        <h1 className="assistant-page__title" title={title}>{title}</h1>
-        {busy && <span className="assistant-zoom__status"><Spinner size={12} />Running</span>}
+        {title !== null && <h1 className="assistant-page__title" title={title}>{title}</h1>}
         <span className="assistant-spacer" />
         <a className="assistant-page__link" href={CONVERSATIONS_ROUTE}><History size={14} aria-hidden="true" />All conversations</a>
         <IconButton label="New conversation" title="New conversation (⌘N)" onClick={startNew}><SquarePen size={16} aria-hidden="true" /></IconButton>
@@ -118,11 +119,11 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
         <section className="assistant-page__main" aria-label="Conversation">
           <div ref={scroller} className="assistant-page__scroll">
             <div className="assistant-page__log" role="log" aria-label="Conversation">
-              {items.length === 0
-                ? <p className="assistant-page__empty">Ask a question or describe a task.</p>
-                : <Transcript conversation={id} chat={chat} notices={waiting} chatEnabled={chatEnabled} turns typing onShow={openTarget} onOpenReceipt={openReceipt}
+              {chat === null ? <Opening unread={unread} onRetry={refresh} />
+                : items.length === 0 ? <p className="assistant-page__empty">Ask a question or describe a task.</p>
+                : <Transcript conversation={id} chat={chat} notices={waiting} chatEnabled={chatEnabled} turns onShow={openTarget} onOpenReceipt={openReceipt}
                   onSettings={section => { window.location.hash = settingsRoute(section); }} onRetry={retry} onRefresh={refresh}
-                  onAnswered={noticeId => { setAnswered(current => new Set(current).add(noticeId)); refresh(); }}
+                  onAnswered={noticeId => { setAnswered(current => new Set(current).add(noticeId)); void refresh(); }}
                   onOpenNotice={noticeId => act(window.bridge.openAppNotice(noticeId), 'Unable to open this task.')}
                   onClearNotice={noticeId => act(window.bridge.removeAppNotice(noticeId), 'Unable to clear this notice.')}
                   onFailure={setFailure} />}
@@ -144,7 +145,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
         <aside className="assistant-page__side" aria-label="Started here">
           <h2 className="assistant-page__side-title">Started here</h2>
           {started.length === 0
-            ? <p className="assistant-page__side-empty">No tasks started in this conversation.</p>
+            ? chat !== null && <p className="assistant-page__side-empty">No tasks started in this conversation.</p>
             : started.map(({ item, target }) => {
               const task = tasks.find(each => each.targetId === target.id);
               const state = taskState(task);
@@ -203,7 +204,7 @@ function byDay(conversations: AssistantSummaryDto[]): { label: string; rows: Ass
 function ConversationList() {
   // A conversation nobody wrote in yet reads as empty, so the list comes with the hook's own read of one, which New then opens.
   const [fresh] = useState(() => crypto.randomUUID());
-  const { conversations } = useAssistant(true, fresh);
+  const { view, unread, conversations, refresh } = useAssistant(true, fresh);
   const [query, setQuery] = useState('');
   const words = query.trim().toLowerCase();
   const groups = byDay(conversations.filter(each => words === '' || each.title.toLowerCase().includes(words)));
@@ -223,7 +224,8 @@ function ConversationList() {
       </header>
       <div className="assistant-page__scroll">
         <div className="assistant-page__list">
-          {groups.length === 0 && <div className="assistant-page__first">
+          {view === null && (unread === null ? <Loading>Loading conversations…</Loading> : <Failure title="Couldn’t load your conversations" why={unread} onRetry={refresh} />)}
+          {view !== null && groups.length === 0 && <div className="assistant-page__first">
             <p className="assistant-page__empty" role="status">{words === '' ? 'No conversations yet.' : 'No matching conversations.'}</p>
             {words === ''
               ? <a className="sh-button" href={conversationRoute(fresh)}>Start a conversation <kbd>⌘N</kbd></a>
@@ -238,7 +240,7 @@ function ConversationList() {
                     {each.running ? <Spinner /> : each.page != null ? <Globe size={14} /> : <History size={14} />}
                   </span>
                   <span className="assistant-page__row-title">{each.title}</span>
-                  <span className="assistant-page__row-time">{each.running ? 'Running' : relativeTime(each.updatedAt, { suffix: false })}</span>
+                  <span className="assistant-page__row-time">{each.running ? 'Working' : relativeTime(each.updatedAt, { suffix: false })}</span>
                 </a>
               ))}
             </section>

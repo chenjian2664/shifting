@@ -26,14 +26,15 @@ import { openTarget } from '../home/TodayList';
 import type { AppNotice } from '../notices/contracts';
 import { settingsRoute } from '../settings/routes';
 import type { AgendaTargetDto, AssistantIntent, AssistantItemDto, AssistantReceiptDto, AssistantSummaryDto, AssistantTargetDto } from '../types';
-import { CONVERSATIONS_ROUTE, SUGGESTION, arrivedOpen, conversationRoute, conversationWhen, intentChoices, matchingConversations, onOpenAssistant, refLabel,
+import { CONVERSATIONS_ROUTE, SUGGESTION, arrivedOpen, comeBack, conversationRoute, conversationWhen, intentChoices, matchingConversations, onOpenAssistant, refLabel,
   takesSuggestion } from './model';
 import { dropFiles, useMessageFiles, type MessageFile } from './MessageFiles';
 import { openReceipt } from './openReceipt';
 import PointOverlay from './PointOverlay';
 import { MAXIMUM_EXCERPT, VERBS, pointable, pointableAt, verbText, type PointTarget, type Verb } from './pointTargets';
 import type { CardHost } from './ResultCards';
-import Transcript, { Digests, Working } from './Transcript';
+import { Opening } from './Replying';
+import Transcript, { Digests } from './Transcript';
 import { useDigests } from './useDigests';
 import { useAssistant } from './useAssistant';
 import '../css/assistant.css';
@@ -109,6 +110,8 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   // Where the pointer holds the island by its grip. The place it is dragged to is kept on the island alone, so a drag draws nothing again.
   const grabbed = useRef<{ x: number; y: number } | null>(null);
   const [conversation, setConversation] = useState<string>(() => crypto.randomUUID());
+  const here = useRef(conversation);
+  here.current = conversation;
   const [draft, setDraft] = useState('');
   const [reply, setReply] = useState('');
   const [files, setFiles] = useState<readonly MessageFile[]>([]);
@@ -122,7 +125,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const [pointing, setPointing] = useState(false);
   const [target, setTarget] = useState<PointTarget | null>(null);
   // Read while the bar has the caret too, so its list has the newest conversations.
-  const { view: chat, conversations, error, sending, busy, send, stop, retry, refresh } = useAssistant(focused || open, conversation);
+  const { view: chat, unread, conversations, error, sending, busy, send, stop, retry, refresh } = useAssistant(focused || open, conversation);
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const replyInput = useRef<HTMLTextAreaElement>(null);
@@ -248,25 +251,27 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     }
   }), [takeFocus]);
 
-  // A message goes once the bar reads its conversation; its words leave their box only when they were taken.
-  useEffect(() => {
+  // A message goes once the bar reads its conversation, before anything paints, so its words are there from the first frame. The field keeps
+  // its own until they were taken, and a follow-up's words come back above what was typed since.
+  useLayoutEffect(() => {
     if (outgoing === null || outgoing.conversation !== conversation) return;
     setOutgoing(null);
     void send(outgoing.text, [], outgoing.screen, undefined, outgoing.intent, outgoing.target, outgoing.files, outgoing.lead).then(sent => {
       if (!sent) {
-        // The field comes back with the words, over the reason they did not go.
+        // The field comes back with the words, over the reason they did not go, unless the user is in another conversation by now.
         if (outgoing.from === 'bar') {
+          if (here.current !== outgoing.conversation) return;
           setOpen(false);
           setCaret(count => count + 1);
+        }
+        else {
+          setReply(now => comeBack(outgoing.text, now));
+          setReplyFiles(now => [...outgoing.files, ...now]);
         }
         return;
       }
       dropFiles(outgoing.files);
-      if (outgoing.from === 'reply') {
-        setReply('');
-        setReplyFiles([]);
-      }
-      else {
+      if (outgoing.from === 'bar') {
         setDraft('');
         setFiles([]);
         setAbout(null);
@@ -277,8 +282,9 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     });
   }, [conversation, outgoing, send]);
 
-  // The bar asks anew unless a conversation is picked to go on with; a follow-up goes from the answer's own box.
-  const ask = (intent?: AssistantIntent, into: string = crypto.randomUUID(), words?: string) => {
+  // The bar asks anew unless a conversation is picked to go on with; a follow-up goes from the answer's own box. A question that could not go
+  // is asked again where it was going, so one that did arrive is not asked twice.
+  const ask = (intent?: AssistantIntent, into: string = error !== null && items.length === 0 ? conversation : crypto.randomUUID(), words?: string) => {
     // The stored words, which keep each pick's link; the field shows only their titles. A verb sends its own words, then the typed ones.
     const text = (words ?? draft).trim();
     // The Assistant starts a task in the repository the words or the page name, so one picked here is said in front of them.
@@ -296,6 +302,8 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     const text = reply.trim();
     if (text === '' || sending) return;
     setOutgoing({ conversation, text, screen, from: 'reply', files: replyFiles });
+    setReply('');
+    setReplyFiles([]);
   };
 
   // An open the Assistant made while the user watched goes there once; read later, its receipt only offers Open.
@@ -525,20 +533,18 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
             <header className="ask-bar__head">
               <Sparkle size={14} className="ask-bar__mark" aria-hidden="true" />
               <span className="ask-bar__title" title={title}>{title}</span>
-              {busy && <span className="assistant-zoom__status"><Spinner size={12} />Running</span>}
               <IconButton label="Close the answer" title="Close (Esc)" onClick={() => putAway(true)}><X size={14} aria-hidden="true" /></IconButton>
             </header>
             <div ref={scroller} className="ask-bar__scroll">
               <div className="ask-bar__log" role="log" aria-label="Conversation">
-                {items.length > 0
-                  ? <Digests.Provider value={{ digests, host }}><Transcript key={conversation} conversation={conversation} chat={chat} notices={waiting} chatEnabled turns typing
+                {chat === null ? <Opening unread={unread} line onRetry={refresh} />
+                  : <Digests.Provider value={{ digests, host }}><Transcript key={conversation} conversation={conversation} chat={chat} notices={waiting} chatEnabled turns
                     onShow={(target: AgendaTargetDto) => leave(() => openTarget(target))}
                     onOpenReceipt={(receipt: AssistantReceiptDto) => leave(() => openReceipt(receipt, onPage))}
                     onSettings={section => leave(() => onPage(settingsRoute(section)))} onRetry={retry} onRefresh={refresh}
-                    onAnswered={id => { setAnswered(current => new Set(current).add(id)); refresh(); }}
+                    onAnswered={id => { setAnswered(current => new Set(current).add(id)); void refresh(); }}
                     onOpenNotice={id => act(window.bridge.openAppNotice(id), 'Unable to open this task.')}
-                    onClearNotice={id => act(window.bridge.removeAppNotice(id), 'Unable to clear this notice.')} onFailure={setFailure} /></Digests.Provider>
-                  : <Working label="Sending" />}
+                    onClearNotice={id => act(window.bridge.removeAppNotice(id), 'Unable to clear this notice.')} onFailure={setFailure} /></Digests.Provider>}
               </div>
             </div>
             {notes.map((note, index) => <div key={index} className="assistant-waiting-line">{note}</div>)}

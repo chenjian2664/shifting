@@ -22,6 +22,7 @@ import { openArtifact } from '../artifacts/ArtifactsPage';
 import { errorMessage } from '../errorMessage';
 import { googleHost, type AskAboutGoogle } from '../integrations/google';
 import { useHandled } from '../home/useHandled';
+import { comeBack } from '../assistant/model';
 import { useAssistant } from '../assistant/useAssistant';
 import { useMedals } from '../assistant/useMedals';
 import { useTodayAgenda, type PickMark } from '../home/useTodayAgenda';
@@ -53,6 +54,9 @@ const VIEWS: { view: CalendarView; label: string; icon: LucideIcon }[] = [
   { view: 'week', label: 'Week', icon: CalendarRange },
   { view: 'month', label: 'Month', icon: CalendarDays },
 ];
+
+/** A message on its way from the composer, with what it is about. */
+type Outgoing = { conversation: string; text: string; about: About | null };
 
 const readDays: Reader<CalendarRangeDto> = (from, to) => window.bridge.getCalendarDays(from, to);
 const readReminders: Reader<ReminderDto[]> = (from, to) => window.bridge.getReminders(from, to);
@@ -192,7 +196,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const composer = useRef<HTMLTextAreaElement>(null);
   // The conversation the right column shows, and a message waiting for the column to switch to the conversation it begins.
   const [conversation, setConversation] = useState<string | null>(null);
-  const [outgoing, setOutgoing] = useState<{ conversation: string; text: string; about: About | null } | null>(null);
+  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
   // A conversation nobody wrote in yet, read in place of one while none is shown.
   const [blank] = useState(() => crypto.randomUUID());
   // The span's report, open over the grid.
@@ -326,26 +330,31 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // What the Calendar shows goes with a message sent from it, so the Assistant knows the view and the day.
   const screen = `calendar:${view}:${cursor}`;
   const assistant = useAssistant(column === 'assistant' && conversation !== null, conversation ?? blank);
+  const send = assistant.send;
+  // The words stand in the conversation at once. Ones that could not go come back in front of whatever was written meanwhile.
+  const deliver = useCallback((words: Outgoing) => void send(words.text, [], screen, undefined, undefined, undefined, [], words.about?.words).then(taken => {
+    if (taken) return;
+    setDraft(written => comeBack(words.text, written));
+    setAbout(chip => chip ?? words.about);
+    window.setTimeout(() => {
+      const box = composer.current;
+      if (document.activeElement === document.body) box?.focus();
+      // Its caret stands at their end.
+      box?.scrollTo(0, box.scrollHeight);
+    });
+  }), [send, screen]);
   // The conversation shown in the column takes the composer's words; anything else starts a new one there.
   const talking = column === 'assistant' && conversation !== null;
   const askAssistant = (text: string) => {
-    if (talking) {
-      setHistory(false);
-      void assistant.send(text, [], screen, undefined, undefined, undefined, [], about?.words).then(taken => {
-        if (!taken) return;
-        setDraft(current => current.trim() === text ? '' : current);
-        setAbout(null);
-      });
-      return;
-    }
-    const begun = crypto.randomUUID();
-    setConversation(begun);
-    setOutgoing({ conversation: begun, text, about });
-    setColumn('assistant');
-    setHistory(false);
-    setSheet(false);
+    const words = { conversation: talking ? conversation : crypto.randomUUID(), text, about };
     setDraft('');
     setAbout(null);
+    setHistory(false);
+    if (talking) { deliver(words); return; }
+    setConversation(words.conversation);
+    setOutgoing(words);
+    setColumn('assistant');
+    setSheet(false);
   };
   useEffect(() => {
     askRef.current = subject => {
@@ -358,23 +367,11 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // What the Calendar shows goes with a message sent from it, so the Assistant knows the view and the day.
   useEffect(() => setCalendarScreen(screen), [screen]);
   // A new conversation's first message goes once the column reads that conversation.
-  const send = assistant.send;
   useEffect(() => {
     if (outgoing === null || outgoing.conversation !== conversation) return;
     setOutgoing(null);
-    void send(outgoing.text, [], screen, undefined, undefined, undefined, [], outgoing.about?.words).then(taken => {
-      if (taken) return;
-      // Its words come back in front of whatever was written meanwhile.
-      setDraft(written => written === '' ? outgoing.text : `${outgoing.text}\n${written}`);
-      setAbout(chip => chip ?? outgoing.about);
-      window.setTimeout(() => {
-        const box = composer.current;
-        if (document.activeElement === document.body) box?.focus();
-        // Its caret stands at their end.
-        box?.scrollTo(0, box.scrollHeight);
-      });
-    });
-  }, [outgoing, conversation, send, screen]);
+    deliver(outgoing);
+  }, [outgoing, conversation, deliver]);
   useEffect(() => () => setCalendarScreen(null), []);
   // An event the Assistant offered opens in the editor here, filled in.
   const latestLayer = useRef(layer);
@@ -383,7 +380,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     setEventEditor((values, saved) => latestLayer.current.createFrom(values, saved));
     return () => setEventEditor(null);
   }, []);
-  const side = column === 'assistant' ? <AssistantColumn conversation={conversation} chat={assistant.view} sending={assistant.sending} history={history} onHistory={setHistory}
+  const side = column === 'assistant' ? <AssistantColumn conversation={conversation} chat={assistant.view} unread={assistant.unread} history={history} onHistory={setHistory}
     onOpen={setConversation} onBack={() => { setColumn('day'); setHistory(false); }} onRetry={assistant.retry} onRefresh={assistant.refresh} /> : summary ? (
     <SummaryPanel span={view} from={span.from} to={span.to} label={spanLabel(view, cursor)} today={today} now={now} report={reports.report} error={reports.error} onReadAgain={reports.readAgain} asking={reports.asking} known={data.known} days={spanDays}
       meetings={meetings.value?.meetings ?? []} reminders={shownReminders} subjects={subjects} making={making} onBack={() => { setColumn('day'); setSheet(false); }}

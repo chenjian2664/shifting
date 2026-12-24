@@ -20,8 +20,9 @@ import Composer from '../Composer';
 import { AboutChip, type About } from '../ContextChip';
 import { conversationWhen, takesSuggestion } from '../assistant/model';
 import { openReceipt } from '../assistant/openReceipt';
+import { Opening } from '../assistant/Replying';
 import { errorMessage } from '../errorMessage';
-import Transcript, { Working } from '../assistant/Transcript';
+import Transcript from '../assistant/Transcript';
 import { openTarget } from '../home/TodayList';
 import { settingsRoute } from '../settings/routes';
 import { moveTab } from '../tabNavigation';
@@ -44,20 +45,21 @@ function useCalendarConversations(open: boolean) {
  * The Assistant in the Calendar's right column: the conversation begun here, drawn as everywhere else with its cards and receipts, or
  * the history of the conversations begun here this last week.
  */
-export function AssistantColumn({ conversation, chat, sending, history, onHistory, onOpen, onBack, onRetry, onRefresh }: {
+export function AssistantColumn({ conversation, chat, unread, history, onHistory, onOpen, onBack, onRetry, onRefresh }: {
   /** The conversation shown, until one is begun or picked. */
   conversation: string | null;
   chat: AssistantViewDto | null;
-  sending: boolean;
+  /** Why that conversation could not be read. */
+  unread: string | null;
   history: boolean;
   onHistory: (open: boolean) => void;
   /** Shows a conversation from the history, or a new one. */
   onOpen: (conversation: string) => void;
   onBack: () => void;
   onRetry: () => void;
-  onRefresh: () => void;
+  onRefresh: () => unknown;
 }) {
-  const { conversations, error: unread, read } = useCalendarConversations(history);
+  const { conversations, error: unlisted, read } = useCalendarConversations(history);
   const panelId = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -96,18 +98,18 @@ export function AssistantColumn({ conversation, chat, sending, history, onHistor
       <div className="cal-talk__place" role="tabpanel" id={history ? undefined : panelId} aria-labelledby={`${panelId}-chat`} style={history ? { display: 'none' } : undefined}>
         <div ref={scroller} className="home-chat" role="log" aria-label="Conversation" tabIndex={0}>
           {conversation !== null && items.length > 0 && (
-            <Transcript conversation={conversation} chat={chat} notices={[]} chatEnabled turns typing onShow={openTarget} onOpenReceipt={openReceipt}
+            <Transcript conversation={conversation} chat={chat} notices={[]} chatEnabled turns onShow={openTarget} onOpenReceipt={openReceipt}
               onSettings={section => { window.location.hash = settingsRoute(section); }} onRetry={onRetry} onRefresh={onRefresh} onAnswered={onRefresh}
               onOpenNotice={id => act(window.bridge.openAppNotice(id), 'Unable to open this task.')}
               onClearNotice={id => act(window.bridge.removeAppNotice(id), 'Unable to clear this notice.')} onFailure={setFailure} />
           )}
-          {items.length === 0 && sending && <Working label="Sending" />}
+          {conversation !== null && chat === null && <Opening unread={unread} line onRetry={onRefresh} />}
           {failure !== null && <p className="assistant-error" role="alert">{failure}</p>}
         </div>
       </div>
       {history && (
         <div className="cal-history" role="tabpanel" id={panelId} aria-labelledby={`${panelId}-history`}>
-          {unread !== null ? <Failure line title="Couldn’t load the history" why={unread} onRetry={read} />
+          {unlisted !== null ? <Failure line title="Couldn’t load the history" why={unlisted} onRetry={read} />
             : conversations === null ? null : conversations.length === 0 ? <p className="cal-side__empty">No conversations from the Calendar this last week.</p>
             : conversations.map(each => (
               <button key={each.id} type="button" className="cal-history__row" aria-current={each.id === conversation ? 'true' : undefined}

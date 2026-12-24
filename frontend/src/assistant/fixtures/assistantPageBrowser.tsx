@@ -17,8 +17,9 @@ import AssistantPage from '../AssistantPage';
 import type { RunningTask } from '../../agents/runningTaskModel';
 import type { AgendaTargetDto, AssistantItemDto, AssistantReceiptDto, AssistantSummaryDto, AssistantViewDto, Bridge } from '../../types';
 import { uploadLine } from '../../agents/pageBlocks';
-import { assert, changeInput, element, runScenarios, until } from '../../fixtures/harness';
+import { assert, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
+import { answering, item } from './answering';
 import '../../index.css';
 
 const now = () => new Date().toISOString();
@@ -30,10 +31,6 @@ const daysAgoAtNoon = (days: number) => {
 };
 
 const task = (id: string): AgendaTargetDto => ({ kind: 'TASK', workspaceId: 'w1', repo: 'acme/web', number: null, id, connectionId: null, cloudId: null });
-
-function item(kind: AssistantItemDto['kind'], text: string, extra: Partial<AssistantItemDto> = {}): AssistantItemDto {
-  return { id: crypto.randomUUID(), conversationId: 'c1', at: now(), kind, text, targets: {}, notReady: false, receipt: null, list: null, draft: null, report: null, ...extra };
-}
 
 const started = (target: AgendaTargetDto, text: string): AssistantItemDto => {
   const receipt: AssistantReceiptDto = {
@@ -60,7 +57,8 @@ const running = (targetId: string, title: string, status: RunningTask['status'])
   pullRequestNumber: null, branch: null, parentId: null, endedAt: null, model: null, issueNumber: null, jiraKey: null, waiting: false,
 });
 
-function mount(hash: string, { items = { c1: homeSlow() } as Record<string, AssistantItemDto[]>, tasks = [running('t1', 'Speed up the Home page cards', 'RUNNING')] } = {}) {
+function mount(hash: string, { items = { c1: homeSlow() } as Record<string, AssistantItemDto[]>, tasks = [running('t1', 'Speed up the Home page cards', 'RUNNING')],
+  scripted = {} as Partial<Bridge> } = {}) {
   window.location.hash = hash;
   const fixture = createFixtureRoot();
   // As tall as the app gives a page, so the reply box sits at the bottom.
@@ -81,6 +79,7 @@ function mount(hash: string, { items = { c1: homeSlow() } as Record<string, Assi
     discardPageTextDrafts: async () => {},
     openAppNotice: async () => {},
     removeAppNotice: async () => {},
+    ...scripted,
   } satisfies Partial<Bridge>;
   // The reply box's dictation reads the voice settings as it mounts, and the button under it the model.
   window.bridge = { ...composerReads, ...bridge, getVoiceSettings: async () => ({ enabled: false, spoken: null, written: null }), onVoiceChanged: () => () => {} } as unknown as Bridge;
@@ -134,8 +133,8 @@ async function listsConversationsByDay() {
     await until(() => [...document.querySelectorAll('.assistant-page__day')].map(each => each.textContent).join() === 'Today,Yesterday,Earlier',
       'Conversations stand under Today, Yesterday and Earlier');
     assert(rows().length === 4, `Every conversation is a row: ${rows().length}`);
-    assert(rows().find(row => row.textContent?.includes('Why did the nightly checks fail?'))?.textContent?.includes('Running') === true,
-      'A conversation still answering says Running');
+    assert(rows().find(row => row.textContent?.includes('Why did the nightly checks fail?'))?.textContent?.includes('Working') === true,
+      'A conversation still answering says so');
     changeInput(element<HTMLInputElement>('input[aria-label="Search conversations"]'), 'release');
     await until(() => rows().length === 1 && rows()[0].textContent?.includes('Draft the 2.4 release notes') === true, 'Search keeps the titles that match');
     const search = element<HTMLInputElement>('input[aria-label="Search conversations"]');
@@ -164,11 +163,134 @@ async function startsANewConversation() {
   finally { view.dispose(); }
 }
 
+const box = () => element<HTMLTextAreaElement>('textarea[aria-label="Reply to the Assistant"]');
+const say = (text: string) => {
+  changeInput(box(), text);
+  box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+};
+const bubbles = () => [...document.querySelectorAll('.agt-user__bubble')].map(each => each.textContent);
+/** The page of a conversation whose Assistant does what the scenario says. */
+function talkWith(items: AssistantItemDto[] = []) {
+  const talk = answering(items);
+  const { dispose } = mount('#/assistant/c1', { tasks: [], scripted: talk.bridge });
+  return { ...talk, dispose, ask: async (text: string) => { const count = talk.sent.length; say(text); await until(() => talk.sent.length > count, `“${text}” goes`); } };
+}
+
+async function saysWhatItReads() {
+  const talk = talkWith();
+  try {
+    await until(() => pageText().includes('Ask a question or describe a task.'), 'A conversation nobody wrote in');
+    box().focus();
+    await talk.ask('Why is the build failing?');
+    assert(bubbles().join() === 'Why is the build failing?' && box().value === '', `The words stand in the conversation while they go: ${bubbles().join()}`);
+    assert(document.activeElement === box(), 'And the next ones can be typed');
+    assert(document.querySelector('.assistant-sending') !== null && document.querySelector('.assistant-replying__time')?.textContent === '0:00', 'It says that they go, and counts');
+    say('And the lint?');
+    assert(talk.sent.length === 1 && box().value === 'And the lint?', 'One at a time: the next words wait in the box');
+    talk.take();
+    await until(() => document.querySelector('.assistant-sending') === null, 'The server has them');
+    assert(bubbles().length === 1, `Once, not twice: ${bubbles().join()}`);
+    talk.now.steps = ['Read #12', 'Read the log of build', 'Read the log of lint', 'Read Client.java', 'Checked who changed it'];
+    talk.read();
+    await until(() => document.querySelectorAll('.assistant-replying__step').length === 4, 'It says what it has read');
+    const steps = [...document.querySelectorAll('.assistant-replying__step')].map(step => step.textContent);
+    assert(steps.join() === '2 more,Read the log of lint,Read Client.java,Checked who changed it', `The newest three, and how many before them: ${steps.join()}`);
+    assert(document.querySelector('.assistant-replying__now')?.textContent?.startsWith('Thinking') === true, 'And what it is at');
+    talk.now.log = [{ kind: 'WRITING', text: 'Both fail for one reason' }];
+    talk.read();
+    await until(() => document.querySelector('.assistant-replying__now')?.textContent?.startsWith('Writing the answer') === true, 'Which changes as it goes on');
+    talk.reply('Both fail for one reason.');
+    await until(() => pageText().includes('Both fail for one reason.'), 'The answer comes');
+    assert(document.querySelector('.assistant-replying') === null && !pageText().includes('Read #12'), 'And its steps are gone');
+  }
+  finally { talk.dispose(); }
+}
+
+async function givesBackWhatDidNotGo() {
+  const talk = talkWith([item('USER', 'What changed?'), item('REPLY', 'Two things.')]);
+  try {
+    await until(() => pageText().includes('Two things.'), 'A conversation');
+    await talk.ask('Which two?');
+    assert(bubbles().length === 2, 'The question stands there');
+    changeInput(box(), 'And who did it?');
+    talk.refuse('The backend is busy');
+    await until(() => box().value !== 'And who did it?', 'It did not go');
+    assert(box().value === 'Which two?\n\nAnd who did it?', `Its words are back above what was typed since: ${JSON.stringify(box().value)}`);
+    assert(bubbles().length === 1 && document.querySelector('.assistant-error')?.textContent === 'The backend is busy', 'With the reason, and nothing in the conversation');
+    await talk.ask('Which two?');
+    talk.refuse('Still busy');
+    await until(() => document.querySelector('.assistant-error')?.textContent === 'Still busy', 'Nor the second time');
+    await talk.ask('Which two?');
+    assert(talk.sent[2].key === talk.sent[1].key, 'The same words go under the same key');
+    // The server got it, and only its answer was lost.
+    talk.now.items = [...talk.now.items, item('USER', 'Which two?', { key: talk.sent[2].key })];
+    talk.refuse('The connection was lost');
+    await until(() => document.querySelector('.assistant-sending') === null, 'It did arrive');
+    assert(box().value === '' && bubbles().length === 2 && document.querySelector('.assistant-error') === null, `So nobody is asked to send it again: ${JSON.stringify(box().value)}`);
+    // Taken, and then the conversation can't be read for a moment.
+    await talk.ask('And when?');
+    talk.now.failing = 'The backend is busy';
+    talk.take();
+    await settle();
+    await settle();
+    assert(bubbles().join() === 'What changed?,Which two?,And when?' && box().value === '', `It stays where it stands until it can be: ${bubbles().join()}`);
+    talk.now.failing = null;
+    talk.read();
+    await until(() => document.querySelector('.assistant-sending') === null, 'Then the server’s own copy takes its place');
+    assert(bubbles().length === 3, 'Once');
+  }
+  finally { talk.dispose(); }
+}
+
+async function standsWhileYouAreAway() {
+  const talk = talkWith([item('USER', 'What changed?'), item('REPLY', 'Two things.')]);
+  const away = async () => {
+    window.location.hash = '#/assistant';
+    await until(() => document.querySelector('.assistant-page__list') !== null, 'The list');
+    window.location.hash = '#/assistant/c1';
+    await until(() => pageText().includes('Two things.'), 'And back');
+  };
+  try {
+    await until(() => pageText().includes('Two things.'), 'A conversation');
+    await talk.ask('Which two?');
+    await away();
+    assert(bubbles().join() === 'What changed?,Which two?' && document.querySelector('.assistant-sending') !== null && box().value === '', `The question is still on its way: ${bubbles().join()}`);
+    talk.take();
+    await until(() => document.querySelector('.assistant-sending') === null && bubbles().join() === 'What changed?,Which two?', 'And is taken');
+    talk.reply('The limit and its name.');
+    await until(() => pageText().includes('The limit and its name.'), 'Its answer comes');
+  }
+  finally { talk.dispose(); }
+}
+
+async function saysWhenItCannotBeRead() {
+  const talk = answering(homeSlow());
+  talk.now.failing = 'The backend did not answer';
+  const view = mount('#/assistant/c1', { scripted: talk.bridge });
+  try {
+    await until(() => document.querySelector('.slate-state') !== null, 'A conversation that can’t be read');
+    assert(pageText().includes('Couldn’t open this conversation') && pageText().includes('The backend did not answer')
+      && !['Ask a question or describe a task.', 'New conversation', 'No tasks started'].some(words => pageText().includes(words)), `It says so, and never that it is empty: ${pageText()}`);
+    talk.now.failing = null;
+    element<HTMLButtonElement>('.slate-state button').click();
+    await until(() => pageText().includes('Home waits for three card lists'), 'Try again reads it');
+    talk.now.failing = 'The backend did not answer';
+    talk.read();
+    await settle();
+    assert(pageText().includes('Home waits for three card lists') && document.querySelector('.slate-state') === null, 'What was read stays through a failed read');
+  }
+  finally { view.dispose(); }
+}
+
 export const run = () => runScenarios([
   ['A conversation reads whole as a page, with the tasks it started beside it', readsAConversationWhole],
   ['A reply on the page goes to that conversation', repliesInThatConversation],
   ['The list groups conversations by day, searches titles and opens one', listsConversationsByDay],
   ['⌘N starts a new conversation', startsANewConversation],
+  ['A question stands there at once, and says what is read for its answer', saysWhatItReads],
+  ['A question that could not go comes back to its box, once', givesBackWhatDidNotGo],
+  ['A question on its way stands there when you come back', standsWhileYouAreAway],
+  ['A conversation that could not be read says so', saysWhenItCannotBeRead],
 ]);
 
 let preview: (() => void) | null = null;

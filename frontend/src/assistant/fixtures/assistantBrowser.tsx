@@ -707,6 +707,8 @@ async function pointsAtThingsOnThePage(): Promise<void> {
     focusAskBar();
     await until(() => chip() === 'retry.ts · selection', `The selection is picked at once: ${chip()}`);
     assert(hints().length === 0, 'With no letters');
+    // The caret comes a task later, and only from there ⌘J shows letters.
+    await until(() => document.activeElement === field(), 'And the bar has the caret');
 
     // Something drawn over a thing, such as a task open over Home, keeps its letter off it.
     cover.style.cssText = 'position: fixed; top: 100px; left: 0; width: 600px; height: 80px; background: var(--background)';
@@ -930,7 +932,7 @@ async function waitsInLineWhileItAnswers(): Promise<void> {
     await settle();
     enter(type(view.host, 'What should I look at first?'));
     await settle();
-    assert(view.calls.sent.length === 1 && view.host.querySelector('.ask-bar__panel .assistant-typing') !== null, 'The first message is being answered');
+    assert(view.calls.sent.length === 1 && view.host.querySelector('.ask-bar__panel .assistant-replying') !== null, 'The first message is being answered');
     element<HTMLButtonElement>('.ask-bar__panel .ctx-chip button', view.host, 'A follow-up says what goes with it').click();
     await settle();
     const input = type(view.host, queued.text);
@@ -943,7 +945,7 @@ async function waitsInLineWhileItAnswers(): Promise<void> {
     assert(view.host.querySelector('.agt-user.is-waiting .agt-user__bubble')?.textContent === queued.text
       && view.host.querySelector('.assistant-waiting-note')?.textContent === 'Answers after the current reply', 'It shows in line, marked as such');
     assert(view.host.querySelector('.assistant-waiting-line')?.textContent === '1 waiting · answers after the current reply', 'The composer says one waits');
-    const thinking = view.host.querySelector('.ask-bar__panel .assistant-typing');
+    const thinking = view.host.querySelector('.ask-bar__panel .assistant-replying');
     const waitingBubble = view.host.querySelector('.agt-user.is-waiting');
     assert(thinking !== null && waitingBubble !== null && (thinking.compareDocumentPosition(waitingBubble) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
       'Thinking stands under the message being answered, above the one waiting');
@@ -1462,7 +1464,7 @@ async function stopsARunningReply(): Promise<void> {
     await settle();
     enter(type(view.host, 'What should I look at first?'));
     await settle();
-    assert(view.host.querySelector('.ask-bar__panel .assistant-typing') !== null, 'A running reply shows the conversation with its typing dots');
+    assert(view.host.querySelector('.ask-bar__panel .assistant-replying') !== null, 'A running reply shows the conversation with what it is at');
     assert(view.host.querySelector('.ask-bar__panel .agt-compose button[aria-label="Send the follow-up"]') === null, 'Stop replaces send');
     view.host.querySelector<HTMLButtonElement>('button[aria-label="Stop this reply"]')?.click();
     await settle();

@@ -239,6 +239,7 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
   const sent: { conversation: string; text: string; onScreen: string | null; typed: string }[] = [];
   const read: string[] = [];
   const talks: Record<string, AssistantItemDto[]> = {};
+  let down = false;
   const onZoom = (event: Event) => { opened.push((event as CustomEvent<ZoomedReference>).detail); };
   window.addEventListener(ZOOM_REFERENCE, onZoom);
   window.bridge = { ...previous, ...composerReads, ...CALENDAR, getWeeklyReportMarks: async () => [],
@@ -247,6 +248,7 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
     listAssistantConversations: async () => [],
     getAssistantConversation: async (id: string) => {
       read.push(id);
+      if (down) throw new Error('The backend is busy');
       return { id, model: null, running: false, waiting: [], items: talks[id] ?? [], rows: {}, assessing: 0 };
     },
     sendAssistantMessage: async (...[conversation, text, , onScreen, , , , , , , typed]: Parameters<Bridge['sendAssistantMessage']>) => {
@@ -303,11 +305,19 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
       'The conversation shows in the column');
     assert(composer()?.value === '' && composer()?.placeholder === 'Reply, or ask for something else' && host.querySelector('.cal-summarize') === null,
       'The composer goes on with the conversation');
+    const talk = element('section[aria-label="Assistant"] .home-chat', host);
+    const [asked] = talks[sent[0].conversation];
     await moveToTab(() => host, 'Chat', 'ArrowLeft', 'History');
     await until(() => host.querySelector('.cal-history')?.textContent?.includes('Move my 2 pm') === true, 'History lists the week’s conversations');
+    down = true;
     host.querySelector<HTMLButtonElement>('.cal-history__row')?.click();
     await until(() => host.querySelector('.cal-history') === null, 'Picking one goes back to the chat');
     await until(() => read.includes('earlier-1'), `The column reads that conversation: ${JSON.stringify(read)}`);
+    await until(() => talk.textContent?.includes('Couldn’t open this conversationThe backend is busy') === true, `One that can’t be read says why: ${talk.textContent}`);
+    down = false;
+    talks['earlier-1'] = [{ ...asked, id: 'e1', conversationId: 'earlier-1', text: 'Move it to Friday' }];
+    button('Try again', talk).click();
+    await until(() => talk.textContent?.includes('Move it to Friday') === true, 'Try again opens it');
     button('New conversation', host).click();
     await until(() => read.some(id => id !== 'earlier-1' && id !== sent[0].conversation), 'New conversation reads an empty one');
     assert(sent.length === 1, 'New conversation sends nothing');

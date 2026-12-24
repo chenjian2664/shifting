@@ -79,16 +79,16 @@ export function useMessageFiles({ files, kept = 0, change, inputRef }: {
   };
 }
 
-/** The files of a message as its conversation keeps them. */
+/** The files of a message as its conversation keeps them; one still on its way has no size yet. */
 export const sentFiles = (files: readonly AssistantFileDto[] | undefined): MessageFile[] =>
-  (files ?? []).map(file => ({ id: file.path, title: file.title, detail: fileSize(file.bytes), picture: file.picture != null }));
+  (files ?? []).map(file => ({ id: file.path, title: file.title, detail: file.bytes === 0 ? '' : fileSize(file.bytes), picture: file.picture != null }));
 
 /** One chip for each file that goes with words: sent with them, or still to be. */
 export function FileChips({ files, onRemove }: { files: readonly MessageFile[]; onRemove?: (file: MessageFile) => void }) {
   if (files.length === 0) return null;
   return (
     <div className="ctx-chips">
-      {files.map(file => <ContextChip key={file.id} name={file.title} detail={file.detail} title={`${file.title} · ${file.detail}`}
+      {files.map(file => <ContextChip key={file.id} name={file.title} detail={file.detail} title={[file.title, file.detail].filter(part => part !== '').join(' · ')}
         icon={file.url !== undefined ? <img className="page-chips__thumb" src={file.url} alt="" />
           : file.picture ? <Image size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
         removeLabel={`Leave out ${file.title}`} onRemove={onRemove === undefined ? undefined : () => onRemove(file)} />)}
