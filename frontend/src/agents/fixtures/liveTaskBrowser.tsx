@@ -28,8 +28,11 @@ import { agentTurn, createPreviewBridge, previewTask } from './previewBridge';
 
 declare global {
   interface Window {
-    /** Presses the real mouse at a point, which moves the focus as a hand does. */
-    liveTaskPress: (at: { x: number; y: number }) => Promise<void>;
+    liveTask: {
+      /** Presses the real mouse at a point, which moves the focus as a hand does. */
+      press: (at: { x: number; y: number }) => Promise<void>;
+      reduceMotion: (on: boolean) => Promise<void>;
+    };
   }
 }
 
@@ -142,7 +145,7 @@ async function stopShowsAtThePress(): Promise<void> {
 const bubbles = (host: HTMLElement, words: string): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('.agt-user__bubble')].filter(each => each.textContent?.includes(words));
 const press = async (target: HTMLElement): Promise<void> => {
   const { left, top, width, height } = target.getBoundingClientRect();
-  await window.liveTaskPress({ x: Math.round(left + width / 2), y: Math.round(top + height / 2) });
+  await window.liveTask.press({ x: Math.round(left + width / 2), y: Math.round(top + height / 2) });
   await settle();
 };
 
@@ -297,12 +300,63 @@ async function runNextGoesAtTheClick(): Promise<void> {
   finally { task.dispose(); }
 }
 
+async function sendClosesItsRoomAtOnceUnderReduceMotion(): Promise<void> {
+  const task = await liveTask([finished()]);
+  try {
+    await window.liveTask.reduceMotion(true);
+    task.append('user_message', { text: 'Compare the two plans', attachments: [], deliveryKind: 'TURN' });
+    for (let line = 0; line < 20; line++) task.append('assistant_message', { text: `Line ${line} of the first plan.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.open();
+    const start = task.hold('startAgentTurn'), log = element('.agt-transcript', task.host), box = task.box();
+    changeInput(box, 'Then measure them');
+    await until(() => !button('Send message', task.host).disabled, 'The message should be sendable');
+    button('Send message', task.host).click();
+    await settle();
+    const latest = () => task.host.querySelector('.agt-turn.is-latest'), top = () => log.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(log).paddingTop);
+    assert(Math.abs((latest()?.getBoundingClientRect().top ?? 0) - top()) <= 1, 'The message should stand at the top without a glide');
+    task.begin(running(), 'Then measure them');
+    await task.tell();
+    await until(() => task.host.textContent?.includes('Reading the first plan.') === true, 'The reply should start');
+    await settle();
+    const under = () => log.getBoundingClientRect().bottom - element('.agt-live', task.host).getBoundingClientRect().bottom;
+    assert(under() <= Number.parseFloat(getComputedStyle(log).paddingBottom) + 1, `The room should be closed at once, not ${Math.round(under())}px high`);
+    log.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
+    await settle();
+    assert(latest() === null, 'A closed room should stay closed when someone scrolls up');
+    await start.answer(running());
+  }
+  finally { await window.liveTask.reduceMotion(false); task.dispose(); }
+}
+
+async function nextTurnStartsWithoutAnAlarm(): Promise<void> {
+  const turns = [running('before')], task = await liveTask(turns);
+  try {
+    task.begin(turns[0], 'Compare the two plans');
+    await task.open();
+    task.record({ state: 'COMPLETED', endedAt: ENDED });
+    task.append('lifecycle', { phase: 'TURN_COMPLETED', message: 'Turn completed' });
+    // What waited in the queue already holds the task, and neither its message nor its record has been read.
+    turns.push(running('next'));
+    const read = task.bridge.getAgentTurn;
+    task.bridge.getAgentTurn = id => id === 'next' ? new Promise(() => {}) : read(id);
+    await task.tell();
+    await until(() => task.host.querySelector('.agt-live')?.textContent === 'Starting…', 'The next turn should be starting');
+    const stop = task.hold('cancelAgentTurn');
+    button('Stop this turn', task.host).click();
+    await settle();
+    assert(stop.calls[0]?.[0] === 'next', 'Stop should reach the turn that starts, not the one that has ended');
+  }
+  finally { task.dispose(); }
+}
+
 export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([
     ['keeps the keyboard in the box after Send and gives refused words back', sendKeepsTheKeyboard],
     ['leads from the start of a task into its box, writing on', startLeadsIntoTheBox],
     ['shows a steer in its turn at the click and gives a refused one back', steerGoesAtTheClick],
     ['shows a message to run next in the queue at the click', runNextGoesAtTheClick],
+    ['closes the room under a sent message at once under Reduce Motion', sendClosesItsRoomAtOnceUnderReduceMotion],
+    ['starts the next turn without an alarm between the two', nextTurnStartsWithoutAnAlarm],
     ['answers a press on Stop at once and ends in one gray line', stopShowsAtThePress],
   ]);
 }

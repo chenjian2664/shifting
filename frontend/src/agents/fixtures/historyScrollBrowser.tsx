@@ -270,11 +270,38 @@ async function latestRequestAtTop(): Promise<void> {
     assert(live !== null && live.getBoundingClientRect().top < viewport.top + 200, 'The live activity should sit under the request, not at the bottom');
 
     flushSync(() => append([...earlier, request(33, 'latest', 'commit'), message(34, 'latest', 'Streaming progress. The commit is being prepared.')]));
+    const top = (): number => turn.getBoundingClientRect().top - viewport.top;
+    const closing = (): CSSTransition => {
+      const transition = turn.getAnimations().find(animation => animation instanceof CSSTransition && animation.transitionProperty === 'min-height');
+      assert(transition instanceof CSSTransition, 'The room under the request should close over a moment, not in one frame');
+      transition.pause();
+      return transition;
+    };
+    const first = closing();
+    assert(Math.abs(top() - padding) <= 1, 'The request should start on its way down from where it is');
+    first.currentTime = 130;
+    const half = top();
+    assert(half > padding + 20, `The request should be on its way down half way through, not ${half}px down`);
+    // One turn of the wheel stops it: the request moves by what was scrolled and by nothing else.
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
+    container.scrollTop -= 40;
+    await settle();
+    assert(Math.abs(top() - half - 40) <= 1, `The room should not close under someone who scrolls up; the request moved ${Math.round(top() - half - 40)}px`);
+    container.scrollTop = container.scrollHeight;
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: 40, bubbles: true }));
+    await settle();
+    closing().finish();
     await settle();
     const streamed = turn.querySelector<HTMLElement>('.agt-live');
     const trailing = streamed === null ? Number.NaN : viewport.bottom - streamed.getBoundingClientRect().bottom;
     assert(trailing <= Number.parseFloat(getComputedStyle(container).paddingBottom) + 1,
       `A short reply should end the reserve and leave its output against the composer, not ${Math.round(trailing)}px above it`);
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
+    container.scrollTop -= 40;
+    await settle();
+    assert(!turn.classList.contains('is-latest'), 'A room that has closed should not open again');
+    container.scrollTop = container.scrollHeight;
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: 40, bubbles: true }));
 
     flushSync(() => append([...earlier, request(33, 'latest', 'commit'),
       ...Array.from({ length: 40 }, (_, index) => message(index + 34, 'latest', `Streaming progress ${index}. The commit is being prepared.`))]));
@@ -283,6 +310,9 @@ async function latestRequestAtTop(): Promise<void> {
     assert(turn.getBoundingClientRect().top < viewport.top, 'A long reply should scroll its request out of view like before');
     const streaming = turn.querySelector<HTMLElement>('.agt-live');
     assert(streaming !== null && streaming.getBoundingClientRect().bottom <= turn.getBoundingClientRect().bottom + 1, 'A long latest turn must grow with its reply instead of overflowing its box');
+    host.style.height = '460px';
+    await settle();
+    assert(container.scrollHeight - container.scrollTop - container.clientHeight <= 1, 'The last words should stay in sight when a growing message box takes room from the log');
   }
   finally { dispose(); }
 }
@@ -370,7 +400,9 @@ async function sentMessageGlidesToTop(): Promise<void> {
     flushSync(() => send.click());
     const turn = host.querySelector<HTMLElement>('.agt-turn.is-latest');
     assert(turn?.querySelector('.agt-user__bubble')?.textContent === 'Check the next step', 'Send should show the message before its durable event arrives');
-    assert(turn.querySelector('.agt-live')?.textContent === 'Sending…', 'The sent message should say it is still being sent');
+    const head = (within: HTMLElement): HTMLElement => element('.agt-turn__head', within, 'The turn should be named from its first frame');
+    const under = head(turn).offsetTop - turn.offsetTop;
+    assert(head(turn).textContent === 'Sending…' && turn.querySelector('.agt-live')?.textContent === '', 'The sent message should say it is still being sent');
     assert(container.scrollTop === before && turn.getBoundingClientRect().top - viewport.top > viewport.height / 3,
       `The sent message should start at the bottom, not jump to the top: it sits ${turn.getBoundingClientRect().top - viewport.top}px down`);
     await settle();
@@ -385,6 +417,8 @@ async function sentMessageGlidesToTop(): Promise<void> {
     const delivered = host.querySelector<HTMLElement>('.agt-turn.is-latest');
     assert(bubbles.length === 1 && delivered !== null && Math.abs(delivered.getBoundingClientRect().top - viewport.top - padding) <= 1,
       'The durable message should replace the sent one in place, without a duplicate or a jump');
+    flushSync(() => deliver([...earlier, request(33, 'latest', 'Check the next step'), { ...page(34, 34)[0], turnId: 'latest', type: 'lifecycle', payload: { phase: 'TURN_STARTED', message: 'Turn started' } }]));
+    assert(/Working for/.test(head(delivered).textContent ?? '') && head(delivered).offsetTop - delivered.offsetTop === under, 'The line that names the turn should keep its place when the work starts');
   }
   finally { dispose(); }
 }
@@ -454,7 +488,7 @@ async function sendsWhileOlderHistoryLoads(): Promise<void> {
     const pending = host.querySelector('[data-history-anchor="pending-message"]');
     assert(pending?.textContent?.includes('Continue from the latest result') === true,
       'The sent message must appear before either history response or turn startup returns');
-    assert(host.querySelector('.agt-live')?.textContent === 'Sending…', 'The pending message must show sending progress on an older page');
+    assert(host.querySelector('.agt-turn.is-latest > .agt-turn__head')?.textContent === 'Sending…', 'The pending message must show sending progress on an older page');
     const delivered = [request(5001, 'next-turn', 'Continue from the latest result'), message(5002, 'next-turn', 'Reading the latest result.')];
     replies.latest(latest(delivered));
     await until(() => host.textContent?.includes('Reading the latest result.') === true, 'The latest reply should show the new log');

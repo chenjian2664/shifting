@@ -124,7 +124,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => host.querySelector('.agr-error')?.textContent === notice, 'The error must be visible before reconciliation returns');
         assert(reconciling && hold && input().value === 'what are you doing?', 'Hold reconciliation while preserving the message draft');
         if (ambiguous) {
-          assert(host.querySelector('.agt-live')?.textContent === 'Checking acceptance…', 'An uncertain review send must not be labelled unsent');
+          assert(host.querySelector('.agt-turn.is-latest > .agt-turn__head')?.textContent === 'Checking acceptance…', 'An uncertain review send must not be labelled unsent');
           release();
           await until(() => send()?.disabled === false, 'Reconciliation should permit a safe retry');
           send()?.click();
@@ -298,7 +298,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => host.querySelector('.agr-error')?.textContent === notice, 'Show the unrelated action failure before reconciliation');
         assert(keys.length === 2 && keys[0] !== keys[1], 'The later action must have its own request identity');
         assert(host.querySelector('[data-history-anchor="pending-message"]')?.textContent?.includes('what are you doing?') === true
-          && host.querySelector('.agt-live')?.textContent === 'Sending…', 'An unrelated failure must neither remove nor unconfirm the accepted Send bubble');
+          && host.querySelector('.agt-turn.is-latest > .agt-turn__head')?.textContent === 'Sending…', 'An unrelated failure must neither remove nor unconfirm the accepted Send bubble');
         holdMetadata = false;
         releaseMetadata();
         await until(() => host.querySelector('[data-history-anchor="pending-message"]') === null, 'The owning Send retires when metadata can present its event');
@@ -366,7 +366,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         changeInput(input(), 'Then check the tests');
         assert(host.querySelector('[data-history-anchor="pending-message"]')?.textContent?.includes('what are you doing?') === true,
           'The review message must appear immediately without waiting for its request to return');
-        assert(host.querySelector('.agt-live')?.textContent === 'Sending…', 'Review send must show its pending progress');
+        assert(host.querySelector('.agt-turn.is-latest > .agt-turn__head')?.textContent === 'Sending…', 'Review send must show its pending progress');
         const source = inputEvents[0];
         assert(source.type === 'user_message' && running.activeTurn !== null, 'The fixture needs a user message and active turn');
         history.push({ ...source, eventId: 'sent-review-question', sequence: initialSequence + 1, turnId: 'chat-turn', payload: { ...source.payload, text: 'what are you doing?' } },

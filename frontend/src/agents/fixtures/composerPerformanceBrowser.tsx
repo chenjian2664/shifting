@@ -373,7 +373,7 @@ export async function sendFailures(): Promise<{ name: string; error?: string }[]
             'A rejected request must not remain shown as accepted');
         }
         else {
-          assert(host.querySelector('.agt-live')?.textContent === 'Checking acceptance…', 'An ambiguous send must keep its pending delivery visible');
+          assert(host.querySelector('.agt-turn.is-latest > .agt-turn__head')?.textContent === 'Checking acceptance…', 'An ambiguous send must keep its pending delivery visible');
           release();
           await settle();
           await until(() => send()?.disabled === false, 'The uncertain request must be safely retryable');

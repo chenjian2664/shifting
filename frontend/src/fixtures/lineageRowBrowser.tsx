@@ -34,6 +34,8 @@ declare global {
 }
 
 const WIDTHS = [396, 552, 848];
+/** A log keeps the room of its scroll bar on both sides. */
+const SCROLL_BAR = 9;
 const WORK = 'pr:ws:owner/repo#40';
 const opened: unknown[] = [];
 let reads: string[] = [];
@@ -55,9 +57,9 @@ window.bridge = new Proxy(bridge, {
 const { host, root } = createFixtureRoot();
 const show = (page: ReactNode) => flushSync(() => root.render(<PullRequestWorkspaceProvider workspaceId="ws" repository="owner/repo">{page}</PullRequestWorkspaceProvider>));
 
-/** Opens a page as if for the first time. The page's own padding stands beside the lines, so `width` is the lines'. */
-function mount(width: number, page: ReactNode): void {
-  host.style.cssText = `display:flex;width:${width + 48}px;height:900px;background:var(--background);color:var(--foreground);font-family:var(--font-sans)`;
+/** Opens a page as if for the first time. What the page keeps free stands beside the lines, so `width` is the lines'. */
+function mount(width: number, page: ReactNode, beside = 48): void {
+  host.style.cssText = `display:flex;width:${width + beside}px;height:900px;background:var(--background);color:var(--foreground);font-family:var(--font-sans)`;
   flushSync(() => root.render(null));
   show(page);
 }
@@ -68,7 +70,7 @@ const turn: TranscriptTurn = { turnId: 'turn-1', ordinal: 1, blocks: [], started
 
 function showTask(width: number, start: TurnStartDto): void {
   mount(width, <div className="agt-transcript"><TurnView turn={turn} repository="owner/repo" first open={false} now={Date.now()} models={[]} durableTurns={{ 'turn-1': agentTurn('COMPLETED', { start }) }}
-    activityChoice={{}} previews={{}} agentLabels={{}} onToggle={() => {}} onToggleActivity={() => {}} /></div>);
+    activityChoice={{}} previews={{}} agentLabels={{}} onToggle={() => {}} onToggleActivity={() => {}} /></div>, 48 + 2 * SCROLL_BAR);
 }
 
 const pullPage = (detail = STORY_PULL, workspaceId?: string) => <div className="pull-columns"><div className="pull-columns__page"><div className="pull-detail__body">

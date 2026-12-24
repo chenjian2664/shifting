@@ -1169,10 +1169,12 @@ export default function AgentTaskScreen({
   }, []);
 
   const cancel = () => run(async () => {
-    if (state.turn === null) return;
-    setStoppingTurn(state.turn.id);
+    // The turn at work, or the next one when only its claim has been read.
+    const turnId = state.turn?.endedAt === null ? state.turn.id : state.task?.mutationClaim?.ownerId;
+    if (turnId === undefined) return;
+    setStoppingTurn(turnId);
     composerRef.current?.focus();
-    const turn = await live().cancelAgentTurn(state.turn.id).catch((failure: unknown) => { setStoppingTurn(null); throw failure; });
+    const turn = await live().cancelAgentTurn(turnId).catch((failure: unknown) => { setStoppingTurn(null); throw failure; });
     attentionAction('update');
     applyTurn(turn);
     try {

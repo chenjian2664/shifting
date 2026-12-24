@@ -671,7 +671,8 @@ export function runtimeStatus(state: AgentTaskState): AgentRuntimeStatus {
   // A Tears of time run holds a review task's working copy; the provider is idle, not in recovery.
   if (claim.kind === 'LOCAL_RUN') return turnActive ? 'running' : 'idle';
   if (claim.kind === 'RECOVERY') return 'recovery';
-  return turnActive ? 'running' : 'recovery';
+  // Held by another turn than the last one read, it is the next turn starting, such as a queued message's.
+  return turnActive || (state.turn !== null && claim.ownerId !== state.turn.id) ? 'running' : 'recovery';
 }
 
 /** Whether the task is idle, which is the only time sending or completing is offered. */
