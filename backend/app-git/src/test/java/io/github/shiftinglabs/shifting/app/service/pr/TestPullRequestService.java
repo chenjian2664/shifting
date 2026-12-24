@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestRe
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestSummaryClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestWriteClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestWriter;
+import io.github.shiftinglabs.shifting.app.repository.github.GitHubRateLimitException;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GitHubCredential;
@@ -3069,6 +3070,51 @@ class TestPullRequestService
         }
         // A failed read lets the next one in too.
         assertThat(asked.tryAcquire()).isTrue();
+    }
+
+    @Test
+    void aFirstReadAsksForTheDiscussionBesideWriteAccessAndSavesItAfterTheMetadata()
+    {
+        cacheDetail(null, PrDetailFreshness.unknown());
+        when(requests.refresh(session, 20, 7, false)).thenReturn(snapshot(pullRequest()));
+        CountDownLatch discussionAsked = new CountDownLatch(1);
+        AtomicBoolean meanwhile = new AtomicBoolean();
+        when(gitHub.fetchPrIssueComments("pat", PullRequestRef.of("owner", "repo", 7))).thenAnswer(invocation -> {
+            discussionAsked.countDown();
+            return ImmutableList.of();
+        });
+        when(accounts.fetchViewerCanWrite("pat", RepoRef.of("owner", "repo"))).thenAnswer(invocation -> {
+            meanwhile.set(discussionAsked.await(5, TimeUnit.SECONDS));
+            return true;
+        });
+        when(actions.refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq("head"), anyList(), any(), any()))
+                .thenReturn(new PrCheckRunsFetch(stored().checkRuns(), Optional.empty(), Optional.empty()));
+
+        PullRequestDetail detail = service.previewPullRequestDetail(service.prepareRead("owner/repo", 7));
+
+        assertThat(meanwhile).isTrue();
+        assertThat(detail.viewerCanWrite()).isTrue();
+        assertThat(detail.checkRuns()).hasSize(1);
+        InOrder saves = inOrder(detailStore);
+        saves.verify(detailStore).saveMetadata(eq(12L), any());
+        // The discussion was asked for before anyone knew the viewer may write, and is saved with what was found out since.
+        saves.verify(detailStore).saveDiscussion(eq(12L), argThat(StoredPrDetail::viewerCanWrite), eq(pullRequest().updatedAt()));
+        saves.verify(detailStore).saveStatus(eq(12L), any());
+    }
+
+    @Test
+    void aRateLimitedFirstDiscussionFailsTheReadAfterItsMetadataIsSaved()
+    {
+        cacheDetail(null, PrDetailFreshness.unknown());
+        when(requests.refresh(session, 20, 7, false)).thenReturn(snapshot(pullRequest()));
+        GitHubRateLimitException limited = new GitHubRateLimitException("core", REVIEWED_AT.getEpochSecond());
+        when(gitHub.fetchPrIssueComments("pat", PullRequestRef.of("owner", "repo", 7))).thenThrow(limited);
+
+        assertThatThrownBy(() -> service.previewPullRequestDetail(service.prepareRead("owner/repo", 7))).isSameAs(limited);
+
+        verify(detailStore).saveMetadata(eq(12L), any());
+        verify(detailStore, never()).saveDiscussion(anyLong(), any(), any());
+        verify(detailStore, never()).saveStatus(anyLong(), any());
     }
 
     @Test

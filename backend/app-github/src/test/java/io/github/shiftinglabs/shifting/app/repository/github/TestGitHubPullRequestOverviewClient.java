@@ -30,12 +30,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.stream.IntStream;
 
 import static java.util.stream.Collectors.joining;
@@ -660,6 +663,10 @@ class TestGitHubPullRequestOverviewClient
     @Test
     void groupsReviewCommentsAndPreservesTheirMarkdown()
     {
+        RestClient.Builder graph = RestClient.builder().baseUrl("https://api.github.test/graphql");
+        MockRestServiceServer sideBySide = MockRestServiceServer.bindTo(graph).ignoreExpectOrder(true).build();
+        GitHubPullRequestReadClient client = new GitHubPullRequestReadClient(restClient, graph.build());
+        CountDownLatch asked = new CountDownLatch(2);
         server.expect(requestTo("https://api.github.test/repos/owner/repo/pulls/42/comments?per_page=100&page=1"))
                 .andRespond(withSuccess("""
                         [
@@ -673,27 +680,31 @@ class TestGitHubPullRequestOverviewClient
                            "user":{"login":"bob","type":"User"}}
                         ]
                         """, MediaType.APPLICATION_JSON));
-        graphServer.expect(requestTo("https://api.github.test/graphql"))
+        sideBySide.expect(requestTo("https://api.github.test/graphql"))
                 .andExpect(content().json("""
                         {"variables":{"ids":["RC_11"]}}
                         """))
-                .andRespond(withSuccess("""
+                .andRespond(onceBothAreAsked(asked, """
                         {"data":{"nodes":[
                           {"id":"RC_11","reactionGroups":[
                             {"content":"THUMBS_UP","viewerHasReacted":true}]},
                           {"id":"RC_12","reactionGroups":[]}
                         ]}}
-                        """, MediaType.APPLICATION_JSON));
-        graphServer.expect(requestTo("https://api.github.test/graphql"))
-                .andRespond(withSuccess("""
+                        """));
+        sideBySide.expect(requestTo("https://api.github.test/graphql"))
+                .andExpect(content().json("""
+                        {"variables":{"owner":"owner","repo":"repo","number":42,"after":null}}
+                        """))
+                .andRespond(onceBothAreAsked(asked, """
                         {"data":{"repository":{"pullRequest":{"reviewThreads":{
                           "nodes":[{"id":"PRRT_1","isResolved":true,"isOutdated":false,
                             "path":"src/App.java","line":12,"diffSide":"RIGHT",
                             "comments":{"nodes":[{"databaseId":11}]}}],
                           "pageInfo":{"hasNextPage":false,"endCursor":"cursor"}
                         }}}}}
-                        """, MediaType.APPLICATION_JSON));
+                        """));
         List<PrTimelineEvent> threads = client.fetchPrReviewThreads("pat", PULL_REQUEST);
+        sideBySide.verify();
 
         assertThat(threads).singleElement().satisfies(thread -> {
             assertThat(thread.event()).isEqualTo("review_thread");

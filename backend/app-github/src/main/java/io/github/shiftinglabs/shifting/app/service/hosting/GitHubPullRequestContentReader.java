@@ -294,21 +294,22 @@ public class GitHubPullRequestContentReader
         // The timeline repeats the issue comments, so the two are read together. Resolving a thread changes no REST list, but it
         // usually comes with a review, so a new review reads the threads too. Commits move only with the head, which no probe spans.
         boolean timelineChanged = changed.contains(StoredPrDetail.TIMELINE) || changed.contains(StoredPrDetail.COMMENTS);
-        ListenableFuture<SourceItems<PrReviewState>> reviews = changed.contains(StoredPrDetail.REVIEWS)
-                ? fetchOptionalListAsync("fetchPrReviews", StoredPrDetail.REVIEWS, ref, () -> gitHub.fetchPrReviews(pat, ref))
-                : kept(existing, StoredPrDetail.REVIEWS, existing.reviews());
+        // GitHub is asked only a few questions at once, so the reads that go on to ask a second one start first.
+        ListenableFuture<SourceItems<PrTimelineEvent>> threads = changed.contains(StoredPrDetail.REVIEW_THREADS) || changed.contains(StoredPrDetail.REVIEWS)
+                ? fetchOptionalListAsync("fetchPrReviewThreads", StoredPrDetail.REVIEW_THREADS, ref, () -> gitHub.fetchPrReviewThreads(pat, ref))
+                : kept(existing, StoredPrDetail.REVIEW_THREADS, stored(existing, REVIEW_THREAD::equals));
         ListenableFuture<SourceItems<PrTimelineEvent>> timeline = timelineChanged
                 ? fetchOptionalListAsync("fetchPrTimeline", StoredPrDetail.TIMELINE, ref, () -> gitHub.fetchPrTimeline(pat, ref))
                 : kept(existing, StoredPrDetail.TIMELINE, stored(existing, event -> !SEPARATE_EVENTS.contains(event)));
         ListenableFuture<SourceItems<PrTimelineEvent>> comments = timelineChanged
                 ? fetchOptionalListAsync("fetchPrIssueComments", StoredPrDetail.COMMENTS, ref, () -> gitHub.fetchPrIssueComments(pat, ref))
                 : kept(existing, StoredPrDetail.COMMENTS, ImmutableList.<PrTimelineEvent>of());
+        ListenableFuture<SourceItems<PrReviewState>> reviews = changed.contains(StoredPrDetail.REVIEWS)
+                ? fetchOptionalListAsync("fetchPrReviews", StoredPrDetail.REVIEWS, ref, () -> gitHub.fetchPrReviews(pat, ref))
+                : kept(existing, StoredPrDetail.REVIEWS, existing.reviews());
         ListenableFuture<SourceItems<PrTimelineEvent>> commits = probe.isEmpty()
                 ? fetchOptionalListAsync("fetchPrCommits", StoredPrDetail.COMMITS, ref, () -> gitHub.fetchPrCommits(pat, ref))
                 : kept(existing, StoredPrDetail.COMMITS, stored(existing, COMMITTED::equals));
-        ListenableFuture<SourceItems<PrTimelineEvent>> threads = changed.contains(StoredPrDetail.REVIEW_THREADS) || changed.contains(StoredPrDetail.REVIEWS)
-                ? fetchOptionalListAsync("fetchPrReviewThreads", StoredPrDetail.REVIEW_THREADS, ref, () -> gitHub.fetchPrReviewThreads(pat, ref))
-                : kept(existing, StoredPrDetail.REVIEW_THREADS, stored(existing, REVIEW_THREAD::equals));
         ListenableFuture<SourceItems<PrReaction>> descriptionReactions = changed.contains(StoredPrDetail.REACTIONS)
                 ? fetchOptionalListAsync("fetchPrDescriptionReactions", StoredPrDetail.REACTIONS, ref, () -> gitHub.fetchPrDescriptionReactions(pat, ref))
                 : kept(existing, StoredPrDetail.REACTIONS, stored(existing, DESCRIPTION_REACTIONS::equals).stream()

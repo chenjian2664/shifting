@@ -122,6 +122,7 @@ import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.AUT
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.OTHER;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.REVIEW_REQUESTED;
 import static java.util.Objects.requireNonNull;
+import static java.util.concurrent.CompletableFuture.supplyAsync;
 
 @Service
 public class PullRequestService
@@ -1061,11 +1062,18 @@ public class PullRequestService
         PullRequest row = previousRow.orElse(null);
         StoredPrDetail detail = previous.orElse(null);
         boolean full = missing;
+        // Someone waits for a first read, so it asks what it can side by side; what is saved, and in which order, stays the same.
+        boolean awaited = missing && !policy.warm();
+        Optional<CompletableFuture<StoredPrDetail>> firstDiscussion = Optional.empty();
         if (metadataDue) {
             HostingPullRequestSnapshot fetched = refreshMetadata(route, policy.force() || missingCoordinates || missingHead);
             row = rows.observe(route, fetched.pullRequest().withViewerOrigin(login).withInboxReviewRequest(contents(route).reviewRequested(route.target(), route.number(), login)));
             PrRawDetail raw = fetched.detail();
             full |= previous.filter(value -> !value.raw().equals(raw)).isPresent();
+            if (awaited) {
+                firstDiscussion = Optional.of(supplyAsync(() -> contents(route).discussion(route.target(), route.number(), StoredPrDetail.unread(raw), Optional.empty()),
+                        Thread::startVirtualThread));
+            }
             boolean viewerCanWrite = contents(route).viewerCanWrite(route.target());
             detail = snapshots.saveMetadata(row.id(), raw, viewerCanWrite, route);
         }
@@ -1097,7 +1105,10 @@ public class PullRequestService
                 detail = snapshots.saveDiscussion(current.id(), detail, sourceAt, route);
             }
             else {
-                StoredPrDetail fetched = contents(route).discussion(route.target(), route.number(), detail, probe);
+                StoredPrDetail saved = detail;
+                StoredPrDetail fetched = firstDiscussion.map(asked -> joined(asked))
+                        .map(read -> new StoredPrDetail(saved.raw(), read.reviews(), read.timeline(), saved.checkRuns(), read.unavailableSections(), saved.viewerCanWrite()))
+                        .orElseGet(() -> contents(route).discussion(route.target(), route.number(), saved, probe));
                 detail = snapshots.saveDiscussion(current.id(), fetched, sourceAt, route);
                 // Taken before the refetch, these ETags can only be older than what was saved; a partial save keeps none.
                 boolean complete = fetched.reviewsComplete() && fetched.timelineComplete();

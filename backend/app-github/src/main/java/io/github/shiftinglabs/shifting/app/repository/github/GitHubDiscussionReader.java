@@ -47,6 +47,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -54,7 +55,9 @@ import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSup
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.graphql;
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.graphqlData;
 import static io.github.shiftinglabs.shifting.app.repository.github.GitHubApiSupport.translating;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.joined;
 import static java.util.Objects.requireNonNull;
+import static java.util.concurrent.CompletableFuture.supplyAsync;
 
 /** Reads PR discussions, threads, reactions, and commit activity, preserving each source's fallback and pagination policy. */
 final class GitHubDiscussionReader
@@ -451,10 +454,12 @@ final class GitHubDiscussionReader
         if (comments.isEmpty()) {
             return ImmutableList.of();
         }
+        // Neither needs the other's answer, and someone who opened the pull request waits for both.
+        CompletableFuture<Map<Long, GitHubReviewThreadsResponse.Thread>> threads = supplyAsync(() -> fetchReviewThreadsByRoot(pat, pr), Thread::startVirtualThread);
         Map<String, Set<String>> viewerReactions = fetchViewerReactions(
                 pat,
                 comments.stream().filter(comment -> !toReactions(comment.reactions(), Optional.empty()).isEmpty()).flatMap(comment -> comment.nodeId().stream()).toList());
-        return toReviewThreadEvents(comments, fetchReviewThreadsByRoot(pat, pr), viewerReactions);
+        return toReviewThreadEvents(comments, joined(threads), viewerReactions);
     }
 
     /**

@@ -46,7 +46,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
-import org.springframework.test.web.client.ResponseCreator;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
@@ -63,11 +62,10 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
-import static com.google.common.base.Preconditions.checkState;
+import static io.github.shiftinglabs.shifting.app.repository.github.AbstractGitHubClientTest.onceBothAreAsked;
 import static io.github.shiftinglabs.shifting.core.ci.CiRerunResult.Outcome.ACCEPTED;
 import static io.github.shiftinglabs.shifting.core.ci.CiRerunResult.Outcome.OBSOLETE;
 import static io.github.shiftinglabs.shifting.core.ci.CiRerunResult.Outcome.REJECTED;
@@ -1123,20 +1121,6 @@ class TestGitHubActionsClient
 
         assertThat(fixture.client.refreshPrCheckRuns("pat", "owner", "repo", "head", ImmutableList.of(), Optional.empty(), Optional.empty()).checkRuns()).isEmpty();
         fixture.verify();
-    }
-
-    private static ResponseCreator onceBothAreAsked(CountDownLatch asked, String body)
-    {
-        return request -> {
-            asked.countDown();
-            try {
-                checkState(asked.await(5, TimeUnit.SECONDS), "One was asked for only after the other had answered");
-            }
-            catch (InterruptedException interrupted) {
-                throw new IllegalStateException(interrupted);
-            }
-            return withSuccess(body, MediaType.APPLICATION_JSON).createResponse(request);
-        };
     }
 
     private static List<PrCheckRunState> storedCheckRuns(int count)
