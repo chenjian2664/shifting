@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, SegmentedControl } from '@shifting/ui/slate';
 import { Check, ChevronDown, Plus, X } from 'lucide-react';
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useConfirm, useModalDialog } from '../useModalDialog';
@@ -25,29 +25,14 @@ export { SettingsCard, SettingsRow, Badge, StatusDot, dotTone, Toggle } from '@s
 
 export type SegmentedOption<T extends string> = { value: T; label: string; disabled?: boolean };
 
-export function Segmented<T extends string>({ value, options, label, onChange }: {
+export function Segmented<T extends string>({ value, options, label, size, onChange }: {
   value: T;
   options: SegmentedOption<T>[];
   label: string;
+  size?: 'sm';
   onChange: (next: T) => void;
 }) {
-  return (
-    <div className="setw-seg" role="radiogroup" aria-label={label}>
-      {options.map(option => (
-        <button
-          type="button"
-          key={option.value}
-          role="radio"
-          aria-checked={option.value === value}
-          disabled={option.disabled}
-          className={option.value === value ? 'is-current' : undefined}
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
+  return <SegmentedControl aria-label={label} size={size} options={options} value={value} onValueChange={onChange} />;
 }
 
 export type PillOption = {

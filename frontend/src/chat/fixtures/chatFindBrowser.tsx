@@ -181,7 +181,7 @@ export async function search(): Promise<void> {
   const rows = [...document.querySelectorAll('.chat-list .slate-convo')].map(each => [each.querySelector('.slate-convo-name')?.textContent, each.querySelector('.slate-convo-preview')?.textContent]);
   assert(JSON.stringify(rows.slice(0, 4)) === JSON.stringify([['harbor/mirror', '#482 Retry with a capped backoff'], ['harbor/mirror · #482', 'kenji-mori: …on top of the backoff, not instead'], ['kenji-mori', 'One thing on the backoff before I approve #482: it waits as long as the server says, so a bad mirror can hold us for a day.'],
     ['leo-brandt', 'You: …numbers for each backoff are in the second tab']]), `What it found: ${JSON.stringify(rows)}`);
-  assert(document.querySelector('.chat-list [role=radiogroup], .chat-list .setw-seg') === null, 'The filters go while there’s something typed');
+  assert(document.querySelector('.chat-list [role=radiogroup]') === null, 'The filters go while there’s something typed');
 
   // The keys go from the field through the rows; the third opens its chat far up, at the message.
   field.focus();

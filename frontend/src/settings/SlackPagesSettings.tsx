@@ -18,6 +18,7 @@ import type { InAppBrowserState, SlackGroupChannelDto, SlackGroupChannelRule, Sl
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { WorkspaceTile as Tile } from '../BrowserGroup';
 import { pageTeam } from '../browserGroups';
+import { Segmented } from './primitives';
 import { useBrowserState } from './useBrowserState';
 import '../css/slack-group-settings.css';
 
@@ -30,14 +31,6 @@ const NO_PAGE = 'Without a page';
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : 'Unable to change Slack settings.';
-}
-
-/** A row of choices, one of them on. */
-function Choices<T extends string | number>({ label, value, options, onPick }: { label: string; value: T; options: [T, string][]; onPick: (value: T) => void }) {
-  return <span className="sgs-seg" role="radiogroup" aria-label={label}>
-    {options.map(([option, name]) => <button key={String(option)} type="button" role="radio" aria-checked={option === value}
-      className={option === value ? 'is-on' : ''} onClick={() => onPick(option)}>{name}</button>)}
-  </span>;
 }
 
 /** What a kind of DM brings to Home. */
@@ -139,8 +132,9 @@ export default function SlackPagesSettings() {
               </button>
               {found.live
                 ? <span className="sgs-live"><Radio size={14} aria-hidden="true" />Live<span className="sgs-muted">· has a page</span></span>
-                : <Choices label={`Check ${found.name} every`} value={found.everyMinutes} onPick={everyMinutes => change(found.team, { everyMinutes })}
-                  options={EVERY.map(minutes => [minutes, minutes === 0 ? 'Off' : `${minutes} min`])} />}
+                : <Segmented size="sm" label={`Check ${found.name} every`} value={String(found.everyMinutes)}
+                  onChange={minutes => change(found.team, { everyMinutes: Number(minutes) })}
+                  options={EVERY.map(minutes => ({ value: String(minutes), label: minutes === 0 ? 'Off' : `${minutes} min` }))} />}
             </div>)}
           </Fragment>)}
         </div>
@@ -167,7 +161,8 @@ export default function SlackPagesSettings() {
             <input type="checkbox" aria-label="Select all shown" checked={allShown} onChange={() => setSelected(allShown ? new Set() : new Set(shown.map(channel => channel.id)))} />
             <span className="sgs-grow">{selected.size} selected</span>
             <span className="sgs-muted">Set to</span>
-            <Choices label="Set to" value={bulk} onPick={setBulk} options={(Object.keys(REACH) as SlackGroupReach[]).map(reach => [reach, REACH[reach]])} />
+            <Segmented size="sm" label="Set to" value={bulk} onChange={setBulk}
+              options={(Object.keys(REACH) as SlackGroupReach[]).map(reach => ({ value: reach, label: REACH[reach] }))} />
             <Button size="sm" type="button" onClick={apply}>Apply to {selected.size}</Button>
           </div>}
           <div className="sgs-trow is-head" role="row">

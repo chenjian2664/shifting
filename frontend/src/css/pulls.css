@@ -1522,34 +1522,16 @@
 :is(.agt-panel, .pull-detail) > .pull-detail__views { padding-top: var(--space-2); border-bottom: var(--divider-width) solid var(--border); }
 .work-head.is-beside > .pull-detail__views { margin-left: calc(-1 * var(--space-2)); padding: var(--space-2) var(--space-1) var(--space-2) 0; }
 .work-head.is-beside.is-compact > .pull-detail__views { padding-top: 0; }
-.pull-detail__tablist { display: flex; min-width: 0; flex: 1; flex-wrap: wrap; align-items: center; gap: var(--space-0-5); }
-.pull-detail__view {
-  display: inline-flex;
-  height: 28px;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--control-radius);
-  background: transparent;
-  color: var(--muted-foreground);
-  font: inherit;
-  font-size: var(--ui-font-size);
-  line-height: 20px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.pull-detail__view[aria-selected="true"] { background: var(--muted); color: var(--foreground); }
-.pull-detail__view:hover:not([aria-disabled="true"]) { color: var(--foreground); }
-.pull-detail__view[aria-disabled="true"] { opacity: .65; cursor: default; }
+.pull-detail__tablist { flex: 1; }
 @container (max-width: 420px) {
-  .pull-detail__view { padding-inline: var(--space-1-5); }
+  .pull-detail__tablist > .pull-detail__view { padding-inline: var(--space-1-5); }
   .pull-detail__view > .work-count { display: none; }
 }
-/* A tab the conversation opened fills as one pill, its view and × together, at the height of the views beside it. */
-:root .pull-detail__views .tb-extra { height: 28px; }
-:root .pull-detail__views .tb-extra:is(.is-active, :hover) { background: var(--accent); }
-:root .pull-detail__views .tb-extra > .tb-view:is(:hover, [aria-selected='true']) { background: none; }
+/* A tab the conversation opened is its view and × together, so the mark lies under both. */
+.pull-detail__tablist .tb-extra { height: var(--tab-height); }
+.pull-detail__tablist .tb-extra.is-active { anchor-name: --chosen-tab; background: none; }
+.pull-detail__tablist .tb-view { height: var(--tab-height); font: var(--action-font); }
+.pull-detail__tablist .tb-view:not([aria-selected="true"]) { color: var(--muted-foreground); }
 
 /* ── Rendered Markdown ────────────────────────────────────────────────────── */
 :root .slate-prose .markdown-body { padding: 0; }

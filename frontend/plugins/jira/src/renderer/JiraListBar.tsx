@@ -133,7 +133,7 @@ export function JiraListBar({ tickets }: { tickets: JiraTickets }) {
   const { team } = listed;
   const people = new Set([...team.members, ...team.added].map(each => each.accountId).filter(id => !team.out.includes(id))).size;
   return <div className="jira-list-bar">
-    <SegmentedControl aria-label="Whose tickets" options={WHOSE} value={listed.who} onValueChange={who => choose(now => ({ ...now, who }))} />
+    <SegmentedControl size="sm" aria-label="Whose tickets" options={WHOSE} value={listed.who} onValueChange={who => choose(now => ({ ...now, who }))} />
     {listed.who === 'team' && <Menu label="Who is on my team" name={team.group?.name ?? `${people} ${people === 1 ? 'person' : 'people'}`} className="is-team">{close => <TeamMenu tickets={tickets} close={close} />}</Menu>}
     <i className="jira-list-bar__sep" />
     <Menu label="Which sprints" name={whereName(listed.where)} className="is-where">{close => <WhereMenu tickets={tickets} close={close} />}</Menu>

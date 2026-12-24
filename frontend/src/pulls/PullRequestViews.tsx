@@ -36,7 +36,7 @@ export default function PullRequestViews({ tab, changes, counts = {}, onTab, cod
   ];
   const active = tab === 'files' || tab === 'changes' ? changes : tab;
   return <div className="pull-detail__views">
-    <div className="pull-detail__tablist" role="tablist" aria-label={label} onKeyDown={moveTab}>
+    <div className="pull-detail__tablist" data-tabs="page" data-size="sm" role="tablist" aria-label={label} onKeyDown={moveTab}>
     {views.map(view => (
       <button key={view.key} type="button" role="tab" className="pull-detail__view"
         aria-selected={active === view.key} aria-label={view.label}

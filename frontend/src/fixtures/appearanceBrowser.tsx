@@ -112,11 +112,10 @@ function luminance(rgb: number[]) {
   return c[0] * .2126 + c[1] * .7152 + c[2] * .0722;
 }
 const contrast = (one: number, other: number) => (Math.max(one, other) + .05) / (Math.min(one, other) + .05);
+const over = (value: number[], behind: number[]) => value.map((channel, i) => i === 3 ? 255 : channel * value[3] / 255 + behind[i] * (1 - value[3] / 255));
 function background(element: Element): number[] {
   const value = channels(getComputedStyle(element).backgroundColor);
-  if (value[3] === 255 || !element.parentElement) return value;
-  const behind = background(element.parentElement); const opacity = value[3] / 255;
-  return value.map((channel, i) => i === 3 ? 255 : channel * opacity + behind[i] * (1 - opacity));
+  return value[3] === 255 || !element.parentElement ? value : over(value, background(element.parentElement));
 }
 
 export async function check(dark: boolean) {
@@ -140,6 +139,9 @@ export async function check(dark: boolean) {
     const [hover, chosen, pressed] = [...ground.children].map(layer => contrast(luminance(background(layer)), luminance(background(ground))));
     if (hover < 1.1 || chosen < hover + .05 || pressed < chosen + .05) issues.push(`${ground.getAttribute('data-ground')}: ${[hover, chosen, pressed].map(each => each.toFixed(2)).join(' ')} dark=${dark}`);
   }
+  const track = document.querySelector('[data-tabs="choice"]');
+  assert(track !== null, 'Appearance is a choice of a few');
+  assert(luminance(over(channels(getComputedStyle(track, '::before').backgroundColor), background(track))) > luminance(background(track)), `The chosen one is raised, not a hole, dark=${dark}`);
   assert(issues.length === 0, issues.join('\n'));
   return { dark, checked: document.querySelectorAll('[data-contrast], [data-surface], .hljs, .hljs span').length };
 }

@@ -56,7 +56,7 @@
 /* ── Dialog ── */
 .mcp-fields { display: flex; min-width: 0; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; border: 0; }
 .mcp-field { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); }
-.mcp-field > .setw-seg { align-self: flex-start; }
+.mcp-field > [data-tabs] { align-self: flex-start; }
 .mcp-label { font-weight: var(--font-weight-medium); line-height: 20px; }
 .mcp-hint { margin: 0; color: var(--muted-foreground); }
 .mcp-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
