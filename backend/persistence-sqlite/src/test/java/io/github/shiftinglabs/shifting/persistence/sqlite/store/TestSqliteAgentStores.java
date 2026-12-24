@@ -967,12 +967,13 @@ class TestSqliteAgentStores
         taskStore.insert(other);
         launchStore.insert(new AgentProcessLaunch("launch-other", LaunchOwnerKind.APP_SERVER, other.id().toString(), true, "/usr/bin/codex", "digest", now));
         entityManager.clear();
-        PullRequestTask assignment = new PullRequestTask(task.id().toString(), "workspace", "Owner/Repo", 7, "Load PR context");
+        // GitLab puts projects into groups of groups.
+        PullRequestTask assignment = new PullRequestTask(task.id().toString(), "workspace", "Group/Platform/Repo", 7, "Load PR context");
         pullRequestTasks.insert(assignment);
         entityManager.clear();
-        assertThat(pullRequestTasks.find("workspace", "OWNER/REPO", 7)).contains(assignment);
+        assertThat(pullRequestTasks.find("workspace", "GROUP/PLATFORM/REPO", 7)).contains(assignment);
         assertThat(pullRequestTasks.findByTaskId(task.id().toString())).contains(assignment);
-        assertThat(pullRequestTasks.find("another-workspace", "owner/repo", 7)).isEmpty();
+        assertThat(pullRequestTasks.find("another-workspace", "group/platform/repo", 7)).isEmpty();
 
         // A development task's local runs go with it; a review task's runs stay with the review.
         insertLocalRun("run-task", task.id().toString());

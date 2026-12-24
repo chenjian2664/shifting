@@ -28,7 +28,7 @@ public record TaskPullRequestLink(String taskId, String repo, int number, Instan
         requireNonNull(repo, "repo is null");
         requireNonNull(linkedAt, "linkedAt is null");
         checkText(taskId, "taskId");
-        checkArgument(repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+") && number > 0, "invalid pull request");
+        checkArgument(repo.matches("[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+") && number > 0, "invalid pull request");
         repo = repo.toLowerCase(Locale.ROOT);
     }
 }

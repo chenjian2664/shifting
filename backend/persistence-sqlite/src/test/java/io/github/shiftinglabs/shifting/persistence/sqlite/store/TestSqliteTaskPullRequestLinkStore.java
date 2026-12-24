@@ -33,7 +33,8 @@ class TestSqliteTaskPullRequestLinkStore
     void keepsEachTaskLinkOnceOldestFirstUntilRemoved()
     {
         TaskPullRequestLink first = new TaskPullRequestLink("task-1", "Owner/Repo", 42, NOW);
-        TaskPullRequestLink second = new TaskPullRequestLink("task-1", "upstream/engine", 7, NOW.plusSeconds(60));
+        // GitLab puts projects into groups of groups.
+        TaskPullRequestLink second = new TaskPullRequestLink("task-1", "group/platform/engine", 7, NOW.plusSeconds(60));
         store.add(second);
         store.add(first);
         store.add(new TaskPullRequestLink("task-1", "owner/repo", 42, NOW.plusSeconds(120)));

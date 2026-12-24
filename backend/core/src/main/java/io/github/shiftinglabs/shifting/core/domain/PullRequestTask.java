@@ -28,7 +28,7 @@ public record PullRequestTask(String taskId, String workspaceId, String repo, in
         checkText(taskId, "taskId");
         checkText(workspaceId, "workspaceId");
         checkText(initialContext, "initialContext");
-        checkArgument(repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+") && number > 0, "invalid pull request");
+        checkArgument(repo.matches("[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+") && number > 0, "invalid pull request");
         repo = repo.toLowerCase(Locale.ROOT);
     }
 }
