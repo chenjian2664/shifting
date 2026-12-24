@@ -386,6 +386,34 @@ public class GitCommandRunner
         }
     }
 
+    /**
+     * How one text became the other, written as in GitHub's list of changed files, which joins two changes when a single unchanged line
+     * would be left out between them. The user's own diff settings do not change it. Exit code 1 means that the texts differ.
+     */
+    public Result compare(byte[] before, byte[] after)
+    {
+        try {
+            Path folder = Files.createTempDirectory("shifting-compare-");
+            Path oldText = folder.resolve("before");
+            Path newText = folder.resolve("after");
+            try {
+                Files.write(oldText, before);
+                Files.write(newText, after);
+                return run(folder, COMMAND_TIMEOUT, MAXIMUM_OUTPUT_BYTES, LOCAL_ONLY, ImmutableList.of("-c", "core.autocrlf=false",
+                        "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=3", "--inter-hunk-context=1", "--diff-algorithm=myers",
+                        "--no-index", "--", "before", "after"), true, 1, false);
+            }
+            finally {
+                Files.deleteIfExists(oldText);
+                Files.deleteIfExists(newText);
+                Files.deleteIfExists(folder);
+            }
+        }
+        catch (IOException failure) {
+            return Result.failed("Git could not read the texts to compare: " + message(failure));
+        }
+    }
+
     /** Runs an arbitrary argv-based command in one working directory. */
     public Result runCommand(Path workingDirectory, List<String> command, Duration timeout, int maximumOutputBytes)
             throws InterruptedException

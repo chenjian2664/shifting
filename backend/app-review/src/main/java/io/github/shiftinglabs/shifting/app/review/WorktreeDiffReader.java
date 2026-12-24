@@ -244,29 +244,10 @@ public class WorktreeDiffReader
                 return file(path, code, "");
             }
         }
-        // Copy the validated bytes so an agent replacing the path after validation cannot redirect or change this comparison.
-        try {
-            Path snapshot = Files.createTempDirectory("shifting-local-diff-");
-            Path oldFile = snapshot.resolve("before");
-            Path newFile = snapshot.resolve("after");
-            try {
-                Files.write(oldFile, before);
-                Files.write(newFile, after);
-                List<String> arguments = ImmutableList.<String>builder().add("diff").addAll(DIFF_OPTIONS)
-                        .add("--no-index", "--", oldFile.toString(), newFile.toString()).build();
-                Result patch = git.runLocalBounded(snapshot, Duration.ofSeconds(30), GitCommandRunner.MAXIMUM_OUTPUT_BYTES, arguments);
-                checkState(patch.exitCode() == 1 || patch.successful(), "Cannot read local file: %s", path);
-                return file(path, code, patch.truncated() ? "" : patch.output());
-            }
-            finally {
-                Files.deleteIfExists(oldFile);
-                Files.deleteIfExists(newFile);
-                Files.deleteIfExists(snapshot);
-            }
-        }
-        catch (IOException failure) {
-            throw new IllegalStateException("Cannot compare local file: " + path, failure);
-        }
+        // The validated bytes, so an agent replacing the path after validation cannot redirect or change this comparison.
+        Result patch = git.compare(before, after);
+        checkState(patch.exitCode() == 1 || patch.successful(), "Cannot read local file: %s", path);
+        return file(path, code, patch.truncated() ? "" : patch.output());
     }
 
     private static DiffFile file(String path, String code, String patch)

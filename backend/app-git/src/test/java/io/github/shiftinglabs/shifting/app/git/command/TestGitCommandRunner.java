@@ -129,6 +129,24 @@ class TestGitCommandRunner
     }
 
     @Test
+    void comparesTwoTextsOutsideARepository()
+    {
+        GitCommandRunner.Result changed = GIT.compare("one\ntwo\n".getBytes(StandardCharsets.UTF_8), "one\nthree".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(changed.exitCode()).isEqualTo(1);
+        assertThat(changed.output()).endsWith("\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n\\ No newline at end of file\n");
+        assertThat(GIT.compare(new byte[0], new byte[0])).isEqualTo(new GitCommandRunner.Result(0, "", false));
+        assertThat(changesAround("1\n2\n3\n4\n5\n6\n7\n")).isEqualTo(1);
+        assertThat(changesAround("1\n2\n3\n4\n5\n6\n7\n8\n")).isEqualTo(2);
+    }
+
+    private static long changesAround(String unchanged)
+    {
+        return GIT.compare(("a\n" + unchanged + "b\n").getBytes(StandardCharsets.UTF_8), ("c\n" + unchanged + "d\n").getBytes(StandardCharsets.UTF_8))
+                .output().lines().filter(line -> line.startsWith("@@ ")).count();
+    }
+
+    @Test
     void reportsNoPathsOutsideARepository()
             throws IOException
     {
