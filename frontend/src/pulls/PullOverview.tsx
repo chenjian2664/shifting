@@ -50,6 +50,7 @@ import { displayActor } from './model';
 import { LabelBadge } from './PullMetadata';
 import { ReactionPicker, Reactions, useReactionAction, type ReactionAction } from './PullReactions';
 import { mergePullRequestWriteDetail, updatePullReactionDetail, type PullDetailUpdater } from './pullDetail';
+import PullHistory from './PullHistory';
 import { hiddenThreadCount, PrivateThreadControls, PrivateThreadForward, privateThreadKey, PrivateThreadTab, withMention, type PrivateThreads } from './PrivateThread';
 import type { PrivateThreadsChoice } from './PullRequestHeader';
 import ReviewCommentIndex, { codePlace, commentIndexTarget } from './ReviewCommentIndex';
@@ -146,6 +147,7 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
   return (
     <ReviewCommentIndex className="pr-overview pull-request-overview" mine="Only you">
       {onHeading !== undefined && <div className="work-heading" ref={onHeading} />}
+      {workspaceId !== undefined && <PullHistory workspaceId={workspaceId} pr={pr} detail={detail} viewerLogin={viewerLogin} />}
       <PullSplitMarks workspaceId={workspaceId} repo={detail.repo} number={detail.number} />
       {detail.unavailableSections.length > 0 && (
         <div className="pr-unavailable" role="status">
