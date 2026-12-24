@@ -17,6 +17,13 @@ import type { FindResult } from './types';
 
 const NO_MATCHES: FindResult = { activeMatchOrdinal: 0, matches: 0 };
 
+/** Sent to the app's page with the words Find is about to look for, or '' once it stops. */
+export const FIND_TEXT = 'shifting:find-text';
+
+function tellPage(browserTabId: string | undefined, words: string): void {
+  if (browserTabId === undefined) window.dispatchEvent(new CustomEvent(FIND_TEXT, { detail: words }));
+}
+
 export function isFindShortcut(
   event: Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'key' | 'metaKey'>,
 ): boolean {
@@ -32,7 +39,8 @@ function editingElsewhere(target: EventTarget | null, own: HTMLElement | null): 
 /**
  * Chromium's own find-in-page drives the search, so a match inside a nested
  * scroller is highlighted and scrolled into view. It only sees rendered text:
- * a collapsed diff file has no rows in the DOM and cannot match.
+ * a collapsed diff file has no rows in the DOM and cannot match. An open one
+ * that is not drawn yet draws when FIND_TEXT names words it holds.
  *
  * `openRequest` opens the bar each time it changes, for a Find chosen from a menu. `shortcutHere`: whether ⌘F belongs to this
  * bar now; a page beside the app takes it only while focus is on its side, and the app's own bar takes it otherwise.
@@ -50,6 +58,7 @@ export default function FindBar({ browserTabId, openRequest = 0, shortcutHere }:
   // large diff blocks the renderer long enough to stall typing.
   const search = (forward = true) => {
     setSearched(text);
+    tellPage(browserTabId, text);
     if (text === '') {
       setResult(NO_MATCHES);
       void window.bridge.stopFindInPage(browserTabId);
@@ -63,6 +72,7 @@ export default function FindBar({ browserTabId, openRequest = 0, shortcutHere }:
 
   const close = () => {
     void window.bridge.stopFindInPage(browserTabId);
+    tellPage(browserTabId, '');
     setSearched('');
     setResult(NO_MATCHES);
     setOpen(false);
@@ -119,7 +129,10 @@ export default function FindBar({ browserTabId, openRequest = 0, shortcutHere }:
     inputRef.current?.select();
   }, [openRequest]);
 
-  useEffect(() => () => { void window.bridge.stopFindInPage(browserTabId); }, [browserTabId]);
+  useEffect(() => () => {
+    void window.bridge.stopFindInPage(browserTabId);
+    tellPage(browserTabId, '');
+  }, [browserTabId]);
 
   if (!open) return null;
 

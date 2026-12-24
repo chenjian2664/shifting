@@ -109,7 +109,7 @@ async function runLayout(): Promise<{ name: string; error?: string }[]> {
       && host.querySelector('[data-file-card="File12.ts"] .pull-diff-code') !== null,
     'Picking a collapsed file must mount its patch and release the previous patch');
     await click('button[aria-label="Expand all file diffs"]');
-    assert(host.querySelectorAll('[data-diff-row]').length === 3900, 'Explicitly expanding all files must still reveal every changed line');
+    await until(() => host.querySelectorAll('[data-diff-row]').length === 3900, 'Expanding all files must draw every changed line of a page that shows them all');
     await click('button[aria-label="Collapse all file diffs"]');
     assert(host.querySelector('.pull-diff-code') === null, 'All patches remain collapsible after expansion');
     return [{ name }];

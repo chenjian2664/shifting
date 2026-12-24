@@ -16,9 +16,10 @@ import { useHostingPresentation, usePullRequestBridge } from './PullRequestWorks
 import { shortSha } from '@shifting/ui/displayText';
 import { Bot, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, FileDiff, Folder, GitCommitHorizontal, Lock, MessageSquare, PanelLeft } from 'lucide-react';
 import { Fragment, useEffect, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import Avatar from '../Avatar';
 import CopyLinkButton from '@shifting/ui/CopyLinkButton';
+import { FIND_TEXT } from '../FindBar';
 import { hunkScope, lineCommentBlocker, parseUnifiedDiff, type DiffRow } from '../diffParse';
 import { pullRequestAttentionKey } from '../home/attention';
 import { recordAttentionAction } from '../home/useAttentionVisit';
@@ -55,6 +56,7 @@ import type { LocalReviewThreadDto, LocalReviewThreads } from './local-review/ty
 import MarkdownBody, { type SuggestionBase } from './MarkdownBody';
 import MarkdownEditor, { CommentHeading } from './MarkdownEditor';
 import { ReviewThread, threadCommentedLines } from './PullOverview';
+import { useNearView } from './useNearView';
 import { useViewer } from './useViewer';
 import type { PullDetailUpdater } from './pullDetail';
 import { errorMessage } from '../errorMessage';
@@ -108,6 +110,27 @@ function usesSingleFileMode(files: DiffFileDto[]): boolean {
     }
   }
   return false;
+}
+
+/**
+ * Brings `target` to `gap` below the top of `view`. A `long` diff draws the files around a far target only once it is reached, and they can
+ * push it on, so it is put back until they are drawn.
+ */
+function bring(view: HTMLElement | null, target: Element | null | undefined, gap: number, behavior: ScrollBehavior, long: boolean): void {
+  if (!view || !target) return;
+  const distance = () => target.getBoundingClientRect().top - view.getBoundingClientRect().top - gap;
+  const scroll = (how: ScrollBehavior) => view.scrollTo({ top: Math.max(0, view.scrollTop + distance()), behavior: how });
+  if (!long || Math.abs(distance()) <= view.clientHeight) {
+    scroll(behavior);
+    return;
+  }
+  let frames = 6;
+  const settle = () => {
+    if (!target.isConnected) return;
+    scroll('instant');
+    if (--frames > 0) requestAnimationFrame(settle);
+  };
+  settle();
 }
 
 export type ReviewThreads = {
@@ -243,6 +266,11 @@ export function DiffViewer({
   const isFileOpen = (filename: string) =>
     !closed.has(filename) && (allFilesOpen || !singleFileMode || selected === filename);
   const everyFileOpen = files.length > 0 && files.every(file => isFileOpen(file.filename));
+  // Drawing thousands of open files at once freezes the window, so a long diff draws those near the view.
+  const nearView = singleFileMode && allFilesOpen ? scrollRef : null;
+  const long = useRef(false);
+  long.current = nearView !== null;
+  const [sought, setSought] = useState('');
   const visibleFiles = new Set(files.filter(file => isFileOpen(file.filename)).map(file => file.filename));
   const filePaths = new Set(files.map(file => file.filename));
   const visibleReplyTargets = new Set(reviewThreads?.activities.flatMap(activity => {
@@ -270,6 +298,21 @@ export function DiffViewer({
     scrollRef.current?.scrollTo({ top: 0 });
   }, [baseSha, headSha]);
 
+  useEffect(() => {
+    if (nearView === null) return;
+    const draw = (event: Event) => {
+      const words = (event as CustomEvent<string>).detail;
+      // Behind another tab Find sees no file; here it looks right after this, so the files that hold the words are drawn at once.
+      if (words === '' || nearView.current?.offsetParent == null) setSought('');
+      else flushSync(() => setSought(words));
+    };
+    window.addEventListener(FIND_TEXT, draw);
+    return () => {
+      window.removeEventListener(FIND_TEXT, draw);
+      setSought('');
+    };
+  }, [nearView]);
+
   const requestedNavigation = agentReview?.navigation ?? null;
   const findings = agentReview?.review.findings.filter(finding =>
     findingInResults(agentReview.review, finding) && finding.state !== 'WITHDRAWN' && finding.path !== null) ?? [];
@@ -283,14 +326,11 @@ export function DiffViewer({
     if (files.some(file => file.filename === navigationPath)) setSelected(navigationPath);
     setClosed(previous => reopened(previous, navigationPath));
     const scroll = () => {
-      const container = scrollRef.current;
-      const target = container?.querySelector(`[data-finding-id="${CSS.escape(navigation.findingId)}"]`);
-      if (!container || !target) return;
+      const target = scrollRef.current?.querySelector(`[data-finding-id="${CSS.escape(navigation.findingId)}"]`);
+      if (!target) return;
       const disclosure = target.querySelector('details');
       if (disclosure) disclosure.open = true;
-      const top = target.getBoundingClientRect().top - container.getBoundingClientRect().top
-        + container.scrollTop - 96;
-      container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      bring(scrollRef.current, target, 96, 'smooth', long.current);
       // Without files yet, the finding only waits where it will not stay.
       if (files.length > 0) jumped.add(navigation);
     };
@@ -342,11 +382,8 @@ export function DiffViewer({
     if (focus === null) return;
     // Two frames, as for findings: a resolved comment shows and its file opens before it is measured.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      const container = scrollRef.current;
-      const target = container?.querySelector(`[data-comment-key="${CSS.escape(focus.key)}"]`);
-      if (!container || !target) return;
-      const top = target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 96;
-      container.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+      bring(scrollRef.current, scrollRef.current?.querySelector(`[data-comment-key="${CSS.escape(focus.key)}"]`), 96,
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', long.current);
     }));
   }, [focus]);
 
@@ -366,14 +403,8 @@ export function DiffViewer({
   const pick = (filename: string) => {
     setSelected(filename);
     setClosed(previous => reopened(previous, filename));
-    const scrollToFile = () => {
-      const container = scrollRef.current;
-      const card = container?.querySelector(`[data-file-card="${CSS.escape(filename)}"]`);
-      if (!container || !card) return;
-      const top = card.getBoundingClientRect().top - container.getBoundingClientRect().top
-        + container.scrollTop - 12;
-      container.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
-    };
+    const scrollToFile = () => bring(scrollRef.current,
+      scrollRef.current?.querySelector(`[data-file-card="${CSS.escape(filename)}"]`), 12, 'instant', long.current);
     if (singleFileMode) requestAnimationFrame(scrollToFile);
     else scrollToFile();
   };
@@ -508,6 +539,9 @@ export function DiffViewer({
               viewer={viewer}
               loadFileContent={loadFileContent}
               open={isFileOpen(file.filename)}
+              nearView={nearView}
+              chosen={selected === file.filename}
+              sought={sought}
               onToggle={() => toggle(file.filename)}
               focusKey={focus?.key ?? null}
               posted={posted}
@@ -959,6 +993,9 @@ function DiffFileCard({
   viewer,
   loadFileContent,
   open,
+  nearView,
+  chosen,
+  sought,
   onToggle,
   focusKey,
   posted,
@@ -977,6 +1014,12 @@ function DiffFileCard({
   viewer?: PullRequestViewer | null;
   loadFileContent?: DiffViewerProps['loadFileContent'];
   open: boolean;
+  /** In a long diff, what scrolls it: the file's rows are drawn only near there. */
+  nearView: RefObject<HTMLElement | null> | null;
+  /** The file the user is at or on the way to, which is always drawn. */
+  chosen: boolean;
+  /** The words Find looks for. */
+  sought: string;
   onToggle: () => void;
   /** The comment picked in the list or the stepper. */
   focusKey: string | null;
@@ -987,7 +1030,6 @@ function DiffFileCard({
   const bridge = usePullRequestBridge();
   // A provider without multi-line review comments selects one line at a time.
   const multiLine = useHostingPresentation().capabilities?.multiLineComments !== false;
-  const hunks = useMemo(() => open ? parseUnifiedDiff(file.patch) : [], [file.patch, open]);
   const blocks = changeBlocks(file.additions, file.deletions);
   const filenameStart = file.filename.lastIndexOf('/') + 1;
   const directory = file.filename.slice(0, filenameStart);
@@ -1000,6 +1042,21 @@ function DiffFileCard({
   const [range, dispatchRange] = useReducer(rangeSelectionReducer, NO_RANGE_SELECTION);
   const selection = range.selection;
   const selectingRange = range.anchor !== null;
+  const card = useRef<HTMLElement>(null);
+  const hasCards = commentCount !== undefined || review?.reviewDraft?.items.some(item => item.path === file.filename) === true
+    || review?.pendingComments.some(comment => comment.path === file.filename) === true;
+  // Off the page, a file would lose what the user typed in a card or a comment box, and the text they selected.
+  const place = useNearView(card, open && file.patch ? nearView : null, () => {
+    const text = document.getSelection();
+    return selection !== null || hasCards || (text !== null && !text.isCollapsed && card.current !== null && text.containsNode(card.current, true));
+  });
+  // Cards and opened folds hold more text than the patch.
+  const found = useMemo(() => sought !== '' && nearView !== null && (hasCards || content !== null || plainText(file.patch ?? '').includes(plainText(sought))),
+    [sought, nearView, hasCards, content, file.patch]);
+  const drawn = open && (nearView === null || !file.patch || place.near || chosen || found);
+  const away = open && !drawn;
+  const room = useMemo(() => away ? roomFor(file.patch ?? '') : undefined, [file.patch, away]);
+  const hunks = useMemo(() => drawn ? parseUnifiedDiff(file.patch) : [], [file.patch, drawn]);
   // The press can collapse the composer above it, moving rows under a still pointer; only real movement drags.
   const pressPoint = useRef<{ x: number; y: number } | null>(null);
   const dragOverRow = (oldLine: number | null, newLine: number | null, row: number) => (event: ReactMouseEvent) => {
@@ -1035,7 +1092,7 @@ function DiffFileCard({
   const canReview = review?.canReview ?? false;
   const canComment = canReview || onAskAgent !== undefined;
   // Build the lookups once per render: a saved draft can update an existing thread list in place.
-  const commentsAt = indexReviewLines(open ? review?.pendingComments ?? [] : [], comment => {
+  const commentsAt = indexReviewLines(drawn ? review?.pendingComments ?? [] : [], comment => {
     if (comment.replyToCommentId != null || comment.path !== file.filename
       || (headSha !== undefined && comment.commitId !== null && comment.commitId !== headSha)) return null;
     // A different comparison can keep the head but change the old side of the diff.
@@ -1047,7 +1104,7 @@ function DiffFileCard({
   });
   const reviewResult = agentReview?.review;
   const findingHeadSha = agentReview?.headSha ?? headSha;
-  const fileThreads = open ? reviewThreads?.activities.filter(activity =>
+  const fileThreads = drawn ? reviewThreads?.activities.filter(activity =>
     activity.eventType === 'review_thread' && activity.payload.path === file.filename) ?? [] : [];
   // A selected commit range can use a remote thread only while the quoted lines still match.
   const anchoredThreads = fullDiff ? fileThreads : fileThreads.filter(activity => {
@@ -1056,13 +1113,13 @@ function DiffFileCard({
     return line !== null && quoted !== ''
       && sideLines(side === 'LEFT' ? 'LEFT' : 'RIGHT', startLine ?? line, line)?.join('\n') === quoted;
   });
-  const fileLocalThreads = open ? localReview?.threads.filter(thread => thread.path === file.filename) ?? [] : [];
+  const fileLocalThreads = drawn ? localReview?.threads.filter(thread => thread.path === file.filename) ?? [] : [];
   const anchoredLocalThreads = fileLocalThreads.filter(thread => localReviewMatchesRevision(thread, baseSha, headSha)
     && sideLines(thread.side, thread.startLine ?? thread.line, thread.line)?.join('\n') === thread.code);
   const findingOf = (activity: PullRequestDetailDto['recentActivity'][number]) => posted.get(threadRootId(activity) ?? -1);
   // A finding posted on GitHub is drawn once, as the thread it became.
   const shownAsThreads = findingsOnThreads(fileThreads, posted);
-  const fileFindings = open && reviewResult ? reviewResult.findings.filter(finding => findingInResults(reviewResult, finding)
+  const fileFindings = drawn && reviewResult ? reviewResult.findings.filter(finding => findingInResults(reviewResult, finding)
     && finding.path === file.filename && finding.state !== 'WITHDRAWN' && !shownAsThreads.has(finding.id)) : [];
   const anchoredFindings = fileFindings.filter(finding => {
     const lines = findingLines(finding);
@@ -1437,7 +1494,8 @@ function DiffFileCard({
   const trailingShown = revealedGap(trailingCount ?? 0, expansions.get('trailing') ?? 0, 'trailing').top;
 
   return (
-    <article className={`pull-diff-file${selectingRange ? ' is-selecting' : ''}`} data-file-card={file.filename}>
+    <article ref={card} className={`pull-diff-file${selectingRange ? ' is-selecting' : ''}`} data-file-card={file.filename}
+      style={away ? { height: place.height ?? room } : undefined}>
       <div ref={head} className="pull-diff-file__header">
         <button type="button" className="pull-diff-file__toggle" title={file.filename} onClick={onToggle} aria-expanded={open}>
           <ChevronRight className={`pull-diff-file__chevron${open ? ' is-open' : ''}`} size={16} aria-hidden="true" />
@@ -1460,13 +1518,13 @@ function DiffFileCard({
           {blocks.map((kind, index) => <i className={`is-${kind}`} key={index} />)}
         </span>
       </div>
-      {open && file.patch === null && (
+      {drawn && file.patch === null && (
         <div className="pull-diff-file__empty">Binary file or diff unavailable.</div>
       )}
-      {open && file.patch !== null && hunks.length === 0 && (
+      {drawn && file.patch !== null && hunks.length === 0 && (
         <div className="pull-diff-file__empty">No textual diff was returned.</div>
       )}
-      {open && hunks.length > 0 && (
+      {hunks.length > 0 && (
         <div className="pull-diff-scroll">
           {contentError && <p className="pull-diff-file__content-error" role="alert">{contentError}</p>}
           <table className="pull-diff-code">
@@ -1522,18 +1580,18 @@ function DiffFileCard({
           </table>
         </div>
       )}
-      {open && reviewThreads && <UnplacedReviewThreads focusKey={focusKey}
+      {drawn && reviewThreads && <UnplacedReviewThreads focusKey={focusKey}
         draw={activity => <DiffReviewThread reviewThreads={reviewThreads} activity={activity} viewer={viewer} review={review}
           agentReview={agentReview} finding={findingOf(activity)} open={activity.payload.resolved || undefined} />}
         activities={fileThreads.filter(activity => !placedThreads.has(activity) && threadShown(activity))}
         label={fullDiff ? 'Review comments outside the visible lines' : 'Review comments on the full pull request'}
       />}
-      {open && localReview && <UnplacedLocalReviewThreads localReview={localReview} focusKey={focusKey}
+      {drawn && localReview && <UnplacedLocalReviewThreads localReview={localReview} focusKey={focusKey}
         threads={fileLocalThreads.filter(thread => !placedLocalThreads.has(thread.id) && localShown(thread))} baseSha={baseSha} headSha={headSha} />}
-      {open && agentReview && <UnplacedAgentFindings agentReview={agentReview} focusKey={focusKey}
+      {drawn && agentReview && <UnplacedAgentFindings agentReview={agentReview} focusKey={focusKey}
         findings={fileFindings.filter(finding => !placedFindings.has(finding.id) && findingShown(finding))}
         place="file" label="Review findings outside the visible lines" />}
-      {open && review !== undefined && <PendingReviewCards items={review.reviewDraft?.items.filter(item =>
+      {drawn && review !== undefined && <PendingReviewCards items={review.reviewDraft?.items.filter(item =>
         item.path === file.filename && item.replyToCommentId == null && !placedPending.has(item.id)) ?? []}
         repository={review.repo} viewer={viewer} diff={{ files: [file], headSha: headSha ?? null }} onChange={review.onPendingCommentsChange} />}
     </article>
@@ -1765,6 +1823,18 @@ export function reviewTarget(oldLine: number | null, newLine: number | null): Re
   if (newLine !== null) return { side: 'RIGHT', line: newLine };
   if (oldLine !== null) return { side: 'LEFT', line: oldLine };
   return null;
+}
+
+/** The height a file will have once drawn: its header, a row for each line of its patch, and the folds before each part and after the last. */
+function roomFor(patch: string): string {
+  const lines = patch.split('\n');
+  const rows = lines.length + 1.4 * (lines.filter(line => line.startsWith('@@')).length + 1);
+  return `calc(42px + ${rows} * max(20px, 1.7 * var(--pr-code-font-size)))`;
+}
+
+/** Text as Find compares it: without its case or accents. */
+function plainText(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
 function sourceLines(content: string | null | undefined) {
