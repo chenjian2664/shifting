@@ -42,6 +42,8 @@ import { useGoogle, type GoogleSubject } from '@shifting/google/renderer';
 import { waitsForBrowser } from '@shifting/remote/renderer';
 import { JIRA_CHANGED, anyJiraConnected, type JiraConnection } from './jira/contracts';
 import { AskTicket, askTicket } from './jira/askTicket';
+import { PageInView } from './home/hold';
+import HoldToasts from './home/HoldToasts';
 import HomePage from './home/HomePage';
 import WorkPage from './home/WorkPage';
 import { MyWorkWatch } from './home/useMyWork';
@@ -1293,6 +1295,7 @@ function AppContent() {
           onOpenRecent={row => { if (appCovered) backToApp(); return openRecentRow(row, true); }}
         /></Activity></div>
         <LayerCovered.Provider value={layersCovered || visibleLayer !== undefined}>
+        <PageInView.Provider value={!appCovered && visibleLayer === undefined}>
         <main className="app-content" inert={appCovered || visibleLayer !== undefined}>
           {page === 'work' && <WorkPage github={githubConnected} />}
           {githubConnected && page !== 'home' && page !== 'work' && <MyWorkWatch />}
@@ -1366,6 +1369,7 @@ function AppContent() {
           />
         )}
       </main>
+      </PageInView.Provider>
       </LayerCovered.Provider>
       <ZoomAsPage.Provider value>
         {/* In an order that never changes: a page that moves in the document loses its scroll. */}
@@ -1422,6 +1426,7 @@ function AppContent() {
       <WindowBar fullScreen={windowState.fullScreen} settings={inSettings} folded={listHidden} onToggleWorkList={chatsOnly && !inSettings ? undefined : toggleList} canGoBack={canGoBack} canGoForward={canGoForward}
         onBack={() => step(-1, appCovered)} onForward={() => step(1, appCovered)} />
       <Said />
+      <HoldToasts onPage={route => { if (appCovered) backToApp(); openPage(route); }} />
       {groupNotice && <Toast key={groupNotice.id} text={groupNotice.text} actionLabel="Show"
         onUndo={() => { setGroupNotice(null); openGroup(groupNotice.id); }} onDismiss={() => setGroupNotice(null)} />}
     </div>

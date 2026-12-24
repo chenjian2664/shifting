@@ -30,8 +30,8 @@ function holds(): readonly Held[] {
 const phase = () => holds().map(held => held.phase).join();
 const merge = (run: HeldRun) => hold('work:pr:42', WORDS, SUBJECT, run);
 
-beforeEach(() => { vi.useFakeTimers(); forgetHolds(); });
-afterEach(() => { vi.useRealTimers(); });
+beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('window', new EventTarget()); forgetHolds(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it('waits its five seconds, then runs once and says what it did', async () => {
   const run = vi.fn(async () => 'Merged');
@@ -75,6 +75,18 @@ it('takes the second press of a double click for the button it came from, not fo
   await vi.advanceTimersByTimeAsync(240);
   undo('work:pr:42');
   expect(phase()).toBe('');
+});
+
+it('takes the second press of a double click, and a key held on, for what stood there before', async () => {
+  const send = (type: string, more: object) => { const event = Object.assign(new Event(type, { cancelable: true }), more); window.dispatchEvent(event); return event.defaultPrevented; };
+  const click = (detail: number) => send('click', { detail }), key = (repeat: boolean) => send('keydown', { repeat });
+  merge(async () => {});
+  expect([key(true), key(true), key(false), key(true)]).toEqual([true, true, false, false]);
+  await vi.advanceTimersByTimeAsync(400);
+  undo('work:pr:42');
+  expect([click(2), click(3), click(1), key(true), key(false), key(true)]).toEqual([true, true, false, true, false, false]);
+  await vi.advanceTimersByTimeAsync(400);
+  expect(click(2)).toBe(false);
 });
 
 it('keeps why it failed, and whether it stopped itself before it did anything', async () => {

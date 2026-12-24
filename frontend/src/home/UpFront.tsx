@@ -60,7 +60,7 @@ import { reviewRoute } from '../reviews/route';
 import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
 import { HoldSign, spaced } from './HoldSign';
-import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdState, isActing, shownHolds, toggle, undo, useKept, usePageHolds, type Acting, type Held,
+import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdState, isActing, shownHolds, toggle, undo, useHomeShows, useKept, usePageHolds, useShowsHold, type Acting, type Held,
   type Hold, type HoldScope, type HoldSubject, type HoldWords, type PartHold } from './hold';
 import WeekCard from './WeekCard';
 import UpdatesCard, { happened } from './Updates';
@@ -509,6 +509,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
 }) {
   const { cards, tasks, ready } = useDecisionCards(notices);
   const holds = usePageHolds('home');
+  useHomeShows();
   /** A pick's own action while it waits: the pick stays in Today's card and says so. */
   const heldOf = useCallback((key: string) => holds.find(held => held.key === key && held.phase === 'held') ?? null, [holds]);
   /** Whether a card's action is running or finished it for good. Deferred cards follow their saved hold once the action runs. */
@@ -596,6 +597,22 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   // Next steps past the card on screen: it waits behind the others until they have had their turn.
   const [passed, setPassed] = useState<readonly string[]>([]);
   const ordered = steppedQueue(natural, passed);
+  const decisionHolds = holds.filter(each => !each.key.startsWith('pick:'));
+  // A part of a card, such as a comment being posted, holds under its card's key and its own name.
+  const isPartOf = (card: QueueCard, key: string) => key.startsWith(`${card.key}:`);
+  // A card whose action failed leads with the reason, unless the user is asking about another, or asked for one from an alert or a toast. One that
+  // leads already stays, so its reason can be read; a toast says the next.
+  const failures = decisionHolds.filter(each => each.phase === 'failed'), failure = failures.at(-1);
+  const leads = ordered.some(card => onScreen.current !== null && contains(card, onScreen.current)
+    && sourcesOf(card).some(source => failures.some(({ key }) => key !== failure?.key && (key === source.key || isPartOf(source, key)))));
+  const failureId = failure === undefined ? null : `${failure.key}:${failure.at}`;
+  const failureSeen = useRef<string | null>(null);
+  const failedUpdate = failure?.key.startsWith(UPDATE_START) ? attention.find(item => failure.key === `${UPDATE_START}${item.key}`) : undefined;
+  if (failure !== undefined && !failure.key.startsWith(UPDATES_HOLD) && failure.key !== justDone?.card.key && failureSeen.current !== failureId && engaged === null && asked === null && !leads) {
+    asked = natural.flatMap(sourcesOf).find(card => isPartOf(card, failure.key))?.key ?? failure.key;
+  }
+  useEffect(() => { failureSeen.current = failureId; }, [failureId]);
+  useShowsHold(tab === 'updates' && failedUpdate !== undefined && failure !== undefined ? failure.key : null);
   // An alert's card takes the place of the one on screen once it is in the queue, and is let go once shown or once the reads say it waits no more.
   const pinned = onScreen.current;
   const current = pinned !== null && ordered.some(card => contains(card, pinned)) ? pinned : onScreen.work;
@@ -637,7 +654,6 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   // The one Decide asks about is that card, not also a line; once answered it is gone from both.
   const lined = reviews.asked.filter(({ key, ref }) => key !== reminder || !ran(`wait:${ref}`) && !natural.some(card => contains(card, `wait:${ref}`)));
   const now = useNow(holds.some(each => holdState(each, clock) !== 'gone') || state.back !== null);
-  const decisionHolds = holds.filter(each => !each.key.startsWith('pick:'));
   // Today has Undo in the pick itself. Keep it in reach beside the tabs if the user leaves that pick.
   const waitingHold = (tab === 'today' ? decisionHolds : holds).findLast(each => each.phase === 'held');
   const recent = shownHolds(decisionHolds, clock).findLast(each => each.phase !== 'failed');
@@ -648,8 +664,6 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     const held = busyOf(key);
     return held === null ? undefined : actingOf(held);
   };
-  // A part of a card, such as a comment being posted, holds under its card's key and its own name.
-  const isPartOf = (card: QueueCard, key: string) => key.startsWith(`${card.key}:`);
   const failedOf = (key: string) => {
     const held = holds.find(each => (each.key === key || each.key.startsWith(`${key}:`)) && each.phase === 'failed');
     return held === undefined ? undefined : held.stopped === true && held.error !== null ? held.error : `Couldn’t finish “${held.pending.replace(/…$/, '')}”${held.error === null ? '.' : `: ${held.error}`}`;
@@ -785,7 +799,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     { id: 'updates', label: 'Updates', count: null, tip: 'What moved on the items that involve you, newest since your last visit first' },
     { id: 'week', label: 'Week', count: null, tip: 'What you did this week by repository, and how it grew' },
   ];
-  // A card brought back leads: the one Undo took back, or one whose action failed, unless the user is asking about another.
+  // The card Undo took back leads.
   const undoNewest = () => {
     if (waitingHold === undefined) return;
     undo(waitingHold.key);
@@ -795,14 +809,6 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     asked = waitingHold.key;
     pick('decide');
   };
-  const failure = decisionHolds.findLast(each => each.phase === 'failed');
-  const failureId = failure === undefined ? null : `${failure.key}:${failure.at}`;
-  const failureSeen = useRef<string | null>(null);
-  const failedUpdate = failure?.key.startsWith(UPDATE_START) ? attention.find(item => failure.key === `${UPDATE_START}${item.key}`) : undefined;
-  if (failure !== undefined && !failure.key.startsWith(UPDATES_HOLD) && failure.key !== justDone?.card.key && failureSeen.current !== failureId && engaged === null) {
-    asked = natural.flatMap(sourcesOf).find(card => isPartOf(card, failure.key))?.key ?? failure.key;
-  }
-  useEffect(() => { failureSeen.current = failureId; }, [failureId]);
   const [, second] = queue;
   const next = tab === 'decide' && second !== undefined
     && (isAgendaCard(second) || isSlackCard(second) || isCloseCard(second) || isStepsCard(second) || 'notice' in second) ? second : undefined;
@@ -940,6 +946,7 @@ function JustDone({ card, done, onHold, failed, acting }: {
   card: NoticeItem & QueueCard; done: RefItem; onHold: (card: NoticeItem, refs: RefItem[]) => HoldScope['hold']; failed?: string; acting?: Acting;
 }) {
   const { notice } = card;
+  useShowsHold(card.key);
   const ask = notice.ruleAsk;
   const words = ask == null ? null : ruleWords(ask);
   if (ask == null || words === null) return null;
@@ -994,6 +1001,7 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
   onTab: (tab: UpFrontTab) => void;
 }) {
   const [first] = queue;
+  useShowsHold(first?.key ?? null);
   if (first === undefined) {
     return settling ? <div className="upfront-note" role="status"><Check size={14} aria-hidden="true" />All decided. Today is next.</div>
       : <CaughtUp openPicks={openPicks} onTab={onTab} />;

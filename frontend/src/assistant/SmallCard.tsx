@@ -15,7 +15,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { Check, CircleCheck, CircleQuestionMark, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { WaitingEdge, beyondAsk, headWords, type DecisionAsk } from '../home/HomeCard';
 import { HoldSign, answerWords } from '../home/HoldSign';
-import { HoldContext, actingOf, hold, holdOver, useHoldScope, useHolds, type Held, type HoldScope } from '../home/hold';
+import { HoldContext, actingOf, hold, holdOver, useHoldScope, useHolds, useShowsHold, type Held, type HoldScope } from '../home/hold';
 import type { AppNotice } from '../notices/contracts';
 import { inDecision } from './results';
 import '../css/small-card.css';
@@ -53,6 +53,7 @@ export function useActions(): { heldFor: (notice: AppNotice | null) => Held | un
 /** A notice's own action off Home, and the scope its card's buttons act in: what the user clicks waits five seconds with Undo, as on Home. */
 export function useNoticeHold(notice: AppNotice): { held: Held | undefined; scope: HoldScope } {
   const held = heldFor(useHolds(), notice);
+  useShowsHold(notice.id);
   const acting = held && actingOf(held);
   return { held, scope: {
     acting, fyi: !inDecision(notice), failed: held?.phase === 'failed' ? held.error ?? undefined : undefined,

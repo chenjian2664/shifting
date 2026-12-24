@@ -99,6 +99,16 @@ const scenarios: Record<string, () => Promise<void>> = {
     assert((await settled(second)).bottom < top, 'The second one stands above the first');
     await until(() => toasts().length === 1, 'The first goes');
     await until(() => Math.abs(second.getBoundingClientRect().bottom - bottom) < 1, 'and the second comes down');
+
+    const back: string[] = [];
+    show(<><Own key="lower" text="Archived" onUndo={() => back.push('lower')} /><Own key="upper" text="Moved" onUndo={() => back.push('upper')} /></>);
+    await until(() => words().join() === 'Archived,Moved', 'Two can be taken back');
+    const [lower, upper] = toasts(), press = (toast: HTMLElement, detail: number) => button('Undo', toast).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+    press(lower, 1);
+    press(upper, 2);
+    assert(back.join() === 'lower', `The second press of a double click takes back no other: ${back.join()}`);
+    press(upper, 1);
+    assert(back.join() === 'lower,upper', `A press of its own does: ${back.join()}`);
   },
   async 'wraps a long reason'() {
     const reason = 'Could not archive “Keep column order in the reader”: '.repeat(5);

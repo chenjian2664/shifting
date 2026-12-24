@@ -21,10 +21,19 @@
 /* With room for the ring of the button at its end. */
 .hold-sign__back > span { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); overflow: clip; overflow-clip-margin: var(--space-1); }
 .hold-sign__back .slate-wait-seconds { color: var(--muted-foreground); }
-/* Dim for as long as a press still means the button it came from, which is TWICE_MS in home/hold.ts. */
+/* Dim for as long as a press still means the button it came from, which is TWICE_MS in pressedAway.ts. */
 .hold-undo { animation: undo-ready 400ms linear backwards; }
 @keyframes undo-ready { 0%, 80% { opacity: 0.5; } }
 
 .small-card__line > .hold-sign__back { margin: -2px 0 -2px calc(-1 * var(--space-1)); }
 .slate-tl-text > .hold-undo { margin: -3px 0 -3px var(--space-2); vertical-align: middle; }
 .slate-tl-node > .slate-wait-mark { width: 16px; height: 16px; }
+
+/* The same line as a toast, while the page it was clicked on is away. Its ground is dark where the page is light, so its buttons are layers of its words' color. */
+.sh-toast.hold-toast { --secondary: color-mix(in oklab, currentColor 14%, transparent); --hover: color-mix(in oklab, currentColor 12%, transparent); --press: color-mix(in oklab, currentColor 20%, transparent);
+  --secondary-foreground: currentColor; --accent-foreground: currentColor; --success-text: currentColor; --muted-foreground: color-mix(in oklab, currentColor 70%, transparent);
+  padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3); }
+.hold-toast > svg { flex: none; }
+.hold-toast__why { display: grid; min-width: 0; line-height: 16px; overflow-wrap: anywhere; }
+.hold-toast__why .hold-sign__item { white-space: normal; }
+.hold-toast__why > span + span { color: var(--muted-foreground); }

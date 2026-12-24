@@ -15,6 +15,7 @@ import { composerReads } from '../../fixtures/composerReads';
 import { useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { controlClock, createFixtureRoot } from '../../fixtures/reactFixture';
+import HoldToasts from '../../home/HoldToasts';
 import UpFront, { forgetDecideCard, showDecide, showGrowth } from '../../home/UpFront';
 import { AskProvider } from '../../home/askInCard';
 import { keepDraft } from '../../home/askTarget';
@@ -22,12 +23,13 @@ import type { StoredThread } from '../../home/storedThreads';
 import { EMPTY_TIMELINE_PAYLOAD } from '../../pulls/model';
 import { dropWords } from '../../home/commentWords';
 import { resetFolds } from '../../home/foldState';
-import { HOLD_MS, LINGER_MS, forgetHolds } from '../../home/hold';
+import { HOLD_MS, LINGER_MS, PageInView, forgetHolds } from '../../home/hold';
 import { forgetReminder } from '../../reviews/useReviews';
 import { AGENDA_CHANGED, useTodayAgenda, type TodayAgenda } from '../../home/useTodayAgenda';
 import '../../index.css';
 import { changeInput, closeMenu, controlTimers, element, press as pressOn, runScenarios, takeBack, until, showPage } from '../../fixtures/harness';
 import type { WorkItemDto } from '../../workitems/contracts';
+import { LayerCovered } from '../../Zoom';
 import { previewTask } from '../../agents/fixtures/previewBridge';
 import { uploadLine } from '../../agents/pageBlocks';
 import type { AskCommentDiscussionRequest, CommentTalkQuery, SharedMessageDto, TalkAgent, TaskDiscussionDto } from '../../agents/discussions/contracts';
@@ -1638,7 +1640,7 @@ function upFrontFixture({ waiting = [], id = 'question:turn-up', reads = {}, que
   notices?: AppNotice[]; items?: AgendaDto['items']; running?: RunningTask[]; work?: WorkItem[]; recap?: RecapDto | null; lately?: LatelyDto | null;
   attention?: AttentionItem[]; results?: Record<string, ResultDigest> } = {}): {
   host: HTMLElement; asked: AppNotice; words: unknown[][]; marks: unknown[][]; held: unknown[][]; wrongs: unknown[];
-  redraw: () => void; queue: (next: WaitingDto[]) => void; notify: (next: AppNotice[]) => void; leave: () => void; dispose: () => void } {
+  redraw: () => void; queue: (next: WaitingDto[]) => void; notify: (next: AppNotice[]) => void; leave: () => void; goBeside: () => void; dispose: () => void } {
   window.localStorage.removeItem('shifting.home-folds');
   resetFolds();
   forgetDecideCard();
@@ -1672,13 +1674,14 @@ function upFrontFixture({ waiting = [], id = 'question:turn-up', reads = {}, que
   fixture.host.style.cssText = 'padding: 28px; max-width: 760px;';
   let shown = notices;
   // Each draw passes a new list, as Home's own redraws do.
-  const draw = () => flushSync(() => fixture.root.render(<AskProvider enabled={enabled} viewer={login === null ? null : { login, avatarUrl: null }}><div className="mw-home">
-    <UpFront notices={question ? [asked, ...shown] : [...shown]} today={today} recap={recap} rate={() => {}} work={work} attention={attention}
-      />
-    <HomeComposer />
-  </div></AskProvider>));
+  const draw = (home: 'shown' | 'beside' | 'away' = 'shown') => flushSync(() => fixture.root.render(<>{home !== 'away' && <LayerCovered.Provider value={home === 'beside'}><PageInView.Provider value>
+    <AskProvider enabled={enabled} viewer={login === null ? null : { login, avatarUrl: null }}><div className="mw-home">
+      <UpFront notices={question ? [asked, ...shown] : [...shown]} today={today} recap={recap} rate={() => {}} work={work} attention={attention}
+        />
+      <HomeComposer />
+    </div></AskProvider></PageInView.Provider></LayerCovered.Provider>}<HoldToasts onPage={route => { window.location.hash = route; }} /></>));
   draw();
-  return { host: fixture.host, asked, words, marks, held, wrongs, redraw: draw, leave: () => flushSync(() => fixture.root.render(null)),
+  return { host: fixture.host, asked, words, marks, held, wrongs, redraw: () => draw(), leave: () => draw('away'), /** The Assistant's bar opens over it. */ goBeside: () => draw('beside'),
     dispose: () => { fixture.dispose(); window.bridge = base; },
     queue: next => { today = { ...today, agenda: { ...AGENDA, waiting: next, reads } }; draw(); }, notify: next => { question = false; shown = next; draw(); } };
 }
@@ -3813,6 +3816,28 @@ async function repliesInAThreadOfTheActivity(): Promise<void> {
     await until(() => desk() === null && buttonIn(view.host, 'Ask privately') !== undefined, 'Posted, the thread has its buttons again');
     assert(JSON.stringify(calls.sent.map(each => each.slice(0, 4))) === JSON.stringify([['owner/repository', 5951, view.threadId, 'Yes, `null` is kept too.']]) && calls.forbidden.length === 0
       && view.card().getAttribute('aria-label') === 'Answers one thread', `Once, in its thread, and the card still waits for its own answer: ${JSON.stringify(calls.sent)}`);
+
+    // One fails right as its card is cleared. The card goes, so a toast says that nothing was posted, for as long as it takes.
+    const post = window.bridge.replyToReviewComment;
+    window.bridge.replyToReviewComment = async () => { throw new Error('no connection'); };
+    buttonIn(view.host, 'Reply')?.click();
+    await until(() => desk() !== null, 'It takes one more');
+    changeInput(box(), 'And a test.');
+    await settle();
+    buttonIn(desk(), 'Reply')?.click();
+    await until(() => held() !== null, 'It waits');
+    element<HTMLButtonElement>('[aria-label="More"]', element('.decision-answer', view.host), 'The card has a menu').click();
+    await settle();
+    [...document.querySelectorAll<HTMLButtonElement>('.atn-menu .slate-menu__item')].find(each => each.querySelector('.slate-menu__label')?.textContent === 'Dismiss')?.click();
+    await settle();
+    assert(timers.tick() === 2, 'Both run');
+    await until(() => view.host.querySelector('.upfront-pick') === null, 'The card is done');
+    await until(() => toasts()[0]?.textContent === 'Sending reply failed · repository #5951no connectionTry again', 'And its reply is not lost');
+    window.bridge.replyToReviewComment = post;
+    buttonIn(toasts()[0], 'Try again')?.click();
+    await until(() => barNote(view.host) === 'Sending reply', 'It can be sent from there');
+    assert(timers.tick() === 1, 'It goes');
+    await until(() => calls.sent.at(-1)?.[3] === 'And a test.', `With its words: ${JSON.stringify(calls.sent.at(-1))}`);
   }
   finally {
     view.dispose();
@@ -4639,6 +4664,115 @@ async function takesActionsBackNewestFirst(): Promise<void> {
   finally { view.dispose(); timers.restore(); Date.now = clock; }
 }
 
+/** The window's own words of what waits, ran or failed while nothing on screen shows it. */
+const toasts = () => [...document.querySelectorAll<HTMLElement>('.hold-toast:not([data-leaving])')];
+
+/**
+ * What the user clicked on Home comes along to another page, as a toast with the time left and Undo, and is on its card again once they are back.
+ * It runs at its time wherever they are. A failure stays until it is tried again or closed, or its card says it.
+ */
+async function bringsUndoAlong(): Promise<void> {
+  const clock = Date.now;
+  let now = clock();
+  Date.now = () => now;
+  const timers = controlTimers(HOLD_MS);
+  const view = upFrontFixture({ question: false, waiting: [QUEUE_MENTION, QUEUE_MERGE] });
+  const cleared: string[] = [], logged: string[] = [];
+  let refuse = false;
+  window.bridge = { ...window.bridge, gotItPick: async (ref: string) => { if (refuse) throw new Error('no connection'); cleared.push(ref); return AGENDA; },
+    recordHomeDecision: async (row: { outcome: string; failed: string | null }) => { logged.push(`${row.outcome} ${row.failed}`); } } as unknown as Bridge;
+  const card = (title: string) => element<HTMLElement>(`.upfront-pick[aria-label="${title}"]`, view.host, `Decide shows ${title}`);
+  const MENTION = QUEUE_MENTION.item.title, MERGE = QUEUE_MERGE.item.title;
+  // As it reads: once it runs, what could take it back is out of reach.
+  const says = () => toasts().map(each => {
+    const read = each.cloneNode(true) as HTMLElement;
+    read.querySelectorAll('[inert]').forEach(part => part.remove());
+    return read.textContent;
+  }).join(' | ');
+  // Long enough for a toast to come where none should.
+  const still = async () => { await new Promise(resolve => setTimeout(resolve, 120)); await settle(); };
+  const run = () => { now += HOLD_MS; return timers.tick(); };
+  try {
+    await until(() => view.host.querySelector('.upfront-pick') !== null, 'Decide shows the person first');
+    buttonIn(card(MENTION), 'Dismiss')?.click();
+    await still();
+    assert(says() === '' && barNote(view.host) === 'Dismissing', `On Home the card and the bar say it, and no toast: ${says()}`);
+    view.goBeside();
+    await still();
+    assert(says() === '', `Beside the Assistant's bar they are still in view: ${says()}`);
+    view.leave();
+    await until(() => says() === 'Dismissingrepository #40225sUndo', 'Elsewhere a toast says it, with its time and Undo');
+    view.redraw();
+    await until(() => toasts().length === 0, 'Back on Home it goes');
+    assert(acting(card(MENTION)) === 'Dismissing5sUndo' && buttonsOff(card(MENTION)), `The card still waits, and asks nothing twice: ${card(MENTION).textContent}`);
+    view.leave();
+    await until(() => toasts().length === 1, 'It comes along again');
+    await takeBack(toasts()[0].querySelector<HTMLButtonElement>('.hold-undo'));
+    assert(run() === 0 && toasts().length === 0, 'Undo there takes it back for good');
+    view.redraw();
+    await settle();
+    assert(acting(card(MENTION)) === null && cleared.length === 0, 'The card offers everything again');
+
+    buttonIn(card(MENTION), 'Dismiss')?.click();
+    await settle();
+    view.leave();
+    await until(() => toasts().length === 1, 'It waits again');
+    assert(run() === 1, 'It runs at its time, with Home away');
+    await until(() => says() === 'Dismissedrepository #4022' && toasts()[0].querySelector('.lucide-check') !== null, 'The toast says it is done, with a check');
+    assert(cleared.join() === QUEUE_MENTION.item.ref && logged.join() === 'Dismissed null', `Once, and the day's log has it: ${cleared.join()} ${logged.join()}`);
+    await until(() => toasts().length === 0, 'Then it goes by itself');
+    view.redraw();
+    await settle();
+    assert(view.host.querySelector('.upfront-pick')?.getAttribute('aria-label') === MERGE, 'The reads still hold the card, and Home does not ask it again');
+
+    refuse = true;
+    buttonIn(card(MERGE), 'Done')?.click();
+    await settle();
+    view.leave();
+    await until(() => toasts().length === 1, 'The next one comes along too');
+    run();
+    const failed = 'Marking done failed · repository #4021no connectionTry again';
+    await until(() => toasts()[0]?.matches('[role="alert"]') === true && says() === failed, 'It says that it failed, and why');
+    buttonIn(toasts()[0], 'Try again')?.click();
+    await until(() => says() === 'Marking donerepository #40215sUndo', 'It waits once more');
+    run();
+    await until(() => says() === failed, 'And fails once more');
+    view.redraw();
+    await until(() => toasts().length === 0, 'On Home the card says it instead');
+    assert(card(MERGE).querySelector('.home-fail p')?.textContent === 'Couldn’t finish “Marking done”: no connection', `It is first, with the reason: ${card(MERGE).textContent}`);
+    view.leave();
+    await still();
+    assert(toasts().length === 0, `It is not told twice: ${says()}`);
+
+    const long = 'a-repository-whose-name-goes-on-for-longer-than-any-toast-is-wide';
+    view.queue([{ ...QUEUE_MERGE, item: { ...QUEUE_MERGE.item, target: target('PULL', { repo: `owner/${long}`, number: 4021 }) } }]);
+    await settle();
+    buttonIn(card(MERGE), 'Done')?.click();
+    await settle();
+    view.leave();
+    await until(() => toasts().length === 1, 'It waits a last time');
+    run();
+    const again = failed.replace('repository', long);
+    await until(() => says() === again, 'It fails again');
+    await still();
+    assert(says() === again, 'It stays');
+    // It goes along to the next page, which has a box to write in at its foot.
+    const foot = document.createElement('div'), bottom = () => toasts()[0].getBoundingClientRect().bottom, atFoot = bottom();
+    foot.className = 'agt-compose';
+    foot.style.cssText = 'position: fixed; left: 0; right: 0; bottom: 12px; height: 90px;';
+    document.body.append(foot);
+    await until(() => bottom() <= foot.getBoundingClientRect().top, 'There it stands above the box');
+    foot.remove();
+    await until(() => bottom() === atFoot, 'And at the foot again on the page after that');
+    const words = document.createRange();
+    words.selectNodeContents(element('.hold-toast__why', toasts()[0]));
+    assert(Math.max(...[...words.getClientRects()].map(each => each.right)) <= element('.hold-toast__why + button', toasts()[0]).getBoundingClientRect().left, 'A long name breaks into lines, and none of its words lie under the buttons');
+    element<HTMLButtonElement>('[aria-label="Close"]', toasts()[0], 'It can be closed').click();
+    await until(() => toasts().length === 0, 'Closed, it goes');
+  }
+  finally { view.dispose(); timers.restore(); Date.now = clock; }
+}
+
 /**
  * A single answer is the one way forward the agent proposes: a filled row with nothing to pick, and Go ahead sends it after its hold. Words
  * of the user's own turn the button back into Send answer.
@@ -5395,7 +5529,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['keeps a private talk private', keepsAPrivateTalkPrivate], ['submits the review with its note', submitsTheReviewWithItsNote],
     ['answers an approval on Home', answersAnApprovalOnHome],
     ['talks a thread over', talksAThreadOver], ['asks either agent about a thread', asksEitherAgentAboutAThread], ['sends a reply only over what was seen', sendsAReplyOnlyOverWhatWasSeen], ['replies in a thread of the activity', repliesInAThreadOfTheActivity],
-    ['takes actions back newest first', takesActionsBackNewestFirst], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
+    ['takes actions back newest first', takesActionsBackNewestFirst], ['brings Undo along to other pages', bringsUndoAlong], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
     ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick], ['turns a rule on from Home', turnsARuleOnFromHome], ['asks where the user just did it', asksWhereTheUserJustDidIt],
     ['checks an answer before it is sent', checksAnAnswerBeforeItIsSent], ['asks again from Finished', asksAgainFromFinished], ['holds agent cards in Decide', holdsAgentCardsInDecide],
     ['prepares the step of each queue item', preparesTheStepOfEachQueueItem], ['leads with what can help failing checks', leadsWithWhatCanHelpFailingChecks], ['opens on Decide when the queue loads late', opensOnDecideWhenTheQueueLoadsLate],

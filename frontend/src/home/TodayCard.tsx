@@ -26,7 +26,7 @@ import { useAsk, useCardAsk, type CardAsk } from './askInCard';
 import { cardAgents } from './cardAgents';
 import { useFold } from './foldState';
 import { Fold, Folds } from './Folds';
-import { actingOf, type Acting, type Held, type Hold, type HoldWords } from './hold';
+import { actingOf, useShowsHold, type Acting, type Held, type Hold, type HoldWords } from './hold';
 import { CardHead, FailTile, type CardKind } from './HomeCard';
 import { TicketFolds } from './KindFacts';
 import { MoreMenu } from './MoreMenu';
@@ -188,6 +188,7 @@ function PickHead({ item, group, about, today, hold, acting, cardHead, heldRow, 
   heldRow: ReactNode;
   plan: ReactNode;
 }) {
+  useShowsHold(`pick:${item.ref}`);
   const key = pickKey(item.target, 'global', item.where);
   const step = usePickStep(item, key, openTarget, today.start, today.agenda?.generatedAt);
   // Why it is a step of the plan, once written; before that, what a read that needs the user says, else the rule's own line.

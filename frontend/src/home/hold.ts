@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { WaitPhase } from '@shifting/ui/slate';
 import type { CardAsk } from './askInCard';
@@ -21,12 +21,12 @@ import type { RefItem } from './RefChips';
 import type { PointTarget } from '../assistant/pointTargets';
 import { errorMessage } from '../errorMessage';
 import { createListeners } from '../listeners';
+import { TWICE_MS, pressedAway } from '../pressedAway';
 import type { DecisionEventDto, PullDecisionDto } from '../types';
+import { LayerCovered } from '../Zoom';
 
 /** Every action from Home's Up front window waits this long, with Undo, before it does anything. */
 export const HOLD_MS = 5000;
-/** The second press of a double click comes within this, and still means the button it came from, never the Undo that took its place. */
-const TWICE_MS = 400;
 /** A done action's row stays this long in the past tense, then fades out. */
 export const LINGER_MS = 10000;
 /** A new decision while Today is open waits this long before Decide takes over. */
@@ -68,7 +68,9 @@ export type Held = HoldWords & HoldSubject & {
   stopped?: boolean;
   /** The row is open, so it stays until folded again. */
   open: boolean;
-  /** Its page was left after it ended. It says nothing there any more, whose cards and rows then stand as the reads say. */
+  /** How it ended has been on screen, or the user closed the window's own word of it. */
+  told?: boolean;
+  /** Its page was left after that. It says nothing there any more, whose cards and rows then stand as the reads say. */
   past?: boolean;
 };
 
@@ -90,6 +92,9 @@ export const undoSeconds = (held: Pick<Held, 'at'>, now: number): number =>
 /** An action as its card shows it; one that failed gives the card back its buttons. */
 export const actingOf = ({ key, at, phase, pending, done }: Held): Acting | undefined =>
   phase === 'failed' ? undefined : { label: phase === 'done' ? done : pending, at, phase, onUndo: () => undo(key) };
+
+/** That an action failed, where nothing on screen says which one it was. One that stopped itself says all of it in its reason. */
+export const failedWords = ({ pending }: Pick<Held, 'pending'>): string => `${pending.replace(/…$/, '')} failed`;
 
 /** Once done, an action stands for its work this long at most: by then what it did shows, or the work still needs it. */
 const SETTLES_MS = 60_000;
@@ -124,6 +129,11 @@ export function forgetKept(card: string): void {
   for (const key of [...kept.keys()]) if (key.startsWith(`${card}\n`)) kept.delete(key);
 }
 
+/** Leads the key of what waits on My work. Everything else that waits belongs on Home. */
+export const WORK_HOLD = 'work:';
+type HoldPage = 'home' | 'work';
+const pageOf = (key: string): HoldPage => key.startsWith(WORK_HOLD) ? 'work' : 'home';
+
 /**
  * What waits in this window on the user's own click, runs, or has ended, whichever page it was clicked on. There is one list, so a look at another
  * page takes away no Undo, and the same thing can't be asked for twice. It is held in memory: what still waits when Shifting quits has done
@@ -132,9 +142,24 @@ export function forgetKept(card: string): void {
 let list: readonly Held[] = [];
 /** What each of them does, until it is done or taken back. */
 const runs = new Map<string, { run: HeldRun; timer: ReturnType<typeof setTimeout> }>();
+/** What shows its own actions now: a card or a row, by its action's key, and Home, whose tab row names whatever waits, runs or was just done there. */
+let places: readonly string[] = [];
+const HOME = 'home';
+
 const { subscribe, notify } = createListeners();
 const read = () => list;
-const set = (next: readonly Held[]) => { list = next; notify(); };
+const readPlaces = () => places;
+/** Whether a part of a card failed and the card is done since. It goes, and its word of the failure with it. */
+const isLeft = (part: Held, all: readonly Held[]): boolean => part.phase === 'failed'
+  && all.some(({ key, phase, doneAt }) => phase === 'done' && part.key.startsWith(`${key}:`) && (doneAt ?? 0) >= part.at);
+/** A part of a card waits under the card's key and a name of its own. A failure is said with its reason, which only its card does. */
+const isShown = (held: Held, all = list): boolean => places.some(place => held.key === place || held.key.startsWith(`${place}:`) && !isLeft(held, all))
+  || held.phase !== 'failed' && pageOf(held.key) === 'home' && places.includes(HOME);
+const set = (next: readonly Held[]) => {
+  const news = (held: Held) => held.doneAt !== null && held.told !== true && isShown(held, next);
+  list = next.some(news) ? next.map(held => news(held) ? { ...held, told: true } : held) : next;
+  notify();
+};
 const patch = (key: string, change: Partial<Held>) => set(list.map(held => held.key === key ? { ...held, ...change } : held));
 
 /** Whether an action still waits or runs, so its card or its row stays as it is. */
@@ -146,7 +171,8 @@ export type Hold = (key: string, words: HoldWords, subject: HoldSubject, run: He
 export const hold: Hold = (key, words, subject, run) => {
   if (list.some(held => held.key === key && isActing(held))) return;
   runs.set(key, { run, timer: setTimeout(() => { void start(key, run); }, HOLD_MS) });
-  set([...list.filter(held => held.key !== key), { ...words, ...subject, key, at: Date.now(), phase: 'held', doneAt: null, error: null, open: false }]);
+  set([...list.filter(held => held.key !== key), { ...words, ...subject, key, at: Date.now(), phase: 'held', doneAt: null, error: null, open: false, told: false, past: false }]);
+  pressedAway();
 };
 
 async function start(key: string, run: HeldRun): Promise<void> {
@@ -155,7 +181,8 @@ async function start(key: string, run: HeldRun): Promise<void> {
     const did = await run();
     runs.delete(key);
     forgetKept(key);
-    patch(key, { phase: 'done', doneAt: Date.now(), ...did !== undefined && { done: did } });
+    const done = { phase: 'done' as const, doneAt: Date.now(), ...did !== undefined && { done: did } };
+    set(list.map(held => held.key === key ? { ...held, ...done } : held.phase === 'failed' && held.key.startsWith(`${key}:`) ? { ...held, told: false } : held));
   }
   catch (cause) { patch(key, { phase: 'failed', doneAt: Date.now(), error: errorMessage(cause), stopped: cause instanceof Stopped }); }
 }
@@ -167,7 +194,17 @@ export function undo(key: string): void {
   clearTimeout(runs.get(key)?.timer);
   runs.delete(key);
   set(list.filter(each => each !== held));
+  pressedAway();
 }
+
+/** Lets an action that failed wait and run once more. */
+export function again(key: string): void {
+  const held = list.find(each => each.key === key), did = runs.get(key);
+  if (held?.phase === 'failed' && did !== undefined) hold(key, held, held, did.run);
+}
+
+/** The user has closed the window's word of how an action ended. */
+export const close = (key: string): void => patch(key, { told: true });
 
 /** Opens a row of what an action did, or folds it. Folding starts its linger again, so it does not vanish the moment it closes. */
 export const toggle = (key: string): void =>
@@ -182,16 +219,44 @@ export function forgetHolds(): void {
 
 export const useHolds = (): readonly Held[] => useSyncExternalStore(subscribe, read, read);
 
-/** Leads the key of what waits on My work. Everything else that waits belongs on Home. */
-export const WORK_HOLD = 'work:';
-type HoldPage = 'home' | 'work';
-const pageOf = (key: string): HoldPage => key.startsWith(WORK_HOLD) ? 'work' : 'home';
-
 /** One page's own actions: what waits or runs, and what has ended since the page was last left. */
 export function usePageHolds(page: HoldPage): readonly Held[] {
   const holds = useHolds();
-  useEffect(() => () => set(list.map(held => pageOf(held.key) === page && held.doneAt !== null ? { ...held, past: true } : held)), [page]);
+  useEffect(() => () => set(list.map(held => pageOf(held.key) === page && held.told === true ? { ...held, past: true } : held)), [page]);
   return useMemo(() => holds.filter(({ key, past }) => pageOf(key) === page && !past), [holds, page]);
+}
+
+/** Whether the app's page is in view: the Assistant's bar and a task's card lie over it, and leave what is beside them in sight. */
+export const PageInView = createContext<boolean | null>(null);
+
+/** Says that what calls it shows the action of this key and how it ends, or that it is Home, while it is in view. */
+export function useShowsHold(key: string | null): void {
+  const covered = useContext(LayerCovered), inView = useContext(PageInView) ?? !covered;
+  useLayoutEffect(() => {
+    if (key === null || !inView) return undefined;
+    places = [...places, key];
+    set(list);
+    return () => {
+      places = places.toSpliced(places.indexOf(key), 1);
+      set(list);
+    };
+  }, [key, inView]);
+}
+
+export const useHomeShows = (): void => useShowsHold(HOME);
+
+/** What brings an action back on screen itself, such as the card of one that failed, has drawn it by then. */
+const DRAWN_MS = 50;
+
+/** What waits, runs or has just ended while nothing on screen shows it, for the window to say. */
+export function useAwayHolds(): readonly Held[] {
+  const holds = useHolds(), shown = useSyncExternalStore(subscribe, readPlaces, readPlaces);
+  const [away, setAway] = useState<readonly string[]>([]);
+  useEffect(() => {
+    const timer = setTimeout(() => setAway(holds.filter(held => held.told !== true && !isShown(held)).map(({ key }) => key)), DRAWN_MS);
+    return () => clearTimeout(timer);
+  }, [holds, shown]);
+  return holds.filter(({ key, told }) => told !== true && away.includes(key));
 }
 
 /** An action on one part of a card, such as posting one of its comments. It waits with Undo like any other, and its card stays. */

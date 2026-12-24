@@ -14,6 +14,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { overlaps, underNativeView } from './nativeViews';
+import { pressedAway } from './pressedAway';
 import './css/toasts.css';
 
 type Props = {
@@ -44,7 +45,7 @@ export function toastStack(): HTMLElement {
 }
 
 /** Stands the toasts where they all show: at the foot of the window, above a composer there, or at its head when a view of macOS's lies at the foot. */
-function place(toast: HTMLElement): void {
+export function place(toast: HTMLElement): void {
   const stack = toast.parentElement;
   if (stack === null) return;
   stack.classList.remove('is-high');
@@ -85,7 +86,7 @@ export default function Toast({ text, onUndo, actionLabel = 'Undo', onDismiss, d
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
       {onUndo && <svg className="sh-toast__ring" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" /><circle ref={ring} cx="7" cy="7" r="5.5" pathLength="1" /></svg>}
       <span className="sh-toast__text">{text}</span>
-      {onUndo && <button className="sh-toast__undo" type="button" onClick={onUndo}>{actionLabel}</button>}
+      {onUndo && <button className="sh-toast__undo" type="button" onClick={() => { onUndo(); pressedAway(); }}>{actionLabel}</button>}
     </div>,
     toastStack(),
   );
