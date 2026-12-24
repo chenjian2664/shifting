@@ -13,7 +13,7 @@
  */
 import { useEffect, useState } from 'react';
 import { plural } from '@shifting/ui/displayText';
-import { CloudUpload, GitBranch, GitMerge, GitPullRequest, History, Image, MessagesSquare } from 'lucide-react';
+import { Bot, CloudUpload, GitBranch, GitMerge, GitPullRequest, History, Image, MessagesSquare } from 'lucide-react';
 import { keptOn } from '../clientWindow';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { errorMessage } from '../errorMessage';
@@ -70,7 +70,7 @@ export function GoesAndStays({ tasks, pulls, onOpen }: { tasks: AgentTaskDto[]; 
       <section>
         <h3>Goes for good</h3>
         <ul>
-          <li><MessagesSquare size={16} aria-hidden="true" /><span>{one ? 'The conversation with its private talks, approvals and waiting messages' : 'The conversations with their private talks, approvals and waiting messages'}</span></li>
+          <li><MessagesSquare size={16} aria-hidden="true" /><span>{one ? 'The conversation with its private talks, approvals, waiting messages and CI repairs' : 'The conversations with their private talks, approvals, waiting messages and CI repairs'}</span></li>
           <li><Image size={16} aria-hidden="true" /><span>Pictures and logs</span></li>
           {branches.length > 0 && <li><GitBranch size={16} aria-hidden="true" /><span>
             {branches.length === 1 ? <><code>{branches[0]}</code> and its folder on {keptOn()}</> : `${branches.length} branches and their folders on ${keptOn()}`}
@@ -88,6 +88,7 @@ export function GoesAndStays({ tasks, pulls, onOpen }: { tasks: AgentTaskDto[]; 
             <span>If {one ? 'it' : 'one of them'} worked on a pull request: what you asked and the last answer, in that pull request’s history. You can’t remove them later.</span></li>}
           {pulls !== undefined && pulls.length > 0 && <li><History size={16} aria-hidden="true" />
             <span>What you asked and the last {one ? 'answer' : 'answers'}, in the history of <PullNames pulls={pulls} last=" and " onOpen={onOpen} />. You can’t remove them later.</span></li>}
+          <li><Bot size={16} aria-hidden="true" /><span>The agent’s own copy of the {one ? 'conversation' : 'conversations'}, for 30 days</span></li>
         </ul>
       </section>}
     </div>

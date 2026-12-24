@@ -29,28 +29,28 @@ describe('the question before tasks are deleted', () => {
     const html = renderToStaticMarkup(<GoesAndStays tasks={[limit]} pulls={[pull(40)]} />);
     expect(html).toContain('Read the upload limit from the settings</p>');
     expect(lines(html)).toEqual([
-      ['The conversation with its private talks, approvals and waiting messages', 'Pictures and logs', 'ana/upload-limit and its folder on this Mac'],
-      ['#40 and its branch on GitHub', 'What you asked and the last answer, in the history of #40. You can’t remove them later.'],
+      ['The conversation with its private talks, approvals, waiting messages and CI repairs', 'Pictures and logs', 'ana/upload-limit and its folder on this Mac'],
+      ['#40 and its branch on GitHub', 'What you asked and the last answer, in the history of #40. You can’t remove them later.', 'The agent’s own copy of the conversation, for 30 days'],
     ]);
     expect(html).toContain('<a href="https://github.com/owner/repo/pull/40"');
   });
 
   it('promises a history only to a task that has a pull request', () => {
     expect(lines(renderToStaticMarkup(<GoesAndStays tasks={[{ ...limit, generatedBranch: null }]} pulls={[]} />)))
-      .toEqual([['The conversation with its private talks, approvals and waiting messages', 'Pictures and logs'], ['Anything it pushed']]);
+      .toEqual([['The conversation with its private talks, approvals, waiting messages and CI repairs', 'Pictures and logs'], ['Anything it pushed', 'The agent’s own copy of the conversation, for 30 days']]);
     // Without an answer from the backend it says when something would stay.
     expect(lines(renderToStaticMarkup(<GoesAndStays tasks={[limit]} pulls={undefined} />))[1]).toEqual(['Anything it pushed',
-      'If it worked on a pull request: what you asked and the last answer, in that pull request’s history. You can’t remove them later.']);
+      'If it worked on a pull request: what you asked and the last answer, in that pull request’s history. You can’t remove them later.', 'The agent’s own copy of the conversation, for 30 days']);
   });
 
   it('says it once for several tasks', () => {
     const tasks = [limit, task('2', 'Limit by plan', 'ana/plan-limit'), task('3', 'Why do uploads fail?', null)];
     expect(lines(renderToStaticMarkup(<GoesAndStays tasks={tasks} pulls={[pull(7, 'group/project!7'), pull(9, 'group/project!9')]} />))).toEqual([
-      ['The conversations with their private talks, approvals and waiting messages', 'Pictures and logs', '2 branches and their folders on this Mac'],
-      ['!7, !9 and their branches on GitLab', 'What you asked and the last answers, in the history of !7 and !9. You can’t remove them later.'],
+      ['The conversations with their private talks, approvals, waiting messages and CI repairs', 'Pictures and logs', '2 branches and their folders on this Mac'],
+      ['!7, !9 and their branches on GitLab', 'What you asked and the last answers, in the history of !7 and !9. You can’t remove them later.', 'The agent’s own copy of the conversations, for 30 days'],
     ]);
     expect(lines(renderToStaticMarkup(<GoesAndStays tasks={tasks} pulls={[1, 2, 3, 4].map(number => pull(number))} />))[1]).toEqual([
-      '4 pull requests and their branches on GitHub', 'What you asked and the last answers, in the history of 4 pull requests. You can’t remove them later.']);
+      '4 pull requests and their branches on GitHub', 'What you asked and the last answers, in the history of 4 pull requests. You can’t remove them later.', 'The agent’s own copy of the conversations, for 30 days']);
   });
 
   it('waits for what stays before it can be confirmed', () => {
