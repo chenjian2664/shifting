@@ -448,8 +448,8 @@ describe('styles', () => {
     expect(declarations('.rh .sm-menu-host')).toEqual(['position: static']);
   });
 
-  it('rings every control it owns, since the app has no global focus style', () => {
-    const ring = declarations(':is(.sm-review, .sm-brief, .sm-center, .sm-rail, .fc) :is(a, button, summary, textarea, input):focus-visible');
+  it('rings its links and buttons, and leaves its fields to the app’s thinner ring', () => {
+    const ring = declarations(':is(.sm-review, .sm-brief, .sm-center, .sm-rail, .fc) :is(a, button, summary):focus-visible');
     expect(ring).toContain('outline: 2px solid var(--ring)');
     expect(ring).toContain('outline-offset: 2px');
   });
