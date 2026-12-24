@@ -58,7 +58,6 @@ import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestCiBridge;
 import io.github.shiftinglabs.shifting.agent.spi.RelatedWorkspaceBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
@@ -267,7 +266,6 @@ public class AgentConfiguration
             BridgeResolver<LocalReviewBridge> localReviews,
             BridgeResolver<MemoryBridge> memories,
             BridgeResolver<RelatedWorkspaceBridge> relatedWork,
-            BridgeResolver<TaskJiraBridge> taskJira,
             List<TaskTools> taskTools,
             BridgeResolver<DevelopmentResultBridge> developmentResults,
             RepositorySignIn signIn,
@@ -307,7 +305,6 @@ public class AgentConfiguration
                         .localReviews(localReviews)
                         .memories(memories)
                         .relatedWork(relatedWork)
-                        .taskJira(taskJira)
                         .features(taskTools)
                         .developments(developmentResults)
                         .draftPullRequests((taskId, title, body) -> development.getObject().publishDraftPullRequest(taskId, title, body))

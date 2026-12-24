@@ -233,10 +233,10 @@ class TestSessionTools
                 .developments(new DevelopmentResultBridgeResolverImpl(tasks, turns, reviews, provider(naming)))
                 .draftPullRequests((_, _, _) -> "")
                 .relatedWork(new RelatedWorkspaceBridgeResolverImpl(provider(related), tasks, turns, mapper, mock(), nothingClosed(), mock()))
-                .taskJira(new TaskJiraBridgeResolver(provider(publications), turns, tickets, mock(JiraClient.class), mock(JiraConnections.class), mock(SourceAccess.class),
-                        mock(TaskTurnWords.class), nothingClosed(), mock(), mapper))
                 .features(ImmutableList.of(new PullRequestTools(provider(publications), turns), new ReplacementTools(provider(replacements), turns),
-                        new MailTools(provider(publications), turns, google, mock(GoogleMailbox.class))))
+                        new MailTools(provider(publications), turns, google, mock(GoogleMailbox.class)),
+                        new JiraTools(provider(publications), turns, tickets, mock(JiraClient.class), mock(JiraConnections.class), mock(SourceAccess.class),
+                                mock(TaskTurnWords.class), nothingClosed(), mock(), mapper)))
                 .build();
     }
 }
