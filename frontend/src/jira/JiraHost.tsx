@@ -127,7 +127,7 @@ export function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: Jir
   useEffect(() => {
     let active = true;
     void Promise.all([window.bridge.listWorkspaces(), window.bridge.itemStartOptions(`jira:${issue.cloudId}:${issue.id}`)])
-      .then(([value, options]) => { if (active) { setWorkspaces(value); setClosed(options.closedWorkspaceIds); } })
+      .then(([value, options]) => { if (active) { setWorkspaces(value); setClosed(options.closedWorkspaceIds ?? []); } })
       .catch(cause => { if (active) setError(errorMessage(cause)); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [issue.cloudId, issue.id]);

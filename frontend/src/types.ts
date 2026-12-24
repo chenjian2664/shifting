@@ -2144,8 +2144,8 @@ export type ItemStartOptions = {
   revision: number | null;
   completionRule: CompletionRule;
   closeRule: CloseRule | null;
-  /** The watched repositories that may not use the ticket's Jira site. */
-  closedWorkspaceIds: string[];
+  /** The watched repositories that may not use the ticket's Jira site; an older Cloud host, which knows no limits, leaves it out. */
+  closedWorkspaceIds?: string[];
 };
 
 export type ItemStartChoice = {
@@ -3476,7 +3476,7 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   getSourceTasks: (kind: SourceLimitDto['kind'], id: string) => Promise<SourceTaskDto[]>;
   /** The watched repositories that anyone can read. */
   getPublicRepositories: () => Promise<string[]>;
-  /** The watched repositories to which the page at this address may not be attached. */
+  /** The watched repositories to which the page at this address may not be attached; none on an older Cloud host, which knows no limits. */
   getClosedRepositories: (address: string) => Promise<string[]>;
   getMcpLanes: (serverIds?: string[], laneId?: string) => Promise<McpLaneDto[]>;
   /** Starts the agent's own browser sign-in and opens its page. */

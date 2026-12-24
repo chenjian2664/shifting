@@ -1396,9 +1396,14 @@ function registerIpc(): void {
     const bytes = await readClipboardImagePng();
     return bytes === null ? [] : [await uploadAgentImage(taskId, workspaceId, 'pasted-image.png', 'image/png', bytes)];
   });
+  // An older Cloud host answers 404: it can neither save nor apply a limit, so it has none. After any other failure nobody knows, and the page stays out.
+  const closedRepositories = (url: string) => backendJson(url).then(parseRepositoryIds, (failure: unknown): string[] => {
+    if (failure instanceof BackendHttpError && failure.status === 404) return [];
+    throw failure;
+  });
   // Asked before any of a page is kept in a task's folder, where its agent could read it.
   const requireOpenTo = async (workspaceId: string, address: string) => {
-    const closed = await backendJson(`${backendBase()}/api/settings/source-limits/closed?${new URLSearchParams({ address })}`).then(parseRepositoryIds);
+    const closed = await closedRepositories(`${backendBase()}/api/settings/source-limits/closed?${new URLSearchParams({ address })}`);
     if (closed.includes(workspaceId)) throw new Error(`Pages from ${host(address, true)} are not allowed in this repository.`);
   };
   // A picture a page attached waits in main for the composer of the task it went to; each is taken once.
@@ -2008,7 +2013,7 @@ function registerIpc(): void {
     backendJson(sourceLimitsUrl(event, '', { kind, id }), { method: 'DELETE' }).then(parseSourceLimits));
   ipcMain.handle('source-limits:tasks', (event, kind: string, id: string) => backendJson(sourceLimitsUrl(event, '/tasks', { kind, id })).then(parseSourceTasks));
   ipcMain.handle('source-limits:public', event => backendJson(sourceLimitsUrl(event, '/public')).then(parseRepositoryIds));
-  ipcMain.handle('source-limits:closed', (event, address: string) => backendJson(sourceLimitsUrl(event, '/closed', { address })).then(parseRepositoryIds));
+  ipcMain.handle('source-limits:closed', (event, address: string) => closedRepositories(sourceLimitsUrl(event, '/closed', { address })));
   const mcpLaneUrl = (event: Electron.IpcMainInvokeEvent, serverId: string, laneId: string, action: string) =>
     `${mcpServersUrl(event)}/${mcpServerId(serverId)}/lanes/${mcpLaneId(laneId)}/${action}`;
   ipcMain.handle('mcp:sign-in', async (event, serverId: string, laneId: string) => {

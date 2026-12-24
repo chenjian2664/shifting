@@ -560,6 +560,23 @@ it('gives a task a page\'s text: short in the message, long as a file in its fol
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it('attaches a page where a Cloud host knows no limits yet, and nowhere after any other failure', async () => {
+  await startMain();
+  const { BrowserTabs } = await import('./browserTabs');
+  const page = { kind: 'text' as const, name: 'run-42.txt', title: 'Run 42', url: 'https://ci.example.com/runs/42', text: '10 MB', links: [] };
+  const attach = (limits: () => Promise<Response>) => {
+    vi.spyOn(BrowserTabs.prototype, 'takePageAttachment').mockReturnValueOnce(page);
+    vi.stubGlobal('fetch', limits);
+    return desktop.handlers.get('agent:attachments:page-text')?.({}, 'task', 'workspace');
+  };
+  const answer = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
+  await expect(attach(answer(404, { status: 404, message: 'No static resource api/settings/source-limits/closed.' }))).resolves.toMatchObject({ text: expect.stringContaining('10 MB') as string });
+  await expect(attach(answer(500, { status: 500, message: 'Internal server error' }))).rejects.toThrow('Internal server error');
+  await expect(attach(answer(503, { status: 503, message: 'The Cloud host is offline.' }))).rejects.toThrow('The Cloud host is offline.');
+  await expect(attach(answer(200, { closed: [] }))).rejects.toThrow('repositories');
+  await expect(attach(async () => { throw new TypeError('fetch failed'); })).rejects.toThrow('fetch failed');
+});
+
 it('gives a task the links a page shows right after its text, whether that is in the message or in a file', async () => {
   await startMain();
   const { BrowserTabs } = await import('./browserTabs');

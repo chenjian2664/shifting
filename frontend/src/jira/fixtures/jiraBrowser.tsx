@@ -373,6 +373,14 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       assert(calls.filter(call => call.name === 'assign').map(call => call.args[1]).join('|') === 'workspace|workspace|other-workspace', 'Only explicit assignment submissions save the chosen workspace');
       assert(!issue.isEpic && taskRequest === null && calls.every(call => call.name === 'assign'), 'Local assignment creates no Epic, task or Jira write');
     },
+    async 'offers every workspace on an older Cloud host, which says nothing of limits'() {
+      await mountPreview();
+      const options = window.bridge.itemStartOptions;
+      window.bridge.itemStartOptions = async ref => ({ ...await options(ref), closedWorkspaceIds: undefined });
+      button('Choose one').click();
+      await until(() => document.querySelector('dialog.jira-assignment[open]') !== null && !select('Workspace').disabled, 'The chooser opens, and the page stays');
+      assert(select('Workspace').options.length === 1 + workspaces.length, `It leaves none out: ${select('Workspace').textContent}`);
+    },
     async 'handles missing workspaces and keeps a linked task workspace read-only'() {
       await mountPreview();
       window.bridge.listWorkspaces = async () => [];
