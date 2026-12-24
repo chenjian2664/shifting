@@ -381,10 +381,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     view.requests[5].reject(new Error('fetch failed'));
     await settle();
     assert(view.requestCount() === 6 && view.host.querySelectorAll('.rc-row').length === 40 && view.host.querySelector('.slate-spinner') === null, 'A failed quiet refresh must retain rows without looping');
-    await view.click('Retry');
-    assert(view.requestCount() === 7 && view.requests[6].query.cursor === undefined, 'Retry must restart the quiet refresh instead of appending another page');
+    assert(view.host.querySelector('[role="alert"]') === null && view.stream.scrollTop === 220, 'It must neither say so over rows that are still there nor move them');
+    await view.activate(false);
+    await view.activate(true);
+    assert(view.requestCount() === 7 && view.requests[6].query.cursor === undefined, 'The next visit must restart the quiet refresh instead of appending another page');
     await view.resolve(6, dayPage(today, 20, yesterday));
-    assert(view.requestCount() === 8 && view.requests[7].query.cursor === yesterday, 'Retry must revalidate older loaded days too');
+    assert(view.requestCount() === 8 && view.requests[7].query.cursor === yesterday, 'It must revalidate older loaded days too');
     view.requests[7].reject(new Error('fetch failed'));
     await settle();
     assert(view.host.querySelectorAll('.rc-row').length === 40 && view.host.querySelector('.slate-spinner') === null, 'A failed older-day refresh must leave the complete previous snapshot visible');

@@ -92,9 +92,7 @@ export default function RecentPage({ active = true, onOpenRow }: {
   const [ended, setEnded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<{
-    message: string; from: string | null; reset: boolean; quiet: boolean;
-  } | null>(null);
+  const [error, setError] = useState<{ message: string; from: string | null; reset: boolean } | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [changes, setChanges] = useState<Record<string, RecentChangeDto>>({});
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
@@ -178,7 +176,8 @@ export default function RecentPage({ active = true, onOpenRow }: {
       loaded.current = true;
     }
     catch (failure) {
-      if (request.current === current) setError({ message: streamErrorMessage(failure), from, reset, quiet });
+      // Nobody asked for a quiet read, and the rows it would have renewed are still there. The next visit reads again.
+      if (request.current === current && !quiet) setError({ message: streamErrorMessage(failure), from, reset });
     }
     finally {
       // Only the newest request clears the flag; an older one finishing late
@@ -333,7 +332,7 @@ export default function RecentPage({ active = true, onOpenRow }: {
         {error && <div className="rc-empty" role="alert">
           {error.message}{' '}
           <Button variant="outline" size="sm" type="button" className="sh-button"
-            onClick={() => { void load(error.from, error.reset, error.quiet); }}>Retry</Button>
+            onClick={() => { void load(error.from, error.reset); }}>Retry</Button>
         </div>}
         {days.map(group => {
           const { label, date } = dayParts(group.day, today);
