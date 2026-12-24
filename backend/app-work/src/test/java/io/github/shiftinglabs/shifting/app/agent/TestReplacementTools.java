@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentApprovalHandler;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
@@ -117,6 +118,11 @@ class TestReplacementTools
         when(turns.findActive(id)).thenReturn(Optional.of(turn.withDevelopmentOrigin(new DevelopmentTurnOrigin(DevelopmentTurnOrigin.Kind.CREATE_DRAFT_PR, TurnId.random()))));
         assertThat(offered()).isFalse();
         when(turns.findActive(id)).thenReturn(Optional.of(turn));
+        assertThat(offered()).isTrue();
+        // App Server cannot add a root-only tool to a conversation that started without one.
+        when(replacements.eligible(id)).thenReturn(Optional.of(task.withSessionReference(new AgentSessionRef(AgentLaneId.CODEX_CLI, 1, "old-thread"), EPOCH)));
+        assertThat(offered()).isFalse();
+        when(replacements.eligible(id)).thenReturn(Optional.of(task.withSessionReference(new AgentSessionRef(AgentLaneId.CODEX_CLI, 2, "new-thread"), EPOCH)));
         assertThat(offered()).isTrue();
         when(replacements.eligible(id)).thenReturn(Optional.empty());
         assertThat(offered()).isFalse();

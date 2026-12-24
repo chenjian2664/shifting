@@ -567,6 +567,9 @@ Some work has one shared home; use it instead of writing your own:
 - `StableIds.stableId` turns text into an id that is the same every time.
 - A record that is copied with changes gets a Lombok `toBuilder()`, so each copy
   names only what changes.
+- A tool for a task's agent belongs to its feature, which offers it through
+  `TaskTools`. `ToolGroup` alone says which sessions get it, and in which order,
+  and `UserWrite` asks before a tool writes as the user.
 
 State guards use Guava `Preconditions.checkState` rather than a hand-written
 `if (...) { throw new IllegalStateException(...); }`, the same way argument

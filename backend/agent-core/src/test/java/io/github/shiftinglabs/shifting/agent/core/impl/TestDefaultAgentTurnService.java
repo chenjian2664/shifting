@@ -107,12 +107,12 @@ import io.github.shiftinglabs.shifting.agent.spi.CodeQueryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
-import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewTool;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
+import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import org.junit.jupiter.api.AfterEach;
@@ -163,6 +163,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.util.concurrent.Uninterruptibles.awaitUninterruptibly;
 import static com.google.common.util.concurrent.Uninterruptibles.sleepUninterruptibly;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tool;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource.root;
@@ -580,13 +581,13 @@ class TestDefaultAgentTurnService
         memoryTasks.add(task.id().toString());
         service.start(command("first", "key-1"));
         assertThat(driver.openedContexts().getLast().options().tools()).extracting(Tool::name)
-                .containsExactly(MemoryBridge.TOOL_NAME, MemoryBridge.SAVE_TOOL_NAME, CodeQueryBridge.TOOL_NAME);
+                .containsExactly("read_memory", "save_memory", CodeQueryBridge.TOOL_NAME);
         driver.complete("first done");
 
         // This lane's saved conversation uses Codex's first tool contract, which cannot gain a root-only tool.
         service.start(command("second", "key-2"));
         assertThat(driver.resumed()).hasValueSatisfying(reference -> assertThat(reference.contractVersion()).isEqualTo(1));
-        assertThat(driver.openedContexts().getLast().options().tools()).extracting(Tool::name).containsExactly(MemoryBridge.TOOL_NAME, CodeQueryBridge.TOOL_NAME);
+        assertThat(driver.openedContexts().getLast().options().tools()).extracting(Tool::name).containsExactly("read_memory", CodeQueryBridge.TOOL_NAME);
     }
 
     @Test
@@ -5052,7 +5053,7 @@ class TestDefaultAgentTurnService
                                 : ImmutableList.of(ReviewTool.of("review_get_context", "Read the review", ImmutableMap.of("type", "object"), arguments -> "diff").forSubagents()),
                                 "Review privately")) : Optional.empty())
                         .issueBound(issueBoundTasks::contains)
-                        .memories(taskId -> memoryTasks.contains(taskId) ? Optional.of(new MemoryBridge(arguments -> "memory")) : Optional.empty())
+                        .features(ImmutableList.of(AgentTaskFixtures.feature(ToolGroup.MEMORY, memoryTasks::contains, tool("read_memory").forSubagents(), tool("save_memory"))))
                         .build(),
                 new ReviewTurnInputResolver()
                 {

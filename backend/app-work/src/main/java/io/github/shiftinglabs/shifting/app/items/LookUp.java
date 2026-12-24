@@ -23,7 +23,6 @@ import com.google.common.collect.ListMultimap;
 import com.google.common.collect.Multimaps;
 import com.google.common.collect.Sets;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
-import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge.Part;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
@@ -554,5 +553,14 @@ public class LookUp
         String shown = cut(text.substring(offset), PAGE);
         int end = offset + shown.length();
         return what + ", characters " + (offset + 1) + "–" + end + " of " + text.length() + (end < text.length() ? ", more with offset=" + end : "") + ":\n" + fenced(shown);
+    }
+
+    /** What OPEN shows of an item after its first lines. */
+    public enum Part
+    {
+        TEXT,
+        COMMENTS,
+        LINKS,
+        FILE,
     }
 }

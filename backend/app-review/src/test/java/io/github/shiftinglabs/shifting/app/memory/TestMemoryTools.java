@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.memory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
@@ -24,7 +25,8 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
-import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
+import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.app.review.ReviewToolAssignment;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
@@ -46,11 +48,14 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tools;
 import static io.github.shiftinglabs.shifting.app.memory.MemoryFixtures.NOW;
 import static io.github.shiftinglabs.shifting.app.memory.MemoryFixtures.rule;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
@@ -65,7 +70,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class TestMemoryBridgeResolverImpl
+class TestMemoryTools
 {
     private final ObjectMapper mapper = new ObjectMapper();
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
@@ -77,10 +82,11 @@ class TestMemoryBridgeResolverImpl
     private final ReviewToolAssignment assignments = mock(ReviewToolAssignment.class);
     private final ObjectProvider<MemoryAccess> access = mock();
     private final MemoryAccess allowed = mock(MemoryAccess.class);
-    private final MemoryBridgeResolverImpl resolver = new MemoryBridgeResolverImpl(tasks, reviews, memories, sources, mapper, relationships, assignments, access);
+    private final MemoryTools feature = new MemoryTools(tasks, reviews, memories, sources, mapper, relationships, assignments, access);
 
     @BeforeEach
     void setUp()
+            throws Exception
     {
         when(access.getObject()).thenReturn(allowed);
         when(allowed.seen(anyString(), any())).thenAnswer(call -> Optional.of(call.getArgument(1)));
@@ -88,32 +94,34 @@ class TestMemoryBridgeResolverImpl
 
     @Test
     void offersTheToolToDevelopmentTasksAndReviewsWithMemoryOnEvenBeforeAnythingIsRemembered()
+            throws Exception
     {
         AgentTask development = task(true, "workspace");
-        assertThat(resolver.resolve(development.id().toString())).isPresent();
+        assertThat(feature.offer(attended(development.id().toString()))).isPresent();
 
         store.save(rule("m1", "workspace", "Keep refactors and behavior changes in separate commits.", ImmutableList.of()));
-        assertThat(resolver.resolve(development.id().toString())).isPresent();
+        assertThat(feature.offer(attended(development.id().toString()))).isPresent();
 
         AgentTask specCheck = task(false, "workspace");
-        assertThat(resolver.resolve(specCheck.id().toString())).isEmpty();
+        assertThat(feature.offer(attended(specCheck.id().toString()))).isEmpty();
 
         AgentTask review = task(false, "workspace");
         when(reviews.findReviewByTask(review.id().toString()))
                 .thenReturn(Optional.of(pullRequestReview("review", "workspace", "owner/repository", 1, review.id().toString(), NOW)));
-        assertThat(resolver.resolve(review.id().toString())).isPresent();
+        assertThat(feature.offer(attended(review.id().toString()))).isPresent();
 
         AgentTask elsewhere = task(true, "other");
         memories.saveSwitches("other", new MemorySwitches(true, false));
-        assertThat(resolver.resolve(elsewhere.id().toString())).isEmpty();
+        assertThat(feature.offer(attended(elsewhere.id().toString()))).isEmpty();
 
         when(tasks.find(development.id())).thenReturn(Optional.of(development.fail("Failed", NOW, NOW.plus(Duration.ofDays(7)))));
-        assertThat(resolver.resolve(development.id().toString())).isEmpty();
-        assertThat(resolver.resolve(TaskId.random().toString())).isEmpty();
+        assertThat(feature.offer(attended(development.id().toString()))).isEmpty();
+        assertThat(feature.offer(attended(TaskId.random().toString()))).isEmpty();
     }
 
     @Test
     void theWorkspaceSwitchesWithdrawTheTool()
+            throws Exception
     {
         store.save(rule("m1", "workspace", "Keep refactors and behavior changes in separate commits.", ImmutableList.of()));
         AgentTask development = task(true, "workspace");
@@ -122,12 +130,12 @@ class TestMemoryBridgeResolverImpl
                 .thenReturn(Optional.of(pullRequestReview("review", "workspace", "owner/repository", 1, review.id().toString(), NOW)));
 
         memories.saveSwitches("workspace", new MemorySwitches(true, false));
-        assertThat(resolver.resolve(development.id().toString())).isEmpty();
-        assertThat(resolver.resolve(review.id().toString())).isPresent();
+        assertThat(feature.offer(attended(development.id().toString()))).isEmpty();
+        assertThat(feature.offer(attended(review.id().toString()))).isPresent();
 
         memories.saveSwitches("workspace", new MemorySwitches(false, true));
-        assertThat(resolver.resolve(development.id().toString())).isPresent();
-        assertThat(resolver.resolve(review.id().toString())).isEmpty();
+        assertThat(feature.offer(attended(development.id().toString()))).isPresent();
+        assertThat(feature.offer(attended(review.id().toString()))).isEmpty();
     }
 
     @Test
@@ -141,9 +149,9 @@ class TestMemoryBridgeResolverImpl
         store.save(rule("m4", "workspace", "Catalog rule", ImmutableList.of("plugin/catalog/")));
         store.save(rule("m5", "other", "Another workspace", ImmutableList.of()));
         AgentTask task = task(true, "workspace");
-        MemoryBridge bridge = resolver.resolve(task.id().toString()).orElseThrow();
+        Map<String, Tool> tools = tools(feature, attended(task.id().toString()));
 
-        JsonNode byPath = call(bridge, "{\"action\":\"SEARCH\",\"path\":\"plugin/storage/src/main/java/TableWriter.java\"}");
+        JsonNode byPath = call(tools, "{\"action\":\"SEARCH\",\"path\":\"plugin/storage/src/main/java/TableWriter.java\"}");
         assertThat(byPath.path("memories").findValuesAsText("id")).containsExactly("m3", "m2", "m1");
         assertThat(byPath.path("memories").get(1).path("source").asText()).isEqualTo("PR #31201 @alice · 2 PRs");
         assertThat(byPath.path("memories").get(1).path("title").asText()).isEqualTo("Adding connector table properties");
@@ -152,30 +160,30 @@ class TestMemoryBridgeResolverImpl
         assertThat(byPath.path("memories").get(2).path("scope").asText()).isEqualTo("repository");
         assertThat(byPath.path("activityLine").asText()).isEqualTo("Searched memory in plugin/storage/src/main/java/TableWriter.java · 3 memories");
 
-        JsonNode byDirectory = call(bridge, "{\"action\":\"SEARCH\",\"path\":\"plugin\",\"query\":\"RULE\"}");
+        JsonNode byDirectory = call(tools, "{\"action\":\"SEARCH\",\"path\":\"plugin\",\"query\":\"RULE\"}");
         assertThat(byDirectory.path("memories").findValuesAsText("id")).containsExactly("m4");
 
-        JsonNode read = call(bridge, "{\"action\":\"READ\",\"id\":\"m2\"}");
+        JsonNode read = call(tools, "{\"action\":\"READ\",\"id\":\"m2\"}");
         assertThat(read.path("sources").findValuesAsText("quote")).containsExactly("Please document the new property.", "Please document the new property.");
         assertThat(read.path("sources").get(1).path("pullRequest").asInt()).isEqualTo(30877);
         assertThat(read.path("title").asText()).isEqualTo("Adding connector table properties");
         assertThat(read.path("text").asText()).isEqualTo("Document every new table property on the connector's page.");
         assertThat(read.path("activityLine").asText()).isEqualTo("Read memory m2");
-        assertThat(call(bridge, "{\"action\":\"SEARCH\",\"query\":\"document\"}").path("memories").findValuesAsText("id")).containsExactly("m2");
+        assertThat(call(tools, "{\"action\":\"SEARCH\",\"query\":\"document\"}").path("memories").findValuesAsText("id")).containsExactly("m2");
 
-        JsonNode reported = call(bridge, "{\"action\":\"REPORT\",\"id\":\"m3\",\"reason\":\"The writer now encodes partition values\",\"quote\":\"path(partition)\"}");
+        JsonNode reported = call(tools, "{\"action\":\"REPORT\",\"id\":\"m3\",\"reason\":\"The writer now encodes partition values\",\"quote\":\"path(partition)\"}");
         assertThat(reported.path("activityLine").asText()).isEqualTo("Reported memory m3 as wrong");
         assertThat(store.find("m3").orElseThrow().reports()).singleElement()
                 .satisfies(report -> assertThat(report.taskId()).isEqualTo(task.id().toString()));
         assertThat(store.find("m3").orElseThrow().text()).isEqualTo("Leave cleanup of unfinished output to abort().");
-        assertThat(call(bridge, "{\"action\":\"SEARCH\",\"query\":\"abort\"}").path("memories").get(0).path("flag").asText())
+        assertThat(call(tools, "{\"action\":\"SEARCH\",\"query\":\"abort\"}").path("memories").get(0).path("flag").asText())
                 .isEqualTo("reported wrong: The writer now encodes partition values");
 
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"READ\",\"id\":\"m5\"}")).isInstanceOf(ResponseStatusException.class)
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"READ\",\"id\":\"m5\"}")).isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Memory m5 is not in this workspace");
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"EDIT\",\"id\":\"m1\"}")).isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("action must be SEARCH, READ, REPORT or REMEMBER");
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REPORT\",\"id\":\"m1\"}")).hasMessage("REPORT needs a reason");
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"EDIT\",\"id\":\"m1\"}")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("repository_memory takes only SEARCH or READ");
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"REPORT\",\"id\":\"m1\"}")).hasMessage("REPORT needs a reason");
     }
 
     @Test
@@ -188,22 +196,22 @@ class TestMemoryBridgeResolverImpl
                 .reported(new MemoryReport("The replayed pull request asks otherwise", "", "task", NOW.plusSeconds(7200))));
         AgentTask replay = task(false, "workspace");
         when(reviews.findReviewByTask(replay.id().toString())).thenReturn(Optional.of(replay(replay, false)));
-        assertThat(resolver.resolve(replay.id().toString())).isEmpty();
+        assertThat(feature.offer(attended(replay.id().toString()))).isEmpty();
 
         when(reviews.findReviewByTask(replay.id().toString())).thenReturn(Optional.of(replay(replay, true)));
         memories.saveSwitches("workspace", new MemorySwitches(false, false));
-        MemoryBridge bridge = resolver.resolve(replay.id().toString()).orElseThrow();
-        JsonNode found = call(bridge, "{\"action\":\"SEARCH\",\"query\":\"rule\"}").path("memories");
+        Map<String, Tool> tools = tools(feature, attended(replay.id().toString()));
+        JsonNode found = call(tools, "{\"action\":\"SEARCH\",\"query\":\"rule\"}").path("memories");
         assertThat(found.findValuesAsText("id")).containsExactlyInAnyOrder("m1", "m3");
         // A report written after the first review is left out: it could name the replayed pull request's answer.
         assertThat(found.findValues("flag")).isEmpty();
-        assertThat(call(bridge, "{\"action\":\"READ\",\"id\":\"m1\"}").path("id").asText()).isEqualTo("m1");
-        assertThat(call(bridge, "{\"action\":\"READ\",\"id\":\"m3\"}").path("reports")).isEmpty();
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"READ\",\"id\":\"m2\"}")).isInstanceOf(ResponseStatusException.class)
+        assertThat(call(tools, "{\"action\":\"READ\",\"id\":\"m1\"}").path("id").asText()).isEqualTo("m1");
+        assertThat(call(tools, "{\"action\":\"READ\",\"id\":\"m3\"}").path("reports")).isEmpty();
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"READ\",\"id\":\"m2\"}")).isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Memory m2 is not in this workspace");
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REPORT\",\"id\":\"m1\",\"reason\":\"Old\"}"))
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"REPORT\",\"id\":\"m1\",\"reason\":\"Old\"}"))
                 .hasMessage("A replay reviews past code and cannot report memories");
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"kind\":\"RULE\",\"text\":\"Rule\"}"))
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"REMEMBER\",\"kind\":\"RULE\",\"text\":\"Rule\"}"))
                 .hasMessage("A replay reviews past code and cannot remember anything");
         assertThat(store.find("m1").orElseThrow().reports()).isEmpty();
     }
@@ -223,11 +231,11 @@ class TestMemoryBridgeResolverImpl
         when(sources.passingCommand(task, turn, "./mvnw -pl core test")).thenReturn(command);
         store.save(new Memory("m9", "workspace", Memory.Kind.RULE, "Own rule", "The user's own rule.", ImmutableList.of(), ImmutableList.of(words), Memory.Origin.USER_EDIT,
                 1, Optional.empty(), 0, 0, ImmutableList.of(), NOW, NOW));
-        MemoryBridge bridge = resolver.resolve(task.id().toString()).orElseThrow();
+        Map<String, Tool> tools = tools(feature, attended(task.id().toString()));
 
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"kind\":\"RULE\",\"text\":\"Keep refactors in their own commits.\","
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"REMEMBER\",\"kind\":\"RULE\",\"text\":\"Keep refactors in their own commits.\","
                 + "\"quote\":\"Keep refactors in their own commits.\"}")).hasMessage("REMEMBER needs a title: the situation it covers, in at most 80 characters");
-        JsonNode rule = call(bridge, "{\"action\":\"REMEMBER\",\"kind\":\"RULE\",\"title\":\"Refactor commits\",\"text\":\"Keep refactors\\nin their own commits.\","
+        JsonNode rule = call(tools, "{\"action\":\"REMEMBER\",\"kind\":\"RULE\",\"title\":\"Refactor commits\",\"text\":\"Keep refactors\\nin their own commits.\","
                 + "\"quote\":\"Keep refactors in their own commits.\"}");
         String ruleId = rule.path("id").asText();
         assertThat(rule.path("activityLine").asText()).isEqualTo("Remembered " + ruleId + " · Refactor commits");
@@ -235,14 +243,14 @@ class TestMemoryBridgeResolverImpl
         assertThat(saved.sources()).containsExactly(words);
         assertThat(saved.origin()).isEqualTo(new Memory.Origin(false, "Remembered in a task", Optional.of(task.id().toString())));
 
-        JsonNode recipe = call(bridge, "{\"action\":\"REMEMBER\",\"kind\":\"RECIPE\",\"title\":\"Core tests\",\"text\":\"Run the core tests with `./mvnw -pl core test`.\","
+        JsonNode recipe = call(tools, "{\"action\":\"REMEMBER\",\"kind\":\"RECIPE\",\"title\":\"Core tests\",\"text\":\"Run the core tests with `./mvnw -pl core test`.\","
                 + "\"command\":\"./mvnw -pl core test\",\"scope\":[\"core/\"]}");
         Memory remembered = store.find(recipe.path("id").asText()).orElseThrow();
         assertThat(remembered.kind()).isEqualTo(Memory.Kind.RECIPE);
         assertThat(remembered.scope()).containsExactly("core/");
         assertThat(remembered.sources()).containsExactly(command);
 
-        JsonNode updated = call(bridge, "{\"action\":\"REMEMBER\",\"id\":\"" + ruleId + "\",\"kind\":\"RULE\",\"title\":\"Refactors and behavior changes\","
+        JsonNode updated = call(tools, "{\"action\":\"REMEMBER\",\"id\":\"" + ruleId + "\",\"kind\":\"RULE\",\"title\":\"Refactors and behavior changes\","
                 + "\"text\":\"Keep refactors and behavior changes in separate commits.\",\"quote\":\"Keep refactors in their own commits.\"}");
         assertThat(updated.path("activityLine").asText()).isEqualTo("Updated " + ruleId + " · Refactors and behavior changes");
         assertThat(store.find(ruleId).orElseThrow().previous()).map(Memory.Previous::title).contains("Refactor commits");
@@ -250,14 +258,14 @@ class TestMemoryBridgeResolverImpl
         assertThat(store.find(ruleId).orElseThrow().previous()).map(Memory.Previous::text).contains("Keep refactors in their own commits.");
         // The new words may keep some of the old ones.
         verify(allowed).told(task.id(), "workspace", saved);
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"id\":\"" + ruleId + "\",\"kind\":\"RECIPE\",\"title\":\"x\",\"text\":\"x\","
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"REMEMBER\",\"id\":\"" + ruleId + "\",\"kind\":\"RECIPE\",\"title\":\"x\",\"text\":\"x\","
                 + "\"command\":\"./mvnw -pl core test\"}")).hasMessage("Memory " + ruleId + " is a RULE; remember a RECIPE as a new memory");
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"id\":\"m9\",\"kind\":\"RULE\",\"title\":\"x\",\"text\":\"x\","
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"REMEMBER\",\"id\":\"m9\",\"kind\":\"RULE\",\"title\":\"x\",\"text\":\"x\","
                 + "\"quote\":\"Keep refactors in their own commits.\"}"))
                 .hasMessageContaining("Memory m9 is the user's; agents never change it");
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"kind\":\"RECIPE\",\"title\":\"x\",\"text\":\"x\"}"))
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"REMEMBER\",\"kind\":\"RECIPE\",\"title\":\"x\",\"text\":\"x\"}"))
                 .hasMessage("A RECIPE needs the command that passed");
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"kind\":\"SPEC\",\"text\":\"x\"}")).hasMessage("kind must be RULE or RECIPE");
+        assertThatThrownBy(() -> raw(tools, "{\"action\":\"REMEMBER\",\"kind\":\"SPEC\",\"text\":\"x\"}")).hasMessage("kind must be RULE or RECIPE");
 
         memories.undoRemember("workspace", ruleId);
         assertThat(store.find(ruleId).orElseThrow().text()).isEqualTo("Keep refactors in their own commits.");
@@ -275,8 +283,8 @@ class TestMemoryBridgeResolverImpl
         for (int number = 1; number <= 25; number++) {
             store.save(rule("m" + number, "workspace", "Situation " + number, "Full rule " + number, ImmutableList.of("plugin/")));
         }
-        MemoryBridge bridge = resolver.resolve(task(true, "workspace").id().toString()).orElseThrow();
-        JsonNode second = call(bridge, "{\"action\":\"SEARCH\",\"path\":\"plugin/\",\"page\":2}");
+        Map<String, Tool> tools = tools(feature, attended(task(true, "workspace").id().toString()));
+        JsonNode second = call(tools, "{\"action\":\"SEARCH\",\"path\":\"plugin/\",\"page\":2}");
         assertThat(second.path("memories")).hasSize(5);
         assertThat(second.path("memories").findValuesAsText("title")).allMatch(title -> title.startsWith("Situation "));
         assertThat(second.path("memories").findValues("text")).isEmpty();
@@ -293,23 +301,23 @@ class TestMemoryBridgeResolverImpl
         when(allowed.seen(eq("workspace"), argThat(memory -> memory.id().equals("m1")))).thenReturn(Optional.empty());
         AgentTask task = task(true, "workspace");
         when(assignments.capture(task.id().toString())).thenReturn(Optional.of(TurnId.random()));
-        MemoryBridge bridge = resolver.resolve(task.id().toString()).orElseThrow();
+        Map<String, Tool> tools = tools(feature, attended(task.id().toString()));
 
-        JsonNode found = call(bridge, "{\"action\":\"SEARCH\",\"query\":\"uploads\"}");
+        JsonNode found = call(tools, "{\"action\":\"SEARCH\",\"query\":\"uploads\"}");
         assertThat(found.path("total").asInt()).isEqualTo(1);
         assertThat(found.path("memories").get(0).path("id").asText()).isEqualTo("m2");
-        assertThatThrownBy(() -> call(bridge, "{\"action\":\"READ\",\"id\":\"m1\"}")).hasMessageContaining("Memory m1 is not in this workspace");
-        assertThatThrownBy(() -> call(bridge, "{\"action\":\"REMEMBER\",\"id\":\"m1\",\"kind\":\"RULE\",\"title\":\"x\",\"text\":\"x\",\"quote\":\"Keep refactors\"}"))
+        assertThatThrownBy(() -> call(tools, "{\"action\":\"READ\",\"id\":\"m1\"}")).hasMessageContaining("Memory m1 is not in this workspace");
+        assertThatThrownBy(() -> call(tools, "{\"action\":\"REMEMBER\",\"id\":\"m1\",\"kind\":\"RULE\",\"title\":\"x\",\"text\":\"x\",\"quote\":\"Keep refactors\"}"))
                 .hasMessageContaining("Memory m1 is not in this workspace");
         verify(allowed, never()).told(any(), any(), any());
-        call(bridge, "{\"action\":\"READ\",\"id\":\"m2\"}");
+        call(tools, "{\"action\":\"READ\",\"id\":\"m2\"}");
         verify(allowed).told(any(), any(), argThat(memory -> memory.id().equals("m2")));
 
         // A search tells why a memory was reported wrong, which may be more than its title.
         Memory reported = rule("m3", "workspace", "Uploads retry once", ImmutableList.of())
                 .withReports(ImmutableList.of(new MemoryReport("The ticket says twice", "", TaskId.random().toString(), Instant.EPOCH)));
         store.save(reported);
-        assertThat(call(bridge, "{\"action\":\"SEARCH\",\"query\":\"uploads\"}").toString()).contains("The ticket says twice");
+        assertThat(call(tools, "{\"action\":\"SEARCH\",\"query\":\"uploads\"}").toString()).contains("The ticket says twice");
         verify(allowed).listed(task.id(), "workspace", reported);
     }
 
@@ -326,33 +334,33 @@ class TestMemoryBridgeResolverImpl
             store.save(rule("m" + number, "warehouse", "Rule " + number, ImmutableList.of()));
         }
         AgentTask task = task(true, "workspace");
-        MemoryBridge bridge = resolver.resolve(task.id().toString()).orElseThrow();
-        JsonNode page = call(bridge, "{\"action\":\"SEARCH\",\"workspaceId\":\"warehouse\",\"page\":2}");
+        Map<String, Tool> tools = tools(feature, attended(task.id().toString()));
+        JsonNode page = call(tools, "{\"action\":\"SEARCH\",\"workspaceId\":\"warehouse\",\"page\":2}");
         assertThat(page.path("memories")).hasSize(5);
         assertThat(page.path("workspaceId").asText()).isEqualTo("warehouse");
         assertThat(page.path("repository").asText()).isEqualTo("upstream/repository");
         assertThat(page.path("memories").get(0).path("version").asInt()).isEqualTo(1);
-        JsonNode memory = call(bridge, "{\"action\":\"READ\",\"workspaceId\":\"warehouse\",\"id\":\"m1\"}");
+        JsonNode memory = call(tools, "{\"action\":\"READ\",\"workspaceId\":\"warehouse\",\"id\":\"m1\"}");
         assertThat(memory.path("sources").isArray()).isTrue();
         assertThat(memory.path("version").asInt()).isEqualTo(1);
-        assertThatThrownBy(() -> call(bridge, "{\"action\":\"REPORT\",\"workspaceId\":\"warehouse\",\"id\":\"m1\",\"reason\":\"bad\"}"))
+        assertThatThrownBy(() -> call(tools, "{\"action\":\"REPORT\",\"workspaceId\":\"warehouse\",\"id\":\"m1\",\"reason\":\"bad\"}"))
                 .hasMessageContaining("Only SEARCH and READ");
         when(allowed.refusal(task, "warehouse")).thenReturn(Optional.of("upstream/repository is private"));
-        assertThatThrownBy(() -> call(bridge, "{\"action\":\"READ\",\"workspaceId\":\"warehouse\",\"id\":\"m1\"}")).hasMessage("upstream/repository is private");
+        assertThatThrownBy(() -> call(tools, "{\"action\":\"READ\",\"workspaceId\":\"warehouse\",\"id\":\"m1\"}")).hasMessage("upstream/repository is private");
         when(allowed.refusal(task, "warehouse")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> call(bridge, "{\"action\":\"REMEMBER\",\"workspaceId\":\"warehouse\",\"kind\":\"RULE\",\"text\":\"Keep private\"}"))
+        assertThatThrownBy(() -> call(tools, "{\"action\":\"REMEMBER\",\"workspaceId\":\"warehouse\",\"kind\":\"RULE\",\"text\":\"Keep private\"}"))
                 .hasMessageContaining("Only SEARCH and READ");
         assertThat(memories.list("workspace")).isEmpty();
         memories.saveSwitches("warehouse", new MemorySwitches(true, false));
-        assertThatThrownBy(() -> call(bridge, "{\"action\":\"SEARCH\",\"workspaceId\":\"warehouse\"}"))
+        assertThatThrownBy(() -> call(tools, "{\"action\":\"SEARCH\",\"workspaceId\":\"warehouse\"}"))
                 .hasMessageContaining("Related workspace memory is disabled");
-        assertThat(resolver.resolve(task.id().toString())).isPresent(); // Local REMEMBER remains available.
+        assertThat(feature.offer(attended(task.id().toString()))).isPresent(); // Local REMEMBER remains available.
         memories.saveSwitches("warehouse", new MemorySwitches(true, true));
         when(relationships.requireReadable("workspace", "warehouse")).thenThrow(new IllegalArgumentException("Related workspace is unavailable"));
-        assertThatThrownBy(() -> call(bridge, "{\"action\":\"SEARCH\",\"workspaceId\":\"warehouse\"}"))
+        assertThatThrownBy(() -> call(tools, "{\"action\":\"SEARCH\",\"workspaceId\":\"warehouse\"}"))
                 .hasMessageContaining("unavailable");
         when(tasks.find(task.id())).thenReturn(Optional.of(task.fail("Failed", NOW, NOW.plus(Duration.ofDays(7)))));
-        assertThatThrownBy(() -> call(bridge, "{\"action\":\"SEARCH\"}")).hasMessageContaining("Task is unavailable");
+        assertThatThrownBy(() -> call(tools, "{\"action\":\"SEARCH\"}")).hasMessage("Repository memory is no longer available");
     }
 
     private static AgentReview replay(AgentTask task, boolean memory)
@@ -362,10 +370,42 @@ class TestMemoryBridgeResolverImpl
                 Optional.of(new AgentReview.Replay("replay", 31188, memory, NOW.plusSeconds(3600))));
     }
 
-    private JsonNode call(MemoryBridge bridge, String arguments)
+    @Test
+    void everyAgentReadsAndOnlyTheMainOneSaves()
             throws Exception
     {
-        return mapper.readTree(bridge.call().apply(arguments));
+        AgentTask task = task(true, "workspace");
+        SessionTools offered = feature.offer(attended(task.id().toString())).orElseThrow();
+        assertThat(offered.instructions()).contains("Before changing code in an area you don't know, search repository_memory");
+        assertThat(offered.tools()).extracting(Tool::name).containsExactly("repository_memory", "repository_memory_save");
+        assertThat(offered.tools()).extracting(Tool::subagents).containsExactly(true, false);
+        assertThat(mapper.readTree(offered.tools().get(0).inputSchema()).at("/properties/action/enum").toString()).isEqualTo("[\"SEARCH\",\"READ\"]");
+        assertThat(mapper.readTree(offered.tools().get(1).inputSchema()).at("/properties/action/enum").toString()).isEqualTo("[\"REPORT\",\"REMEMBER\"]");
+        // Each tool keeps to its own actions, whatever the provider let through its schema.
+        assertThatThrownBy(() -> offered.tools().get(0).call("{\"action\":\"REMEMBER\"}")).hasMessage("repository_memory takes only SEARCH or READ");
+        assertThatThrownBy(() -> offered.tools().get(1).call("{\"action\":\"READ\"}")).hasMessage("repository_memory_save takes only REPORT or REMEMBER");
+
+        // Every later task of the repository reads what is saved, so a task that holds something private saves nothing.
+        TaskTools.Session open = attended(task.id().toString());
+        TaskTools.Session closed = new TaskTools.Session(open.taskId(), open.scope().withPublicationProtected(true).withReviewSandboxedCommands(true), open.approvals());
+        assertThat(tools(feature, closed)).containsOnlyKeys("repository_memory");
+
+        memories.saveSwitches("workspace", new MemorySwitches(true, false));
+        assertThatThrownBy(() -> offered.tools().get(0).call("{\"action\":\"SEARCH\"}")).hasMessage("Repository memory is no longer available");
+    }
+
+    /** Calls the tool this action belongs to. */
+    private static String raw(Map<String, Tool> tools, String arguments)
+            throws Exception
+    {
+        boolean saves = arguments.contains("\"REPORT\"") || arguments.contains("\"REMEMBER\"");
+        return tools.get(saves ? "repository_memory_save" : "repository_memory").call(arguments);
+    }
+
+    private JsonNode call(Map<String, Tool> tools, String arguments)
+            throws Exception
+    {
+        return mapper.readTree(raw(tools, arguments));
     }
 
     private AgentTask task(boolean interactive, String workspaceId)

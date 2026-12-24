@@ -42,11 +42,11 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
-import static io.github.shiftinglabs.shifting.agent.spi.LookUpBridge.Part.COMMENTS;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.CLOUD;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.NOW;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.link;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.task;
+import static io.github.shiftinglabs.shifting.app.items.LookUp.Part.COMMENTS;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;

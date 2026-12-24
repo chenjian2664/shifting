@@ -23,13 +23,13 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
-import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge.Part;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaReader;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
-import io.github.shiftinglabs.shifting.app.agent.LookUpBridgeResolver;
+import io.github.shiftinglabs.shifting.app.agent.LookUpTools;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
+import io.github.shiftinglabs.shifting.app.items.LookUp.Part;
 import io.github.shiftinglabs.shifting.app.jira.JiraContextReader;
 import io.github.shiftinglabs.shifting.app.jira.JiraIssueContextImpl;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
@@ -222,7 +222,7 @@ class ItemsFixture
         // As the real one does: a start button's own thing first, then what the user attached.
         when(origins.of(anyString(), any())).thenAnswer(call -> links.from(call.getArgument(0)).stream().filter(link -> link.kind() == WorkLink.Kind.CAME_FROM)
                 .collect(toImmutableList()));
-        LookUpBridgeResolver viewers = mock(LookUpBridgeResolver.class);
+        LookUpTools viewers = mock(LookUpTools.class);
         when(viewers.viewer(any())).thenAnswer(call -> viewer(tasks.find(call.<TaskId>getArgument(0)).orElseThrow()));
         startList = new StartList(lookUp, own, origins, gate, requests, tasks, turns, ownership, linked, links, viewers, held, read -> Thread.ofVirtual().start(read), clock);
     }

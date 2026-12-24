@@ -30,7 +30,7 @@ import io.github.shiftinglabs.shifting.agent.core.TurnStart;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
-import io.github.shiftinglabs.shifting.app.agent.LookUpBridgeResolver;
+import io.github.shiftinglabs.shifting.app.agent.LookUpTools;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
@@ -105,13 +105,13 @@ public class StartList
     private final TaskPullRequestOwnership ownership;
     private final TaskPullRequestLinkStore linked;
     private final WorkLinkStore links;
-    private final LookUpBridgeResolver viewers;
+    private final LookUpTools viewers;
     private final HeldSources held;
     private final Executor reads;
     private final Clock clock;
 
     StartList(LookUp items, OwnItems own, WorkOrigins origins, PrivateItems gate, TaskRequests requests, AgentTaskStore tasks, AgentTurnStore turns,
-            TaskPullRequestOwnership ownership, TaskPullRequestLinkStore linked, WorkLinkStore links, LookUpBridgeResolver viewers, HeldSources held,
+            TaskPullRequestOwnership ownership, TaskPullRequestLinkStore linked, WorkLinkStore links, LookUpTools viewers, HeldSources held,
             @Qualifier(IO_EXECUTOR) Executor reads, Clock clock)
     {
         this.items = requireNonNull(items, "items is null");

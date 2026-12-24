@@ -878,7 +878,7 @@ ownership boundaries; they are not independently deployed services.
 | Module | Responsibility |
 | --- | --- |
 | `core` | Shared domain values and feature storage contracts. |
-| `agent-spi` | Shifting's agent contract: lane ids, saved conversation references, permission scopes, approval requests, turn results, and the task-tool bridges. |
+| `agent-spi` | Shifting's agent contract: lane ids, saved conversation references, permission scopes, approval requests, turn results, and how a feature brings its tools to a task's agent (`TaskTools`, `ToolGroup`, `UserWrite`). |
 | `agent-core` | Task and turn coordination, approvals, queues, lifecycle rules, and agent storage contracts. |
 | `persistence-sqlite` | Hibernate entities, repositories, credential persistence, and implementations of storage contracts. |
 | `plugins/google` | Google connector processes, accounts, and Gmail and Calendar reads and reviewed writes. |

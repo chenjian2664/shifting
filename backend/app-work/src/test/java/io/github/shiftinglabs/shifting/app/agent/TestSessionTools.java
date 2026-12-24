@@ -36,16 +36,16 @@ import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
 import io.github.shiftinglabs.shifting.app.discussion.MemoryTalkShareStore;
 import io.github.shiftinglabs.shifting.app.localreview.LocalReviewService;
-import io.github.shiftinglabs.shifting.app.memory.MemoryBridgeResolverImpl;
 import io.github.shiftinglabs.shifting.app.memory.MemoryService;
 import io.github.shiftinglabs.shifting.app.memory.MemorySources;
 import io.github.shiftinglabs.shifting.app.memory.MemorySwitches;
+import io.github.shiftinglabs.shifting.app.memory.MemoryTools;
 import io.github.shiftinglabs.shifting.app.review.ReviewToolAssignment;
 import io.github.shiftinglabs.shifting.app.service.ci.CiRawLogStore;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
-import io.github.shiftinglabs.shifting.app.workitem.WorkItemBridgeResolver;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemTools;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
@@ -220,23 +220,24 @@ class TestSessionTools
                 .issueBound(_ -> false)
                 .privateGiven(_ -> false)
                 .mcpServers(_ -> ImmutableList.of())
-                .workItems(new WorkItemBridgeResolver(tasks, mock(), mock(), mock(), mock(WorkItemStore.class), mock(WorkLinkStore.class), mock(), nothingClosed(), mock(), mapper,
-                        Clock.systemUTC()))
-                .pullRequestChecks(new PullRequestCiBridgeResolverImpl(tasks, workspaces, mock(ManagedWorktreeService.class, withSettings().mockMaker(MockMakers.INLINE)),
-                        mock(PullRequestStore.class), mock(PullRequestService.class), mock(PrDetailStore.class), mock(WorkspaceHostingService.class),
-                        mock(HostingIntegrations.class), mapper, mock(CiRawLogStore.class), mock(CiAutofixStore.class), turns, mock(), mock(PullRequestTaskStore.class)))
-                .ciMemory((_, _) -> "")
-                .localReviews(new LocalReviewBridgeResolverImpl(provider(comments), new MemoryTalkShareStore(), nothingClosed(), mapper))
-                .memories(new MemoryBridgeResolverImpl(tasks, reviews, memories, mock(MemorySources.class), mapper, mock(WorkspaceRelationships.class),
-                        mock(ReviewToolAssignment.class), mock()))
-                .lookUps(new LookUpBridgeResolver(tasks, turns, workspaces, mock(HostingIntegrations.class), nothingClosed(), mock(), mock(), mock(), mapper, Clock.systemUTC()))
                 .developments(new DevelopmentResultBridgeResolverImpl(tasks, turns, reviews, provider(naming)))
                 .draftPullRequests((_, _, _) -> "")
-                .relatedWork(new RelatedWorkspaceBridgeResolverImpl(provider(related), tasks, turns, mapper, mock(), nothingClosed(), mock()))
-                .features(ImmutableList.of(new PullRequestTools(provider(publications), turns), new ReplacementTools(provider(replacements), turns),
-                        new MailTools(provider(publications), turns, google, mock(GoogleMailbox.class)),
+                .features(ImmutableList.of(
+                        new WorkItemTools(tasks, mock(), mock(), mock(), mock(WorkItemStore.class), mock(WorkLinkStore.class), mock(), nothingClosed(), mock(), mapper,
+                                Clock.systemUTC()),
+                        new PullRequestCheckTools(tasks, workspaces, mock(ManagedWorktreeService.class, withSettings().mockMaker(MockMakers.INLINE)),
+                                mock(PullRequestStore.class), mock(PullRequestService.class), mock(PrDetailStore.class), mock(WorkspaceHostingService.class),
+                                mock(HostingIntegrations.class), mapper, mock(CiRawLogStore.class), mock(CiAutofixStore.class), turns, mock(),
+                                mock(PullRequestTaskStore.class), mock()),
+                        new LocalCommentTools(provider(comments), new MemoryTalkShareStore(), nothingClosed(), mapper),
+                        new MemoryTools(tasks, reviews, memories, mock(MemorySources.class), mapper, mock(WorkspaceRelationships.class), mock(ReviewToolAssignment.class), mock()),
+                        new LookUpTools(tasks, turns, workspaces, mock(HostingIntegrations.class), nothingClosed(), mock(), mock(), mock(), mapper, Clock.systemUTC()),
+                        new RelatedWorkTools(provider(related), tasks, turns, mapper, mock(), nothingClosed(), mock()),
                         new JiraTools(provider(publications), turns, tickets, mock(JiraClient.class), mock(JiraConnections.class), mock(SourceAccess.class),
-                                mock(TaskTurnWords.class), nothingClosed(), mock(), mapper)))
+                                mock(TaskTurnWords.class), nothingClosed(), mock(), mapper),
+                        new MailTools(provider(publications), turns, google, mock(GoogleMailbox.class)),
+                        new ReplacementTools(provider(replacements), turns),
+                        new PullRequestTools(provider(publications), turns)))
                 .build();
     }
 }

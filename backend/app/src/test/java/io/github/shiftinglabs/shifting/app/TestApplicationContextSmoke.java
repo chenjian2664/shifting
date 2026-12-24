@@ -15,6 +15,8 @@ package io.github.shiftinglabs.shifting.app;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
+import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.review.ReviewedRequest;
@@ -27,6 +29,8 @@ import org.springframework.test.context.support.DependencyInjectionTestExecution
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -66,11 +70,22 @@ class TestApplicationContextSmoke
     @Autowired
     private ReviewedRequest reviewedRequest;
 
+    @Autowired
+    private List<TaskTools> taskTools;
+
     @Test
     void contextLoads()
     {
         assertThat(agentServingGate.isReady()).isTrue();
         assertThat(reviewedRequest).isNotNull();
+    }
+
+    /** An agent goes on without a group that nobody brings, so nothing else would tell that one is missing. */
+    @Test
+    void oneFeatureBringsTheToolsOfEachGroup()
+    {
+        // The report on a development turn is still the tool list's own.
+        assertThat(taskTools).extracting(TaskTools::group).containsExactlyInAnyOrderElementsOf(EnumSet.complementOf(EnumSet.of(ToolGroup.DEVELOPMENT)));
     }
 
     @Test

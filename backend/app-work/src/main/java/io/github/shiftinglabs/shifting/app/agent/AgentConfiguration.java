@@ -28,7 +28,6 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
 import io.github.shiftinglabs.shifting.agent.core.CodeQueryService;
 import io.github.shiftinglabs.shifting.agent.core.ReviewTurnInputResolver;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
-import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskToolCatalog;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeService;
 import io.github.shiftinglabs.shifting.agent.core.impl.AgentMaintenance;
@@ -52,14 +51,8 @@ import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
-import io.github.shiftinglabs.shifting.agent.spi.LocalReviewBridge;
-import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge;
-import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
-import io.github.shiftinglabs.shifting.agent.spi.PullRequestCiBridge;
-import io.github.shiftinglabs.shifting.agent.spi.RelatedWorkspaceBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
-import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentStartupRecovery;
 import io.github.shiftinglabs.shifting.app.agent.runtime.CliLane;
@@ -67,7 +60,6 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.ClosedFiles;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
-import io.github.shiftinglabs.shifting.app.ci.CiMemoryService;
 import io.github.shiftinglabs.shifting.app.ci.DevelopmentCiOwnership;
 import io.github.shiftinglabs.shifting.app.context.RepositoryGuidelineReader;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
@@ -258,14 +250,7 @@ public class AgentConfiguration
             DevelopmentCiOwnership ciOwnership,
             ObjectProvider<HeldSources> held,
             BridgeResolver<ReviewBridge> reviewBridges,
-            BridgeResolver<LookUpBridge> lookUps,
-            BridgeResolver<WorkItemBridge> workItems,
             McpServerRegistry mcpServers,
-            BridgeResolver<PullRequestCiBridge> pullRequestChecks,
-            ObjectProvider<CiMemoryService> ciMemory,
-            BridgeResolver<LocalReviewBridge> localReviews,
-            BridgeResolver<MemoryBridge> memories,
-            BridgeResolver<RelatedWorkspaceBridge> relatedWork,
             List<TaskTools> taskTools,
             BridgeResolver<DevelopmentResultBridge> developmentResults,
             RepositorySignIn signIn,
@@ -295,16 +280,9 @@ public class AgentConfiguration
                         + pullRequestTasks.findByTaskId(task.id().toString()).map(PullRequestTaskService::instructions).orElse(""),
                 TaskToolCatalog.builder()
                         .reviews(reviewBridges)
-                        .lookUps(lookUps)
-                        .workItems(workItems)
                         .mcpServers(task -> mcpServers.sessionServers(task.workspaceId().orElseThrow(), task.defaults().mcpServerIds()))
                         .issueBound(taskId -> workOrigins.getObject().bound(taskId))
                         .privateGiven(task -> privateItems.getObject().given(task))
-                        .pullRequestChecks(pullRequestChecks)
-                        .ciMemory((taskId, query) -> ciMemory.getObject().read(TaskId.valueOf(taskId), query))
-                        .localReviews(localReviews)
-                        .memories(memories)
-                        .relatedWork(relatedWork)
                         .features(taskTools)
                         .developments(developmentResults)
                         .draftPullRequests((taskId, title, body) -> development.getObject().publishDraftPullRequest(taskId, title, body))

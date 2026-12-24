@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.agent.spi;
 
+import io.github.shiftinglabs.codej.Tool;
+
 import java.util.Optional;
 
 import static java.util.Objects.requireNonNull;
@@ -42,6 +44,12 @@ public interface TaskTools
             requireNonNull(taskId, "taskId is null");
             requireNonNull(scope, "scope is null");
             requireNonNull(approvals, "approvals is null");
+        }
+
+        /** A tool that writes inside Shifting: the agent's subagents may call it too, unless this session's only read. */
+        public Tool forWritingSubagents(Tool tool)
+        {
+            return scope.readOnlySubagents() ? tool : tool.forSubagents();
         }
     }
 }

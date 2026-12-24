@@ -23,11 +23,13 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionScope;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
 import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
+import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 
@@ -38,7 +40,45 @@ public final class AgentTaskFixtures
     /** A session of the user's own attended task, whose cards get these answers. */
     public static TaskTools.Session attended(TaskId task, AgentApprovalHandler approvals)
     {
-        return new TaskTools.Session(task.toString(), new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, false), approvals);
+        return attended(task.toString(), approvals);
+    }
+
+    public static TaskTools.Session attended(String taskId, AgentApprovalHandler approvals)
+    {
+        return new TaskTools.Session(taskId, new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, false), approvals);
+    }
+
+    /** A session of the user's own attended task whose tools must not ask for approval. */
+    public static TaskTools.Session attended(String taskId)
+    {
+        return attended(taskId, (_, _) -> {
+            throw new AssertionError("Nothing here asks for approval");
+        });
+    }
+
+    /** A feature that offers these tools to the tasks it knows, and tells them to use their group. */
+    public static TaskTools feature(ToolGroup group, Predicate<String> tasks, Tool... tools)
+    {
+        return new TaskTools()
+        {
+            @Override
+            public ToolGroup group()
+            {
+                return group;
+            }
+
+            @Override
+            public Optional<SessionTools> offer(Session session)
+            {
+                return Optional.of(new SessionTools(ImmutableList.copyOf(tools), "Use " + group)).filter(_ -> tasks.test(session.taskId()));
+            }
+        };
+    }
+
+    /** A tool that answers with its own name. */
+    public static Tool tool(String name)
+    {
+        return Tool.withSchema(name, "A tool", "{}", _ -> name);
     }
 
     /** What a feature offers to this session, by the tool's name; empty when it offers nothing. */
@@ -47,12 +87,10 @@ public final class AgentTaskFixtures
         return feature.offer(session).map(SessionTools::tools).orElse(ImmutableList.of()).stream().collect(toImmutableMap(Tool::name, tool -> tool));
     }
 
-    /** A catalog whose bridges find nothing; a test sets the ones it uses. */
+    /** A catalog in which no feature offers anything; a test sets the ones it uses. */
     public static TaskToolCatalogBuilder toolCatalog()
     {
-        return TaskToolCatalog.builder().issueBound(_ -> false).privateGiven(_ -> false).reviews(_ -> Optional.empty())
-                .lookUps(_ -> Optional.empty()).workItems(_ -> Optional.empty()).pullRequestChecks(_ -> Optional.empty()).ciMemory((taskId, query) -> "")
-                .localReviews(_ -> Optional.empty()).memories(_ -> Optional.empty()).relatedWork(_ -> Optional.empty()).features(ImmutableList.of())
+        return TaskToolCatalog.builder().issueBound(_ -> false).privateGiven(_ -> false).reviews(_ -> Optional.empty()).features(ImmutableList.of())
                 .developments(_ -> Optional.empty()).mcpServers(_ -> ImmutableList.of())
                 .draftPullRequests((taskId, title, body) -> {
                     throw new IllegalStateException("Draft pull request publication is unavailable");

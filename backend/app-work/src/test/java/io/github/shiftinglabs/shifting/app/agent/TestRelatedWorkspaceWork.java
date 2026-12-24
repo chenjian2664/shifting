@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
@@ -57,6 +58,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
@@ -108,7 +110,9 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tools;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.configureUser;
 import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.nothingClosed;
 import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
@@ -232,6 +236,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void relatedWorkUsesTheDestinationClaudeAccountAndItsOwnWorktree()
+            throws Exception
     {
         AgentLaneId sourceAccount = new AgentLaneId("claude-account-source");
         AgentLaneId destinationAccount = new AgentLaneId("claude-account-destination");
@@ -255,6 +260,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void startsOldAndNewInvestigationsWithFrozenLocalOnlySettingsAndNoSourceContext()
+            throws Exception
     {
         var service = service();
         command("tag", "v1", oldCommit);
@@ -287,6 +293,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void replaysOneTargetAcrossConcurrentCallsAndServiceRestartButRejectsChangedRequests()
+            throws Exception
     {
         var service = service();
         var request = request("same", oldCommit);
@@ -305,6 +312,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void adoptsAnAcceptedTurnAfterItsResponseWasLost()
+            throws Exception
     {
         doAnswer(call -> {
             StartAgentTurnCommand command = call.getArgument(0);
@@ -324,6 +332,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void missingRevisionDoesNotFallBackAndStaleTurnsCannotStartWork()
+            throws Exception
     {
         var service = service();
         var view = service.start(source.id().toString(), sourceTurn.id(), request("missing", "a".repeat(40)));
@@ -341,6 +350,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void viewsNameTheDirectionAndEachSideStoredPullRequest()
+            throws Exception
     {
         var service = service();
         var request = new RelatedWorkspaceWork.Request("fix", "warehouse", RelatedWorkspaceWork.Purpose.FIX, "Add the connector test",
@@ -370,6 +380,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void readsOnlyTheRequestedRootTurnAnswerWithoutWaitingForTaskCompletion()
+            throws Exception
     {
         var service = service();
         var view = service.start(source.id().toString(), sourceTurn.id(), request("result", oldCommit));
@@ -391,6 +402,7 @@ class TestRelatedWorkspaceWork
     @Test
     @SuppressWarnings("unchecked")
     void providerBridgeBindsTheAcceptedTurnAndPreservesOlderCodexThreads()
+            throws Exception
     {
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
@@ -399,22 +411,26 @@ class TestRelatedWorkspaceWork
         var chainService = mock(BackportChainService.class);
         when(chainProvider.getObject()).thenReturn(chainService);
         when(chainService.discover(source.id().toString(), sourceTurn.id())).thenReturn(new BackportChainService.BackportDiscovery("repository", ImmutableList.of()));
-        var resolver = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, nothingClosed(), provider(held));
-        var bridge = resolver.resolve(source.id().toString()).orElseThrow();
-        assertThat(bridge.call().apply("""
+        var feature = new RelatedWorkTools(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, nothingClosed(), provider(held));
+        SessionTools offered = feature.offer(attended(source.id().toString())).orElseThrow();
+        assertThat(offered.instructions()).contains("Only the root agent may use this operation");
+        Tool work = offered.tools().getFirst();
+        assertThat(work.name()).isEqualTo("related_workspace_work");
+        assertThat(work.subagents()).isFalse();
+        assertThat(work.call("""
                 {"action":"START","operationKey":"bridge","workspaceId":"warehouse","purpose":"INVESTIGATE",
                  "question":"Check API behavior","commit":"%s","revision":"v1"}
                 """.formatted(oldCommit))).contains("RUNNING", oldCommit);
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"READ\",\"operationKey\":\"bridge\",\"workspaceId\":\"other\"}"))
-                .isInstanceOf(IllegalArgumentException.class);
-        bridge.call().apply("{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"backport\",\"destinations\":[\"test/internal-repository\"]}");
+        assertThatThrownBy(() -> work.call("{\"action\":\"READ\",\"operationKey\":\"bridge\",\"workspaceId\":\"other\"}"))
+                .isInstanceOf(IllegalStateException.class).hasMessage("Related work failed: Invalid related work request");
+        work.call("{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"backport\",\"destinations\":[\"test/internal-repository\"]}");
         verify(chainService).save(source.id().toString(), sourceTurn.id(), new BackportChainService.Request(
                 "backport", Optional.of(source.id().toString()), Optional.empty(), ImmutableList.of("test/internal-repository"), Optional.empty(), Optional.empty()));
-        bridge.call().apply("""
+        work.call("""
                 {"action":"DISCOVER_BACKPORT","operationKey":"route-settings"}
                 """);
         verify(chainService).discover(source.id().toString(), sourceTurn.id());
-        bridge.call().apply("""
+        work.call("""
                 {"action":"SAVE_CHAIN","operationKey":"existing-pr","sourcePullRequest":{"workspaceId":"oss","number":1234},
                  "destinations":["internal","private"],"sourceHops":[-1,-1]}
                 """);
@@ -431,19 +447,20 @@ class TestRelatedWorkspaceWork
                 "{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"a\",\"destinations\":[\"internal\"],\"workspaceId\":\"other\"}",
                 "{\"action\":\"DISCOVER_BACKPORT\",\"operationKey\":\"a\",\"destinations\":[]}",
                 "{\"action\":\"UNKNOWN\",\"operationKey\":\"a\"}", "null")) {
-            assertThatThrownBy(() -> bridge.call().apply(malformed)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> work.call(malformed)).as(malformed).hasMessageStartingWith("Related work failed: ").hasCauseInstanceOf(IllegalArgumentException.class);
         }
         when(turns.findActive(source.id())).thenReturn(Optional.of(accepted(source.id(), "later-user-turn")));
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"READ\",\"operationKey\":\"bridge\"}"))
-                .isInstanceOf(AgentConflictException.class);
+        assertThatThrownBy(() -> work.call("{\"action\":\"READ\",\"operationKey\":\"bridge\"}"))
+                .hasMessageStartingWith("Related work failed: ").hasCauseInstanceOf(AgentConflictException.class);
         taskData.put(source.id(), source.withSessionReference(new AgentSessionRef(AgentLaneId.CODEX_CLI, 1, "old-thread"), Instant.EPOCH));
-        assertThat(resolver.resolve(source.id().toString())).isEmpty();
+        assertThat(feature.offer(attended(source.id().toString()))).isEmpty();
         taskData.put(source.id(), source.withSessionReference(new AgentSessionRef(AgentLaneId.CODEX_CLI, 2, "new-thread"), Instant.EPOCH));
-        assertThat(resolver.resolve(source.id().toString())).isPresent();
+        assertThat(feature.offer(attended(source.id().toString()))).isPresent();
     }
 
     @Test
     void deletedDestinationIsUnavailableInsteadOfPermanentlyStarting()
+            throws Exception
     {
         var service = service();
         var view = service.start(source.id().toString(), sourceTurn.id(), request("deleted", oldCommit));
@@ -459,6 +476,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void generatedRelatedRequestCannotStartAnotherHandoff()
+            throws Exception
     {
         var generated = accepted(source.id(), "related-work:" + source.id());
         when(turns.findActive(source.id())).thenReturn(Optional.of(generated));
@@ -469,6 +487,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void separatelyRequestedFixUsesTheSavedSettingsHeldToTheSourceTasksLevel()
+            throws Exception
     {
         taskData.put(source.id(), task(source.id(), "repository", new AgentTaskDefaults(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO)
                 .withDevelopmentAutomation(new DevelopmentAutomation(true, AutomationLevel.DRAFT_PR, Optional.empty()))));
@@ -485,6 +504,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void fixSplitFromACommitOnlyTaskStillOpensItsOwnDraftPr()
+            throws Exception
     {
         taskData.put(source.id(), task(source.id(), "repository", new AgentTaskDefaults(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO)
                 .withDevelopmentAutomation(DevelopmentAutomation.COMMIT_ONLY)));
@@ -499,6 +519,7 @@ class TestRelatedWorkspaceWork
     @Test
     @SuppressWarnings("unchecked")
     void inAPublicRepositoryAPrivateProjectIsNeitherNamedNorAskedUntilTheUserBringsItIn()
+            throws Exception
     {
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
@@ -514,41 +535,40 @@ class TestRelatedWorkspaceWork
         when(gate.tellable(source)).thenReturn(workspace -> workspace.equals("warehouse"));
         when(gate.refusal(source, "warehouse")).thenReturn(Optional.of("other/project is private"));
         when(gate.refusal(source, "owner/service")).thenReturn(Optional.of("owner/service is private"));
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, provider(gate), provider(held))
-                .resolve(source.id().toString()).orElseThrow();
+        Tool work = relatedWork(new RelatedWorkTools(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, provider(gate), provider(held)), source);
 
-        assertThat(bridge.call().apply("{\"action\":\"DISCOVER_BACKPORT\",\"operationKey\":\"routes\"}")).contains("other/project", "Private projects")
+        assertThat(work.call("{\"action\":\"DISCOVER_BACKPORT\",\"operationKey\":\"routes\"}")).contains("other/project", "Private projects")
                 .doesNotContain("owner/service", "Our own notes");
         String start = """
                 {"action":"START","operationKey":"ask","workspaceId":"warehouse","purpose":"INVESTIGATE","question":"Who calls this?","commit":"%s","revision":"v1"}
                 """.formatted(oldCommit);
-        assertThatThrownBy(() -> bridge.call().apply(start)).hasMessage("other/project is private");
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"chain\",\"destinations\":[\"owner/service\"]}"))
-                .hasMessage("owner/service is private");
+        assertThatThrownBy(() -> work.call(start)).hasMessage("Related work failed: other/project is private");
+        assertThatThrownBy(() -> work.call("{\"action\":\"SAVE_CHAIN\",\"operationKey\":\"chain\",\"destinations\":[\"owner/service\"]}"))
+                .hasMessage("Related work failed: owner/service is private");
         verify(turnService, never()).start(any());
         verify(chains, never()).save(any(), any(), any());
 
         when(gate.refusal(source, "warehouse")).thenReturn(Optional.empty());
-        assertThat(bridge.call().apply(start)).contains("RUNNING");
+        assertThat(work.call(start)).contains("RUNNING");
         AgentTask asked = service.started(source).getFirst();
         when(gate.refusal(source, asked)).thenReturn(Optional.of("Its answer opens with the user's next message"));
-        assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"READ\",\"operationKey\":\"ask\"}")).hasMessage("Its answer opens with the user's next message");
+        assertThatThrownBy(() -> work.call("{\"action\":\"READ\",\"operationKey\":\"ask\"}")).hasMessage("Related work failed: Its answer opens with the user's next message");
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void splitsAFixIntoItsOwnTaskInTheSourceWorkspaceWhenNoWorkspaceIsNamed()
+            throws Exception
     {
         source = task(source.id(), "warehouse", source.defaults());
         taskData.put(source.id(), source);
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(service);
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(),
-                provider(held))
-                .resolve(source.id().toString()).orElseThrow();
+        Tool work = relatedWork(new RelatedWorkTools(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(),
+                provider(held)), source);
 
-        assertThat(bridge.call().apply("""
+        assertThat(work.call("""
                 {"action":"START","operationKey":"split","purpose":"FIX","question":"Move the logging change into its own pull request"}
                 """)).contains("RUNNING");
 
@@ -565,9 +585,9 @@ class TestRelatedWorkspaceWork
         assertThat(service.sourceTask(started)).contains(source);
         assertThat(service.splitRequest(started)).contains("Move the logging change into its own pull request");
         verify(relationships, never()).requireRelated(anyString(), anyString());
-        assertThatThrownBy(() -> bridge.call().apply("""
+        assertThatThrownBy(() -> work.call("""
                 {"action":"START","operationKey":"look","purpose":"INVESTIGATE","question":"Check API behavior","commit":"%s","revision":"v1"}
-                """.formatted(oldCommit))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("related workspace");
+                """.formatted(oldCommit))).hasMessageStartingWith("Related work failed: ").hasMessageContaining("related workspace");
     }
 
     @Test
@@ -583,26 +603,24 @@ class TestRelatedWorkspaceWork
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(service);
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(),
-                provider(held))
-                .resolve(source.id().toString()).orElseThrow();
+        Tool work = relatedWork(new RelatedWorkTools(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(),
+                provider(held)), source);
         String start = """
                 {"action":"START","operationKey":"pr-102","purpose":"FIX","question":"Rebase onto main and get CI green","pullRequest":102}
                 """;
 
-        assertThat(bridge.call().apply(start)).contains("RUNNING");
-        assertThat(bridge.call().apply(start)).contains("RUNNING", pullRequestTask.title());
+        assertThat(work.call(start)).contains("RUNNING");
+        assertThat(work.call(start)).contains("RUNNING", pullRequestTask.title());
 
         var view = service.read(source.id().toString(), sourceTurn.id(), "pr-102");
         assertThat(view.targetTaskId()).isEqualTo(pullRequestTask.id().toString());
         // The other task was given something private, which its title and its answer may tell.
         PrivateItems gate = mock(PrivateItems.class);
         when(gate.refusal(source, pullRequestTask)).thenReturn(Optional.of("It is private"));
-        var closed = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), provider(gate),
-                provider(held))
-                .resolve(source.id().toString()).orElseThrow();
-        assertThat(closed.call().apply(start)).contains("RUNNING", pullRequestTask.id().toString(), "It is private").doesNotContain(pullRequestTask.title());
-        assertThatThrownBy(() -> closed.call().apply("{\"action\":\"READ\",\"operationKey\":\"pr-102\"}")).hasMessage("It is private");
+        Tool closed = relatedWork(new RelatedWorkTools(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), provider(gate),
+                provider(held)), source);
+        assertThat(closed.call(start)).contains("RUNNING", pullRequestTask.id().toString(), "It is private").doesNotContain(pullRequestTask.title());
+        assertThatThrownBy(() -> closed.call("{\"action\":\"READ\",\"operationKey\":\"pr-102\"}")).hasMessage("Related work failed: It is private");
         // It was at work before the split asked, so the split did not start it.
         assertThat(service.sourceTask(pullRequestTask)).isEmpty();
         assertThat(service.splitRequest(pullRequestTask)).isEmpty();
@@ -633,6 +651,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void workForARepositoryThatMayNotHaveWhatTheTaskReadWaitsOnItsCard()
+            throws Exception
     {
         when(held.refusal("warehouse", source)).thenReturn(Optional.of("demo.atlassian.net is not allowed in other/project"));
         var service = service();
@@ -656,6 +675,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void aRequestThatNobodySentFromItsCardStaysTheAgentsWhenTheLimitIsLifted()
+            throws Exception
     {
         var had = ImmutableSet.of(new HeldSources.Source(SourceLimit.Kind.JIRA, "cloud"));
         when(held.sources(source)).thenReturn(had);
@@ -670,6 +690,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void theOtherTaskHasWhatTheOneThatAskedItHadAndTheAnswerBringsItBack()
+            throws Exception
     {
         var had = ImmutableSet.of(new HeldSources.Source(SourceLimit.Kind.JIRA, "cloud"));
         when(held.sources(source)).thenReturn(had);
@@ -678,22 +699,22 @@ class TestRelatedWorkspaceWork
         assertThat(started.state()).isEqualTo("RUNNING");
         verify(held).tell(TaskId.valueOf(started.targetTaskId()), "warehouse", had);
 
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider(service), tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(), nothingClosed(),
-                provider(held))
-                .resolve(source.id().toString()).orElseThrow();
-        bridge.call().apply("{\"action\":\"READ\",\"operationKey\":\"open\"}");
+        Tool work = relatedWork(new RelatedWorkTools(provider(service), tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(), nothingClosed(),
+                provider(held)), source);
+        work.call("{\"action\":\"READ\",\"operationKey\":\"open\"}");
         verify(held, never()).tell(eq(source), any());
         AgentTurn answered = finish(started);
         when(logs.readMarked(eq(answered.taskId()), any())).thenAnswer(marked(ImmutableList.of(event(answered, AgentEventSource.root(), MessagePhase.FINAL,
                 "It reads the limit from the settings"))));
         var read = ImmutableSet.of(new HeldSources.Source(SourceLimit.Kind.WEB, "https://wiki.demo.example/a"));
         when(held.sources("task:" + started.targetTaskId())).thenReturn(read);
-        assertThat(bridge.call().apply("{\"action\":\"READ\",\"operationKey\":\"open\"}")).contains("It reads the limit from the settings");
+        assertThat(work.call("{\"action\":\"READ\",\"operationKey\":\"open\"}")).contains("It reads the limit from the settings");
         verify(held).tell(source, read);
     }
 
     @Test
     void suggestedSplitWaitsForTheUsersClickThenStartsOnce()
+            throws Exception
     {
         splitHere();
         var service = service();
@@ -731,6 +752,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void aSplitThatIsStartedAgainAfterItsTaskWasDeletedGetsAnotherId()
+            throws Exception
     {
         splitHere();
         var service = service();
@@ -755,6 +777,7 @@ class TestRelatedWorkspaceWork
     @Test
     @SuppressWarnings("unchecked")
     void automatedTurnsMaySuggestButNotStart()
+            throws Exception
     {
         splitHere();
         var generated = accepted(source.id(), "related-work:" + source.id());
@@ -762,15 +785,14 @@ class TestRelatedWorkspaceWork
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(service);
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(),
-                provider(held))
-                .resolve(source.id().toString()).orElseThrow();
+        Tool work = relatedWork(new RelatedWorkTools(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(),
+                provider(held)), source);
 
-        assertThat(bridge.call().apply("""
+        assertThat(work.call("""
                 {"action":"SUGGEST","operationKey":"offer","question":"Fix time-zone parsing on main","waits":true}
                 """)).contains("SUGGESTED", "\"waits\":true");
         // Its task does not exist until the user starts it.
-        assertThat(bridge.call().apply("{\"action\":\"READ\",\"operationKey\":\"offer\"}")).contains("SUGGESTED", "Not started");
+        assertThat(work.call("{\"action\":\"READ\",\"operationKey\":\"offer\"}")).contains("SUGGESTED", "Not started");
         assertThatThrownBy(() -> service.start(source.id().toString(), generated.id(), split("now")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("automated turn");
         verify(turnService, never()).start(any());
@@ -778,6 +800,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void suggestionsAreOnlyFixesSplitInTheSameRepository()
+            throws Exception
     {
         assertThatThrownBy(() -> service().suggest(source.id().toString(), sourceTurn.id(),
                 new RelatedWorkspaceWork.Request("upstream", "warehouse", RelatedWorkspaceWork.Purpose.FIX, "Fix it upstream",
@@ -787,6 +810,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void clickDoesNotStartASuggestionWhoseTaskIsGone()
+            throws Exception
     {
         splitHere();
         var service = service();
@@ -822,6 +846,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void waitingTaskRunsAgainOnceWhenItsSplitMerges()
+            throws Exception
     {
         splitHere();
         var service = service();
@@ -852,6 +877,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void busyTaskGetsTheResumeInItsQueue()
+            throws Exception
     {
         splitHere();
         var service = service();
@@ -869,6 +895,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void closedUnmergedOrStoppedWaitsRunNothing()
+            throws Exception
     {
         splitHere();
         var service = service();
@@ -888,6 +915,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void continueNowRunsTheTaskWithoutTheMerge()
+            throws Exception
     {
         splitHere();
         var service = service();
@@ -903,6 +931,7 @@ class TestRelatedWorkspaceWork
 
     @Test
     void onlyASplitHereCanMakeTheTaskWait()
+            throws Exception
     {
         var request = new RelatedWorkspaceWork.Request("fix", "warehouse", RelatedWorkspaceWork.Purpose.FIX, "Fix this upstream issue",
                 Optional.empty(), Optional.empty(), Optional.empty());
@@ -1016,5 +1045,10 @@ class TestRelatedWorkspaceWork
             Set<LogMark> marks = call.getArgument(1);
             return log.stream().filter(event -> LogMark.of(event).filter(marks::contains).isPresent()).toList();
         };
+    }
+
+    private static Tool relatedWork(RelatedWorkTools feature, AgentTask task)
+    {
+        return tools(feature, attended(task.id().toString())).get("related_workspace_work");
     }
 }

@@ -35,7 +35,6 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentApprovalHandler;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
-import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -102,22 +101,19 @@ class TestAgentSessionPolicy
     @Test
     void aTaskThatHoldsSomethingPrivateInAPublicRepositoryPublishesOnlyThroughShifting(@TempDir Path root)
     {
-        MemoryBridge memory = new MemoryBridge(_ -> "{}");
         TaskId id = TaskId.random();
         TaskWorktree tree = new TaskWorktree(id, "workspace", RepositoryIdentity.valueOf("example/repo"), root.resolve(id.toString()), "shifting/task/" + id, "a".repeat(40));
         AgentTask task = AgentTask.created(id, true, Optional.empty(), "Development", TitleSource.USER, CODEX_CLI, tree, AgentTaskDefaults.forPermission(AUTO), Instant.EPOCH);
 
-        AgentSessionContext open = context(AgentTaskFixtures.toolCatalog().memories(_ -> Optional.of(memory)).build(), task);
+        AgentSessionContext open = context(AgentTaskFixtures.toolCatalog().build(), task);
         assertThat(open.scope().githubCommands()).isTrue();
-        assertThat(open.sessionTools()).extracting(Tool::name).contains(MemoryBridge.SAVE_TOOL_NAME);
+        assertThat(open.scope().holdsPrivate()).isFalse();
 
-        AgentSessionContext closed = context(AgentTaskFixtures.toolCatalog().memories(_ -> Optional.of(memory)).privateGiven(task::equals).build(), task);
+        AgentSessionContext closed = context(AgentTaskFixtures.toolCatalog().privateGiven(task::equals).build(), task);
         assertThat(closed.scope().holdsPrivate()).isTrue();
         assertThat(closed.scope().reviewSandboxedCommands()).isTrue();
         assertThat(closed.scope().standingInstructions()).contains("never push, create or edit PRs");
         assertThat(closed.managedInstructions()).contains("its own\nrepository is public");
-        // Every later task of the repository reads what is saved.
-        assertThat(closed.sessionTools()).extracting(Tool::name).contains(MemoryBridge.TOOL_NAME).doesNotContain(MemoryBridge.SAVE_TOOL_NAME);
         var options = TaskSessions.plan(closed, ImmutableMap.of("HOME", "/home/ana"), CLOSED_FILES).options();
         assertThat(options.deniedCommands()).contains("gh", "glab", "git push");
         assertThat(options.deniedReads()).contains(Path.of("/home/ana/.config/gh"), Path.of("/home/ana/.config/glab-cli"), Path.of("/home/ana/.ssh"));
