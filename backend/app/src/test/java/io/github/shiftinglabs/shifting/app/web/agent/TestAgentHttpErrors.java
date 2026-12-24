@@ -104,6 +104,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.mockito.ArgumentMatchers.any;
@@ -231,10 +232,10 @@ class TestAgentHttpErrors
         when(held.refusal(eq("ws1"), any(), any())).thenReturn(Optional.of("wiki.demo.example is not allowed in this repository"));
         mvc.perform(post("/agent/tasks").contentType(MediaType.APPLICATION_JSON).content("""
                 {"taskId":"%s","workspaceId":"ws1","message":"Implement DEMO-7","laneId":"codex","idempotencyKey":"start",
-                 "defaults":{"model":null,"effort":null,"permissionPolicy":"AUTO"},
+                 "defaults":{"model":"model","effort":null,"permissionPolicy":"AUTO"},
                  "jiraSource":{"connectionId":"account","cloudId":"cloud","issueId":"10042","key":"DEMO-7","title":"Uploads fail","body":"","updatedAt":"2026-01-01T00:00:00Z"},
-                 "browserNotes":{"conversationId":"c1","questionId":"q1","replyId":"r1"}}
-                """.formatted(TaskId.random())))
+                 "browserNotes":{"conversationId":"%s","questionId":"%s","replyId":"%s"}}
+                """.formatted(TaskId.random(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("wiki.demo.example is not allowed in this repository. Start without the answer from the browser."));
     }

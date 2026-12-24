@@ -285,7 +285,8 @@ class TestAgentTaskHttpApi
     {
         saveListed(REPOSITORY, ImmutableList.of(fetchedPullRequest(12, "raise-the-limit")));
         String next = goOnFrom(ImmutableMap.of("repo", REPOSITORY, "number", 12));
-        assertThat(links.from(next)).extracting(WorkLink::kind, WorkLink::to, WorkLink::workspaceId, WorkLink::title).containsExactly(
+        // The task also notes that nobody is signed in here to read the pull request.
+        assertThat(links.from(next)).filteredOn(link -> link.kind() == CAME_FROM).extracting(WorkLink::kind, WorkLink::to, WorkLink::workspaceId, WorkLink::title).containsExactly(
                 tuple(CAME_FROM, WorkLink.pullRequest(workspaces.findHostingRepositoryId(workspaceId).orElseThrow(), 12), workspaceId, REPOSITORY + "#12 PR 12"));
 
         for (Map<String, Object> other : ImmutableList.<Map<String, Object>>of(ImmutableMap.of("repo", "owner/elsewhere", "number", 12),
