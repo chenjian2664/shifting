@@ -865,6 +865,8 @@ class TestOpenSignUp
         HttpResponse<String> back = callBack(start(device, with));
         assertThat(back.statusCode()).isEqualTo(200);
         assertThat(back.headers().firstValue("Cache-Control")).hasValue("no-store, no-transform");
+        // Its link is for the Mac that asked alone, so there's nothing to copy and hand on.
+        assertThat(back.body()).doesNotContain("href=\"shifting:");
         Matcher link = LINK.matcher(back.body());
         assertThat(link.find()).isTrue();
         return link.group(1);

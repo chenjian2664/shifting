@@ -253,8 +253,8 @@ record SignInPage(String picture, String title, String text, String action)
     static SignInPage named(String login, boolean here, String link)
     {
         return here
-                ? new SignInPage(Look.UNCONFIRMED.tile(), login + " already has an account here", "Shifting opens by itself and says what you can do.", openingHere(link))
-                : new SignInPage(Look.DONE.tile(), "GitHub is connected", "You’re " + login + " in Chat. Shifting opens by itself and turns it on.", openingHere(link));
+                ? new SignInPage(Look.UNCONFIRMED.tile(), login + " already has an account here", "Shifting opens by itself and says what you can do.", opening(link))
+                : new SignInPage(Look.DONE.tile(), "GitHub is connected", "You’re " + login + " in Chat. Shifting opens by itself and turns it on.", opening(link));
     }
 
     static SignInPage unnamed(String again)
@@ -316,17 +316,8 @@ record SignInPage(String picture, String title, String text, String action)
         return "<a class=\"button outline\" href=\"shifting://sign-in?server=" + escaped(server) + "\">Open Shifting</a>";
     }
 
+    /** The link isn't there to copy: whoever is talked into handing it to someone else gives them their account or their name here. */
     private static String opening(String link)
-    {
-        return """
-                <a class="button" id="open" href="%s">Open Shifting</a>
-                <small>Then you can close this tab.</small>
-                <script>location.replace(document.getElementById('open').href)</script>
-                """.formatted(escaped(link));
-    }
-
-    /** The same with a link that isn't there to copy: whoever is talked into handing it to someone else gives them their name here. */
-    private static String openingHere(String link)
     {
         return """
                 <button class="button" id="open" type="button" value="%s">Open Shifting</button>
