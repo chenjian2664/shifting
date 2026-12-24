@@ -508,8 +508,14 @@ it('gives a task a page\'s text: short in the message, long as a file in its fol
   await startMain();
   const { BrowserTabs } = await import('./browserTabs');
   const take = vi.spyOn(BrowserTabs.prototype, 'takePageAttachment');
-  const fetch = vi.fn(async () => new Response(JSON.stringify({ path: '.shifting-pages/run-42.txt', bytes: 9000 })));
-  vi.stubGlobal('fetch', fetch);
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ path: '.shifting-pages/run-42.txt', bytes: 9000 })));
+  let closed: string[] = [];
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (!url.includes('/source-limits/closed?')) return fetch(url, init);
+    asked.push(url);
+    return new Response(JSON.stringify(closed));
+  });
   const page = { kind: 'text' as const, name: 'run-42.txt', title: 'Run 42', url: 'https://ci.example.com/runs/42', links: [] };
   const handle = (channel: string, ...args: unknown[]) => desktop.handlers.get(channel)?.({}, ...args);
   take.mockReturnValueOnce({ ...page, text: 'npm ERR! ```403```' });
@@ -521,6 +527,7 @@ it('gives a task a page\'s text: short in the message, long as a file in its fol
   await expect(handle('agent:attachments:page-text', 'task', 'workspace')).resolves.toEqual({
     text: `Text of “Run 42” from https://ci.example.com/runs/42, saved as .shifting-pages/run-42.txt (9 KB). Read the parts you need. ${PAGE_NOTE}`,
   });
+  expect(asked).toEqual(Array(2).fill(`http://127.0.0.1:9527/api/settings/source-limits/closed?address=${encodeURIComponent(page.url)}`));
   const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
   expect([url, init.method, new Headers(init.headers).get('X-Page-Name'), Buffer.from(init.body as Uint8Array).toString()]).toEqual([
     'http://127.0.0.1:9527/agent/tasks/task/pages?workspaceId=workspace', 'POST', 'run-42.txt', 'x'.repeat(9000),
@@ -542,13 +549,22 @@ it('gives a task a page\'s text: short in the message, long as a file in its fol
   expect(await sent[0].text()).toBe('y'.repeat(9000));
   take.mockReturnValueOnce(null);
   await expect(handle('agent:attachments:page-text', 'task', 'workspace')).resolves.toBeNull();
+
+  // A task's agent can read its folder, so nothing of a closed page gets there.
+  closed = ['workspace'];
+  fetch.mockClear();
+  take.mockReturnValueOnce({ ...page, text: 'x'.repeat(9000) });
+  await expect(handle('agent:attachments:page-text', 'task', 'workspace')).rejects.toThrow('Pages from ci.example.com are not allowed in this repository.');
+  take.mockReturnValueOnce({ kind: 'picture', name: 'run-42.png', title: 'Run 42', url: page.url, png: Buffer.from('png') });
+  await expect(handle('agent:attachments:page', 'task', 'workspace')).rejects.toThrow('are not allowed in this repository.');
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it('gives a task the links a page shows right after its text, whether that is in the message or in a file', async () => {
   await startMain();
   const { BrowserTabs } = await import('./browserTabs');
   const take = vi.spyOn(BrowserTabs.prototype, 'takePageAttachment');
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ path: '.shifting-pages/upload-limits.txt', bytes: 9000 }))));
+  vi.stubGlobal('fetch', async (url: string) => new Response(url.includes('/source-limits/closed?') ? '[]' : JSON.stringify({ path: '.shifting-pages/upload-limits.txt', bytes: 9000 })));
   const url = 'https://wiki.demo.example/upload-limits';
   const page = { kind: 'text' as const, name: 'upload-limits.txt', title: '“Upload” limits', url,
     links: [{ url: 'https://wiki.demo.example/how-to', text: '' }, { url: 'https://demo.atlassian.net/browse/DEMO-7', text: 'Uploads fail over 10 MB' }] };

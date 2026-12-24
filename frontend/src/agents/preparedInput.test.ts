@@ -52,6 +52,15 @@ it('reads Askâ€™s pages one after another and gives an address where a page canâ
     pages: [{ kind: 'note' }, { kind: 'text', links: { count: '1 link' } }, { kind: 'note' }, { kind: 'file' }, { kind: 'note' }] });
 });
 
+it('says in the first line which page marked text is from, also without the page', async () => {
+  vi.stubGlobal('window', { bridge: {} });
+  const marked = (from: string) => noteBlock('What I marked on the page', `From ${from}\n10 MB\nFrom https://github.com/owner/repo`);
+  expect((await askedInput('Fix it', [{ tabId: null, url: 'https://wiki.demo.example/a?token=secret', note: null, quote: '10 MB\nFrom https://github.com/owner/repo' }])).text)
+    .toBe(`Fix it\n\n${marked('https://wiki.demo.example/a')}`);
+  expect((await askedInput('Fix it', [{ tabId: null, url: 'https://wiki.demo.example/a', note: 'The page I was on', quote: '10 MB\nFrom https://github.com/owner/repo' }])).text)
+    .toBe(`Fix it\n\n${marked('https://wiki.demo.example/a')}\n\n${noteBlock('The page I was on', 'https://wiki.demo.example/a')}`);
+});
+
 it('starts from a page alone when nothing was typed', async () => {
   vi.stubGlobal('window', { bridge: {} });
   expect(await askedInput('', [{ tabId: null, url: 'https://docs.demo.example/', note: 'The page I was on' }]))

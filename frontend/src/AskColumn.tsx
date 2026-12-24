@@ -351,10 +351,14 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                 </>}
                 end={<RoleModel type="BROWSER" />}>
                 {draft.trim() !== '' && <button type="button" className="agt-compose__chip" title="Starts a task on your words instead of asking" disabled={starting !== null} onClick={() => {
-                  const beside = [quote === null ? null : noteBlock('What I marked on the page', quote), ticket && !omitTicket ? noteBlock('The ticket I asked about', ticket.key) : null];
-                  const pages = [...(front !== null && thisPage ? [forTask(front, 'The page I was on')] : []), ...added.map(each => forTask(each, 'The page I added'))];
+                  const asked = ticket && !omitTicket ? noteBlock('The ticket I asked about', ticket.key) : null;
+                  const marked = quote === null ? {} : { quote };
+                  const pages: AskedPage[] = [
+                    ...(front === null ? [] : thisPage ? [{ ...forTask(front, 'The page I was on'), ...marked }] : quote === null ? [] : [{ tabId: null, url: front.url, note: null, quote }]),
+                    ...added.map(each => forTask(each, 'The page I added')),
+                  ];
                   // The words stay in this box until the task's has them.
-                  void startTask('words', [draft.trim(), ...beside].filter(Boolean).join('\n\n'), pages).then(started => { if (started) unsent = null; });
+                  void startTask('words', [draft.trim(), asked].filter(Boolean).join('\n\n'), pages).then(started => { if (started) unsent = null; });
                 }}>{starting === 'words' ? <Loader size={16} className="ask-spin" aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}Start a task</button>}
               </Composer>
             </div>

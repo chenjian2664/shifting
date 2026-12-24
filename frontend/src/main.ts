@@ -41,6 +41,7 @@ import { repositoryAvatar, siteLogo } from './repositoryAvatars';
 import { ARTIFACT_NOTICE, REMINDER_NOTICE, reminderNotice } from './notices/contracts';
 import { NoticeHost } from './notices/host';
 import { mcpAuthorizationUrl, mcpLaneId, mcpServerId, parseMcpLanes, parseMcpServers } from './settings/mcpContracts';
+import { host } from './webAddress';
 import { parseRepositoryIds, parseSourceLimits, parseSourceTasks } from './settings/sourceLimits';
 import {
   parseSlackCards, parseSlackGroupChannels, parseSlackGroupSettings, slackGroupChange, parseSlackPolished, parseSlackTicketCreated, parseSlackTicketDraft,
@@ -1395,10 +1396,16 @@ function registerIpc(): void {
     const bytes = await readClipboardImagePng();
     return bytes === null ? [] : [await uploadAgentImage(taskId, workspaceId, 'pasted-image.png', 'image/png', bytes)];
   });
+  // Asked before any of a page is kept in a task's folder, where its agent could read it.
+  const requireOpenTo = async (workspaceId: string, address: string) => {
+    const closed = await backendJson(`${backendBase()}/api/settings/source-limits/closed?${new URLSearchParams({ address })}`).then(parseRepositoryIds);
+    if (closed.includes(workspaceId)) throw new Error(`Pages from ${host(address, true)} are not allowed in this repository.`);
+  };
   // A picture a page attached waits in main for the composer of the task it went to; each is taken once.
   ipcMain.handle('agent:attachments:page', async (_event, taskId: string, workspaceId: string) => {
     const page = browserTabs.takePageAttachment('picture');
     if (page?.kind !== 'picture') return null;
+    await requireOpenTo(workspaceId, page.url);
     return { attachments: [await uploadAgentImage(taskId, workspaceId, page.name, 'image/png', page.png)], line: pictureLine(page) };
   });
   ipcMain.handle('agent:attachments:page-drafts', () => {
@@ -1409,6 +1416,7 @@ function registerIpc(): void {
   ipcMain.handle('agent:attachments:page-text', async (_event, taskId: string, workspaceId: string) => {
     const page = browserTabs.takePageAttachment('text');
     if (page?.kind !== 'text') return null;
+    await requireOpenTo(workspaceId, page.url);
     if (page.text.length <= MESSAGE_TEXT_LIMIT) return { text: pageMessage(page) };
     return { text: pageMessage(page, await saveTaskFile(taskId, workspaceId, page.name, 'text/plain; charset=utf-8', Buffer.from(page.text))) };
   });

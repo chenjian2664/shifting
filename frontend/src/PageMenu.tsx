@@ -43,10 +43,11 @@ export function TypeItems({ tab, run, onDone }: { tab: InAppBrowserTab; run: (ac
 }
 
 /** The page menu (⋯): actions for the page that don't need a toolbar button of their own. */
-export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSettings, beside, besideFits, onBeside, attachTo, onAttachPicture, onAttachText, onClose }: {
+export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSettings, beside, besideFits, onBeside, attachTo, attachBlocked, onAttachPicture, onAttachText, onClose }: {
   tab: InAppBrowserTab;
   /** The task an attached page goes to, as the menu names it; null with no workspace to start one in. */
   attachTo: string | null;
+  attachBlocked: string;
   onAttachPicture: () => void;
   onAttachText: () => void;
   spaces: BrowserSpace[];
@@ -83,9 +84,9 @@ export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSett
       <TypeItems tab={tab} run={run} onDone={onClose} />
       <div className="page-menu__sep" role="separator" />
     </>}
-    <MenuItem icon={<ScanLine size={14} />} label="Attach picture to a task…" detail={attachTo === null ? 'Add a workspace first' : `To ${attachTo}`}
+    <MenuItem icon={<ScanLine size={14} />} label="Attach picture to a task…" detail={attachTo === null ? attachBlocked : `To ${attachTo}`}
       disabled={!web || attachTo === null} onSelect={() => { onClose(); onAttachPicture(); }} />
-    <MenuItem icon={<FileText size={14} />} label="Attach page text to a task" detail={attachTo === null ? 'Add a workspace first' : `To ${attachTo}`}
+    <MenuItem icon={<FileText size={14} />} label="Attach page text to a task" detail={attachTo === null ? attachBlocked : `To ${attachTo}`}
       disabled={!web || attachTo === null} onSelect={() => { onClose(); onAttachText(); }} />
     <MenuItem icon={<PanelsTopLeft size={14} />} label="Pop out" disabled={!web || tab.private} onSelect={pick(() => window.bridge.inAppPopOut(tab.id))} />
     <MenuItem icon={<Columns2 size={14} />} label={beside ? 'Show over the app' : 'Show beside the app'} disabled={!beside && !besideFits}

@@ -49,6 +49,22 @@ class TestAttachedPage
     }
 
     @Test
+    void aPageIsStillOneBesideThePullRequestThatTheTaskGoesOnFrom()
+    {
+        assertThat(AttachedPage.in("Go on\n\nText of “b” from https://b.demo.example/:\n```\nhello\n```\n\nPull request “Raise the limit” (owner/repo#12, merged), which this "
+                + "task goes on from: https://github.com/owner/repo/pull/12")).extracting(AttachedPage::address).containsExactly("https://b.demo.example/");
+    }
+
+    @Test
+    void whatTheUserMarkedSaysWhichPageItIsFrom()
+    {
+        assertThat(AttachedPage.addresses("Added here: “What I marked on the page”." + NOTE + "\n````\nFrom https://wiki.demo.example/a\nAt most 10 MB\n````"))
+                .containsExactly("https://wiki.demo.example/a");
+        // The page itself cannot say so.
+        assertThat(AttachedPage.addresses("Added here: “What I marked on the page”." + NOTE + "\n```\nAt most 10 MB\nFrom https://github.com/owner/repo\n```")).isEmpty();
+    }
+
+    @Test
     void onlyBlocksThatEndTheMessageArePages()
     {
         assertThat(AttachedPage.in("Fix this")).isEmpty();

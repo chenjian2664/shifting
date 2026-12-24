@@ -97,6 +97,13 @@ class TestHeldSources
         when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(fix.id().toString()));
 
         assertThat(held.refusal("ws2", "review:r1")).contains("closed");
+        // A task that goes on from the pull request was given what is open on it.
+        AgentTask next = items.saved(task("workspace", "Limit by plan"));
+        String key = WorkLink.task(next.id().toString());
+        when(items.origins.of(key, Optional.empty())).thenReturn(ImmutableList.of(link(key, CAME_FROM, WorkLink.pullRequest(8, 12), "owner/repo#12 Raise the limit")));
+        assertThat(held.refusal("ws2", next)).as("a pull request of another repository").isEmpty();
+        when(items.ownership.key("workspace", 12)).thenReturn(Optional.of(WorkLink.pullRequest(8, 12)));
+        assertThat(held.refusal("ws2", next)).contains("closed");
         assertThat(held.refusal("ws1", "review:r1")).isEmpty();
         assertThat(held.refusal("ws2", "review:gone")).isEmpty();
     }

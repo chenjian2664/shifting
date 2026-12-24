@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.web.agent;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 import io.github.shiftinglabs.shifting.agent.core.AgentApprovalService;
 import io.github.shiftinglabs.shifting.agent.core.AgentAttachmentReference;
@@ -69,6 +70,7 @@ import io.github.shiftinglabs.shifting.app.context.ContextBuildService;
 import io.github.shiftinglabs.shifting.app.discussion.HeldReply;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.home.DecisionTimelines;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
@@ -175,6 +177,7 @@ public class AgentController
     private final TaskListDetailsStore taskListDetails;
     private final AssistantStore assistant;
     private final DecisionTimelines timelines;
+    private final HeldSources held;
 
     public AgentController(
             AgentTaskService taskService,
@@ -209,7 +212,8 @@ public class AgentController
             TaskListDetailsStore taskListDetails,
             ReviewRound reviewRound,
             AssistantStore assistant,
-            DecisionTimelines timelines)
+            DecisionTimelines timelines,
+            HeldSources held)
     {
         this.taskService = requireNonNull(taskService, "taskService is null");
         this.contextBuilds = requireNonNull(contextBuilds, "contextBuilds is null");
@@ -244,6 +248,7 @@ public class AgentController
         this.reviewRound = requireNonNull(reviewRound, "reviewRound is null");
         this.assistant = requireNonNull(assistant, "assistant is null");
         this.timelines = requireNonNull(timelines, "timelines is null");
+        this.held = requireNonNull(held, "held is null");
     }
 
     /**
@@ -323,6 +328,13 @@ public class AgentController
             List<TaskFile> files)
     {
         TaskId taskId = TaskId.valueOf(request.taskId());
+        // The user asked to send this answer along, so it is never left out silently.
+        request.browserNotes().flatMap(notes -> held.refusal(request.workspaceId(),
+                        assistant.find(notes.conversationId()).map(conversation -> conversation.served().keySet()).orElse(ImmutableSet.of()),
+                        assistant.items(notes.conversationId())))
+                .ifPresent(reason -> {
+                    throw new IllegalArgumentException(reason + ". Start without the answer from the browser.");
+                });
         sendTiming.debug("send-timing phase=task.request.begin epochMs={} taskId={} turnId=-", System.currentTimeMillis(), taskId);
         InteractiveTaskStart start = new InteractiveTaskStart(
                 taskId,

@@ -66,14 +66,20 @@ export function openNewTask(workspaceId: string, input: NewTaskInput): void {
   window.dispatchEvent(new CustomEvent<string>(OPEN_NEW_TASK, { detail: workspaceId }));
 }
 
-/** A page Ask was about: the open page to read, or null when only its address goes, as a note of this title. */
-export type AskedPage = { tabId: string | null; url: string; note: string };
+/**
+ * A page Ask was about: the open page to read, or null when only its address goes, as a note of this title. Without a title nothing of the
+ * page itself goes, only what was marked on it.
+ */
+export type AskedPage = { tabId: string | null; url: string; note: string | null; quote?: string };
 
 /** What Ask hands a new task: the words, then each page with its text and links, or its address when it can't be read. */
 export async function askedInput(words: string, pages: AskedPage[]): Promise<NewTaskInput> {
   const input: NewTaskInput = { text: words, images: [], pageIds: [] };
   // One after another: main holds the text of one page at a time.
-  for (const { tabId, url, note } of pages) {
+  for (const { tabId, url, note, quote } of pages) {
+    // The backend reads in the first line, and nowhere else, which page this is from. It is as private as that page.
+    if (quote !== undefined) input.text = addToDraft(input.text, noteBlock('What I marked on the page', `From ${withoutSecrets(url)}\n${quote}`));
+    if (note === null) continue;
     const read = tabId === null ? null
       : await window.bridge.readInAppPageText(tabId).then(() => window.bridge.attachPageTextDraft()).catch((): null => null);
     input.text = addToDraft(input.text, read?.text ?? noteBlock(note, withoutSecrets(url)));

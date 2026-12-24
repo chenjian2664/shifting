@@ -65,6 +65,7 @@ import io.github.shiftinglabs.shifting.app.context.ContextBuildService;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.home.DecisionTimelines;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.SentSources;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
@@ -141,6 +142,7 @@ class TestAgentHttpErrors
     private CiAutofixStore ciRuns;
     private CiAutofixService ci;
     private final DecisionTimelines timelines = mock(DecisionTimelines.class);
+    private final HeldSources held = mock(HeldSources.class);
     private final ManagedWorktreeService managedWorktrees = mock(ManagedWorktreeService.class, withSettings().mockMaker(MockMakers.INLINE));
 
     @BeforeEach
@@ -215,10 +217,26 @@ class TestAgentHttpErrors
                 mock(TaskListDetailsStore.class),
                 mock(ReviewRound.class),
                 mock(AssistantStore.class),
-                timelines);
+                timelines,
+                held);
         mvc = standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    @Test
+    void anAnswerFromTheBrowserIsNeverLeftOutSilently()
+            throws Exception
+    {
+        when(held.refusal(eq("ws1"), any(), any())).thenReturn(Optional.of("wiki.demo.example is not allowed in this repository"));
+        mvc.perform(post("/agent/tasks").contentType(MediaType.APPLICATION_JSON).content("""
+                {"taskId":"%s","workspaceId":"ws1","message":"Implement DEMO-7","laneId":"codex","idempotencyKey":"start",
+                 "defaults":{"model":null,"effort":null,"permissionPolicy":"AUTO"},
+                 "jiraSource":{"connectionId":"account","cloudId":"cloud","issueId":"10042","key":"DEMO-7","title":"Uploads fail","body":"","updatedAt":"2026-01-01T00:00:00Z"},
+                 "browserNotes":{"conversationId":"c1","questionId":"q1","replyId":"r1"}}
+                """.formatted(TaskId.random())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("wiki.demo.example is not allowed in this repository. Start without the answer from the browser."));
     }
 
     @Test

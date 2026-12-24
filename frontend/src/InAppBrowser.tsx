@@ -68,8 +68,10 @@ type Props = {
   onStartTask: (draft: string, pages: AskedPage[]) => Promise<boolean>;
   /** The task an attached page goes to, as the page menu names it; null, or left out, with nowhere to attach it. */
   attachTo?: string | null;
-  /** Hands what the page attached, held in main, to that task's composer. */
-  onAttach?: (kind: 'picture' | 'text') => Promise<void>;
+  /** Why there is nowhere to attach it. */
+  attachBlocked?: string;
+  /** Hands what the page at this address attached, held in main, to that task's composer. */
+  onAttach?: (kind: 'picture' | 'text', address: string) => Promise<void>;
 };
 
 function CopyLink({ url }: { url: string }) {
@@ -91,7 +93,7 @@ function coveredByModal(slot: HTMLElement | null): boolean {
     .some(dialog => !dialog.contains(slot) && !browser?.contains(dialog) && dialog.checkVisibility());
 }
 
-export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek, beside, besideFits, onBeside, error, onError, onBack, backTo = 'Shifting', searching = false, groups = [], onOpenGroup, onOpenWork, assistantOn, onStartTask, attachTo = null, onAttach = async () => {} }: Props) {
+export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek, beside, besideFits, onBeside, error, onError, onBack, backTo = 'Shifting', searching = false, groups = [], onOpenGroup, onOpenWork, assistantOn, onStartTask, attachTo = null, attachBlocked = 'Add a workspace first', onAttach = async () => {} }: Props) {
   // One space needs no mark; with more, the page's own sign-ins are worth knowing.
   const space = spaces.length > 1 ? spaces.find(other => other.id === tab.spaceId) : undefined;
   useFocusBreakSurface(JSON.stringify([tab.id, tab.url, tab.loading]));
@@ -176,16 +178,16 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
     void window.bridge.dropInAppPicture().catch(() => {});
   }, []);
   const attachPicture = useCallback(() => {
-    if (attachTo === null) onError('Add a workspace first to attach a page to a task.');
+    if (attachTo === null) onError(`${attachBlocked}.`);
     else run(window.bridge.holdInAppPicture(tabId).then(setPicking));
-  }, [attachTo, onError, run, tabId]);
+  }, [attachBlocked, attachTo, onError, run, tabId]);
   const attachText = useCallback(() => {
-    if (attachTo === null) onError('Add a workspace first to attach a page to a task.');
-    else run(window.bridge.readInAppPageText(tabId).then(() => onAttach('text')));
-  }, [attachTo, onAttach, onError, run, tabId]);
+    if (attachTo === null) onError(`${attachBlocked}.`);
+    else run(window.bridge.readInAppPageText(tabId).then(() => onAttach('text', tab.url)));
+  }, [attachBlocked, attachTo, onAttach, onError, run, tab.url, tabId]);
   const attachArea = (area: Area) => run(window.bridge.pictureInAppArea(tabId, area).then(() => {
     setPicking(null);
-    return onAttach('picture');
+    return onAttach('picture', tab.url);
   }));
   useEffect(() => window.bridge.onInAppBrowserAttach(attach => {
     if (attach.tabId !== tabId) return;
@@ -376,7 +378,7 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
             title="Page menu" onClick={() => setMenu(open => !open)}><Ellipsis size={16} /></button>
           {menu && <PageMenu tab={tab} spaces={spaces} run={run} onClose={closeMenu} onFind={() => setFindRequest(count => count + 1)}
             onDownloads={() => setDownloadsOpen(true)} onSettings={browserSettings} beside={beside} besideFits={besideFits} onBeside={onBeside}
-            attachTo={attachTo} onAttachPicture={attachPicture} onAttachText={attachText} />}
+            attachTo={attachTo} attachBlocked={attachBlocked} onAttachPicture={attachPicture} onAttachText={attachText} />}
         </span>
         <button type="button" className={`inapp-browser__nav-btn${beside ? ' is-on' : ''}`} aria-pressed={beside} disabled={!beside && !besideFits}
           title={beside ? 'Show over the app' : besideFits ? 'Show beside the app' : 'Showing beside the app needs a wider window'}

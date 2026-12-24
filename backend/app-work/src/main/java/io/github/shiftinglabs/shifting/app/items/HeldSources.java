@@ -45,7 +45,8 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * Which Jira sites and web pages a task has something of: what it came from, what the user named and what its agent opened, and the same for
- * every task that it came from. What it wrote may retell them, so it goes no further than they may.
+ * every task that it came from, and for those of a pull request that it goes on from. What it wrote may retell them, so it goes no further
+ * than they may.
  */
 @Component
 public class HeldSources
@@ -131,16 +132,27 @@ public class HeldSources
         };
     }
 
-    /** A task of another repository handed over only its request, which the user read when that had to stay behind. */
+    /**
+     * A task of another repository handed over only its request, which the user read when that had to stay behind. What earlier tasks of a pull
+     * request read may stand in their answers and in what is still open on it.
+     */
     private List<WorkLink> held(AgentTask task)
     {
         String key = WorkLink.task(task.id().toString());
         List<WorkLink> from = origins.of(key, Optional.empty()).stream().filter(link -> task.workspaceId().equals(Optional.of(link.workspaceId())))
                 .collect(toImmutableList());
-        Stream<String> line = Stream.concat(Stream.of(key), from.stream().map(WorkLink::to).filter(each -> WorkLink.taskId(each).map(TaskId::valueOf)
-                .flatMap(tasks::find).filter(other -> other.workspaceId().equals(task.workspaceId())).isPresent()));
-        return Stream.concat(from.stream(), line.flatMap(each -> links.from(each).stream()).filter(link -> ImmutableList.of(CAME_FROM, NAMED, READ).contains(link.kind())))
-                .distinct().collect(toImmutableList());
+        Stream<String> others = from.stream().map(WorkLink::to).flatMap(each -> Stream.concat(WorkLink.taskId(each).stream(), workers(task.workspaceId().orElseThrow(), each)))
+                .filter(id -> tasks.find(TaskId.valueOf(id)).filter(other -> other.workspaceId().equals(task.workspaceId())).isPresent()).map(WorkLink::task);
+        Stream<WorkLink> had = Stream.concat(Stream.of(key), others).flatMap(each -> links.from(each).stream())
+                .filter(link -> ImmutableList.of(CAME_FROM, NAMED, READ).contains(link.kind()));
+        return Stream.concat(from.stream(), had).distinct().collect(toImmutableList());
+    }
+
+    /** The tasks of a pull request of the workspace's own repository, by its key. */
+    private Stream<String> workers(String workspaceId, String key)
+    {
+        return WorkLink.pullRequestNumber(key).filter(number -> ownership.key(workspaceId, number).equals(Optional.of(key))).stream()
+                .flatMap(number -> ownership.taskIds(workspaceId, number).stream());
     }
 
     /** The site of a ticket, or of the tickets that a work item is about, by its key. */

@@ -145,11 +145,17 @@ class Pages
             own(viewer, name).check(name, names(name));
         }
         List<WorkLink> given = given(viewer, name);
-        WorkLink newest = given.getLast();
-        AgentTask holder = tasks.find(TaskId.valueOf(WorkLink.taskId(newest.from()).orElseThrow())).orElseThrow(() -> new ItemUnavailableException("no longer kept"));
+        // What a deleted task came from is still known, but its messages are gone.
+        WorkLink newest = given.reversed().stream().filter(link -> holder(link).isPresent()).findFirst().orElseThrow(() -> new ItemUnavailableException("no longer kept"));
+        AgentTask holder = holder(newest).orElseThrow();
         List<String> messages = messages(holder);
         Set<String> started = given.stream().filter(link -> link.kind() == CAME_FROM).flatMap(link -> WorkLink.taskId(link.from()).stream()).collect(toImmutableSet());
         return kind(viewer, name).equals(WorkRef.SLACK) ? slack(viewer, name, newest, started, messages) : page(viewer, name, newest, started, messages, holder);
+    }
+
+    private Optional<AgentTask> holder(WorkLink link)
+    {
+        return WorkLink.taskId(link.from()).map(TaskId::valueOf).flatMap(tasks::find);
     }
 
     private Item page(Viewer viewer, String name, WorkLink link, Set<String> started, List<String> messages, AgentTask holder)

@@ -99,6 +99,7 @@ import { AGENDA_CHANGED } from './home/useTodayAgenda';
 import type { AppNotice, NoticeSnapshot } from './notices/contracts';
 import type { About } from './ContextChip';
 import WorkItemsPage from './workitems/WorkItemsPage';
+import { pageTarget, repositoryForPages, type AttachTarget } from './pageTarget';
 import { askedInput, OPEN_NEW_TASK, prepareAgentInput, prepareNewTaskInput, type AskedPage } from './agents/preparedInput';
 import { holdAttentionPrs, readAttentionPrs } from './home/attentionPrs';
 import {
@@ -835,12 +836,12 @@ function AppContent() {
 
   // Ask about a web page as a task: the question and its pages join what stands in the composer of the last workspace used.
   const startTaskWithDraft = useCallback(async (draft: string, pages: AskedPage[]) => {
-    const ids = await window.bridge.listWorkspaces().then(list => list.map(item => item.id)).catch((): string[] => []);
-    const workspaceId = ids.find(id => id === lastWorkspace()) ?? ids[0];
-    if (workspaceId === undefined) {
-      setBrowserError('Add a workspace first to start a task.');
+    const space = await repositoryForPages(pages.map(page => page.url), lastWorkspace());
+    if (typeof space === 'string') {
+      setBrowserError(`${space}.`);
       return false;
     }
+    const workspaceId = space.id;
     // Read before the browser steps aside: a busy Mac hardly runs a page that is out of view.
     prepareNewTaskInput(workspaceId, await askedInput(draft, pages));
     const route = workspaceRoute(workspaceId, 'tasks');
@@ -858,25 +859,23 @@ function AppContent() {
     : page === 'workspaces' && workspace !== null && workspaceTab === 'tasks' && initialAgentTaskId !== null ? { workspaceId: workspace.id, taskId: initialAgentTaskId }
       : null;
   const shownTaskKey = shownTask === null ? '' : `${shownTask.workspaceId}/${shownTask.taskId}`;
-  const [attachTarget, setAttachTarget] = useState<{ workspaceId: string; taskId: string | null; name: string } | null>(null);
+  // Undefined while no web page is in front, so there is nothing to attach.
+  const pageAddress = browserTab !== null && /^https?:/i.test(browserTab.url) ? browserTab.url : undefined;
+  const targetOfPage = useCallback((address: string) => {
+    const [workspaceId, taskId] = shownTaskKey.split('/');
+    return pageTarget(address, shownTaskKey === '' ? null : { workspaceId, taskId }, lastWorkspace());
+  }, [shownTaskKey]);
+  const [attachTarget, setAttachTarget] = useState<AttachTarget | string>('Add a workspace first');
   useEffect(() => {
-    if (!browserOpen) return;
+    if (pageAddress === undefined) return;
     let current = true;
-    const [workspaceId, taskId] = shownTaskKey === '' ? [null, null] : shownTaskKey.split('/');
-    const named = workspaceId !== null && taskId !== null
-      ? window.bridge.getAgentTask(taskId, workspaceId).then(task => task.title || 'this task', () => 'this task').then(name => ({ workspaceId, taskId, name }))
-      : window.bridge.listWorkspaces().then(list => {
-        const last = list.find(item => item.id === lastWorkspace()) ?? list[0];
-        return last === undefined ? null : { workspaceId: last.id, taskId: null, name: `a new task in ${last.monitoredOwner}/${last.monitoredRepo}` };
-      }, () => null);
-    void named.then(target => { if (current) setAttachTarget(target); });
+    void targetOfPage(pageAddress).then(target => { if (current) setAttachTarget(target); });
     return () => { current = false; };
-  }, [browserOpen, shownTaskKey]);
-  const attachTargetRef = useRef(attachTarget);
-  attachTargetRef.current = attachTarget;
-  const attachPage = useCallback(async (kind: 'picture' | 'text') => {
-    const target = attachTargetRef.current;
-    if (target === null) throw new Error('Add a workspace first to attach a page to a task.');
+  }, [pageAddress, targetOfPage]);
+  const attachPage = useCallback(async (kind: 'picture' | 'text', address: string) => {
+    // Asked again: the menu may have been open while a limit or the page changed.
+    const target = await targetOfPage(address);
+    if (typeof target === 'string') throw new Error(`${target}.`);
     const { workspaceId, taskId } = target;
     if (taskId !== null) {
       if (kind === 'picture') {
@@ -900,7 +899,7 @@ function AppContent() {
     }
     // Over the app, the page steps aside so the composer shows; beside it, both stay.
     if (!besideNow.current) backToApp();
-  }, [backToApp, navigateTo]);
+  }, [backToApp, navigateTo, targetOfPage]);
 
   const openTaskComposer = useCallback((workspaceId: string | null) => {
     const activeTasks = [...document.querySelectorAll<HTMLButtonElement>('[data-task-list="active"]')]
@@ -1357,7 +1356,8 @@ function AppContent() {
           backTo={placeLabel(page, placeFlags)} searching={paletteOpen || usedShown} groups={browserGroups} onOpenGroup={openGroup}
           onOpenWork={row => { if (appCovered) backToApp(); openRecentRow(row); }}
           assistantOn={assistantEnabled} onStartTask={startTaskWithDraft}
-          attachTo={attachTarget?.name ?? null} onAttach={attachPage} />
+          attachTo={typeof attachTarget === 'string' ? null : attachTarget.name} attachBlocked={typeof attachTarget === 'string' ? attachTarget : undefined}
+          onAttach={attachPage} />
       </AskTicket>}
       {/* After the web page: Electron takes window drag areas in page order, not by what is drawn on top, so the page's toolbar, a drag
           area under the row, would turn clicks on the row's buttons into window drags. */}

@@ -235,7 +235,8 @@ async function startsATask() {
     await settle();
     const { draft, pages } = browser.tasks.at(-1) ?? { draft: '', pages: [] };
     const { words, pages: notes } = splitPages(draft);
-    return [words, ...notes.map(note => `${note.title}: ${note.kind === 'note' ? note.text : note.kind}`), ...pages.map(page => `${page.note}: ${page.tabId} ${page.url}`)].join('|');
+    return [words, ...notes.map(note => `${note.title}: ${note.kind === 'note' ? note.text : note.kind}`),
+      ...pages.map(page => `${page.note}: ${page.tabId} ${page.url}${page.quote === undefined ? '' : `, marked ${page.quote}`}`)].join('|');
   };
   try {
     await openAsk();
@@ -243,8 +244,13 @@ async function startsATask() {
     changeInput(question(), ' Fix what the ticket says ');
     await settle();
     const all = await start();
-    assert(all === `Fix what the ticket says|What I marked on the page: ${QUOTE}|The ticket I asked about: ${jiraIssue.key}|The page I was on: ticket ${front.url}|The page I added: ci ${CI.url}`,
+    assert(all === `Fix what the ticket says|The ticket I asked about: ${jiraIssue.key}|The page I was on: ticket ${front.url}, marked ${QUOTE}|The page I added: ci ${CI.url}`,
       `All that stands in the box goes with the words: ${all}`);
+    button('Remove this page').click();
+    await settle();
+    const only = await start();
+    assert(only.includes(`|null: null ${front.url}, marked ${QUOTE}|`), `What was marked goes without its page, and says where it is from: ${only}`);
+    button('Add page text').click();
     button('Remove the selected text').click();
     button('Remove Jira context').click();
     await settle();

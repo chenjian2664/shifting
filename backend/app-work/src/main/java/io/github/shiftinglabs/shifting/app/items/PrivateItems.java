@@ -93,7 +93,8 @@ import static java.util.Objects.requireNonNull;
 public class PrivateItems
         implements MemoryAccess
 {
-    private static final Pattern PAGES = Pattern.compile("(?m)^(?:Text|Picture) of “");
+    private static final Pattern PAGES = Pattern.compile("(?m)^(?:(?:Text|Picture) of “|Added here: “What I marked on the page”)");
+    private static final Pattern LINKS = Pattern.compile("(?m)^Added here: “\\d+ links? on ");
     private static final int ADDRESS = 2000;
     private static final Pattern GOOGLE = Pattern.compile("\\((?:Gmail message|Google Calendar event) \\S+\\)");
     /** What was still open on the pull request that the user went on from: its findings, and its threads. */
@@ -517,6 +518,8 @@ public class PrivateItems
         // Ask looks at tickets, tasks and other repositories for its answer, wherever it was asked.
         return message.hasNotes() || beside.contains("Added here: “What Ask answered”") || beside.contains("<slack-messages>") || GOOGLE.matcher(beside).find()
                 || pages.size() < PAGES.matcher(beside).results().count() || !pages.stream().allMatch(this::publicPage)
+                // Links whose page was taken out.
+                || AttachedPage.in(message.text()).stream().filter(page -> page.linkCount() > 0).count() < LINKS.matcher(beside).results().count()
                 // Without the pull request beside them, nobody can tell whose they are and what their reviewer was given.
                 || OPEN_POINTS.matcher(beside).find() && wentOnFrom(task).findAny().isEmpty();
     }
