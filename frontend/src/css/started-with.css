@@ -1,5 +1,7 @@
 /* What a message came with, one line under it that opens to a row for each thing. */
 .started-with { margin-top: var(--space-3); }
+.started-with.is-new { min-height: 0; animation: started-with-comes var(--motion-base); }
+@keyframes started-with-comes { from { height: 0; margin-top: 0; overflow: clip; opacity: 0; } 36% { opacity: 1; } to { overflow: clip; } }
 .started-with__list { display: grid; gap: var(--space-3); container-type: inline-size; }
 .started-with__list h4 { display: flex; gap: var(--space-1-5); margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); line-height: 16px; }
 .started-with__list ul { display: grid; margin: var(--space-1) 0 0; padding: 0; list-style: none; }

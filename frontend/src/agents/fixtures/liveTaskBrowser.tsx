@@ -18,7 +18,7 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import type { AgentStreamMessage, AgentTurnDto, Bridge } from '../../types';
+import type { AgentPendingApprovalDto, AgentStreamMessage, AgentTurnDto, Bridge } from '../../types';
 import AgentTaskScreen from '../AgentTaskScreen';
 import AgentTasksView from '../AgentTasksView';
 import { UNCONFIRMED_REQUEST } from '../contracts';
@@ -28,15 +28,14 @@ import { agentTurn, createPreviewBridge, previewTask } from './previewBridge';
 
 declare global {
   interface Window {
-    liveTask: {
-      /** Presses the real mouse at a point, which moves the focus as a hand does. */
-      press: (at: { x: number; y: number }) => Promise<void>;
-      reduceMotion: (on: boolean) => Promise<void>;
-    };
+    /** What only a real hand does, such as a press that moves the focus or a wheel that scrolls. */
+    devtools: (method: string, params: object) => Promise<void>;
   }
 }
 
 const TASK = 'live-task', WORKSPACE = 'workspace-1', AT = '2026-09-06T16:03:00Z', ENDED = '2026-09-06T16:03:44Z';
+const QUESTION: Partial<AgentPendingApprovalDto> = { title: 'Allow Claude AskUserQuestion', approvalKind: 'OTHER', scope: ['AskUserQuestion'],
+  detail: JSON.stringify({ questions: [{ question: 'Which limit?', header: '', multiSelect: false, options: [{ label: 'The smaller one' }, { label: 'The larger one' }] }] }) };
 const outside: Pick<Bridge, 'getLinkedWorkspaceWork' | 'getRelatedWorkspaceRequest' | 'getBackportChains'> = {
   getLinkedWorkspaceWork: async () => [], getRelatedWorkspaceRequest: async () => null, getBackportChains: async () => [],
 };
@@ -50,7 +49,7 @@ const finished = (id = 'before'): AgentTurnDto => agentTurn('COMPLETED', { id, t
 /** One task on its real screen. The scenarios write its log and its records, and answer its calls when they like. */
 async function liveTask(turns: AgentTurnDto[] = [running()]) {
   const bridge = createPreviewBridge(WORKSPACE);
-  const events: AgentEventEnvelope[] = [];
+  const events: AgentEventEnvelope[] = [], asked: AgentPendingApprovalDto[] = [];
   let version = 1;
   let hear = (_message: AgentStreamMessage): void => {};
   const current = (): AgentTurnDto => turns[turns.length - 1];
@@ -67,7 +66,7 @@ async function liveTask(turns: AgentTurnDto[] = [running()]) {
     getAgentTask: async () => ({ ...previewTask(WORKSPACE, TASK), interactive: true, version, developmentContinuationUnfinished: false,
       mutationClaim: current().endedAt === null ? { kind: 'TURN', ownerId: current().id, acquiredAt: AT } : null }),
     getAgentTurn: async id => { const turn = turns.find(each => each.id === id); assert(turn !== undefined, `No turn ${id}`); return turn; },
-    readAgentPendingApprovals: async () => [],
+    readAgentPendingApprovals: async () => [...asked],
     readAgentHistory: async () => ({ events: [...events], firstSequence: events[0]?.sequence ?? null, lastSequence: events.at(-1)?.sequence ?? null,
       beforeCursor: null, afterCursor: null, latestSequence: events.length }),
     subscribeAgentTask: async (_taskId, _after, listener) => {
@@ -81,6 +80,7 @@ async function liveTask(turns: AgentTurnDto[] = [running()]) {
   host.style.cssText = 'height: 640px; width: 840px';
   return {
     host, bridge, dispose, append, tell,
+    render: () => flushSync(() => root.render(<AgentTaskScreen workspaceId={WORKSPACE} taskId={TASK} bridge={bridge} />)),
     box: () => element<HTMLTextAreaElement>('[aria-label="Message the agent"]', host),
     /** A turn of the user's own words, with one line of the agent's. */
     begin(turn: AgentTurnDto, words: string): void {
@@ -89,8 +89,20 @@ async function liveTask(turns: AgentTurnDto[] = [running()]) {
       append('lifecycle', { phase: 'TURN_STARTED', message: 'Turn started' });
       append('assistant_message', { text: 'Reading the first plan.', messageKind: 'COMMENTARY', phase: 'FINAL' });
     },
+    /** The agent waits for the user. What it returns writes the request's own line into the log. */
+    ask(approvalId: string, what: Partial<AgentPendingApprovalDto> = {}): () => void {
+      const request: AgentPendingApprovalDto = { approvalId, taskId: TASK, turnId: current().id, occurredAt: ENDED, expiresAt: '2027-09-06T16:03:00Z',
+        source: { providerThreadId: 'root', providerTurnId: current().id, providerItemId: approvalId, providerEventId: null, parentProviderThreadId: null, logicalAgentPath: '/' },
+        title: 'Allow a command', detail: 'mvn test', approvalKind: 'COMMAND', scope: [], sandboxed: false, availableDecisions: ['ALLOW_ONCE', 'DENY'], actionable: true, ...what };
+      asked.push(request);
+      const { source, title, detail, approvalKind, scope, sandboxed, availableDecisions, actionable } = request;
+      return () => {
+        append('approval_requested', { approvalId, title, detail, approvalKind, scope, sandboxed, availableDecisions, actionable });
+        events[events.length - 1] = { ...events[events.length - 1], source, occurredAt: request.occurredAt };
+      };
+    },
     async open(): Promise<void> {
-      flushSync(() => root.render(<AgentTaskScreen workspaceId={WORKSPACE} taskId={TASK} bridge={bridge} />));
+      this.render();
       await until(() => host.querySelector<HTMLTextAreaElement>('[aria-label="Message the agent"]')?.disabled === false
         && host.querySelectorAll('.agt-turn').length === turns.length, 'The task should open');
       await settle();
@@ -143,11 +155,19 @@ async function stopShowsAtThePress(): Promise<void> {
 }
 
 const bubbles = (host: HTMLElement, words: string): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('.agt-user__bubble')].filter(each => each.textContent?.includes(words));
-const press = async (target: HTMLElement): Promise<void> => {
+const middle = (target: Element): { x: number; y: number } => {
   const { left, top, width, height } = target.getBoundingClientRect();
-  await window.liveTask.press({ x: Math.round(left + width / 2), y: Math.round(top + height / 2) });
+  return { x: Math.round(left + width / 2), y: Math.round(top + height / 2) };
+};
+const press = async (target: Element): Promise<void> => {
+  for (const type of ['mousePressed', 'mouseReleased']) await window.devtools('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...middle(target) });
   await settle();
 };
+const wheel = async (over: Element, deltaY: number): Promise<void> => {
+  await window.devtools('Input.dispatchMouseEvent', { type: 'mouseWheel', deltaX: 0, deltaY, ...middle(over) });
+  await settle();
+};
+const reduceMotion = (on: boolean): Promise<void> => window.devtools('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : '' }] });
 
 async function sendKeepsTheKeyboard(): Promise<void> {
   const task = await liveTask([finished()]);
@@ -303,7 +323,7 @@ async function runNextGoesAtTheClick(): Promise<void> {
 async function sendClosesItsRoomAtOnceUnderReduceMotion(): Promise<void> {
   const task = await liveTask([finished()]);
   try {
-    await window.liveTask.reduceMotion(true);
+    await reduceMotion(true);
     task.append('user_message', { text: 'Compare the two plans', attachments: [], deliveryKind: 'TURN' });
     for (let line = 0; line < 20; line++) task.append('assistant_message', { text: `Line ${line} of the first plan.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
     await task.open();
@@ -325,7 +345,7 @@ async function sendClosesItsRoomAtOnceUnderReduceMotion(): Promise<void> {
     assert(latest() === null, 'A closed room should stay closed when someone scrolls up');
     await start.answer(running());
   }
-  finally { await window.liveTask.reduceMotion(false); task.dispose(); }
+  finally { await reduceMotion(false); task.dispose(); }
 }
 
 async function nextTurnStartsWithoutAnAlarm(): Promise<void> {
@@ -349,6 +369,274 @@ async function nextTurnStartsWithoutAnAlarm(): Promise<void> {
   finally { task.dispose(); }
 }
 
+/** A running turn that is longer than the window, read further up, with the line in front of the reader. */
+async function readingBack() {
+  const task = await liveTask();
+  task.begin(running(), 'Compare the two plans');
+  for (let line = 0; line < 40; line++) task.append('assistant_message', { text: `Line ${line} of the first plan.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
+  await task.open();
+  const log = element('.agt-transcript', task.host), latest = () => element('.agt-latest', task.host);
+  const shown = () => latest().classList.contains('is-shown'), atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight <= 1;
+  assert(!shown() && atEnd(), 'At the end there is nothing to lead back to');
+  return { ...task, log, latest, shown, atEnd,
+    async up(): Promise<() => number> {
+      // The first turn only stops a glide that is still under way.
+      for (let turn = 0; atEnd() && turn < 3; turn++) await wheel(log, -300);
+      await until(() => shown() && getComputedStyle(latest()).opacity === '1', 'Reading back should bring the button');
+      // The first line in sight, and how far it has moved since.
+      const passage = [...log.querySelectorAll<HTMLElement>('.agt-text p')].find(each => each.getBoundingClientRect().top >= log.getBoundingClientRect().top + 24);
+      assert(passage !== undefined, 'There should be something to read');
+      const top = passage.getBoundingClientRect().top;
+      return () => passage.isConnected ? passage.getBoundingClientRect().top - top : Number.NaN;
+    } };
+}
+
+async function latestLeadsBack(): Promise<void> {
+  const task = await readingBack();
+  try {
+    const moved = await task.up(), box = task.box();
+    document.documentElement.dataset.theme = 'green-dark';
+    const under = getComputedStyle(button('Latest', task.host)).backgroundColor;
+    delete document.documentElement.dataset.theme;
+    assert(!under.includes('/'), `The words under the button should not show through it in the dark: ${under}`);
+    task.append('assistant_message', { text: 'A line that came meanwhile.', messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.tell();
+    assert(Math.abs(moved()) <= 1, `New lines should not move what is read: ${moved()}px`);
+    box.focus();
+    await press(button('Latest', task.host));
+    assert(document.activeElement === box, 'The keyboard should stay in the box');
+    await until(() => task.atEnd() && !task.shown(), 'The button should lead back to the end and go');
+
+    // Half way there one turn of the wheel stops the glide.
+    await task.up();
+    await press(button('Latest', task.host));
+    await wheel(task.log, -20);
+    const stopped = task.log.scrollTop;
+    await new Promise(resolve => setTimeout(resolve, 700));
+    assert(Math.abs(task.log.scrollTop - stopped) <= 25 && !task.atEnd(), `A turn of the wheel should stop the glide, not let it run on by ${task.log.scrollTop - stopped}px`);
+
+    // Down by hand, in steps that go on after the key has been let go.
+    task.log.focus();
+    task.log.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    for (const part of [0.5, 0.9, 1]) { task.log.scrollTop += (task.log.scrollHeight - task.log.clientHeight - task.log.scrollTop) * part; await settle(); }
+    await until(() => task.atEnd() && !task.shown(), 'The end reached by hand should be followed again');
+    task.append('assistant_message', { text: 'One more line.', messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.tell();
+    await until(() => task.atEnd() && task.log.textContent?.includes('One more line.') === true, 'New lines should be followed from there on');
+  }
+  finally { task.dispose(); }
+}
+
+async function latestSaysThatTheAgentAsks(): Promise<void> {
+  const task = await readingBack();
+  try {
+    const moved = await task.up();
+    const read = task.bridge.readAgentHistory, cards = () => task.host.querySelectorAll('.agt-ask').length;
+    let arrive = (): void => {};
+    task.bridge.readAgentHistory = async (...page) => { await new Promise<void>(resolve => { arrive = resolve; }); return read(...page); };
+    task.ask('question', QUESTION)();
+    await task.tell();
+    await until(() => task.latest().classList.contains('is-asking'), 'The button should say that the agent waits');
+    assert(cards() === 0 && Math.abs(moved()) <= 1, 'A question whose line is still on its way should not stand anywhere else first');
+    task.bridge.readAgentHistory = read;
+    arrive();
+    await until(() => cards() === 1, 'The question should come with its line');
+    assert(Math.abs(moved()) <= 1 && element('.agt-turn .agt-ask', task.host) !== null, 'It should come at the end, without moving what is read');
+    await press(button('Needs your answer', task.host));
+    assert(document.activeElement === element('.agt-ask textarea', task.host), 'One press, and the answer can be written');
+    await until(() => task.atEnd() && !task.shown(), 'The question should come into sight');
+
+    // A subagent's request has no line in this log, so it stands at the end at once. Pressed with a key, the button leaves the keyboard in the log.
+    task.append('approval_resolved', { approvalId: 'question', outcome: 'ALLOWED', forTask: false });
+    await task.tell();
+    await until(() => cards() === 0, 'The question should be settled');
+    await task.up();
+    task.ask('child', { source: { providerThreadId: 'child', providerTurnId: 'now', providerItemId: 'child', providerEventId: null, parentProviderThreadId: 'root', logicalAgentPath: '/child' } })();
+    await task.tell();
+    await until(() => task.host.querySelector('.agt-transcript-tail .agt-appr') !== null, 'The request of a subagent should stand at the end');
+    button('Needs your answer', task.host).focus();
+    button('Needs your answer', task.host).click();
+    await settle();
+    assert(document.activeElement === task.log, 'The keyboard should not go with the button');
+    await until(() => task.atEnd() && !task.shown(), 'The request should come into sight');
+  }
+  finally { task.dispose(); }
+}
+
+async function openedStepStays(): Promise<void> {
+  const task = await liveTask();
+  try {
+    task.begin(running(), 'Compare the two plans');
+    for (let line = 0; line < 12; line++) task.append('assistant_message', { text: `Line ${line} of the first plan.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
+    const command = (item: string, output: string) => task.append('command', { state: 'COMPLETED', argv: ['cat', item], output, exitCode: 0, truncated: false, cwd: '.', durationMs: 10, actions: [], description: null }, item);
+    command('first', 'one line');
+    task.append('assistant_message', { text: 'That was short.', messageKind: 'COMMENTARY', phase: 'FINAL' });
+    command('second', Array.from({ length: 30 }, (_, line) => `row ${line}`).join('\n'));
+    await task.open();
+    const log = element('.agt-transcript', task.host), top = (row: Element) => row.getBoundingClientRect().top, folds = () => [...task.host.querySelectorAll<HTMLElement>('.agt-act__fold')];
+    const [first, second] = folds(), stood = top(first);
+    await press(first);
+    assert(first.getAttribute('aria-expanded') === 'true' && Math.abs(top(first) - stood) <= 1, `The step should open where it stands, not ${top(first) - stood}px off`);
+    // Near the edge it comes up, just far enough to be read, and it stays in sight itself.
+    await press(second);
+    const output = element('summary', second.closest('.agt-act') ?? undefined);
+    await press(output);
+    await new Promise(resolve => setTimeout(resolve, 700));
+    const edge = log.getBoundingClientRect(), held = top(output);
+    assert(output.closest('details')?.open === true && held >= edge.top && element('.agt-latest', task.host).getBoundingClientRect().top - held >= 120, 'What opens below the edge should come into sight with its row');
+    for (let line = 0; line < 5; line++) task.append('assistant_message', { text: `Then line ${line}.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.tell();
+    await until(() => log.textContent?.includes('Then line 4.') === true, 'The agent should work on');
+    assert(Math.abs(top(output) - held) <= 1, 'New lines should not carry off the step that is read');
+  }
+  finally { task.dispose(); }
+}
+
+async function turnFoldsSoftly(): Promise<void> {
+  const task = await readingBack();
+  try {
+    const finish = async (words: string) => {
+      task.append('assistant_message', { text: words, messageKind: 'ANSWER', phase: 'FINAL' });
+      task.record({ state: 'COMPLETED', endedAt: ENDED });
+      task.append('lifecycle', { phase: 'TURN_COMPLETED', message: 'Turn completed' });
+      await task.tell();
+    };
+    const moved = await task.up();
+    await finish('The first one is better.');
+    await until(() => task.log.textContent?.includes('The first one is better.') === true, 'The turn should end');
+    assert(Math.abs(moved()) <= 1, `Nothing should fold under someone who reads: ${moved()}px`);
+
+    // Followed to its end, the next one folds by itself, over a moment, and what stays keeps its place.
+    await press(button('Latest', task.host));
+    task.begin(running('next'), 'And the second?');
+    for (let line = 0; line < 12; line++) task.append('assistant_message', { text: `Line ${line} of the second plan.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.tell();
+    await until(() => task.log.textContent?.includes('Line 11 of the second plan.') === true && task.atEnd(), 'The next turn should be followed');
+    await finish('It costs less.');
+    const closing = element('.agt-log.is-closing', task.host), [motion] = closing.getAnimations(), answer = element('.agt-turn:last-of-type > .agt-answer', task.host);
+    assert(motion !== undefined && closing.inert, 'The log should close over a moment, out of reach');
+    // The line under the turn arrives meanwhile, and has a little movement of its own.
+    element('.agt-turn:last-of-type > .agt-usage', task.host).getAnimations().forEach(each => each.finish());
+    motion.pause();
+    motion.currentTime = 110;
+    const stood = answer.getBoundingClientRect().top, half = closing.getBoundingClientRect().height;
+    assert(half > 0 && half < task.log.clientHeight && task.atEnd(), `Only what is in sight should close: ${half}px`);
+    motion.finish();
+    await until(() => task.host.querySelector('.agt-log.is-closing') === null, 'The log should be folded');
+    assert(Math.abs(answer.getBoundingClientRect().top - stood) <= 1, 'The answer should keep its place');
+    // Folded and opened by hand it is there at once.
+    const head = element('.agt-turn:last-of-type > .agt-turn__head', task.host);
+    for (const open of [true, false]) {
+      await press(head);
+      assert((task.log.textContent?.includes('Line 11 of the second plan.') === true) === open && task.host.querySelector('.agt-log.is-closing') === null, `The user's own press should ${open ? 'open' : 'fold'} it at once`);
+    }
+  }
+  finally { task.dispose(); }
+}
+
+async function steerEndsAPartSoftly(): Promise<void> {
+  const task = await readingBack();
+  try {
+    const steer = async (words: string) => {
+      task.append('user_message', { text: words, attachments: [], deliveryKind: 'STEER' });
+      for (let line = 0; line < 20; line++) task.append('assistant_message', { text: `${words}, line ${line}.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
+      await task.tell();
+      await until(() => task.log.textContent?.includes(`${words}, line 19.`) === true, 'The steer and what follows it should come');
+    };
+    // One that comes from elsewhere, such as the phone, while someone reads further up.
+    const moved = await task.up();
+    await steer('Use the smaller one');
+    assert(Math.abs(moved()) <= 1 && task.host.querySelector('.agt-log.is-closing') === null, `The part it ends should not fold under a reader: ${moved()}px`);
+    await press(button('Latest', task.host));
+    await until(() => task.atEnd() && !task.shown(), 'The reader should be back at the end');
+    await steer('And measure it');
+    const closing = element('.agt-log.is-closing', task.host), [motion] = closing.getAnimations();
+    assert(motion !== undefined && closing.inert && task.atEnd(), 'The part that ends in a followed log should close over a moment');
+    motion.finish();
+    await until(() => task.host.querySelector('.agt-log.is-closing') === null && task.log.textContent?.includes('Use the smaller one, line 19.') === false, 'Then it should be folded');
+    assert(task.log.textContent?.includes('Line 39 of the first plan.') === true, 'What stayed open for its reader stays open');
+  }
+  finally { task.dispose(); }
+}
+
+const start: NonNullable<AgentTurnDto['start']> = { links: [], more: 0, earlier: [], unread: [], again: false,
+  from: [{ kind: 'issue', name: 'owner/repo#7', title: 'Compare the plans', facts: '', state: 'open', address: null, workspaceId: null }] };
+
+async function whatTheAgentGotArrives(): Promise<void> {
+  const task = await readingBack(), line = () => element('.started-with', task.host), head = element('.agt-turn__head', task.host);
+  const later = await liveTask([{ ...finished(), start }]);
+  try {
+    // The record says it a moment after the turn began, in front of someone at the end of a log that fills the view.
+    const comes = async () => {
+      task.record({ start });
+      task.append('lifecycle', { phase: 'DEVELOPMENT_AUTOMATION_UPDATED', message: 'Still at it' });
+      await task.tell();
+      await until(() => task.host.querySelector('.started-with') !== null, 'What the agent got should show under the message');
+    };
+    const under = () => head.getBoundingClientRect().top - element('.agt-user', task.host).getBoundingClientRect().bottom, before = under();
+    await comes();
+    const [motion] = line().getAnimations();
+    assert(motion !== undefined, 'Its line should come over a moment');
+    motion.pause();
+    for (const at of [0, 70]) {
+      motion.currentTime = at;
+      await settle();
+      const moved = under() - before;
+      assert(at === 0 ? Math.abs(moved) <= 1 : moved > 1, `The head should go down with it instead of jumping: ${moved}px at ${at} ms`);
+      assert(task.atEnd(), `The end should stay in sight meanwhile, also at ${at} ms`);
+    }
+    motion.finish();
+    await settle();
+    assert(under() - before > 20 && task.atEnd(), 'Then all of it is there');
+
+    // One that is known as the page opens is simply there, and the page still opens at its end.
+    later.append('user_message', { text: 'Compare the two plans', attachments: [], deliveryKind: 'TURN' });
+    later.append('assistant_message', { text: Array.from({ length: 40 }, (_, row) => `Row ${row}`).join('\n\n'), messageKind: 'ANSWER', phase: 'FINAL' });
+    const records = later.hold('getAgentTurn');
+    later.render();
+    await until(() => later.host.textContent?.includes('Row 39') === true && records.calls.length > 0, 'The log should show');
+    while (later.host.querySelector('.started-with') === null) await records.answer({ ...finished(), start });
+    const log = element('.agt-transcript', later.host);
+    assert(element('.started-with', later.host).getAnimations().length === 0 && log.scrollHeight - log.scrollTop - log.clientHeight <= 1, 'It should be there at once, and the end in sight');
+  }
+  finally { task.dispose(); later.dispose(); }
+}
+
+async function whatTheAgentGotOpens(): Promise<void> {
+  const task = await liveTask([{ ...running(), start: { ...start, more: 2 } }]);
+  try {
+    const say = (line: number) => task.append('assistant_message', { text: `Line ${line} of the first plan.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
+    task.begin(running(), 'Compare the two plans');
+    for (let line = 0; line < 9; line++) say(line);
+    await task.open();
+    await until(() => task.host.querySelector('.started-with') !== null, 'What the agent got should show');
+    const row = element('.started-with', task.host), log = element('.agt-transcript', task.host), stood = row.getBoundingClientRect().top;
+    assert(log.scrollTop > 0 && stood > log.getBoundingClientRect().top, 'The log should be followed at its end, with the line still in view');
+    await press(button('2 links', task.host));
+    say(9);
+    await task.tell();
+    await until(() => log.textContent?.includes('Line 9 of') === true, 'The agent should work on');
+    assert(row.querySelector('.started-with__list') !== null && Math.abs(row.getBoundingClientRect().top - stood) <= 1, `The line should stay where it was opened, not ${row.getBoundingClientRect().top - stood}px off`);
+  }
+  finally { task.dispose(); }
+}
+
+async function oldTurnsAreSimplyThere(): Promise<void> {
+  const task = await liveTask([finished()]);
+  try {
+    task.begin(finished(), 'Compare the two plans');
+    task.append('assistant_message', { text: 'The first one is better.', messageKind: 'ANSWER', phase: 'FINAL' });
+    // The log was read without the line that ends its turn, which only the turn's own record tells, a moment later.
+    const records = task.hold('getAgentTurn');
+    task.render();
+    await until(() => task.host.textContent?.includes('The first one is better.') === true && records.calls.length > 0, 'The log should show');
+    assert(task.host.querySelector('.agt-usage') === null && task.host.querySelector('.agt-log') !== null, 'Nobody knows yet that it ended');
+    while (task.host.querySelector('.agt-usage') === null) await records.answer(finished());
+    assert(task.host.querySelector('.agt-log, .agt-usage.is-new') === null, 'A turn that ended long ago should be folded at once');
+  }
+  finally { task.dispose(); }
+}
+
 export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([
     ['keeps the keyboard in the box after Send and gives refused words back', sendKeepsTheKeyboard],
@@ -357,6 +645,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['shows a message to run next in the queue at the click', runNextGoesAtTheClick],
     ['closes the room under a sent message at once under Reduce Motion', sendClosesItsRoomAtOnceUnderReduceMotion],
     ['starts the next turn without an alarm between the two', nextTurnStartsWithoutAnAlarm],
+    ['leads back to the end from further up, and stops on the way at a turn of the wheel', latestLeadsBack],
+    ['says that the agent asks to someone who reads further up', latestSaysThatTheAgentAsks],
+    ['keeps an opened step in front of the reader', openedStepStays],
+    ['folds a finished turn softly, and never under a reader', turnFoldsSoftly],
+    ['folds the part of a turn a steer ends softly, and never under a reader', steerEndsAPartSoftly],
+    ['lets what the agent got come in under the message without a jump', whatTheAgentGotArrives],
+    ['opens the rest of what the agent got in front of the reader', whatTheAgentGotOpens],
+    ['shows a turn that ended long ago as it is', oldTurnsAreSimplyThere],
     ['answers a press on Stop at once and ends in one gray line', stopShowsAtThePress],
   ]);
 }

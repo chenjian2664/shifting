@@ -37,6 +37,7 @@ import '../css/artifacts.css';
 const LIST_POLL_MS = 2_000;
 const VIEW_POLL_MS = 1_000;
 const BUSY = 'Wait for';
+const NO_RECORDS = {};
 const MAX_EVENTS = 1000;
 
 // A conversation another page asked to show, which Artifacts opens the next time it shows that workspace, or at once if it is showing.
@@ -299,7 +300,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
           <Button variant="outline" size="sm" type="button" className="artifacts-button" onClick={() => decideStory(false)}>Discard</Button>
         </div>
       )}
-      <AgentConversation label="Conversation" turns={turns} durableTurns={{}} models={[]} now={now} scroll={scroll} connection="open"
+      <AgentConversation label="Conversation" turns={turns} durableTurns={NO_RECORDS} models={[]} now={now} scroll={scroll} connection="open"
         running={working} activeTurn={activeTurn} waiting={(view?.questions.length ?? 0) > 0} pendingMessage={pending} pendingApprovals={view?.pendingApprovals ?? []}
         activityChoice={activityChoice} turnChoice={turnChoice}
         onToggleTurn={(id, open) => setTurnChoice(current => ({ ...current, [id]: open }))}

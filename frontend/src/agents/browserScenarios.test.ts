@@ -59,16 +59,12 @@ testBrowserScenarios([
   },
   {
     name: 'keeps a task at work calm under the user in Chromium',
-    expected: 7, timeout: 30_000,
-    fixture: { prefix: 'shifting-live-task-', entry: 'src/agents/fixtures/liveTaskBrowser.tsx', global: 'LiveTaskTests', styles: true, charset: true, width: 900, height: 700,
-      preload: `const { contextBridge, ipcRenderer } = require('electron');
-        contextBridge.exposeInMainWorld('liveTask', { press: at => ipcRenderer.invoke('live-task-press', at), reduceMotion: on => ipcRenderer.invoke('live-task-reduce-motion', on) });`,
+    expected: 15, timeout: 60_000,
+    fixture: { prefix: 'shifting-live-task-', entry: 'src/agents/fixtures/liveTaskBrowser.tsx', global: 'LiveTaskTests', styles: true, charset: true, width: 900, height: 700, timeoutMs: 50_000,
+      preload: `const { contextBridge, ipcRenderer } = require('electron'); contextBridge.exposeInMainWorld('devtools', (method, params) => ipcRenderer.invoke('devtools', method, params));`,
       setup: `
       window.webContents.debugger.attach('1.3');
-      ipcMain.handle('live-task-press', async (_event, at) => {
-        for (const type of ['mousePressed', 'mouseReleased']) await window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...at });
-      });
-      ipcMain.handle('live-task-reduce-motion', (_event, on) => window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : '' }] }));
+      ipcMain.handle('devtools', (_event, method, params) => window.webContents.debugger.sendCommand(method, params));
     ` },
   },
   {

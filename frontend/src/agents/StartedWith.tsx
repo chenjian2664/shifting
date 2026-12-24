@@ -32,7 +32,12 @@ function signInOf({ kind, facts }: WorkRefDto, { server }: RefPage): keyof typeo
 }
 
 /** What Shifting gave the agent with a message, in one line under it that opens to the whole list. */
-export default function StartedWith({ start, repository }: { start: TurnStartDto; repository?: string | null }) {
+export default function StartedWith({ start, repository, arrives = false }: {
+  start: TurnStartDto;
+  repository?: string | null;
+  /** It is known only now, in front of the user, so what stands under it goes down over a moment. */
+  arrives?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const { workspaceId, server } = useHostingPresentation();
   const page = { repo: repository, workspaceId, server };
@@ -43,7 +48,7 @@ export default function StartedWith({ start, repository }: { start: TurnStartDto
   const names = unread.map(item => workRefNode(item, page).label);
   const rows = (items: WorkRefDto[]) => items.map((item, index) => <Row key={index} item={item} page={page} />);
   return (
-    <LineageRow className="started-with" aria-label="What the agent got with this message" label="Context" oneLine chips={got.map(item => workRefNode(item, page))}
+    <LineageRow className={`started-with${arrives ? ' is-new' : ''}`} aria-label="What the agent got with this message" label="Context" oneLine chips={got.map(item => workRefNode(item, page))}
       more={more === 0 ? undefined : { count: more, title: others }}
       warning={unread.length === 0 ? undefined : { text: `${unread.length === 1 ? names[0] : unread.length} not read`,
         title: unread.map((item, index) => `${names[index]} was not read: ${item.facts}`).join('\n') }}

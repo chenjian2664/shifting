@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { assert, changeInput, element, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, element, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { AgentPendingApprovalDto, Bridge } from '../../types';
@@ -199,6 +199,10 @@ async function approvalAuthority(): Promise<void> {
     assert(historical.textContent?.includes('Resolution outside this history window') === true && historical.querySelector('button') === null,
       'A resolved request stays non-actionable when its resolution is outside the retained history');
     assert(host.querySelector('[data-history-anchor="turn-1250"]') === null, 'The current question event is outside the retained history');
+    assert(reads.length === 3 && reads[2].last === 4000, 'Approval authority does not require loading the rest of the event log');
+    // The question is at the end of the log, which an older page does not hold; one press leads there.
+    button('Needs your answer', host).click();
+    await until(() => host.querySelector('[aria-label="Question: Current question"]') !== null, 'The way back to the end should lead to the question');
     const pending = element('[aria-label="Question: Current question"]', host);
     element<HTMLButtonElement>('[role="radio"]', pending).click();
     await until(() => !element<HTMLButtonElement>('[aria-label="Send answer: Current question"]', pending).disabled, 'The independent pending question accepts a choice');
@@ -206,8 +210,7 @@ async function approvalAuthority(): Promise<void> {
     await until(() => answers.length === 1 && host.querySelector('[aria-label="Question: Current question"]') === null, 'The answer resolves the current pending question');
     assert(answers[0].approvalId === 'current' && answers[0].allow && answers[0].answers['Current question'] === 'Read path',
       'Answering outside the history window sends the selected answer for the current approval only');
-    assert(reads.length === 3 && reads[2].last === 4000, 'Approval authority does not require loading the rest of the event log');
-    assert(element('[aria-label="Approval: Already answered question"]', host).querySelector('button') === null, 'The historical approval remains non-actionable after answering');
+    assert(reads.slice(3).every(({ first, last }) => last === 0 || first > 4500), 'Leading back reads the latest page and nothing between');
   }
   finally { dispose(); timers.restore(); }
 }

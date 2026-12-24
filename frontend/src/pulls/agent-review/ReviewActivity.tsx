@@ -136,7 +136,7 @@ export default function ReviewActivity({
   const planTurnId = plan.length > 0 ? projected.at(-1)?.turnId ?? null : null;
   const ready = composer.trim() !== '' && !busy && !recovery && review.state !== 'CLOSED' && connection === 'open';
   const send = (): void => { scroll.followSend(); onSend(); };
-  const steer = (): void => { scroll.changeFollowing(true); onSteer(); };
+  const steer = (): void => { scroll.followSend(); onSteer(); };
 
   return (
     <>

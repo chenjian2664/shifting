@@ -435,7 +435,7 @@ export function LineageRow({ label, chips = [], more, steps = [], warning, fold,
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.scrollTop = 0; }}>
         {chips.length === 0 && lead}
         {chips.map((node, index) => <span key={index} className="slate-lin-row-item">{index === 0 && lead}<LineageChip node={node} /></span>)}
-        {more !== undefined && <button type="button" className="slate-lin-row-more" title={more.title} aria-label={more.title} onClick={toggle}>+{more.count}</button>}
+        {more !== undefined && <button type="button" className="slate-lin-row-more" aria-expanded={open} aria-controls={open ? body : undefined} title={more.title} aria-label={more.title} onClick={toggle}>+{more.count}</button>}
         {steps.map((step, index) => <span key={index} className="slate-lin-row-item">{(index > 0 || chips.length > 0) && <ArrowRight className="slate-lin-row-arrow" aria-hidden="true" />}
           <span className="slate-lin-row-step">{step}</span></span>)}
       </div>

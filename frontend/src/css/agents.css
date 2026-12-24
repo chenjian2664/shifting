@@ -163,6 +163,57 @@
   min-width: 28px;
 }
 
+/*
+ * Stands over the last lines without taking room of its own. It waits a moment before it comes, so a glide past the
+ * end doesn't make it flash.
+ */
+.agt-latest {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  height: 0;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--fade-out), visibility var(--fade-out);
+}
+
+.agt-latest.is-shown {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--fade-in) 160ms, visibility 0s 160ms;
+}
+
+.agt-latest > button {
+  position: absolute;
+  bottom: var(--space-3);
+  box-shadow: var(--shadow-md);
+}
+
+.agt-latest__words { display: flex; overflow: clip; }
+
+.agt-latest__words > span {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1-5);
+  width: 0;
+  opacity: 0;
+  interpolate-size: allow-keywords;
+  transition: width 180ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity var(--fade-out);
+}
+
+.agt-latest:not(.is-asking) .agt-latest__words > :first-child,
+.agt-latest.is-asking .agt-latest__words > :last-child {
+  width: max-content;
+  opacity: 1;
+}
+
+.agt-latest__words svg { color: var(--warning-text); }
+
+@media (prefers-reduced-motion: reduce) { .agt-latest__words > span { transition: opacity var(--fade-in); } }
+
 /* The composer and its supporting controls share the transcript's centred reading column. */
 .agt-bottom {
   display: flex;
@@ -1153,6 +1204,13 @@ summary.agt-starting__line { cursor: pointer; }
 
 /* Closed in one step, which still says when. */
 @media (prefers-reduced-motion: reduce) { .agt-turn { transition-duration: 1ms; } }
+
+.agt-log {
+  display: flex;
+  flex-direction: column;
+}
+
+.agt-log.is-closing { overflow: clip; }
 
 /* A flex column keeps its children's margins inside the height measured for --agt-tail. */
 .agt-transcript-tail {

@@ -16,7 +16,7 @@ import { clock, plural } from '@shifting/ui/displayText';
 import type { BotName } from '../BotFace';
 import type { JiraTaskSource } from '../jira/contracts';
 import { JiraIcon } from '@shifting/jira/renderer';
-import { BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleCheck,CircleDashed,CircleEllipsis,CircleStop,CircleX,CornerDownRight,FilePenLine,FolderOpen,GitPullRequest,Globe,Hand,Image,ListChecks,ListEnd,ListPlus,MessageSquare,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
+import { ArrowDown,BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleCheck,CircleDashed,CircleEllipsis,CircleQuestionMark,CircleStop,CircleX,CornerDownRight,FilePenLine,FolderOpen,GitPullRequest,Globe,Hand,Image,ListChecks,ListEnd,ListPlus,MessageSquare,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
 import hljs from 'highlight.js/lib/common';
 import React,{ useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import { Chevron } from '../Chevron';
@@ -837,7 +837,7 @@ function TurnFooter({ turn, durable, models, watched }: {
   turn: TranscriptTurn;
   durable: AgentTurnDto | undefined;
   models: ModelOptionDto[];
-  /** It ended in front of the user, so its line arrives; lines from before are simply there. */
+  /** It ended in front of the user, so its line arrives; other lines are simply there. */
   watched: boolean;
 }): React.JSX.Element {
   const [arrives, setArrives] = useState(watched);
@@ -898,10 +898,32 @@ function sentMessage({ text, attachments, delivery }: PendingMessage, now: numbe
   return { id: PENDING, text, attachments, delivery, at: new Date(now).toISOString() };
 }
 
+const still = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** What a turn did, line by line. When it folds by itself the lines in sight close over a moment, so what stays is seen to stay. */
+function TurnLog({ open, soft, children }: { open: boolean; soft: boolean; children: () => React.ReactNode }): React.JSX.Element | null {
+  const box = useRef<HTMLDivElement>(null);
+  const [drawn, setDrawn] = useState(open);
+  if (drawn !== open && (open || !soft)) setDrawn(open);
+  useLayoutEffect(() => {
+    const log = box.current, view = log?.closest('.agt-transcript');
+    if (open || !drawn || log === null || view == null) return undefined;
+    const { top, bottom } = log.getBoundingClientRect(), sight = view.getBoundingClientRect(), fromTop = top >= sight.top;
+    const height = fromTop ? Math.min(bottom, sight.bottom) - top : bottom - sight.top;
+    if (height <= 0 || still()) { setDrawn(false); return undefined; }
+    log.style.justifyContent = fromTop ? 'flex-start' : 'flex-end';
+    // It stays closed until it is taken away, or its whole height would be back for a frame.
+    const closing = log.animate({ height: [`${height}px`, '0px'], opacity: [1, 0] }, { duration: 220, easing: 'cubic-bezier(.4, 0, .15, 1)', fill: 'forwards' });
+    closing.onfinish = () => setDrawn(false);
+    return () => closing.cancel();
+  }, [open, drawn]);
+  return drawn ? <div ref={box} className={`agt-log${open ? '' : ' is-closing'}`} inert={!open}>{children()}</div> : null;
+}
+
 /** Mirrors SentWords: what the message is about on the first line, the person's words after what their agent reads first. */
 const localReviewPrompt = /^Private (?:local review comment|learning discussion|review finding|shared talk) (\S+)\.\n[\s\S]*?\n\nUser comment:\n([\s\S]*)$/;
 
-export function TurnView({ turn, agent = 'dev', repository, workItem, first, open, now, models, durableTurns, durableTurnsLoading = false, activityChoice, previews, agentLabels, onToggle, onToggleActivity, onDecide, onOpenAgent, generatedRequest = false, generatedBranch = null, turnRequest, localReview, discussions, reviewRequests, issueSource, jiraSource, onOpenReview, onOpenDiscussion, onSelectPassage, discussionBusy = false, focusedDiscussion, onHoverDiscussion, latest = false, sending = null, starting, planInButton = false, children }: {
+export function TurnView({ turn, agent = 'dev', repository, workItem, first, open, now, models, durableTurns, durableTurnsLoading = false, activityChoice, previews, agentLabels, onToggle, onToggleActivity, onDecide, onOpenAgent, generatedRequest = false, generatedBranch = null, turnRequest, localReview, discussions, reviewRequests, issueSource, jiraSource, onOpenReview, onOpenDiscussion, onSelectPassage, discussionBusy = false, focusedDiscussion, onHoverDiscussion, latest = false, atWork = false, followed = true, chosen = false, sending = null, starting, planInButton = false, children }: {
   localReview?: LocalReviewThreads;
   discussions?: TaskDiscussionDto[];
   onOpenDiscussion?: (discussionId: string) => void;
@@ -917,6 +939,12 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
   jiraSource?: JiraTaskSource | null;
   onOpenReview?: (target: ReviewRequestTarget) => void;
   latest?: boolean;
+  /** The agent is at it now. */
+  atWork?: boolean;
+  /** Its reader is at the end of the log. Nothing folds under one who reads further up. */
+  followed?: boolean;
+  /** Open or folded because the user said so. */
+  chosen?: boolean;
   /** A message on its way into this turn, after all it has done so far. */
   sending?: PendingMessage | null;
   /** How far a turn is that has not begun, such as "Sending…". Its head says so, so nothing is pushed down when the work starts. */
@@ -948,22 +976,33 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
 }): React.JSX.Element {
   const asking = (block: TurnBlock): boolean => block.kind === 'approval' && block.actionable && block.outcome === null;
   const [wrong, markWrong] = useWrongMark();
-  const [watched] = useState(turn.endedAt === null);
+  const [watched, setWatched] = useState(atWork);
+  if (atWork && !watched) setWatched(true);
   const waiting = turn.blocks.some(asking);
   const running = turn.startedAt !== null && turn.endedAt === null;
   const live = running && !waiting;
   const begun = turn.startedAt !== null || turn.blocks.length > 0;
   // A message sent while the log runs ends the log so far, which then reads as finished work, and starts a
   // section of its own: the agent's work after it shows under it, not under the turn's opening message.
-  const sections: Array<{ from: number; users: Array<[TranscriptTurn['users'][number], number]> }> = [{ from: 0, users: [] }];
+  const sections: Array<{ key: string; from: number; users: Array<[TranscriptTurn['users'][number], number]> }> = [{ key: '', from: 0, users: [] }];
   turn.users.forEach((user, index) => {
     const from = user.blocksBefore ?? 0;
     const last = sections[sections.length - 1];
     if (from === last.from) last.users.push([user, index]);
-    else sections.push({ from, users: [[user, index]] });
+    else sections.push({ key: user.id, from, users: [[user, index]] });
   });
-  const [earlierOpen, setEarlierOpen] = useState<Record<number, boolean>>({});
+  const [earlierOpen, setEarlierOpen] = useState<Record<string, boolean>>({});
+  // A part that ends under someone who reads further up stays open, as a whole turn does.
+  const newest = sections[sections.length - 1].key;
+  const [part, setPart] = useState(newest);
+  if (part !== newest) {
+    setPart(newest);
+    if (open && !followed) setEarlierOpen({ ...earlierOpen, [part]: true });
+  }
   const durable = turn.turnId === null ? undefined : durableTurns[turn.turnId];
+  // What the agent got comes into the turn's record a moment after the turn is there.
+  const [unstarted, setUnstarted] = useState(false);
+  if (atWork && durable !== undefined && durable.start == null && !unstarted) setUnstarted(true);
   const opening = turn.users[0];
   // Development follow-up and CI repair prompts open with these lines. They only delay the message; the
   // durable turn alone decides between card and bubble, so a typed lookalike still shows as sent.
@@ -1067,22 +1106,24 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
       {sections.map((section, sectionIndex) => {
         const next = sections[sectionIndex + 1];
         const current = next === undefined;
-        const sectionOpen = current ? open : earlierOpen[section.from] ?? false;
+        const sectionOpen = current ? open : earlierOpen[section.key] ?? false;
         const startedAt = sectionIndex === 0 ? turn.startedAt : section.users[0][0].at;
         const span: TranscriptTurn = current ? { ...turn, startedAt } : { ...turn, startedAt, endedAt: next.users[0][0].at, outcome: 'completed' };
+        const blocks = turn.blocks.slice(section.from, next?.from).filter(block => !(planInButton && block.kind === 'plan'));
+        // Pending questions have no duplicate card above the transcript, so they show in a folded log too.
+        const asked = waiting ? blocks.filter(asking) : [];
         const status = !begun ? starting : sectionIndex === 0 ? turnLabel(span, now, current && waiting) : turnStatus(span, now, current && waiting) ?? 'Working';
-        return <React.Fragment key={section.from}>
+        return <React.Fragment key={section.key}>
           {section.users.map(([user, index]) => renderUser(user, index))}
-          {sectionIndex === 0 && agent === 'dev' && durable?.start != null && <StartedWith start={durable.start} repository={repository} />}
+          {sectionIndex === 0 && agent === 'dev' && durable?.start != null && <StartedWith start={durable.start} repository={repository} arrives={unstarted} />}
           {status != null && (
             <button type="button" className="agt-turn__head" aria-expanded={sectionOpen} disabled={!begun}
-              onClick={current ? onToggle : () => setEarlierOpen(choice => ({ ...choice, [section.from]: !sectionOpen }))} title={begun ? "Show or hide this turn's log" : undefined}>
+              onClick={current ? onToggle : () => setEarlierOpen(choice => ({ ...choice, [section.key]: !sectionOpen }))} title={begun ? "Show or hide this turn's log" : undefined}>
               {current && (live || !begun) ? <WorkingLabel className="agt-turn__label" text={status} /> : <span className="agt-turn__label">{status}</span>}
               {begun && <Chevron open={sectionOpen} />}
             </button>
           )}
-          {/* Pending questions have no duplicate card above the transcript; the plan does when the button there holds it. */}
-          {turn.blocks.slice(section.from, next?.from).filter(block => asking(block) || (sectionOpen && !(planInButton && block.kind === 'plan'))).map((block) => (
+          <TurnLog open={sectionOpen || asked.length > 0} soft={watched && (current ? !chosen : earlierOpen[section.key] === undefined)}>{() => (sectionOpen || asked.length === 0 ? blocks : asked).map((block) => (
             <div key={block.id} data-history-anchor={'anchorId' in block ? block.anchorId : block.id}><BlockView
               block={block}
               repository={repository}
@@ -1092,7 +1133,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
               onDecide={onDecide}
               onOpenAgent={onOpenAgent}
             /></div>
-          ))}
+          ))}</TurnLog>
         </React.Fragment>;
       })}
       {turn.answer !== null && (
@@ -1234,6 +1275,11 @@ function pinBottom(container: HTMLElement, glide: React.RefObject<boolean>): voi
   container.scrollTop = container.scrollHeight;
 }
 
+/** Of what opens so much has to be in sight, or it comes up. */
+const GLANCE = 120;
+/** The button that leads back to the end stands over the last lines; with its margins it takes this much. */
+const LATEST_ROOM = 56;
+
 /** Shared user-intent scrolling; streamed output and folding must not move someone reading history. */
 export function useConversationHistory(events: AgentEventEnvelope[], endedAt: string | null | undefined, history: ConversationHistory) {
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -1244,36 +1290,68 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
   // A message sent from the live edge glides from the bottom to the top instead of appearing there.
   const glide = useRef(false);
   const [sends, setSends] = useState(0);
+  // On the way down by hand; the end reached that way is followed again, also when the browser scrolls on after the key or the wheel.
+  const downward = useRef(false);
   useOutputWheel(transcriptRef, scrollIntent);
   const pendingHistory = useRef<{ events: AgentEventEnvelope[]; anchors: HistoryScrollAnchor[]; direction: 'older' | 'newer' } | null>(null);
   const followingChange = useRef<(next: boolean) => void>(() => {});
   const { before, after, loading, onLoad, onFollow } = history;
   const changeFollowing = (next: boolean): void => {
     follow.current = next;
-    if (!next) glide.current = false;
+    if (!next && glide.current) {
+      glide.current = false;
+      // The browser glides on past a step of the wheel unless it is told to stop where it is.
+      const container = transcriptRef.current;
+      container?.scrollTo({ top: container.scrollTop, behavior: 'instant' });
+    }
     setFollowing(next);
     onFollow(next);
   };
-  /** Sending resumes following; the pin runs after the sent message renders, even if no event changed. */
-  const followSend = (): void => {
-    glide.current = follow.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** Follows the end from here on; the pin runs after the next render, even if no event changed. */
+  const resume = (soft: boolean): void => {
+    glide.current = soft && !still();
     scrollIntent.current = 0;
     pendingHistory.current = null;
     if (after !== null || loading) onLoad('latest');
     changeFollowing(true);
     setSends(count => count + 1);
   };
+  const followSend = (): void => resume(follow.current);
+  /** Glides when the end is within a screen, so you see where you went, and jumps over anything longer. */
+  const toLatest = (): void => {
+    const container = transcriptRef.current;
+    resume(container !== null && after === null && container.scrollHeight - container.scrollTop <= 2 * container.clientHeight);
+  };
+  /**
+   * A row that opens or folds keeps its place, and the log stops running on under someone who reads it, unless its end is still in sight.
+   * What would open below the edge comes up, never so far that its row leaves.
+   */
+  const keepPlace = (row: Element, container: HTMLElement): void => {
+    const { top } = row.getBoundingClientRect(), height = container.scrollHeight;
+    follow.current = false;
+    downward.current = false;
+    requestAnimationFrame(() => {
+      container.scrollTop += row.getBoundingClientRect().top - top;
+      const atEnd = after === null && container.scrollHeight - container.scrollTop - container.clientHeight <= 1;
+      changeFollowing(atEnd);
+      const view = container.getBoundingClientRect(), at = row.getBoundingClientRect(), grown = container.scrollHeight - height;
+      const room = view.bottom - LATEST_ROOM - at.bottom;
+      if (!atEnd && room < Math.min(grown, GLANCE)) container.scrollBy({ top: Math.min(grown - room, at.top - view.top - 8), behavior: still() ? 'instant' : 'smooth' });
+    });
+  };
   followingChange.current = changeFollowing;
+  /** Keeps the end in sight when something else than the log's own lines has moved it. */
+  const pin = useCallback((): void => { if (follow.current && transcriptRef.current !== null) pinBottom(transcriptRef.current, glide); }, []);
   useEffect(() => {
-    // Reopening a conversation must resume its parent session as well as its local scroll state.
-    followingChange.current(true);
+    // A conversation opens at its end, which its parent has to know too. A page that was kept while another was on screen comes back as it was left.
+    followingChange.current(follow.current);
     const container = transcriptRef.current;
     if (container === null) return undefined;
     // The box under the log grows as you type, and the last words move up with it instead of going behind it.
-    const observer = new ResizeObserver(() => { if (follow.current) pinBottom(container, glide); });
+    const observer = new ResizeObserver(pin);
     observer.observe(container);
     return () => observer.disconnect();
-  }, []);
+  }, [pin]);
   const loadHistory = (direction: 'older' | 'newer' | 'latest'): void => {
     if (loading || (direction === 'older' && before === null) || (direction === 'newer' && after === null)) return;
     scrollIntent.current = 0;
@@ -1305,6 +1383,7 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
   }, [following]);
   const scrollHistory = (container: HTMLDivElement, direction: number): void => {
     if (direction === 0) return;
+    downward.current = direction > 0;
     const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight <= 1;
     if (direction < 0) {
       if (container.scrollTop <= 0 && scrollIntent.current === -1) scrollIntent.current = 0;
@@ -1324,6 +1403,10 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
       scrollIntent.current = Math.sign(event.deltaY);
       scrollHistory(event.currentTarget, scrollIntent.current);
     },
+    onClick: (event: React.MouseEvent<HTMLDivElement>) => {
+      const row = event.target instanceof Element ? event.target.closest('[aria-expanded], summary') : null;
+      if (row !== null) keepPlace(row, event.currentTarget);
+    },
     onPointerDown: () => { scrollIntent.current = 2; },
     onPointerUp: () => { scrollIntent.current = 0; },
     onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1333,9 +1416,10 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
       scrollIntent.current = direction;
       scrollHistory(event.currentTarget, direction);
     },
+    onScrollEnd: () => { glide.current = false; },
     onScroll: (event: React.UIEvent<HTMLDivElement>) => {
       const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-      if (scrollHeight - scrollTop - clientHeight <= 1) glide.current = false;
+      if (scrollHeight - scrollTop - clientHeight <= 1 && downward.current && !follow.current && after === null && pendingHistory.current === null) changeFollowing(true);
       const intent = scrollIntent.current === 2 ? Math.sign(scrollTop - previousScrollTop.current) : scrollIntent.current;
       previousScrollTop.current = scrollTop;
       if (scrollIntent.current !== 2) scrollIntent.current = 0;
@@ -1343,7 +1427,19 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
       if (pendingHistory.current !== null) pendingHistory.current.anchors = captureHistoryAnchors(event.currentTarget);
     },
   };
-  return { following, changeFollowing, followSend, loadHistory, transcriptProps, before, after, loading };
+  return { following, followSend, toLatest, pin, loadHistory, transcriptProps, events, before, after, loading };
+}
+
+/** The way back to the end, for someone who reads further up. It says so when the agent waits for them there. */
+function LatestButton({ shown, asks, onPress }: { shown: boolean; asks: boolean; onPress: () => void }): React.JSX.Element {
+  return <div className={`agt-latest${shown ? ' is-shown' : ''}${asks ? ' is-asking' : ''}`} inert={!shown}>
+    {/* Solid in the dark too, over the words it covers. The press leaves the keyboard where it is, usually in the message box. */}
+    <Button type="button" variant="outline" size="sm" className="dark:bg-popover" aria-label={asks ? 'Needs your answer' : 'Latest'} onMouseDown={event => event.preventDefault()} onClick={onPress}>
+      {/* One takes the other's room, so the button grows into the longer words. */}
+      <span className="agt-latest__words"><span>Latest</span><span><CircleQuestionMark aria-hidden="true" />Needs your answer</span></span>
+      <ArrowDown aria-hidden="true" />
+    </Button>
+  </div>;
 }
 
 /** A sent message as the newest turn, until its durable event replaces it. */
@@ -1440,17 +1536,42 @@ export function AgentConversation({
     && <LiveActivity label={inHead ? null : liveLabel} animated={!waiting && connection === 'open' && !gap} critter={critter} />;
   /** The turn whose message has a screen of room under it. */
   const room = useRef<string | null>(null);
-  const tailRef = useRef<HTMLDivElement>(null);
-  const transcriptRef = scroll.transcriptProps.ref;
+  // Nothing folds under someone who reads further up: a turn that ends meanwhile stays open.
+  const atWork = newest !== undefined && (newest.endedAt === null || newest.answer === null) ? turnKey(newest.turnId) : null;
+  const [wasAtWork, setWasAtWork] = useState(atWork);
+  const [keptOpen, setKeptOpen] = useState<readonly string[]>([]);
+  if (atWork !== wasAtWork) {
+    if (wasAtWork !== null && !scroll.following) setKeptOpen([...keptOpen, wasAtWork]);
+    setWasAtWork(atWork);
+  }
+  const [endHidden, setEndHidden] = useState(false);
+  const tailRef = useRef<HTMLDivElement>(null), endRef = useRef<HTMLSpanElement>(null), sizes = useRef<ResizeObserver>(null);
+  const { pin, transcriptProps: { ref: transcriptRef } } = scroll;
+  // What a turn was given and what it used come with its own record, which is read after the log.
+  useLayoutEffect(pin, [durableTurns, pin]);
   useLayoutEffect(() => {
-    const tail = tailRef.current;
-    const transcript = transcriptRef.current;
-    if (tail === null || transcript === null) return undefined;
+    const tail = tailRef.current, end = endRef.current, transcript = transcriptRef.current;
+    if (tail === null || end === null || transcript === null) return undefined;
     // Trailing notices share the latest turn's reserved viewport instead of pushing its request off the top.
-    const observer = new ResizeObserver(() => transcript.style.setProperty('--agt-tail', `${tail.offsetHeight}px`));
-    observer.observe(tail);
-    return () => observer.disconnect();
-  }, [transcriptRef]);
+    const size = sizes.current = new ResizeObserver(() => { transcript.style.setProperty('--agt-tail', `${tail.offsetHeight}px`); pin(); });
+    size.observe(tail);
+    const sight = new IntersectionObserver(entries => setEndHidden(!entries[entries.length - 1].isIntersecting), { root: transcript, rootMargin: '0px 0px 40px' });
+    sight.observe(end);
+    return () => { size.disconnect(); sight.disconnect(); };
+  }, [pin, transcriptRef]);
+  const toLatest = (): void => {
+    scroll.toLatest();
+    const field = waiting ? transcriptRef.current?.querySelector<HTMLElement>('.agt-ask textarea') : null;
+    // Pressed with a key the button goes with the keyboard on it, which then stays in the log.
+    (field ?? (document.activeElement?.closest('.agt-latest') == null ? null : transcriptRef.current))?.focus({ preventScroll: true });
+  };
+  /** Requests that have no place in the log, such as a subagent's, stand at its end. One whose own line is still on its way waits for it. */
+  const unplaced = scroll.after !== null ? [] : pendingApprovals.filter(({ approvalId, taskId, occurredAt }) => {
+    if (turns.some(turn => turn.blocks.some(block => block.kind === 'approval' && block.approvalId === approvalId))) return false;
+    const last = scroll.events.findLast(event => event.taskId === taskId);
+    return connection !== 'open' || gap || last === undefined || Date.parse(last.occurredAt) > Date.parse(occurredAt)
+      || scroll.events.some(event => event.type === 'approval_requested' && event.payload.approvalId === approvalId);
+  });
   const undo = useMemo(() => workspaceId == null ? null : async (memoryId: string): Promise<void> => {
     await window.bridge.undoRememberedMemory(workspaceId, memoryId);
     window.dispatchEvent(new CustomEvent(MEMORY_CHANGED, { detail: workspaceId }));
@@ -1464,10 +1585,8 @@ export function AgentConversation({
     <div className="agt-conversation">
       {scroll.loading && <div className="agt-history-edge" role="status">Loading activity…</div>}
       <div className="agt-transcript" role="log" aria-label={label} tabIndex={0} {...scroll.transcriptProps}
+        onAnimationStart={({ animationName, target }) => { if (animationName === 'started-with-comes' && target instanceof Element) sizes.current?.observe(target); }}
         onTransitionEnd={event => { if (event.propertyName === 'min-height') room.current = null; }}>
-        {pendingApprovals.filter(approval => !turns.some(turn => turn.blocks.some(block => block.kind === 'approval' && block.approvalId === approval.approvalId))).map(approval => (
-          <ApprovalView key={approval.approvalId} block={pendingApprovalBlock(approval)} onDecide={onDecide} />
-        ))}
         {turns.length === 0 && connection === 'connecting' && (
           <div className="agt-skeleton">
             <div className="agt-skeleton__note">Connecting — loading task history…</div>
@@ -1479,13 +1598,15 @@ export function AgentConversation({
           ? <div className="agt-empty">No activity yet.</div>
           : turns.map((turn, index) => {
             const id = turnKey(turn.turnId);
-            const open = turnChoice[id] ?? (turn.endedAt === null || turn.answer === null);
+            const open = turnChoice[id] ?? (turn.endedAt === null || turn.answer === null || keptOpen.includes(id));
             const latest = scroll.after === null && pending === null && index === turns.length - 1;
             // A request has a screen of room under it until its reply starts, so sending lifts it to the top. Then the room closes, and
             // output stays just above the composer. It never closes under someone who scrolls up, also half way.
             const waits = latest && turn.blocks.length === 0 && turn.answer === null;
             if (waits) room.current = id;
             const reserve = latest && room.current === id && (waits || !scroll.following);
+            // A log that was read without a turn's end looks the same as one of a turn at work, until the turn's own record is there.
+            const recorded = turn.turnId !== null && (turn.turnId === activeTurn?.id || durableTurns[turn.turnId] !== undefined);
             return <TurnView key={id} turn={turn} agent={agent} repository={repository} workItem={workItem} first={index === 0} open={open} now={now}
               models={models} durableTurns={durableTurns} durableTurnsLoading={durableTurnsLoading} activityChoice={activityChoice}
               previews={previews} agentLabels={agentLabels} onToggle={() => onToggleTurn(id, !open)}
@@ -1493,7 +1614,7 @@ export function AgentConversation({
               localReview={localReview} discussions={discussions} onOpenDiscussion={onOpenDiscussion} onSelectPassage={onSelectPassage}
               discussionBusy={discussionBusy} focusedDiscussion={focusedDiscussion} onHoverDiscussion={onHoverDiscussion}
               turnRequest={turnRequestFor(turnRequest, turn.turnId)}
-              reviewRequests={reviewRequests} issueSource={issueSource} jiraSource={jiraSource} onOpenReview={onOpenReview} latest={reserve}
+              reviewRequests={reviewRequests} issueSource={issueSource} jiraSource={jiraSource} onOpenReview={onOpenReview} latest={reserve} atWork={running && latest && recorded && turn.endedAt === null} followed={scroll.following} chosen={id in turnChoice}
               sending={index === turns.length - 1 ? steering : null} starting={latest && liveActivity !== false ? liveLabel : null}
               planInButton={turn.turnId !== null && turn.turnId === planTurnId}
               generatedRequest={turn.turnId !== null && generatedTurnIds?.has(turn.turnId)} generatedBranch={generatedBranch}>
@@ -1509,6 +1630,7 @@ export function AgentConversation({
         {turns.length === 0 && pending === null && liveActivity}
         {/* Kept outside the latest turn so a new turn cannot remount a card holding a reply draft. */}
         <div className="agt-transcript-tail" ref={tailRef}>
+          {unplaced.map(approval => <PendingApprovalCard key={approval.approvalId} approval={approval} onDecide={onDecide} />)}
           {localReview?.threads.filter(thread => thread.messages.some(message => message.author === 'USER'
             && message.turnId === null && message.deliveryState !== 'REMOVED' && message.deliveryState !== 'ABANDONED')).map(thread => (
             <div className="agt-local-review" key={thread.id} data-history-anchor={`local-review-${thread.id}`}>
@@ -1516,8 +1638,10 @@ export function AgentConversation({
             </div>
           ))}
           {transcriptFooter}
+          <span ref={endRef} />
         </div>
       </div>
+      <LatestButton shown={!scroll.following && (endHidden || scroll.after !== null)} asks={waiting} onPress={toLatest} />
       <div className="agt-bottom">{children}</div>
     </div>
     </Asking.Provider>
