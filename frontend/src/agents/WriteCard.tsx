@@ -49,11 +49,15 @@ export function writeAsked({ title, detail }: Pick<ApprovalBlock, 'title' | 'det
 }
 
 /** Asks before an agent writes as the user. */
-export function WriteCard({ asked, label, left, children, onAllow, onDeny }: {
+export function WriteCard({ asked, label, left, sent, failure, children, onAllow, onDeny }: {
   asked: WriteAsked;
   label: string;
   /** How long the agent still waits. */
   left: ReactNode;
+  /** The answer on its way: its button waits, and the other can't be pressed. */
+  sent: 'allow' | 'deny' | null;
+  /** Why the last answer did not get through. */
+  failure: ReactNode;
   /** What the Assistant would say. */
   children?: ReactNode;
   onAllow: () => void;
@@ -65,8 +69,9 @@ export function WriteCard({ asked, label, left, children, onAllow, onDeny }: {
     <div className="write-card__words">{words}</div>
     {children}
     <footer>
-      <Button type="button" onClick={onAllow}>{does}</Button>
-      <Button variant="ghost" type="button" onClick={onDeny}>Not now</Button>
+      <Button type="button" pending={sent === 'allow'} disabled={sent === 'deny'} onClick={onAllow}>{does}</Button>
+      <Button variant="ghost" type="button" pending={sent === 'deny'} disabled={sent === 'allow'} onClick={onDeny}>Not now</Button>
+      {failure}
       <small>{as}</small>
     </footer>
   </div>;

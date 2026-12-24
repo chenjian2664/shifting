@@ -27,7 +27,7 @@ import { errorMessage } from '../errorMessage';
 import { isDeepSeekKeyLane, laneLabel, providerAvailable } from '../settings/model';
 import { settingsRoute } from '../settings/routes';
 import type {
-  AgentAttachmentDto, AgentApprovalDecision,
+  AgentAttachmentDto,
   AgentCapabilitiesDto,
   AgentInputDeliveryDto,
   AgentPendingApprovalDto,
@@ -45,7 +45,7 @@ import type {
 } from '../types';
 import { useNow } from '../useNow';
 import { LayerCovered, useLeavePage } from '../Zoom';
-import type { AttachmentPreview } from './AgentConversation';
+import type { ApprovalDecider, AttachmentPreview } from './AgentConversation';
 import { AgentTaskBody } from './AgentTaskBody';
 import type { ReviewCardFocus } from './InstructionCard';
 import ProviderSignInDialog from './ProviderSignInDialog';
@@ -216,7 +216,11 @@ export default function AgentTaskScreen({
   const [historyLoading, setHistoryLoading] = useState(false);
   const historyRequestRef = useRef<symbol | null>(null);
   const followingHistory = useRef(true);
-  const [pendingApprovals, setPendingApprovals] = useState<AgentPendingApprovalDto[] | null>(null);
+  const [readApprovals, setReadApprovals] = useState<AgentPendingApprovalDto[] | null>(null);
+  const [approvalReads, setApprovalReads] = useState(0);
+  /** Answered here, so a list that was read before the answer does not bring them back. */
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
+  const pendingApprovals = useMemo(() => readApprovals?.filter(({ approvalId }) => !answered.has(approvalId)) ?? null, [answered, readApprovals]);
   const [ciApprovalState, setCiApprovalState] = useState<{ runId: string; approvals: AgentPendingApprovalDto[]; error: string | null } | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -486,17 +490,17 @@ export default function AgentTaskScreen({
   }, [covered, refreshProjection, lifecycleEpoch, latestTurnId]);
 
   // Rechecking the same turn on return must keep any partially answered questions mounted.
-  useEffect(() => { setPendingApprovals(null); }, [taskId, latestTurnId, lifecycleEpoch]);
+  useEffect(() => { setReadApprovals(null); }, [taskId, latestTurnId]);
   useEffect(() => {
     if (covered || latestTurnId === null) return;
     let active = true;
     void live().readAgentPendingApprovals(taskId, latestTurnId).then((approvals) => {
-      if (active) setPendingApprovals(approvals);
+      if (active) setReadApprovals(approvals);
     }).catch((failure: unknown) => {
       if (active) dispatch({ type: 'notice/changed', notice: failureText(failure) });
     });
     return () => { active = false; };
-  }, [covered, live, taskId, latestTurnId, lifecycleEpoch]);
+  }, [covered, live, taskId, latestTurnId, lifecycleEpoch, approvalReads]);
 
   // Any ordinary turn can publish a PR, including a turn started outside the PR panel.
   const taskLoaded = state.task !== null;
@@ -1286,21 +1290,28 @@ export default function AgentTaskScreen({
     });
   }, [retryLastMessage]);
 
-  const decide = (approvalId: string, decision: AgentApprovalDecision, answers?: Record<string, string>) => run(async () => {
-    await live().resolveAgentApproval(approvalId, decision, answers);
+  const decide: ApprovalDecider = async (approvalId, decision, answers) => {
+    const held = document.activeElement;
+    dispatch({ type: 'notice/changed', notice: null });
+    try { await live().resolveAgentApproval(approvalId, decision, answers); }
+    catch (failure) {
+      // It may have been settled somewhere else, which only the next read can tell.
+      setApprovalReads(count => count + 1);
+      throw new Error(failureText(failure));
+    }
     attentionAction('update');
-    setPendingApprovals(current => current?.filter(approval => approval.approvalId !== approvalId) ?? null);
-    setCiApprovalState(current => current === null ? null : {
-      ...current, approvals: current.approvals.filter(approval => approval.approvalId !== approvalId),
-    });
-    // The buttons that had focus disappear with the decision; the composer is the next thing to do.
-    composerRef.current?.focus();
-  });
+    setAnswered(current => new Set(current).add(approvalId));
+    // The pressed button goes with its card. The message box is the next thing to do, unless the user has gone on to something else.
+    if (mountedRef.current && (document.activeElement === held || document.activeElement === document.body)) composerRef.current?.focus();
+  };
 
   const currentCiApprovals = ciApprovalState?.runId === state.task?.developmentCi?.runId ? ciApprovalState : null;
-  const conversationApprovals = useMemo(() => [...(pendingApprovals ?? []), ...((currentCiApprovals?.approvals ?? []).map(approval => ({
-    ...approval, title: `CI Autofix · ${approval.title}`,
-  })))], [pendingApprovals, currentCiApprovals?.approvals]);
+  // Unread, unless CI Autofix is known to ask.
+  const conversationApprovals = useMemo(() => {
+    const ci = (currentCiApprovals?.approvals ?? []).filter(({ approvalId }) => !answered.has(approvalId))
+      .map(approval => ({ ...approval, title: `CI Autofix · ${approval.title}` }));
+    return pendingApprovals === null && ci.length === 0 ? null : [...pendingApprovals ?? [], ...ci];
+  }, [answered, pendingApprovals, currentCiApprovals?.approvals]);
 
   // Stop shows at the press. The reply, and then the end of the turn, only confirm it.
   const shown = state.turn !== null && state.turn.id === stoppingTurn && state.turn.cancellationRequestedAt === null
@@ -1355,7 +1366,7 @@ export default function AgentTaskScreen({
       onCancel={() => { void cancel(); }}
       onComplete={complete}
       onCleanup={() => { void cleanupWorktree(); }}
-      onDecide={(approvalId, decision, answers) => { void decide(approvalId, decision, answers); }}
+      onDecide={decide}
       composer={composer}
       onCompose={(text) => {
         const draft = stateRef.current;

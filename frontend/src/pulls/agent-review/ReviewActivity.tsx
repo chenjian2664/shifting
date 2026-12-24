@@ -22,7 +22,7 @@ import { useTaskDiscussions } from '../../agents/discussions/useTaskDiscussions'
 import { reviewThreadBridge } from '../PrivateThread';
 import SubagentsPanel from '../../agents/SubagentsPanel';
 import type { ReviewRequestTarget } from '../../agents/InstructionCard';
-import { AgentConversation, ConversationComposer, ConversationQueue, useConversationHistory, type ApprovalDecider, type ConversationHistory, type ConversationQueuedInput } from '../../agents/AgentConversation';
+import { AgentConversation, ConversationComposer, ConversationQueue, useApprovalReads, useConversationHistory, type ApprovalDecider, type ConversationHistory, type ConversationQueuedInput } from '../../agents/AgentConversation';
 import { PlanButton } from '../../agents/PlanButton';
 import { currentPlan, projectAgents, projectTranscript, withApprovalAuthority } from '../../agents/transcript';
 import type { AgentEventEnvelope } from '../../agents/events';
@@ -105,21 +105,22 @@ export default function ReviewActivity({
   const [openAgent, setOpenAgent] = useState<string | null>(null);
   const [logChoice, setLogChoice] = useState<string | null>(null);
   const latestTurn = Object.values(turns).at(-1);
-  const pendingIds = useMemo(() => new Set(pendingApprovals.map(approval => approval.approvalId)), [pendingApprovals]);
+  const approvalReads = useApprovalReads(useMemo(() => pendingApprovals.map(approval => approval.approvalId), [pendingApprovals]));
   const requests = useMemo(() => reviewRequests(review), [review]);
   const visibleEvents = useMemo(() => reviewConversationEvents(events, requests, reviewSequence), [events, requests, reviewSequence]);
   const visiblePendingMessage = pendingMessage !== null && visibleEvents.some(event => event.type === 'user_message' && event.sequence > pendingMessage.after)
     ? null : pendingMessage;
   const scroll = useConversationHistory(visibleEvents, latestTurn?.endedAt, history);
+  const live = history.after === null && review.activeTurn !== null;
   const atLatest = history.after === null && (scroll.following || (events.at(-1)?.sequence ?? 0) >= lastSequence);
-  const projected = useMemo(() => withApprovalAuthority(projectTranscript(visibleEvents, null, turns, history.before === null, atLatest), pendingIds),
-    [visibleEvents, turns, history.before, atLatest, pendingIds]);
+  const projected = useMemo(() => withApprovalAuthority(projectTranscript(visibleEvents, null, turns, history.before === null, atLatest), approvalReads, live),
+    [visibleEvents, turns, history.before, live, atLatest, approvalReads]);
   const agents = useMemo(() => review.task.nestedAgents ? projectAgents(events, review.activeTurn?.id ?? null, history.after === null) : [],
     [review.task.nestedAgents, events, review.activeTurn?.id, history.after]);
   const showingAgent = conversationPanel?.bodyTarget != null && conversationPanel.active === 'agents';
   const agentTranscript = useMemo(() => !showingAgent || openAgent === null ? []
-    : withApprovalAuthority(projectTranscript(events, openAgent, turns, history.before === null, history.after === null), pendingIds),
-  [showingAgent, openAgent, events, turns, history.before, history.after, pendingIds]);
+    : withApprovalAuthority(projectTranscript(events, openAgent, turns, history.before === null, history.after === null), approvalReads, live),
+  [showingAgent, openAgent, events, turns, history.before, history.after, live, approvalReads]);
   const agentLabels = useMemo(() => Object.fromEntries(agents.map(agent => [agent.threadId, agent.label])), [agents]);
   const discussionTurns = useMemo(() => discussionTurnSummaries(projected), [projected]);
   const openSubagent = (threadId: string): void => {

@@ -48,22 +48,26 @@ import { ImageAttachment } from './ImageAttachment';
 import { renderMarkdown } from './markdown';
 import { DiscussableAnswer, type SelectedPassage } from './discussions/DiscussableAnswer';
 import type { TaskDiscussionDto } from './discussions/contracts';
-import { DECIDE_FOR_ME } from './contracts';
+import { DECIDE_FOR_ME, unconfirmedRequest } from './contracts';
 import { useAssistantSuggestion } from './assistantSuggestion';
 import { approvalDecisions, approvalQuestions, questionAnswers, type ApprovalQuestion, type PendingMessage } from './model';
 import Composer, { ComposerAttachments, StopButton } from '../Composer';
 import PageChips from './PageChips';
 import { joinPages, splitPages, type PageBlock } from './pageBlocks';
+import { prepareAgentInput } from './preparedInput';
 import { AttachButton } from './AddWork';
 import ComposerModelControls from './ComposerModelControls';
 import { WorkItemPrompt, type TaskWorkItem } from './WorkItemPrompt';
 import { WriteCard, writeAsked } from './WriteCard';
 import { WorkingLabel } from '../NavRow';
 import { InstructionCard, type Instruction, type ReviewRequest, type ReviewRequestTarget } from './InstructionCard';
-import { agentDisplayName,activitySummary,formatDuration,itemKey,memberFailed,projectTranscript,rememberedMemory,turnElapsedMs,turnKey,turnLabel,turnStatus,type ActivityBlock,type ActivityMember,type ApprovalBlock,type CommandAction,type CommandMember,type PlanStep,type ToolMember,type TranscriptTurn,type TurnBlock } from './transcript';
+import { agentDisplayName,activitySummary,formatDuration,itemKey,memberFailed,projectTranscript,rememberedMemory,SETTLED,turnElapsedMs,turnKey,turnLabel,turnStatus,type ActivityBlock,type ActivityMember,type ApprovalBlock,type ApprovalReads,type CommandAction,type CommandMember,type PlanStep,type ToolMember,type TranscriptTurn,type TurnBlock } from './transcript';
 
-/** Answers accompany a question tool's allow; every other approval sends the decision alone. */
-export type ApprovalDecider = (approvalId: string, decision: AgentApprovalDecision, answers?: Record<string, string>) => void;
+/**
+ * Sends a decision. The card that asked waits for it, and says itself why it did not get through. Answers accompany a question tool's
+ * allow; every other approval sends the decision alone.
+ */
+export type ApprovalDecider = (approvalId: string, decision: AgentApprovalDecision, answers?: Record<string, string>) => Promise<void>;
 
 /** What the screen knows about one attachment's image: still loading, an object URL, or gone. */
 export type AttachmentPreview = { status: 'notLoaded' } | { status: 'loading' } | { status: 'ready'; url: string; loadOriginal?: () => Promise<Blob> } | { status: 'unavailable' };
@@ -500,7 +504,7 @@ const OUTCOME_LABELS: Record<string, string> = {
 
 function pendingApprovalBlock(approval: AgentPendingApprovalDto): ApprovalBlock {
   return {
-    kind: 'approval', id: approval.approvalId, approvalId: approval.approvalId,
+    kind: 'approval', id: approval.approvalId, approvalId: approval.approvalId, taskId: approval.taskId,
     title: approval.title, detail: approval.detail, approvalKind: approval.approvalKind,
     scope: approval.scope, sandboxed: approval.sandboxed, agent: approval.source.logicalAgentPath ?? 'agent',
     decisions: approval.availableDecisions, actionable: approval.actionable,
@@ -544,30 +548,36 @@ function askedWords(turns: TranscriptTurn[], approvalId: string): string | null 
   return null;
 }
 
+/** Half-written answers by request. A card goes away with its page or with its part of the log, and goes on from here when it is back. */
+const halfWritten = new Map<string, { chosen: Record<string, string[]>; typed: Record<string, string> }>();
+
 /**
  * A question Claude asked, as Slate's DecisionRequest in place of an allow over raw tool input: the question, on a task's own page why it
  * asks and what it did just before, its own options with the user's words as one more, then Send.
  */
-function QuestionView({ block, questions, allow, deny, suggestion, onDecide }: {
+function QuestionView({ block, questions, allow, deny, suggestion, sent, failure, onDecide }: {
   block: ApprovalBlock;
   questions: ApprovalQuestion[];
   allow: AgentApprovalDecision;
   deny: AgentApprovalDecision;
   suggestion: AssistantSuggestionDto | null;
-  onDecide?: ApprovalDecider;
+  sent: AgentApprovalDecision | null;
+  failure: string | null;
+  onDecide: (decision: AgentApprovalDecision, answers?: Record<string, string>) => void;
 }): React.JSX.Element {
-  const [chosen, setChosen] = useState<Record<string, string[]>>({});
-  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [chosen, setChosen] = useState<Record<string, string[]>>(halfWritten.get(block.approvalId)?.chosen ?? {});
+  const [typed, setTyped] = useState<Record<string, string>>(halfWritten.get(block.approvalId)?.typed ?? {});
   // A ChoiceGroup whose value is cleared shows its own last pick again, so words typed over a pick start a new group.
   const [cleared, setCleared] = useState<Record<string, number>>({});
   const answers = questionAnswers(questions, chosen, typed);
   const asking = React.useContext(Asking);
   // The Assistant's pick comes in while the card waits; it fills only a card the user has not started answering.
-  const touched = useRef(false);
+  const touched = useRef(halfWritten.has(block.approvalId));
   useEffect(() => {
     if (suggestion?.pick !== 'ANSWER' || touched.current) return;
     setChosen(Object.fromEntries(Object.entries(suggestion.answers).map(([question, label]) => [question, [label]])));
   }, [suggestion]);
+  useEffect(() => { if (touched.current) halfWritten.set(block.approvalId, { chosen, typed }); }, [block.approvalId, chosen, typed]);
   // On a one-answer question the typed answer is one more choice, so picking one clears the other.
   const pick = (question: ApprovalQuestion, label: string): void => {
     touched.current = true;
@@ -597,7 +607,7 @@ function QuestionView({ block, questions, allow, deny, suggestion, onDecide }: {
     const picked = chosen[question.question] ?? [];
     const own = typed[question.question] ?? '';
     return (
-      <div className="agt-ask__question" key={question.question}>
+      <div className="agt-ask__question" key={question.question} inert={sent !== null}>
         {!single && <p className="agt-ask__asked">
           {question.header !== '' && <span className="agt-ask__tag">{question.header}</span>}<span className="agt-ask__text">{question.question}</span>
         </p>}
@@ -634,10 +644,11 @@ function QuestionView({ block, questions, allow, deny, suggestion, onDecide }: {
         context={asking !== null && <QuestionContext log={asking.log}
           last={words === null ? undefined : { text: words, time: stepTime(block.at), dateTime: block.at }} />}
         actions={<>
-          <Button size="sm" type="button" disabled={questions.some((question) => answers[question.question] === undefined)}
-            aria-label={`Send answer: ${first.question}`} onClick={() => onDecide?.(block.approvalId, allow, answers)}>Send answer</Button>
-          <Button size="sm" variant="ghost" type="button" aria-label={`Dismiss question: ${first.question}`}
-            onClick={() => onDecide?.(block.approvalId, deny)}>Dismiss</Button>
+          <Button size="sm" type="button" pending={sent === allow} disabled={sent === deny || questions.some((question) => answers[question.question] === undefined)}
+            aria-label={`Send answer: ${first.question}`} onClick={() => onDecide(allow, answers)}>Send answer</Button>
+          <Button size="sm" variant="ghost" type="button" pending={sent === deny} disabled={sent === allow} aria-label={`Dismiss question: ${first.question}`}
+            onClick={() => onDecide(deny)}>Dismiss</Button>
+          <NotSent failure={failure} />
           <ApprovalTimeLeft approvalId={block.approvalId} />
         </>}>
         {questions.map(answer)}
@@ -654,6 +665,11 @@ function AssistantPick({ verb, because }: { verb: string; because: string }): Re
     <span className="agt-appr__pick-verb">{verb}</span>
     <span className="agt-appr__pick-why">{because}</span>
   </div>;
+}
+
+/** Why the last answer did not reach the agent, beside the buttons that send it again. */
+function NotSent({ failure }: { failure: string | null }): React.JSX.Element | null {
+  return failure === null ? null : <span className="agt-appr__failed" role="alert"><CircleAlert aria-hidden="true" /><span>{failure}</span></span>;
 }
 
 type WrongTarget = { approvalId: string } | { answerTurnId: string };
@@ -682,44 +698,101 @@ export function WrongDecision({ target }: { target: WrongTarget }): React.JSX.El
     onClick={() => mark(target)}>{WRONG_LABELS[state]}</button>;
 }
 
-function ApprovalView({ block, onDecide }: {
+/**
+ * An approval or a question, from the card that asks to the one line it becomes. The pressed button waits in its place and nothing else can
+ * be pressed. The line comes from the decision made here, so it is there with the reply, and the event that follows changes nothing.
+ */
+function ApprovalView({ block, onDecide }: { block: ApprovalBlock; onDecide?: ApprovalDecider }): React.JSX.Element {
+  const [answer, setAnswer] = useState<{ decision: AgentApprovalDecision; arrived: boolean } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const asking = React.useContext(Asking);
+  const decide = (decision: AgentApprovalDecision, answers?: Record<string, string>): void => {
+    if (onDecide === undefined) return;
+    setAnswer({ decision, arrived: false });
+    setFailure(null);
+    onDecide(block.approvalId, decision, answers).then(() => { halfWritten.delete(block.approvalId); setAnswer({ decision, arrived: true }); }, (cause: unknown) => {
+      setAnswer(null);
+      setFailure(unconfirmedRequest(cause) ? errorMessage(cause) : `Not sent. ${errorMessage(cause)}`);
+    });
+  };
+  // As the log says it, or as it was decided here until the log does.
+  const settled = block.outcome !== null && (answer === null || block.outcome !== SETTLED) ? block
+    : answer !== null && (answer.arrived || block.outcome !== null)
+      ? { ...block, outcome: answer.decision === 'DENY' ? 'DENIED' : 'ALLOWED', forTask: answer.decision === 'ALLOW_FOR_TASK' } : null;
+  // It ended before the answer was sent, such as when its time ran out. The words written for it go to the message box.
+  const missed = answer === null && block.outcome !== null && block.outcome !== SETTLED;
+  useEffect(() => {
+    const written = missed ? halfWritten.get(block.approvalId) : undefined;
+    if (written === undefined) return;
+    halfWritten.delete(block.approvalId);
+    const words = Object.values(written.typed).map(text => text.trim()).filter(text => text !== '').join('\n\n');
+    if (words !== '' && block.outcome !== 'ALLOWED') prepareAgentInput(block.taskId, words);
+  }, [block.approvalId, block.outcome, block.taskId, missed]);
+  // The card closes over its line as it was asked.
+  const card = useRef({ block, asking });
+  if (settled === null) card.current = { block, asking };
+  const [open, setOpen] = useState(settled === null);
+  if (settled === null && !open) setOpen(true);
+  return <div className={`agt-settle${open && settled !== null ? ' is-closing' : ''}`}>
+    {settled !== null && <SettledApproval block={settled} failure={settled.outcome === SETTLED ? failure : null} />}
+    {open && <Asking.Provider value={card.current.asking}>
+      <div className="agt-settle__card" inert={settled !== null} onAnimationEnd={event => { if (event.target === event.currentTarget) setOpen(false); }}>
+        <OpenApproval block={card.current.block} sent={answer?.decision ?? null} failure={failure} onDecide={decide} />
+      </div>
+    </Asking.Provider>}
+  </div>;
+}
+
+function SettledApproval({ block, failure }: {
   block: ApprovalBlock;
-  onDecide?: ApprovalDecider;
+  /** Why the answer given here did not count, until the log says how the request ended. */
+  failure: string | null;
+}): React.JSX.Element {
+  const questions = approvalQuestions(block);
+  const allowed = block.outcome === 'ALLOWED';
+  const decided = allowed && block.authorization?.ruleId === DECIDE_FOR_ME;
+  const outcome = decided && block.authorization != null
+    ? `Decided for you${block.authorization.reason == null ? '' : ` · ${block.authorization.reason}`}`
+    : allowed && block.authorization != null ? `Allowed under ${block.authorization.ruleName}`
+    : allowed && questions.length > 0 ? 'Answered'
+    : block.outcome === 'DENIED' && questions.length > 0 ? 'Dismissed'
+    : allowed && block.forTask ? 'Allowed for this task'
+      : OUTCOME_LABELS[block.outcome ?? ''] ?? block.outcome;
+  return (
+    <div className="agt-appr-done" role="group" aria-label={`Approval: ${block.title}`}>
+      {/* A denial is the user's own choice, so it isn't red. */}
+      <Glyph icon={allowed ? ShieldCheck : ShieldX} className={allowed ? 'is-ok' : 'is-pending'} />
+      <span>{outcome} —</span>
+      {/* The tool input is only readable as a question once it is one. */}
+      <span className={questions.length > 0 ? undefined : 'agt-mono'}>
+        {questions.length > 0 ? questions.map((question) => question.question).join(' ') : block.detail}
+      </span>
+      {decided && <WrongDecision target={{ approvalId: block.approvalId }} />}
+      <NotSent failure={failure} />
+    </div>
+  );
+}
+
+function OpenApproval({ block, sent, failure, onDecide }: {
+  block: ApprovalBlock;
+  /** The decision on its way. */
+  sent: AgentApprovalDecision | null;
+  failure: string | null;
+  onDecide: (decision: AgentApprovalDecision, answers?: Record<string, string>) => void;
 }): React.JSX.Element {
   const decisions = approvalDecisions(block);
   const questions = approvalQuestions(block);
-  const suggestion = useAssistantSuggestion(block.outcome === null && block.actionable ? block.approvalId : null);
-  if (block.outcome !== null) {
-    const allowed = block.outcome === 'ALLOWED';
-    const decided = allowed && block.authorization?.ruleId === DECIDE_FOR_ME;
-    const outcome = decided && block.authorization != null
-      ? `Decided for you${block.authorization.reason == null ? '' : ` · ${block.authorization.reason}`}`
-      : allowed && block.authorization != null ? `Allowed under ${block.authorization.ruleName}`
-      : allowed && questions.length > 0 ? 'Answered'
-      : allowed && block.forTask ? 'Allowed for this task'
-        : OUTCOME_LABELS[block.outcome] ?? block.outcome;
-    return (
-      <div className="agt-appr-done" role="group" aria-label={`Approval: ${block.title}`}>
-        {/* A denial is the user's own choice, so it isn't red. */}
-        <Glyph icon={allowed ? ShieldCheck : ShieldX} className={allowed ? 'is-ok' : 'is-pending'} />
-        <span>{outcome} —</span>
-        {/* The tool input is only readable as a question once it is one. */}
-        <span className={questions.length > 0 ? undefined : 'agt-mono'}>
-          {questions.length > 0 ? questions.map((question) => question.question).join(' ') : block.detail}
-        </span>
-        {decided && <WrongDecision target={{ approvalId: block.approvalId }} />}
-      </div>
-    );
-  }
+  const suggestion = useAssistantSuggestion(block.actionable ? block.approvalId : null);
   const allow = decisions.find((choice) => choice.decision === 'ALLOW');
   const deny = decisions.find((choice) => choice.decision === 'DENY');
   if (questions.length > 0 && allow !== undefined && deny !== undefined) {
-    return <QuestionView block={block} questions={questions} allow={allow.decision} deny={deny.decision} suggestion={suggestion} onDecide={onDecide} />;
+    return <QuestionView block={block} questions={questions} allow={allow.decision} deny={deny.decision} suggestion={suggestion} sent={sent} failure={failure} onDecide={onDecide} />;
   }
   const asked = block.approvalKind === 'TOOL' ? writeAsked(block) : null;
   if (asked !== null && allow !== undefined && deny !== undefined) {
-    return <WriteCard asked={asked} label={block.title} left={<ApprovalTimeLeft approvalId={block.approvalId} />} onAllow={() => onDecide?.(block.approvalId, allow.decision)}
-      onDeny={() => onDecide?.(block.approvalId, deny.decision)}>{suggestion?.pick === 'ALLOW' && <AssistantPick verb="Would allow" because={suggestion.because} />}</WriteCard>;
+    return <WriteCard asked={asked} label={block.title} left={<ApprovalTimeLeft approvalId={block.approvalId} />} sent={sent === null ? null : sent === allow.decision ? 'allow' : 'deny'}
+      failure={<NotSent failure={failure} />} onAllow={() => onDecide(allow.decision)} onDeny={() => onDecide(deny.decision)}>
+      {suggestion?.pick === 'ALLOW' && <AssistantPick verb="Would allow" because={suggestion.because} />}</WriteCard>;
   }
   return (
     <div className="agt-appr" role="group" aria-label={`Approval: ${block.title}`}>
@@ -745,16 +818,11 @@ function ApprovalView({ block, onDecide }: {
       {decisions.length > 0 && (
         <div className="agt-decisions">
           {decisions.map((choice) => (
-            <button
-              key={choice.offered}
-              type="button"
-              className={`agt-decision${choice.decision === 'ALLOW' ? ' is-allow' : choice.decision === 'DENY' ? ' is-deny' : ''}`}
-              aria-label={`${choice.label}: ${block.title}`}
-              onClick={() => onDecide?.(block.approvalId, choice.decision)}
-            >
-              {choice.label}
-            </button>
+            <Button key={choice.offered} type="button" variant={choice.decision === 'ALLOW' ? 'default' : 'outline'} className={choice.decision === 'DENY' ? 'text-destructive' : undefined}
+              aria-label={`${choice.label}: ${block.title}`} pending={sent === choice.decision} disabled={sent !== null && sent !== choice.decision}
+              onClick={() => onDecide(choice.decision)}>{choice.label}</Button>
           ))}
+          <NotSent failure={failure} />
         </div>
       )}
       {!block.actionable && <div className="agt-muted">Waiting on the provider</div>}
@@ -1273,6 +1341,16 @@ function pinBottom(container: HTMLElement, glide: React.RefObject<boolean>): voi
   }
   glide.current = false;
   container.scrollTop = container.scrollHeight;
+}
+
+/** Keeps what the durable approval reads have said; `open` names the requests of the latest one. */
+export function useApprovalReads(open: readonly string[]): ApprovalReads {
+  const named = useRef(new Set<string>());
+  return useMemo(() => {
+    const waiting = new Set(open), settled = new Set([...named.current].filter(id => !waiting.has(id)));
+    open.forEach(id => named.current.add(id));
+    return { waiting, settled };
+  }, [open]);
 }
 
 /** Of what opens so much has to be in sight, or it comes up. */

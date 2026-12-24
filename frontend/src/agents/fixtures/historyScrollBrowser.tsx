@@ -385,7 +385,7 @@ async function sentMessageGlidesToTop(): Promise<void> {
       state={state} models={[]} historyLoading={false} turnChoice={{ earlier: true }} onLoadHistory={() => {}}
       composer={composer} onSend={() => { dispatch({ type: 'message/sent', text: composer.read() }); composer.write(''); }}
       onSelectModel={() => {}} onCancel={() => {}} onComplete={() => {}}
-      onDecide={() => {}} onCompose={() => {}} onStopServer={() => {}} onMarkFailed={() => {}}
+      onDecide={async () => {}} onCompose={() => {}} onStopServer={() => {}} onMarkFailed={() => {}}
     />;
   }
   try {
@@ -557,7 +557,7 @@ async function trailingNoticeKeepsRequestAtTop(): Promise<void> {
     return <AgentConversation
       turns={projectTranscript(events)} durableTurns={{}} models={[]} now={Date.parse('2026-09-08T00:10:00Z')} scroll={scroll}
       connection="open" running activeTurn={null} waiting={false} activityChoice={{}} turnChoice={{ earlier: true, latest: true }}
-      onToggleTurn={() => {}} onToggleActivity={() => {}} onDecide={() => {}}
+      onToggleTurn={() => {}} onToggleActivity={() => {}} onDecide={async () => {}}
       transcriptFooter={working && <div className="agt-barrier">2 subagents are still working — Send, queued messages, and Complete unlock when every agent and command finishes.</div>}>
       <div />
     </AgentConversation>;
@@ -594,7 +594,7 @@ async function messagesFitConversationWidth(): Promise<void> {
     });
     return <AgentConversation turns={projectTranscript(events)} durableTurns={{}} models={[]} now={Date.parse('2026-09-08T00:10:00Z')}
       scroll={scroll} connection="open" running={false} activeTurn={null} waiting={false} activityChoice={{}} turnChoice={{ turn: true }}
-      onToggleTurn={() => {}} onToggleActivity={() => {}} onDecide={() => {}}><div /></AgentConversation>;
+      onToggleTurn={() => {}} onToggleActivity={() => {}} onDecide={async () => {}}><div /></AgentConversation>;
   }
   try {
     flushSync(() => root.render(<Conversation />));

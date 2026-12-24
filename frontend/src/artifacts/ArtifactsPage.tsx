@@ -16,7 +16,7 @@ import { ArrowLeft, BookOpen, Clock, FileText, Files, MessagesSquare, TriangleAl
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useFocusBreakSurface } from '../focus/background';
-import { AgentConversation, ConversationComposer, useConversationHistory, type ApprovalDecider, type ConversationHistory } from '../agents/AgentConversation';
+import { AgentConversation, ConversationComposer, useApprovalReads, useConversationHistory, type ApprovalDecider, type ConversationHistory } from '../agents/AgentConversation';
 import type { AgentEventEnvelope } from '../agents/events';
 import { messageArrived, type PendingMessage } from '../agents/model';
 import { addToDraft } from '../agents/pageBlocks';
@@ -39,6 +39,7 @@ const VIEW_POLL_MS = 1_000;
 const BUSY = 'Wait for';
 const NO_RECORDS = {};
 const MAX_EVENTS = 1000;
+const NO_QUESTIONS: string[] = [];
 
 // A conversation another page asked to show, which Artifacts opens the next time it shows that workspace, or at once if it is showing.
 let started: { workspaceId: string; id: string; view: ArtifactViewDto | null } | null = null;
@@ -214,8 +215,9 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
 
   const before = held.current?.beforeCursor ?? null;
   const after = held.current?.afterCursor ?? null;
+  const approvalReads = useApprovalReads(view?.questions ?? NO_QUESTIONS);
   const turns = useMemo(() => withApprovalAuthority(projectTranscript(events, null, {}, before === null, after === null),
-    new Set(view?.questions ?? [])), [events, before, after, view?.questions]);
+    approvalReads, after === null && working), [events, before, after, approvalReads, working]);
   const history: ConversationHistory = { before, after, loading,
     onLoad: direction => { void refresh(direction); }, onFollow: value => {
       const resumed = value && !following.current;
@@ -238,14 +240,15 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
   const making = working && pages.length === 0 && offer?.state === 'ACCEPTED';
   const since = events.findLast(event => event.type === 'user_message')?.occurredAt ?? view?.artifact.updatedAt ?? new Date().toISOString();
 
+  const adopt = (next: ArtifactViewDto): Promise<void> => {
+    took(next);
+    // A read started before the action may still hold the old log, even if the action finished its turn.
+    const inFlight = reading.current;
+    return inFlight === null ? refresh() : inFlight.promise.then(() => refresh());
+  };
   const act = (work: Promise<ArtifactViewDto>): Promise<void> => {
     setNotice(null);
-    return work.then(next => {
-      took(next);
-      // A read started before the action may still hold the old log, even if the action finished its turn.
-      const inFlight = reading.current;
-      return inFlight === null ? refresh() : inFlight.promise.then(() => refresh());
-    }, failure => {
+    return work.then(adopt, failure => {
       if (live.current) setNotice(errorMessage(failure));
       throw failure;
     });
@@ -265,9 +268,8 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
     });
   };
   const answer = (offerId: string, accept: boolean) => { act(window.bridge.answerArtifactOffer(workspaceId, artifactId, offerId, accept)).catch(() => {}); };
-  const decide: ApprovalDecider = (approvalId, decision, answers) => {
-    act(window.bridge.answerArtifactQuestion(workspaceId, artifactId, approvalId, decision !== 'DENY', answers ?? {})).catch(() => {});
-  };
+  const decide: ApprovalDecider = (approvalId, decision, answers) =>
+    window.bridge.answerArtifactQuestion(workspaceId, artifactId, approvalId, decision !== 'DENY', answers ?? {}).then(adopt);
   const stop = () => {
     setStoppingTurn(current?.turnId ?? null);
     window.bridge.stopArtifact(workspaceId, artifactId).catch(failure => { setStoppingTurn(null); setNotice(errorMessage(failure)); });

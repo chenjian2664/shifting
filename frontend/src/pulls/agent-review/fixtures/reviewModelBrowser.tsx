@@ -39,7 +39,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const [review, setReview] = useState({ ...initial, task: { ...initial.task, laneId: 'claude', laneLabel: 'Claude Code', selectionLaneId: 'claude', model: 'opus', effort: 'Max' } });
     return <ReviewActivity review={review} events={[]} turns={{}} models={providers.flatMap(provider => provider.models)} providers={providers}
       pendingApprovals={[]} now={Date.now()} composer="Keep my draft" busy={false}
-      onCompose={() => {}} onSend={() => {}} onSteer={() => {}} onQueue={() => {}} onStop={() => {}} onDecide={() => {}} onRemoveQueued={() => {}}
+      onCompose={() => {}} onSend={() => {}} onSteer={() => {}} onQueue={() => {}} onStop={() => {}} onDecide={async () => {}} onRemoveQueued={() => {}}
       onSelectModel={selection => {
         selections.push(selection);
         setReview(current => ({ ...current, task: { ...current.task, selectionLaneId: selection.laneId, model: selection.model, effort: selection.effort ?? '' } }));

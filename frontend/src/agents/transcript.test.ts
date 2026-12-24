@@ -684,11 +684,21 @@ describe('bounded transcript windows', () => {
     const request = fixtureEvents.find((entry) => entry.type === 'approval_requested');
     if (request === undefined) throw new Error('missing approval fixture');
     const child = { ...request, source: { ...request.source, providerThreadId: 'child', parentProviderThreadId: 'root' } };
-    const root = withApprovalAuthority(projectTranscript([request]), new Set());
-    const nested = withApprovalAuthority(projectTranscript([child], 'child'), new Set());
-    for (const turns of [root, nested]) expect(turns[0].blocks[0]).toMatchObject({ kind: 'approval', actionable: false, outcome: 'Resolution outside this history window' });
-    expect(withApprovalAuthority(projectTranscript([request]), new Set([request.payload.approvalId]))[0].blocks[0])
+    const reads = (...waiting: string[]) => ({ waiting: new Set(waiting), settled: new Set<string>() });
+    const root = withApprovalAuthority(projectTranscript([request]), reads(), false);
+    const nested = withApprovalAuthority(projectTranscript([child], 'child'), reads(), false);
+    for (const turns of [root, nested]) expect(turns[0].blocks[0]).toMatchObject({ kind: 'approval', actionable: false, outcome: 'Settled' });
+    expect(withApprovalAuthority(projectTranscript([request]), reads(request.payload.approvalId), false)[0].blocks[0])
       .toMatchObject({ actionable: true, outcome: null });
+  });
+
+  it('leaves a request to the log while its turn is at work, until a read that named it lets go of it', () => {
+    const request = fixtureEvents.find((entry) => entry.type === 'approval_requested');
+    if (request === undefined) throw new Error('missing approval fixture');
+    const [atWork] = projectTranscript([request]), older = { waiting: new Set<string>(), settled: new Set<string>() };
+    expect(withApprovalAuthority([atWork], older, true)[0].blocks[0]).toMatchObject({ actionable: true, outcome: null });
+    expect(withApprovalAuthority([atWork], { ...older, settled: new Set([request.payload.approvalId]) }, true)[0].blocks[0]).toMatchObject({ actionable: false, outcome: 'Settled' });
+    expect(withApprovalAuthority([{ ...atWork, endedAt: request.occurredAt }], older, true)[0].blocks[0]).toMatchObject({ actionable: false, outcome: 'Settled' });
   });
 
   it('does not infer a running child from an incomplete historical window', () => {

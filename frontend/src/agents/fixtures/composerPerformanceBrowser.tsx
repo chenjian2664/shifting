@@ -91,7 +91,7 @@ async function exercise(surface: 'task' | 'review', verifyCaching: boolean) {
         composer={composer} onCompose={composer.write} onSend={onSend} now={Date.parse('2026-09-06T16:05:00Z')} />
       : <ReviewActivity review={review} events={state.events} turns={state.turns} models={[]} pendingApprovals={approvals}
         now={Date.parse('2026-09-06T16:05:00Z')} composer={reviewDraft} busy={state.sending} pendingMessage={state.pendingMessage}
-        onCompose={setReviewDraft} onSend={onSend} onSteer={() => {}} onQueue={() => {}} onStop={() => {}} onDecide={() => {}} onRemoveQueued={() => {}} />;
+        onCompose={setReviewDraft} onSend={onSend} onSteer={() => {}} onQueue={() => {}} onStop={() => {}} onDecide={async () => {}} onRemoveQueued={() => {}} />;
   }
   try {
     flushSync(() => root.render(<Conversation />));
@@ -145,7 +145,7 @@ async function exercise(surface: 'task' | 'review', verifyCaching: boolean) {
     assert(host.querySelector('[aria-label="Allow once: Verify ordering"]') !== null, `${surface}: the new approval must be actionable`);
     flushSync(() => approve([]));
     await settle();
-    assert(host.querySelector('[aria-label="Allow once: Verify ordering"]') === null,
+    assert(host.querySelector('[aria-label="Allow once: Verify ordering"]')?.closest('[inert]') !== null,
       `${surface}: an approval removed from durable authority must stop being actionable`);
     payloadReads = 0;
     const ended = { ...latest, state: 'FAILED', endedAt: '2026-09-06T16:04:00Z' };

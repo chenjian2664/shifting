@@ -44,6 +44,7 @@ const block: ApprovalBlock = {
   kind: 'approval',
   id: 'block-1',
   approvalId: 'approval-1',
+  taskId: 'task-1',
   title: 'Allow Claude AskUserQuestion',
   detail: JSON.stringify(QUESTIONS),
   approvalKind: 'TOOL',
@@ -80,7 +81,7 @@ export async function mount(): Promise<void> {
       activityChoice={{}}
       agentLabels={{}}
       onToggleActivity={() => {}}
-      onDecide={(_approvalId, decision, answers) => { sent = { decision, answers }; }} />));
+      onDecide={async (_approvalId, decision, answers) => { sent = { decision, answers }; }} />));
   await settle();
   assert(options().length === 5, 'Every option of every question must be offered');
   assert(send().disabled, 'Nothing may be sent before the questions are answered');

@@ -26,7 +26,7 @@ const props: ComponentProps<typeof ReviewActivity> = {
   review: runningReviewFixture(), events: events.slice(0, 2), turns: {}, models: [],
   pendingApprovals: [], now: Date.parse('2026-09-06T16:04:00Z'), composer: '', busy: false,
   onCompose: () => {}, onSend: () => {}, onSteer: () => {}, onQueue: () => {}, onStop: () => {},
-  onDecide: () => {}, onRemoveQueued: () => {},
+  onDecide: async () => {}, onRemoveQueued: () => {},
 };
 const render = (overrides: Partial<typeof props> = {}) => renderToStaticMarkup(<ReviewActivity {...props} {...overrides} />);
 const liveLine = (overrides: Partial<typeof props> = {}) => render(overrides).match(/<div class="agt-live"[^]*?<\/div>/)?.[0];

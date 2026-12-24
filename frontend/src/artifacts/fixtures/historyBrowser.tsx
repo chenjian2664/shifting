@@ -196,7 +196,7 @@ async function approvalAuthority(): Promise<void> {
     older();
     await until(() => host.querySelector('[data-history-anchor="turn-876"]') !== null, 'The question request is loaded without its newer resolution');
     const historical = element('[aria-label="Approval: Already answered question"]', host);
-    assert(historical.textContent?.includes('Resolution outside this history window') === true && historical.querySelector('button') === null,
+    assert(historical.textContent?.startsWith('Settled —') === true && historical.querySelector('button') === null,
       'A resolved request stays non-actionable when its resolution is outside the retained history');
     assert(host.querySelector('[data-history-anchor="turn-1250"]') === null, 'The current question event is outside the retained history');
     assert(reads.length === 3 && reads[2].last === 4000, 'Approval authority does not require loading the rest of the event log');
@@ -385,7 +385,8 @@ async function answerDuringRead(): Promise<void> {
     await until(() => host.textContent?.includes('Answer 1') === true, 'The action reads again after the older request and loads the final answer');
     await settle();
     assert(Number(reads.length) === 3 && reads[1] === '3' && reads[2] === '3', 'An idle completed action gets exactly one subsequent event refresh');
-    assert(host.querySelector('[aria-label="Question: Which path?"]') === null, 'The completed question cannot be answered again');
+    assert(host.querySelector('[aria-label="Question: Which path?"]')?.closest('[inert]') !== null, 'The completed question cannot be answered again');
+    await until(() => host.querySelector('[aria-label="Question: Which path?"]') === null, 'The completed question closes');
   }
   finally { pendingRead?.resolve(); dispose(); timers.restore(); }
 }

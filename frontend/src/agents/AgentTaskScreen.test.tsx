@@ -1649,7 +1649,8 @@ describe('agent task detail', () => {
     const markup = body({ task: task('t-1', 'OPEN', 'x'), events: offered, connection: 'open' });
 
     // Drawn between Allow once and Deny as a plain button, the way the design draws it.
-    expect(markup).toMatch(/Allow once<\/button><button type="button" class="agt-decision" aria-label="Allow for this task: Run a command in this workspace">Allow for this task<\/button><button type="button" class="agt-decision is-deny"/);
+    expect([...markup.matchAll(/data-variant="(\w+)"[^>]*aria-label="([^:"]*): Run a command in this workspace"/g)].map(([, variant, label]) => `${label} ${variant}`))
+      .toEqual(['Allow once default', 'Allow for this task outline', 'Deny outline']);
     expect(markup).toContain('Allowed for this task —');
   });
 

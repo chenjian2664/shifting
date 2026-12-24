@@ -637,6 +637,129 @@ async function oldTurnsAreSimplyThere(): Promise<void> {
   finally { task.dispose(); }
 }
 
+async function answerCounts(): Promise<void> {
+  const task = await liveTask();
+  try {
+    task.begin(running(), 'Compare the two plans');
+    task.ask('question', QUESTION)();
+    // The list of open requests has not been read yet, and the log already says that this one is open.
+    let read = (): void => {};
+    const list = task.bridge.readAgentPendingApprovals;
+    task.bridge.readAgentPendingApprovals = async (...of) => { await new Promise<void>(resolve => { read = resolve; }); return list(...of); };
+    await task.open();
+    const card = () => element('.agt-ask', task.host), own = () => element<HTMLTextAreaElement>('textarea', card()), label = 'Send answer: Which limit?';
+    own().focus();
+    changeInput(own(), 'The smaller one');
+    task.bridge.readAgentPendingApprovals = list;
+    read();
+    await settle();
+    const field = own();
+    task.append('assistant_message', { text: 'The tests beside it finished.', messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.tell();
+    await until(() => task.host.textContent?.includes('The tests beside it finished.') === true, 'The agent should work on');
+    assert(own() === field && field.value === 'The smaller one' && document.activeElement === field, 'Another step of the agent should not touch a half-written answer');
+
+    const answer = task.hold('resolveAgentApproval'), height = card().getBoundingClientRect().height;
+    await press(button(label, card()));
+    await press(button(label, card()));
+    assert(answer.calls.length === 1 && button(label, card()).getAttribute('aria-busy') === 'true' && button('Dismiss question: Which limit?', card()).disabled, 'The pressed button should wait and take no second press');
+    assert(field.closest('[inert]') !== null && field.value === 'The smaller one' && Math.abs(card().getBoundingClientRect().height - height) <= 1, 'The card should keep its size and its words while it waits');
+    await answer.refuse('The task did not reply in time');
+    const failed = element('.agt-appr__failed', card());
+    assert(failed.textContent === 'Not sent. The task did not reply in time' && failed.parentElement?.contains(button(label, card())) === true, 'The reason should stand beside the buttons');
+    assert(field.closest('[inert]') === null && field.value === 'The smaller one' && !button('Dismiss question: Which limit?', card()).disabled, 'The words should still be there to send again');
+
+    await press(button(label, card()));
+    assert(task.host.querySelector('.agt-appr__failed') === null, 'A new try should take the old reason away');
+    await answer.answer();
+    const line = () => element('.agt-appr-done', task.host), closing = element('.agt-settle.is-closing > .agt-settle__card', task.host);
+    assert(line().textContent === 'Answered —Which limit?' && closing.inert, `The line should be there with the reply: ${line().textContent}`);
+    assert(element('.agt-turn__head', task.host).textContent?.includes('Working') === true && document.activeElement === task.box(), 'The turn should go on, and the keyboard should be in the box');
+    const [motion] = closing.getAnimations();
+    motion.pause();
+    motion.currentTime = 200;
+    assert(closing.getBoundingClientRect().height < height / 2, 'The room of the card should close over a moment');
+    motion.finish();
+    await until(() => task.host.querySelector('.agt-settle__card') === null, 'Only the line should be left');
+    task.append('approval_resolved', { approvalId: 'question', outcome: 'ALLOWED', forTask: false });
+    const kept = line();
+    await task.tell();
+    await until(() => line() === kept && kept.textContent === 'Answered —Which limit?', 'What the log says afterwards should change nothing');
+  }
+  finally { task.dispose(); }
+}
+
+async function lateAnswerGoesToTheBox(): Promise<void> {
+  const task = await liveTask(), elsewhere = document.createElement('input');
+  document.body.append(elsewhere);
+  // A window in front, as when someone writes in it.
+  await window.devtools('Emulation.setFocusEmulationEnabled', { enabled: true });
+  try {
+    task.begin(running(), 'Compare the two plans');
+    await task.open();
+    /** Writes an answer until the time to give it is over, with the keyboard in the field given. */
+    const runsOut = async (approvalId: string, words: string, keyboard: () => HTMLElement) => {
+      task.ask(approvalId, QUESTION)();
+      await task.tell();
+      await until(() => task.host.querySelector('.agt-settle:not(.is-closing) textarea') !== null, 'The question should come');
+      changeInput(element<HTMLTextAreaElement>('.agt-settle:not(.is-closing) textarea', task.host), words);
+      keyboard().focus();
+      const had = task.host.querySelectorAll('.agt-appr-done').length;
+      task.append('approval_resolved', { approvalId, outcome: 'EXPIRED', forTask: false });
+      await task.tell();
+      await until(() => task.host.querySelectorAll('.agt-appr-done').length === had + 1, 'It should end');
+      await settle();
+    };
+    await runsOut('first', 'The smaller one', () => element('.agt-settle:not(.is-closing) textarea', task.host));
+    assert(task.box().value === 'The smaller one' && document.activeElement === task.box(), `The words and the keyboard should go on in the box: "${task.box().value}", ${document.activeElement?.tagName}`);
+    await runsOut('second', 'And say why', () => elsewhere);
+    assert(task.box().value === 'The smaller one\n\nAnd say why' && document.activeElement === elsewhere, 'Someone who writes somewhere else should keep the keyboard');
+  }
+  finally {
+    await window.devtools('Emulation.setFocusEmulationEnabled', { enabled: false });
+    elsewhere.remove();
+    task.dispose();
+  }
+}
+
+async function denialIsNoFailure(): Promise<void> {
+  const task = await liveTask();
+  try {
+    task.begin(running(), 'Compare the two plans');
+    task.ask('command')();
+    await task.open();
+    const answer = task.hold('resolveAgentApproval'), box = task.box();
+    await press(button('Deny: Allow a command', task.host));
+    assert(['Allow once: Allow a command'].every(name => button(name, task.host).disabled), 'Nothing else should be pressed meanwhile');
+    // Someone who goes on writing keeps the keyboard where it is.
+    changeInput(box, 'And');
+    box.focus();
+    box.setSelectionRange(1, 1);
+    await reduceMotion(true);
+    await answer.answer();
+    const line = element('.agt-appr-done', task.host);
+    assert(line.textContent === 'Denied —mvn test' && line.querySelector('.is-failed') === null, `A denial is the user's own choice: ${line.textContent}`);
+    assert(document.activeElement === box && box.selectionStart === 1, 'The caret should stay in the words');
+    await until(() => task.host.querySelector('.agt-settle__card') === null, 'Without motion the card should go as well');
+
+    // Settled somewhere else while the page looked on: the refusal says so, and the log has the last word.
+    task.ask('second', { title: 'Allow a second command' })();
+    await task.tell();
+    await until(() => task.host.querySelector('[aria-label="Allow once: Allow a second command"]') !== null, 'The second request should show');
+    await press(button('Allow once: Allow a second command', task.host));
+    const list = task.bridge.readAgentPendingApprovals;
+    task.bridge.readAgentPendingApprovals = async () => [];
+    await answer.refuse('Approval was already resolved differently');
+    const last = () => [...task.host.querySelectorAll('.agt-appr-done')].at(-1)?.textContent;
+    await until(() => last() === 'Settled —mvn testNot sent. Approval was already resolved differently', `The reason should stay until the log says how it ended: ${last()}`);
+    task.bridge.readAgentPendingApprovals = list;
+    task.append('approval_resolved', { approvalId: 'second', outcome: 'DENIED', forTask: false });
+    await task.tell();
+    await until(() => last() === 'Denied —mvn test', 'It should end as it was decided there');
+  }
+  finally { await reduceMotion(false); task.dispose(); }
+}
+
 export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([
     ['keeps the keyboard in the box after Send and gives refused words back', sendKeepsTheKeyboard],
@@ -653,6 +776,9 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['lets what the agent got come in under the message without a jump', whatTheAgentGotArrives],
     ['opens the rest of what the agent got in front of the reader', whatTheAgentGotOpens],
     ['shows a turn that ended long ago as it is', oldTurnsAreSimplyThere],
+    ['keeps a half-written answer, sends it once and ends in one line', answerCounts],
+    ['denies without red, and leaves a request settled elsewhere to the log', denialIsNoFailure],
+    ['gives the words of an answer to the box when its time runs out', lateAnswerGoesToTheBox],
     ['answers a press on Stop at once and ends in one gray line', stopShowsAtThePress],
   ]);
 }

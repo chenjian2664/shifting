@@ -342,20 +342,9 @@ summary.agt-starting__line { cursor: pointer; }
 .agt-decisions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-3);
-}
-
-.agt-decision {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--background);
-  font-size: var(--ui-font-size);
-  font-weight: var(--font-weight-medium);
-  min-height: 32px;
-  color: var(--foreground);
-  padding: var(--space-1) var(--space-3);
-  cursor: pointer;
 }
 
 /* Bounded status text for assistive technology; streamed tokens never go through it. Heard, not seen. */
@@ -1640,17 +1629,25 @@ summary.agt-starting__line { cursor: pointer; }
   word-break: break-word;
 }
 
-.agt-decision.is-allow {
-  padding: var(--space-1) var(--space-3-5);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  border-color: var(--border);
+.agt-appr__failed {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--destructive);
+  font-size: var(--font-size-sm);
+  line-height: 16px;
+  animation: appear var(--fade-in);
 }
 
-.agt-decision.is-deny {
-  color: var(--destructive);
-  background: var(--background);
-}
+.agt-appr__failed > svg { width: 14px; height: 14px; flex: none; }
+
+/* The card fades, then its one line is there and the room the card took closes. The words never lie over each other. */
+.agt-settle.is-closing { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.agt-settle.is-closing > * { grid-area: 1 / 1; min-width: 0; }
+.agt-settle.is-closing > .agt-appr-done { animation: appear var(--fade-in) 50ms both; }
+.agt-settle.is-closing > .agt-settle__card { overflow: clip; interpolate-size: allow-keywords; animation: agt-card-closes var(--motion-move) both; }
+@keyframes agt-card-closes { from { height: auto; opacity: 1; } 36% { opacity: 0; } to { height: 0; opacity: 0; } }
 
 /* A question Claude asked, as Slate's DecisionRequest: each question's answers, then the user's own words. */
 .agt-ask__question {
@@ -1693,12 +1690,6 @@ summary.agt-starting__line { cursor: pointer; }
 
 .agt-ask .slate-qctx-say {
   white-space: pre-line;
-}
-
-.agt-decision:disabled {
-  background: var(--primary);
-  border-color: var(--border);
-  cursor: not-allowed;
 }
 
 .agt-appr-done {

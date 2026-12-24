@@ -84,7 +84,6 @@ function Chip({ handoff, now }: { handoff: SlackHandoffDto; now: number }) {
 /** The task's question that waits on the user, answered here through the task's own approval route. */
 function Waiting({ handoff, onAnswered }: { handoff: SlackHandoffDto; onAnswered: () => void }) {
   const [approval, setApproval] = useState<AgentPendingApprovalDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (handoff.turnId === null) return;
     let live = true;
@@ -95,11 +94,7 @@ function Waiting({ handoff, onAnswered }: { handoff: SlackHandoffDto; onAnswered
   if (approval === null) return null;
   return (
     <div className="slack-task__ask">
-      <PendingApprovalCard approval={approval} onDecide={(id, decision, answers) => {
-        setError(null);
-        window.bridge.resolveAgentApproval(id, decision, answers).then(onAnswered, cause => setError(errorMessage(cause)));
-      }} />
-      {error !== null && <p className="slack-reply-note is-error" role="alert">{error}</p>}
+      <PendingApprovalCard approval={approval} onDecide={(id, decision, answers) => window.bridge.resolveAgentApproval(id, decision, answers).then(onAnswered)} />
     </div>
   );
 }

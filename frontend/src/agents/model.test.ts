@@ -413,6 +413,7 @@ describe('projecting rows', () => {
   it('offers only the decisions the provider actually offered', () => {
     const open: ApprovalBlock = {
       kind: 'approval',
+      taskId: 'task-1',
       id: 'a',
       approvalId: 'ap-1',
       title: 't',

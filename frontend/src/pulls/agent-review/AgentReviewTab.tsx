@@ -21,7 +21,7 @@ import { flushSync } from 'react-dom';
 import { ThinComposer } from '../../Composer';
 import AddRepoModal from '../../AddRepoModal';
 import { ConfirmDialog } from '../../ConfirmDialog';
-import { PendingApprovalCard } from '../../agents/AgentConversation';
+import { PendingApprovalCard, type ApprovalDecider } from '../../agents/AgentConversation';
 import type { ReviewCardFocus, ReviewRequestTarget } from '../../agents/InstructionCard';
 import { ProviderAvatar } from '../../agents/ProviderIcon';
 import {
@@ -41,7 +41,6 @@ import { prepareAgentInput, usePreparedAgentInput } from '../../agents/preparedI
 import { useReviewCardFocus } from '../../agents/reviewCardNavigation';
 import { useNoticeSource } from '../../notices/useNoticeSource';
 import type {
-  AgentApprovalDecision,
   AgentPendingApprovalDto,
   AgentRuntimeStopImpactDto,
   Bridge,
@@ -509,8 +508,8 @@ export default function AgentReviewTab({
     }
     let live = true;
     void window.bridge.readAgentReviewApprovals(reviewId, taskId, activeTurnId)
-      .then(pending => { if (live) setApprovals(pending); })
-      .catch(() => { if (live) setApprovals([]); });
+      // What was open stays open while it can't be read again.
+      .then(pending => { if (live) setApprovals(pending); }, () => {});
     return () => { live = false; };
   }, [reviewId, taskId, activeTurnId, conversation.lastSequence, mode, pendingApprovals]);
 
@@ -605,6 +604,14 @@ export default function AgentReviewTab({
 
   const resume = () => applyReview(() => window.bridge.resumeAgentReview(review.id), 'prompt', 'resume');
   const stop = () => applyReview(() => window.bridge.stopAgentReview(review.id), 'update', 'stop');
+  // The card says itself why an answer did not get through; either way the review is read again.
+  const decide: ApprovalDecider = async (approvalId, decision, answers) => {
+    try {
+      await window.bridge.resolveAgentReviewApproval(review.id, approvalId, decision, answers);
+      recordReviewAttentionAction(review, 'update');
+    }
+    finally { void refresh(review.id).catch(() => {}); }
+  };
 
   const update = () => run_(async () => {
     const updated = await window.bridge.updateAgentReview(review.id);
@@ -940,13 +947,7 @@ export default function AgentReviewTab({
             if (review.activeTurn !== null) onReviewChange({ ...review, activeTurn: { ...review.activeTurn, cancellationRequestedAt: new Date().toISOString() } });
             void stop();
           }}
-          onDecide={(approvalId: string, decision: AgentApprovalDecision, answers?: Record<string, string>) => {
-            void run_(async () => {
-              await window.bridge.resolveAgentReviewApproval(review.id, approvalId, decision, answers);
-              recordReviewAttentionAction(review, 'update');
-              await refresh(review.id);
-            });
-          }}
+          onDecide={decide}
           onResumeQueue={() => { void applyReview(() => window.bridge.resumeAgentReviewQueue(review.id), 'prompt'); }}
           onRemoveQueued={queuedInputId => { void applyReview(() => window.bridge.removeAgentReviewQueued(review.id, queuedInputId), 'update'); }}
           onSteerQueued={queuedInputId => {
@@ -1047,11 +1048,7 @@ export default function AgentReviewTab({
                   <div className="sm-msg__body"><div className="sm-msg__who"><span>Reviewer asks</span></div>
                     The reviewer is waiting for your answer before it can go on.</div>
                 </div> : approvals.map(approval => <PendingApprovalCard key={approval.approvalId} approval={approval}
-                  onDecide={(approvalId, decision, answers) => { void run_(async () => {
-                    await window.bridge.resolveAgentReviewApproval(review.id, approvalId, decision, answers);
-                    recordReviewAttentionAction(review, 'update');
-                    await refresh(review.id);
-                  }); }} />)}
+                  onDecide={decide} />)}
                 {onOpenWorkspace !== undefined && <div className="sm-panel__foot">
                   <Button variant="outline" size="sm" type="button" className="sm-btn" onClick={onOpenWorkspace}>Open the reviewer’s conversation</Button>
                 </div>}

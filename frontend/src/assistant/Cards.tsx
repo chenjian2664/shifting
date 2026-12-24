@@ -990,7 +990,7 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
     <span className="assistant-receipt__text">{error ?? 'Request no longer pending'} · {heading(notice)}</span>
     <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={onOpen}>Open task</Button>
   </div>;
-  const resolve = (id: string, decision: Parameters<ApprovalDecider>[1], answers?: Parameters<ApprovalDecider>[2]): Promise<void> => {
+  const resolve: ApprovalDecider = (id, decision, answers) => {
     const resolved = (reviewId === null
       ? window.bridge.resolveAgentApproval(id, decision, answers)
       : window.bridge.resolveAgentReviewApproval(reviewId, id, decision, answers)).then(() => taskAnswered(taskId));
@@ -1039,7 +1039,7 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
         {single !== null && allow !== undefined
           ? <Choices options={single.options.map(option => ({ label: option.label, title: option.description || undefined }))} label={single.question}
             value={own === '' ? at : -1} recommended={Math.max(suggested, 0)} disabled={answering} who={small ? who : undefined} onChange={index => { setTyped(''); setChoice(index); }} />
-          : <div className="assistant-question-form"><PendingApprovalCard approval={approval} onDecide={decide} /></div>}
+          : <div className="assistant-question-form"><PendingApprovalCard approval={approval} onDecide={resolve} /></div>}
         {single !== null && suggested >= 0 && suggestion !== null && <EvidenceLine icon={Sparkle}>
           <RuleSource history={decideHistory(`Picked “${single.options[suggested].label}”; one click agrees`, suggestion.because)} />{suggestion.because}
         </EvidenceLine>}

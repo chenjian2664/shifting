@@ -18,19 +18,20 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { Pill } from '@shifting/ui/cards';
 import { plural, shortDate } from '@shifting/ui/displayText';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
-import { AgentConversation, ConversationComposer, useConversationHistory, type ConversationHistory } from '../agents/AgentConversation';
+import { AgentConversation, ConversationComposer, useApprovalReads, useConversationHistory, type ApprovalDecider, type ConversationHistory } from '../agents/AgentConversation';
 import TaskPaneDivider from '../agents/TaskPaneDivider';
 import TaskHeader from '../agents/TaskHeader';
 import { executionTitle } from '../agents/taskList';
 import { agentTaskReducer, historyBefore, initialAgentTaskState, startAgentConversationSession, unloadedTurnIds, type AgentTaskAction, type AgentTaskState } from '../agents/model';
 import { addToDraft } from '../agents/pageBlocks';
-import { projectTranscript, withApprovalAuthority, type TranscriptTurn } from '../agents/transcript';
+import { usePreparedAgentInput } from '../agents/preparedInput';
+import { projectTranscript, withApprovalAuthority, type ApprovalReads, type TranscriptTurn } from '../agents/transcript';
 import { mergePull } from '../assistant/pullActions';
 import { PullRequestChip } from '../pulls/PullRequestChip';
 import { useUsedName } from '../lastUsed';
 import { usePullRequestDetail } from '../pulls/usePullRequestDetail';
 import { errorMessage } from '../errorMessage';
-import type { AgentApprovalDecision, AgentPendingApprovalDto, AgentTurnDto, CherryPickExecution, CiAutofixRunDto, ModelOptionDto, PullRequestDetailDto } from '../types';
+import type { AgentPendingApprovalDto, AgentTurnDto, CherryPickExecution, CiAutofixRunDto, ModelOptionDto, PullRequestDetailDto } from '../types';
 import { useNow } from '../useNow';
 import { useResizablePane } from '../useResizablePane';
 import {
@@ -102,17 +103,18 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
   const taskIds = [execution.agentTaskId, ...rounds.map(round => round.agentTaskId)].filter((id): id is string => typeof id === 'string');
   const conversations = useTaskConversations(taskIds);
   const approvals = usePendingApprovals(conversations);
-  const pendingIds = useMemo(() => new Set(approvals.list.map(approval => approval.approvalId)), [approvals.list]);
-  const turns = useMemo(() => mergedTurns(Object.values(conversations), pendingIds), [conversations, pendingIds]);
+  const approvalReads = useApprovalReads(useMemo(() => approvals.list.map(approval => approval.approvalId), [approvals.list]));
+  const turns = useMemo(() => mergedTurns(Object.values(conversations), approvalReads), [conversations, approvalReads]);
   const events = useMemo(() => Object.values(conversations).flatMap(state => state.events), [conversations]);
   const durableTurns = useMemo<Record<string, AgentTurnDto>>(() => Object.assign({}, ...Object.values(conversations).map(state => state.turns)), [conversations]);
-  const running = Object.values(conversations).some(state => state.latestTurnId !== null && !state.latestTurnSettled);
+  const running = Object.values(conversations).some(atWork);
   const now = useNow(running);
   const scroll = useConversationHistory(events, turns.at(-1)?.endedAt, NO_HISTORY);
   const models = useModels(execution.workspaceId);
   const [activityChoice, setActivityChoice] = useState<Record<string, boolean>>({});
   const [turnChoice, setTurnChoice] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState('');
+  usePreparedAgentInput(execution.agentTaskId ?? null, text => setDraft(current => addToDraft(current, text)));
   /** A message is on its way. The agent reads it between steps, so it waits with the others from the click on. */
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -160,10 +162,9 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
       await pull.refresh();
     });
   };
-  const decide = (approvalId: string, decision: AgentApprovalDecision, answers?: Record<string, string>): void => {
-    void window.bridge.resolveAgentApproval(approvalId, decision, answers)
-      .then(() => approvals.refresh(), failure => setNotice(errorMessage(failure)));
-  };
+  // Read again after a failure too: it may have been settled somewhere else.
+  const decide: ApprovalDecider = (approvalId, decision, answers) =>
+    window.bridge.resolveAgentApproval(approvalId, decision, answers).then(() => {}).finally(approvals.refresh);
 
   useUsedName(`cherry:${execution.executionId}`, { type: 'TASK', title: shortTitle(execution), repo: execution.repository, reasonLabel: 'Backport' });
   const status = cherryPickStatus(execution, rounds);
@@ -635,7 +636,7 @@ function usePendingApprovals(states: Record<string, AgentTaskState>): { list: Ag
   const [list, setList] = useState<AgentPendingApprovalDto[]>([]);
   const [revision, setRevision] = useState(0);
   const live = Object.entries(states)
-    .filter(([, state]) => state.latestTurnId !== null && !state.latestTurnSettled)
+    .filter(([, state]) => atWork(state))
     .map(([taskId, state]) => `${taskId}:${state.latestTurnId}`)
     .join(',');
   useEffect(() => {
@@ -673,9 +674,11 @@ function turnTime(turn: TranscriptTurn): string {
   return turn.startedAt ?? turn.users[0]?.at ?? '';
 }
 
-function mergedTurns(states: AgentTaskState[], pending: ReadonlySet<string>): TranscriptTurn[] {
+const atWork = (state: AgentTaskState): boolean => state.latestTurnId !== null && !state.latestTurnSettled;
+
+function mergedTurns(states: AgentTaskState[], reads: ApprovalReads): TranscriptTurn[] {
   return states
-    .flatMap(state => withApprovalAuthority(projectTranscript(state.events, null, state.turns, historyBefore(state) === null, true), pending))
+    .flatMap(state => withApprovalAuthority(projectTranscript(state.events, null, state.turns, historyBefore(state) === null, true), reads, atWork(state)))
     .sort((left, right) => turnTime(left).localeCompare(turnTime(right)));
 }
 

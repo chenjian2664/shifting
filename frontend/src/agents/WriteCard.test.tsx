@@ -19,7 +19,7 @@ import { writeAsked } from './WriteCard';
 
 const COMMENT = 'DEMO-7 · https://demo.example/browse/DEMO-7 as Dan Demo\n\nThe app stops at 10 MB, not the proxy.\n\nThe fix reads the limit from the settings.';
 
-const html = (title: string, detail: string, approvalKind = 'TOOL'): string => renderToStaticMarkup(<PendingApprovalCard onDecide={() => {}} approval={{ approvalId: 'approval-1', taskId: 'task-1', turnId: 'turn-1',
+const html = (title: string, detail: string, approvalKind = 'TOOL'): string => renderToStaticMarkup(<PendingApprovalCard onDecide={async () => {}} approval={{ approvalId: 'approval-1', taskId: 'task-1', turnId: 'turn-1',
   source: { logicalAgentPath: null } as AgentPendingApprovalDto['source'], occurredAt: '2026-12-25T10:00:00Z', expiresAt: '2026-12-25T10:30:00Z', title, detail, approvalKind, scope: [], sandboxed: true,
   availableDecisions: ['ALLOW_ONCE', 'DENY'], actionable: true }} />);
 

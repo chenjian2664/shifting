@@ -256,7 +256,7 @@ answer('a1', 't2', 'Then the read path.');
 conversations.a1.view.offers.push({ id: 'o1', turnId: 't2', title: 'Deletes on read', covers: 'How a scan skips rows named by position deletes.', state: 'SHOWN' });
 done('a1', 't2');
 const offered = await until(() => inApp("document.querySelectorAll('.agt-turn')[1]?.querySelector('.artifacts-offer')?.textContent ?? ''"), 'the offer under its turn');
-const questionClosed = await inApp("!document.querySelector('[aria-label=\\"Send answer: Which path?\\"]')");
+const questionClosed = await until(() => inApp("!document.querySelector('[aria-label=\\"Send answer: Which path?\\"]')"), 'the question to close');
 await capture('offer');
 
 await press('Make the page');

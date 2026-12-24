@@ -99,6 +99,7 @@ export type ApprovalBlock = {
   kind: 'approval';
   id: string;
   approvalId: string;
+  taskId: string;
   title: string;
   detail: string;
   approvalKind: string;
@@ -434,6 +435,7 @@ class TurnBuilder {
           kind: 'approval',
           id: event.eventId,
           approvalId: event.payload.approvalId,
+          taskId: event.taskId,
           title: event.payload.title,
           detail: event.payload.detail,
           approvalKind: event.payload.approvalKind,
@@ -659,11 +661,20 @@ export function projectTranscript(
   });
 }
 
-/** A loaded request is actionable only while the current durable approval read still names it. */
-export function withApprovalAuthority(turns: TranscriptTurn[], pending: ReadonlySet<string>): TranscriptTurn[] {
+/** What the durable approval reads have said so far: the requests that wait now, and the ones they have let go of. */
+export type ApprovalReads = { waiting: ReadonlySet<string>; settled: ReadonlySet<string> };
+
+/** What a request is called that is settled while the loaded log does not say how: that line is on its way, or in a part that is not loaded. */
+export const SETTLED = 'Settled';
+
+/**
+ * A loaded request can be answered only while the current durable approval read still names it. In a turn at work at the live end that read
+ * can be older than the request, so one it has never named is as open as the log says.
+ */
+export function withApprovalAuthority(turns: TranscriptTurn[], { waiting, settled }: ApprovalReads, live: boolean): TranscriptTurn[] {
   return turns.map((turn) => ({ ...turn, blocks: turn.blocks.map((block) =>
-    block.kind !== 'approval' || block.outcome !== null || pending.has(block.approvalId) ? block
-      : { ...block, actionable: false, outcome: 'Resolution outside this history window' },
+    block.kind !== 'approval' || block.outcome !== null || waiting.has(block.approvalId) || (live && turn.endedAt === null && !settled.has(block.approvalId)) ? block
+      : { ...block, actionable: false, outcome: SETTLED },
   ) }));
 }
 

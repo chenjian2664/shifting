@@ -33,6 +33,7 @@ import {
   ConversationQueue,
   modelName,
   serviceTierName,
+  useApprovalReads,
   useConversationHistory,
   type ApprovalDecider,
   type AttachmentPreview,
@@ -378,15 +379,15 @@ export function AgentTaskBody({
   });
   const { following, followSend, loadHistory } = scroll;
   useNoticeSource(state.task?.id ?? null);
-  const pendingIds = useMemo(() => new Set(pendingApprovals?.map((approval) => approval.approvalId) ?? []), [pendingApprovals]);
+  const approvalReads = useApprovalReads(useMemo(() => pendingApprovals?.map((approval) => approval.approvalId) ?? [], [pendingApprovals]));
   const atLatest = after === null && (following || (state.events.at(-1)?.sequence ?? 0) >= state.lastSequence);
   const hasHistoryPages = state.historyPages.length > 0;
+  const terminalTask = state.task !== null && state.task.state !== 'OPEN';
   const project = useCallback((threadId: string | null): TranscriptTurn[] => {
     const projected = projectTranscript(state.events, threadId, state.turns, before === null, atLatest);
-    return hasHistoryPages ? withApprovalAuthority(projected, pendingIds) : projected;
-  }, [state.events, state.turns, before, atLatest, hasHistoryPages, pendingIds]);
+    return hasHistoryPages ? withApprovalAuthority(projected, approvalReads, after === null && !terminalTask) : projected;
+  }, [state.events, state.turns, before, after, atLatest, hasHistoryPages, approvalReads, terminalTask]);
   const projectedTurns = useMemo(() => project(null), [project]);
-  const terminalTask = state.task !== null && state.task.state !== 'OPEN';
   const turns = useMemo(() => projectedTurns.map((turn, index) => (
     terminalTask && index === projectedTurns.length - 1
       ? settleFinalTurn(turn, state.task?.terminalAt ?? null, state.task?.state === 'COMPLETED')
@@ -441,7 +442,7 @@ export function AgentTaskBody({
   // Shown only on the composer's automation chip: the stopped step turns red and its hover says why.
   const automationFailure = !automationActive && state.developmentProgress?.message.startsWith('Automation stopped.') ? state.developmentProgress.message : null;
   const terminal = status === 'completed' || status === 'failed';
-  const waiting = state.historyPages.length > 0 ? (pendingApprovals?.length ?? 0) > 0
+  const waiting = pendingApprovals !== null ? pendingApprovals.length > 0
     : turns.some((turn) => turn.blocks.some((block) => block.kind === 'approval' && block.actionable && block.outcome === null));
   // Read only while something waits on the user, so a running turn's every event does not project the log again.
   const asking = useMemo(() => ({ who: 'Dev agent', log: waiting ? taskLog(state.events).map(contextLine) : [] }), [waiting, state.events]);
