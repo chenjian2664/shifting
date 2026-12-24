@@ -186,7 +186,8 @@ export type RemoteBridge = {
 };
 
 export const HOST = /^[a-z0-9.-]+(:[0-9]{1,5})?$/;
-export const FINGERPRINT = /^[0-9A-F]{4}-[0-9A-F]{4}$/;
+/** The start of the SHA-256 of a private server's key, 80 bits of it, as its setup line names it. */
+export const FINGERPRINT = /^[0-9A-F]{4}(-[0-9A-F]{4}){4}$/;
 export const CODE = /^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}$/;
 export const EMAIL = /^[^@\s]+@[^@\s]+$/;
 /** GitHub's usernames: letters, digits and hyphens, at most 39, not starting with a hyphen. */
@@ -194,9 +195,9 @@ export const GITHUB_LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 export const MAC_NAME = /^[^\p{Cc}]{1,64}$/u;
 
 /**
- * What people paste: an address as an admin shares it, `shifting.example.com` or `10.0.4.20 · 7F3A-91C2`; the setup line a new
- * server prints, which adds `/ABCD-EFGH-JKLM-NPQR`; or an invite link, `shifting://join?server=…&key=7F3A-91C2&invite=…`. A private
- * address needs its fingerprint; this Mac's own address may go without.
+ * What people paste: an address as an admin shares it, `shifting.example.com` or `10.0.4.20 · 7F3A-91C2-0D5E-B846-21AC`; the
+ * setup line a new server prints, which adds `/ABCD-EFGH-JKLM-NPQR`; or an invite link, `shifting://join?server=…&key=…&invite=…`. A
+ * private address needs its fingerprint; this Mac's own address may go without.
  */
 export function parseAddress(text: string): { host: string; fingerprint?: string; code?: string } | null {
   const trimmed = text.trim();
@@ -205,7 +206,7 @@ export function parseAddress(text: string): { host: string; fingerprint?: string
     const query = new URLSearchParams(trimmed.slice(trimmed.indexOf('?') + 1));
     parts = [query.get('server'), query.get('key'), query.get('invite')];
   } else {
-    const match = /^([^\s·/]+)(?:\s*·\s*|\s+)?([0-9a-f]{4}-[0-9a-f]{4})?(?:\/(\S+))?$/i.exec(trimmed);
+    const match = /^([^\s·/]+)(?:\s*·\s*|\s+)?([0-9a-f]{4}(?:-[0-9a-f]{4}){4})?(?:\/(\S+))?$/i.exec(trimmed);
     if (match === null) return null;
     parts = match.slice(1);
   }

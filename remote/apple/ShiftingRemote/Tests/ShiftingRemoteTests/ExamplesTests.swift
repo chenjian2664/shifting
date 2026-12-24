@@ -99,8 +99,9 @@ private struct Devices: Decodable {
 @Test func aMacsServerAddressOpensOnlyWithItsKeyAndNamesAServerToPin() throws {
   let mac = DeviceIdentity()
   let macKey = try mac.publicIdentity.publicKey
-  let whole = "7F3A91C2" + String(repeating: "AB", count: 28)
-  for pin in [nil, "7F3A91C2", whole] {
+  let fingerprint = "7F3A91C20D5EB84621AC"
+  let whole = fingerprint + String(repeating: "AB", count: 22)
+  for pin in [nil, fingerprint, whole] {
     let note = ServerAddress(macID: mac.id, host: "10.0.4.20:8443", pin: pin, issuedAt: 1000, expiresAt: 1000 + ServerAddress.maximumLifetime)
     #expect(try ServerAddress.open(note.signed(by: mac), macPublicKey: macKey) == note)
   }

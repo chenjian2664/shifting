@@ -223,7 +223,7 @@ struct CompanionSyncServiceTests {
     let store = f.store()
     let claim = try await f.pair(service, store: store)
     try await f.publish(claim: claim)
-    let address = ServerAddress(macID: f.mac.id, host: "10.0.4.20:8443", pin: "7F3A91C2", issuedAt: f.now, expiresAt: f.now + 86_400_000)
+    let address = ServerAddress(macID: f.mac.id, host: "10.0.4.20:8443", pin: "7F3A91C20D5EB84621AC", issuedAt: f.now, expiresAt: f.now + 86_400_000)
     func name(_ address: ServerAddress, signer: DeviceIdentity) async throws {
       try await f.cloud.set(CloudDocument(key: CloudDocument.key(.remoteServer, id: f.mac.id), kind: .remoteServer, macID: f.mac.id,
                                           expiresAt: Date(milliseconds: address.expiresAt), payload: address.signed(by: signer).encoded()))

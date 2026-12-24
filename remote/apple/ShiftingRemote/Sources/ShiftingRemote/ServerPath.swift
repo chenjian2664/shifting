@@ -211,7 +211,8 @@ public final class ServerPath {
 
   public func status() -> HelperServerStatus? {
     guard let settings else { return nil }
-    let fingerprint = settings.pin.map { "\($0.prefix(4))-\($0.dropFirst(4).prefix(4))".uppercased() }
+    // Of the key's hash as much as the setup line has, four characters at a time.
+    let fingerprint = settings.pin.map { pin in stride(from: 0, to: 20, by: 4).map { String(pin.dropFirst($0).prefix(4)) }.joined(separator: "-").uppercased() }
     let joining: String? = switch settings.join {
     case .code: "code"
     case .ask: "ask"

@@ -1105,9 +1105,10 @@ private final class Household {
 
 @Test func aPrivateAddressPinsTheWholeHashAndAnotherKeyIsFinal() async throws {
   let sockets = Sockets()
-  let whole = "7F3A91C2" + String(repeating: "AB", count: 28)
+  let start = "7F3A91C20D5EB84621AC"
+  let whole = start + String(repeating: "AB", count: 22)
   let link = ServerLink(host: "10.0.4.20", identity: DeviceIdentity(), isMac: true, sealing: [SealingKeyPair(key: .init(), createdAt: .now)],
-                        pin: "7F3A91C2", socket: { sockets.make($0, $1) })
+                        pin: start, socket: { sockets.make($0, $1) })
   link.start()
   try await eventually { sockets.all.count == 1 }
   sockets.all[0].serverKey = whole
@@ -1116,8 +1117,8 @@ private final class Household {
 
   sockets.all[0].end(code: 1006)
   try await eventually { sockets.all.count == 2 }
-  #expect(sockets.pins == ["7F3A91C2", whole])
-  sockets.all[1].serverKey = "7F3A91C2" + String(repeating: "CD", count: 28)
+  #expect(sockets.pins == [start, whole])
+  sockets.all[1].serverKey = start + String(repeating: "CD", count: 22)
   sockets.all[1].end(code: 1006)
   try await eventually { link.currentState == .wrongKey }
   try await Task.sleep(for: .milliseconds(800))

@@ -121,7 +121,7 @@ public struct HelperRequest: Decodable, Sendable {
   }
 
   static func isFingerprint(_ fingerprint: String) -> Bool {
-    fingerprint.range(of: #"^[0-9A-F]{4}-[0-9A-F]{4}$"#, options: .regularExpression) != nil
+    fingerprint.range(of: #"^[0-9A-F]{4}(-[0-9A-F]{4}){4}$"#, options: .regularExpression) != nil
   }
 
   /// A device's name, as the server takes it.
@@ -610,7 +610,7 @@ public struct HelperServerStatus: Encodable, Equatable, Sendable {
   }
 
   public let host: String
-  /// `7F3A-91C2`, for a private address.
+  /// `7F3A-91C2-0D5E-B846-21AC`, for a private address.
   public let fingerprint: String?
   /// The hash of that server's key in hex, whole once it answered: files go to it beside this connection, held to the same key.
   public var key: String?

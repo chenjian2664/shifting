@@ -136,7 +136,7 @@ public struct ServerAddress: Codable, Equatable, Sendable {
   public let version: Int
   public let macID: UUID
   public let host: String
-  /// The SHA-256 of the server's TLS key in hex, or a fingerprint's first 8 characters of it; none for a public certificate.
+  /// The SHA-256 of the server's TLS key in hex, or a fingerprint's first 20 characters of it; none for a public certificate.
   public let pin: String?
   /// Known once the Mac joined; a phone trusts a task host of the account only through it.
   public let root: ServerLink.Root?
@@ -164,7 +164,7 @@ public struct ServerAddress: Codable, Equatable, Sendable {
     guard note.version == 1 else { throw PairingError.unsupportedVersion }
     guard note.issuedAt >= 0, note.expiresAt > note.issuedAt, note.expiresAt - note.issuedAt <= maximumLifetime, note.host.utf8.count <= 253,
           note.host.range(of: #"^[a-z0-9.-]+(:[0-9]{1,5})?$"#, options: .regularExpression) != nil,
-          note.pin.map({ $0.range(of: #"^[0-9A-F]{8}([0-9A-F]{56})?$"#, options: .regularExpression) != nil }) ?? true,
+          note.pin.map({ $0.range(of: #"^[0-9A-F]{20}([0-9A-F]{44})?$"#, options: .regularExpression) != nil }) ?? true,
           (note.flow?.chosenAt ?? 1) > 0
     else { throw PairingError.invalidData }
     return note

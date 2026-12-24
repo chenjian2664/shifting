@@ -441,7 +441,7 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
       </form>;
     }
     else {
-      const addressNote = note === 'address' ? 'Enter the server’s address, like shifting.example.com or 10.0.4.20 · 7F3A-91C2.' : wrongKey;
+      const addressNote = note === 'address' ? 'Enter the server’s address, like shifting.example.com or 10.0.4.20 · 7F3A-91C2-0D5E-B846-21AC.' : wrongKey;
       const emailNote = note === 'email' ? 'Enter your email, like you@example.com.' : null;
       body = <form noValidate onSubmit={event => { event.preventDefault(); ask(); }}>
         <SettingsCard footer={<Foot>

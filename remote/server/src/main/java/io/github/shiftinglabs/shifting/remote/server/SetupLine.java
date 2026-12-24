@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.remote.server;
 
+import com.google.common.base.Joiner;
+import com.google.common.base.Splitter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -33,8 +35,9 @@ import static java.util.Objects.requireNonNull;
 /**
  * The setup line the first admin's Mac takes, as {@code shifting.example.com/ABCD-EFGH-JKLM-NPQR}, and the link an invite sends,
  * as {@code shifting://join?server=shifting.example.com&invite=ABCD-EFGH-JKLM-NPQR}. A server on a private address serves TLS
- * with its own key instead of a public certificate, so both carry that key's fingerprint, as {@code 10.0.4.20 · 7F3A-91C2} in a
- * line and {@code key=7F3A-91C2} in a link, which a device checks on first contact.
+ * with its own key instead of a public certificate, so both carry that key's fingerprint, as
+ * {@code 10.0.4.20 · 7F3A-91C2-0D5E-B846-21AC} in a line and {@code key=7F3A-91C2-0D5E-B846-21AC} in a link, which a device checks on first
+ * contact.
  */
 @Component
 public class SetupLine
@@ -70,9 +73,8 @@ public class SetupLine
     }
 
     /**
-     * The first four bytes of the SHA-256 of the server certificate's public key, as {@code 7F3A-91C2}.
-     * ponytail: 32 bits guard only a Mac's first contact, after which it pins the whole hash; show more of it if first contacts
-     * on hostile networks matter.
+     * The first ten bytes of the SHA-256 of the server certificate's public key, as {@code 7F3A-91C2-0D5E-B846-21AC}: as many as a code has, so
+     * nobody on the way makes keys until one matches.
      */
     static String fingerprint(Path keyStore, String password, String type)
     {
@@ -82,8 +84,8 @@ public class SetupLine
             for (String alias : Collections.list(store.aliases())) {
                 Certificate certificate = store.getCertificate(alias);
                 if (certificate != null) {
-                    String hex = HexFormat.of().withUpperCase().formatHex(MessageDigest.getInstance("SHA-256").digest(certificate.getPublicKey().getEncoded()), 0, 4);
-                    return hex.substring(0, 4) + "-" + hex.substring(4);
+                    String hex = HexFormat.of().withUpperCase().formatHex(MessageDigest.getInstance("SHA-256").digest(certificate.getPublicKey().getEncoded()), 0, 10);
+                    return Joiner.on('-').join(Splitter.fixedLength(4).split(hex));
                 }
             }
             throw new IllegalStateException("The server's key store holds no certificate: " + keyStore);

@@ -67,11 +67,11 @@ it('joins with an invite or a setup line, or adds this Mac to an account it has'
   // A code that stopped being good between checking and joining says so where it was pasted.
   expect(page({ ...base, email: '', joining: 'code', state: 'refused', closeCode: 4403 }))
     .toContain('Invite or setup line That invite or setup line isn’t good any more. Ask an admin for a new one.');
-  expect(page({ ...base, host: '10.0.4.20', fingerprint: '7F3A-91C2', joining: 'code', state: 'wrongKey' }))
-    .toContain('Invite or setup line The server at 10.0.4.20 isn’t 7F3A-91C2. Check the address with your admin.');
+  expect(page({ ...base, host: '10.0.4.20', fingerprint: '7F3A-91C2-0D5E-B846-21AC', joining: 'code', state: 'wrongKey' }))
+    .toContain('Invite or setup line The server at 10.0.4.20 isn’t 7F3A-91C2-0D5E-B846-21AC. Check the address with your admin.');
   // Asking as a next device goes back to its own form, the address and email filled to correct.
-  expect(page({ ...base, host: '10.0.4.20', fingerprint: '7F3A-91C2', joining: 'ask', state: 'wrongKey' }))
-    .toContain('Server address The server at 10.0.4.20 isn’t 7F3A-91C2. Check the address with your admin. Your email The email you joined with. '
+  expect(page({ ...base, host: '10.0.4.20', fingerprint: '7F3A-91C2-0D5E-B846-21AC', joining: 'ask', state: 'wrongKey' }))
+    .toContain('Server address The server at 10.0.4.20 isn’t 7F3A-91C2-0D5E-B846-21AC. Check the address with your admin. Your email The email you joined with. '
       + 'A device already in your account approves this Mac. Nobody else can. Join with an invite instead Continue');
 });
 

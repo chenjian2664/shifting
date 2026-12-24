@@ -105,9 +105,9 @@ private actor Answers {
   func operation(_ name: String, _ payload: String? = nil) throws -> HelperRequest.Operation {
     try decode(#"{"id":"\#(UUID())","operation":"\#(name)""# + (payload.map { #","payload":\#($0)}"# } ?? "}"))
   }
-  let joining = #"{"host":"10.0.4.20","fingerprint":"7F3A-91C2","code":"ABCD-EFGH-JKLM-NPQR","name":"Studio Mac"}"#
+  let joining = #"{"host":"10.0.4.20","fingerprint":"7F3A-91C2-0D5E-B846-21AC","code":"ABCD-EFGH-JKLM-NPQR","name":"Studio Mac"}"#
   guard case let .configureServer(host, fingerprint, code, email, name) = try operation("configureServer", joining) else { throw HelperError.invalidRequest }
-  #expect(host == "10.0.4.20" && fingerprint == "7F3A-91C2" && code == "ABCD-EFGH-JKLM-NPQR" && email == nil && name == "Studio Mac")
+  #expect(host == "10.0.4.20" && fingerprint == "7F3A-91C2-0D5E-B846-21AC" && code == "ABCD-EFGH-JKLM-NPQR" && email == nil && name == "Studio Mac")
   let device = UUID()
   guard case .configureServer("localhost:8443", nil, nil, "jane@example.com", "Jane’s MacBook Pro") =
     try operation("configureServer", #"{"host":"localhost:8443","email":"jane@example.com","name":"Jane’s MacBook Pro"}"#),
@@ -135,7 +135,8 @@ private actor Answers {
   for payload in [#"{"host":"Shifting.Example.com","email":"a@b","name":"Mac"}"#, #"{"email":"a@b"}"#, #"{"host":"a.example","name":"Mac"}"#,
                   #"{"host":"a.example","email":"a.b","name":"Mac"}"#, #"{"host":"a.example","email":"a@b","name":" "}"#,
                   #"{"host":"a.example","name":"Mac","code":"ABCD-EFGH-JKLM-NPQ1"}"#,
-                  #"{"host":"a.example","email":"a@b","name":"Mac","fingerprint":"7f3a-91c2"}"#, #"{"fingerprint":"7F3A-91C2"}"#,
+                  #"{"host":"a.example","email":"a@b","name":"Mac","fingerprint":"7f3a-91c2-0d5e-b846-21ac"}"#, #"{"fingerprint":"7F3A-91C2-0D5E-B846-21AC"}"#,
+                  #"{"host":"a.example","email":"a@b","name":"Mac","fingerprint":"7F3A-91C2"}"#,
                   #"{"host":"a.example","email":"a@b","name":"Mac","more":1}"#]
   {
     #expect(throws: (any Error).self) { try operation("configureServer", payload) }

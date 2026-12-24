@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.remote.server;
 
+import com.google.common.base.Joiner;
+import com.google.common.base.Splitter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -46,7 +48,7 @@ class TestSetupLine
             loaded.load(in, "shifting".toCharArray());
         }
         String hex = HexFormat.of().withUpperCase().formatHex(MessageDigest.getInstance("SHA-256").digest(loaded.getCertificate("server").getPublicKey().getEncoded()));
-        String address = "10.0.4.20 · " + hex.substring(0, 4) + "-" + hex.substring(4, 8);
+        String address = "10.0.4.20 · " + Joiner.on('-').join(Splitter.fixedLength(4).split(hex.substring(0, 20)));
 
         Duration second = Duration.ofSeconds(1);
         RemoteServerProperties properties = new RemoteServerProperties("10.0.4.20", "", "admin@example.com", false, second, second, second, "", "", "",

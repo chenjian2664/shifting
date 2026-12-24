@@ -179,13 +179,13 @@ export async function run() {
       status = null;
       await until(() => document.querySelector('#remote-invite') !== null, 'A server forgotten elsewhere shows the form again');
       assert(field().value === '', 'The used invite is gone from the field');
-      changeInput(field(), `10.0.4.20 · 7F3A-91C2/${SETUP}`);
+      changeInput(field(), `10.0.4.20 · 7F3A-91C2-0D5E-B846-21AC/${SETUP}`);
       button('Continue').click();
       await until(() => text().includes('From the setup line. You become its first admin, admin@example.com, with Studio Mac as your first device.') && text().includes('Who gets in'),
         'The setup line makes this Mac its first admin');
       button('Set up').click();
       await until(() => text().includes('Connecting…'), 'Set up connects');
-      assert(calls.at(-1) === `join ${JSON.stringify({ host: '10.0.4.20', fingerprint: '7F3A-91C2', code: SETUP, name: 'Studio Mac' })}`, 'The fingerprint goes with the code');
+      assert(calls.at(-1) === `join ${JSON.stringify({ host: '10.0.4.20', fingerprint: '7F3A-91C2-0D5E-B846-21AC', code: SETUP, name: 'Studio Mac' })}`, 'The fingerprint goes with the code');
     },
     async 'turns the service on through the browser, and asks the devices of an account that has some'() {
       const check = (code: string) => code === KNOWN ? { email: 'jane@example.com', admin: false, expiresAt: Date.now() + 300_000, nextDevice: true }
@@ -366,11 +366,11 @@ export async function run() {
       await until(() => text().includes('Studio Mac joins as jane@example.com, invited by admin@example.com.'), 'An invite is checked at once');
       button('Cancel').click(); await settle();
       assert(element<HTMLInputElement>('#remote-invite').value.includes(INVITE), 'Cancel leaves the invite in the field');
-      changeInput(element<HTMLInputElement>('#remote-invite'), `10.0.4.20 · 7F3A-91C2/${INVITE}`);
+      changeInput(element<HTMLInputElement>('#remote-invite'), `10.0.4.20 · 7F3A-91C2-0D5E-B846-21AC/${INVITE}`);
       button('Continue').click();
       await until(() => has('Join') && text().includes('invited by admin@example.com.'), 'A pasted one is checked too');
       button('Join').click();
-      await until(() => text().includes('The server at 10.0.4.20 isn’t 7F3A-91C2.'), 'A server that isn’t the one named says so in the form');
+      await until(() => text().includes('The server at 10.0.4.20 isn’t 7F3A-91C2-0D5E-B846-21AC.'), 'A server that isn’t the one named says so in the form');
       button('Cancel').click();
       await until(() => calls.at(-1) === 'leave' && has('Turn on'), 'Cancel forgets it and goes back to the start');
     },
@@ -551,13 +551,13 @@ export async function run() {
       await mount(connected({ email: 'admin@example.com', admin: true, waiting: [], devices: [
         { ...device(STUDIO, 'Studio Mac', 'mac', 9), thisDevice: true, online: true },
         { ...device(PHONE, 'iPhone 15', 'phone', 8), approvedBy: 'Studio Mac', thisDevice: false, online: false }] },
-      { host: '10.0.4.20', fingerprint: '7F3A-91C2', people }), {
+      { host: '10.0.4.20', fingerprint: '7F3A-91C2-0D5E-B846-21AC', people }), {
         manage: (action, email, github) => {
           const current = ofPeople();
           if (action === 'invite') {
             const code = `NEW${++made}-AAAA-BBBB-CCCC`;
             current.invites = [...current.invites.filter(invite => invite.email !== email), { email, github, madeAt: Date.now(), expiresAt: Date.now() + 7 * DAY }];
-            if (status !== null) status.invited = { email, code, expiresAt: Date.now() + 7 * DAY, link: `shifting://join?server=10.0.4.20&key=7F3A-91C2&invite=${code}` };
+            if (status !== null) status.invited = { email, code, expiresAt: Date.now() + 7 * DAY, link: `shifting://join?server=10.0.4.20&key=7F3A-91C2-0D5E-B846-21AC&invite=${code}` };
           }
           if (action === 'uninvite') current.invites = current.invites.filter(invite => invite.email !== email);
           if (action === 'admin' || action === 'member') current.people = current.people.map(person => person.email === email ? { ...person, admin: action === 'admin' } : person);
@@ -591,7 +591,7 @@ export async function run() {
       changeInput(email, 'lee@example.com');
       button('Make invite').click();
       await until(() => document.querySelector('#remote-invite-link') !== null, 'Make invite shows the link');
-      assert(element<HTMLInputElement>('#remote-invite-link').value === 'shifting://join?server=10.0.4.20&key=7F3A-91C2&invite=NEW1-AAAA-BBBB-CCCC'
+      assert(element<HTMLInputElement>('#remote-invite-link').value === 'shifting://join?server=10.0.4.20&key=7F3A-91C2-0D5E-B846-21AC&invite=NEW1-AAAA-BBBB-CCCC'
         && text().includes('Works once, for 7 days, for lee@example.com. Send it however you like; Shifting sends no email.') && calls.includes('invite lee@example.com'),
         'The link is the new invite’s');
       button('Done').click();

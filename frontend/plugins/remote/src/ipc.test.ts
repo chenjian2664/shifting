@@ -109,7 +109,7 @@ it('has GitHub say who this person is, in the browser, for this Mac alone', asyn
 
 it('keeps the newest link clicked in another app until the page takes it', async () => {
   const { bridge, invites, heard } = connect();
-  const link = 'shifting://join?server=10.0.4.20&key=7F3A-91C2&invite=K7QF-2M9D-XW4H-PT6R';
+  const link = 'shifting://join?server=10.0.4.20&key=7F3A-91C2-0D5E-B846-21AC&invite=K7QF-2M9D-XW4H-PT6R';
   expect(await bridge.remoteInviteWaiting()).toBeNull();
   for (const other of ['https://example.com/', 'shifting://join?server=shifting.example.com', 'shifting://join?server=10.0.4.20&invite=K7QF-2M9D-XW4H-PT6R',
     'shifting://pair?server=shifting.example.com&invite=K7QF-2M9D-XW4H-PT6R', 'shifting://sign-in?server=a%20b', 'https://shifting.example.com/invite/K7QF-2M9D-XW4H-PT6R', `shifting://join?server=shifting.example.com&invite=K7QF-2M9D-XW4H-PT6R&x=${'a'.repeat(2048)}`]) {
@@ -146,8 +146,8 @@ it('passes each server operation to the helper as it expects', async () => {
   expect(await bridge.getRemoteServer()).toEqual({ host: 'shifting.example.com', state: 'connecting' });
   expect(helper).toHaveBeenLastCalledWith('serverStatus', undefined);
   // The first admin's Mac joins with the setup line's code, the fields it doesn't have left out.
-  await bridge.setRemoteServer({ host: '10.0.4.20', fingerprint: '7F3A-91C2', code: 'ABCD-EFGH-JKLM-NPQR', name: 'Studio Mac' });
-  expect(helper).toHaveBeenLastCalledWith('configureServer', { host: '10.0.4.20', fingerprint: '7F3A-91C2', code: 'ABCD-EFGH-JKLM-NPQR', name: 'Studio Mac' });
+  await bridge.setRemoteServer({ host: '10.0.4.20', fingerprint: '7F3A-91C2-0D5E-B846-21AC', code: 'ABCD-EFGH-JKLM-NPQR', name: 'Studio Mac' });
+  expect(helper).toHaveBeenLastCalledWith('configureServer', { host: '10.0.4.20', fingerprint: '7F3A-91C2-0D5E-B846-21AC', code: 'ABCD-EFGH-JKLM-NPQR', name: 'Studio Mac' });
   await bridge.setRemoteServer({ host: 'shifting.example.com', fingerprint: undefined, code: 'K7QF-2M9D-XW4H-PT6R', name: 'Studio Mac' });
   expect(helper).toHaveBeenLastCalledWith('configureServer', { host: 'shifting.example.com', code: 'K7QF-2M9D-XW4H-PT6R', name: 'Studio Mac' });
   // A next device asks its account by email.
@@ -160,8 +160,8 @@ it('passes each server operation to the helper as it expects', async () => {
 
   const invitation = { email: 'jane@example.com', admin: false, invitedBy: 'admin@example.com', expiresAt: 1_800_000_000_000 };
   helper.mockResolvedValueOnce({ serverInvitation: invitation });
-  expect(await bridge.checkRemoteCode({ host: '10.0.4.20', fingerprint: '7F3A-91C2', code: 'K7QF-2M9D-XW4H-PT6R' })).toEqual(invitation);
-  expect(helper).toHaveBeenLastCalledWith('checkServerCode', { host: '10.0.4.20', fingerprint: '7F3A-91C2', code: 'K7QF-2M9D-XW4H-PT6R' });
+  expect(await bridge.checkRemoteCode({ host: '10.0.4.20', fingerprint: '7F3A-91C2-0D5E-B846-21AC', code: 'K7QF-2M9D-XW4H-PT6R' })).toEqual(invitation);
+  expect(helper).toHaveBeenLastCalledWith('checkServerCode', { host: '10.0.4.20', fingerprint: '7F3A-91C2-0D5E-B846-21AC', code: 'K7QF-2M9D-XW4H-PT6R' });
   expect(await bridge.checkRemoteCode({ host: 'shifting.example.com', code: 'K7QF-2M9D-XW4H-PT6R' })).toBeNull();
   expect(helper).toHaveBeenLastCalledWith('checkServerCode', { host: 'shifting.example.com', code: 'K7QF-2M9D-XW4H-PT6R' });
 
@@ -198,7 +198,7 @@ it('refuses anything else before it reaches the helper', async () => {
   const refused = (request: Promise<unknown>, what: unknown) => expect(request, JSON.stringify(what)).rejects.toThrow('Invalid Remote server request.');
   const join = { host: 'shifting.example.com', email: 'jane@example.com', name: 'Studio Mac' };
   for (const bad of [{ ...join, host: 'Shifting.Example.com' }, { ...join, host: 'a b' }, { ...join, email: 'jane' }, { ...join, name: ' ' },
-    { ...join, name: 'Studio\nMac' }, { ...join, fingerprint: '7f3a-91c2' }, { ...join, code: 'ABCD' }, { ...join, code: null }, { ...join, more: 1 },
+    { ...join, name: 'Studio\nMac' }, { ...join, fingerprint: '7f3a-91c2-0d5e-b846-21ac' }, { ...join, code: 'ABCD' }, { ...join, code: null }, { ...join, more: 1 },
     { host: 'shifting.example.com', name: 'Studio Mac' }, { host: 'shifting.example.com', setupCode: 'ABCD-EFGH-JKLM-NPQR', name: 'Studio Mac' },
     'shifting.example.com', []]) {
     await refused(bridge.setRemoteServer(bad as never), bad);

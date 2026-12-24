@@ -110,7 +110,7 @@ function fields(value: unknown, names: string[]): Record<string, unknown> {
 
 function checkedCode(value: unknown): RemoteServerCode {
   const code = fields(value, ['host', 'fingerprint', 'code']);
-  if (!text(code.host, HOST, 253) || 'fingerprint' in code && !text(code.fingerprint, FINGERPRINT, 9) || !text(code.code, CODE, 19)) throw invalid();
+  if (!text(code.host, HOST, 253) || 'fingerprint' in code && !text(code.fingerprint, FINGERPRINT, 24) || !text(code.code, CODE, 19)) throw invalid();
   return code as RemoteServerCode;
 }
 
@@ -119,7 +119,7 @@ function checkedJoin(value: unknown): RemoteServerJoin | null {
   if (value === null) return null;
   const join = fields(value, ['host', 'fingerprint', 'code', 'email', 'name']);
   if (!text(join.host, HOST, 253) || !text(join.name, MAC_NAME, 256) || (join.name as string).trim() === ''
-    || 'fingerprint' in join && !text(join.fingerprint, FINGERPRINT, 9) || 'code' in join && !text(join.code, CODE, 19)
+    || 'fingerprint' in join && !text(join.fingerprint, FINGERPRINT, 24) || 'code' in join && !text(join.code, CODE, 19)
     || 'email' in join && !text(join.email, EMAIL, 254) || !('code' in join || 'email' in join)) throw invalid();
   return join as RemoteServerJoin;
 }

@@ -66,7 +66,7 @@ flowchart LR
   in, and phones join through their Mac.
 - **A private network needs no domain.** On an IP address, the server uses a
   key of its own, and its address carries that key's fingerprint, as in
-  `10.0.4.20 · 7F3A-91C2`. Each Mac checks it before sending anything.
+  `10.0.4.20 · 7F3A-91C2-0D5E-B846-21AC`. Each Mac checks it before sending anything.
 - **Your Mac and the task host stay connected.** The phone connects while the
   app is open.
 - **A closed phone still hears about what matters:** a notification through
@@ -297,7 +297,7 @@ serves TLS on port 443 with a key it makes on first start. Put the server's IP
 address in `.env` as `SHIFTING_SERVER_HOST`, then run each command with
 `docker compose -f compose.private.yaml` in place of `docker compose`. The
 setup line and the address carry the key's fingerprint, as in
-`10.0.4.20 · 7F3A-91C2`, and every device checks it.
+`10.0.4.20 · 7F3A-91C2-0D5E-B846-21AC`, and every device checks it.
 
 ## How it's built
 
