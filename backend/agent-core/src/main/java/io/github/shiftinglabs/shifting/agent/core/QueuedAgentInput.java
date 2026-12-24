@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.agent.core;
 
 import io.github.shiftinglabs.shifting.core.domain.TypedPart;
+import lombok.AccessLevel;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -35,6 +37,7 @@ import static java.util.Objects.requireNonNull;
  *
  * @param typed which part of the text the user typed; empty only for an input queued before messages said so
  */
+@Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record QueuedAgentInput(
         QueuedInputId id,
         TaskId taskId,
@@ -122,21 +125,21 @@ public record QueuedAgentInput(
         requireNonNull(messageEvent, "messageEvent is null");
         checkState(state == State.QUEUED || state == State.PAUSED, "cannot start an input in state " + state);
         checkArgument(messageEventId.isEmpty() || messageEventId.orElseThrow().equals(messageEvent), "a claimed input keeps its message event");
-        return copy(State.STARTING, Optional.of(messageEvent), Optional.of(claimedTurn), Optional.empty(), now);
+        return next(State.STARTING, Optional.empty(), now).messageEventId(Optional.of(messageEvent)).turnId(Optional.of(claimedTurn)).build();
     }
 
     /** The provider acknowledged the turn, so the input is consumed whatever happens to that turn next. */
     public QueuedAgentInput started(Instant now)
     {
         requireState(State.STARTING);
-        return copy(State.STARTED, messageEventId, turnId, Optional.empty(), now);
+        return next(State.STARTED, Optional.empty(), now).build();
     }
 
     /** Consumed by the steer ledger, which owns the provider delivery outcome from acceptance onward. */
     public QueuedAgentInput steered(TurnId targetTurn, EventId messageEvent, Instant now)
     {
         checkState((state == State.QUEUED || state == State.PAUSED) && messageEventId.isEmpty(), "input is not waiting for its first delivery");
-        return copy(State.STARTED, Optional.of(messageEvent), Optional.of(targetTurn), Optional.empty(), now);
+        return next(State.STARTED, Optional.empty(), now).messageEventId(Optional.of(messageEvent)).turnId(Optional.of(targetTurn)).build();
     }
 
     /**
@@ -148,7 +151,7 @@ public record QueuedAgentInput(
         requireNonNull(steerMessage, "steerMessage is null");
         checkText(reason, "reason");
         checkState(state == State.STARTED && messageEventId.equals(Optional.of(steerMessage)), "input was not consumed by this steer");
-        return copy(State.PAUSED, Optional.empty(), Optional.empty(), Optional.of(reason), now);
+        return next(State.PAUSED, Optional.of(reason), now).messageEventId(Optional.empty()).turnId(Optional.empty()).build();
     }
 
     /**
@@ -173,7 +176,7 @@ public record QueuedAgentInput(
     {
         checkText(reason, "reason");
         checkState(state == State.QUEUED || state == State.STARTING, "cannot pause an input in state " + state);
-        return copy(State.PAUSED, messageEventId, turnId, Optional.of(reason), now);
+        return next(State.PAUSED, Optional.of(reason), now).build();
     }
 
     /** The turn was sent and never acknowledged; whether the provider ran it is unknown. */
@@ -181,13 +184,13 @@ public record QueuedAgentInput(
     {
         checkText(reason, "reason");
         requireState(State.STARTING);
-        return copy(State.UNCERTAIN, messageEventId, turnId, Optional.of(reason), now);
+        return next(State.UNCERTAIN, Optional.of(reason), now).build();
     }
 
     public QueuedAgentInput removed(Instant now)
     {
         checkState(state == State.QUEUED || state == State.PAUSED, "cannot remove an input in state " + state);
-        return copy(State.REMOVED, messageEventId, turnId, Optional.empty(), now);
+        return next(State.REMOVED, Optional.empty(), now).build();
     }
 
     /** The user declined to resend an uncertain input; this says nothing about whether it arrived. */
@@ -195,28 +198,25 @@ public record QueuedAgentInput(
     {
         checkText(reason, "reason");
         requireState(State.UNCERTAIN);
-        return copy(State.ABANDONED, messageEventId, turnId, Optional.of(reason), now);
+        return next(State.ABANDONED, Optional.of(reason), now).build();
     }
 
     public QueuedAgentInput withVersion(long updatedVersion)
     {
-        return new QueuedAgentInput(id, taskId, position, state, idempotencyKey, textBlob, typed, preview, settings,
-                messageEventId, turnId, pauseReason, createdAt, updatedAt, updatedVersion);
+        return toBuilder().version(updatedVersion).build();
     }
 
     /** Adds the display-only preview derived from the owner-only text blob. */
     public QueuedAgentInput withPreview(String text)
     {
         checkText(text, "text");
-        return new QueuedAgentInput(id, taskId, position, state, idempotencyKey, textBlob, typed, preview(text), settings,
-                messageEventId, turnId, pauseReason, createdAt, updatedAt, version);
+        return toBuilder().preview(preview(text)).build();
     }
 
-    private QueuedAgentInput copy(State updatedState, Optional<EventId> updatedMessageEventId, Optional<TurnId> updatedTurnId, Optional<String> updatedPauseReason, Instant now)
+    /** The next state of this input, with why it waits or was given up when it does. */
+    private Draft next(State next, Optional<String> reason, Instant now)
     {
-        requireNonNull(now, "now is null");
-        return new QueuedAgentInput(id, taskId, position, updatedState, idempotencyKey, textBlob, typed, preview, settings,
-                updatedMessageEventId, updatedTurnId, updatedPauseReason, createdAt, now, version);
+        return toBuilder().state(next).pauseReason(reason).updatedAt(requireNonNull(now, "now is null"));
     }
 
     private void requireState(State expected)
