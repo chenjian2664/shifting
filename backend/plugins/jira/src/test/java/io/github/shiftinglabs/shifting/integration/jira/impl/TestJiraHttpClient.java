@@ -15,11 +15,13 @@ package io.github.shiftinglabs.shifting.integration.jira.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
@@ -35,10 +37,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestJiraHttpClient
 {
+    private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+
+    @AfterEach
+    void tearDown()
+    {
+        http.shutdownNow();
+    }
+
+    @Test
+    void refusesAClientThatWouldCarryCredentialsThroughARedirect()
+    {
+        try (HttpClient redirecting = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
+            assertThatThrownBy(() -> new JiraHttpClient(redirecting, new ObjectMapper())).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
     @Test
     void rejectsUnsafeCredentialCharactersWithoutEchoingTheSecret()
     {
-        JiraHttpClient client = new JiraHttpClient(new ObjectMapper());
+        JiraHttpClient client = new JiraHttpClient(http, new ObjectMapper());
         assertThatThrownBy(() -> client.request(URI.create("https://example.invalid"), "GET", Optional.of("private-bearer\r\nsecret"), Optional.empty()))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("credential response was invalid").hasMessageNotContaining("private-bearer");
         assertThatThrownBy(() -> client.request(URI.create("https://example.invalid"), "GET", Optional.of("private bearer"), Optional.empty()))
@@ -69,7 +87,7 @@ class TestJiraHttpClient
         });
         server.start();
         try {
-            JiraHttpClient client = new JiraHttpClient(new ObjectMapper(), Duration.ofSeconds(3));
+            JiraHttpClient client = new JiraHttpClient(http, new ObjectMapper(), Duration.ofSeconds(3));
             assertThatThrownBy(() -> client.request(uri(server, "/redirect"), "GET", Optional.of("secret-token"), Optional.empty()))
                     .isInstanceOf(ResponseStatusException.class).hasMessageContaining("HTTP 302");
             assertThatThrownBy(() -> client.basicRequest(uri(server, "/redirect"), "GET", "alice@example.com", "secret-token", Optional.empty()))
@@ -105,7 +123,7 @@ class TestJiraHttpClient
         });
         server.start();
         try {
-            JiraHttpClient client = new JiraHttpClient(new ObjectMapper());
+            JiraHttpClient client = new JiraHttpClient(http, new ObjectMapper());
             assertThat(client.attachment(uri(server, "/file"), Optional.empty(), "token")).containsExactly(0, 1, -1);
             assertThat(authorization.get()).isEqualTo("Bearer token");
             assertThat(client.attachment(uri(server, "/file"), Optional.of("alice@example.com"), "token")).containsExactly(0, 1, -1);
@@ -130,7 +148,7 @@ class TestJiraHttpClient
         });
         server.start();
         try {
-            JiraHttpClient client = new JiraHttpClient(new ObjectMapper(), Duration.ofSeconds(3));
+            JiraHttpClient client = new JiraHttpClient(http, new ObjectMapper(), Duration.ofSeconds(3));
             client.basicRequest(uri(server, "/myself"), "GET", "alice@example.com", "token-with:punctuation", Optional.empty());
             assertThat(authorization.get()).isEqualTo("Basic " + Base64.getEncoder().encodeToString("alice@example.com:token-with:punctuation".getBytes(StandardCharsets.UTF_8)));
             assertThatThrownBy(() -> client.basicRequest(uri(server, "/myself"), "GET", "alice:other@example.com", "secret", Optional.empty()))
@@ -178,10 +196,10 @@ class TestJiraHttpClient
         });
         server.start();
         try {
-            JiraHttpClient client = new JiraHttpClient(new ObjectMapper(), Duration.ofSeconds(3));
+            JiraHttpClient client = new JiraHttpClient(http, new ObjectMapper(), Duration.ofSeconds(3));
             assertThatThrownBy(() -> client.request(uri(server, "/large"), "GET", Optional.empty(), Optional.empty()))
                     .isInstanceOf(ResponseStatusException.class);
-            JiraHttpClient shortDeadline = new JiraHttpClient(new ObjectMapper(), Duration.ofMillis(300));
+            JiraHttpClient shortDeadline = new JiraHttpClient(http, new ObjectMapper(), Duration.ofMillis(300));
             long start = System.nanoTime();
             assertThatThrownBy(() -> shortDeadline.request(uri(server, "/slow"), "GET", Optional.empty(), Optional.empty()))
                     .isInstanceOf(ResponseStatusException.class);

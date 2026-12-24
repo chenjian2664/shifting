@@ -29,7 +29,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.net.http.HttpClient;
-import java.time.Duration;
+
+import static io.github.shiftinglabs.shifting.app.config.HttpClients.STAYS_ON_SERVER;
 
 @Configuration
 public class HostingConfiguration
@@ -42,22 +43,15 @@ public class HostingConfiguration
     }
 
     @Bean
-    HostingIntegration gitLabHostingIntegration(@Qualifier("hostingHttpClient") HttpClient http, ObjectMapper mapper)
+    HostingIntegration gitLabHostingIntegration(@Qualifier(STAYS_ON_SERVER) HttpClient http, ObjectMapper mapper)
     {
         return GitLabIntegration.create(http, mapper);
     }
 
     /** Servers before GitLab 16.11; the registry picks it from the release read when an account is verified. */
     @Bean
-    HostingIntegration gitLabLegacyHostingIntegration(@Qualifier("hostingHttpClient") HttpClient http, ObjectMapper mapper)
+    HostingIntegration gitLabLegacyHostingIntegration(@Qualifier(STAYS_ON_SERVER) HttpClient http, ObjectMapper mapper)
     {
         return GitLabIntegration.createLegacy(http, mapper);
-    }
-
-    @Bean(destroyMethod = "close")
-    HttpClient hostingHttpClient()
-    {
-        // HTTP/1.1 for the same reason as GitHubRestClients: a timed-out request's connection is closed instead of reused.
-        return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build();
     }
 }

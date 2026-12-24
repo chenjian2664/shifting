@@ -23,9 +23,14 @@ import io.github.shiftinglabs.shifting.integration.jira.impl.JiraActivityLog;
 import io.github.shiftinglabs.shifting.integration.jira.impl.JiraCache;
 import io.github.shiftinglabs.shifting.integration.jira.impl.JiraHttpClient;
 import io.github.shiftinglabs.shifting.support.JsonContracts;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.net.http.HttpClient;
+
+import static io.github.shiftinglabs.shifting.app.config.HttpClients.STAYS_ON_SERVER;
 
 @Configuration(proxyBeanMethods = false)
 public class JiraIntegrationConfiguration
@@ -37,9 +42,10 @@ public class JiraIntegrationConfiguration
     }
 
     @Bean
-    DefaultJiraConnections jiraConnections(JiraConnectionStore store, JiraCache cache, ObjectMapper mapper, @Value("${shifting.jira.auth-url:}") String authUrl)
+    DefaultJiraConnections jiraConnections(JiraConnectionStore store, JiraCache cache, @Qualifier(STAYS_ON_SERVER) HttpClient http, ObjectMapper mapper,
+            @Value("${shifting.jira.auth-url:}") String authUrl)
     {
-        return new DefaultJiraConnections(store, cache, new JiraHttpClient(mapper), authUrl);
+        return new DefaultJiraConnections(store, cache, new JiraHttpClient(http, mapper), authUrl);
     }
 
     @Bean

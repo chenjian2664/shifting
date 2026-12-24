@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
 /** Bounded requests with redirects disabled: credentials never follow a remote redirect. */
@@ -38,20 +39,21 @@ public class JiraHttpClient
 {
     static final int MAX_ATTACHMENT_BYTES = 16 * 1024 * 1024;
     private static final int MAX_BYTES = 4 * 1024 * 1024;
-    private final ObjectMapper mapper;
     private final HttpClient client;
+    private final ObjectMapper mapper;
     private final Duration timeout;
 
-    public JiraHttpClient(ObjectMapper mapper)
+    public JiraHttpClient(HttpClient client, ObjectMapper mapper)
     {
-        this(mapper, Duration.ofSeconds(30));
+        this(client, mapper, Duration.ofSeconds(30));
     }
 
-    JiraHttpClient(ObjectMapper mapper, Duration timeout)
+    JiraHttpClient(HttpClient client, ObjectMapper mapper, Duration timeout)
     {
+        this.client = requireNonNull(client, "client is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.timeout = requireNonNull(timeout, "timeout is null");
-        this.client = HttpClient.newBuilder().connectTimeout(timeout).followRedirects(HttpClient.Redirect.NEVER).build();
+        checkArgument(client.followRedirects() == HttpClient.Redirect.NEVER, "Jira's client must not forward credentials through redirects");
     }
 
     public JsonNode request(URI uri, String method, Optional<String> token, Optional<Object> body)

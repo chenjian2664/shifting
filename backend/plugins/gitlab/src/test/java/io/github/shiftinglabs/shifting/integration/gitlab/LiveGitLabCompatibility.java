@@ -224,7 +224,7 @@ class LiveGitLabCompatibility
                 .disable(MapperFeature.DEFAULT_VIEW_INCLUSION)
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
                 .build();
-        // HostingConfiguration.hostingHttpClient
+        // HttpClients.directHttpClient
         try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build()) {
             http = client;
             access = new HostingAccess(new HostingInstance(1, GITLAB, URI.create(web), URI.create(web + "/api/v4")), token);

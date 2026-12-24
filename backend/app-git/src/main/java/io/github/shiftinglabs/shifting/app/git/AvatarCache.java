@@ -20,6 +20,7 @@ import com.google.common.util.concurrent.Striped;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -45,6 +46,7 @@ import java.util.concurrent.locks.Lock;
 import java.util.regex.Pattern;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static io.github.shiftinglabs.shifting.app.config.HttpClients.FOLLOWS_REDIRECTS;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
@@ -73,12 +75,9 @@ public class AvatarCache
     private final Striped<Lock> refreshLocks = Striped.lock(64);
 
     @Autowired
-    public AvatarCache(@Value("${shifting.avatar-cache.root:${java.io.tmpdir}/shifting-avatars}") String root)
+    public AvatarCache(@Value("${shifting.avatar-cache.root:${java.io.tmpdir}/shifting-avatars}") String root, @Qualifier(FOLLOWS_REDIRECTS) HttpClient client)
     {
-        this(Path.of(root), HttpClient.newBuilder()
-                .connectTimeout(TIMEOUT)
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build());
+        this(Path.of(root), client);
     }
 
     AvatarCache(Path root, HttpClient client)

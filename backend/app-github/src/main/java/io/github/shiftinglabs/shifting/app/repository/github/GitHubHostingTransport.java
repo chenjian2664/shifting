@@ -17,6 +17,7 @@ import com.google.common.base.Throwables;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTransport;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -34,7 +35,8 @@ import java.time.Duration;
 import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
-import static io.github.shiftinglabs.shifting.app.repository.github.GitHubRestClients.newTimeoutRequestFactory;
+import static io.github.shiftinglabs.shifting.app.config.HttpClients.STAYS_ON_SERVER;
+import static io.github.shiftinglabs.shifting.app.repository.github.GitHubRestClients.requestFactory;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingFailure.Kind.RATE_LIMITED;
 import static java.util.Objects.requireNonNull;
 
@@ -47,10 +49,10 @@ public final class GitHubHostingTransport
     private final Clock clock;
 
     @Autowired
-    public GitHubHostingTransport(GitHubRateLimitInterceptor rateLimit, Clock clock)
+    public GitHubHostingTransport(GitHubRateLimitInterceptor rateLimit, Clock clock, @Qualifier(STAYS_ON_SERVER) HttpClient http)
     {
         // The request carries the account's token, so a redirect is answered to the plugin, never followed.
-        this(RestClient.builder().requestFactory(newTimeoutRequestFactory(Duration.ofSeconds(10), Duration.ofSeconds(30), HttpClient.Redirect.NEVER)), rateLimit, clock);
+        this(RestClient.builder().requestFactory(requestFactory(http, Duration.ofSeconds(30))), rateLimit, clock);
     }
 
     GitHubHostingTransport(RestClient.Builder client, GitHubRateLimitInterceptor rateLimit, Clock clock)

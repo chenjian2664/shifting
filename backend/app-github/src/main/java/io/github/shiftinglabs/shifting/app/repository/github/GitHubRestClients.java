@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.repository.github;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.ClientHttpRequestFactory;
@@ -21,6 +22,9 @@ import org.springframework.web.client.RestClient;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+
+import static io.github.shiftinglabs.shifting.app.config.HttpClients.FOLLOWS_REDIRECTS;
+import static io.github.shiftinglabs.shifting.app.config.HttpClients.STAYS_ON_SERVER;
 
 @Configuration
 public class GitHubRestClients
@@ -34,13 +38,12 @@ public class GitHubRestClients
 
     // Bound stuck GitHub calls caused by rate limits, dead connections, or
     // network blips. This stays below the frontend's one-minute request timeout.
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(15);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(45);
     // GitHub ends a GraphQL query after ten seconds itself, and its answers are small, so a longer wait only holds a dead connection.
     private static final Duration GRAPHQL_READ_TIMEOUT = Duration.ofSeconds(20);
 
     @Bean
-    public RestClient gitHubRestClient(GitHubRateLimitInterceptor rateLimit)
+    public RestClient gitHubRestClient(GitHubRateLimitInterceptor rateLimit, @Qualifier(FOLLOWS_REDIRECTS) HttpClient http)
     {
         return RestClient.builder()
                 .baseUrl(GITHUB_API_BASE_URL)
@@ -48,33 +51,30 @@ public class GitHubRestClients
                 .defaultHeader("X-GitHub-Api-Version", GITHUB_API_VERSION)
                 .defaultHeader("User-Agent", USER_AGENT)
                 .requestInterceptor(rateLimit)
-                .requestFactory(newTimeoutRequestFactory(
-                        CONNECT_TIMEOUT,
-                        READ_TIMEOUT,
-                        // A renamed repository (old-owner/old-name -> owner/repository)
-                        // answers with 301; not following it parsed GitHub's
-                        // redirect envelope as an empty issue or pull request.
-                        // The redirect stays on api.github.com, so the PAT
-                        // survives - the JDK drops credentials only across
-                        // origins. Writes redirect with 307, which preserves the
-                        // method; a 301 would silently downgrade them to GET.
-                        HttpClient.Redirect.NORMAL))
+                // A renamed repository (old-owner/old-name -> owner/repository)
+                // answers with 301; not following it parsed GitHub's
+                // redirect envelope as an empty issue or pull request.
+                // The redirect stays on api.github.com, so the PAT
+                // survives - the JDK drops credentials only across
+                // origins. Writes redirect with 307, which preserves the
+                // method; a 301 would silently downgrade them to GET.
+                .requestFactory(requestFactory(http, READ_TIMEOUT))
                 .build();
     }
 
     @Bean
-    public RestClient gitHubLogRestClient()
+    public RestClient gitHubLogRestClient(@Qualifier(FOLLOWS_REDIRECTS) HttpClient http)
     {
         // The authenticated Actions endpoint returns a short-lived HTTPS URL.
         // This client follows storage redirects but has no GitHub defaults or
         // credentials, so the bearer token cannot cross the host boundary.
         return RestClient.builder()
-                .requestFactory(newTimeoutRequestFactory(CONNECT_TIMEOUT, READ_TIMEOUT, HttpClient.Redirect.NORMAL))
+                .requestFactory(requestFactory(http, READ_TIMEOUT))
                 .build();
     }
 
     @Bean
-    public RestClient gitHubGraphQLRestClient(GitHubRateLimitInterceptor rateLimit)
+    public RestClient gitHubGraphQLRestClient(GitHubRateLimitInterceptor rateLimit, @Qualifier(STAYS_ON_SERVER) HttpClient http)
     {
         // GraphQL takes one POST of { query, variables }; authorization is per request because the token differs by call site.
         return RestClient.builder()
@@ -83,25 +83,18 @@ public class GitHubRestClients
                 .defaultHeader("Content-Type", "application/json")
                 .defaultHeader("User-Agent", USER_AGENT)
                 .requestInterceptor(rateLimit)
-                .requestFactory(newTimeoutRequestFactory(CONNECT_TIMEOUT, GRAPHQL_READ_TIMEOUT, HttpClient.Redirect.NEVER))
+                .requestFactory(requestFactory(http, GRAPHQL_READ_TIMEOUT))
                 .build();
     }
 
-    static ClientHttpRequestFactory newTimeoutRequestFactory(Duration connect, Duration read, HttpClient.Redirect redirects)
+    static ClientHttpRequestFactory requestFactory(HttpClient http, Duration readTimeout)
     {
         // JdkClientHttpRequestFactory wraps the JDK 11+ HttpClient. We use it
         // instead of SimpleClientHttpRequestFactory because the latter is
         // backed by HttpURLConnection, whose setRequestMethod rejects PATCH —
         // breaking GitHub PR edits (PATCH /repos/{o}/{r}/pulls/{n}).
-        HttpClient client = HttpClient.newBuilder()
-                // HTTP/2 puts every request on one connection and keeps it after a timeout, so a connection
-                // the network silently dropped stalled all GitHub calls for minutes. HTTP/1.1 closes it on timeout.
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(connect)
-                .followRedirects(redirects)
-                .build();
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
-        factory.setReadTimeout(read);
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(readTimeout);
         return factory;
     }
 }
