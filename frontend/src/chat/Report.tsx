@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useId, useState } from 'react';
-import { MOST_NOTE, type ChatReason, type RemoteGitHubUser } from '@shifting/remote/contracts';
+import { MOST_NOTE, type ChatFile, type ChatReason, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { Choice, ChoiceGroup, Textarea } from '@shifting/ui/slate';
 import Toast from '../Toast';
 import { ChatDialog } from './ChatDialogs';
@@ -22,7 +22,7 @@ import { cleaned, wordsOf } from './model';
 export const REASONS: Record<ChatReason, string> = { spam: 'Spam or a scam', insult: 'Insults, threats or hate', sexual: 'Sexual content', other: 'Something else' };
 
 /** Who is reported, and for which message; without one it's the person, with their friend request's note if they sent you one. */
-export type Reported = { person: RemoteGitHubUser; message?: { id: string; text: string } };
+export type Reported = { person: RemoteGitHubUser; message?: { id: string; text: string; files?: ChatFile[] } };
 
 /** Tells the server's admins about a message or a person, and blocks who it's about too unless you say no. */
 export function ReportDialog({ reported: { person, message }, onClose }: { reported: Reported; onClose: () => void }) {
@@ -34,7 +34,7 @@ export function ReportDialog({ reported: { person, message }, onClose }: { repor
   const [sent, setSent] = useState(false);
   const id = useId();
   const asked = people?.incoming.find(request => request.person.github.id === person.id)?.note;
-  const words = message?.text ?? asked;
+  const words = message === undefined ? asked : wordsOf(message);
   const blocked = people?.blocked.some(each => each.github.id === person.id) === true;
   const note = cleaned(typed);
   // A message's own place says so; nothing on the page shows that a person was.
@@ -42,7 +42,7 @@ export function ReportDialog({ reported: { person, message }, onClose }: { repor
   return <ChatDialog title={message === undefined ? `Report ${person.login}` : 'Report this message'} confirm="Send report" error={error} onClose={onClose} onConfirm={reason === undefined ? null
     : () => void act({ kind: 'report', ...(message === undefined ? { githubID: person.id } : { message: message.id }), reason, ...(note === '' ? {} : { note }), block: block && !blocked })
       .then(went => { if (went && message === undefined) setSent(true); else if (went) onClose(); })}>
-    {words !== undefined && <div className="chat-report__words"><span>{person.login}</span><span>{wordsOf({ text: words })}</span></div>}
+    {words !== undefined && <div className="chat-report__words"><span>{person.login}</span><span>{message === undefined ? wordsOf({ text: words }) : words}</span></div>}
     <div className="chat-report__part">
       <span>{message === undefined ? 'What’s wrong?' : 'What’s wrong with it?'}</span>
       <ChoiceGroup aria-label="What’s wrong" value={reason} onValueChange={value => setReason(value as ChatReason)}>

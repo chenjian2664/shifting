@@ -90,6 +90,16 @@ it('says who came with your invite even where notifications hide what messages s
     waiting = [message(2, { text: 'Hi' })];
     await feed.hint();
     expect(shown).toEqual([{ title: 'sam-example', body: 'Joined with your invite' }, { title: 'sam-example', body: 'New message' }]);
+
+    // One in a group says where, and lets go of no file the window is just handing over.
+    const [GROUP, GENERAL] = ['3f2504e0-4f89-41d3-9a0c-0305e82c3320', '3f2504e0-4f89-41d3-9a0c-0305e82c3321'];
+    feed.files.give(GROUP, new Uint8Array(3));
+    waiting = [{ kind: 'group', id: GROUP, name: 'example/harbor', general: GENERAL, people: [{ github: jane, admin: true }, { github: sam, admin: false }], muted: false, pinned: false },
+      { kind: 'conversation', id: GENERAL, status: 'open', members: [{ github: jane, read: 0 }], unread: 1, mentions: 1, muted: false, pinned: false, topic: { group: GROUP, name: 'General', last: 1 } },
+      { ...message(3, { reaches: [jane.id] }), conversation: GENERAL }];
+    await feed.hint();
+    expect(shown.at(-1)).toEqual({ title: 'sam-example in example/harbor', body: 'New message' });
+    expect(feed.files.has({ id: GROUP, name: 'notes.zip', size: 3 })).toBe(true);
   }
   finally { feed.close(); }
 });

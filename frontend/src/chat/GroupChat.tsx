@@ -32,6 +32,7 @@ import { calls, cleaned, routeOf, topicsOf } from './model';
 import { usePreview, usePreviews } from './previews';
 import { useFindHere } from './search';
 import { AskedDialog, Talk, type Asked } from './Talk';
+import { useWaitingFiles } from './waitingFiles';
 
 /** One topic of a group, under the strip of all its topics; beside it a thread, or who is in the group. */
 export default function GroupChat({ topicID }: { topicID: string }) {
@@ -140,6 +141,9 @@ function Thread({ under, topic, group, people, admin, onClose }: { under: ChatMe
   // You ticked it for that one alone, and whoever wrote the message can still change what it links.
   if (also !== null && also !== target) setAlso(null);
   const name = topic.topic?.name ?? '';
+  // GitHub lets no app add a file to a comment.
+  const files = useWaitingFiles(under.id);
+  const alone = files.length === 0 ? `on ${pull}` : `without the ${files.every(file => file.url !== undefined) ? 'picture' : 'file'}${files.length === 1 ? '' : 's'}`;
   return <aside className="chat-side chat-beside chat-thread" aria-label="Thread">
     <header className="chat-beside__head">
       <MessageSquare size={16} aria-hidden="true" />
@@ -148,7 +152,7 @@ function Thread({ under, topic, group, people, admin, onClose }: { under: ChatMe
     </header>
     <Talk name={name} conversation={topic} under={under} people={people} admin={admin} deleting="It goes for everyone in the group." empty="No replies yet." placeholder="Reply in thread"
       end={link === undefined || start === null ? undefined : <label className="chat-also" title="Posts the same words to this review thread on GitHub, as you">
-        <input type="checkbox" checked={also !== null} onChange={event => setAlso(event.target.checked ? target : null)} />Also reply on GitHub, on {pull}</label>}
+        <input type="checkbox" checked={also !== null} onChange={event => setAlso(event.target.checked ? target : null)} />Also reply on GitHub, {alone}</label>}
       onSent={also !== null && link !== undefined && start !== null ? (id, text) => void replyOnGitHub(id, text, link.reference, start) : undefined} />
   </aside>;
 }

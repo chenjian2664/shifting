@@ -12,22 +12,26 @@
  * limitations under the License.
  */
 import { useMemo, useRef, useState } from 'react';
-import { Link, MessageSquare } from 'lucide-react';
-import { hiddenBy, type ChatConversation } from '@shifting/remote/contracts';
+import { Download, Folder, ImageOff, Link, MessageSquare } from 'lucide-react';
+import { hiddenBy, type ChatConversation, type ChatFileList, type ChatSharedFile } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import { openGitHubReference, openWebLink } from '../githubReference';
 import { checkTotals } from '../pulls/MergeBox';
 import { CheckCounts } from '../pulls/PrChips';
 import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
-import { useChat } from './chatStore';
+import { fileSize } from '../WebDownloads';
+import { useChat, useChatAct } from './chatStore';
+import { FileIcon, FileName, SmallPicture, useCovered, useSaving, useSharedFiles } from './Files';
 import { IssueIcon, linkedComment, pullState, stateWord } from './LinkCards';
 import { linksOf, type ChatLink } from './links';
+import PictureViewer from './PictureViewer';
 import { usePreview, usePreviews } from './previews';
 
-/** A group longer than this folds. */
+/** A group longer than this folds; pictures stand three in a row. */
 const SHOWN = 5;
+const PICTURES = 6;
 
-/** Everything the messages held here link, but the ones kept from you, the last mentioned first; nothing when they link nothing. */
+/** Everything the messages held here link, but the ones kept from you, the last mentioned first, and the chat's pictures and files; nothing when there are none. */
 export default function InThisChat({ conversation }: { conversation: ChatConversation }) {
   const people = useChat(state => state.people);
   const links = useMemo(() => {
@@ -39,14 +43,62 @@ export default function InThisChat({ conversation }: { conversation: ChatConvers
   }, [conversation, people]);
   // An address can say issue for a pull request, so an item moves to its own group once it's read.
   const previewOf = usePreviews();
-  if (links.length === 0) return null;
+  const { pictures, others } = useSharedFiles(conversation);
+  if (links.length === 0 && (pictures?.count ?? 0) + (others?.count ?? 0) === 0) return null;
   const items = (kind: 'pull' | 'issue') => links.filter(link => link.kind === 'item' && (previewOf(link.reference)?.kind ?? link.reference.kind) === kind);
   return <aside className="chat-side chat-links" aria-label="In this chat">
     <Group title="Pull requests" links={items('pull')} />
     <Group title="Issues" links={items('issue')} />
     <Group title="Review comments" links={links.filter(link => link.kind === 'comment')} />
     <Group title="Links" links={links.filter(link => link.kind === 'page')} />
+    {pictures !== undefined && pictures.count > 0 && <Pictures list={pictures} />}
+    {others !== undefined && others.count > 0 && <OtherFiles list={others} you={conversation.members[0]?.github.id} />}
   </aside>;
+}
+
+function Pictures({ list }: { list: ChatFileList }) {
+  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<ChatSharedFile | null>(null);
+  return <section className="chat-links__group">
+    <h2>Pictures</h2>
+    <div className="chat-links__pictures">{(all ? list.files : list.files.slice(0, PICTURES)).map(each => <Tile key={each.file.id} shared={each} onOpen={() => setOpen(each)} />)}</div>
+    <More list={list} shown={PICTURES} all={all} onAll={setAll} />
+    {open !== null && <PictureViewer start={open} onClose={() => setOpen(null)} />}
+  </section>;
+}
+
+function Tile({ shared: { file, from }, onOpen }: { shared: ChatSharedFile; onOpen: () => void }) {
+  const covered = useCovered(from);
+  return <button type="button" aria-label={`Open ${file.name}`} title={covered ? 'A picture from someone who isn’t your friend' : file.name} onClick={onOpen}>
+    {covered ? <span className="chat-nopic"><ImageOff size={20} aria-hidden="true" /></span> : <SmallPicture file={file} />}</button>;
+}
+
+function OtherFiles({ list, you }: { list: ChatFileList; you: number | undefined }) {
+  const [all, setAll] = useState(false);
+  return <section className="chat-links__group">
+    <h2>Files</h2>
+    {(all ? list.files : list.files.slice(0, SHOWN)).map(each => <FileRow key={each.file.id} shared={each} you={you} />)}
+    <More list={list} shown={SHOWN} all={all} onAll={setAll} />
+  </section>;
+}
+
+function FileRow({ shared: { file, from }, you }: { shared: ChatSharedFile; you: number | undefined }) {
+  const { saved, save, trouble } = useSaving(file);
+  const done = saved?.state === 'completed' ? saved : null;
+  return <div className="chat-links__file"><FileIcon name={file.name} />
+    <span className="chat-two"><FileName name={file.name} /><span className="chat-muted chat-small chat-cut">{trouble ?? `${from.id === you ? 'You' : from.login} · ${fileSize(file.size)}`}</span></span>
+    {done !== null ? <Button type="button" variant="ghost" size="icon-sm" aria-label={`Show ${file.name} in Finder`} title="Show in Finder" onClick={() => void window.bridge.showWebDownload(done.id)}><Folder size={16} aria-hidden="true" /></Button>
+      : <Button type="button" variant="ghost" size="icon-sm" aria-label={`Save ${file.name}`} title="Save to Downloads" disabled={saved?.state === 'progressing'} onClick={save}><Download size={16} aria-hidden="true" /></Button>}
+  </div>;
+}
+
+/** Unfolds a list, and once all of what's here shows, asks for the next page of it. */
+function More({ list: { which, in: place, page, files, count }, shown, all, onAll }: { list: ChatFileList; shown: number; all: boolean; onAll: (all: boolean) => void }) {
+  const { act } = useChatAct();
+  return <>
+    {all && files.length < count && <Button type="button" variant="ghost" size="sm" onClick={() => void act({ kind: 'listFiles', which, in: place, page: page + 1 })}>Show more</Button>}
+    {count > shown && <Button type="button" variant="ghost" size="sm" aria-expanded={all} onClick={() => onAll(!all)}>{all ? 'Show fewer' : `Show all ${count}`}</Button>}
+  </>;
 }
 
 function Group({ title, links }: { title: string; links: ChatLink[] }) {

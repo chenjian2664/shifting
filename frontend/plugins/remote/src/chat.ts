@@ -42,7 +42,7 @@ export type ChatReport = {
   suspended: boolean;
   subject: 'message' | 'deleted' | 'request' | 'person';
   where?: { group: string; topic: string };
-  said: { from: RemoteGitHubUser; text: string; sentAt: number }[];
+  said: { from: RemoteGitHubUser; text: string; files?: ChatFile[]; sentAt: number }[];
   by: { github: RemoteGitHubUser; reason: ChatReason; note?: string; at: number }[];
 };
 export type ChatVerdict = 'delete' | 'suspend' | 'dismiss';
@@ -62,14 +62,23 @@ export type ChatPeople = {
   reported?: ChatReported[];
   /** For an admin alone, the newest first. */
   reports?: { waiting: ChatReport[]; done: ChatJudged[] };
+  /** The bytes your files take on the server, and the most they may. A server without it takes no files. */
+  room?: { used: number; most: number };
 };
+/**
+ * A file in a message. One that's a picture has a small one beside it on the server for the chat to show, and one that's words, such as a
+ * log, has the first of them here, and how many lines it has.
+ */
+export type ChatFile = { id: string; name: string; size: number; picture?: { width: number; height: number }; words?: { start: string; lines: number } };
 /** A message as it stands: its place in the conversation, and the conversation's change that last touched it. */
 export type ChatMessage = {
   id: string;
   number: number;
   change: number;
   from: RemoteGitHubUser;
+  /** Empty where files say it all. */
   text: string;
+  files?: ChatFile[];
   /** Its words may be. */
   offensive?: boolean;
   replyTo?: string;
@@ -92,6 +101,16 @@ export type ChatMessage = {
 export type ChatPin = { message: ChatMessage; by: RemoteGitHubUser; at: number };
 /** A message a search found, where it is, and for one in a thread the number of the message it's `under`. */
 export type ChatHit = { conversation: string; message: ChatMessage; under?: number };
+/**
+ * A file and the message it's in: for one in a `thread`, the message that thread is of and the number it's `under`. One of yours says whom
+ * or which group it went `to`.
+ */
+export type ChatSharedFile = { file: ChatFile; conversation: string; message: string; number: number; thread?: string; under?: number; from: RemoteGitHubUser; sentAt: number; to?: string };
+/**
+ * The pictures or the other files `in` a chat or all of a group's topics, the newest first, or all the files you sent, the largest first, up
+ * to its `page`; `count` is how many there are.
+ */
+export type ChatFileList = { which: 'pictures' | 'others' | 'mine'; in?: string; page: number; files: ChatSharedFile[]; count: number };
 /** You come first of its members; the other's `read` is left out while they don't show it. A group's topic names only you. */
 type ConversationFrame = {
   id: string;
@@ -140,10 +159,13 @@ export type ChatAction =
   | { kind: 'report'; message?: string; githubID?: number; reason: ChatReason; note?: string; block: boolean }
   /** An admin's word on a report; `letIn` ends a suspension. */
   | { kind: 'judge'; report: string; verdict: ChatVerdict | 'letIn' }
-  /** To a conversation, or to a person you have none with yet. */
-  | { kind: 'send'; id: string; conversation?: string; githubID?: number; text: string; replyTo?: string; thread?: string }
+  /** To a conversation, or to a person you have none with yet, who gets no files. */
+  | { kind: 'send'; id: string; conversation?: string; githubID?: number; text: string; files?: ChatFile[]; replyTo?: string; thread?: string }
   | { kind: 'edit'; id: string; text: string }
   | { kind: 'delete'; id: string }
+  | ({ kind: 'listFiles' } & Pick<ChatFileList, 'which' | 'in' | 'page'>)
+  /** Takes back a file of yours, and its message where nothing else is in it. */
+  | { kind: 'dropFile'; id: string }
   | { kind: 'react'; id: string; emoji: string; on: boolean }
   | { kind: 'read'; conversation: string; number: number }
   /** A direct conversation, or a whole group by its ID. */
@@ -180,6 +202,9 @@ export type ChatFrame =
   /** All of them, the last pinned first. */
   | { kind: 'pins'; conversation: string; pins: ChatPin[] }
   | ({ kind: 'searched' } & ChatSearched)
+  | ({ kind: 'listedFiles' } & ChatFileList)
+  /** What this Mac shows the server with each file it sends or gets, which main keeps to itself. */
+  | { kind: 'passed'; token: string }
   | { kind: 'caughtUp' }
   | ({ kind: 'group' } & GroupFrame)
   | { kind: 'gone'; group: string }
@@ -189,17 +214,23 @@ export type ChatFrame =
 
 /** What a search found so far, the newest first, up to its `page`. */
 export type ChatSearched = { query: string; in?: string; page: number; hits: ChatHit[]; more: boolean };
-/** Words of yours the server hasn't sent back yet; `unsent` once it should have. */
-export type ChatOutgoing = { id: string; conversation?: string; githubID?: number; text: string; replyTo?: string; thread?: string; sentAt: number; unsent: boolean };
+/** Why files didn't go: no room left for you, a full disk, or more in a day than the server takes. */
+export type ChatRefusal = 'room' | 'disk' | 'day';
+/** A message of yours the server hasn't sent back yet; `unsent` once it should have. `there` says how much of each of its files has got there. */
+export type ChatOutgoing = { id: string; conversation?: string; githubID?: number; text: string; files?: ChatFile[]; replyTo?: string; thread?: string; sentAt: number; unsent: boolean;
+  there?: Record<string, number>; why?: ChatRefusal };
 export type ChatLink = 'unknown' | 'off' | 'connecting' | 'connected' | 'unsupported' | 'suspended';
 
 /** What happens to a chat: a frame, or this Mac's own part. A `run` starts with each connection, after which the server says what was missed. */
-export type ChatEvent = ChatFrame
+export type ChatEvent = Exclude<ChatFrame, { kind: 'passed' }>
   | { kind: 'link'; link: ChatLink }
   | { kind: 'run' }
   | { kind: 'loading'; conversation: string; thread?: string }
   | { kind: 'sending'; message: Omit<ChatOutgoing, 'unsent'> }
-  | { kind: 'unsent'; id: string }
+  | { kind: 'uploaded'; id: string; file: string; there: number }
+  /** A message left with nothing goes with its last file. */
+  | { kind: 'leftOut'; id: string; file: string }
+  | { kind: 'unsent'; id: string; why?: ChatRefusal }
   | { kind: 'discard'; id: string };
 
 export type ChatConversation = ConversationFrame & {
@@ -238,6 +269,8 @@ export type ChatState = {
   found: { query: string; people: ChatMatch[] } | null;
   /** The last search in every chat, and the last one in one of them. */
   searched: { everywhere: ChatSearched | null; within: ChatSearched | null };
+  /** The files listed here, by which and where: see `filesKey`. */
+  files: Record<string, ChatFileList>;
   /** The last link looked at, and the last one made here, whose code the server doesn't tell again. */
   looked: { code: string; invite?: ChatInvite } | null;
   linked: { group: string; code: string } | null;
@@ -255,12 +288,45 @@ export const CHAT_PAGE = 50;
 export const MOST_SEARCH = 100;
 /** In one conversation. */
 export const MOST_PINS = 50;
+/** In one message. */
+export const MOST_FILES = 10;
+export const MOST_FILE = 20 * 1024 * 1024;
+export const MOST_FILE_NAME = 255;
+/** No picture is longer than this on a side; a longer one goes as any other file. */
+export const MOST_SIDE = 100_000;
+/** A picture's small one. */
+export const MOST_SMALL = 256 * 1024;
+/** Of what a file says, in its message. */
+export const MOST_START = 1000;
+/** What a file's name can't have: a path, what can't be read, and marks that turn the reading order around, by which a program can pass for a picture. */
+export const UNNAMEABLE = /[/\\\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu;
 export const CHAT_CODE = /^[A-Za-z0-9_-]{22}$/;
 /** Messages in no thread come after every one asked for from here. */
 export const NEWEST = Number.MAX_SAFE_INTEGER;
 export const CHAT_QUERY = /^[A-Za-z0-9-]{1,39}$/;
 export const CHAT_REPOSITORY = /^[a-z0-9_.-]{1,100}\/[a-z0-9_.-]{1,100}$/;
-export const NO_CHAT: ChatState = { link: 'unknown', catching: false, people: null, conversations: {}, groups: {}, outbox: [], found: null, searched: { everywhere: null, within: null }, looked: null, linked: null };
+export const NO_CHAT: ChatState = { link: 'unknown', catching: false, people: null, conversations: {}, groups: {}, outbox: [], found: null, searched: { everywhere: null, within: null }, files: {}, looked: null, linked: null };
+
+export const filesKey = ({ which, in: where = '' }: Pick<ChatFileList, 'which' | 'in'>): string => `${which} ${where}`;
+
+/** What files are where there's no room to show them, as the server's notifications say it: "Picture", "ci-retry.log", "2 pictures and a file". */
+export function inShort(files: ChatFile[]): string {
+  const pictures = files.filter(each => each.picture !== undefined).length;
+  const others = files.length - pictures;
+  const shown = pictures === 1 ? 'Picture' : `${pictures} pictures`;
+  if (others === 0) return shown;
+  return pictures > 0 ? `${shown} and ${others === 1 ? 'a file' : `${others} files`}` : others === 1 ? files[0].name : `${others} files`;
+}
+
+/** Where the window finds a picture's small one, or a file to save. */
+export const chatFileAddress = (how: 'small' | 'save', { id, name, size }: Pick<ChatFile, 'id' | 'name' | 'size'>): string =>
+  `shifting-chat:${how}/${id}${how === 'small' ? '' : `?${new URLSearchParams({ size: String(size), name })}`}`;
+
+/** What kind of picture bytes are by how they start, whatever their name says; nothing else is ever drawn. */
+export function pictureType(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | null {
+  const start = String.fromCharCode(...bytes.subarray(0, 12));
+  return start.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png' : start.startsWith('\xff\xd8\xff') ? 'image/jpeg' : /^GIF8[79]a/.test(start) ? 'image/gif' : /^RIFF[^]{4}WEBP/.test(start) ? 'image/webp' : null;
+}
 
 export function applyChat(state: ChatState, event: ChatEvent): ChatState {
   switch (event.kind) {
@@ -306,6 +372,17 @@ export function applyChat(state: ChatState, event: ChatEvent): ChatState {
       const known = new Set(held.hits.map(hit => hit.message.id));
       return { ...state, searched: { ...state.searched, [where]: { ...page, hits: [...held.hits, ...page.hits.filter(hit => !known.has(hit.message.id))] } } };
     }
+    case 'listedFiles': {
+      const { kind: _kind, ...page } = event;
+      const key = filesKey(page);
+      const held = state.files[key];
+      if (page.page > 0 && held?.page !== page.page - 1) return state;
+      // As with a search, one that came meanwhile moves the rest on.
+      const known = new Set(page.page === 0 ? [] : held.files.map(each => each.file.id));
+      const files = [...page.page === 0 ? [] : held.files, ...page.files.filter(each => !known.has(each.file.id))];
+      // Past the last page there's no more to ask for, whatever came or went meanwhile.
+      return { ...state, files: { ...state.files, [key]: { ...page, count: page.files.length === 0 ? files.length : page.count, files } } };
+    }
     case 'caughtUp':
       return { ...state, catching: false, groups: each(state.groups, group => group.listed ? group : null), conversations: each(state.conversations, held =>
         held.listed ? { ...held, change: held.heard, latest: Math.max(held.latest, held.topic?.last ?? 0) } : null) };
@@ -329,8 +406,16 @@ export function applyChat(state: ChatState, event: ChatEvent): ChatState {
     }
     case 'sending':
       return { ...state, outbox: [...state.outbox.filter(waiting => waiting.id !== event.message.id), { ...event.message, unsent: false }] };
+    case 'uploaded':
+      return { ...state, outbox: state.outbox.map(waiting => waiting.id === event.id ? { ...waiting, there: { ...waiting.there, [event.file]: event.there } } : waiting) };
+    case 'leftOut':
+      return { ...state, outbox: state.outbox.flatMap(waiting => {
+        if (waiting.id !== event.id) return [waiting];
+        const files = waiting.files?.filter(file => file.id !== event.file) ?? [];
+        return files.length > 0 ? [{ ...waiting, files }] : waiting.text === '' ? [] : [{ ...waiting, files: undefined }];
+      }) };
     case 'unsent':
-      return { ...state, outbox: state.outbox.map(waiting => waiting.id === event.id ? { ...waiting, unsent: true } : waiting) };
+      return { ...state, outbox: state.outbox.map(waiting => waiting.id === event.id ? { ...waiting, unsent: true, why: event.why } : waiting) };
     case 'discard':
       return { ...state, outbox: state.outbox.filter(waiting => waiting.id !== event.id) };
   }
@@ -460,6 +545,13 @@ const code = { code: pattern(CHAT_CODE) };
 const comment = pattern(/^https:\/\/github\.com\/[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}\/pull\/[1-9]\d{0,9}#discussion_r[1-9]\d{0,18}$/);
 const conversation = { conversation: uuid };
 const reason = oneOf('spam', 'insult', 'sexual', 'other');
+const file = (strict: boolean): Check => value => {
+  const read = fields({ id: uuid, name: named => kept(named, typeof named === 'string' && named.length <= MOST_FILE_NAME && /[^\s\u200b\u2060]/.test(named) && named.search(UNNAMEABLE) < 0),
+    size: atMost(MOST_FILE), picture: maybe(fields({ width: atMost(MOST_SIDE), height: atMost(MOST_SIDE) }, strict)), words: maybe(fields({ start: words(MOST_START), lines: whole(1) }, strict)) }, strict)(value) as ChatFile;
+  return kept(read, read.picture === undefined || read.words === undefined);
+};
+const files = maybe(readable(file(false)));
+const which = oneOf('pictures', 'others', 'mine');
 const ACTIONS: Record<ChatAction['kind'], Record<string, Check>> = {
   settings: { privacy: fields(privacy, true), notifications: fields(notifications, true) },
   find: { query: pattern(CHAT_QUERY) },
@@ -471,9 +563,11 @@ const ACTIONS: Record<ChatAction['kind'], Record<string, Check>> = {
   unblock: person,
   report: { message: maybe(uuid), githubID: maybe(whole(1)), reason, note: maybe(words(MOST_NOTE)), block: flag },
   judge: { report: uuid, verdict: oneOf('delete', 'suspend', 'dismiss', 'letIn') },
-  send: { id: uuid, conversation: maybe(uuid), githubID: maybe(whole(1)), text: words(MOST_TEXT), replyTo: maybe(uuid), thread: maybe(uuid) },
+  send: { id: uuid, conversation: maybe(uuid), githubID: maybe(whole(1)), text: text(MOST_TEXT), files: maybe(list(file(true), MOST_FILES)), replyTo: maybe(uuid), thread: maybe(uuid) },
   edit: { id: uuid, text: words(MOST_TEXT) },
   delete: { id: uuid },
+  listFiles: { which, in: maybe(uuid), page: whole(0) },
+  dropFile: { id: uuid },
   react: { id: uuid, emoji, on: flag },
   read: { ...conversation, number: whole(1) },
   mute: { ...conversation, muted: flag },
@@ -499,7 +593,7 @@ const ACTIONS: Record<ChatAction['kind'], Record<string, Check>> = {
 const user = fields({ id: whole(1), login: pattern(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/) });
 const someone = { github: user, shared: whole(0) };
 // Blank text is fine here: what counts as blank is up to the server, and older messages are asked for from the first one read.
-const message = fields({ id: uuid, number: whole(1), change: whole(1), from: user, text: text(MOST_TEXT), offensive: maybe(flag), replyTo: maybe(uuid), thread: maybe(uuid),
+const message = fields({ id: uuid, number: whole(1), change: whole(1), from: user, text: text(MOST_TEXT), files, offensive: maybe(flag), replyTo: maybe(uuid), thread: maybe(uuid),
   replies: maybe(fields({ count: whole(1), lastNumber: whole(1), lastAt: whole(0), people: list(user) })), reaches: list(whole(1)), posted: maybe(comment),
   event: maybe(oneOf('joined', 'added', 'left', 'removed', 'renamed', 'pinned')), sentAt: whole(0), editedAt: maybe(whole(0)), deleted: flag,
   reactions: list(fields({ emoji, people: list(user) })) });
@@ -513,18 +607,22 @@ const reporters: Check = value => {
 const reports = fields({
   waiting: readable(fields({ id: uuid, about: user, joinedAt: whole(0), groups: whole(0), suspended: flag,
     subject: oneOf('message', 'deleted', 'request', 'person'), where: maybe(fields({ group: name, topic: name })),
-    said: list(fields({ from: user, text: text(MOST_TEXT), sentAt: whole(0) })), by: reporters })),
+    said: list(fields({ from: user, text: text(MOST_TEXT), files, sentAt: whole(0) })), by: reporters })),
   done: readable(fields({ id: uuid, about: user, verdict: oneOf('delete', 'suspend', 'dismiss'), by: user, at: whole(0), suspended: flag })),
 });
 const FRAMES: Record<ChatFrame['kind'], Record<string, Check>> = {
   found: { query: pattern(CHAT_QUERY), people: list(fields({ ...someone, askable: flag })) },
   state: { privacy: fields(privacy), notifications: fields(notifications), friends: listed, incoming: requests, outgoing: requests, blocked: listed,
-    admins: maybe(list(whole(1))), contact: maybe(pattern(/^[^@\s]+@[^@\s]+$/)), reported: maybe(readable(fields({ message: uuid, standing: oneOf('waiting', 'left', 'suspended') }))), reports: maybe(reports) },
+    admins: maybe(list(whole(1))), contact: maybe(pattern(/^[^@\s]+@[^@\s]+$/)), reported: maybe(readable(fields({ message: uuid, standing: oneOf('waiting', 'left', 'suspended') }))), reports: maybe(reports),
+    room: maybe(fields({ used: whole(0), most: whole(1) })) },
   conversation: { id: uuid, status: oneOf('open', 'request', 'waiting', 'hidden'), members: list(fields({ github: user, read: maybe(whole(0)) })),
     topic: maybe(fields({ ...group, name, last: whole(0) })), unread: whole(0), mentions: whole(0), muted: flag, pinned: flag },
   messages: { ...conversation, thread: maybe(uuid), gap: flag, before: maybe(whole(1)), messages: readable(message) },
   pins: { ...conversation, pins: readable(fields({ message, by: user, at: whole(0) })) },
   searched: { query: words(MOST_SEARCH), in: maybe(uuid), page: whole(0), hits: readable(fields({ ...conversation, message, under: maybe(whole(1)) })), more: flag },
+  listedFiles: { which, in: maybe(uuid), page: whole(0), count: whole(0),
+    files: readable(fields({ file: file(false), ...conversation, message: uuid, number: whole(1), thread: maybe(uuid), under: maybe(whole(1)), from: user, sentAt: whole(0), to: maybe(words(MOST_NAME)) })) },
+  passed: { token: pattern(/^[A-Za-z0-9_-]{43}$/) },
   caughtUp: {},
   group: { id: uuid, name, general: uuid, people: list(fields({ github: user, admin: flag })), muted: flag, pinned: flag, link: maybe(fields({ from: user, expiresAt: whole(0), uses: maybe(whole(1)) })) },
   gone: group,
@@ -537,11 +635,26 @@ function checked<T>(shapes: Record<string, Record<string, Check>>, value: unknow
   return typeof kind !== 'string' || !Object.hasOwn(shapes, kind) ? null : passed(fields({ kind: oneOf(kind), ...shapes[kind] }, strict), value) as T | null;
 }
 
+/** A file as the window names it, or null. */
+export const checkedChatFile = (value: unknown): ChatFile | null => passed(file(true), value) as ChatFile | null;
+
 /** One thing the window asks for, or null when the server would turn it away. */
 export function checkedChatAction(value: unknown): ChatAction | null {
   const action = checked<ChatAction>(ACTIONS, value, true);
-  return action?.kind === 'send' && (action.conversation === undefined) === (action.githubID === undefined)
-    || action?.kind === 'report' && (action.message === undefined) === (action.githubID === undefined) ? null : action;
+  switch (action?.kind) {
+    case 'send': {
+      const { text: said, files: carried = [] } = action;
+      // A message with files needs no words.
+      const says = said === '' ? carried.length > 0 : said.trim() !== '';
+      return says && (action.conversation === undefined) !== (action.githubID === undefined) && new Set(carried.map(each => each.id)).size === carried.length ? action : null;
+    }
+    case 'report':
+      return (action.message === undefined) === (action.githubID === undefined) ? null : action;
+    case 'listFiles':
+      return (action.which === 'mine') === (action.in === undefined) ? action : null;
+    default:
+      return action;
+  }
 }
 
 /** One frame the server says, or null for one this version doesn't read. */

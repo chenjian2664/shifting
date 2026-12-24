@@ -12,9 +12,10 @@
  * limitations under the License.
  */
 import { Download, Folder, RotateCw, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { relativeTime } from '@shifting/ui/relativeTime';
+import { createListeners } from './listeners';
 import type { WebDownload } from './types';
 
 /** Bytes as people read them: 812 KB, 3.4 MB, 21 MB. */
@@ -31,10 +32,9 @@ export function downloadStatus(download: WebDownload, now = Date.now()): string 
   if (download.state === 'cancelled') return 'Cancelled';
   if (download.state === 'interrupted') return 'Failed. Try again.';
   if (download.state === 'completed') {
-    let host = '';
-    try { host = ` · ${new URL(download.url).host.replace(/^www\./, '')}`; }
-    catch { /* A data or blob download has no site to name. */ }
-    return `${fileSize(download.total || download.received)}${host} · ${relativeTime(download.startedAt, { now })}`;
+    // A file from a chat, or one a page made itself, has no site to name.
+    const site = URL.parse(download.url)?.host.replace(/^www\./, '');
+    return [fileSize(download.total || download.received), ...site ? [site] : [], relativeTime(download.startedAt, { now })].join(' · ');
   }
   if (download.total <= 0) return fileSize(download.received);
   const seconds = download.perSecond > 0 ? (download.total - download.received) / download.perSecond : 0;
@@ -42,16 +42,24 @@ export function downloadStatus(download: WebDownload, now = Date.now()): string 
   return `${fileSize(download.received)} of ${fileSize(download.total)}${left}`;
 }
 
-export function useWebDownloads(): WebDownload[] {
-  const [downloads, setDownloads] = useState<WebDownload[]>([]);
-  useEffect(() => {
-    let current = true;
-    void window.bridge.getWebDownloads().then(list => { if (current) setDownloads(list); }, () => {});
-    const off = window.bridge.onWebDownloads(setDownloads);
-    return () => { current = false; off(); };
-  }, []);
-  return downloads;
+// Asked for once for all that show them: a chat has many files.
+let known: WebDownload[] = [];
+let showing = 0;
+let stop = () => {};
+const { subscribe: listen, notify } = createListeners();
+
+function subscribe(listener: () => void): () => void {
+  const leave = listen(listener);
+  if (showing++ === 0) {
+    const take = (downloads: WebDownload[]) => { known = downloads; notify(); };
+    void window.bridge.getWebDownloads().then(take, () => {});
+    stop = window.bridge.onWebDownloads(take);
+  }
+  return () => { leave(); if (--showing === 0) stop(); };
 }
+
+/** What `select` picks of this session's downloads, drawn again as that changes. */
+export const useWebDownloads = <T,>(select: (downloads: WebDownload[]) => T): T => useSyncExternalStore(subscribe, () => select(known), () => select(known));
 
 /** The toolbar's downloads button: a ring fills while files arrive. */
 export function DownloadsButton({ downloads, open, onToggle }: { downloads: WebDownload[]; open: boolean; onToggle: () => void }) {

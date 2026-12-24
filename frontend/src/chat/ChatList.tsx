@@ -56,9 +56,10 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin }: { target
     const last = latest.messages.at(-1);
     const topic = named?.topic?.name ?? '';
     const active = group === undefined ? target === String(other(conversation).id) : openGroup === group.id;
+    const going = state.outbox.findLast(({ unsent, conversation: to = '' }) => !unsent && (group === undefined ? to === conversation.id : state.conversations[to]?.topic?.group === group.id));
     return <ConversationItem key={conversation.id} href={routeOf(named ?? conversation)} onClick={done} name={finding ? <Marked text={name} query={typed} /> : name}
       onContextMenu={event => { event.preventDefault(); setMenu({ label: name, anchor: event.currentTarget, items: [...keepItems(group ?? conversation, act), ...group === undefined ? [hideItem(conversation.id, act, active)] : []] }); }}
-      preview={named === undefined ? preview(state.people, latest) : <Marked text={topicAbout(topic)?.short ?? topic} query={typed} />} time={last === undefined ? undefined : listTime(last.sentAt, now)}
+      preview={named === undefined ? preview(state.people, latest, going) : <Marked text={topicAbout(topic)?.short ?? topic} query={typed} />} time={last === undefined ? undefined : listTime((going ?? last).sentAt, now)}
       avatar={group === undefined ? <Avatar login={name} size={36} /> : <ChannelAvatar><UsersRound aria-hidden="true" /></ChannelAvatar>}
       unread={unread} muted={conversation.muted} active={active && !(finding && picked !== null)} />;
   };

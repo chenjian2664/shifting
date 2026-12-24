@@ -11,12 +11,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { applyChat, CHAT_REPOSITORY, checkedChatAction, hiddenBy, NO_CHAT, receivedChat, type ChatAction, type ChatConversation, type ChatEvent, type ChatLink, type ChatMessage,
+import { applyChat, CHAT_REPOSITORY, checkedChatAction, hiddenBy, NO_CHAT, receivedChat, type ChatAction, type ChatConversation, type ChatEvent, type ChatFile, type ChatFrame, type ChatLink, type ChatMessage,
   type ChatOutgoing, type ChatSnapshot, type ChatState, type ChatUpdate } from './chat';
+import { ChatFiles, refusal, type ChatFilesHost } from './chatFiles';
 
 export type ChatFeedHost = {
   /** One operation on the helper that keeps the server connection. */
-  helper: (operation: 'chatInbox' | 'chatSend', payload?: object) => Promise<{ chat?: unknown; moreChanges?: boolean }>;
+  helper: (operation: 'chatInbox' | 'chatSend' | 'serverStatus', payload?: object) => Promise<{ chat?: unknown; moreChanges?: boolean; server?: unknown }>;
+  /** One request about files to the server. */
+  fetchFile: ChatFilesHost['fetch'];
   /** Tells the window, which may be closed. */
   changed: (update: ChatUpdate) => void;
   /** The window asks where chat stands, so its page hears what it's told from here on. */
@@ -24,13 +27,15 @@ export type ChatFeedHost = {
   /** The public repositories this Mac works in on GitHub, as owner/name, which the server counts for "people who share a repository". */
   repositories: () => Promise<string[]>;
   /** A new message for this person, with what they let a notification show. */
-  notify: (message: ChatMessage, conversation: ChatConversation, showText: boolean) => void;
+  notify: (message: ChatMessage, conversation: ChatConversation, showText: boolean, group?: string) => void;
 };
 
 /** How often chat is looked at without a hint, which a helper that stopped can't give; asking also starts it again. */
 const LOOK_MS = 30_000;
 /** A message the server hasn't sent back by now, while connected, didn't go: it gives no answer to one it won't take. */
 const ECHO_MS = 20_000;
+/** How often the window hears how far a file is. */
+const PROGRESS_MS = 200;
 const MOST_REPOSITORIES = 1000;
 const LINKS: readonly unknown[] = ['off', 'connecting', 'connected', 'unsupported', 'suspended'] satisfies ChatLink[];
 
@@ -39,9 +44,14 @@ const LINKS: readonly unknown[] = ['off', 'connecting', 'connected', 'unsupporte
  * helper holds, asks the server for what it missed after each connection, and sends again what the server never answered.
  */
 export class ChatFeed {
+  readonly files: ChatFiles;
+  /** The messages whose files are on their way, each with what stops the one going now. */
+  private readonly sending = new Map<string, { file: string; stop: AbortController }>();
   private state: ChatState = NO_CHAT;
   private number = 0;
   private run: string | null = null;
+  /** The server said so since this connection began: an older one drops a device that asks about files. */
+  private takesFiles = false;
   /** The start of a frame whose end the next answer brings. */
   private partial = Buffer.alloc(0);
   /** It caught up once since chat came on, so what comes now is new to this Mac's person. */
@@ -53,6 +63,11 @@ export class ChatFeed {
   private readonly look: ReturnType<typeof setInterval>;
 
   constructor(private readonly host: ChatFeedHost) {
+    this.files = new ChatFiles({
+      server: async () => (await host.helper('serverStatus')).server as { host: string; key?: string } | undefined ?? null,
+      fetch: host.fetchFile,
+      askPass: () => this.send({ kind: 'pass' }),
+    });
     this.look = setInterval(() => { if (this.state.link !== 'off') void this.hint(); }, LOOK_MS);
     this.look.unref?.();
   }
@@ -63,6 +78,7 @@ export class ChatFeed {
 
   snapshot(): ChatSnapshot {
     this.host.listening?.();
+    this.files.releaseAllBut(new Set(filesOf(this.state)));
     return { number: this.number, state: this.state };
   }
 
@@ -103,12 +119,14 @@ export class ChatFeed {
       if (run !== null) events.push({ kind: 'run' });
       // One that dropped before it was asked what this Mac missed starts over with the next connection.
       this.run = starts ? run : null;
+      this.takesFiles = false;
     }
     if (typeof chat.frames === 'string') this.partial = Buffer.concat([this.partial, Buffer.from(chat.frames, 'base64')]);
     for (let end = this.partial.indexOf(10); end >= 0; end = this.partial.indexOf(10)) {
       const frame = readFrame(this.partial.subarray(0, end).toString('utf8'));
       this.partial = this.partial.subarray(end + 1);
-      if (frame !== null) events.push(frame);
+      if (frame?.kind === 'passed') this.files.passed(frame.token);
+      else if (frame !== null) events.push(frame);
     }
     const unnamed = this.state.people === null;
     this.apply(events);
@@ -122,10 +140,19 @@ export class ChatFeed {
       const before = this.state;
       this.state = applyChat(before, event);
       if (event.kind === 'messages') this.announce(before, event.conversation, event.messages);
-      if (event.kind === 'link' && event.link === 'off') this.caughtUp = false;
+      if (event.kind === 'state') this.takesFiles = event.room !== undefined;
+      if (event.kind === 'link' && event.link === 'off') {
+        this.caughtUp = false;
+        for (const { stop } of this.sending.values()) stop.abort();
+        this.files.forget();
+      }
+      if (before.outbox !== this.state.outbox) {
+        const waiting = new Set(filesOf(this.state));
+        this.files.release(filesOf(before).filter(file => !waiting.has(file)));
+      }
       if (event.kind === 'caughtUp') {
         this.caughtUp = true;
-        for (const waiting of this.state.outbox) if (!waiting.unsent) this.deliver(waiting);
+        for (const waiting of this.state.outbox) if (!waiting.unsent) void this.deliver(waiting.id);
       }
     }
     if (changes.length > 0) this.host.changed({ number: ++this.number, events: changes });
@@ -146,11 +173,12 @@ export class ChatFeed {
       : me !== undefined && each.reaches.includes(me.github.id) ? mentions : groups && !conversation.muted && each.thread === undefined);
     const seen = Math.max(before.conversations[id]?.latest ?? 0, me?.read ?? 0);
     const message = messages.findLast(each => each.number > seen && !each.deleted && each.from.id !== me?.github.id && wanted(each));
-    if (message !== undefined) this.host.notify(message, conversation, people.notifications.showText && hiddenBy(people, conversation, message) === null);
+    if (message !== undefined) this.host.notify(message, conversation, people.notifications.showText && hiddenBy(people, conversation, message) === null, this.state.groups[conversation.topic?.group ?? '']?.name);
   }
 
   /** A connection asks for what this Mac missed, and says what it works in once that's known: GitHub may take its time. */
   private async begin(): Promise<void> {
+    this.files.startOver();
     void this.host.repositories().then(repositories => {
       const names = [...new Set(repositories.map(name => name.toLowerCase()))].filter(name => CHAT_REPOSITORY.test(name)).slice(0, MOST_REPOSITORIES);
       return this.send({ kind: 'repositories', repositories: names });
@@ -165,36 +193,107 @@ export class ChatFeed {
     if (action === null) throw new Error('Chat can’t send that.');
     if (action.kind === 'send') {
       const { kind: _kind, ...message } = action;
+      if (message.files?.every(file => this.files.has(file)) === false) throw new Error('Those files aren’t here any more. Add them again.');
       this.apply([{ kind: 'sending', message: { ...message, sentAt: Date.now() } }]);
-      this.deliver(message);
+      void this.deliver(message.id);
       return;
     }
     if (action.kind === 'older') this.apply([{ kind: 'loading', conversation: action.conversation, thread: action.thread }]);
     await this.send(action);
   }
 
-  /** Takes a message that didn't go off the outbox. */
+  /** Takes a message that didn't go off the outbox, and its files off the server. */
   discard(id: unknown): void {
-    if (typeof id === 'string') this.apply([{ kind: 'discard', id }]);
+    const waiting = this.state.outbox.find(each => each.id === id);
+    if (waiting === undefined) return;
+    this.sending.get(waiting.id)?.stop.abort();
+    this.apply([{ kind: 'discard', id: waiting.id }]);
+    for (const file of waiting.files ?? []) this.drop(file.id);
   }
 
-  private deliver({ id, conversation, githubID, text, replyTo, thread }: Omit<ChatOutgoing, 'sentAt' | 'unsent'>): void {
-    void this.send({ kind: 'send', id, conversation, githubID, text, replyTo, thread }).then(() => {
+  /** Leaves one file out of a message that's on its way. */
+  leaveOut(id: unknown, file: unknown): void {
+    if (typeof id !== 'string' || typeof file !== 'string' || !this.state.outbox.some(each => each.id === id && each.files?.some(one => one.id === file) === true)) return;
+    const going = this.sending.get(id);
+    this.apply([{ kind: 'leftOut', id, file }]);
+    if (going?.file === file) going.stop.abort();
+    this.drop(file);
+  }
+
+  private drop(file: string): void {
+    void this.send({ kind: 'dropFile', id: file }).catch(() => undefined);
+  }
+
+  /** Something isn't on the server yet, and only this Mac has it. */
+  get sendingStill(): boolean {
+    return this.state.outbox.some(waiting => !waiting.unsent);
+  }
+
+  private waiting(id: string): ChatOutgoing | undefined {
+    return this.state.outbox.find(each => each.id === id);
+  }
+
+  private async deliver(id: string): Promise<void> {
+    if (this.waiting(id)?.files !== undefined && !await this.sendFiles(id)) return;
+    const message = this.waiting(id);
+    if (message === undefined) return;
+    const { conversation, githubID, text, files, replyTo, thread } = message;
+    await this.send({ kind: 'send', id, conversation, githubID, text, files, replyTo, thread }).then(() => {
       setTimeout(() => {
-        if (this.state.link === 'connected' && this.state.outbox.some(waiting => waiting.id === id)) this.apply([{ kind: 'unsent', id }]);
+        if (this.state.link === 'connected' && this.waiting(id) !== undefined) this.apply([{ kind: 'unsent', id }]);
       }, ECHO_MS).unref?.();
     // Not connected: it goes once this Mac caught up.
     }, () => undefined);
   }
 
-  private send(frame: ChatAction | { kind: 'repositories'; repositories: string[] } | { kind: 'catchUp'; seen: { conversation: string; change: number }[] }): Promise<void> {
+  /** Puts a message's files on the server, one after another, and says whether the message can follow; not while an earlier try still goes. */
+  private async sendFiles(id: string): Promise<boolean> {
+    if (this.sending.has(id)) return false;
+    // One left out meanwhile isn't in the message any more, and the others go on without it.
+    const each = async (work: (file: ChatFile, stop: AbortSignal) => Promise<unknown>) => {
+      const done = new Set<string>();
+      const next = () => this.waiting(id)?.files?.find(file => !done.has(file.id));
+      for (let file = next(); file !== undefined; file = next()) {
+        done.add(file.id);
+        const stop = new AbortController();
+        this.sending.set(id, { file: file.id, stop });
+        try { await work(file, stop.signal); }
+        catch (error) { if (!stop.signal.aborted) throw error; }
+      }
+    };
+    try {
+      // Room is made for all of them first, so one too many shows before any has gone.
+      const from = new Map<string, number>();
+      await each(async (file, stop) => { from.set(file.id, await this.files.start(file, stop)); });
+      await each((file, stop) => {
+        let told = 0;
+        return this.files.send(file, from.get(file.id) ?? 0, stop, there => {
+          if (stop.aborted || there < file.size && Date.now() - told < PROGRESS_MS) return;
+          told = Date.now();
+          this.apply([{ kind: 'uploaded', id, file: file.id, there }]);
+        });
+      });
+      return true;
+    }
+    catch (error) {
+      // Not connected: they go on once this Mac caught up.
+      if (this.state.link === 'connected' && this.waiting(id) !== undefined) this.apply([{ kind: 'unsent', id, why: refusal(error) }]);
+      return false;
+    }
+    finally { this.sending.delete(id); }
+  }
+
+  private send(frame: ChatAction | { kind: 'pass' } | { kind: 'repositories'; repositories: string[] } | { kind: 'catchUp'; seen: { conversation: string; change: number }[] }): Promise<void> {
+    if (!this.takesFiles && (frame.kind === 'pass' || frame.kind === 'listFiles' || frame.kind === 'dropFile')) return Promise.reject(new Error('The server takes no files now.'));
     const next = this.sent.then(() => this.host.helper('chatSend', { frame: JSON.stringify({ type: 'chat', frame }) }));
     this.sent = next.catch(() => undefined);
     return next.then(() => undefined);
   }
 }
 
-function readFrame(line: string): ChatEvent | null {
+const filesOf = ({ outbox }: ChatState): string[] => outbox.flatMap(waiting => waiting.files ?? []).map(file => file.id);
+
+function readFrame(line: string): ChatFrame | null {
   let frame: ReturnType<typeof receivedChat> = null;
   try { frame = receivedChat((JSON.parse(line) as { frame?: unknown } | null)?.frame); }
   catch { /* not JSON */ }

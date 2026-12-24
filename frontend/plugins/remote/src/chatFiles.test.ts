@@ -1,0 +1,179 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { chatFileAddress, inShort, type ChatFile } from './chat';
+import { ChatFiles, refusal } from './chatFiles';
+
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
+const id = (number: number) => `3f2504e0-4f89-41d3-9a0c-${String(number).padStart(12, '0')}`;
+const bytesOf = (size: number, start: number[] = PNG) => {
+  const bytes = Uint8Array.from({ length: size }, (_, at) => at % 251);
+  bytes.set(start.slice(0, size));
+  return bytes;
+};
+const file = (number: number, size: number): ChatFile => ({ id: id(number), name: `file-${number}.png`, size });
+const still = new AbortController().signal;
+
+/** The server's part: it keeps what comes in its place, and answers each piece with how much is there. */
+function server() {
+  const held = new Map<string, { size: number; bytes: number[]; small?: number[] }>();
+  const asked: string[] = [];
+  let pass = 1;
+  let most = Infinity;
+  let trouble: ((path: string, body: Uint8Array | undefined) => number | Error | Response | undefined) | null = null;
+  const files: ChatFiles = new ChatFiles({
+    server: async () => ({ host: 'chat.example.com' }),
+    askPass: async () => files.passed(`pass-${pass}`),
+    fetch: async (_server, path, init) => {
+      const body = init.body as Uint8Array | undefined;
+      asked.push(`${init.method ?? 'GET'} ${path.slice(24)}${body === undefined ? '' : ` ${body.length}`}`);
+      const failed = trouble?.(path, body);
+      if (failed instanceof Error) throw failed;
+      if (failed instanceof Response) return failed;
+      if (failed !== undefined) return new Response(null, { status: failed });
+      if ((init.headers as Record<string, string>).Authorization !== `Bearer pass-${pass}`) return new Response(null, { status: 401 });
+      const [name, query] = path.split('?');
+      const [each, small] = name.split('/');
+      const at = Number(new URLSearchParams(query).get('at'));
+      if (init.method !== 'PUT') {
+        const found = held.get(each);
+        return found === undefined ? new Response(null, { status: 404 }) : new Response(Uint8Array.from(small === undefined ? found.bytes.slice(at, at + 512 * 1024) : found.small ?? []));
+      }
+      if (small !== undefined) held.get(each)!.small = [...body!];
+      const size = Number(new URLSearchParams(query).get('size'));
+      if (!held.has(each) && size > most) return new Response(null, { status: 413 });
+      if (!held.has(each)) held.set(each, { size, bytes: [] });
+      const { bytes } = held.get(each)!;
+      if (at === bytes.length) for (const one of body!) bytes.push(one);
+      return Response.json(bytes.length);
+    },
+  });
+  return { files, held, asked, setPass: (next: number) => { pass = next; }, setMost: (next: number) => { most = next; }, setTrouble: (next: typeof trouble) => { trouble = next; } };
+}
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
+afterEach(() => { vi.useRealTimers(); });
+/** Waits as long as `work` does, on a clock that doesn't. */
+async function settled<T>(work: Promise<T>): Promise<T> {
+  let done = false;
+  const watched = work.finally(() => { done = true; });
+  watched.catch(() => undefined);
+  while (!done) await vi.advanceTimersByTimeAsync(1_000);
+  return watched;
+}
+
+it('sends a file in pieces with its small picture last, and goes on from what an earlier try left', async () => {
+  const { files, held, asked } = server();
+  const sent = file(1, 600_000);
+  const bytes = bytesOf(sent.size);
+  files.give(sent.id, bytes, bytesOf(20));
+  expect(files.has(sent)).toBe(true);
+  expect(files.has({ ...sent, size: 1 })).toBe(false);
+  const there: number[] = [];
+  await files.send(sent, await files.start(sent, still), still, now => there.push(now));
+  expect(Uint8Array.from(held.get(sent.id)!.bytes)).toEqual(bytes);
+  expect(held.get(sent.id)?.small).toHaveLength(20);
+  expect(there).toEqual([0, 262_144, 524_288, 600_000]);
+  expect(asked).toEqual(['PUT 000000000001?size=600000&at=0 0', 'PUT 000000000001?size=600000&at=0 262144', 'PUT 000000000001?size=600000&at=262144 262144', 'PUT 000000000001?size=600000&at=524288 75712',
+    'PUT 000000000001/small 20']);
+  held.get(sent.id)!.bytes.length = 300_000;
+  expect(await files.start(sent, still)).toBe(300_000);
+});
+
+it('takes smaller pieces where a whole one doesn’t get across, and says why the server takes none', async () => {
+  const { files, held, asked, setTrouble, setMost } = server();
+  const sent = file(1, 200_000);
+  files.give(sent.id, bytesOf(sent.size));
+  // A slow line, then a proxy that lets only small requests through.
+  setTrouble((_path, body) => body !== undefined && body.length > 70_000 ? new Error('timed out') : body !== undefined && body.length > 16_000 ? 413 : undefined);
+  await settled(files.send(sent, 0, still, () => undefined));
+  expect(held.get(sent.id)?.bytes).toHaveLength(200_000);
+  expect(asked.slice(0, 4).map(each => each.split(' ').at(-1))).toEqual(['200000', '65536', '16384', '16000']);
+
+  setTrouble(null);
+  setMost(1000);
+  const large = file(2, 2000);
+  asked.length = 0;
+  const failed = await files.start(large, still).catch((error: unknown) => error);
+  expect(refusal(failed)).toBe('room');
+  // Asking again changes nothing.
+  expect(asked).toHaveLength(1);
+  setTrouble(() => 507);
+  expect(refusal(await files.start(large, still).catch((error: unknown) => error))).toBe('disk');
+  setTrouble(() => 429);
+  asked.length = 0;
+  expect(refusal(await files.start(large, still).catch((error: unknown) => error))).toBe('day');
+  expect(asked).toHaveLength(1);
+  // One that's only busy with this person's other files takes it soon.
+  setTrouble(() => new Response(null, { status: 429, headers: { 'Retry-After': '1' } }));
+  expect(refusal(await settled(files.start(large, still)).catch((error: unknown) => error))).toBeUndefined();
+  expect(asked).toHaveLength(7);
+  setTrouble(() => new Error('no line'));
+  expect(refusal(await settled(files.start(large, still)).catch((error: unknown) => error))).toBeUndefined();
+});
+
+it('asks for a new pass when the server wants one, and never shows one server another’s', async () => {
+  const { files, held, asked, setPass } = server();
+  held.set(id(1), { size: 12, bytes: PNG, small: PNG });
+  await files.read(id(1), 12);
+  setPass(2);
+  await files.read(id(1), 12);
+  expect(asked).toHaveLength(3);
+  setPass(3);
+  files.startOver();
+  await files.read(id(1), 12);
+  expect(asked).toHaveLength(4);
+});
+
+it('shows only what is a picture, and saves anything as a file of its name', async () => {
+  const { files, held, asked } = server();
+  const bytes = bytesOf(700_000);
+  held.set(id(1), { size: bytes.length, bytes: [...bytes], small: PNG });
+  held.set(id(2), { size: 30, bytes: [...Buffer.from('<svg onload="alert(1)"></svg> ')], small: [...Buffer.from('<svg></svg>')] });
+  const picture = { id: id(1), name: 'mirror list.png', size: bytes.length };
+  const small = await files.answer(chatFileAddress('small', picture));
+  expect([small.status, small.headers.get('Content-Type'), (await small.arrayBuffer()).byteLength]).toEqual([200, 'image/png', 12]);
+  await files.answer(chatFileAddress('small', picture));
+  // It's here since.
+  expect(asked).toHaveLength(1);
+  expect(new Uint8Array(await (await files.answer(chatFileAddress('save', picture))).arrayBuffer())).toEqual(bytes);
+  const drawn = { id: id(2), name: 'it’s (1).svg', size: 30 };
+  expect((await files.answer(chatFileAddress('small', drawn))).status).toBe(415);
+  const saved = await files.answer(chatFileAddress('save', drawn));
+  expect([saved.headers.get('Content-Type'), saved.headers.get('Content-Length'), saved.headers.get('Content-Disposition')])
+    .toEqual(['application/octet-stream', '30', 'attachment; filename*=UTF-8\'\'it%E2%80%99s%20%281%29.svg']);
+  expect((await files.answer(chatFileAddress('save', { ...picture, id: id(3) }))).status).toBe(404);
+});
+
+it('shows what it was given while it’s on its way, and its small picture after that, until chat is off', async () => {
+  const { files, asked } = server();
+  const sent = file(1, 100);
+  files.give(sent.id, bytesOf(100), bytesOf(20));
+  expect((await files.read(sent.id, 100)).length).toBe(100);
+  files.release([sent.id]);
+  expect((await (await files.answer(chatFileAddress('small', sent))).arrayBuffer()).byteLength).toBe(20);
+  expect(asked).toEqual([]);
+  files.give(id(2), bytesOf(5));
+  files.releaseAllBut(new Set([id(3)]));
+  expect(files.has(file(2, 5))).toBe(false);
+  files.forget();
+  expect((await files.answer(chatFileAddress('small', sent))).status).toBe(404);
+});
+
+it('says what files are in a few words, as the server does', () => {
+  const picture: ChatFile = { ...file(1, 1), picture: { width: 1, height: 1 } };
+  const log = { ...file(2, 1), name: 'ci-retry.log' };
+  expect([[picture], [log], [picture, picture], [log, log], [picture, log], [picture, picture, log], [picture, picture, log, log]].map(inShort))
+    .toEqual(['Picture', 'ci-retry.log', '2 pictures', '2 files', 'Picture and a file', '2 pictures and a file', '2 pictures and 2 files']);
+});

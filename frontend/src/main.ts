@@ -455,7 +455,7 @@ const appNotices = new NoticeHost(() => mainWindow,
 const ideViews = new IdeViews(() => mainWindow, sender => codeTerminals.hasLive(sender), () => appNotices.raise());
 const appUpdater = new AppUpdater(() => mainWindow, async () => {
   const tasks = parseRunningTasks(await backendJson(`${backendBase()}/agent/tasks/running`));
-  return tasks.some(task => task.status === 'RUNNING' || task.status === 'WAITING') || codeTerminals.hasLive();
+  return tasks.some(task => task.status === 'RUNNING' || task.status === 'WAITING') || codeTerminals.hasLive() || chatFeed.sendingStill;
 }, async () => {
   stopDesktopServices();
   // Drafts are written on every edit; flush their storage before closing any editor or renderer.
@@ -2721,6 +2721,7 @@ function registerIpc(): void {
   ipcMain.handle('work:choose', (_event, where: unknown) => {
     if (where !== 'mac' && where !== 'host') throw new Error('Choose this Mac or your Cloud host.');
     if (where === 'mac' && process.platform !== 'darwin') throw new Error('Shifting here works with your Cloud host.');
+    if (!mayQuit()) throw new Error('Switch once your chat message is sent.');
     chooseWork(where);
     app.relaunch();
     app.quit();
@@ -2742,6 +2743,8 @@ function registerIpc(): void {
     if (part === 'editor' && ideViews.processIds().length > 0) throw new Error('Close the editor first: it runs from this part.');
     return removePart(part);
   });
+  session.defaultSession.protocol.handle('shifting-chat', request => chatFeed.files.answer(request.url));
+  browserTabs.downloads.watch(session.defaultSession);
   registerRemoteIpc({ ipc: ipcMain, invites: remoteInvites, gitHub: gitHubLink, helper: remoteHelper, chat: chatFeed,
     openHost: host => cloudHostWindows.show(host),
     // ponytail: a link names the server to sign in to; the hosted one becomes the default here once it has its address.
@@ -3144,6 +3147,10 @@ let startingAgain = false;
 /** Once, however many downloads finish: each relaunch call starts another copy. */
 function startWithEngine(): void {
   if (quitting || startingAgain) return;
+  if (chatFeed.sendingStill) {
+    setTimeout(startWithEngine, 1_000);
+    return;
+  }
   startingAgain = true;
   app.relaunch();
   app.quit();
@@ -3189,7 +3196,20 @@ function stopDesktopServices(): void {
   codeTerminals.stopAll();
   dictation.clearRecordings();
 }
-app.on('before-quit', () => {
+let quitsAnyway = false;
+/** Asks once before a chat message that's still on its way is lost. */
+function mayQuit(): boolean {
+  if (!chatFeed.sendingStill) return true;
+  return quitsAnyway ||= dialog.showMessageBoxSync({
+    type: 'question', message: 'A chat message is still being sent.', detail: 'If you quit now, it won’t arrive.', buttons: ['Keep sending', 'Quit'], defaultId: 0, cancelId: 0,
+  }) === 1;
+}
+app.on('before-quit', event => {
+  // An update asked already, and the backend is gone by now.
+  if (appUpdater.read().status !== 'restarting' && !mayQuit()) {
+    event.preventDefault();
+    return;
+  }
   appUpdater.stop();
   // Best effort: the last minute of your-time goes out while the backend is still up.
   void resourceIpc?.stop();

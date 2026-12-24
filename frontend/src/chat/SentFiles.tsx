@@ -1,0 +1,53 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { useEffect, useState } from 'react';
+import { Trash2, X } from 'lucide-react';
+import { filesKey, type ChatFile } from '@shifting/remote/contracts';
+import { Button } from '@shifting/ui/slate';
+import { useModalDialog } from '../useModalDialog';
+import { fileSize } from '../WebDownloads';
+import { useChat, useChatAct } from './chatStore';
+import { FileIcon, FileName, SmallPicture } from './Files';
+import { dayLabel } from './model';
+import { AskedDialog } from './Talk';
+
+/** Everything you sent that takes room on the server, the largest first; what you delete here goes for everyone. */
+export default function SentFiles({ onClose }: { onClose: () => void }) {
+  const dialog = useModalDialog();
+  const room = useChat(state => state.people?.room);
+  const list = useChat(state => state.files[filesKey({ which: 'mine' })]);
+  const { act, error } = useChatAct();
+  const [deleting, setDeleting] = useState<ChatFile | null>(null);
+  const used = room?.used;
+  const ask = (page: number) => void act({ kind: 'listFiles', which: 'mine', page });
+  // Deleting one makes room, which the server says.
+  useEffect(() => { void act({ kind: 'listFiles', which: 'mine', page: 0 }); }, [act, used]);
+  return <dialog ref={dialog} className="sh-confirm-dialog chat-sent" aria-label="What you sent" onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }} onKeyDown={event => event.stopPropagation()}>
+    <div className="chat-sent__head"><h2>What you sent</h2><Button type="button" variant="ghost" size="icon-sm" aria-label="Close" title="Close (Esc)" onClick={onClose}><X size={16} aria-hidden="true" /></Button></div>
+    {room !== undefined && <div className="chat-sent__room"><progress value={room.used} max={room.most} aria-label="Room used" />
+      <span className="chat-muted">{fileSize(room.used)} of {fileSize(room.most)}. Deleting a file here deletes it for everyone.</span></div>}
+    {error !== null && <p className="chat-error" role="alert">{error}</p>}
+    <div className="chat-sent__files">
+      {list?.count === 0 && <p className="chat-muted">You sent no pictures or files.</p>}
+      {list?.files.map(({ file, sentAt, to }) => <div key={file.id}>
+        <span className="chat-file__icon">{file.picture === undefined ? <FileIcon name={file.name} /> : <SmallPicture file={file} />}</span>
+        <span className="chat-two"><FileName name={file.name} /><span className="chat-muted chat-small chat-cut">{[...to === undefined ? [] : [to], dayLabel(sentAt, Date.now())].join(' · ')}</span></span>
+        <span className="chat-muted">{fileSize(file.size)}</span>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Delete ${file.name}`} title="Delete" onClick={() => setDeleting(file)}><Trash2 size={16} aria-hidden="true" /></Button>
+      </div>)}
+      {list !== undefined && list.files.length < list.count && <Button type="button" variant="ghost" size="sm" onClick={() => ask(list.page + 1)}>Show more</Button>}
+    </div>
+    <AskedDialog asked={deleting && { title: `Delete ${deleting.name}?`, body: 'It goes for everyone you sent it to.', confirm: 'Delete', action: { kind: 'dropFile', id: deleting.id } }} act={act} onClose={() => setDeleting(null)} />
+  </dialog>;
+}

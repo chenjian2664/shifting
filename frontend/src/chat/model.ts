@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { hiddenBy, type ChatConversation, type ChatGroup, type ChatMessage, type ChatOutgoing, type ChatPeople, type ChatPerson, type ChatState, type RemoteGitHubUser } from '@shifting/remote/contracts';
+import { hiddenBy, inShort, type ChatConversation, type ChatGroup, type ChatMessage, type ChatOutgoing, type ChatPeople, type ChatPerson, type ChatState, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { clock, plural, shortDate } from '@shifting/ui/displayText';
 import { topicAbout, withNumbers } from './links';
 import type { ReviewLine } from './reviewLines';
@@ -144,22 +144,26 @@ export const canReport = (people: ChatPeople | null, { id }: RemoteGitHubUser, m
 /** That someone came to the server with your invite, where their name stands beside it. */
 export const CAME = 'Joined with your invite';
 
-/** A chat's last words on one line, in a group with who said them. */
-export function preview(people: ChatPeople | null, conversation: ChatConversation): string {
+// What files are says more in one line than what was said about them.
+const shortly = (message: Pick<ChatMessage, 'text' | 'files'>): string => message.files === undefined ? wordsOf(message) : inShort(message.files);
+
+/** A chat's last words on one line, in a group with who said them: those `going` there now, as files can take a while. */
+export function preview(people: ChatPeople | null, conversation: ChatConversation, going?: ChatOutgoing): string {
+  if (going !== undefined) return `You: ${shortly(going)}`;
   const last = conversation.messages.at(-1);
   if (last === undefined) return conversation.topic === undefined ? '' : 'No messages yet';
   const you = conversation.members[0]?.github;
   if (last.event === 'joined' && conversation.topic === undefined && last.from.id !== you?.id) return CAME;
   if (last.event !== undefined) return eventText(last, you, conversation.topic === undefined);
-  const words = keptWords(people, conversation, last) ?? wordsOf(last);
+  const words = keptWords(people, conversation, last) ?? shortly(last);
   return last.from.id === you?.id ? `You: ${words}` : conversation.topic === undefined ? words : `${last.from.login}: ${words}`;
 }
 
 /**
- * What a message says on one line, without Markdown's marks. ponytail: the common ones, found by pattern, since the message itself is
+ * What a message says on one line, without Markdown's marks, or what its files are when it says nothing. ponytail: the common ones, found by pattern, since the message itself is
  * drawn in full; a real parse once a line reads wrong.
  */
-export const wordsOf = ({ text, deleted }: Pick<ChatMessage, 'text'> & Partial<ChatMessage>): string => deleted === true ? 'Message deleted' : withNumbers(text
+export const wordsOf = ({ text, files, deleted }: Pick<ChatMessage, 'text'> & Partial<ChatMessage>): string => deleted === true ? 'Message deleted' : text === '' && files !== undefined ? inShort(files) : withNumbers(text
   .replace(/^ {0,3}(?:`{3,}|~{3,}).*$/gm, ' ')
   .replace(/!?\[([^[\]\n]+)\]\([^()\s]*\)/g, '$1')
   .replace(/^[ \t]*(?:#{1,6}|>|[-*+])(?=\s)/gm, '')
@@ -228,7 +232,7 @@ export function logRows(messages: ChatMessage[], outbox: ChatOutgoing[], me: Rem
     const later = happened.findIndex(row => row.message.sentAt >= message.sentAt);
     return [...happened.splice(0, later < 0 ? happened.length : later), { message }];
   }), ...happened, ...outbox.map((outgoing): Row =>
-    ({ message: { id: outgoing.id, from: me, text: outgoing.text, replyTo: outgoing.replyTo, sentAt: outgoing.sentAt }, outgoing }))];
+    ({ message: { id: outgoing.id, from: me, text: outgoing.text, files: outgoing.files, replyTo: outgoing.replyTo, sentAt: outgoing.sentAt }, outgoing }))];
   const said = (row: Row | undefined) => row !== undefined && row.line === undefined && row.message.event === undefined;
   let marked = false;
   return all.map((row, index) => {

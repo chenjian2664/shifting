@@ -218,6 +218,7 @@ public final class ServerPath {
     case nil: nil
     }
     var status = HelperServerStatus(host: settings.host, fingerprint: fingerprint, email: settings.email, name: settings.name, joining: joining)
+    status.key = settings.pin
     status.chat = settings.chat == true
     switch link?.currentState ?? .stopped {
     case .stopped: break

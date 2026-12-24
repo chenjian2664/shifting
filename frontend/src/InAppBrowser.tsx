@@ -121,7 +121,7 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
     void action.catch(cause => onError(cause instanceof Error ? cause.message : 'Unable to update this page.'));
   }, [onError]);
   const [suggesting, setSuggesting] = useState(false);
-  const downloads = useWebDownloads();
+  const downloads = useWebDownloads(all => all);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [siteOpen, setSiteOpen] = useState(false);
   const [fillOpen, setFillOpen] = useState(false);

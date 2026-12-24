@@ -38,11 +38,11 @@ function item(url: string, filename: string, total = 100) {
   });
 }
 
-function start(downloads: InstanceType<typeof BrowserDownloads>, download: ReturnType<typeof item>) {
+function start(downloads: InstanceType<typeof BrowserDownloads>, download: ReturnType<typeof item>, contents?: { isDestroyed: () => boolean; downloadURL: (url: string) => void }) {
   const session = Object.assign(new EventEmitter(), { downloadURL: vi.fn() });
   downloads.watch(session as unknown as Electron.Session);
   downloads.watch(session as unknown as Electron.Session);
-  session.emit('will-download', {}, download);
+  session.emit('will-download', {}, download, contents);
   expect(session.listenerCount('will-download')).toBe(1);
   return session;
 }
@@ -76,6 +76,18 @@ it('saves to the folder without asking, reports progress, and opens or shows a f
     path.join(directory, 'notes (1).txt')], expect.any(Function));
 });
 
+it('gives two of one name that start together each their own', () => {
+  const downloads = new BrowserDownloads(() => path.join(directory, 'downloads.json'), () => {});
+  downloads.update({ folder: directory, ask: false });
+  const all = ['image.png', 'Image.png', 'image.png'].map(name => item(`https://example.com/${name}`, name));
+  for (const each of all) start(downloads, each);
+  expect(all.map(each => path.basename(each.getSavePath()))).toEqual(['image.png', 'Image (1).png', 'image (2).png']);
+  all[0].emit('done', {}, 'cancelled');
+  const again = item('https://example.com/image.png', 'image.png');
+  start(downloads, again);
+  expect(path.basename(again.getSavePath())).toBe('image.png');
+});
+
 it('asks where to save when Settings or Save As say so, cancels, and retries a failed one', () => {
   const downloads = new BrowserDownloads(() => path.join(directory, 'downloads.json'), () => {});
   downloads.update({ folder: directory, ask: false });
@@ -93,6 +105,15 @@ it('asks where to save when Settings or Save As say so, cancels, and retries a f
   expect(session.downloadURL).toHaveBeenCalledWith('https://example.com/big.zip');
   expect(downloads.list().some(entry => entry.id === id)).toBe(false);
   expect(() => downloads.retry(id)).toThrow('This download is no longer listed.');
+  // Through the page that asked, as long as it's there: only it knows an address of Shifting's own.
+  for (const gone of [false, true]) {
+    const page = { isDestroyed: () => gone, downloadURL: vi.fn() };
+    const file = item('shifting-chat:save/one?size=100&name=a.log', 'a.log');
+    const own = start(downloads, file, page);
+    file.emit('done', {}, 'interrupted');
+    downloads.retry(downloads.list()[0].id);
+    expect([page.downloadURL.mock.calls.length, own.downloadURL.mock.calls.length]).toEqual(gone ? [0, 1] : [1, 0]);
+  }
   expect(new BrowserDownloads(() => path.join(directory, 'downloads.json'), () => {}).settings()).toEqual({ folder: directory, ask: false });
   expect(() => downloads.update({ folder: 'relative' })).toThrow('Pick a folder.');
 });

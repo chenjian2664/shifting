@@ -11,7 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Notification, type BrowserWindow } from 'electron';
+import { createHash, X509Certificate } from 'node:crypto';
+import { Notification, session, type BrowserWindow, type Session } from 'electron';
+import { inShort, webAddress } from '@shifting/remote/contracts';
 import { ChatFeed, type ChatFeedHost } from '@shifting/remote/main';
 import type { RepositorySearchResultDto, WorkspaceDto } from '../types';
 import { CAME } from './model';
@@ -42,6 +44,32 @@ export function publicRepositories(find: (name: string) => Promise<RepositorySea
       .map(each => ({ id: each.monitoredRepositoryId, name: `${each.monitoredOwner}/${each.monitoredRepo}` }));
     const open = await Promise.all(here.map(each => isPublic(each.id, each.name)));
     return here.filter((_, index) => open[index]).map(each => each.name);
+  };
+}
+
+/**
+ * Files go to the server in a session of their own, which holds a private one to its key, as the connection to it is held, and any other
+ * to a certificate this Mac trusts.
+ */
+function fileRequests(): ChatFeedHost['fetchFile'] {
+  const keys = new Map<string, string>();
+  let files: Session | null = null;
+  const open = () => {
+    const own = session.fromPartition('chat-files');
+    own.setCertificateVerifyProc(({ hostname, certificate }, decide) => {
+      const key = keys.get(hostname);
+      // -3 is the Mac's own verdict, and -2 a no.
+      decide(key === undefined ? -3 : createHash('sha256').update(new X509Certificate(certificate.data).publicKey.export({ type: 'spki', format: 'der' }))
+        .digest('hex').toUpperCase().startsWith(key) ? 0 : -2);
+    });
+    return own;
+  };
+  return ({ host, key }, path, init) => {
+    files ??= open();
+    const name = host.replace(/:\d+$/, '');
+    if (key === undefined) keys.delete(name);
+    else keys.set(name, key.toUpperCase());
+    return files.fetch(`${key === undefined ? webAddress(host) : `https://${host}`}/v1/files/${path}`, { ...init, credentials: 'omit', redirect: 'error' });
   };
 }
 
@@ -77,14 +105,15 @@ export function startChat({ helper, workspaces, find, window, reveal }: {
   const named = publicRepositories(find);
   const feed = new ChatFeed({
     helper,
+    fetchFile: fileRequests(),
     listening,
     changed: update => send('chat:update', update),
     repositories: () => workspaces().then(named),
-    notify: (message, conversation, showText) => {
+    notify: (message, conversation, showText, group) => {
       if (failed || window()?.isFocused() === true || !Notification.isSupported()) return;
       shown.get(conversation.id)?.close();
-      const group = conversation.topic && feed.snapshot().state.groups[conversation.topic.group];
-      const notification = new Notification({ title: group ? `${message.from.login} in ${group.name}` : message.from.login, body: message.event === 'joined' ? CAME : showText ? message.text.slice(0, 300) : 'New message' });
+      const said = message.text === '' ? inShort(message.files ?? []) : message.text.slice(0, 300);
+      const notification = new Notification({ title: group === undefined ? message.from.login : `${message.from.login} in ${group}`, body: message.event === 'joined' ? CAME : showText ? said : 'New message' });
       shown.set(conversation.id, notification);
       notification.on('click', () => open(conversation.id));
       notification.on('failed', (_event, error) => {

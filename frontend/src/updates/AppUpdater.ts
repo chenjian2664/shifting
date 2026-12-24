@@ -154,7 +154,7 @@ export class AppUpdater {
     if (!window || window.isDestroyed()) return false;
     const result = await dialog.showMessageBox(window, {
       type: 'warning', title: 'Update Shifting', message: 'Interrupt running work to update now?',
-      detail: `Restarting to install Shifting ${version} will interrupt running tasks and terminal commands. Cancel to wait until they finish.`,
+      detail: `Restarting to install Shifting ${version} will interrupt running tasks, terminal commands and chat messages still being sent. Cancel to wait until they finish.`,
       buttons: ['Cancel', 'Update anyway'], defaultId: 0, cancelId: 0, noLink: true,
     });
     return result.response === 1;

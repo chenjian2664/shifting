@@ -15,7 +15,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, shell, type DownloadItem, type Session } from 'electron';
+import { app, shell, type DownloadItem, type Session, type WebContents } from 'electron';
 import { writePrivateJson } from './privateFile';
 import type { WebDownload } from './types';
 
@@ -23,7 +23,7 @@ const KEPT = 20;
 const PROGRESS_MS = 250;
 
 type Settings = { folder: string; ask: boolean };
-type Entry = { download: WebDownload; item: DownloadItem | null; session: Session };
+type Entry = { download: WebDownload; item: DownloadItem | null; session: Session; contents: WebContents | undefined };
 
 /** A name not taken in the folder: "report.pdf", then "report (1).pdf". */
 export function freeName(folder: string, filename: string, exists: (file: string) => boolean = fs.existsSync): string {
@@ -89,7 +89,7 @@ export class BrowserDownloads {
   watch(session: Session): void {
     if (this.watched.has(session)) return;
     this.watched.add(session);
-    session.on('will-download', (_event, item) => this.start(item, session));
+    session.on('will-download', (_event, item, contents) => this.start(item, session, contents));
   }
 
   cancel(id: string): void {
@@ -101,7 +101,10 @@ export class BrowserDownloads {
     const entry = this.require(id);
     if (entry.download.state === 'progressing') return;
     this.entries.delete(id);
-    entry.session.downloadURL(entry.download.url);
+    // Shifting's own addresses, such as a file's in a chat, are known only where a page asks for them.
+    const { contents, session, download: { url } } = entry;
+    if (contents !== undefined && !contents.isDestroyed()) contents.downloadURL(url);
+    else session.downloadURL(url);
     this.emit(true);
   }
 
@@ -114,14 +117,18 @@ export class BrowserDownloads {
     shell.showItemInFolder(this.finished(id));
   }
 
-  private start(item: DownloadItem, session: Session): void {
+  private start(item: DownloadItem, session: Session, contents: WebContents | undefined): void {
     const { folder, ask } = this.settings();
     const url = item.getURL();
     if (ask || this.asking.delete(url)) item.setSaveDialogOptions({ defaultPath: path.join(folder, item.getFilename()) });
-    else item.setSavePath(freeName(folder, item.getFilename()));
+    else {
+      // One that has only started isn't in the folder yet.
+      const going = new Set([...this.entries.values()].filter(entry => entry.item !== null).map(entry => entry.download.path.toLowerCase()));
+      item.setSavePath(freeName(folder, item.getFilename(), file => going.has(file.toLowerCase()) || fs.existsSync(file)));
+    }
     const id = randomUUID();
     const entry: Entry = {
-      item, session,
+      item, session, contents,
       download: { id, filename: item.getFilename(), url, path: item.getSavePath(), state: 'progressing', received: 0, total: item.getTotalBytes(), perSecond: 0, startedAt: new Date().toISOString() },
     };
     this.entries.set(id, entry);

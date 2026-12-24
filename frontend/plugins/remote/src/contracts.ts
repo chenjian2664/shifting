@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { ChatAction, ChatSnapshot, ChatUpdate } from './chat';
+import type { ChatAction, ChatFile, ChatSnapshot, ChatUpdate } from './chat';
 
 export * from './chat';
 
@@ -77,6 +77,8 @@ export type RemoteComparison = { name: string; digits: string; confirmed: boolea
 export type RemoteServerStatus = {
   host: string;
   fingerprint?: string;
+  /** A private server's key: its hash in hex, whole once it answered, and before that as much as the fingerprint says. */
+  key?: string;
   /** Empty until the server says whose account a code joins. */
   email: string;
   name: string;
@@ -169,6 +171,16 @@ export type RemoteBridge = {
   chat: (action: ChatAction) => Promise<void>;
   /** Drops a message that didn't go. */
   discardChatMessage: (id: string) => Promise<void>;
+  /** A file to send, and a picture's small one, which wait in main for the message that has them. */
+  giveChatFile: (id: string, bytes: Uint8Array, small?: Uint8Array) => Promise<void>;
+  /** Leaves a file out of a message that's on its way. */
+  leaveOutChatFile: (message: string, file: string) => Promise<void>;
+  /** A file's first bytes, or all of them. */
+  readChatFile: (id: string, size: number) => Promise<Uint8Array<ArrayBuffer>>;
+  /** Saves a file as the browser saves a download, among which it's listed. */
+  saveChatFile: (file: ChatFile) => Promise<void>;
+  /** An iPhone's photo as a JPEG, which every app draws. */
+  jpegOf: (photo: Uint8Array) => Promise<Uint8Array<ArrayBuffer>>;
   /** The conversation a clicked notification opens. */
   onOpenChat: (callback: (conversation: string) => void) => () => void;
 };

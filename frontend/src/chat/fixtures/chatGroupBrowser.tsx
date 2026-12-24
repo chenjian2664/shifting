@@ -42,7 +42,7 @@ const topic = (id: string, name: string, messages: ChatMessage[], more: Partial<
 const REVIEW = say(4, LEE, 11, `Pasting this here so it doesn’t get lost before the cut:\n\n${LINK}`, { replies: { count: 1, lastNumber: 5, lastAt: NOON - 5 * 60_000, people: [KIM] } });
 const EARLIER = say(5, KIM, 5, 'Agree. Per mirror, with 30 s as the default.', { thread: REVIEW.id, reaches: [LEE.id] });
 const STATE: ChatState = { ...NO_CHAT, link: 'connected', people: { privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: false },
-  friends: [{ github: KIM, shared: 3 }, { github: MIRA, shared: 1 }], incoming: [], outgoing: [], blocked: [] },
+  friends: [{ github: KIM, shared: 3 }, { github: MIRA, shared: 1 }], incoming: [], outgoing: [], blocked: [], room: { used: 0, most: 300_000_000 } },
 groups: { [GROUP]: { id: GROUP, name: 'harbor/mirror maintainers', general: GENERAL, muted: false, pinned: false, listed: true, people: [{ github: DANA, admin: true }, { github: KIM, admin: false }, { github: LEE, admin: false }] } },
 conversations: Object.fromEntries([
   topic(GENERAL, 'General', [say(1, KIM, 39, 'Release 1.8 is cut tomorrow at 10:00 UTC. Anything still open?', { reactions: [{ emoji: '👀', people: [LEE, DANA] }] }),
@@ -149,6 +149,14 @@ export async function thread(): Promise<void> {
   assert(!text('.chat-pane .chat-log').includes('Per mirror'), 'Which stay out of the topic');
   await until(() => document.querySelector('.chat-also') !== null, 'A review comment can be answered on GitHub too');
   assert(text('.chat-also') === 'Also reply on GitHub, on harbor/mirror#482', `It names where: ${text('.chat-also')}`);
+
+  // GitHub takes no files from an app.
+  const picked = new DataTransfer();
+  picked.items.add(new File(['one'], 'waits.log'));
+  box('.chat-thread').dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: picked }));
+  await until(() => text('.chat-also') === 'Also reply on GitHub, without the file', 'It says what stays here');
+  button('Leave out waits.log').click();
+  await settle();
 
   // The box is off until you tick it, and off means GitHub hears nothing.
   await reply('Only for us here.');

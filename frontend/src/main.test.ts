@@ -65,7 +65,7 @@ vi.mock('electron', () => ({
   },
   protocol: { registerSchemesAsPrivileged: vi.fn() },
   powerMonitor: { on: vi.fn() },
-  session: { defaultSession: { webRequest: { onHeadersReceived: vi.fn() } } },
+  session: { defaultSession: { on: vi.fn(), protocol: { handle: vi.fn() }, webRequest: { onHeadersReceived: vi.fn() } } },
   globalShortcut: { register: () => true },
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) => desktop.handlers.set(channel, handler), on: vi.fn() },
   Menu: { setApplicationMenu: vi.fn(), buildFromTemplate: vi.fn() },

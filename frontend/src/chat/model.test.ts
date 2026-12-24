@@ -137,6 +137,14 @@ it('says a message in plain words on one line', () => {
   expect(wordsOf({ text: '', deleted: true })).toBe('Message deleted');
 });
 
+it('says what a message’s files are where it says nothing, and in the list even where it does', () => {
+  const [log, chart] = [{ id: 'log', name: 'ci.log', size: 9 }, { id: 'chart', name: 'chart.png', size: 9, picture: { width: 8, height: 5 } }];
+  expect([wordsOf({ text: '', files: [log] }), wordsOf({ text: 'The **run**', files: [log] })]).toEqual(['ci.log', 'The run']);
+  const said = talk(SAM, [message(1, NOON, SAM, { text: 'The run', files: [chart, chart, log] })]);
+  expect(preview(null, said)).toBe('2 pictures and a file');
+  expect(preview(null, said, { id: 'mine', text: 'Here', files: [chart], sentAt: NOON, unsent: false })).toBe('You: Picture');
+});
+
 it.each(['\n', '[', '![', ' \n', '`a '])('says one made to be slow at once: %j', piece => {
   const text = `a${piece.repeat(32_000 / piece.length)}b`;
   expect(cpuTime(() => expect(wordsOf({ text })).toMatch(/^a.*b$/))).toBeLessThan(100);

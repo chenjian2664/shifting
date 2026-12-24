@@ -13,17 +13,19 @@
  */
 import { useState, type ReactNode } from 'react';
 import { Ban, ChevronRight, ExternalLink, Flag, UserPlus, Users } from 'lucide-react';
-import type { ChatJudged, ChatReport } from '@shifting/remote/contracts';
+import type { ChatFile, ChatJudged, ChatReport } from '@shifting/remote/contracts';
 import { plural, shortDate } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
 import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { useChat, useChatAct } from './chatStore';
 import { BackToChats } from './DirectChat';
+import { Cover, FileIcon, FileName, SmallPicture } from './Files';
 import { dayLabel, listTime, topicShort } from './model';
 import { openProfile, PersonCard } from './PersonCard';
 import { REASONS } from './Report';
 import { AskedDialog, type Asked } from './Talk';
+import { fileSize } from '../WebDownloads';
 
 /** Where what's reported was, as far as an admin may know. */
 function placeOf({ subject, where, by }: ChatReport): string | null {
@@ -104,16 +106,27 @@ export default function Reports() {
 /** The words reported, as they were written, and what came before them. */
 function Said({ report: { said }, now }: { report: ChatReport; now: number }) {
   if (said.length === 0) return null;
-  if (said.length === 1) return <p className="chat-note">{said[0].text}</p>;
-  const row = ({ from, text, sentAt }: ChatReport['said'][number], index: number) => <div key={index} className="chat-hit" aria-current={index === said.length - 1 || undefined}>
+  if (said.length === 1) return <>{said[0].text !== '' && <p className="chat-note">{said[0].text}</p>}<SaidFiles files={said[0].files} /></>;
+  const row = ({ from, text, files, sentAt }: ChatReport['said'][number], index: number) => <div key={index} className="chat-hit" aria-current={index === said.length - 1 || undefined}>
     <Avatar login={from.login} size={24} />
     <span className="chat-two"><span className="chat-hit__head"><span className="chat-cut">{from.login}</span><time className="chat-muted chat-small" dateTime={new Date(sentAt).toISOString()}>{listTime(sentAt, now)}</time></span>
-      <span className="chat-reports__words">{text}</span></span>
+      {text !== '' && <span className="chat-reports__words">{text}</span>}<SaidFiles files={files} /></span>
   </div>;
   return <div className="chat-reports__said">
     <details open><summary><ChevronRight size={16} aria-hidden="true" />{plural(said.length - 1, 'message')} before it</summary>{said.slice(0, -1).map(row)}</details>
     {row(said[said.length - 1], said.length - 1)}
   </div>;
+}
+
+/** What went with them: a report keeps each picture's small one, which shows once you ask, and of other files the names. */
+function SaidFiles({ files = [] }: { files?: ChatFile[] }) {
+  const [shown, setShown] = useState(false);
+  const pictures = files.filter(file => file.picture !== undefined);
+  return <>
+    {pictures.length > 0 && (shown ? <div className="chat-reports__pictures">{pictures.map(file => <SmallPicture key={file.id} file={file} />)}</div>
+      : <Cover onShow={() => setShown(true)}>The {pictures.length === 1 ? 'picture' : `${pictures.length} pictures`} they sent</Cover>)}
+    {files.filter(file => file.picture === undefined).map(file => <span key={file.id} className="chat-links__file"><FileIcon name={file.name} /><FileName name={file.name} /><span className="chat-muted chat-small">{fileSize(file.size)}</span></span>)}
+  </>;
 }
 
 function OnThisServer({ report: { joinedAt, groups, suspended }, before, now }: { report: ChatReport; before: ChatJudged[]; now: number }) {

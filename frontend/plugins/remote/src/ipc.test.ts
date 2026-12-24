@@ -31,15 +31,17 @@ function connect(signInServer?: string, signInKey: unknown = KEY) {
   const gitHub = new GitHubLink();
   const openHost = vi.fn<Parameters<RemoteMainHost['openHost']>, ReturnType<RemoteMainHost['openHost']>>(async () => undefined);
   const openBrowser = vi.fn<Parameters<RemoteMainHost['openBrowser']>, ReturnType<RemoteMainHost['openBrowser']>>(async () => undefined);
-  const chat = { snapshot: vi.fn(() => ({ number: 0, state: NO_CHAT })), act: vi.fn(async () => undefined), discard: vi.fn(), hint: vi.fn(async () => undefined) };
+  const chat = { snapshot: vi.fn(() => ({ number: 0, state: NO_CHAT })), act: vi.fn(async () => undefined), discard: vi.fn(), hint: vi.fn(async () => undefined), leaveOut: vi.fn(),
+    files: { give: vi.fn(), read: vi.fn(async () => new Uint8Array(3)) } };
+  const downloadURL = vi.fn();
   registerRemoteIpc({ ipc: { handle: (channel, handler) => { handlers.set(channel, handler); } }, invites, gitHub, helper, openHost, signInServer, openBrowser, chat });
   const heard = new Map<string, unknown>();
   const bridge = createRemoteBridge({ invoke: async (channel, ...args: unknown[]) => {
     const handler = handlers.get(channel);
     if (!handler) throw new Error(`Unregistered Remote channel: ${channel}`);
-    return handler({} as IpcMainInvokeEvent, ...args);
+    return handler({ sender: { downloadURL } } as unknown as IpcMainInvokeEvent, ...args);
   }, subscribe: (channel, callback) => { heard.set(channel, callback); return () => heard.delete(channel); } });
-  return { bridge, helper, invites, gitHub, heard, openHost, openBrowser, chat };
+  return { bridge, helper, invites, gitHub, heard, openHost, openBrowser, chat, downloadURL };
 }
 
 it('opens a server’s sign-in page for this Mac’s key, with the invite code a link brought', async () => {
@@ -254,4 +256,21 @@ it('turns chat on with this server, and hands the window’s part to the feed', 
   expect(chat.act).toHaveBeenCalledWith({ kind: 'find', query: 'jane' });
   await bridge.discardChatMessage(DEVICE);
   expect(chat.discard).toHaveBeenCalledWith(DEVICE);
+});
+
+it('takes files only as chat sends them, and saves one through the page', async () => {
+  const { bridge, chat, downloadURL } = connect();
+  await bridge.giveChatFile(DEVICE, new Uint8Array(4), new Uint8Array(2));
+  expect(chat.files.give).toHaveBeenCalledWith(DEVICE, new Uint8Array(4), new Uint8Array(2));
+  for (const wrong of [['one', new Uint8Array(4)], [DEVICE, new Uint8Array()], [DEVICE, 'words'], [DEVICE, new Uint8Array(20 * 1024 * 1024 + 1)], [DEVICE, new Uint8Array(4), new Uint8Array(256 * 1024 + 1)]]) {
+    await expect(bridge.giveChatFile(...wrong as [string, Uint8Array])).rejects.toThrow('Invalid Remote server request.');
+  }
+  expect(chat.files.give).toHaveBeenCalledOnce();
+  await bridge.leaveOutChatFile(DEVICE, KEY);
+  expect(chat.leaveOut).toHaveBeenCalledWith(DEVICE, KEY);
+  expect(await bridge.readChatFile(DEVICE, 3)).toHaveLength(3);
+  await expect(bridge.readChatFile(DEVICE, 0)).rejects.toThrow('Invalid Remote server request.');
+  await bridge.saveChatFile({ id: DEVICE, name: 'ci retry.log', size: 9 });
+  expect(downloadURL).toHaveBeenCalledWith(`shifting-chat:save/${DEVICE.toLowerCase()}?size=9&name=ci+retry.log`);
+  await expect(bridge.saveChatFile({ id: DEVICE, name: '../run.sh', size: 9 })).rejects.toThrow('Invalid Remote server request.');
 });

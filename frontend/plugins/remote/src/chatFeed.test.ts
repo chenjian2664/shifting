@@ -17,10 +17,12 @@ import { ChatFeed, type ChatFeedHost } from './chatFeed';
 
 const TALK = '3f2504e0-4f89-41d3-9a0c-0305e82c3310';
 const WORDS = '3f2504e0-4f89-41d3-9a0c-0305e82c3399';
+const PICTURE = { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3360', name: 'chart.png', size: 12, picture: { width: 4, height: 3 } };
+const LOG = { id: '3f2504e0-4f89-41d3-9a0c-0305e82c3361', name: 'ci-retry.log', size: 5 };
 const JANE = { id: 1002, login: 'jane-example' };
 const SAM = { id: 1003, login: 'sam-example' };
 const people = { kind: 'state', privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: true },
-  friends: [], incoming: [], outgoing: [], blocked: [] };
+  friends: [], incoming: [], outgoing: [], blocked: [], room: { used: 0, most: 300 } };
 const talk = (more: object = {}) => ({ kind: 'conversation', id: TALK, status: 'open', members: [{ github: JANE, read: 0 }, { github: SAM, read: 0 }], unread: 1, mentions: 0, muted: false, pinned: false, ...more });
 const messages = (number: number, from = SAM, more: object = {}) => ({ kind: 'messages', conversation: TALK, gap: false,
   messages: [{ id: `3f2504e0-4f89-41d3-9a0c-${String(number).padStart(12, '0')}`, number, change: number, from, text: `Message ${number} 👋`, reaches: [], sentAt: 1, deleted: false, reactions: [], ...more }] });
@@ -32,9 +34,12 @@ function connect() {
   let run: string | undefined;
   const sent: { kind: string; [field: string]: unknown }[] = [];
   const helper = vi.fn<Parameters<ChatFeedHost['helper']>, ReturnType<ChatFeedHost['helper']>>(async (operation, payload) => {
+    if (operation === 'serverStatus') return { server: { host: 'chat.example.com' } };
     if (operation === 'chatSend') {
       if (state !== 'connected') throw new Error('Chat isn’t connected now.');
-      sent.push((JSON.parse((payload as { frame: string }).frame) as { frame: { kind: string } }).frame);
+      const { frame } = JSON.parse((payload as { frame: string }).frame) as { frame: { kind: string } };
+      if (frame.kind === 'pass') void says({ kind: 'passed', token: 'Zk9TnC-1xUe_LwB7Aq3Vf0q3Vf0Zk9TnC-1xUe_LwB7' });
+      else sent.push(frame);
       return {};
     }
     const frames = waiting.subarray(0, 37);
@@ -43,13 +48,16 @@ function connect() {
   });
   const updates: ChatUpdate[] = [];
   const notify = vi.fn<Parameters<ChatFeedHost['notify']>, void>();
-  const feed = new ChatFeed({ helper, changed: update => { updates.push(update); }, repositories: async () => ['Example/Harbor', 'example/harbor', 'not a name'], notify });
+  // The server has all it's sent.
+  const fetchFile = vi.fn<Parameters<ChatFeedHost['fetchFile']>, ReturnType<ChatFeedHost['fetchFile']>>(async (_server, path, init) =>
+    Response.json(Number(/at=(\d+)/.exec(path)?.[1] ?? 0) + (init.body as Uint8Array).length));
+  const feed = new ChatFeed({ helper, fetchFile, changed: update => { updates.push(update); }, repositories: async () => ['Example/Harbor', 'example/harbor', 'not a name'], notify });
   const says = async (...frames: object[]) => {
     waiting = Buffer.concat([waiting, Buffer.from(frames.map(frame => `${JSON.stringify({ type: 'chat', frame })}\n`).join(''))]);
     await feed.hint();
   };
   const connected = async (id: string) => { state = 'connected'; run = id; waiting = Buffer.alloc(0); await feed.hint(); await vi.advanceTimersByTimeAsync(0); };
-  return { feed, helper, sent, updates, notify, says, connected, drop: () => { state = 'connecting'; } };
+  return { feed, helper, fetchFile, sent, updates, notify, says, connected, drop: () => { state = 'connecting'; } };
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -69,6 +77,7 @@ it('says what this Mac works in and holds on each connection, and sends again wh
   await feed.act({ kind: 'send', id: WORDS, conversation: TALK, text: 'Hi' });
   await vi.advanceTimersByTimeAsync(60_000);
   expect(feed.snapshot().state.outbox).toEqual([{ id: WORDS, conversation: TALK, text: 'Hi', sentAt: expect.any(Number) as number, unsent: false }]);
+  expect(feed.sendingStill).toBe(true);
   await expect(feed.act({ kind: 'mute', conversation: TALK, muted: true })).rejects.toThrow('Chat isn’t connected now.');
   sent.length = 0;
   await connected('two');
@@ -78,6 +87,7 @@ it('says what this Mac works in and holds on each connection, and sends again wh
   expect(sent.at(-1)).toEqual({ kind: 'send', id: WORDS, conversation: TALK, text: 'Hi' });
   await says(messages(2, JANE, { id: WORDS }));
   expect(feed.snapshot().state.outbox).toEqual([]);
+  expect(feed.sendingStill).toBe(false);
   // The window, which hears each event once, ends where main is.
   expect(updates.map(update => update.number)).toEqual(updates.map((_, index) => index + 1));
   const window = updates.flatMap(update => update.events).reduce<ChatState>(applyChat, { ...feed.snapshot().state, link: 'unknown', people: null, conversations: {}, outbox: [] });
@@ -111,7 +121,7 @@ it('notifies of new messages only, and as the person set it', async () => {
   await says(people, talk(), messages(1), { kind: 'caughtUp' });
   expect(notify).not.toHaveBeenCalled();
   await says(messages(2));
-  expect(notify.mock.calls).toEqual([[expect.objectContaining({ number: 2 }), expect.objectContaining({ id: TALK }), true]]);
+  expect(notify.mock.calls).toEqual([[expect.objectContaining({ number: 2 }), expect.objectContaining({ id: TALK }), true, undefined]]);
   notify.mockClear();
   await says(messages(2, SAM, { change: 3, text: 'Edited' }), messages(4, JANE), talk({ muted: true }), messages(5), talk({ status: 'request' }), messages(6),
     talk({ members: [{ github: JANE, read: 7 }, { github: SAM }] }), messages(7), { ...people, notifications: { direct: false, mentions: true, groups: true, showText: false } }, talk(), messages(8));
@@ -120,7 +130,7 @@ it('notifies of new messages only, and as the person set it', async () => {
   await says(people);
   await connected('two');
   await says(talk(), messages(9), { kind: 'caughtUp' });
-  expect(notify.mock.calls).toEqual([[expect.objectContaining({ number: 9 }), expect.anything(), true]]);
+  expect(notify.mock.calls).toEqual([[expect.objectContaining({ number: 9 }), expect.anything(), true, undefined]]);
   feed.close();
 });
 
@@ -128,7 +138,7 @@ it('tells the person that someone came with their invite, once, and not of their
   const { feed, notify, says, connected } = connect();
   await connected('one');
   await says({ ...people, notifications: { ...people.notifications, showText: false } }, { kind: 'caughtUp' }, talk(), messages(1, SAM, { event: 'joined', text: 'jane-example' }));
-  expect(notify.mock.calls).toEqual([[expect.objectContaining({ event: 'joined', from: SAM }), expect.objectContaining({ id: TALK }), false]]);
+  expect(notify.mock.calls).toEqual([[expect.objectContaining({ event: 'joined', from: SAM }), expect.objectContaining({ id: TALK }), false, undefined]]);
   await says(messages(1, SAM, { event: 'joined', text: 'jane-example', change: 2 }), messages(2, JANE, { event: 'joined', text: 'sam-example' }));
   expect(notify).toHaveBeenCalledTimes(1);
   feed.close();
@@ -187,4 +197,94 @@ it('asks again for what it holds once an admin says who this person is on GitHub
   await says(people);
   await vi.advanceTimersByTimeAsync(0);
   expect(sent).toHaveLength(2);
+});
+
+it('sends a message once its files are there, and others meanwhile, and leaves out what’s taken out', async () => {
+  const { feed, fetchFile, sent, updates, says, connected } = connect();
+  await connected('one');
+  await says(people, talk(), { kind: 'caughtUp' });
+  sent.length = 0;
+  const outbox = () => feed.snapshot().state.outbox;
+  const send = (files: object[], text = '') => feed.act({ kind: 'send', id: WORDS, conversation: TALK, text, files });
+  // Nothing goes without its files.
+  await expect(send([PICTURE])).rejects.toThrow('Those files aren’t here any more. Add them again.');
+  expect(outbox()).toEqual([]);
+
+  feed.files.give(PICTURE.id, new Uint8Array(12));
+  feed.files.give(LOG.id, new Uint8Array(5));
+  let slow: ((there: Response) => void) | null = null;
+  const all = fetchFile.getMockImplementation()!;
+  fetchFile.mockImplementation((server, path, init) => path.startsWith(LOG.id) && (init.body as Uint8Array).length > 0 ? new Promise((resolve, reject) => {
+    slow = resolve;
+    init.signal?.addEventListener('abort', () => reject(new Error('stopped')));
+  }) : all(server, path, init));
+  await send([PICTURE, LOG]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(outbox()).toEqual([expect.objectContaining({ files: [PICTURE, LOG], there: { [PICTURE.id]: 12, [LOG.id]: 0 }, unsent: false })]);
+  await feed.act({ kind: 'send', id: PICTURE.id, conversation: TALK, text: 'Hi' });
+  expect(sent).toEqual([{ kind: 'send', id: PICTURE.id, conversation: TALK, text: 'Hi' }]);
+  // What the server let this Mac in with stays in main.
+  expect(JSON.stringify(updates)).not.toContain('Zk9TnC');
+
+  expect(slow).not.toBeNull();
+  feed.leaveOut(WORDS, LOG.id);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.slice(1)).toEqual([{ kind: 'dropFile', id: LOG.id }, { kind: 'send', id: WORDS, conversation: TALK, text: '', files: [PICTURE] }]);
+  expect(feed.files.has(PICTURE)).toBe(true);
+  await says(messages(2, JANE, { id: WORDS, text: '', files: [PICTURE] }));
+  expect(outbox().map(waiting => waiting.id)).toEqual([PICTURE.id]);
+  expect(feed.files.has(PICTURE)).toBe(false);
+  feed.close();
+});
+
+it('asks about files only where this connection’s server said it takes them', async () => {
+  const { feed, sent, says, connected } = connect();
+  const list = () => feed.act({ kind: 'listFiles', which: 'pictures', in: TALK, page: 0 });
+  await connected('one');
+  await says(people, talk(), { kind: 'caughtUp' });
+  await list();
+  expect(sent.at(-1)).toEqual({ kind: 'listFiles', which: 'pictures', in: TALK, page: 0 });
+  // The server went back to a version without them.
+  sent.length = 0;
+  await connected('two');
+  await expect(list()).rejects.toThrow('The server takes no files now.');
+  const { room: _room, ...older } = people;
+  await says(older, talk(), { kind: 'caughtUp' });
+  await expect(list()).rejects.toThrow('The server takes no files now.');
+  expect(sent.map(frame => frame.kind)).toEqual(['catchUp', 'repositories']);
+  feed.close();
+});
+
+it('goes on with files after a lost connection, and says why the server takes none', async () => {
+  const { feed, fetchFile, sent, says, connected, drop } = connect();
+  await connected('one');
+  await says(people, talk(), { kind: 'caughtUp' });
+  const all = fetchFile.getMockImplementation()!;
+  fetchFile.mockRejectedValue(new Error('no line'));
+  feed.files.give(LOG.id, new Uint8Array(5));
+  await feed.act({ kind: 'send', id: WORDS, conversation: TALK, text: 'The log', files: [LOG] });
+  drop();
+  await feed.hint();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(feed.snapshot().state.outbox[0]).toMatchObject({ unsent: false });
+  fetchFile.mockImplementation(all);
+  await connected('two');
+  await says(people, talk(), { kind: 'caughtUp' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.at(-1)).toEqual({ kind: 'send', id: WORDS, conversation: TALK, text: 'The log', files: [LOG] });
+  // Taken off, its files go from the server too.
+  feed.discard(WORDS);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.at(-1)).toEqual({ kind: 'dropFile', id: LOG.id });
+  expect(feed.files.has(LOG)).toBe(false);
+
+  fetchFile.mockImplementation(async () => new Response(null, { status: 413 }));
+  feed.files.give(PICTURE.id, new Uint8Array(12));
+  await feed.act({ kind: 'send', id: WORDS, conversation: TALK, text: '', files: [PICTURE] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(feed.snapshot().state.outbox).toEqual([expect.objectContaining({ unsent: true, why: 'room' })]);
+  // Without its only file nothing is left of it.
+  feed.leaveOut(WORDS, PICTURE.id);
+  expect(feed.snapshot().state.outbox).toEqual([]);
+  feed.close();
 });

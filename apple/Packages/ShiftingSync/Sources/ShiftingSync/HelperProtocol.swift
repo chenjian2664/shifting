@@ -583,6 +583,8 @@ public struct HelperServerStatus: Encodable, Equatable, Sendable {
   public let host: String
   /// `7F3A-91C2`, for a private address.
   public let fingerprint: String?
+  /// The hash of that server's key in hex, whole once it answered: files go to it beside this connection, held to the same key.
+  public var key: String?
   public let email: String
   public let name: String
   /// How it joins until the server welcomes this Mac: `code` with a setup line's or an invite's code, `ask` as a next device.

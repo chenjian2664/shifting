@@ -14,7 +14,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { applyChat, checkedChatAction, NO_CHAT, receivedChat, type ChatEvent, type ChatMessage, type ChatPeople, type ChatState } from './chat';
+import { applyChat, checkedChatAction, filesKey, NO_CHAT, receivedChat, type ChatEvent, type ChatMessage, type ChatPeople, type ChatState } from './chat';
 
 const TALK = '3f2504e0-4f89-41d3-9a0c-0305e82c3310';
 const JANE = { id: 1002, login: 'jane-example' };
@@ -34,14 +34,14 @@ const started = apply(NO_CHAT, { kind: 'link', link: 'connected' }, { kind: 'run
 const folder = path.resolve(__dirname, '../../../../remote/protocol/examples/chat');
 
 it('reads every example of the protocol, and sends only what the server takes', () => {
-  const fromServer = ['found', 'state', 'conversation', 'messages', 'caughtUp', 'group', 'gone', 'linked', 'looked', 'pins', 'searched'];
+  const fromServer = ['found', 'state', 'conversation', 'messages', 'caughtUp', 'group', 'gone', 'linked', 'looked', 'pins', 'searched', 'listedFiles', 'passed'];
   const names = readdirSync(folder).map(name => name.replace('.json', ''));
   expect(names).toEqual(expect.arrayContaining([...fromServer, 'send', 'catchUp']));
   for (const name of names) {
     const { frame } = JSON.parse(readFileSync(path.join(folder, `${name}.json`), 'utf8')) as { frame: { kind: string } };
     const read = fromServer.includes(name) ? receivedChat(frame) : checkedChatAction(frame);
-    // Main itself says what this Mac works in and holds, so the window can't.
-    if (['repositories', 'catchUp'].includes(name)) expect(read, name).toBeNull();
+    // Main itself says what this Mac works in and holds, and asks for a pass, so the window can't.
+    if (['repositories', 'catchUp', 'pass'].includes(name)) expect(read, name).toBeNull();
     else expect(JSON.stringify(read).toLowerCase().length, name).toBe(JSON.stringify(frame).length);
   }
   // A field a later server adds is left out; one missing or of another kind drops the frame.
@@ -51,13 +51,19 @@ it('reads every example of the protocol, and sends only what the server takes', 
   }
   const send = { kind: 'send', id: id(1), conversation: TALK, text: 'Hi' };
   expect(checkedChatAction({ ...send, text: 'Two\nlines\tand 👍' })).not.toBeNull();
+  const file = { id: id(2), name: 'ci-retry (1) – “new”.log', size: 20 * 1024 * 1024, words: { start: 'try 1', lines: 1 } };
+  expect(checkedChatAction({ ...send, text: '', files: [file] })).not.toBeNull();
+  for (const refused of [[], [file, file], Array.from({ length: 11 }, (_, index) => ({ ...file, id: id(index) })), ...[{ name: '../run.sh' }, { name: 'a\\b' }, { name: ' \u200b' }, { name: 'gnp.\u202eexe' }, { name: 'a'.repeat(256) },
+    { size: 0 }, { size: 20 * 1024 * 1024 + 1 }, { picture: { width: 1, height: 1 } }, { words: { start: '\u001b[31mred', lines: 1 } }, { later: 1 }].map(odd => [{ ...file, ...odd }])]) {
+    expect(checkedChatAction({ ...send, text: '', files: refused }), JSON.stringify(refused).slice(0, 200)).toBeNull();
+  }
   for (const refused of [{ ...send, githubID: 1003 }, { kind: 'send', id: id(1), text: 'Hi' }, { ...send, text: ' \n' }, { ...send, text: 'a'.repeat(8001) }, { ...send, text: 'be\u0007ep' },
     { ...send, text: '\ud83d' }, { ...send, id: 'one' }, { ...send, later: 1 }, { kind: 'report', reason: 'spam', block: true }, { kind: 'report', message: id(1), githubID: 1003, reason: 'spam', block: true },
     { kind: 'report', message: id(1), reason: 'rude', block: true }, { kind: 'judge', report: id(1), verdict: 'ban' }, { kind: 'ask', githubID: 0 }, { kind: 'ask', githubID: 1003, note: '' }, { kind: 'read', conversation: TALK, number: 0 },
     { kind: 'find', query: 'a b' }, { kind: 'react', id: id(1), emoji: '👍 ', on: true }, { kind: 'settings', privacy: { messages: 'shared', requests: 'friends', findable: true, receipts: true },
       notifications: { direct: true, mentions: true, groups: false, showText: false } },
     { kind: 'rename', id: TALK, name: ' Harbor' }, { kind: 'rename', id: TALK, name: 'Har\nbor' }, { kind: 'addPeople', group: TALK, githubIDs: [] }, { kind: 'link', group: TALK, days: 31 },
-    { kind: 'join', code: 'short' }, { kind: 'search', query: ' ', page: 0 }, { kind: 'search', query: 'a'.repeat(101), page: 0 }, { kind: 'search', query: 'wait', page: -1 }, { kind: 'posted', id: id(1), url: 'https://example.com/example/harbor/pull/482#discussion_r1' }]) {
+    { kind: 'join', code: 'short' }, { kind: 'search', query: ' ', page: 0 }, { kind: 'search', query: 'a'.repeat(101), page: 0 }, { kind: 'search', query: 'wait', page: -1 }, { kind: 'listFiles', which: 'mine', in: TALK, page: 0 }, { kind: 'listFiles', which: 'pictures', page: 0 }, { kind: 'posted', id: id(1), url: 'https://example.com/example/harbor/pull/482#discussion_r1' }]) {
     expect(checkedChatAction(refused), JSON.stringify(refused)).toBeNull();
   }
 });
@@ -214,4 +220,25 @@ it('keeps a topic apart from its threads, and a group until it’s gone', () => 
   // Left, here or on another device, or while away: the group and its topics go.
   expect(apply(open, { kind: 'gone', group: HARBOR })).toMatchObject({ groups: {}, conversations: {} });
   expect(apply(open, { kind: 'run' }, { kind: 'caughtUp' })).toMatchObject({ groups: {}, conversations: {} });
+});
+
+it('says how far each file is, and lists files a page at a time', () => {
+  const file = (number: number) => ({ id: id(number), name: `${number}.png`, size: 10 });
+  const sending = apply(started, { kind: 'sending', message: { id: id(61), conversation: TALK, text: '', files: [file(1), file(2)], sentAt: 1 } }, { kind: 'uploaded', id: id(61), file: id(1), there: 10 },
+    { kind: 'uploaded', id: id(61), file: id(2), there: 4 });
+  expect(sending.outbox[0].there).toEqual({ [id(1)]: 10, [id(2)]: 4 });
+  const left = apply(sending, { kind: 'leftOut', id: id(61), file: id(1) });
+  expect(left.outbox[0].files).toEqual([file(2)]);
+  expect(apply(left, { kind: 'leftOut', id: id(61), file: id(2) }).outbox).toEqual([]);
+  const worded = apply(started, { kind: 'sending', message: { id: id(61), conversation: TALK, text: 'Hi', files: [file(1)], sentAt: 1 } }, { kind: 'leftOut', id: id(61), file: id(1) });
+  expect(worded.outbox).toEqual([expect.objectContaining({ text: 'Hi', files: undefined })]);
+
+  const list = (page: number, ...numbers: number[]): ChatEvent => ({ kind: 'listedFiles', which: 'pictures', in: TALK, page, count: 5,
+    files: numbers.map(number => ({ file: file(number), conversation: TALK, message: id(number), number, from: SAM, sentAt: number })) });
+  const shown = (state: ChatState) => state.files[filesKey({ which: 'pictures', in: TALK })]?.files.map(each => each.number);
+  const listed = apply(started, list(1, 3), list(0, 5, 4), list(1, 4, 3), list(3, 1));
+  expect(shown(listed)).toEqual([5, 4, 3]);
+  expect(shown(apply(listed, list(0, 6, 5)))).toEqual([6, 5]);
+  // Nothing came after them, though the server counts more: a page asked for again and again wouldn't bring it.
+  expect(apply(listed, list(2)).files[filesKey({ which: 'pictures', in: TALK })]).toMatchObject({ page: 2, count: 3 });
 });

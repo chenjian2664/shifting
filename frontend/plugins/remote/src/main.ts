@@ -14,6 +14,8 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import type { IpcMain } from 'electron';
+import { chatFileAddress, checkedChatFile, MOST_FILE, MOST_SMALL } from './chat';
+import { jpegOf } from './chatFiles';
 import { CODE, EMAIL, FINGERPRINT, GITHUB_LOGIN, HOST, MAC_NAME, MOST_CODES, parseAddress, parseSignIn, webAddress, type RemoteGitHubAnswer, type RemoteGitHubUser, type RemoteInvitation,
   type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus } from './contracts';
 import type { ChatFeed } from './chatFeed';
@@ -90,7 +92,7 @@ export type RemoteMainHost = {
   signInServer?: string;
   /** Opens a web page in the person's own browser, where Google and GitHub know them. */
   openBrowser: (url: string) => Promise<void>;
-  chat: Pick<ChatFeed, 'snapshot' | 'act' | 'discard' | 'hint'>;
+  chat: Pick<ChatFeed, 'snapshot' | 'act' | 'discard' | 'hint' | 'leaveOut'> & { files: Pick<ChatFeed['files'], 'give' | 'read'> };
 };
 
 /** A task host whose own window opens on this Mac: its device, its name and the server it's on. */
@@ -99,6 +101,7 @@ export type RemoteHostWindow = { deviceID: string; name: string; server: string 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const invalid = () => new Error('Invalid Remote server request.');
 const text = (value: unknown, pattern: RegExp, most: number) => typeof value === 'string' && value.length <= most && pattern.test(value);
+const bytes = (value: unknown, most: number): value is Uint8Array<ArrayBuffer> => value instanceof Uint8Array && value.length > 0 && value.length <= most;
 const oneOf = (value: unknown, values: string[]) => typeof value === 'string' && values.includes(value);
 const gitHubUser = (value: unknown): value is RemoteGitHubUser => typeof value === 'object' && value !== null && Object.keys(value).sort().join() === 'id,login'
   && Number.isSafeInteger((value as RemoteGitHubUser).id) && (value as RemoteGitHubUser).id > 0 && text((value as RemoteGitHubUser).login, GITHUB_LOGIN, 39);
@@ -168,6 +171,25 @@ export function registerRemoteIpc({ ipc, invites, gitHub, helper, openHost, sign
   });
   ipc.handle('chat:act', (_event, action: unknown) => chat.act(action));
   ipc.handle('chat:discard', (_event, id: unknown) => chat.discard(id));
+  ipc.handle('chat:give', (_event, id: unknown, file: unknown, small: unknown) => {
+    if (!text(id, UUID, 36) || !bytes(file, MOST_FILE) || small !== undefined && !bytes(small, MOST_SMALL)) throw invalid();
+    chat.files.give(id as string, file, small);
+  });
+  ipc.handle('chat:leave-out', (_event, message: unknown, file: unknown) => chat.leaveOut(message, file));
+  ipc.handle('chat:read', (_event, id: unknown, size: unknown) => {
+    if (!text(id, UUID, 36) || !Number.isInteger(size) || (size as number) < 1 || (size as number) > MOST_FILE) throw invalid();
+    return chat.files.read(id as string, size as number);
+  });
+  // The page asks for it, since a session alone doesn't know the app's own addresses.
+  ipc.handle('chat:save', (event, file: unknown) => {
+    const checked = checkedChatFile(file);
+    if (checked === null) throw invalid();
+    event.sender.downloadURL(chatFileAddress('save', checked));
+  });
+  ipc.handle('chat:jpeg', (_event, photo: unknown) => {
+    if (!bytes(photo, MOST_FILE)) throw invalid();
+    return jpegOf(photo);
+  });
   ipc.handle('remote:retry', () => status('serverRetry'));
   ipc.handle('remote:invite-waiting', () => invites.waiting);
   ipc.handle('remote:invite-take', () => invites.take());

@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 
-import { useEffect, useRef, useState } from 'react';
-import { Maximize, Minus, Plus, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Maximize, Minus, Plus, X } from 'lucide-react';
 
 export function ImageAttachment({ name, url, loadOriginal, compact = false }: {
   name: string;
@@ -30,10 +30,23 @@ export function ImageAttachment({ name, url, loadOriginal, compact = false }: {
   </>;
 }
 
-function ImageViewer({ name, url, loadOriginal, onClose }: {
+/** No picture with more is drawn: a small file can claim to be one that takes gigabytes. */
+export const MOST_PIXELS = 100_000_000;
+
+/** A picture, large. Another `url` shows that one in its place, with its own `loadOriginal`. */
+export function ImageViewer({ name, url, loadOriginal, original, who, tools, around, cover, onClose }: {
   name: string;
   url: string;
   loadOriginal?: () => Promise<Blob>;
+  /** The original's size, so the picture has it from the start. */
+  original?: { width: number; height: number };
+  /** At the bar's ends: whose picture it is, and what else can be done with it. */
+  who?: ReactNode;
+  tools?: ReactNode;
+  /** For one of several: the ways to those beside it, and which one it is. */
+  around?: { before?: () => void; next?: () => void; at: ReactNode };
+  /** Stands in the picture's place. */
+  cover?: ReactNode;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -43,6 +56,14 @@ function ImageViewer({ name, url, loadOriginal, onClose }: {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [originalUrl, setOriginalUrl] = useState<string | null>(null);
   const [originalState, setOriginalState] = useState(loadOriginal === undefined ? 'ready' : 'loading');
+  const [shown, setShown] = useState(url);
+  if (shown !== url) {
+    setShown(url);
+    setSize({ width: 0, height: 0 });
+    setScale(null);
+    setOriginalUrl(null);
+    setOriginalState(loadOriginal === undefined ? 'ready' : 'loading');
+  }
   const minimumScale = 1 / Math.max(size.width, size.height, 1);
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -82,30 +103,46 @@ function ImageViewer({ name, url, loadOriginal, onClose }: {
   return (
     <dialog
       ref={dialogRef}
-      className="agt-image-viewer"
+      className={`agt-image-viewer${around === undefined ? '' : ' is-one-of-several'}`}
       aria-label={`Image preview ${name}`}
       onClose={(event) => { if (!event.currentTarget.open) onClose(); }}
       onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}
-      onKeyDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        const go = event.key === 'ArrowLeft' ? around?.before : event.key === 'ArrowRight' ? around?.next : undefined;
+        if (go === undefined) return;
+        event.preventDefault();
+        go();
+      }}
     >
       <div className="agt-image-viewer__toolbar">
+        {who}
         <button type="button" aria-label="Zoom out" title="Zoom out" disabled={originalState === 'loading' || (scale !== null && scale <= minimumScale)} onClick={() => zoom(0.8)}><Minus aria-hidden="true" /></button>
         <button type="button" aria-label="Actual size" title="Actual size" disabled={originalState === 'loading'} onClick={() => setScale(1)}>{scale === null ? 'Fit' : `${Math.round(scale * 100)}%`}</button>
         <button type="button" aria-label="Zoom in" title="Zoom in" disabled={originalState === 'loading' || (scale !== null && scale >= 8)} onClick={() => zoom(1.25)}><Plus aria-hidden="true" /></button>
         <button type="button" aria-label="Fit image to window" title="Fit to window" aria-pressed={scale === null} onClick={() => setScale(null)}><Maximize aria-hidden="true" /></button>
-        {originalState !== 'ready' && <span role="status">{originalState === 'loading' ? 'Loading original…' : 'Original unavailable'}</span>}
+        {originalState !== 'ready' && cover === undefined && <span role="status">{originalState === 'loading' ? 'Loading original…' : 'Original unavailable'}</span>}
+        {tools}
         <button ref={closeRef} type="button" className="agt-image-viewer__close" aria-label="Close image preview" title="Close (Esc)" onClick={() => dialogRef.current?.close()}><X aria-hidden="true" /></button>
       </div>
       <div className="agt-image-viewer__canvas" onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}>
-        <img
+        {cover ?? <img
           ref={imageRef}
           src={originalUrl ?? url}
           alt={name}
+          width={original?.width}
+          height={original?.height}
           className={scale === null ? 'is-fit' : undefined}
-          style={scale === null || size.width === 0 ? undefined : { width: size.width * scale }}
+          // Chromium draws nothing of a hidden one, but says how large it is.
+          style={size.width === 0 || size.width * size.height > MOST_PIXELS ? { visibility: 'hidden' } : scale === null ? undefined : { width: size.width * scale }}
           onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-        />
+        />}
       </div>
+      {around !== undefined && <>
+        <button type="button" className="agt-image-viewer__side" aria-label="The picture before" title="The picture before (←)" disabled={around.before === undefined} onClick={around.before}><ChevronLeft aria-hidden="true" /></button>
+        <button type="button" className="agt-image-viewer__side is-next" aria-label="The next picture" title="The next picture (→)" disabled={around.next === undefined} onClick={around.next}><ChevronRight aria-hidden="true" /></button>
+        <div className="agt-image-viewer__at" role="status">{around.at}</div>
+      </>}
     </dialog>
   );
 }

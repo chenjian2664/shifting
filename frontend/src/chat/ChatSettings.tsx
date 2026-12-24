@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { Images, ShieldCheck } from 'lucide-react';
 import type { ChatNotifications, ChatPrivacy, RemoteServerStatus } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
@@ -20,8 +20,10 @@ import { errorMessage } from '../errorMessage';
 import { usePoll } from '../resources/live';
 import { SelectPill, SettingsCard, SettingsRow, Toggle } from '../settings/primitives';
 import { settingsRoute } from '../settings/routes';
+import { fileSize } from '../WebDownloads';
 import { useChat, useChatAct } from './chatStore';
 import { inCommon } from './model';
+import SentFiles from './SentFiles';
 import { ServerRow } from './ServerRow';
 import '../css/chat.css';
 
@@ -34,6 +36,7 @@ export default function ChatSettings() {
   const { act, error } = useChatAct();
   const [status, setStatus] = useState<RemoteServerStatus | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [sentOpen, setSentOpen] = useState(false);
   usePoll(() => window.bridge.getRemoteServer(), 5_000, setStatus, link);
   const github = status?.account?.github;
   const contact = people?.contact;
@@ -42,6 +45,7 @@ export default function ChatSettings() {
   };
   const open = (route: string) => { window.location.hash = route; };
   const off = link !== 'connected';
+  const cover = `Cover ${people?.room === undefined ? '' : 'pictures and '}offensive messages from people who aren’t friends`;
   return <div className="setw-page">
     <h1>Chat</h1>
     {(error ?? failure) !== null && <div className="setw-error" role="alert">{error ?? failure}</div>}
@@ -56,7 +60,11 @@ export default function ChatSettings() {
         <div className="chat-server"><span className="chat-tile is-square"><ShieldCheck size={16} aria-hidden="true" /></span>
           <span className="chat-two"><span>Rules</span><span className="chat-muted chat-small">No insults, threats, hate, sexual content or spam. Admins can suspend your account.</span></span>
           {contact !== undefined && <Button type="button" variant="outline" size="sm" onClick={() => void window.bridge.openExternal(`mailto:${contact}`).catch(reason => setFailure(errorMessage(reason)))}>Email the admins</Button>}</div>
+        {people?.room !== undefined && <div className="chat-server"><span className="chat-tile is-square"><Images size={16} aria-hidden="true" /></span>
+          <span className="chat-two"><span>Pictures and files</span><span className="chat-muted chat-small">You use {fileSize(people.room.used)} of your {fileSize(people.room.most)}</span></span>
+          <Button type="button" variant="outline" size="sm" disabled={off} onClick={() => setSentOpen(true)}>See what you sent</Button></div>}
       </SettingsCard>
+      {sentOpen && <SentFiles onClose={() => setSentOpen(false)} />}
       <p className="setw-footnote">Only members of this server can reach you. It keeps your messages, so a new device shows them all, and whoever runs it can read them.</p>
     </>}
     {people !== null && <>
@@ -68,7 +76,7 @@ export default function ChatSettings() {
           label={ASKERS.find(option => option.value === people.privacy.requests)?.label ?? ''} onSelect={requests => change({ requests: requests as ChatPrivacy['requests'] })} /></SettingsRow>
         <SettingsRow title="Let people find you by GitHub username"><Toggle label="Let people find you by GitHub username" on={people.privacy.findable} disabled={off} onChange={findable => change({ findable })} /></SettingsRow>
         <SettingsRow title="Show when you’ve read a message"><Toggle label="Show when you’ve read a message" on={people.privacy.receipts} disabled={off} onChange={receipts => change({ receipts })} /></SettingsRow>
-        {people.privacy.cover !== undefined && <SettingsRow title="Cover offensive messages from people who aren’t friends"><Toggle label="Cover offensive messages from people who aren’t friends" on={people.privacy.cover} disabled={off} onChange={cover => change({ cover })} /></SettingsRow>}
+        {people.privacy.cover !== undefined && <SettingsRow title={cover}><Toggle label={cover} on={people.privacy.cover} disabled={off} onChange={on => change({ cover: on })} /></SettingsRow>}
       </SettingsCard>
       {people.blocked.length > 0 && <>
         <h2 className="setw-section">Blocked</h2>
