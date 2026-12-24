@@ -15,6 +15,7 @@ import Foundation
 import ImageIO
 import os
 @testable import Shifting
+import ShiftingSync
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -144,16 +145,16 @@ struct ChatFilesTests {
   private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
 
   /// As the app has them, with the pass the server gives over chat's connection.
-  private func files(room: Int = .max, pass: @escaping @MainActor @Sendable () -> String = { "pass-1" }) -> ChatFiles {
+  private func files(room: Int = .max, seal: ChatSeal? = nil, pass: @escaping @MainActor @Sendable () -> String = { "pass-1" }) -> ChatFiles {
     final class Given {
       weak var files: ChatFiles?
     }
     let given = Given()
-    let files = ChatFiles(opened: folder.appending(path: "opened"), room: room, going: folder.appending(path: "going"), pause: .milliseconds(1), way: { [server] in server.way }) { [given] in
+    let files = ChatFiles(opened: folder.appending(path: "opened"), room: room, going: folder.appending(path: "going"), pause: .milliseconds(1), way: { [server] in server.way }, askPass: { [given] in
       let files = given.files
       Task { await files?.passed(pass()) }
       return true
-    }
+    }, sealing: { _ in seal })
     given.files = files
     return files
   }
@@ -176,18 +177,48 @@ struct ChatFilesTests {
     let sent = file(600_000)
     try await files.give(sent, bytes(sent.size), small: bytes(20))
     var there: [Int] = []
-    try await files.send(sent, from: files.start(sent)) { there.append($0) }
+    try await files.send(sent, sealed: false, from: files.start(sent, sealed: false)) { there.append($0) }
     #expect(server[sent.id]?.bytes == bytes(sent.size) && server[sent.id]?.small == bytes(20))
     #expect(there == [0, 262_144, 524_288, 600_000])
     let end = sent.id.uuidString.dropFirst(24)
     #expect(server.asked == ["PUT \(end)?size=600000&at=0 0", "PUT \(end)?size=600000&at=0 262144", "PUT \(end)?size=600000&at=262144 262144", "PUT \(end)?size=600000&at=524288 75712", "PUT \(end)/small 20"])
     server[sent.id]?.bytes.removeLast(300_000)
-    #expect(try await files.start(sent) == 300_000)
+    #expect(try await files.start(sent, sealed: false) == 300_000)
     // There since, so it's shown without asking for it.
     await files.release([sent])
     #expect(try await files.smallPicture(sent.id) == bytes(20))
     #expect(try await Data(contentsOf: files.open(sent)) == bytes(sent.size))
     #expect(server.asked.count == 6)
+  }
+
+  /// Sealed once, so it goes on from an earlier try as the same file. A device with its key opens it, and nothing else does.
+  @Test func sealsAFileOfTheMemoOnceAndOpensItOnlyWithItsKey() async throws {
+    let sent = file(600_000)
+    func seal(_ key: Data) -> ChatSeal {
+      var memo = ChatMemo()
+      _ = memo.take([key], nil)
+      return memo.seal(for: sent.id)
+    }
+    let key = Memo.newKey()
+    let files = files()
+    try await files.give(sent, bytes(sent.size), small: bytes(300), seal: seal(key))
+    var there: [Int] = []
+    try await files.send(sent, sealed: true, from: files.start(sent, sealed: true)) { there.append($0) }
+    let kept = try #require(server[sent.id])
+    #expect(there == [0, 262_144, 524_288, 600_000] && kept.size == sent.size + Memo.sealBytes && kept.bytes.count == kept.size)
+    #expect([kept.bytes, kept.small ?? Data()].allSatisfy { $0.range(of: bytes(16)) == nil })
+    server[sent.id]?.bytes.removeLast(300_000)
+    try await files.send(sent, sealed: true, from: files.start(sent, sealed: true)) { _ in }
+    #expect(server[sent.id]?.bytes == kept.bytes)
+
+    await files.release([sent], gone: true)
+    let other = self.files(seal: seal(key))
+    #expect(try await Data(contentsOf: other.open(sent)) == bytes(sent.size))
+    #expect(try await other.smallPicture(sent.id) == bytes(300))
+    let without = self.files(seal: seal(Memo.newKey()))
+    await #expect(throws: ChatSeal.Unopened.self) { try await without.open(sent) }
+    await #expect(throws: ChatSeal.Unopened.self) { try await without.smallPicture(sent.id) }
+    #expect(try FileManager.default.subpathsOfDirectory(atPath: folder.appending(path: "opened").path).allSatisfy { !$0.contains(".") }, "What didn't open isn't kept")
   }
 
   @Test func takesSmallerPiecesWhereAWholeOneDoesNotGetAcrossAndSaysWhyTheServerTakesNone() async throws {
@@ -196,38 +227,38 @@ struct ChatFilesTests {
     try await files.give(sent, bytes(sent.size), small: nil)
     // A slow line, then a proxy that lets only small requests through.
     server.change { $0.flatMap { $0 > 70000 ? 0 : $0 > 16000 ? 413 : nil } }
-    try await files.send(sent, from: 0) { _ in }
+    try await files.send(sent, sealed: false, from: 0) { _ in }
     #expect(server[sent.id]?.bytes == bytes(sent.size))
     #expect(server.asked.prefix(4).map { $0.split(separator: " ").last } == ["200000", "65536", "16384", "16000"])
 
     server.change(most: 1000)
     let before = server.asked.count
-    #expect(await status { try await files.start(file(2000)) } == 413)
+    #expect(await status { try await files.start(file(2000), sealed: false) } == 413)
     #expect(server.asked.count == before + 1, "Asking again changes nothing")
     for (said, why) in [(507, ChatRefusal.disk), (429, .day), (413, .room)] {
       server.change { _ in said }
       let before = server.asked.count
-      #expect(await status { try await files.start(file(2000)) } == said && ChatFiles.Refused(status: said).why == why)
+      #expect(await status { try await files.start(file(2000), sealed: false) } == said && ChatFiles.Refused(status: said).why == why)
       #expect(server.asked.count == before + 1, "\(said)")
     }
     // One that's only busy with this person's other files takes it soon.
     server.change { _ in -429 }
     let busy = server.asked.count
-    #expect(await status { try await files.start(file(2000)) } == 429 && server.asked.count == busy + 6 && ChatFiles.Refused(status: 429, soon: true).why == nil)
+    #expect(await status { try await files.start(file(2000), sealed: false) } == 429 && server.asked.count == busy + 6 && ChatFiles.Refused(status: 429, soon: true).why == nil)
     server.change { _ in 0 }
-    #expect(await status { try await files.start(file(2000)) } == 0)
+    #expect(await status { try await files.start(file(2000), sealed: false) } == 0)
   }
 
   @Test func asksForANewPassWhenTheServerWantsOneAndNeverShowsOneServerAnothers() async throws {
     var pass = "pass-1"
     let files = files { pass }
     let held = file(5000)
-    _ = try await files.start(held)
+    _ = try await files.start(held, sealed: false)
     server.change(pass: "pass-2")
     pass = "pass-2"
     // Several at once with the old one ask for a single new one.
     try await withThrowingTaskGroup(of: Int.self) { group in
-      (0 ..< 20).forEach { _ in group.addTask { try await files.start(held) } }
+      (0 ..< 20).forEach { _ in group.addTask { try await files.start(held, sealed: false) } }
       try await group.waitForAll()
     }
     #expect(server.asked.count <= 1 + 20 + 6)
@@ -235,7 +266,7 @@ struct ChatFilesTests {
     pass = "pass-3"
     await files.startOver()
     let before = server.asked.count
-    _ = try await files.start(held)
+    _ = try await files.start(held, sealed: false)
     #expect(server.asked.count == before + 1)
   }
 
@@ -249,7 +280,7 @@ struct ChatFilesTests {
             if turn == 2 {
               await files.startOver()
             } else {
-              _ = try await files.start(held)
+              _ = try await files.start(held, sealed: false)
             }
           }
         }

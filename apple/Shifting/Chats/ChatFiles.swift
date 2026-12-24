@@ -13,6 +13,7 @@
  */
 import Foundation
 import ShiftingRemote
+import ShiftingSync
 
 /// Files to and from the Remote server: over HTTPS, beside chat's connection, and in pieces, so messages go on meanwhile and a lost
 /// line costs one piece. The Mac's `chatFiles.ts` does the same by the same rules.
@@ -50,6 +51,8 @@ actor ChatFiles {
   private let way: @MainActor @Sendable () -> Way?
   /// Asks the server for a pass, which comes back as a frame; false when it can't now.
   private let askPass: @MainActor @Sendable () -> Bool
+  /// How a file that's in the person's memo opens; nil for one of someone's chat.
+  private let sealing: @MainActor @Sendable (UUID) -> ChatSeal?
   private var opening: Task<(way: Way, token: String), any Error>?
   private var pass: CheckedContinuation<String, any Error>?
   /// Those of connections that ended. A request on a closed one would bring the app down, so they close once none is running.
@@ -68,7 +71,7 @@ actor ChatFiles {
   private let pause: Duration
 
   init(opened: URL = .temporaryDirectory.appending(path: "ChatFiles", directoryHint: .isDirectory), room: Int = 400 * 1024 * 1024, going: URL, pause: Duration = .milliseconds(250),
-       way: @escaping @MainActor @Sendable () -> Way?, askPass: @escaping @MainActor @Sendable () -> Bool)
+       way: @escaping @MainActor @Sendable () -> Way?, askPass: @escaping @MainActor @Sendable () -> Bool, sealing: @escaping @MainActor @Sendable (UUID) -> ChatSeal?)
   {
     self.opened = opened
     self.room = room
@@ -76,6 +79,7 @@ actor ChatFiles {
     self.pause = pause
     self.way = way
     self.askPass = askPass
+    self.sealing = sealing
     small.totalCostLimit = 32 * 1024 * 1024
     try? FileManager.default.removeItem(at: opened)
   }
@@ -121,11 +125,26 @@ actor ChatFiles {
     try? FileManager.default.removeItem(at: going)
   }
 
-  /// Keeps what goes to the server until its message is there.
-  func give(_ file: ChatFile, _ bytes: Data, small picture: Data?) throws {
+  /// What waits in this folder does so as it was written, a note too, so no backup takes it.
+  nonisolated static func make(_ folder: URL) throws {
+    var folder = folder
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    var excluded = URLResourceValues()
+    excluded.isExcludedFromBackup = true
+    try folder.setResourceValues(excluded)
+  }
+
+  /// Keeps what goes to the server until its message is there. What goes to the memo is sealed here, once: a file that goes on from an
+  /// earlier try has to be the same.
+  func give(_ file: ChatFile, _ bytes: Data, small picture: Data?, seal: ChatSeal? = nil) throws {
+    try Self.make(going)
     try FileManager.default.createDirectory(at: folder(of: file.id), withIntermediateDirectories: true)
-    try bytes.write(to: folder(of: file.id).appending(path: Self.whole), options: .atomic)
-    try picture?.write(to: folder(of: file.id).appending(path: Self.little), options: .atomic)
+    try bytes.write(to: kept(file.id, Self.whole), options: .atomic)
+    try picture?.write(to: kept(file.id, Self.little), options: .atomic)
+    if let seal {
+      try seal.seal(bytes, as: .file).write(to: kept(file.id, Self.whole, sealed: true), options: .atomic)
+      try picture.map { try seal.seal($0, as: .small).write(to: kept(file.id, Self.little, sealed: true), options: .atomic) }
+    }
   }
 
   /// The server has these now, or with `gone` nobody wants them any more.
@@ -136,7 +155,7 @@ actor ChatFiles {
         given(file.id).map { keep(file.id, $0) }
         let place = place(of: file)
         try? FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? FileManager.default.moveItem(at: folder(of: file.id).appending(path: Self.whole), to: place)
+        try? FileManager.default.moveItem(at: kept(file.id, Self.whole), to: place)
         hold(file)
       }
       try? FileManager.default.removeItem(at: folder(of: file.id))
@@ -157,25 +176,30 @@ actor ChatFiles {
     going.appending(path: id.uuidString)
   }
 
-  private func given(_ id: UUID) -> Data? {
-    try? Data(contentsOf: folder(of: id).appending(path: Self.little))
+  private func kept(_ id: UUID, _ name: String, sealed: Bool = false) -> URL {
+    folder(of: id).appending(path: sealed ? name + ".sealed" : name)
   }
 
-  /// Makes room for a file on the server, and says how much of it is there from an earlier try.
-  func start(_ file: ChatFile) async throws -> Int {
-    try await tries { try await self.put(file, at: 0, Data()) }
+  private func given(_ id: UUID) -> Data? {
+    try? Data(contentsOf: kept(id, Self.little))
+  }
+
+  /// Makes room for a file on the server, and says how much of it is there from an earlier try. One for the memo goes `sealed`.
+  func start(_ file: ChatFile, sealed: Bool) async throws -> Int {
+    try await tries { try await self.put(sealed ? file.sealed : file, at: 0, Data()) }
   }
 
   /// Sends a file from where the server has it to, as `start` said, and its small picture; `there` hears how much has got there.
-  func send(_ file: ChatFile, from: Int, there: @MainActor @Sendable (Int) -> Void) async throws {
-    let bytes = try Data(contentsOf: folder(of: file.id).appending(path: Self.whole), options: .alwaysMapped)
+  func send(_ file: ChatFile, sealed: Bool, from: Int, there: @MainActor @Sendable (Int) -> Void) async throws {
+    let bytes = try Data(contentsOf: kept(file.id, Self.whole, sealed: sealed), options: .alwaysMapped)
+    let goes = sealed ? file.sealed : file
     var piece = Self.piece
     var at = from
     var still = 0
-    while at < file.size {
-      await there(at)
+    while at < goes.size {
+      await there(min(at, file.size))
       let next = try await tries {
-        try await self.put(file, at: at, bytes[at ..< min(at + piece, bytes.count)])
+        try await self.put(goes, at: at, bytes[at ..< min(at + piece, bytes.count)])
       } again: { error in
         // A slow line needs more time for a piece than it gets, and a proxy set up before files took smaller ones.
         let smaller = piece > Self.least
@@ -186,7 +210,8 @@ actor ChatFiles {
       guard still < Self.tries else { throw Refused(status: 0) }
       at = next
     }
-    if let picture = given(file.id) {
+    if given(file.id) != nil {
+      let picture = try Data(contentsOf: kept(file.id, Self.little, sealed: sealed))
       _ = try await tries { try await self.request("\(file.id.uuidString)/small", put: picture) }
     }
     await there(file.size)
@@ -196,7 +221,9 @@ actor ChatFiles {
     if let held = small.object(forKey: id as NSUUID) as Data? ?? given(id) {
       return held
     }
-    let picture = try await tries { try await self.request("\(id.uuidString)/small") }
+    let seal = await sealing(id)
+    let came = try await tries { try await self.request("\(id.uuidString)/small") }
+    let picture = try seal?.open(came, as: .small) ?? came
     keep(id, picture)
     return picture
   }
@@ -214,14 +241,18 @@ actor ChatFiles {
     defer { try? FileManager.default.removeItem(at: part) }
     let handle = try FileHandle(forWritingTo: part)
     defer { try? handle.close() }
+    let seal = await sealing(file.id)
+    let size = seal == nil ? file.size : file.sealed.size
     var at = 0
-    while at < file.size {
-      await there(at)
-      let bytes = try await tries { [at] in try await self.request("\(file.id.uuidString)?at=\(at)") }.prefix(file.size - at)
+    while at < size {
+      await there(min(at, file.size))
+      let bytes = try await tries { [at] in try await self.request("\(file.id.uuidString)?at=\(at)") }.prefix(size - at)
       guard !bytes.isEmpty else { throw Refused(status: 0) }
       try handle.write(contentsOf: bytes)
       at += bytes.count
     }
+    // One that's sealed opens only whole.
+    try seal?.open(Data(contentsOf: part), as: .file).write(to: part)
     if !FileManager.default.fileExists(atPath: place.path) {
       try FileManager.default.moveItem(at: part, to: place)
     }

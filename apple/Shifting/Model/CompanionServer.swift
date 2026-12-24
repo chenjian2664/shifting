@@ -202,8 +202,8 @@ final class CompanionServer {
   /// When each Mac last left this phone's reach through its server: it was there until then.
   @ObservationIgnored private(set) var leftAt: [UUID: Date] = [:]
   @ObservationIgnored private let clock: @MainActor () -> Date
-  /// Who this phone is and its sealing keys, from the last start while the app is open; nil once it stops.
-  @ObservationIgnored private var started: (phone: DeviceIdentity, sealing: [SealingKeyPair])?
+  /// Who this phone is, its sealing keys and its memo's, from the last start while the app is open; nil once it stops.
+  @ObservationIgnored private var started: (phone: DeviceIdentity, sealing: [SealingKeyPair], memo: MemoKeeper?)?
 
   init(socket: @escaping @Sendable (URL, String?) -> any ServerSocket = { WebSocketTaskSocket(url: $0, pin: $1) },
        clock: @escaping @MainActor () -> Date = { .now })
@@ -212,13 +212,15 @@ final class CompanionServer {
     self.clock = clock
   }
 
-  /// Connects to the servers the paired Macs name, or follows a change in which Macs or servers there are.
-  func start(_ addresses: [UUID: ServerAddress], grants: [PairingGrant], phone: DeviceIdentity, sealing: [SealingKeyPair]) {
-    started = (phone, sealing)
+  /// Connects to the servers the paired Macs name, or follows a change in which Macs or servers there are. An app with chat brings its
+  /// person's memo.
+  func start(_ addresses: [UUID: ServerAddress], grants: [PairingGrant], phone: DeviceIdentity, sealing: [SealingKeyPair], memo: MemoKeeper? = nil) {
+    started = (phone, sealing, memo)
     var peers: [String: (address: ServerAddress, macs: [ServerLink.Peer])] = [:]
     for grant in grants where grant.status == .active && grant.phoneID == phone.id {
       guard let address = addresses[grant.macID] else { continue }
-      let peer = ServerLink.Peer(id: grant.macID, name: grant.macName, publicKey: grant.macPublicKey, grants: [grant.grantID], expiresAt: grant.expiresAt)
+      let peer = ServerLink.Peer(id: grant.macID, name: grant.macName, publicKey: grant.macPublicKey, grants: [grant.grantID], expiresAt: grant.expiresAt,
+                                 isHost: grant.isHost)
       peers[Self.key(address), default: (address, [])].macs.append(peer)
     }
     // The account's first device, as a paired Mac's signed address names it: what a host's grant is checked against.
@@ -249,7 +251,7 @@ final class CompanionServer {
         continue
       }
       let link = ServerLink(host: server.address.host, name: name, identity: phone, isMac: false, sealing: sealing, pin: server.address.pin, root: roots[key],
-                            chat: chat && key == chatServer, socket: socket,
+                            chat: chat && key == chatServer, memo: memo, socket: socket,
                             onState: { [weak self] state in Self.main { self?.changed(key, state: state) } },
                             onMessage: { [weak self] mac, message in Self.main { self?.received(message, from: mac) } },
                             onReach: { [weak self] macs in Self.main { self?.reached(key, macs) } },
@@ -283,7 +285,7 @@ final class CompanionServer {
   /// A refresh read where the Macs' servers are now: while the app is open, they're followed at once, not at the next start.
   func follow(_ addresses: [UUID: ServerAddress], grants: [PairingGrant]) {
     guard let started else { return }
-    start(addresses, grants: grants, phone: started.phone, sealing: started.sealing)
+    start(addresses, grants: grants, phone: started.phone, sealing: started.sealing, memo: started.memo)
   }
 
   func stop() {

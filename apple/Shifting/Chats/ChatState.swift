@@ -81,6 +81,8 @@ struct ChatConversation: Equatable, Identifiable {
   var heard = 0
   /// The server listed it since this run started.
   var listed = true
+  /// Your memo, which has no one else in it.
+  var isMemo = false
 
   var id: UUID {
     standing.id
@@ -131,6 +133,8 @@ struct ChatState: Equatable {
   var searched: ChatSearched?
   var searchedWithin: ChatSearched?
   var files: [ChatFileList.Key: ChatFileList] = [:]
+  /// The devices that can open your memo, or will.
+  var memoDevices: [HelperChat.Memo.Device] = []
 
   /// Each connection starts a run, after which the server says what was missed. A thread whose page the last one didn't bring is
   /// asked for again.
@@ -147,7 +151,17 @@ struct ChatState: Equatable {
 
   mutating func apply(_ frame: ChatFrame) {
     switch frame {
-    case let .state(people): self.people = people
+    case let .state(people):
+      self.people = people
+      if let memo = people.memo {
+        let standing = ChatStanding(id: memo.conversation, status: .open, members: [.init(github: memo.github)], unread: 0, mentions: 0, muted: false)
+        // What came in it before it was named wasn't sealed, so it isn't theirs.
+        var held = conversations[memo.conversation].flatMap { $0.isMemo ? $0 : nil } ?? ChatConversation(standing: standing)
+        held.standing = standing
+        held.listed = true
+        held.isMemo = true
+        conversations[memo.conversation] = held
+      }
     case let .found(found): self.found = found
     case let .looked(looked): self.looked = looked
     case let .linked(linked): self.linked = linked
@@ -183,6 +197,8 @@ struct ChatState: Equatable {
         var held = held
         held.change = held.heard
         held.latest = max(held.latest, held.topic?.last ?? 0)
+        // One that nothing came of has nothing: the server doesn't say so.
+        held.log.whole = held.log.whole || held.messages.isEmpty
         return held
       }
     }
@@ -239,8 +255,9 @@ private extension ChatConversation {
   /// never came or is still on its way. News of a message older than the first held is left out, since the ones between aren't held;
   /// its page comes as it stands then.
   mutating func receive(_ page: ChatPage, catching: Bool) {
+    let skipped = page.skipped ?? 0
     if let before = page.before {
-      let whole = page.messages.count < ChatLimits.page
+      let whole = page.messages.count + skipped < ChatLimits.page
       if let thread = page.thread {
         threads[thread] = threads[thread].map { ChatThread(messages: $0.messages.merged(page.messages), whole: whole) }
       } else {
@@ -263,7 +280,7 @@ private extension ChatConversation {
       past = nil
       let first = news.first?.number ?? 0
       log.messages = log.messages.filter { $0.number >= first }.merged(news)
-      log.whole = news.count < ChatLimits.page
+      log.whole = news.count + skipped < ChatLimits.page
       return
     }
     log.messages = log.messages.merged(news.filter { [start = log.start] in $0.number >= start })
@@ -281,14 +298,18 @@ private extension ChatConversation {
   /// those.
   mutating func add(_ page: ChatStretch) {
     var run = page
-    if let past, page.end >= past.start, page.start <= past.end {
-      run = ChatStretch(messages: past.messages.merged(page.messages), whole: past.whole || page.whole, end: max(past.end, page.end))
+    let around = past.flatMap { page.end >= $0.start && page.start <= $0.end ? $0 : nil }
+    if let around {
+      run = ChatStretch(messages: around.messages.merged(page.messages), whole: around.whole || page.whole, end: max(around.end, page.end))
     }
     log.loading = false
     if run.end < log.start {
       past = run
     } else {
-      past = nil
+      // All of a memo comes, whatever shows of it: the ones around a note jumped to stay until it reaches them.
+      if around != nil {
+        past = nil
+      }
       log.messages = log.messages.merged(run.messages)
       log.whole = log.whole || run.whole
     }

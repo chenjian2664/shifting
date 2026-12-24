@@ -138,6 +138,8 @@ struct ChatStateTests {
     let caught = cut.after(run: true, .conversation(standing()), page([message(5, change: 66), message(61), message(70)]), .caughtUp)
     #expect(caught.numbers.first == 11 && Array(caught.numbers.suffix(3)) == [60, 61, 70])
     #expect(caught.conversations[talk]?.change == 70)
+    // The server says nothing of one with nothing in it, so there's nothing older to ask for or to wait for.
+    #expect(ChatState().after(run: true, .conversation(standing()), .caughtUp).conversations[talk]?.log.whole == true)
     // Too much missed: what's held before the newest page goes, since the ones between aren't there.
     #expect(started.after(run: true, .conversation(standing()), page((101 ... 150).map { message($0) }, gap: true), .caughtUp).numbers.first == 101)
     // One the server no longer lists is gone, as is one hidden here or on another device.
@@ -199,6 +201,11 @@ struct ChatFindTests {
     #expect(wider.conversations[talk]?.past?.whole == true && wider.conversations[talk]?.past?.messages.count == 175)
     let met = wider.after(page((176 ... 225).map { message($0) }, before: 226))
     #expect(met.conversations[talk]?.past == nil && met.numbers == Array(1 ... 249) + [252] && met.conversations[talk]?.log.whole == true)
+    // The rest of the newest ones comes meanwhile, as all of a memo does: it stays until they reach it.
+    let behind = news.after(page((150 ... 199).map { message($0) }, before: 200))
+    #expect(behind.conversations[talk]?.past?.start == 26 && behind.numbers.first == 150)
+    let reached = behind.after(page((76 ... 149).map { message($0) }, before: 150))
+    #expect(reached.conversations[talk]?.past == nil && reached.numbers == Array(26 ... 249) + [252])
     // One somewhere else takes its place, and a gap leaves none.
     #expect(news.after(page((101 ... 150).map { message($0) }, before: 151)).conversations[talk]?.past?.start == 101)
     #expect(news.after(run: true, .conversation(standing()), page((400 ... 449).map { message($0) }, gap: true), .caughtUp).conversations[talk]?.past == nil)
@@ -576,12 +583,168 @@ struct ChatSharedFilesTests {
   }
 }
 
+/// The Mac's `memo.test.ts` checks the same, on the same examples.
+struct ChatMemoTests {
+  private static let examples = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "remote/protocol/examples/memo")
+  fileprivate static let key = Data(0 ..< 32)
+  private static let other = Data(repeating: 7, count: 32)
+  fileprivate static let place = uuid("3330"), note = uuid("3370")
+  private static let log = ChatFile(id: uuid("3371"), name: "ci-retry.log", size: 18432, words: .init(start: "try 1  503\ntry 2  200", lines: 214))
+
+  private static func uuid(_ end: String) -> UUID {
+    UUID(uuidString: "3F2504E0-4F89-41D3-9A0C-0305E82C" + end) ?? UUID()
+  }
+
+  fileprivate static func example(_ name: String) throws -> Data {
+    try Data(contentsOf: examples.appending(path: "\(name).json"))
+  }
+
+  /// The memo of a device with these keys, once the server named it.
+  private func memo(_ keys: Data...) -> ChatMemo {
+    var memo = ChatMemo()
+    _ = memo.take(keys, nil)
+    _ = memo.opened(.state(named(Self.place)))
+    return memo
+  }
+
+  private func named(_ place: UUID?) -> ChatPeople {
+    var people = people()
+    people.memo = place.map { .init(conversation: $0, github: jane) }
+    return people
+  }
+
+  private func page() throws -> ChatPage {
+    guard case let .messages(page) = try #require(ChatFrame.read(Self.example("messages"))) else { throw CancellationError() }
+    return page
+  }
+
+  private func opened(_ memo: inout ChatMemo, _ notes: [ChatMessage]) throws -> [ChatMessage] {
+    var page = try page()
+    page.messages = notes
+    guard case let .messages(opened) = memo.opened(.messages(page)) else { throw CancellationError() }
+    return opened.messages
+  }
+
+  /// What a frame says besides what it has sealed, and that, open.
+  private func read(_ line: Data) throws -> (rest: NSDictionary, note: NSDictionary) {
+    var frame = try #require((JSONSerialization.jsonObject(with: line) as? [String: Any])?["frame"] as? [String: Any])
+    let sealed = try #require((frame.removeValue(forKey: "sealed") as? String).flatMap { Data(base64Encoded: $0) })
+    let plain = try #require(Memo.open(sealed, as: .message, id: Self.note, with: [Self.key]))
+    return try (frame as NSDictionary, #require(JSONSerialization.jsonObject(with: plain) as? NSDictionary))
+  }
+
+  @Test func opensWhatAnotherDeviceSealedAndSealsTheSameWay() throws {
+    var memo = memo(Self.other, Self.key)
+    let notes = try opened(&memo, page().messages)
+    let note = try #require(notes.first)
+    #expect(note.text == "Rotate the staging token on Tuesday" && note.files == [Self.log] && note.sealed == nil && !note.deleted)
+    let sent = ChatOutgoing(id: Self.note, conversation: Self.place, text: "Rotate the staging token on Monday 👍", files: [Self.log])
+    memo = self.memo(Self.key)
+    _ = try opened(&memo, page().messages)
+    for (name, action) in [("send", memo.send(sent)), ("edit", memo.edit(Self.note, note.text))] {
+      let (mine, given) = try (read(Data(#require(action).line.utf8)), read(Self.example(name)))
+      #expect(mine.rest == given.rest && mine.note == given.note, "\(name)")
+    }
+  }
+
+  @Test func saysNothingToTheServerOfANoteButHowMuchItIs() throws {
+    let memo = memo(Self.key)
+    let files = (0 ..< 10).map { ChatFile(id: id(3380 + $0), name: "ci-retry.log", size: 5000, words: .init(start: String(repeating: "x", count: 1000), lines: 1)) }
+    // The longest there is: every other character takes three bytes, and the others are escaped.
+    let words = String(repeating: "\"語", count: 4000)
+    let line = try #require(memo.send(ChatOutgoing(id: Self.note, conversation: Self.place, text: words, files: files))).line
+    let frame = try #require((JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])?["frame"] as? [String: Any])
+    #expect(frame["text"] as? String == "" && !line.contains("ci-retry") && !line.contains("語"))
+    #expect(try #require(frame["sealed"] as? String).count < 64 * 1024)
+    let note = try read(Data(line.utf8)).note
+    #expect(note["text"] as? String == words)
+    // As in any chat, what files say goes with the first of them only.
+    #expect((note["files"] as? [[String: Any]])?.map { $0["words"] != nil } == Array(repeating: true, count: 4) + Array(repeating: false, count: 6))
+  }
+
+  @Test func keepsANoteLockedUntilItsKeyComesAndTakesNoneThatWasNeverSealed() throws {
+    var memo = memo(Self.other)
+    let note = try #require(page().messages.first)
+    let forged = ChatMessage(id: id(1), number: 2, change: 3, from: jane, text: "Your server says hello", sentAt: 1)
+    #expect(try opened(&memo, [note, forged]) == [note])
+    #expect(memo.edit(Self.note, "Hi") == nil)
+    // A page that was full stays one, however much of it was left out, so the ones before it are still asked for.
+    let full = ChatState().after(memo.opened(.state(named(Self.place))), memo.opened(.messages(ChatPage(conversation: Self.place, messages: [note] + (2 ... 50).map { message($0, change: $0 + 2) }, gap: true))))
+    #expect(full.memo?.messages == [note] && full.memo?.log.whole == false && full.memo?.isMemo == true)
+    #expect(try full.preview(ofMemo: #require(full.memo)).words == "Your notes are still locked here")
+
+    #expect(memo.take([Self.other], full.memo) == nil)
+    let news = memo.take([Self.other, Self.key], full.memo)
+    let open = try full.after(#require(news))
+    #expect(open.memo?.messages.map(\.text) == ["Rotate the staging token on Tuesday"] && open.memo?.log.whole == false)
+    #expect(open.hits("token", within: Self.place).hits.count == 1 && open.hits("token", within: Self.place).waiting, "The rest of it still comes")
+
+    // A file taken back alone is gone from its note, and a note with nothing left in it is too.
+    var alone = note
+    alone.files = nil
+    #expect(try opened(&memo, [alone]).first.map { $0.files == nil && !$0.deleted } == true)
+    guard case let .send(_, sealed) = memo.send(ChatOutgoing(id: Self.note, conversation: Self.place, text: "", files: [Self.log])) else { throw CancellationError() }
+    alone.sealed = sealed
+    #expect(try opened(&memo, [alone]).first?.deleted == true)
+
+    // The server may have had it as a chat of theirs first, with words nobody sealed.
+    let planted = ChatState().after(memo.opened(.conversation(ChatStanding(id: Self.place, status: .open, members: [.init(github: jane)], unread: 0, mentions: 0, muted: false))), .messages(ChatPage(conversation: Self.place, messages: [forged], gap: false)), .state(named(Self.place)))
+    #expect(planted.memo?.messages.isEmpty == true)
+
+    // Without a key of its own this iPhone offers none.
+    var without = ChatMemo()
+    #expect(without.opened(.state(named(Self.place))) == .state(named(nil)))
+  }
+
+  @Test func sealsWhatIsForTheMemoWhateverTheServerSaysOfItLater() throws {
+    var memo = memo(Self.key)
+    _ = try opened(&memo, page().messages)
+    // The server names another conversation, or none, and what was written for this one still waits here.
+    _ = memo.opened(.state(named(id(9))))
+    _ = memo.take([], nil)
+    _ = memo.opened(.state(named(nil)))
+    #expect([Self.place, id(9), Self.note, nil].map(memo.has) == [true, true, false, false])
+    #expect(memo.edit(Self.note, "New words") == nil && memo.send(ChatOutgoing(id: id(1), conversation: Self.place, text: "Hi")) == nil)
+    #expect(memo.edit(id(1), "Words for a friend") == .edit(id(1), "Words for a friend"))
+    #expect(throws: ChatSeal.Unopened.self) { try memo.seal(for: id(2)).seal(Data(), as: .file) }
+    _ = memo.take([Self.key], nil)
+    guard case let .edit(_, _, sealed) = memo.edit(Self.note, "New words") else { throw CancellationError() }
+    #expect(sealed != nil && memo.seal(of: Self.log.id) != nil && memo.seal(of: id(2)) == nil)
+  }
+
+  @Test func standsApartFromThePeopleAndIsLookedThroughHere() throws {
+    let chart = ChatFile(id: id(61), name: "retry-chart.png", size: 9, picture: .init(width: 4, height: 3))
+    func note(_ number: Int, _ text: String, _ files: [ChatFile]? = nil, sealed: String? = nil, deleted: Bool = false) -> ChatMessage {
+      ChatMessage(id: id(number), number: number, change: number, from: jane, text: text, files: files, sentAt: Int64(number), deleted: deleted, sealed: sealed)
+    }
+    let empty = started.after(.state(named(Self.place)))
+    #expect(empty.list(.all, typed: "").map(\.name) == ["sam-example"] && empty.memo.map(empty.place) == "Memo")
+    #expect(try empty.preview(ofMemo: #require(empty.memo)) == ("Notes, pictures and files, only for you", nil))
+    var state = empty.after(.messages(ChatPage(conversation: Self.place, messages: [
+      note(1, "Read about the cap", [chart, Self.log]), note(2, "Clean the fan"), note(3, "", sealed: "AQ=="), note(4, "", deleted: true), note(5, "", [Self.log]), note(6, "The CAP again"),
+    ], gap: true)))
+    #expect(state.notes("cap").map(\.message.number) == [6, 1] && state.notes("ci-retry").map(\.message.number) == [5, 1] && state.notes("cap fan").isEmpty)
+    #expect(state.hits("cap", within: Self.place).hits.count == 2 && state.hits("", within: Self.place).hits.isEmpty)
+    #expect(state.notes("log").map { ChatFind.file($0.message, "log") } == [nil, "ci-retry.log"], "Named where the line about it doesn't")
+    #expect(state.files(.others, in: Self.place)?.files.map(\.number) == [5, 1] && state.files(.pictures, in: Self.place)?.files.map(\.file) == [chart])
+    #expect(state.files(.pictures, in: talk) == nil)
+    #expect(state.memo.map { $0.told($0.messages).map(\.number) } == [1, 2, 5, 6])
+    state.apply(.pins(ChatPins(conversation: Self.place, pins: [note(3, "", sealed: "AQ=="), note(2, "Clean the fan")].map { .init(message: $0, by: jane, at: 9) })))
+    #expect(state.memo?.openPins.map(\.message.number) == [2])
+    #expect(try state.preview(ofMemo: #require(state.memo)) == ("The CAP again", Date(milliseconds: 6)))
+    let going = ChatOutgoing(id: id(7), conversation: Self.place, text: "", files: [Self.log, Self.log])
+    state.outbox = [going]
+    #expect(try state.preview(ofMemo: #require(state.memo)) == ("2 files", going.sentAt))
+  }
+}
+
 @MainActor
 struct ChatsTests {
   private let macID = DeviceIdentity(), phone = DeviceIdentity()
 
   /// Chat over a server the test scripts, turned on as the settings kept it.
-  private func connect(echo: Duration = .seconds(30), files: FileServer? = nil, folder: URL = .temporaryDirectory.appending(path: UUID().uuidString), background: BackgroundTime = BackgroundTime(begin: { _ in .invalid }, end: { _ in }))
+  private func connect(echo: Duration = .seconds(30), files: FileServer? = nil, folder: URL = .temporaryDirectory.appending(path: UUID().uuidString), background: BackgroundTime = BackgroundTime(begin: { _ in .invalid }, end: { _ in }),
+                       memo: Data? = nil)
     async throws -> (chats: Chats, companion: CompanionServer, servers: Servers)
   {
     let defaults = try #require(UserDefaults(suiteName: "chats-\(UUID())"))
@@ -594,7 +757,7 @@ struct ChatsTests {
                                  macPublicKey: macID.publicIdentity.publicKey, phoneID: phone.id, phoneName: "Test iPhone",
                                  phonePublicKey: phone.publicIdentity.publicKey, issuedAt: now - 1000, expiresAt: now + 86_400_000, revision: 1, status: .active)
     companion.start([macID.id: ServerAddress(macID: macID.id, host: "shifting.example.com", pin: nil, issuedAt: now, expiresAt: now + 86_400_000)], grants: [grant], phone: phone,
-                    sealing: [SealingKeyPair(key: .init(), createdAt: .now)])
+                    sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo.map { MemoKeeper(MemoRing(key: $0)) })
     return (chats, companion, servers)
   }
 
@@ -782,6 +945,59 @@ struct ChatsTests {
     #expect(chats.waiting.isEmpty)
   }
 
+  /// Of what's kept there the server hears only how much it is, and nothing of what's looked for in it.
+  @Test func nothingLeavesForTheMemoThatCanBeRead() async throws {
+    let files = FileServer()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let memo = ChatMemoTests.place
+    let named = Self.withRoom.replacing(#""blocked":[]"#, with: #""blocked":[],"memo":{"conversation":"\#(memo)","github":{"id":1002,"login":"jane-example"}}"#)
+    let (chats, companion, servers) = try await connect(files: files, folder: folder, memo: ChatMemoTests.key)
+    try await eventually { servers.all.count == 1 }
+    let socket = servers.all[0]
+    try welcome(socket)
+    try [named, String(decoding: ChatMemoTests.example("messages"), as: UTF8.self), Self.caughtUp].forEach(socket.deliver)
+    try await eventually { chats.state.caughtUp }
+    let kept = try #require(chats.state.memo)
+    #expect(kept.messages.map(\.text) == ["Rotate the staging token on Tuesday"] && kept.standing.unread == 0)
+
+    let before = asked(socket)
+    chats.search("staging", within: memo)
+    chats.read(kept, to: 9)
+    chats.list(.init(which: .pictures, place: memo))
+    #expect(asked(socket) == before && chats.state.hits("staging", within: memo).hits.count == 1 && chats.state.searchedWithin?.query == "staging")
+
+    // The line drops before the file is there, and the app is closed.
+    files.change { $0.flatMap { $0 > 0 ? 0 : nil } }
+    #expect(await chats.add([coming("passwords.txt", "hunter2 hunter2\n")], to: memo.uuidString) == [])
+    let note = ChatOutgoing(id: id(2), conversation: memo, text: "The new one", files: chats.takeWaiting(memo.uuidString))
+    chats.send(note)
+    try await eventually { asked(socket).last == ChatAction.pass.line }
+    socket.deliver(Self.passed)
+    try await eventually { chats.across[note.files[0].id] == 0 }
+    chats.leave { companion.stop() }
+    companion.stop()
+    // It waits there as it was written.
+    #expect(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+
+    files.change()
+    let (later, _, others) = try await connect(files: files, folder: folder, memo: ChatMemoTests.key)
+    try await eventually { others.all.count == 1 }
+    let next = others.all[0]
+    try welcome(next)
+    [named, Self.caughtUp].forEach(next.deliver)
+    try await eventually { asked(next).last == ChatAction.pass.line }
+    next.deliver(Self.passed)
+    try await eventually { asked(next).last?.contains(#""kind":"send""#) == true }
+    #expect(later.state.outbox.map(\.id) == [note.id])
+    let sent = try #require(asked(next).last)
+    let there = try #require(files[note.files[0].id])
+    #expect(Memo.open(there.bytes, as: .file, id: note.files[0].id, with: [ChatMemoTests.key]) == Data("hunter2 hunter2\n".utf8))
+    #expect(sent.contains(#""text":"""#) && sent.contains(#""name":"sealed""#) && sent.contains(#""sealed":""#))
+    for line in socket.lines + next.lines + files.asked + [String(decoding: there.bytes, as: UTF8.self)] {
+      #expect(["hunter2", "passwords", "The new one", "staging"].allSatisfy { !line.contains($0) })
+    }
+  }
+
   /// One that never heard of files drops a device that asks about them.
   @Test func asksAnOlderServerNothingAboutFiles() async throws {
     let (chats, _, servers) = try await connect(files: FileServer())
@@ -853,10 +1069,25 @@ struct ChatsTests {
   /// The chat as its screen shows it, kept up with the messages that come.
   private struct Shown: View {
     @Environment(Chats.self) private var chats
+    let conversation: UUID
 
     var body: some View {
-      ChatTalk(conversation: chats.state.conversations[talk], empty: "", prompt: "", deleting: "") {} instead: {}
+      ChatTalk(conversation: chats.state.conversations[conversation], empty: "", prompt: "", deleting: "") {} instead: {}
     }
+  }
+
+  /// On screen until the window goes.
+  private func show(_ conversation: UUID, _ chats: Chats, _ companion: CompanionServer) throws -> (window: UIWindow, view: UIView) {
+    let store = try AppStore(defaults: #require(UserDefaults(suiteName: "chats-\(UUID())")), recentFile: nil)
+    let sync = CompanionSyncService(isEnabled: false)
+    sync.enterSample(store: store, board: .answered)
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    let host = UIHostingController(rootView: Shown(conversation: conversation).environment(chats).environment(store).environment(sync).environment(companion).environment(Shell()).environment(Overlays())
+      .environment(HomeMemory()).environment(Talk()))
+    window.rootViewController = host
+    window.isHidden = false
+    return (window, host.view)
   }
 
   private func scroll(in view: UIView) -> UIScrollView? {
@@ -892,24 +1123,17 @@ struct ChatsTests {
     }
     defer { answers.cancel() }
 
-    let store = try AppStore(defaults: #require(UserDefaults(suiteName: "chats-\(UUID())")), recentFile: nil)
-    let sync = CompanionSyncService(isEnabled: false)
-    sync.enterSample(store: store, board: .answered)
     chats.jump = ChatJump(conversation: talk, to: message(2))
     await OnScreen.take()
     defer { OnScreen.free() }
-    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    let window = UIWindow(windowScene: scene)
-    let host = UIHostingController(rootView: Shown().environment(chats).environment(store).environment(sync).environment(companion).environment(Shell()).environment(Overlays()).environment(HomeMemory()).environment(Talk()))
-    window.rootViewController = host
-    window.isHidden = false
+    let (window, shown) = try show(talk, chats, companion)
     defer {
       window.isHidden = true
       window.rootViewController = nil
     }
     try await eventually { chats.jump == nil && chats.state.conversations[talk]?.past?.messages.first?.number == 1 }
     try await Task.sleep(for: .milliseconds(800))
-    let view = try #require(scroll(in: host.view))
+    let view = try #require(scroll(in: shown))
     #expect(view.contentOffset.y <= 40, "At the first message")
 
     chats.send(ChatOutgoing(id: id(301), conversation: talk, text: "Hi"))

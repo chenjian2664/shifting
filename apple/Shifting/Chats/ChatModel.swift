@@ -83,9 +83,9 @@ enum ChatFilter: CaseIterable {
 }
 
 extension ChatConversation {
-  /// The other person of a direct conversation; you come first.
+  /// The other person of a direct conversation; you come first. Your memo has none.
   var other: GitHubUser? {
-    standing.members.last?.github
+    isMemo ? nil : standing.members.last?.github
   }
 
   /// What calls for you: every unread message, or in a muted chat those that reach you.
@@ -126,9 +126,9 @@ extension ChatMessage {
 }
 
 extension ChatState {
-  /// The conversations between two people; the others are a group's topics.
+  /// The conversations between two people; the others are a group's topics, and your memo.
   private var direct: [ChatConversation] {
-    conversations.values.filter { $0.topic == nil }
+    conversations.values.filter { $0.topic == nil && !$0.isMemo }
   }
 
   func conversation(with person: Int64) -> ChatConversation? {
@@ -229,7 +229,7 @@ extension ChatState {
     .sorted { ($0.latest.lastAt, $0.name) > ($1.latest.lastAt, $1.name) }
   }
 
-  private func going(to conversations: [ChatConversation]) -> ChatOutgoing? {
+  func going(to conversations: [ChatConversation]) -> ChatOutgoing? {
     outbox.last { waiting in !waiting.unsent && conversations.contains { $0.id == waiting.conversation } }
   }
 
@@ -249,9 +249,9 @@ extension ChatState {
     return held?.message(id) ?? held?.threads.values.lazy.flatMap(\.messages).first { $0.id == id }
   }
 
-  /// The chat a message is in: whom it's with, or the group and the topic.
+  /// The chat a message is in: whom it's with, or the group and the topic, or your memo.
   func place(of conversation: ChatConversation) -> String {
-    guard let topic = conversation.topic else { return conversation.other?.login ?? "" }
+    guard let topic = conversation.topic else { return conversation.isMemo ? ChatMemo.name : conversation.other?.login ?? "" }
     return "\(groups[topic.group]?.name ?? String(localized: "Group")) · \(topic.tab)"
   }
 

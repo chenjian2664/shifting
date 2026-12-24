@@ -76,6 +76,12 @@ struct ChatMatch: Codable, Equatable {
 }
 
 struct ChatPeople: Codable, Equatable {
+  /// The conversation you're alone in, for what you keep for yourself. Your devices seal what's in it, so the server can't read it.
+  struct Memo: Codable, Equatable {
+    let conversation: UUID
+    let github: GitHubUser
+  }
+
   var privacy: ChatPrivacy
   var notifications: ChatNotifications
   var friends: [ChatPerson]
@@ -88,6 +94,7 @@ struct ChatPeople: Codable, Equatable {
   var reported: [ChatReported]?
   /// The bytes your files take on the server, and the most they may. A server without it takes no files.
   var room: ChatRoom?
+  var memo: Memo?
 }
 
 struct ChatRoom: Codable, Equatable {
@@ -118,7 +125,7 @@ struct ChatFile: Codable, Hashable, Identifiable {
 /// A file and the message it's in: for one in a `thread`, the message that thread is of and the number it's `under`. One of yours says whom
 /// or which group it went `to`.
 struct ChatSharedFile: Codable, Equatable, Identifiable {
-  let file: ChatFile
+  var file: ChatFile
   let conversation: UUID
   let message: UUID
   let number: Int
@@ -186,7 +193,7 @@ struct ChatMessage: Codable, Equatable, Identifiable {
   let change: Int
   let from: GitHubUser
   /// Empty where files say it all.
-  let text: String
+  var text: String
   var files: [ChatFile]?
   /// Its words may be.
   var offensive: Bool?
@@ -203,6 +210,8 @@ struct ChatMessage: Codable, Equatable, Identifiable {
   var editedAt: Int64?
   var deleted = false
   var reactions: [Reaction] = []
+  /// A note in your memo that this iPhone has no key for yet, as the server keeps it.
+  var sealed: String?
 }
 
 /// Where a conversation stands. You come first of its members; the other's `read` is left out while they don't show it. A group's
@@ -275,9 +284,11 @@ struct ChatInvite: Codable, Equatable {
 struct ChatPage: Codable, Equatable {
   let conversation: UUID
   var thread: UUID?
-  let messages: [ChatMessage]
+  var messages: [ChatMessage]
   let gap: Bool
   var before: Int?
+  /// How many more came that were left out here.
+  var skipped: Int?
 }
 
 /// What's pinned in a conversation for everyone in it, the last pinned first.
@@ -391,8 +402,9 @@ enum ChatAction: Equatable {
   case unfriend(Int64), block(Int64), unblock(Int64)
   /// A message, or without one a person, to the server's admins; `block` blocks them too.
   case report(GitHubUser, message: UUID?, ChatReason, note: String?, block: Bool)
-  case send(ChatOutgoing)
-  case edit(UUID, String)
+  /// What goes to the memo goes `sealed`, and the server hears no more of it than how much it is.
+  case send(ChatOutgoing, sealed: String? = nil)
+  case edit(UUID, String, sealed: String? = nil)
   case delete(UUID)
   case react(UUID, String, on: Bool)
   case read(UUID, number: Int)
@@ -455,11 +467,11 @@ enum ChatAction: Equatable {
     case let .unblock(person): ["kind": "unblock", "githubID": person]
     case let .report(person, message, reason, note, block):
       ["kind": "report", "message": message?.uuidString, "githubID": message == nil ? person.id : nil, "reason": reason.rawValue, "note": note, "block": block]
-    case let .send(message):
-      ["kind": "send", "id": message.id.uuidString, "conversation": message.conversation?.uuidString, "githubID": message.person, "text": message.text,
-       "files": message.files.isEmpty ? nil : try? JSONSerialization.jsonObject(with: JSONEncoder().encode(message.files)),
-       "replyTo": message.replyTo?.uuidString, "thread": message.thread?.uuidString]
-    case let .edit(id, text): ["kind": "edit", "id": id.uuidString, "text": text]
+    case let .send(message, sealed):
+      ["kind": "send", "id": message.id.uuidString, "conversation": message.conversation?.uuidString, "githubID": message.person, "text": sealed == nil ? message.text : "",
+       "files": message.files.isEmpty ? nil : try? JSONSerialization.jsonObject(with: JSONEncoder().encode(sealed == nil ? message.files : message.files.map(\.sealed))),
+       "replyTo": message.replyTo?.uuidString, "thread": message.thread?.uuidString, "sealed": sealed]
+    case let .edit(id, text, sealed): ["kind": "edit", "id": id.uuidString, "text": sealed == nil ? text : "", "sealed": sealed]
     case let .delete(id): ["kind": "delete", "id": id.uuidString]
     case let .react(id, emoji, on): ["kind": "react", "id": id.uuidString, "emoji": emoji, "on": on]
     case let .read(conversation, number): ["kind": "read", "conversation": conversation.uuidString, "number": number]

@@ -109,6 +109,12 @@ enum ChatFind {
     return marked
   }
 
+  /// The file a note was found by, where the line about it doesn't name it.
+  static func file(_ message: ChatMessage, _ query: String) -> String? {
+    let name = message.files?.map(\.name).first { name in query.split(separator: " ").contains { name.localizedCaseInsensitiveContains($0) } }
+    return name.flatMap { message.words.contains($0) ? nil : $0 }
+  }
+
   /// What a message says from a little before the first word found, for a line too short for all of it.
   static func excerpt(_ message: ChatMessage, _ query: String, lead: Int) -> String {
     func first(_ text: String) -> String.Index? {
@@ -125,8 +131,12 @@ enum ChatFind {
 }
 
 extension ChatState {
-  /// What a search for these words has so far. Until its own answer comes, the messages held that have them all stay.
+  /// What a search for these words has so far. Until its own answer comes, the messages held that have them all stay. Those of your memo are
+  /// found here, since the server can't read them.
   func hits(_ query: String, within: UUID?) -> (hits: [ChatHit], waiting: Bool, next: Int?) {
+    if let memo, memo.id == within {
+      return (query.isEmpty ? [] : notes(query), !memo.log.whole, nil)
+    }
     let held = within == nil ? searched : searchedWithin
     guard !query.isEmpty, let held, held.within == within else { return ([], !query.isEmpty, nil) }
     return held.query == query ? (held.hits, false, held.more ? held.page + 1 : nil) : (held.hits.filter { ChatFind.hasAll(query, $0.message.text) }, true, nil)

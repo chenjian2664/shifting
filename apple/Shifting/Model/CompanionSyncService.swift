@@ -244,6 +244,10 @@ final class CompanionSyncService {
   @ObservationIgnored private let makeCloud: @Sendable () -> any CompanionCloud
   @ObservationIgnored private let identity: @Sendable () async throws -> DeviceIdentity
   @ObservationIgnored private let sealing: @Sendable () async throws -> [SealingKeyPair]
+  /// One for every use, as what one knew of the memo's keys another would lose.
+  nonisolated static let memoStore = DeviceIdentityStore(role: .phone)
+  /// What this iPhone knows of its person's memo, in an app with chat.
+  @ObservationIgnored private let memo: @Sendable () async throws -> MemoKeeper?
   @ObservationIgnored private let publicIdentity: @Sendable () async throws -> DevicePublicIdentity?
   /// When this iPhone synced, looked for its Macs and checked their sources; tests move it by hand.
   @ObservationIgnored private let clock: @MainActor () -> Date
@@ -273,6 +277,7 @@ final class CompanionSyncService {
        identity: @escaping @Sendable () async throws -> DeviceIdentity = { try DeviceIdentityStore(role: .phone).loadOrCreate() },
        publicIdentity: @escaping @Sendable () async throws -> DevicePublicIdentity? = { try DeviceIdentityStore(role: .phone).loadPublicIdentity() },
        sealing: @escaping @Sendable () async throws -> [SealingKeyPair] = { try DeviceIdentityStore(role: .phone).sealingKeys() },
+       memo: @escaping @Sendable () async throws -> MemoKeeper? = { await Chats.isInThisBuild ? try await CompanionSyncService.memoStore.memo() : nil },
        hosting: HostingAccounts? = nil, askForSignIn: (@MainActor @Sendable (UUID, HostingAccount.Provider) async -> Bool)? = nil,
        serverSocket: @escaping @Sendable (URL, String?) -> any ServerSocket = { WebSocketTaskSocket(url: $0, pin: $1) },
        clock: @escaping @MainActor () -> Date = { .now })
@@ -292,6 +297,7 @@ final class CompanionSyncService {
     self.identity = identity
     self.publicIdentity = publicIdentity
     self.sealing = sealing
+    self.memo = memo
     if let data = defaults.data(forKey: "companionPairings"), data.count <= 128 * 1024,
        let saved = try? JSONDecoder().decode(SavedPairings.self, from: data), saved.isValid
     {
@@ -898,8 +904,10 @@ final class CompanionSyncService {
     }
     // A task host of the account hands this phone its grant through the server: the host joins this phone's computers.
     server.onHostGrant = { [weak self] grant, address in self?.adoptHost(grant, at: address) }
+    // One that doesn't read leaves only the memo out.
+    let memo = try? await memo()
     guard let keys = try? await sealing(), !Task.isCancelled else { return }
-    server.start(serverAddresses, grants: paired.map(\.grant), phone: phone, sealing: keys)
+    server.start(serverAddresses, grants: paired.map(\.grant), phone: phone, sealing: keys, memo: memo)
   }
 
   /// A task host of this phone's account gave it a grant that checked out against the account's list: the host joins this phone's

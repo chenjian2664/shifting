@@ -70,7 +70,9 @@ final class Chats {
   @ObservationIgnored private var sending: [UUID: (file: UUID, task: Task<Void, any Error>)] = [:]
   @ObservationIgnored private var loading: [UUID: Task<URL, any Error>] = [:]
   @ObservationIgnored private(set) lazy var files = ChatFiles(going: folder, way: { [server, ownWay] in ownWay?() ?? server.chatFiles },
-                                                              askPass: { [weak self] in self.map { $0.takesFiles && $0.server.send(chat: ChatAction.pass.line) } ?? false })
+                                                              askPass: { [weak self] in self.map { $0.takesFiles && $0.server.send(chat: ChatAction.pass.line) } ?? false },
+                                                              sealing: { [weak self] in self?.memo.seal(of: $0) })
+  @ObservationIgnored private var memo = ChatMemo()
   /// Stands in for the server's address in tests.
   @ObservationIgnored private let ownWay: (@MainActor @Sendable () -> ChatFiles.Way?)?
   /// What hasn't gone, for when iOS closes the app meanwhile.
@@ -160,6 +162,7 @@ final class Chats {
       // Nothing here goes to another server, or to this one for someone else.
       let left = state.outbox.flatMap(\.files) + waiting.values.joined().compactMap(\.ready)
       state = ChatState()
+      memo = ChatMemo()
       run = nil
       takesFiles = false
       waiting = [:]
@@ -192,8 +195,15 @@ final class Chats {
       Task { await files.startOver() }
     }
     let unnamed = state.people == nil
+    // The connection has them, and closes each time the app leaves the screen: they stay known here meanwhile.
+    if let given = chat.memo {
+      if state.memoDevices != given.devices {
+        state.memoDevices = given.devices
+      }
+      memo.take(given.keys, state.memo).map(apply)
+    }
     for line in chat.frames.split(separator: UInt8(ascii: "\n")) {
-      ChatFrame.read(line).map(apply)
+      ChatFrame.read(line).map { apply(memo.opened($0)) }
     }
     // The server passes over someone it has no GitHub name for, so they ask again once an admin gives it.
     if starts || unnamed && state.people != nil {
@@ -248,6 +258,8 @@ final class Chats {
   private struct Unsent: Codable {
     let server: String?
     let from: Int64?
+    /// Where what's among them goes sealed.
+    let memo: Set<UUID>
     let messages: [ChatOutgoing]
   }
 
@@ -300,8 +312,8 @@ final class Chats {
     if state.outbox.isEmpty {
       try? FileManager.default.removeItem(at: place)
     } else {
-      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      try? JSONEncoder().encode(Unsent(server: host, from: me?.id, messages: state.outbox)).write(to: place, options: .atomic)
+      try? ChatFiles.make(folder)
+      try? JSONEncoder().encode(Unsent(server: host, from: me?.id, memo: memo.conversations, messages: state.outbox)).write(to: place, options: .atomic)
     }
   }
 
@@ -311,6 +323,7 @@ final class Chats {
     isRestored = true
     let kept = (try? Data(contentsOf: folder.appending(path: "unsent.json"))).flatMap { try? JSONDecoder().decode(Unsent.self, from: $0) }
     if let kept, kept.server == host, kept.from == me?.id {
+      memo.remember(kept.memo)
       let known = Set(state.outbox.map(\.id) + state.conversations.values.flatMap(\.messages).map(\.id))
       state.outbox.insert(contentsOf: kept.messages.filter { !known.contains($0.id) }, at: 0)
     }
@@ -325,7 +338,9 @@ final class Chats {
     let name = message.conversation.flatMap { state.conversations[$0] }.map(state.place) ?? message.person.flatMap(state.person)?.github.login
     let content = UNMutableNotificationContent()
     content.title = String(localized: "Not sent yet")
-    content.body = if going.count == 1, let name {
+    content.body = if going.count == 1, memo.has(message.conversation) {
+      String(localized: "Open Shifting to finish adding a note to your memo.")
+    } else if going.count == 1, let name {
       String(localized: "Open Shifting to finish sending your message to \(name).")
     } else {
       String(localized: "Open Shifting to finish sending your messages.")
@@ -348,6 +363,14 @@ final class Chats {
     guard !isSample else {
       say(String(localized: "Sample data · nothing was sent"))
       return false
+    }
+    var action = action
+    if case let .edit(id, text, _) = action {
+      guard let edit = memo.edit(id, text) else {
+        say(String(localized: "This note is still locked here."))
+        return false
+      }
+      action = edit
     }
     guard server.send(chat: action.line) else {
       say(String(localized: "Not connected to \(host ?? String(localized: "your server")). Try again once it is."))
@@ -425,11 +448,12 @@ final class Chats {
   private func sendFiles(_ id: UUID) async {
     guard sending[id] == nil else { return }
     defer { sending[id] = nil }
+    let sealed = memo.has(outgoing(id)?.conversation)
     do {
       // Room is made for all of them first, so one too many shows before any has gone.
-      try await eachFile(of: id) { [self] in across[$0.id] = try await files.start($0) }
+      try await eachFile(of: id) { [self] in across[$0.id] = try await files.start($0, sealed: sealed) }
       try await eachFile(of: id) { [self] file in
-        try await files.send(file, from: across[file.id] ?? 0) { [weak self] in self?.across[file.id] = $0 }
+        try await files.send(file, sealed: sealed, from: across[file.id] ?? 0) { [weak self] in self?.across[file.id] = $0 }
       }
     } catch {
       // Not connected: they go on once this iPhone caught up.
@@ -457,8 +481,8 @@ final class Chats {
   }
 
   private func post(_ message: ChatOutgoing) {
-    // Not connected: it goes once this iPhone caught up.
-    guard server.send(chat: ChatAction.send(message).line) else { return }
+    // Not connected, or a note without the key to seal it: it goes once this iPhone caught up.
+    guard let action = memo.has(message.conversation) ? memo.send(message) : .send(message), server.send(chat: action.line) else { return }
     Task { [weak self, echo] in
       try? await Task.sleep(for: echo)
       guard let self, state.link == .connected, let index = state.outbox.firstIndex(where: { $0.id == message.id }) else { return }
@@ -476,7 +500,10 @@ final class Chats {
 
   /// Asks for the messages with these words; `state` has them once they come.
   func search(_ query: String, within: UUID?, page: Int = 0) {
-    if isSample {
+    if memo.has(within) {
+      // The server can't look in it, and isn't told what for: `state` finds them, and this is what was looked for last.
+      state.apply(.searched(ChatSearched(query: query, within: within, page: 0, hits: [], more: false)))
+    } else if isSample {
       state.apply(.searched(ChatSample.search(query, within: within, in: state)))
     } else {
       act(.search(query, within: within, page: page))
@@ -485,7 +512,7 @@ final class Chats {
 
   /// You have read up to here; while not connected, the next look at the chat says it.
   func read(_ conversation: ChatConversation, to number: Int) {
-    guard !isSample, number > conversation.standing.members.first?.read ?? 0 else { return }
+    guard !isSample, !conversation.isMemo, number > conversation.standing.members.first?.read ?? 0 else { return }
     _ = server.send(chat: ChatAction.read(conversation.id, number: number).line)
   }
 
@@ -523,12 +550,14 @@ final class Chats {
       do {
         let ready = try await Task.detached { try await ChatFileNotes.prepare(file.id, read()) }.value
         guard waits(file.id, key), let room = state.people?.room else { continue }
+        let seal = memo.has(UUID(uuidString: key)) ? memo.seal(for: ready.file.id) : nil
+        guard seal == nil || ready.file.sealed.size <= ChatLimits.file else { throw ChatFileTrouble.tooLarge(ready.file.name, ready.file.size) }
         guard ready.file.size <= room.most - room.used - (waiting[key] ?? []).reduce(0, { $0 + ($1.ready?.size ?? 0) }) else {
           // Full, or too full for one more.
           throw ChatFileTrouble(words: Double(room.used) > 0.98 * Double(room.most) ? String(localized: "You’ve used your \(ChatText.size(room.most)) on this server.")
             : String(localized: "That’s more than the \(ChatText.size(room.most - room.used)) you have left on this server."), room: true)
         }
-        try await files.give(ready.file, ready.bytes, small: ready.small)
+        try await files.give(ready.file, ready.bytes, small: ready.small, seal: seal)
         guard let index = waiting[key]?.firstIndex(where: { $0.id == file.id }) else {
           await files.release([ready.file], gone: true)
           continue
@@ -565,7 +594,8 @@ final class Chats {
 
   /// Asks for a page of a chat's pictures or files, or of what you sent; `state` has it once it comes.
   func list(_ files: ChatFileList.Key, page: Int = 0) {
-    if takesFiles {
+    // Those of the memo are listed from its notes.
+    if takesFiles, !memo.has(files.place) {
       _ = server.send(chat: ChatAction.listFiles(files, page: page).line)
     }
   }
