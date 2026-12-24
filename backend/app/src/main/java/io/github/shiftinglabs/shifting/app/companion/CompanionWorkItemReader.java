@@ -130,7 +130,8 @@ public class CompanionWorkItemReader
                     }
                     truncated |= !text(found.title(), 2000).equals(found.title());
                 }
-                else {
+                // Of a deleted task only the link is left.
+                else if (!deleted(link.reference().key())) {
                     truncated = true;
                     taskUnavailable = true;
                 }
@@ -292,6 +293,16 @@ public class CompanionWorkItemReader
         }
         catch (IllegalArgumentException malformed) {
             return Optional.empty();
+        }
+    }
+
+    private boolean deleted(String taskId)
+    {
+        try {
+            return tasks.find(TaskId.valueOf(taskId)).isEmpty();
+        }
+        catch (IllegalArgumentException malformed) {
+            return false;
         }
     }
 

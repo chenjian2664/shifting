@@ -233,6 +233,19 @@ class TestCompanionWorkItemReader
     }
 
     @Test
+    void workWhoseTaskWasDeletedCanStartAgain()
+    {
+        String gone = TaskId.random().toString();
+        when(items.find("work")).thenReturn(Optional.of(item(WorkItem.State.PLANNED, "Criteria",
+                ImmutableList.of(link(GoalItemKind.TASK, gone, WorkItemLink.taskIdentity(gone))), ImmutableList.of(), ImmutableList.of())));
+        assertThat(reader.detail("workspace", "work").startAvailability()).isEqualTo("available");
+        // What names no task at all says nothing about what became of it.
+        when(items.find("work")).thenReturn(Optional.of(item(WorkItem.State.PLANNED, "Criteria",
+                ImmutableList.of(link(GoalItemKind.TASK, "broken", WorkItemLink.taskIdentity("broken"))), ImmutableList.of(), ImmutableList.of())));
+        assertThat(reader.detail("workspace", "work").startAvailability()).isEqualTo("sourceUnavailable");
+    }
+
+    @Test
     void excessiveOrAmbiguousLinksFailClosedAndWrongWorkspaceIsUnavailable()
     {
         List<WorkItemLink> links = IntStream.range(0, 129).mapToObj(index -> link(GoalItemKind.PULL_REQUEST, "example/project#" + (index + 1),
