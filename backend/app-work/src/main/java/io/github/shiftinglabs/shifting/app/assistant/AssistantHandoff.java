@@ -51,6 +51,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -164,15 +165,16 @@ class AssistantHandoff
         }
     }
 
-    /** The newest messages that fit, oldest first, below a line on what they are and how many older ones are left out. */
+    /** The first message, which is often the question itself, and the newest ones that fit, below a line on what they are and how many are left out. */
     private static String fenced(String what, SlackThread thread)
     {
         List<String> messages = thread.posts().stream().map(post -> SlackPrompt.message(post, MESSAGE)).collect(toImmutableList());
-        int first = messages.size();
-        for (int room = MESSAGES; first > 0 && messages.get(first - 1).length() < room; first--) {
-            room -= messages.get(first - 1).length() + 1;
+        int from = messages.size();
+        for (int room = MESSAGES - messages.getFirst().length(); from > 1 && messages.get(from - 1).length() < room; from--) {
+            room -= messages.get(from - 1).length() + 1;
         }
-        String text = "[" + what + (first == 0 ? "" : "; older messages left out: " + first) + "]\n" + String.join("\n", messages.subList(first, messages.size()));
+        String text = "[" + what + (from == 1 ? "" : "; messages left out after the first: " + (from - 1)) + "]\n"
+                + Stream.concat(Stream.of(messages.getFirst()), messages.subList(from, messages.size()).stream()).collect(joining("\n"));
         // A message cannot close the fence and speak outside it.
         return "<slack-messages>\n" + text.replace("</slack-messages", "</ slack-messages") + "\n</slack-messages>\n";
     }

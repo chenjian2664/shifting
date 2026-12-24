@@ -171,17 +171,16 @@ class TestAssistantHandoff
     }
 
     @Test
-    void theNewestMessagesStayWhenAThreadIsTooLong()
+    void theQuestionAndTheNewestMessagesStayWhenAThreadIsTooLong()
     {
         List<SlackThread.Post> posts = IntStream.range(0, 12).mapToObj(index -> post(index, "Ana", "No. " + index + " " + "x".repeat(1500), "")).collect(toImmutableList());
         doReturn(new SlackThread("C0SUPPORT", posts)).when(threads).ofCard(CARD);
 
         String brief = brief(CARD);
 
-        assertThat(brief).contains("<slack-messages>\n[The thread as Shifting last read it; older messages left out: 7]\nAna: No. 7 ").contains("\nAna: No. 11 x")
-                .doesNotContain("No. 6 ");
-        assertThat(brief.substring(brief.indexOf("Ana: No. 7"), brief.indexOf("\n</slack-messages>"))).hasSizeBetween(7000, 8000);
-        assertThat(brief.indexOf("No. 8 ")).isLessThan(brief.indexOf("No. 9 "));
+        assertThat(brief).contains("<slack-messages>\n[The thread as Shifting last read it; messages left out after the first: 7]\nAna: No. 0 ")
+                .containsSubsequence("x\nAna: No. 8 ", "\nAna: No. 9 ", "\nAna: No. 11 x").doesNotContain("No. 1 ", "No. 7 ");
+        assertThat(brief.substring(brief.indexOf("Ana: No. 0"), brief.indexOf("\n</slack-messages>"))).hasSizeBetween(7000, 8000);
     }
 
     @Test
