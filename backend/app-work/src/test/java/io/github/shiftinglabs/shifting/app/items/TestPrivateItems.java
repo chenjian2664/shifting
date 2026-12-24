@@ -377,14 +377,17 @@ class TestPrivateItems
         when(pull.number()).thenReturn(7);
         when(ownership.linkedPullRequest(task)).thenReturn(Optional.of(pull));
         assertThat(items.given(task)).isFalse();
-        assertThat(items.refusalAlongside(task.id().toString())).isEmpty();
+        assertThat(items.hearAlongside(task.id().toString())).isEmpty();
 
         said(reviewer, typed("Does this do what DEMO-7 asks?"));
         assertThat(items.given(reviewer)).isTrue();
         // The turn that runs meanwhile can still publish, so it hears nothing of it.
-        assertThat(items.refusalAlongside(task.id().toString())).hasValueSatisfying(reason -> assertThat(reason).contains("next message"));
+        assertThat(items.hearAlongside(task.id().toString())).hasValueSatisfying(reason -> assertThat(reason).contains("next message"));
         assertThat(items.given(task)).isTrue();
-        assertThat(items.refusalAlongside(task.id().toString())).isEmpty();
+        String key = WorkLink.task(reviewer.id().toString());
+        when(links.from(key)).thenReturn(ImmutableList.of(new WorkLink(key, READ, WorkLink.jira("cloud", "7"), "public", NOW, "DEMO-7 Uploads fail", Optional.empty())));
+        assertThat(items.hearAlongside(task.id().toString())).isEmpty();
+        verify(links).save(argThat(link -> link.kind() == TOLD && link.from().equals(WorkLink.task(task.id().toString())) && link.to().equals(WorkLink.site("cloud"))));
         // Asking this must not wait for Git, which every turn's start would wait for too.
         verify(ownership, never()).pullRequests(any());
 
@@ -425,7 +428,7 @@ class TestPrivateItems
         when(ownership.linkedPullRequest(other)).thenReturn(Optional.of(pull));
         when(reviews.listReviews("public")).thenReturn(ImmutableList.of(openReview("review", "public", "owner/repo", OptionalInt.of(7), reviewer.id().toString(), Optional.empty(),
                 NOW)));
-        assertThat(items.refusalAlongside(other.id().toString())).isPresent();
+        assertThat(items.hearAlongside(other.id().toString())).isPresent();
         assertThat(items.given(other)).isTrue();
     }
 
@@ -825,7 +828,7 @@ class TestPrivateItems
         assertThat(items.seen("private", memory(new Memory.Origin(false, "Learn from my PRs", Optional.of(TaskId.random().toString()))))).isPresent();
         assertThat(items.seen("private", memory(Memory.Origin.USER_EDIT))).isPresent();
         // Whoever reads it has what its writer had.
-        items.told(task, remembered);
+        items.told(task.id(), "workspace", remembered);
         verify(links).save(argThat(link -> link.kind() == TOLD && link.from().equals(WorkLink.task(task.id().toString())) && link.to().equals(WorkLink.site("cloud"))));
     }
 
@@ -846,6 +849,11 @@ class TestPrivateItems
             assertThat(report.reason()).isEqualTo("the reason is not allowed in this repository");
             assertThat(report.quote()).isEmpty();
         }).extracting(MemoryReport::taskId).containsExactly(told.taskId(), gone.taskId());
+        // Whoever reads the reason has what its reporter had, and who gets none has nothing of it.
+        items.told(task.id(), "private", items.seen("private", memory).orElseThrow());
+        verify(links, never()).save(any());
+        items.listed(task.id(), "public", memory);
+        verify(links).save(argThat(link -> link.kind() == TOLD && link.from().equals(WorkLink.task(task.id().toString())) && link.to().equals(WorkLink.site("cloud"))));
     }
 
     private static Memory memory(Memory.Origin origin)

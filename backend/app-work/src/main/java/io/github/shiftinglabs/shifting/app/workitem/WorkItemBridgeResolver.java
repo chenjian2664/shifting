@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agent.LookUpBridgeResolver;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicService;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
@@ -49,6 +50,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
@@ -64,14 +66,15 @@ public class WorkItemBridgeResolver
     private final ObjectProvider<EpicService> epics;
     private final WorkItemStore items;
     private final WorkLinkStore links;
+    private final ObjectProvider<HeldSources> held;
     private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectProvider<LookUpBridgeResolver> names;
     private final ObjectMapper mapper;
     private final Clock clock;
 
     public WorkItemBridgeResolver(AgentTaskStore tasks, ObjectProvider<WorkItemCatalog> catalog, ObjectProvider<WorkItemService> work, ObjectProvider<EpicService> epics,
-            WorkItemStore items, WorkLinkStore links, ObjectProvider<PrivateItems> privateItems, ObjectProvider<LookUpBridgeResolver> names, ObjectMapper mapper,
-            Clock clock)
+            WorkItemStore items, WorkLinkStore links, ObjectProvider<HeldSources> held, ObjectProvider<PrivateItems> privateItems, ObjectProvider<LookUpBridgeResolver> names,
+            ObjectMapper mapper, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.catalog = requireNonNull(catalog, "catalog is null");
@@ -79,6 +82,7 @@ public class WorkItemBridgeResolver
         this.epics = requireNonNull(epics, "epics is null");
         this.items = requireNonNull(items, "items is null");
         this.links = requireNonNull(links, "links is null");
+        this.held = requireNonNull(held, "held is null");
         this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.names = requireNonNull(names, "names is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
@@ -145,6 +149,7 @@ public class WorkItemBridgeResolver
                             : work.getObject().create(workspaceId, id, title, WorkItem.Kind.DEVELOP, description, WorkItem.CompletionRule.MERGED_DELIVERY);
                     links.save(new WorkLink(WorkLink.work(id), CAME_FROM, WorkLink.task(taskId), workspaceId, clock.instant(), WorkLink.taskTitle(clip(task.title(), 200)),
                             Optional.empty()));
+                    held.getObject().wrote(task, id);
                     yield created;
                 }
                 case "MARK_EPIC" -> {
@@ -236,6 +241,8 @@ public class WorkItemBridgeResolver
             // Both also name what the user keeps out of the repository.
             work.remove(ImmutableList.of("contextLinks", "history"));
         }
+        held.getObject().tell(task, Stream.concat(names(item).stream(), item.work().map(WorkItemView::id).map(AgendaRefs::work).stream())
+                .flatMap(name -> held.getObject().sources(name).stream()).collect(toImmutableSet()));
         result.set("contextLinks", mapper.valueToTree(item.work().isEmpty() ? ImmutableList.of() : catalog.getObject().contextLinks(workspaceId, item.id()).stream()
                 .filter(link -> names.getObject().limit(task.id(), link.targetId()).isEmpty()).collect(toImmutableList())));
         return result;

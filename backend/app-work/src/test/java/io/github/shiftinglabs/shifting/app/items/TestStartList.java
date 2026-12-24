@@ -37,6 +37,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import org.junit.jupiter.api.Test;
@@ -439,6 +440,25 @@ class TestStartList
             assertThat(both.links()).isEmpty();
             assertThat(both.more()).isZero();
         });
+    }
+
+    @Test
+    void aTaskThatIsToldOfInTheListBringsWhatItHadAlsoWhenTheUserRewroteTheWorkInBetween()
+    {
+        AgentTask asked = items.saved(task("workspace", "Why do uploads fail?"));
+        String key = WorkLink.task(task.id().toString());
+        items.kept.add(link(WorkLink.task(asked.id().toString()), READ, WorkLink.jira(CLOUD, "7"), "DEMO-7 Uploads fail over 10 MB"));
+        WorkItem rewritten = new WorkItem("w2", "workspace", "Raise the limit", WorkItem.Kind.DEVELOP, "Raise it to 20 MB", WorkItem.CompletionRule.MERGED_DELIVERY,
+                WorkItem.State.PLANNED, 0, ImmutableList.of(), ImmutableList.of(new WorkItemEvent("e1", "", "EDIT", "You changed it", NOW.minusSeconds(60))), NOW, NOW,
+                WorkItem.Priority.NORMAL, ImmutableList.of(), Optional.empty(), 0, ImmutableList.of(), Optional.empty());
+        when(items.workItems.find("w2")).thenReturn(Optional.of(rewritten));
+        WorkLink start = link(key, CAME_FROM, WorkLink.work("w2"), "Raise the limit");
+        WorkLink written = link(WorkLink.work("w2"), CAME_FROM, WorkLink.task(asked.id().toString()), "task “Why do uploads fail?”");
+        when(items.origins.of(eq(key), any())).thenReturn(ImmutableList.of(start, written));
+        assertThat(items.held.sources(task)).isEmpty();
+
+        assertThat(read(sent(SentWords.typed("Go on")))).contains("- work:w2 “Raise the limit”", "- task:" + asked.id() + " “Why do uploads fail?”");
+        assertThat(items.kept).filteredOn(link -> link.kind() == TOLD).extracting(WorkLink::from, WorkLink::to).containsExactly(tuple(key, WorkLink.site(CLOUD)));
     }
 
     @Test

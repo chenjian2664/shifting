@@ -239,6 +239,7 @@ public class StartList
         // An answer may retell what that task read, so what this one writes from now on goes no further than that.
         earlier.stream().filter(task -> task.answer().isPresent()).flatMap(task -> task.item().stream()).forEach(item -> items.save(asking, READ, item));
         // So may what the tasks before this one left, and they may be deleted.
+        told.stream().filter(from::contains).flatMap(entry -> entry.item().stream()).forEach(item -> items.tell(asking, item));
         held.tell(asking.task(), held.sources(asking.task()));
         return Optional.of(new Reference(Optional.of(start), text.toString()));
     }

@@ -14,12 +14,12 @@
 package io.github.shiftinglabs.shifting.app.memory;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
 import io.github.shiftinglabs.shifting.agent.core.ReviewTurnInputResolver;
 import io.github.shiftinglabs.shifting.agent.core.ReviewTurnInputResolver.Reference;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TurnMemory;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
@@ -48,6 +48,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -134,7 +135,12 @@ public class MemoryDelivery
             boolean repeated = !selected.memories().isEmpty() && task.sessionReference().isPresent()
                     && ReviewTurnInputResolver.stillInConversation(turns.list(task.id()), previous -> !previous.memories().isEmpty())
                             .filter(previous -> previous.memories().equals(selected.memories())).isPresent();
-            return repeated ? Reference.NONE : selected;
+            if (repeated) {
+                return Reference.NONE;
+            }
+            Set<String> listed = selected.memories().stream().map(TurnMemory::id).collect(toImmutableSet());
+            all.stream().filter(memory -> listed.contains(memory.id())).forEach(memory -> access.getObject().listed(task.id(), workspaceId.orElseThrow(), memory));
+            return selected;
         }
         catch (RuntimeException failure) {
             log.warn("Memory is left out of a turn of task {}", task.id(), failure);
@@ -157,8 +163,10 @@ public class MemoryDelivery
             }
             List<Memory> rules = open(review.workspaceId(), replay).stream().filter(memory -> memory.kind() != Memory.Kind.RECIPE).collect(toImmutableList());
             List<Memory> selected = select(rules, run.diff().stream().map(DiffFile::filename).collect(toImmutableList()));
-            return Stream.concat(selected.stream().limit(MAX_RULES), selected.stream().skip(MAX_RULES).filter(MemoryService::askedOften).limit(MAX_RULES))
+            List<Memory> told = Stream.concat(selected.stream().limit(MAX_RULES), selected.stream().skip(MAX_RULES).filter(MemoryService::askedOften).limit(MAX_RULES))
                     .collect(toImmutableList());
+            told.forEach(memory -> access.getObject().told(TaskId.valueOf(review.taskId()), review.workspaceId(), memory));
+            return told;
         }
         catch (RuntimeException failure) {
             log.warn("Memory is left out of the second reader of review {}", review.id(), failure);
@@ -178,7 +186,7 @@ public class MemoryDelivery
             if (reviews.findReviewByTask(turn.taskId().toString()).flatMap(AgentReview::replay).isPresent()) {
                 return;
             }
-            store.countDelivered(turn.memories().stream().map(TurnMemory::id).collect(ImmutableSet.toImmutableSet()));
+            store.countDelivered(turn.memories().stream().map(TurnMemory::id).collect(toImmutableSet()));
         }
         catch (RuntimeException failure) {
             log.warn("Memory deliveries of turn {} were not counted", turn.id(), failure);

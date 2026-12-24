@@ -655,6 +655,20 @@ class TestRelatedWorkspaceWork
     }
 
     @Test
+    void aRequestThatNobodySentFromItsCardStaysTheAgentsWhenTheLimitIsLifted()
+    {
+        var had = ImmutableSet.of(new HeldSources.Source(SourceLimit.Kind.JIRA, "cloud"));
+        when(held.sources(source)).thenReturn(had);
+        when(held.refusal("warehouse", source)).thenReturn(Optional.of("demo.atlassian.net is not allowed in other/project"), Optional.empty());
+        var service = service();
+        var request = request("lifted", oldCommit);
+        assertThat(service.start(source.id().toString(), sourceTurn.id(), request).state()).isEqualTo("SUGGESTED");
+        var started = service.start(source.id().toString(), sourceTurn.id(), request);
+        assertThat(started.state()).isEqualTo("RUNNING");
+        verify(held).tell(TaskId.valueOf(started.targetTaskId()), "warehouse", had);
+    }
+
+    @Test
     void theOtherTaskHasWhatTheOneThatAskedItHadAndTheAnswerBringsItBack()
     {
         var had = ImmutableSet.of(new HeldSources.Source(SourceLimit.Kind.JIRA, "cloud"));

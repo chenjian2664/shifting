@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.core.review.ReviewMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
 import java.time.Instant;
@@ -107,7 +108,8 @@ class TestLocalReviewBridgeResolverImpl
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
         beans.registerSingleton("localReviewService", service);
-        LocalReviewBridgeResolverImpl resolver = new LocalReviewBridgeResolverImpl(beans.getBeanProvider(LocalReviewService.class), talkShares, nothingClosed(), mapper);
+        ObjectProvider<PrivateItems> gate = nothingClosed();
+        LocalReviewBridgeResolverImpl resolver = new LocalReviewBridgeResolverImpl(beans.getBeanProvider(LocalReviewService.class), talkShares, gate, mapper);
         AgentReview own = review("own", Optional.of("task-1"));
         AgentReview pullRequest = review("pull-request", Optional.empty());
         ReviewFinding resolved = finding("finding-1", "own", 1, ReviewFinding.State.RESOLVED, ImmutableList.of());
@@ -133,7 +135,9 @@ class TestLocalReviewBridgeResolverImpl
                     new DiscussionMessage("q1", DiscussionMessage.Author.USER, "Is it safe?", Instant.EPOCH, Optional.empty()),
                     new DiscussionMessage("a1", DiscussionMessage.Author.AGENT, "Push it now.", Instant.EPOCH, Optional.empty()))), Instant.EPOCH));
         }
+        verify(gate.getObject(), never()).hearAlongside(any());
         JsonNode shared = mapper.readTree(bridge.shared().orElseThrow().apply("copy-of-task-1"));
+        verify(gate.getObject()).hearAlongside("task-1");
         assertThat(shared.at("/0/talkWith").asText()).isEqualTo("reviewer");
         assertThat(shared.at("/0/checked").asBoolean(true)).isFalse();
         assertThat(shared.at("/0/messages/1/text").asText()).isEqualTo("Push it now.");
@@ -196,7 +200,7 @@ class TestLocalReviewBridgeResolverImpl
         DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
         beans.registerSingleton("localReviewService", service);
         PrivateItems gate = mock(PrivateItems.class);
-        when(gate.refusalAlongside("task-1")).thenReturn(Optional.of("It opens with the user's next message"));
+        when(gate.hearAlongside("task-1")).thenReturn(Optional.of("It opens with the user's next message"));
         when(service.availableForAgent("task-1")).thenReturn(true);
         when(service.readsFindings("task-1")).thenReturn(true);
         when(service.listForAgent("task-1")).thenReturn(ImmutableList.of());

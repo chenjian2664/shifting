@@ -249,7 +249,7 @@ class TestMemoryBridgeResolverImpl
         assertThat(store.find(ruleId).orElseThrow().origin().taskId()).contains(task.id().toString());
         assertThat(store.find(ruleId).orElseThrow().previous()).map(Memory.Previous::text).contains("Keep refactors in their own commits.");
         // The new words may keep some of the old ones.
-        verify(allowed).told(task, saved);
+        verify(allowed).told(task.id(), "workspace", saved);
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"id\":\"" + ruleId + "\",\"kind\":\"RECIPE\",\"title\":\"x\",\"text\":\"x\","
                 + "\"command\":\"./mvnw -pl core test\"}")).hasMessage("Memory " + ruleId + " is a RULE; remember a RECIPE as a new memory");
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"id\":\"m9\",\"kind\":\"RULE\",\"title\":\"x\",\"text\":\"x\","
@@ -301,9 +301,16 @@ class TestMemoryBridgeResolverImpl
         assertThatThrownBy(() -> call(bridge, "{\"action\":\"READ\",\"id\":\"m1\"}")).hasMessageContaining("Memory m1 is not in this workspace");
         assertThatThrownBy(() -> call(bridge, "{\"action\":\"REMEMBER\",\"id\":\"m1\",\"kind\":\"RULE\",\"title\":\"x\",\"text\":\"x\",\"quote\":\"Keep refactors\"}"))
                 .hasMessageContaining("Memory m1 is not in this workspace");
-        verify(allowed, never()).told(any(), any());
+        verify(allowed, never()).told(any(), any(), any());
         call(bridge, "{\"action\":\"READ\",\"id\":\"m2\"}");
-        verify(allowed).told(any(), argThat(memory -> memory.id().equals("m2")));
+        verify(allowed).told(any(), any(), argThat(memory -> memory.id().equals("m2")));
+
+        // A search tells why a memory was reported wrong, which may be more than its title.
+        Memory reported = rule("m3", "workspace", "Uploads retry once", ImmutableList.of())
+                .withReports(ImmutableList.of(new MemoryReport("The ticket says twice", "", TaskId.random().toString(), Instant.EPOCH)));
+        store.save(reported);
+        assertThat(call(bridge, "{\"action\":\"SEARCH\",\"query\":\"uploads\"}").toString()).contains("The ticket says twice");
+        verify(allowed).listed(task.id(), "workspace", reported);
     }
 
     @Test

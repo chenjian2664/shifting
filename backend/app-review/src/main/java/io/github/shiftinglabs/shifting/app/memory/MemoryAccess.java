@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.memory;
 
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.core.memory.Memory;
 
 import java.util.Optional;
@@ -30,6 +31,9 @@ public interface MemoryAccess
      */
     Optional<Memory> seen(String workspaceId, Memory memory);
 
-    /** The task's agent read the memory, which may retell what the task that wrote it had. */
-    void told(AgentTask task, Memory memory);
+    /** The task's agent read the memory, which may retell what the task that wrote it had, and those that reported it wrong. */
+    void told(TaskId task, String workspaceId, Memory memory);
+
+    /** The same for one that was only listed, with its title and why it was reported wrong. */
+    void listed(TaskId task, String workspaceId, Memory memory);
 }

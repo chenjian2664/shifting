@@ -254,9 +254,18 @@ public class PrivateItems
     }
 
     @Override
-    public void told(AgentTask task, Memory memory)
+    public void told(TaskId task, String workspaceId, Memory memory)
     {
-        held.tell(task, held.sources(memory));
+        held.tell(task, workspaceId, held.sources(memory));
+        listed(task, workspaceId, memory);
+    }
+
+    @Override
+    public void listed(TaskId task, String workspaceId, Memory memory)
+    {
+        memory.reports().stream().map(report -> held.sources(AgendaRefs.task(report.taskId())))
+                // The words of one that had something closed were left out.
+                .filter(sources -> held.refusal(workspaceId, sources).isEmpty()).forEach(sources -> held.tell(task, workspaceId, sources));
     }
 
     /** Whether an issue, named as owner/repo#12, is not for everyone to read: its repository is not public, or its host shows it to members only. */
@@ -277,15 +286,18 @@ public class PrivateItems
     }
 
     /**
-     * Why the running turn may not hear now what the other agents on the same change say; empty when it may. One of them was given something
-     * private after this turn started.
+     * Why the running turn may not hear now what the other agents on the same change say: one of them was given something private after this
+     * turn started. Empty when it may, and then the task counts as told what they had.
      */
-    public Optional<String> refusalAlongside(String taskId)
+    public Optional<String> hearAlongside(String taskId)
     {
         AgentTask task = tasks.find(TaskId.valueOf(taskId)).orElseThrow();
-        return closed(task) || alongside(task).noneMatch(tasks::markedPrivate) ? Optional.empty()
-                : Optional.of("The reviewer of this change was given something private, so what it says opens with the user's next message: this turn can still publish by "
-                        + "itself. End the turn and say that you need it.");
+        if (!closed(task) && alongside(task).anyMatch(tasks::markedPrivate)) {
+            return Optional.of("The reviewer of this change was given something private, so what it says opens with the user's next message: this turn can still publish by "
+                    + "itself. End the turn and say that you need it.");
+        }
+        alongside(task).forEach(other -> held.tell(task, held.sources(AgendaRefs.task(other.toString()))));
+        return Optional.empty();
     }
 
     /** Why the task may not read what another task answered; empty when it may. */
@@ -437,14 +449,7 @@ public class PrivateItems
         String workspaceId = task.workspaceId().orElseThrow();
         Optional<Long> repository = workspaces.findHostingRepositoryId(workspaceId);
         return line.stream().flatMap(this::wentOnFrom).filter(link -> WorkLink.repositoryId(link.to()).equals(repository))
-                .flatMap(link -> WorkLink.pullRequestNumber(link.to()).stream())
-                .flatMap(number -> {
-                    Set<String> made = ownership.taskIds(workspaceId, number);
-                    // The review of a task's own change may not name the pull request that came of it.
-                    return Stream.concat(made.stream(), reviews.listReviews(workspaceId).stream()
-                            .filter(each -> each.number().equals(OptionalInt.of(number)) || each.sourceTaskId().filter(made::contains).isPresent()).map(AgentReview::taskId));
-                })
-                .map(TaskId::valueOf);
+                .flatMap(link -> WorkLink.pullRequestNumber(link.to()).stream()).flatMap(number -> held.workers(workspaceId, number)).map(TaskId::valueOf);
     }
 
     /** The pull request that the user went on from with this task. A task that was started on one works on that one, and has no such link. */

@@ -204,12 +204,23 @@ public class LookUp
     /** Saves what a thing is to the task. The task itself is left out: its agent repeats its name, and the user may quote that. */
     void save(Viewer viewer, WorkLink.Kind kind, Item item)
     {
-        String task = WorkLink.task(viewer.task().id().toString());
-        if (!item.key().equals(task)) {
-            WorkLink link = new WorkLink(task, kind, item.key(), viewer.workspaceId(), clock.instant(), clip(item.name() + " " + item.ref().title(), 200), item.ref().address());
+        if (!item.key().equals(WorkLink.task(viewer.task().id().toString()))) {
+            WorkLink link = link(viewer, kind, item);
             links.save(link);
             held.tell(viewer.task(), held.sources(link));
         }
+    }
+
+    /** The task was given the text of a thing that its agent did not open. */
+    void tell(Viewer viewer, Item item)
+    {
+        held.tell(viewer.task(), held.sources(link(viewer, WorkLink.Kind.READ, item)));
+    }
+
+    private WorkLink link(Viewer viewer, WorkLink.Kind kind, Item item)
+    {
+        return new WorkLink(WorkLink.task(viewer.task().id().toString()), kind, item.key(), viewer.workspaceId(), clock.instant(),
+                clip(item.name() + " " + item.ref().title(), 200), item.ref().address());
     }
 
     /** Something that could not be opened, with the reason as a person reads it. */

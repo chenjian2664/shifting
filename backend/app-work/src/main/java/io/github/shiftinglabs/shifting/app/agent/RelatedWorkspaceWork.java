@@ -276,7 +276,7 @@ public class RelatedWorkspaceWork
             Link link = saveOnce(workspaceId, sourceTaskId, acceptedTurn, request, ask ? Optional.of(Instant.now()) : Optional.empty(), waits);
             // A card that the user already sent stays started.
             return ask && turns.findByIdempotencyKey(TaskId.valueOf(link.targetTaskId()), "related-work:" + link.targetTaskId()).isEmpty() ? view(workspaceId, link)
-                    : launch(workspaceId, link, () -> requireTurn(sourceTaskId, acceptedTurn, true));
+                    : launch(workspaceId, link, false, () -> requireTurn(sourceTaskId, acceptedTurn, true));
         });
     }
 
@@ -309,7 +309,8 @@ public class RelatedWorkspaceWork
                 }
                 return current;
             });
-            return launch(workspaceId, link, () -> eligible(link.sourceTaskId()).orElseThrow(() -> new AgentConflictException("The source conversation is unavailable")));
+            return launch(workspaceId, link, true,
+                    () -> eligible(link.sourceTaskId()).orElseThrow(() -> new AgentConflictException("The source conversation is unavailable")));
         });
     }
 
@@ -421,8 +422,13 @@ public class RelatedWorkspaceWork
         });
     }
 
-    /** Creates the target task and its first turn once; {@code authorized} is checked again around each step that can wait. */
-    private View launch(String workspaceId, Link link, Runnable authorized)
+    /**
+     * Creates the target task and its first turn once.
+     *
+     * @param sent the user read the request on its card and sent it
+     * @param authorized checked again around each step that can wait
+     */
+    private View launch(String workspaceId, Link link, boolean sent, Runnable authorized)
     {
         Request request = link.request();
         requireDestination(workspaceId, link);
@@ -452,7 +458,10 @@ public class RelatedWorkspaceWork
                 started = takeOver(workspaceId, link, message, authorized);
             }
             else {
-                tell(link, target);
+                // One that the user read on its card and sent to another repository is their own.
+                if (link.kind().isEmpty() || !sent) {
+                    tell(link, target);
+                }
                 creator.createRelated(target, request.workspaceId(), message, link.laneId(), link.defaults(), key, request.commit());
                 authorized.run();
                 requireDestination(workspaceId, link);
@@ -470,12 +479,10 @@ public class RelatedWorkspaceWork
         return view(workspaceId, find(workspaceId, link.sourceTaskId(), request.operationKey()).orElseThrow());
     }
 
-    /** The request may retell what the task that wrote it had, unless the user read it on its card and sent it as their own. */
+    /** The request may retell what the task that wrote it had. */
     private void tell(Link link, TaskId target)
     {
-        if (link.kind().isEmpty() || link.suggestedAt().isEmpty()) {
-            tasks.find(TaskId.valueOf(link.sourceTaskId())).ifPresent(source -> held.getObject().tell(target, link.request().workspaceId(), held.getObject().sources(source)));
-        }
+        tasks.find(TaskId.valueOf(link.sourceTaskId())).ifPresent(source -> held.getObject().tell(target, link.request().workspaceId(), held.getObject().sources(source)));
     }
 
     /**

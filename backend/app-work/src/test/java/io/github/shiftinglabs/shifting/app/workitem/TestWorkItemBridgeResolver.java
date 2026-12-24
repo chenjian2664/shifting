@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.workitem;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
@@ -25,8 +26,10 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
 import io.github.shiftinglabs.shifting.app.agent.LookUpBridgeResolver;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicService;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
@@ -45,6 +48,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
@@ -68,6 +72,7 @@ import static org.mockito.Mockito.withSettings;
 class TestWorkItemBridgeResolver
 {
     private final LookUpBridgeResolver names = mock(LookUpBridgeResolver.class);
+    private final HeldSources held = mock(HeldSources.class);
 
     @Test
     void agentCreationIsLocalScopedIdempotentAndRevokedWithTheTask()
@@ -86,7 +91,7 @@ class TestWorkItemBridgeResolver
         beans.registerSingleton("work", work);
         beans.registerSingleton("catalog", catalog);
         WorkItemBridgeResolver resolver = new WorkItemBridgeResolver(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), nothingClosed(), provider(names),
+                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), provider(held), nothingClosed(), provider(names),
                 new ObjectMapper().findAndRegisterModules(), Clock.systemUTC());
         WorkItemBridge bridge = resolver.resolve(taskId).orElseThrow();
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"CREATE\",\"source\":\"GITHUB\"}"))
@@ -101,6 +106,8 @@ class TestWorkItemBridgeResolver
         verify(work, times(2)).create(eq("workspace"), ids.capture(), eq("Retain context"), eq(WorkItem.Kind.DEVELOP),
                 eq("Reproduction and acceptance criteria"), eq(WorkItem.CompletionRule.MERGED_DELIVERY));
         assertThat(ids.getAllValues().getFirst()).isEqualTo(ids.getAllValues().getLast());
+        // Its text may retell what the task has read.
+        verify(held, times(2)).wrote(task, ids.getValue());
         when(task.state()).thenReturn(TaskState.COMPLETED);
         assertThat(resolver.resolve(taskId)).isEmpty();
         assertThatThrownBy(() -> bridge.call().apply(request)).hasMessageContaining("no longer available");
@@ -132,7 +139,8 @@ class TestWorkItemBridgeResolver
         beans.registerSingleton("catalog", catalog);
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         WorkItemBridgeResolver resolver = new WorkItemBridgeResolver(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), nothingClosed(), provider(names), mapper, Clock.systemUTC());
+                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), provider(held), nothingClosed(), provider(names), mapper,
+                Clock.systemUTC());
         WorkItemBridge bridge = resolver.resolve(taskId).orElseThrow();
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"MARK_EPIC\",\"id\":\"local-item\",\"workspaceId\":\"other\"}"))
                 .hasMessageContaining("Unknown field: workspaceId");
@@ -187,8 +195,12 @@ class TestWorkItemBridgeResolver
         shown.call("{\"action\":\"CREATE\",\"operationKey\":\"part\",\"title\":\"Part\",\"description\":\"Done when it runs\",\"epicId\":\"LOCAL:epic\"}");
         WorkItemView view = mock(WorkItemView.class, withSettings().mockMaker(MockMakers.INLINE));
         when(shown.work().joinLocalEpic("workspace", "LOCAL:epic", "made")).thenReturn(new WorkItemService.EpicJoin(view, Optional.empty()));
+        // What comes back is the whole item, so the task has what the item is from.
+        Set<HeldSources.Source> from = ImmutableSet.of(new HeldSources.Source(SourceLimit.Kind.JIRA, "cloud"));
+        when(shown.held().sources("work:made")).thenReturn(from);
         shown.call("{\"action\":\"ASSIGN_EPIC\",\"id\":\"made\",\"epicId\":\"LOCAL:epic\"}");
         verify(shown.work()).joinLocalEpic("workspace", "LOCAL:epic", "made");
+        verify(shown.held()).tell(shown.task(), from);
         shown.call("{\"action\":\"UNLINK_CONTEXT\",\"id\":\"own\",\"targetId\":\"gone\"}");
         verify(shown.catalog()).unlinkContext("workspace", "own", 0, "gone");
         ArgumentCaptor<WorkLink> saved = ArgumentCaptor.forClass(WorkLink.class);
@@ -229,6 +241,7 @@ class TestWorkItemBridgeResolver
         private final WorkItem mine = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
         private final WorkLinkStore links = mock(WorkLinkStore.class);
         private final WorkItemStore items = mock(WorkItemStore.class);
+        private final HeldSources held = mock(HeldSources.class);
         private final PrivateItems gate = mock(PrivateItems.class);
         private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         private final WorkItemBridge bridge;
@@ -247,7 +260,7 @@ class TestWorkItemBridgeResolver
             beans.registerSingleton("catalog", catalog);
             beans.registerSingleton("work", work);
             bridge = new WorkItemBridgeResolver(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                    beans.getBeanProvider(EpicService.class), items, links, provider(gate), provider(mock(LookUpBridgeResolver.class)), mapper,
+                    beans.getBeanProvider(EpicService.class), items, links, provider(held), provider(gate), provider(mock(LookUpBridgeResolver.class)), mapper,
                     Clock.systemUTC()).resolve(task.id().toString()).orElseThrow();
         }
 
@@ -255,6 +268,11 @@ class TestWorkItemBridgeResolver
                 throws Exception
         {
             return mapper.readTree(bridge.call().apply(request));
+        }
+
+        HeldSources held()
+        {
+            return held;
         }
 
         AgentTask task()
@@ -342,7 +360,8 @@ class TestWorkItemBridgeResolver
         beans.registerSingleton("catalog", catalog);
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         WorkItemBridgeResolver resolver = new WorkItemBridgeResolver(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), nothingClosed(), provider(names), mapper, Clock.systemUTC());
+                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), provider(held), nothingClosed(), provider(names), mapper,
+                Clock.systemUTC());
         WorkItemBridge bridge = resolver.resolve(taskId).orElseThrow();
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"LINK_CONTEXT\",\"id\":\"local-item\",\"targetId\":\"other\",\"workspaceId\":\"other\"}"))
                 .hasMessageContaining("Unknown field: workspaceId");

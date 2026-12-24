@@ -76,9 +76,12 @@ public class LocalReviewBridgeResolverImpl
         // A review task reads its findings through the review tools, so only a development task is told about them here.
         boolean development = service.readsFindings(taskId);
         return Optional.of(new LocalReviewBridge(
-                (commentId, contextOffset) -> list(taskId, service.listForAgent(taskId),
-                        development ? Optional.of(refusal(taskId).isPresent() ? ImmutableList.of() : service.findingsForAgent(taskId)) : Optional.empty(),
-                        development ? refusal(taskId) : Optional.empty(), commentId, contextOffset),
+                (commentId, contextOffset) -> {
+                    Optional<String> refusal = development ? refusal(taskId) : Optional.empty();
+                    return list(taskId, service.listForAgent(taskId),
+                            development ? Optional.of(refusal.isPresent() ? ImmutableList.of() : service.findingsForAgent(taskId)) : Optional.empty(),
+                            refusal, commentId, contextOffset);
+                },
                 reply -> service.replyToFindingFromAgent(taskId, reply.commentId(), reply.body(), reply.operationKey()).map(this::findingReply)
                         .orElseGet(() -> mutation(service.replyFromAgent(taskId, reply.commentId(), reply.body(), reply.operationKey()))),
                 resolution -> service.resolveFindingFromAgent(taskId, resolution.commentId(), resolution.resolved())
@@ -91,7 +94,7 @@ public class LocalReviewBridgeResolverImpl
 
     private Optional<String> refusal(String taskId)
     {
-        return privateItems.getObject().refusalAlongside(taskId);
+        return privateItems.getObject().hearAlongside(taskId);
     }
 
     /**

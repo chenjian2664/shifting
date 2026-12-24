@@ -36,11 +36,13 @@ import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -136,20 +138,21 @@ public class HeldSources
                     .collect(toImmutableSet());
             case EPIC -> Stream.concat(sites(id), EpicSources.localId(id).stream().flatMap(item -> written(item).stream())).collect(toImmutableSet());
             case WORK -> Stream.concat(sites(WorkLink.work(id)), written(id).stream()).collect(toImmutableSet());
-            case TASK -> had(WorkLink.task(id), workspace(id));
+            case TASK -> isTaskId(id) ? had(WorkLink.task(id), tasks.find(TaskId.valueOf(id)).flatMap(AgentTask::workspaceId)) : ImmutableSet.of();
             case REVIEW -> reviews.findReview(id).map(review -> had(WorkLink.task(review.taskId()), Optional.of(review.workspaceId()))).orElse(ImmutableSet.of());
             default -> ImmutableSet.of();
         };
     }
 
-    /** Empty for a task that is gone, and for a ref that somebody else wrote and that names none. */
-    private Optional<String> workspace(String taskId)
+    /** Whether a ref names a task at all, since somebody else can have written it. */
+    private static boolean isTaskId(String id)
     {
         try {
-            return tasks.find(TaskId.valueOf(taskId)).flatMap(AgentTask::workspaceId);
+            TaskId.valueOf(id);
+            return true;
         }
-        catch (IllegalArgumentException notATask) {
-            return Optional.empty();
+        catch (IllegalArgumentException _) {
+            return false;
         }
     }
 
@@ -185,10 +188,20 @@ public class HeldSources
     /** The same, for a task that may not have begun. */
     public void tell(TaskId task, String workspaceId, Collection<Source> sources)
     {
+        tell(WorkLink.task(task.toString()), workspaceId, sources);
+    }
+
+    /** What the task wrote in a work item may retell all that it had by then, also once the task is deleted. */
+    public void wrote(AgentTask task, String workItem)
+    {
+        task.workspaceId().ifPresent(workspaceId -> tell(WorkLink.work(workItem), workspaceId, sources(task)));
+    }
+
+    private void tell(String key, String workspaceId, Collection<Source> sources)
+    {
         sources.stream().map(HeldSources::whole).distinct().forEach(source -> {
             String to = source.kind() == JIRA ? WorkLink.site(source.id()) : WorkLink.page(source.id());
-            links.save(new WorkLink(WorkLink.task(task.toString()), TOLD, to, workspaceId, clock.instant(), clip(to, 200),
-                    Optional.of(source.id()).filter(_ -> source.kind() == WEB)));
+            links.save(new WorkLink(key, TOLD, to, workspaceId, clock.instant(), clip(to, 200), Optional.of(source.id()).filter(_ -> source.kind() == WEB)));
         });
     }
 
@@ -257,7 +270,7 @@ public class HeldSources
     private Set<Source> written(String workItem)
     {
         Set<Source> had = new LinkedHashSet<>();
-        writer(WorkLink.work(workItem), Optional.empty(), new HashSet<>(), had);
+        writer(workItem, Instant.MAX, workItems.find(workItem).map(WorkItem::workspaceId), new HashSet<>(), had);
         return had;
     }
 
@@ -280,7 +293,8 @@ public class HeldSources
             return;
         }
         WorkLink.taskId(key).flatMap(reviews::findReviewByTask).stream().flatMap(this::reviewed).forEach(task -> add(WorkLink.task(task), workspaceId, seen, had));
-        Stream.concat(origins.of(key, Optional.empty()).stream(), links.from(key).stream().filter(link -> HELD.contains(link.kind())))
+        // Only a step at a time, since what the user rewrote on the way holds nothing of what came before it.
+        Stream.concat(origins.of(key, Optional.empty()).stream().filter(link -> link.from().equals(key)), links.from(key).stream().filter(link -> HELD.contains(link.kind())))
                 .filter(link -> workspaceId.isEmpty() || workspaceId.equals(Optional.of(link.workspaceId()))).forEach(link -> add(link, workspaceId, seen, had));
     }
 
@@ -291,31 +305,34 @@ public class HeldSources
             return;
         }
         sites(link).forEach(had::add);
+        item(link.to()).ifPresent(item -> writer(item, link.at(), workspaceId, seen, had));
         if (WorkLink.taskId(link.to()).isPresent()) {
             add(link.to(), workspaceId, seen, had);
         }
-        else if (named(link.to(), AgendaRefs.Kind.WORK).isPresent()) {
-            writer(link.to(), workspaceId, seen, had);
-        }
-        else if (link.kind() == CAME_FROM) {
+        else if (link.kind() == CAME_FROM && item(link.to()).isEmpty()) {
+            // A ticket can have been made from an answer.
+            add(link.to(), workspaceId, seen, had);
             // What earlier tasks of a pull request read may stand in their answers and in what is still open on it.
-            workers(link.workspaceId(), link.to()).forEach(task -> add(WorkLink.task(task), workspaceId, seen, had));
+            WorkLink.pullRequestNumber(link.to()).filter(number -> ownership.key(link.workspaceId(), number).equals(Optional.of(link.to()))).stream()
+                    .flatMap(number -> workers(link.workspaceId(), number)).forEach(task -> add(WorkLink.task(task), workspaceId, seen, had));
         }
     }
 
-    /** What an agent wrote in a work item is as closed as that agent's task, until the user has changed it. */
-    private void writer(String work, Optional<String> workspaceId, Set<String> seen, Set<Source> had)
+    /** What an agent wrote in a work item is as closed as that agent's task, until the user changed it, as it stood at a time. */
+    private void writer(String item, Instant at, Optional<String> workspaceId, Set<String> seen, Set<Source> had)
     {
-        if (named(work, AgendaRefs.Kind.WORK).flatMap(workItems::find).filter(item -> item.history().stream().noneMatch(event -> event.action().equals("EDIT"))).isPresent()) {
-            add(work, workspaceId, seen, had);
+        if (workItems.find(item).stream().flatMap(work -> work.history().stream()).noneMatch(event -> event.action().equals("EDIT") && !event.at().isAfter(at))) {
+            add(WorkLink.work(item), workspaceId, seen, had);
         }
     }
 
-    /** The tasks of a pull request of the workspace's own repository, by its key. */
-    private Stream<String> workers(String workspaceId, String key)
+    /** The tasks and the reviewers of a pull request of the workspace's own repository. */
+    Stream<String> workers(String workspaceId, int number)
     {
-        return WorkLink.pullRequestNumber(key).filter(number -> ownership.key(workspaceId, number).equals(Optional.of(key))).stream()
-                .flatMap(number -> ownership.taskIds(workspaceId, number).stream());
+        Set<String> made = ownership.taskIds(workspaceId, number);
+        // The review of a task's own change may not name the pull request that came of it.
+        return Stream.concat(made.stream(), reviews.listReviews(workspaceId).stream()
+                .filter(review -> review.number().equals(OptionalInt.of(number)) || review.sourceTaskId().filter(made::contains).isPresent()).map(AgentReview::taskId));
     }
 
     /** The sites of what a link leads to. An Epic tells its work, too. */
@@ -328,9 +345,14 @@ public class HeldSources
     /** The site of a ticket, or of the tickets that a work item is about, by its key. An Epic is one of these. */
     private Stream<Source> sites(String key)
     {
+        return Stream.concat(site(epic(key).orElse(key)), item(key).flatMap(workItems::find).stream().flatMap(HeldSources::sites));
+    }
+
+    /** The local work item of a key. An Epic can be one. */
+    private static Optional<String> item(String key)
+    {
         String source = epic(key).orElse(key);
-        return Stream.concat(site(source), EpicSources.localId(source).or(() -> named(source, AgendaRefs.Kind.WORK)).flatMap(workItems::find).stream()
-                .flatMap(HeldSources::sites));
+        return EpicSources.localId(source).or(() -> named(source, AgendaRefs.Kind.WORK));
     }
 
     private static Stream<Source> sites(WorkItem item)

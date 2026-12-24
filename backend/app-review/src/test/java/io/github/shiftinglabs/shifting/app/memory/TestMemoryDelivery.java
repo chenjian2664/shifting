@@ -80,6 +80,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TestMemoryDelivery
@@ -139,6 +141,13 @@ class TestMemoryDelivery
         assertThat(later.memories()).extracting(TurnMemory::id).containsExactly("m3", "m4", "m2", "m1");
 
         assertThat(delivery.reference(task, turn(false))).isEqualTo(Reference.NONE);
+        // A title tells nothing, but the reason of a report may.
+        Memory reported = rule("m1", "workspace", "Keep refactors in their own commits.", ImmutableList.of())
+                .withReports(ImmutableList.of(new MemoryReport("The ticket asks for one commit", "", TaskId.random().toString(), NOW)));
+        store.save(reported);
+        assertThat(delivery.reference(task, turn(true)).text()).contains("The ticket asks for one commit");
+        verify(allowed).listed(taskId, "workspace", reported);
+        verify(allowed, never()).told(any(), any(), any());
         when(allowed.seen(eq("workspace"), argThat(memory -> memory.id().equals("m3")))).thenReturn(Optional.empty());
         assertThat(delivery.reference(task, turn(true)).memories()).as("what m3 came from is closed here").extracting(TurnMemory::id).containsExactly("m4", "m2", "m1");
         memories.saveSwitches("workspace", new MemorySwitches(true, false));
@@ -331,6 +340,8 @@ class TestMemoryDelivery
         List<Memory> rules = delivery.rules(review, run("plugin/catalog/src/main/java/CatalogMetadata.java"));
 
         assertThat(rules).extracting(Memory::id).containsExactly("m2", "m1");
+        // The review has what those who wrote them had.
+        rules.forEach(rule -> verify(allowed).told(taskId, "workspace", rule));
         assertThat(rules.getFirst().text()).isEqualTo("Catalog rule");
         assertThat(store.find("m2").orElseThrow().delivered()).isZero();
 

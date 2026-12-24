@@ -59,7 +59,10 @@ import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
@@ -142,6 +145,12 @@ class TestHeldSources
         assertThat(held.refusal("ws2", next)).as("a pull request of another repository").isEmpty();
         when(items.ownership.key("workspace", 12)).thenReturn(Optional.of(WorkLink.pullRequest(8, 12)));
         assertThat(held.refusal("ws2", next)).contains("closed");
+        // Nobody's task made that pull request, but its reviewer read the ticket.
+        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of());
+        assertThat(held.refusal("ws2", next)).isEmpty();
+        items.kept.add(link(WorkLink.task(review.taskId()), READ, WorkLink.jira("cloud", "7"), "DEMO-7 Uploads fail"));
+        when(items.reviews.listReviews("workspace")).thenReturn(ImmutableList.of(review));
+        assertThat(held.refusal("ws2", next)).contains("closed");
         assertThat(held.refusal("ws1", "review:r1")).isEmpty();
         assertThat(held.refusal("ws2", "review:gone")).isEmpty();
     }
@@ -202,9 +211,76 @@ class TestHeldSources
         items.kept.add(link(fixing, READ, WorkLink.work("w9"), "work:w9 Raise the limit by plan"));
         assertThat(held.refusal("ws2", fix)).contains("closed");
 
+        // The task read it before the user changed it, and another one after that.
+        when(follow.history()).thenReturn(ImmutableList.of(new WorkItemEvent("e1", "", "EDIT", "You changed it", NOW.plusSeconds(1))));
+        assertThat(held.refusal("ws2", "work:w9")).isEmpty();
+        assertThat(held.refusal("ws2", fix)).contains("closed");
+        when(follow.history()).thenReturn(ImmutableList.of(new WorkItemEvent("e1", "", "EDIT", "You changed it", NOW)));
+        assertThat(held.refusal("ws2", fix)).isEmpty();
+    }
+
+    @Test
+    void workThatTheUserRewroteBringsNothingOfTheTaskThatWroteIt()
+    {
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        String asked = WorkLink.task(question.id().toString());
+        String fixing = WorkLink.task(fix.id().toString());
+        items.kept.add(link(asked, READ, WorkLink.jira("cloud", "7"), "DEMO-7 Uploads fail"));
+        WorkLink start = link(fixing, CAME_FROM, WorkLink.work("w9"), "Raise the limit by plan");
+        WorkLink written = link(WorkLink.work("w9"), CAME_FROM, asked, "task “Why do uploads fail?”");
+        when(items.origins.of(fixing, Optional.empty())).thenReturn(ImmutableList.of(start, written));
+        when(items.origins.of(WorkLink.work("w9"), Optional.empty())).thenReturn(ImmutableList.of(written));
+        WorkItem follow = work("w9", ImmutableList.of(), Optional.empty());
+        when(items.workItems.find("w9")).thenReturn(Optional.of(follow));
+        assertThat(held.refusal("ws2", fix)).contains("closed");
+        when(follow.history()).thenReturn(ImmutableList.of(new WorkItemEvent("e1", "", "EDIT", "You changed it", NOW)));
+        assertThat(held.refusal("ws2", fix)).isEmpty();
+    }
+
+    @Test
+    void aTicketThatWasMadeFromAnAnswerBringsWhatTheAnswerHad()
+    {
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        String asked = WorkLink.task(question.id().toString());
+        String fixing = WorkLink.task(fix.id().toString());
+        items.kept.add(link(asked, READ, WorkLink.jira("cloud", "7"), "DEMO-7 Uploads fail"));
+        WorkLink start = link(fixing, CAME_FROM, WorkLink.jira("other", "9"), "OPS-9 Raise the limit");
+        WorkLink made = link(WorkLink.jira("other", "9"), CAME_FROM, asked, "task “Why do uploads fail?”");
+        when(items.origins.of(fixing, Optional.empty())).thenReturn(ImmutableList.of(start));
+        assertThat(held.refusal("ws2", fix)).isEmpty();
+        when(items.origins.of(WorkLink.jira("other", "9"), Optional.empty())).thenReturn(ImmutableList.of(made));
+        assertThat(held.refusal("ws2", fix)).contains("closed");
+    }
+
+    @Test
+    void anAgentsWorkItemKeepsWhatItsTaskHadWhenThatIsDeleted()
+    {
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        String asked = WorkLink.task(question.id().toString());
+        items.kept.add(link(asked, READ, WorkLink.jira("cloud", "7"), "DEMO-7 Uploads fail"));
+        WorkItem follow = work("w9", ImmutableList.of(), Optional.empty());
+        when(items.workItems.find("w9")).thenReturn(Optional.of(follow));
+        held.wrote(question, "w9");
+        items.kept.removeIf(link -> link.from().equals(asked));
+        assertThat(held.refusal("ws2", "work:w9")).contains("closed");
         when(follow.history()).thenReturn(ImmutableList.of(new WorkItemEvent("e1", "", "EDIT", "You changed it", NOW)));
         assertThat(held.refusal("ws2", "work:w9")).isEmpty();
-        assertThat(held.refusal("ws2", fix)).isEmpty();
+    }
+
+    @Test
+    void aWorkItemHasNothingOfATaskOfAnotherRepositoryThatOnlyAskedForTheWork()
+    {
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        String asked = WorkLink.task(question.id().toString());
+        String fixing = WorkLink.task(fix.id().toString());
+        items.kept.add(new WorkLink(asked, READ, WorkLink.jira("cloud", "7"), "other", NOW, "DEMO-7 Uploads fail", Optional.empty()));
+        when(items.origins.of(fixing, Optional.empty())).thenReturn(ImmutableList.of(link(fixing, CAME_FROM, asked, "task “Why do uploads fail?”")));
+        items.kept.add(link(WorkLink.work("w9"), CAME_FROM, fixing, "task “Raise the limit”"));
+        WorkItem follow = work("w9", ImmutableList.of(), Optional.empty());
+        when(items.workItems.find("w9")).thenReturn(Optional.of(follow));
+        assertThat(held.refusal("ws2", "work:w9")).isEmpty();
+        held.tell(fix, ImmutableList.of(new HeldSources.Source(JIRA, "cloud")));
+        assertThat(held.refusal("ws2", "work:w9")).contains("closed");
     }
 
     @Test
@@ -218,6 +294,10 @@ class TestHeldSources
         items.kept.clear();
         items.kept.add(link(fixing, READ, "EPIC:LOCAL:w1", "epic:LOCAL:w1 Upload limits"));
         assertThat(held.refusal("ws2", fix)).isEmpty();
+        // An agent wrote it after it had read the ticket.
+        items.kept.add(link(WorkLink.work("w1"), TOLD, WorkLink.site("cloud"), "SITE:cloud"));
+        assertThat(held.refusal("ws2", fix)).contains("closed");
+        items.kept.removeLast();
         WorkItem part = work("w2", ImmutableList.of(TICKET), Optional.of("LOCAL:w1"));
         when(items.workItems.list("workspace")).thenReturn(ImmutableList.of(part));
         assertThat(held.refusal("ws2", fix)).contains("closed");
@@ -236,6 +316,7 @@ class TestHeldSources
     {
         WorkItem item = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
         when(item.id()).thenReturn(id);
+        when(item.workspaceId()).thenReturn("workspace");
         when(item.links()).thenReturn(links);
         when(item.epicId()).thenReturn(epic);
         when(item.history()).thenReturn(ImmutableList.of());
@@ -292,6 +373,7 @@ class TestHeldSources
         when(asked.receipt()).thenReturn(Optional.empty());
 
         assertThat(refusal("ws2", ImmutableSet.of("ws:ws2", "pr:owner/repo#12", "epic:LOCAL:w1", "jira:broken", "task:broken"), ImmutableList.of(plain))).isEmpty();
+        verify(items.origins, never()).of(eq("TASK:broken"), any());
         assertThat(refusal("ws2", ImmutableSet.of("jira:cloud:10042"), ImmutableList.of(plain))).contains("closed");
         assertThat(refusal("ws2", ImmutableSet.of("epic:JIRA:5:cloud:10042"), ImmutableList.of(plain))).contains("closed");
         assertThat(refusal("ws2", ImmutableSet.of(), ImmutableList.of(plain, asked))).contains("closed too");

@@ -19,6 +19,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.codej.Tool;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewTool;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs.Kind;
@@ -287,10 +288,14 @@ class AssistantShow
             return reply("refused", unsaid.orElseThrow(), ImmutableList.of());
         }
         Workspace watched = watched(message, context, repository);
-        AssistantTaskDraft draft = new AssistantTaskDraft(watched.id(), watched.monitoredRepository().fullName(),
-                clip(body.path("notes").asText("").strip(), AssistantActions.NOTES), UUID.randomUUID().toString());
+        UUID taskId = UUID.randomUUID();
+        String notes = clip(body.path("notes").asText("").strip(), AssistantActions.NOTES);
+        // As with a task that it starts itself, notes that may retell what is kept out of the repository stay here.
+        boolean stay = !notes.isEmpty() && !actions.tells(new TaskId(taskId), watched.id(), message, context);
+        AssistantTaskDraft draft = new AssistantTaskDraft(watched.id(), watched.monitoredRepository().fullName(), stay ? "" : notes, taskId.toString());
         items.accept(AssistantItem.taskDraft(message.conversationId(), clock.instant(), words, draft).withFiles(actions.filesFor(message, body)));
-        return reply("done", "Showed the draft; the user looks it over and starts the task with a click", ImmutableList.of());
+        return reply("done", "Showed the draft; the user looks it over and starts the task with a click"
+                + (stay ? ". Your notes are left out: this conversation has something that is not allowed in that repository" : ""), ImmutableList.of());
     }
 
     /** Puts a standing choice the user stated in front of them to save as a Global skill; the assistant itself saves nothing. */

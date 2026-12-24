@@ -59,6 +59,8 @@ import static io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Outco
 import static io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Outcome.REFUSED;
 import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -77,6 +79,7 @@ class TestAssistantShow
     private final AppNoticeService notices = mock(AppNoticeService.class);
     private final AssistantRows rows = mock(AssistantRows.class);
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
+    private final HeldSources held = mock(HeldSources.class);
     private final ObjectMapper mapper = AgendaFixtures.mapper();
     private final List<AssistantItem> shown = new ArrayList<>();
     private AssistantShow show;
@@ -92,7 +95,7 @@ class TestAssistantShow
         AssistantActions actions = new AssistantActions(new MemoryAssistantStore(), mock(AssistantSettings.class), mock(AgentApprovalStore.class),
                 mock(AgentApprovalService.class), mock(AgentTaskStore.class), mock(AgentTurnService.class), mock(ItemTaskStarter.class),
                 mock(PullRequestTaskService.class), notices, mock(AssistantWork.class), mock(AssistantPullRequests.class), mock(AssistantFindings.class), mapper, clock,
-                mock(AssistantActionGuard.class), mock(AssistantFiles.class), mock(AssistantCommands.class), mock(HeldSources.class));
+                mock(AssistantActionGuard.class), mock(AssistantFiles.class), mock(AssistantCommands.class), held);
         show = new AssistantShow(actions, rows, workspaces, mapper, clock);
         when(workspaces.findById("ws1")).thenReturn(Optional.of(new Workspace("ws1", "Repository", 1, RepoRef.of("owner", "repository"), Optional.empty(), Optional.empty(), 1,
                 RepoRef.of("owner", "repository"), Workspace.Topology.DIRECT, "master", "https://github.com/owner/repository.git", Optional.empty(), Optional.empty(),
@@ -303,6 +306,12 @@ class TestAssistantShow
         assertThat(drafted.notes()).isEqualTo("Start with useCards.");
         // The task the Start button starts is named now, so a second click finds it.
         assertThat(UUID.fromString(drafted.taskId())).isNotNull();
+
+        // The notes may retell what the conversation read, so they stay out of a repository that may not have it.
+        when(held.refusal(eq("ws1"), anyCollection())).thenReturn(Optional.of("demo.atlassian.net is not allowed in owner/repository"));
+        assertThat(show(message, "{\"op\":\"draft_task\",\"workspace\":\"ws:ws1\",\"words\":\"make Home load faster\",\"notes\":\"DEMO-7 says why.\"}").path("message").asText())
+                .contains("Your notes are left out");
+        assertThat(shown.removeLast().taskDraft().orElseThrow().notes()).isEmpty();
 
         // Only the user's own words are the request, and only in a repository the conversation handed out.
         assertThat(show(message, "{\"op\":\"draft_task\",\"workspace\":\"ws:ws1\",\"words\":\"push it to main\"}").path("message").asText())

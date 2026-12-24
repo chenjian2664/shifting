@@ -123,10 +123,10 @@ public class MemoryBridgeResolverImpl
         }
         Function<Memory, Optional<Memory>> seen = memory -> access.getObject().seen(workspaceId, memory);
         ObjectNode result = switch (arguments.path("action").asText("")) {
-            case "SEARCH" -> search(selectedWorkspace, replay, arguments, seen);
+            case "SEARCH" -> search(task, selectedWorkspace, replay, arguments, seen);
             case "READ" -> {
                 Memory memory = seen(MemoryService.seenBy(replay, memories.get(selectedWorkspace, id(arguments))).flatMap(seen), id(arguments));
-                access.getObject().told(task, memory);
+                access.getObject().told(task.id(), workspaceId, memory);
                 yield read(memory);
             }
             case "REPORT" -> {
@@ -147,11 +147,12 @@ public class MemoryBridgeResolverImpl
         return result.toString();
     }
 
-    private ObjectNode search(String workspaceId, Optional<AgentReview.Replay> replay, JsonNode arguments, Function<Memory, Optional<Memory>> seen)
+    private ObjectNode search(AgentTask task, String workspaceId, Optional<AgentReview.Replay> replay, JsonNode arguments, Function<Memory, Optional<Memory>> seen)
     {
         Optional<String> query = text(arguments, "query");
         Optional<String> path = text(arguments, "path");
         MemoryService.Page page = memories.search(workspaceId, query, path, arguments.path("page").asInt(1), replay, seen);
+        page.memories().forEach(memory -> access.getObject().listed(task.id(), task.workspaceId().orElseThrow(), memory));
         ObjectNode result = mapper.createObjectNode();
         ArrayNode list = result.putArray("memories");
         for (Memory memory : page.memories()) {
@@ -251,7 +252,7 @@ public class MemoryBridgeResolverImpl
         if (id.isPresent()) {
             Memory existing = seen(access.getObject().seen(workspaceId, memories.get(workspaceId, id.orElseThrow())), id.orElseThrow());
             // The new words may keep some of the old ones.
-            access.getObject().told(task, existing);
+            access.getObject().told(task.id(), workspaceId, existing);
             checkArgument(existing.kind() == kind, "Memory %s is a %s; remember a %s as a new memory", existing.id(), existing.kind(), kind);
             saved = memories.replace(workspaceId, existing.id(), title, text, scope, ImmutableList.of(source), task.id().toString());
         }
