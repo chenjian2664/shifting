@@ -558,12 +558,21 @@ public class GitHubPullRequestReadClient
                     .body(GitHubCompareResponse.class));
             oldSha = comparison.mergeBaseCommit().sha();
             if (renamed) {
-                oldPath = comparison.previousName(oldPath);
+                // A comparison lists at most 300 files, the pull request itself all of them.
+                oldPath = formerName(comparison.files(), file.filename())
+                        .or(() -> formerName(translating(() -> paginator.paginate(pat, "/repos/{owner}/{repo}/pulls/{number}/files",
+                                new ParameterizedTypeReference<List<GitHubPullRequestFileWithPatch>>() {}, pr.owner(), pr.repo(), pr.number())), file.filename()))
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "GitHub does not say what this file was called before."));
             }
         }
         return new DiffFileContent(
                 added ? null : fetchRepositoryFile(pat, pr, oldPath, oldSha),
                 file.status().equals("removed") ? null : fetchRepositoryFile(pat, pr, file.filename(), headSha));
+    }
+
+    private static Optional<String> formerName(List<GitHubPullRequestFileWithPatch> files, String path)
+    {
+        return files.stream().filter(file -> file.filename().equals(path)).findFirst().map(GitHubPullRequestFileWithPatch::previousFilename);
     }
 
     private String fetchRepositoryFile(String pat, PullRequestRef pr, String path, String ref)
@@ -707,16 +716,7 @@ public class GitHubPullRequestReadClient
         return repositoryUrl.substring(index + REPOS_SEGMENT.length());
     }
 
-    private record GitHubCompareResponse(List<GitHubPullRequestFileWithPatch> files, @JsonProperty("merge_base_commit") GitHubCommitSha mergeBaseCommit)
-    {
-        String previousName(String path)
-        {
-            return files.stream().filter(file -> file.filename().equals(path)).findFirst()
-                    .map(GitHubPullRequestFileWithPatch::previousFilename)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                            "This pull request changes too many files for GitHub to say what this one was called before."));
-        }
-    }
+    private record GitHubCompareResponse(List<GitHubPullRequestFileWithPatch> files, @JsonProperty("merge_base_commit") GitHubCommitSha mergeBaseCommit) {}
 
     private record GitHubCommitSha(String sha) {}
 

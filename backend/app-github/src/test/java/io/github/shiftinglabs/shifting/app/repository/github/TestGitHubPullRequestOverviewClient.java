@@ -104,14 +104,34 @@ class TestGitHubPullRequestOverviewClient
     }
 
     @Test
+    void findsTheFormerNameOfAFileBeyondThoseAComparisonLists()
+    {
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/compare/base-sha...head-sha?per_page=1&page=1"))
+                .andRespond(withSuccess("{\"merge_base_commit\":{\"sha\":\"parted-sha\"},\"commits\":[],\"files\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/pulls/42/files?per_page=100&page=1"))
+                .andRespond(withSuccess("""
+                        [{"filename":"src/App.java","previous_filename":"src/Main.java","status":"renamed","additions":3000,"deletions":1}]
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/contents/src/Main.java?ref=parted-sha"))
+                .andRespond(withSuccess("old content", MediaType.TEXT_PLAIN));
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/contents/src/App.java?ref=head-sha"))
+                .andRespond(withSuccess("new content", MediaType.TEXT_PLAIN));
+
+        assertThat(client.fetchPrDiffFileContent("pat", PULL_REQUEST, new DiffFile("src/App.java", "renamed", 3000, 1, null), "base-sha", "head-sha"))
+                .isEqualTo(new DiffFileContent("old content", "new content"));
+    }
+
+    @Test
     void aRenameGitHubDoesNotListIsNotTakenForANewFile()
     {
         server.expect(requestTo("https://api.github.test/repos/owner/repo/compare/base-sha...head-sha?per_page=1&page=1"))
                 .andRespond(withSuccess("{\"merge_base_commit\":{\"sha\":\"parted-sha\"},\"commits\":[],\"files\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/pulls/42/files?per_page=100&page=1"))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> client.fetchPrDiffFileContent("pat", PULL_REQUEST, new DiffFile("src/App.java", "renamed", 3000, 1, null), "base-sha", "head-sha"))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("too many files");
+                .hasMessageContaining("called before");
     }
 
     @Test
