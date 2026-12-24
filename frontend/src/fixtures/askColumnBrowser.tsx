@@ -286,6 +286,25 @@ async function startsATask() {
     await settle();
   }
   finally { waiting.dispose(); }
+  const reading = Promise.withResolvers<boolean>();
+  const longer = mount({ started: () => reading.promise });
+  try {
+    await openAsk();
+    changeInput(question(), 'Fix the release');
+    await settle();
+    button('Start a task').click();
+    changeInput(question(), 'Fix the release and the docs');
+    await settle();
+    reading.resolve(true);
+    await until(() => !button('Start a task').disabled, 'The task has the words of the click');
+    assert(longer.tasks[0].draft === 'Fix the release', `It started with ${longer.tasks[0].draft}`);
+    await closeAsk();
+    await openAsk();
+    assert(question().value === 'Fix the release and the docs', `Words typed while the pages were read are not lost: ${question().value}`);
+    changeInput(question(), '');
+    await settle();
+  }
+  finally { longer.dispose(); }
   for (const page of [SSO, tab('pdf', 'https://docs.example.com/notes.pdf', 'notes.pdf'), { ...CI, error: 'Unable to load this page' }]) {
     const other = mount({ front: page });
     try {

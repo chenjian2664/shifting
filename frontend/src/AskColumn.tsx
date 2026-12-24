@@ -358,8 +358,8 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                     ...(front === null || !thisPage ? [] : [forTask(front, 'The page I was on')]),
                     ...added.map(each => forTask(each, 'The page I added')),
                   ];
-                  // The words stay in this box until the task's has them.
-                  void startTask('words', [draft.trim(), asked].filter(Boolean).join('\n\n'), pages).then(started => { if (started) unsent = null; });
+                  // The words stay in this box until the task's has them; with more typed meanwhile, all of them stay.
+                  void startTask('words', [draft.trim(), asked].filter(Boolean).join('\n\n'), pages).then(started => { if (started && unsent?.draft === draft) unsent = null; });
                 }}>{starting === 'words' ? <Loader size={16} className="ask-spin" aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}Start a task</button>}
               </Composer>
             </div>
