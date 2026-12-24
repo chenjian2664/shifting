@@ -307,15 +307,15 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(host.textContent?.includes('committed.ts') === true && !host.textContent?.includes('stale-dirty.ts'),
         'A late dirty response must not replace the selected commit');
       assert(host.textContent?.includes('Keep the existing default.') === true, 'The selected commit body must be visible');
-      const details = host.querySelector<HTMLDetailsElement>('.wb-changes__details');
+      const details = host.querySelector<HTMLButtonElement>('.wb-changes__details > button');
       const scroll = host.querySelector<HTMLElement>('.pull-changes__scroll');
-      assert(details !== null && !details.open && scroll !== null, 'Commit metadata must start folded in the toolbar');
+      assert(details !== null && details.getAttribute('aria-expanded') === 'false' && scroll !== null, 'Commit metadata must start folded in the toolbar');
       const top = scroll.getBoundingClientRect().top;
       assert(top - host.getBoundingClientRect().top < 90, 'The compact toolbar must leave the panel height for changed files');
-      details.querySelector('summary')?.click(); await settle();
-      assert(details.open && scroll.getBoundingClientRect().top === top, 'Opening commit details must not push files down');
+      details.click(); await settle();
+      assert(details.getAttribute('aria-expanded') === 'true' && scroll.getBoundingClientRect().top === top, 'Opening commit details must not push files down');
       details.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle();
-      assert(!details.open, 'Escape must dismiss the metadata disclosure');
+      assert(details.getAttribute('aria-expanded') === 'false', 'Escape must dismiss the metadata disclosure');
       assert(host.scrollWidth <= host.clientWidth + 1, 'The controls and diff must fit the panel');
     });
     await scenario('Reassessed findings open the validated revision instead of their original run', async () => {

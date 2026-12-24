@@ -11,10 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Workflow } from 'lucide-react';
-import { anchorPanel } from '../ReferenceCard';
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { anchorPanel, useStillPage } from '../ReferenceCard';
 import { settingsRoute } from '../settings/routes';
 
 /** What a rule did with one item, step by step, from the records Shifting keeps; a step nothing records is left out. */
@@ -28,24 +29,18 @@ const HEAD = 40;
 // A step's heading over about two lines of its text, so the panel opens where it fits.
 const STEP = 52;
 
-/** What the rule did, step by step, and where to switch it off, beside what opened it; Escape or a click elsewhere closes it. */
+/** What the rule did, step by step, and where to switch it off, beside what opened it. */
 export function RuleHistoryPanel({ history, anchor, onClose }: { history: RuleHistory; anchor: DOMRect; onClose: () => void }) {
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
-  }, [onClose]);
+  useStillPage('.rule-history');
   return createPortal(
     // A portal's clicks still reach the label's React parents, such as a row that opens on click.
-    <div className="atn-menu-catcher" onClick={event => { event.stopPropagation(); onClose(); }}>
-      <div className="rule-history" role="dialog" aria-label={`What ${history.rule} did`} onClick={event => event.stopPropagation()}
-        style={anchorPanel(anchor, WIDTH, HEAD + STEP * history.steps.length, anchor.left)}>
-        <div className="rule-history__head"><Workflow size={12} aria-hidden="true" />{history.rule}</div>
-        <dl className="rule-history__steps">
-          {history.steps.map(step => <div key={step.label} className="rule-history__step"><dt>{step.label}</dt><dd>{step.text}</dd></div>)}
-        </dl>
-        <a className="rule-history__rules" href={settingsRoute('rules')} onClick={onClose}>Rules<ArrowUpRight size={12} aria-hidden="true" /></a>
-      </div>
+    <div ref={usePopoverDismiss(onClose)} className="rule-history slate-menu" data-soft="popover" role="dialog" aria-label={`What ${history.rule} did`}
+      style={anchorPanel(anchor, WIDTH, HEAD + STEP * history.steps.length, anchor.left)} onClick={event => event.stopPropagation()}>
+      <div className="rule-history__head"><Workflow size={12} aria-hidden="true" />{history.rule}</div>
+      <dl className="rule-history__steps">
+        {history.steps.map(step => <div key={step.label} className="rule-history__step"><dt>{step.label}</dt><dd>{step.text}</dd></div>)}
+      </dl>
+      <a className="rule-history__rules" href={settingsRoute('rules')} onClick={onClose}>Rules<ArrowUpRight size={12} aria-hidden="true" /></a>
     </div>,
     document.body,
   );

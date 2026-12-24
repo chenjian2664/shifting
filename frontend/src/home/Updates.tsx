@@ -161,8 +161,8 @@ export default function UpdatesCard({ attention, skip, viewerLogin, marking, fin
     ];
   };
   const menuButton = (item: AttentionItem) => (
-    <Button variant="ghost" size="icon-sm" type="button" aria-label="More for this update" title="More" aria-expanded={menu?.item.key === item.key}
-      onClick={event => setMenu({ item, anchor: event.currentTarget.getBoundingClientRect() })}>
+    <Button variant="ghost" size="icon-sm" type="button" aria-label="More for this update" title="More" aria-haspopup="menu" aria-expanded={menu?.item.key === item.key}
+      onClick={event => setMenu(menu?.item.key === item.key ? null : { item, anchor: event.currentTarget.getBoundingClientRect() })}>
       <Ellipsis size={16} aria-hidden="true" />
     </Button>
   );

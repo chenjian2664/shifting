@@ -1371,7 +1371,7 @@ async function openCorner(host: HTMLElement): Promise<HTMLElement> {
   await until(() => host.querySelector('.task-pill') !== null, 'The task shows in the corner');
   tasksPill(host).click();
   await settle();
-  element<HTMLButtonElement>('.task-pop__row', host, 'It is listed').click();
+  element<HTMLButtonElement>('.task-pop .slate-menu__item', host, 'It is listed').click();
   await until(() => host.querySelector('.task-pop[aria-label="Cap the retry delay"]') !== null, 'Its card opens');
   await settle();
   return element<HTMLElement>('.task-pop', host);

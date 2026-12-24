@@ -12,8 +12,9 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { ArrowRight, ChevronLeft, ChevronRight, Languages, List, MessageCircleQuestion, Pause, Play } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { guideLanguages, voiceId } from './narration';
 import { isGuideLanguage } from './useGuideNarration';
 import type { GuideNarration } from './useGuidePlayback';
@@ -38,18 +39,14 @@ function NarrationStatus({ narration }: { narration: GuideNarration }) {
 type Playback = { narration: GuideNarration; speed: GuideSpeed; setSpeed: (value: GuideSpeed) => void; still: boolean; toggleStill: () => void };
 
 function NarrationMenu({ narration, speed, setSpeed, still, toggleStill, open, onOpen }: Playback & { open: boolean; onOpen: (open: boolean) => void }) {
-  const id = useId();
+  const close = () => { onOpen(false); narration.stopPreview(); };
+  const dismiss = usePopoverDismiss(close);
   const { choice, choose, language, selected, options, speaker } = narration;
   const title = guideLanguages[language] + (selected ? ' · ' + selected.name : ' · No local voice');
   return <>
     <button type="button" className="pg-icon pg-language" aria-label="Narration settings" title={'Narration · ' + title}
-      aria-haspopup="dialog" popoverTarget={id}><Languages />{choice.language !== 'auto' && <span>{language.toUpperCase()}</span>}</button>
-    <div id={id} className="pg-narration" popover="auto" role="dialog" aria-label="Narration"
-      onBeforeToggle={event => {
-        const open = event.newState === 'open';
-        onOpen(open);
-        if (!open) narration.stopPreview();
-      }}>
+      aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (open) close(); else onOpen(true); }}><Languages />{choice.language !== 'auto' && <span>{language.toUpperCase()}</span>}</button>
+    {open && <div ref={dismiss} className="pg-narration slate-menu" data-soft="popover" popover="manual" role="dialog" aria-label="Narration">
       <div className="pg-between"><strong>Narration</strong>
         <button type="button" className="pg-link" disabled={!speaker || still} onClick={narration.preview}>
           {narration.previewing ? <><Pause />Stop preview</> : <><Play />Preview voice</>}
@@ -74,10 +71,10 @@ function NarrationMenu({ narration, speed, setSpeed, still, toggleStill, open, o
           {options.map(option => <option key={voiceId(option)} value={voiceId(option)}>{option.name} · {option.lang}</option>)}
         </select>
       </label>
-      {open && <NarrationStatus narration={narration} />}
+      <NarrationStatus narration={narration} />
       <p>Add Enhanced or Premium voices in System Settings → Accessibility → Read &amp; Speak.</p>
       <label className="pg-still"><input type="checkbox" checked={still} onChange={toggleStill} />Change pages without turning them</label>
-    </div>
+    </div>}
   </>;
 }
 

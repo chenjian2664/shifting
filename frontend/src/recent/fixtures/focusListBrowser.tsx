@@ -69,9 +69,9 @@ async function filterWork(text: string): Promise<HTMLInputElement> {
   return input;
 }
 
-/** Picks a choice in the View menu, which opens on a press as Radix menus do. */
+/** Picks a choice in the View menu. */
 async function chooseView(choice: string): Promise<void> {
-  button('View options').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse' }));
+  button('View options').click();
   await settle();
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(each => each.textContent === choice);
   assert(item !== undefined, `The View menu offers ${choice}`);
@@ -270,6 +270,7 @@ async function tasksAsPulls() {
     assert(links('Pinned') === 'Add ORC bloom filters|Get CI green on #9', `They hang from it under Pinned: ${links('Pinned')}`);
     workRow('Retry stale snapshot reads again').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); await settle();
     assert(textButton('Remove from list', menu() ?? document).getAttribute('aria-disabled') === 'true', 'A running review stays until it finishes');
+    assert((menu()?.getBoundingClientRect().left ?? -1) >= 0, 'The menu of a short row stays in the window');
     textButton('Pin', menu() ?? document).click();
     await until(() => !workingNames().includes('Retry stale snapshot reads again'), 'A pinned review leaves Working');
     assert(document.querySelector('[data-id="pinned:review:r2"] .slate-wstatus[data-status="running"]') !== null, 'It works on under Pinned');

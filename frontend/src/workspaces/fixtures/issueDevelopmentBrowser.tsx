@@ -40,7 +40,7 @@ import '../../css/issues.css';
 import '../../css/home.css';
 import '../../css/pulls.css';
 import '../../css/reference-card.css';
-import { assert, runScenarios, changeInput, settle, until, element, headerChoice, button as findButton } from '../../fixtures/harness';
+import { assert, runScenarios, changeInput, closeMenu, settle, until, element, headerChoice, button as findButton } from '../../fixtures/harness';
 
 const button = (host: HTMLElement, label: string) => findButton(label, host);
 function dialogSelect(host: HTMLElement, label: string): HTMLSelectElement {
@@ -521,14 +521,14 @@ async function lastTaskOver(): Promise<void> {
   const show = (key: string) => flushSync(() => root.render(<WorkspaceIssuesScreen key={key} workspaceId={f.workspaceId} repository="upstream/app" initialIssueNumber={7}
     onViewTask={link => { opened.push(link.taskId); }} />));
   const last = () => element<HTMLButtonElement>('.pull-details__row.is-tall', host);
-  const offered = () => [...document.querySelectorAll('.atn-menu__text')].map(choice => choice.textContent);
+  const offered = () => [...document.querySelectorAll('.atn-menu .slate-menu__label')].map(choice => choice.textContent);
   try {
     show('ended'); await settle(); await settle(); await settle();
     assert(last().innerText === 'Why is it blank?\nCodex · ended 3 Aug', `The details say how the last task ended: ${last().innerText}`);
     assert(button(host, 'Start task') !== null && button(host, 'Start a task') !== null && !host.textContent?.includes('Open task'), 'Start is back in the header and beside the task');
     await headerChoice('Copy link', host);
     assert(!offered().includes('Open the last task'), `The menu does not repeat what the details show: ${offered().join()}`);
-    document.querySelector<HTMLElement>('.atn-menu-catcher')?.click(); await settle();
+    closeMenu(); await settle();
     last().click();
     assert(opened.join() === 'last-task', 'Its row opens it');
 

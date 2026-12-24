@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Spinner } from '@shifting/ui/slate';
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, TriangleAlert, X } from 'lucide-react';
 import AssistantNotes from '../agents/AssistantNotes';
@@ -26,6 +26,8 @@ import { repoName } from '../home/work';
 import { APPROVAL_NOTICE, type AppNotice } from '../notices/contracts';
 import { laneLabel } from '../settings/model';
 import { ago } from '@shifting/ui/relativeTime';
+import { useMenu } from '@shifting/ui/useMenu';
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { useNow } from '../useNow';
 import { ApprovalCard, NoticeCard, ReplyBox, StopButton, SubjectIcon, sendToTask, useLive } from './Cards';
 import { taskPills, type PillState, type TaskPill } from './model';
@@ -97,22 +99,12 @@ export default function TaskPills({ notices, onActive }: {
   }, []);
 
   useLayoutEffect(() => onActive(showing), [onActive, showing]);
-  useEffect(() => {
-    if (!showing) return;
-    const outside = (event: PointerEvent) => { if (event.target instanceof Node && root.current?.contains(event.target) !== true) setOpenId(null); };
-    window.addEventListener('pointerdown', outside, true);
-    return () => window.removeEventListener('pointerdown', outside, true);
-  }, [showing]);
+  const menu = useMenu(() => setOpenId(null), true);
 
   if (pills.length === 0) return <div ref={root} className="task-pills" />;
   const toggle = (id: string) => setOpenId(current => current === id ? null : id);
   return (
-    <div ref={root} className="task-pills" role="group" aria-label="Tasks"
-      onKeyDown={event => {
-        if (event.key !== 'Escape' || event.defaultPrevented || !showing) return;
-        event.preventDefault();
-        setOpenId(null);
-      }}>
+    <div ref={root} className="task-pills" role="group" aria-label="Tasks">
       {shown.map(pill => (
         <button key={pill.task.id} type="button" className={`task-pill is-${pill.state}`} aria-expanded={openId === pill.task.id}
           title={`${STATE_WORDS[pill.state]} · ${pill.task.title} · ${pill.task.repository}`} onClick={() => toggle(pill.task.id)}>
@@ -128,12 +120,12 @@ export default function TaskPills({ notices, onActive }: {
         </button>
       )}
       {openId === 'more' && rest.length > 0 && (
-        <section className="task-pop is-list" aria-label="More tasks">
+        <section ref={menu} className="task-pop is-list slate-menu" data-soft="menu" aria-label="More tasks">
           {rest.map(pill => (
-            <button key={pill.task.id} type="button" className={`task-pop__row is-${pill.state}`} title={`${pill.task.title} · ${pill.task.repository}`} onClick={() => setOpenId(pill.task.id)}>
+            <button key={pill.task.id} type="button" className={`slate-menu__item is-${pill.state}`} title={`${pill.task.title} · ${pill.task.repository}`} onClick={() => setOpenId(pill.task.id)}>
               <StateIcon state={pill.state} size={16} />
-              <span className="task-pop__title">{pill.task.title}</span>
-              <span className="task-pop__state">{STATE_WORDS[pill.state]}</span>
+              <span className="slate-menu__label">{pill.task.title}</span>
+              <span className="slate-menu__note">{STATE_WORDS[pill.state]}</span>
             </button>
           ))}
         </section>
@@ -175,7 +167,7 @@ function TaskPopover({ pill, onClose }: { pill: TaskPill; onClose: () => void })
   const about = [notice === null ? null : laneLabel(notice.laneId), state === 'working' ? clockLength(now - Date.parse(task.startedAt))
     : notice === null ? STATE_WORDS[state] : state === 'waiting' ? null : `${STATE_WORDS[state].toLowerCase()} ${ago(notice.occurredAt)}`].filter(part => part !== null);
   return (
-    <section className="task-pop" aria-label={task.title}>
+    <section ref={usePopoverDismiss(onClose, true)} className="task-pop slate-menu" data-soft="popover" aria-label={task.title}>
       <header className="task-pop__head">
         <span className="task-pop__type" role="img" aria-label={`${TASK_TYPES[type].label} task`} title={`${TASK_TYPES[type].label} task`}><TaskTypeIcon type={type} size={16} /></span>
         <span className="task-pop__title" title={task.title}>{task.title}</span>

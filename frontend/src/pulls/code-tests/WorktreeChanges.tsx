@@ -13,6 +13,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, RotateCw } from 'lucide-react';
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { DiffViewer } from '../PullChanges';
 import { errorMessage } from '../../errorMessage';
 import type { ReviewNavigationTarget } from '../agent-review/AgentReviewTab';
@@ -52,6 +53,9 @@ export default function WorktreeChanges({ host, active = true, reviewNavigation,
     if (reviewedHead && reviewedBase) setRequest({ scope: 'COMMITTED', head: reviewedHead, base: reviewedBase });
   }, [reviewedHead, reviewedBase, navigationToken]);
   const key = [codeHostKey(host), request.scope, request.commit, request.base, request.head].join(':');
+  /** The revision whose details are open. */
+  const [details, setDetails] = useState<string | null>(null);
+  const dismiss = usePopoverDismiss(() => setDetails(null), true);
   useEffect(() => {
     if (!active) return;
     let live = true;
@@ -97,13 +101,10 @@ export default function WorktreeChanges({ host, active = true, reviewNavigation,
         </optgroup>}
       </select>
     </label>
-    {data !== null && <details key={key} className="wb-changes__details" onKeyDown={event => {
-      if (event.key === 'Escape') { event.currentTarget.open = false; event.stopPropagation(); }
-    }}>
-      <summary aria-label="Revision and commit details" title={`${sourceLabel} · ${data.branch} · ${revisionLabel}`}>
-        <code>{revisionLabel}</code><ChevronDown size={12} aria-hidden="true" />
-      </summary>
-      <div className="wb-changes__details-body">
+    {data !== null && <div className="wb-changes__details">
+      <button type="button" aria-expanded={details === key} aria-label="Revision and commit details" title={`${sourceLabel} · ${data.branch} · ${revisionLabel}`}
+        onClick={() => setDetails(details === key ? null : key)}><code>{revisionLabel}</code><ChevronDown size={12} aria-hidden="true" /></button>
+      <div ref={details === key ? dismiss : undefined} className="wb-changes__details-body slate-menu" data-soft="popover" hidden={details !== key}>
         <div className="wb-changes__source">
           <strong>{sourceLabel}</strong><code>{data.branch}</code>
           <span>{request.scope === 'COMMIT' ? `Parent ${revisionLabel}` : `${data.baseLabel} · ${revisionLabel}`}</span>
@@ -117,7 +118,7 @@ export default function WorktreeChanges({ host, active = true, reviewNavigation,
           {commit.message?.includes('\n') && <pre>{commit.message.slice(commit.message.indexOf('\n')).trim()}</pre>}
         </div>}
       </div>
-    </details>}
+    </div>}
     <button type="button" className="ct-icon-button" aria-label="Refresh changes" title="Refresh changes" disabled={loading}
       onClick={() => setReload(value => value + 1)}><RotateCw size={14} aria-hidden="true" /></button>
   </>;

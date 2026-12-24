@@ -563,8 +563,8 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
             {polishing !== null ? polishing.blank ? 'Drafting' : 'Polishing' : words === '' ? 'Draft reply' : 'Polish'}
           </Button>}
           {polishing?.ask != null && <span className="slack-cap">{polishing.ask}</span>}
-          <Button variant="ghost" size="sm" type="button" className="upfront-button" title="Brings it back later"
-            onClick={event => setLater(event.currentTarget.getBoundingClientRect())}>
+          <Button variant="ghost" size="sm" type="button" className="upfront-button" title="Brings it back later" aria-haspopup="menu" aria-expanded={later !== null}
+            onClick={event => setLater(later === null ? event.currentTarget.getBoundingClientRect() : null)}>
             <AlarmClock size={14} aria-hidden="true" />Later
           </Button>
           <Button variant="ghost" size="sm" type="button" className="upfront-button" title="Clears it until someone writes again" onClick={done}>

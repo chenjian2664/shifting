@@ -5,7 +5,7 @@
    grip resizes the card, so the frame stays fixed while only the
    description scrolls. */
 
-.ref-card {
+.slate-menu.ref-card {
   position: fixed;
   z-index: 1200;
   display: flex;
@@ -14,18 +14,9 @@
   min-width: 280px;
   max-width: calc(100vw - 24px);
   min-height: 120px;
-  background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-xl);
+  padding: 0;
   overflow: hidden;
   resize: both;
-  animation: ref-card-pop 120ms ease-out;
-}
-
-@keyframes ref-card-pop {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 .ref-card__head {

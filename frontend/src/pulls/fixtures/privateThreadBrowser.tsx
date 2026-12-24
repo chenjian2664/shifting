@@ -217,7 +217,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(host.querySelector('.pr-private-forward') !== null, 'The thread must open before hiding');
       await toggle('Hide private threads');
       const show = await headerChoice('Show private threads', host);
-      assert(chip()?.textContent === 'Private thread hidden' && show.querySelector('.atn-menu__hint')?.textContent === '1 hidden'
+      assert(chip()?.textContent === 'Private thread hidden' && show.querySelector('.slate-menu__note')?.textContent === '1 hidden'
         && host.querySelector('.pr-private-tab') === null && host.querySelector('.pr-private-forward') === null, 'Hiding must close the thread and leave its hidden marker');
       show.click();
       await settle();

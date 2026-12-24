@@ -126,7 +126,9 @@ export default function UserAvatar({ login, avatarUrl, size = 20, showLogin = fa
     {open && createPortal(
       <aside
         id={cardId}
-        className="user-profile-card"
+        className="user-profile-card slate-menu"
+        data-soft="popover"
+        data-from={position.bottom === undefined ? 'top left' : 'bottom left'}
         role="dialog"
         aria-label={`${login} profile`}
         style={position}

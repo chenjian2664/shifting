@@ -61,7 +61,7 @@ export function QueueHold({ itemRef, pullRef, canPush, checks, today, hold, butt
   };
   return <>
     <Button variant="ghost" size="sm" type="button" className={buttonClass} aria-label="Later" aria-haspopup="menu" aria-expanded={menu !== null} title="Set it aside, and choose when it comes back"
-      onClick={event => setMenu(event.currentTarget.getBoundingClientRect())}>
+      onClick={event => setMenu(menu === null ? event.currentTarget.getBoundingClientRect() : null)}>
       <AlarmClock size={14} aria-hidden="true" /><span>Later</span>
     </Button>
     {menu !== null && <ChoiceMenu anchor={menu} label="Show again" options={[...holdChoices(canPush, checks, today.agenda?.calendar ?? null, Date.now()), ...more]}

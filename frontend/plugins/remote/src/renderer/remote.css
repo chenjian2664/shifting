@@ -22,9 +22,8 @@ s.remote-invite-code { color: var(--muted-foreground); }
 /* What an invite says, under the button that copied it. */
 .remote-copied { anchor-scope: --copied; }
 .remote-copied > button { anchor-name: --copied; }
-.remote-copied__what { position: fixed; position-anchor: --copied; position-area: bottom span-left; position-try-fallbacks: flip-block; box-sizing: border-box; width: 380px; margin: var(--space-1) 0 0;
-  padding: var(--space-3-5) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--popover); color: var(--popover-foreground);
-  box-shadow: var(--shadow-lg); font: var(--ui-font-size)/20px var(--font-sans); }
+.slate-menu.remote-copied__what { position: fixed; position-anchor: --copied; position-area: bottom span-left; position-try-fallbacks: flip-block; width: 380px; margin: var(--space-1) 0 0;
+  padding: var(--space-3-5) var(--space-4); }
 .remote-copied__what > p { margin: 0; }
 .remote-copied__what > p:first-child { padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-lg); background: var(--muted); user-select: text; }
 .remote-copied__what > .remote-quiet { margin-top: var(--space-2-5); font-size: var(--font-size-sm); line-height: 18px; }

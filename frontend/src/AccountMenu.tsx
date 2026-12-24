@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useState, type CSSProperties } from 'react';
+import { useMenu } from '@shifting/ui/useMenu';
 import { Activity, BookOpen, ChevronRight, ExternalLink, Gauge, Settings, TriangleAlert } from 'lucide-react';
 import Avatar from './Avatar';
 import { ProviderIcon } from './agents/ProviderIcon';
@@ -73,20 +74,20 @@ function Photo({ profile, size }: { profile: Me | null; size: number }) {
 /** You, at the foot of the left column: your photo opens what is yours and the app's settings. */
 export function AccountButton({ github, chatsOnly = false, onSettings }: { github: boolean; chatsOnly?: boolean; onSettings: () => void }) {
   const id = useId();
-  const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const menu = useMenu(() => setOpen(false));
   const [position, setPosition] = useState<CSSProperties>({});
   const known = useUserProfile(github);
   const chatting = useChatName(chatsOnly);
   const profile = known ?? chatting;
   const problems = useSignInProblems();
   const name = profile === null ? 'Account' : profile.name ?? profile.login;
-  const go = (section: SettingsSection) => { menu.current?.hidePopover(); window.location.hash = settingsRoute(section); };
+  const go = (section: SettingsSection) => { setOpen(false); window.location.hash = settingsRoute(section); };
   return <>
     <button type="button" className={`app-sidebar__item account-button${open ? ' is-active' : ''}`}
       title={profile === null ? 'Account' : `${name} · Account`}
       aria-label={`${profile === null ? 'Account' : `${name}, account`}${problems.length > 0 ? ', needs you' : ''}`}
-      aria-expanded={open} aria-controls={id} aria-haspopup="dialog" popoverTarget={id}
+      aria-expanded={open} aria-controls={open ? id : undefined} aria-haspopup="dialog"
       onClick={event => {
         const rect = event.currentTarget.getBoundingClientRect();
         const left = Math.min(rect.right + 6, window.innerWidth - WIDTH - 12);
@@ -94,16 +95,16 @@ export function AccountButton({ github, chatsOnly = false, onSettings }: { githu
         setPosition(rect.bottom - 12 >= 360
           ? { left, bottom: Math.max(12, window.innerHeight - rect.bottom), maxHeight: rect.bottom - 12 }
           : { left, top: rect.top, maxHeight: window.innerHeight - rect.top - 12 });
+        setOpen(!open);
       }}>
       <span aria-hidden="true"><Photo profile={profile} size={22} />{problems.length > 0 && <i className="account-dot" />}</span>
       <span className="app-sidebar__label">{name}</span>
     </button>
-    <div ref={menu} id={id} popover="auto" role="dialog" aria-label="Account" className="account-menu" style={position}
-      onToggle={event => setOpen(event.currentTarget.matches(':popover-open'))}>
-      {open && <AccountMenu profile={profile} problems={problems} openSection={go}
-        onSettings={() => { menu.current?.hidePopover(); onSettings(); }}
-        onGuide={() => { menu.current?.hidePopover(); void read(() => window.bridge.openInAppBrowser(GUIDE)); }} />}
-    </div>
+    {open && <div ref={menu} id={id} popover="manual" role="dialog" aria-label="Account" className="account-menu slate-menu" data-soft="menu" style={position}>
+      <AccountMenu profile={profile} problems={problems} openSection={go}
+        onSettings={() => { setOpen(false); onSettings(); }}
+        onGuide={() => { setOpen(false); void read(() => window.bridge.openInAppBrowser(GUIDE)); }} />
+    </div>}
   </>;
 }
 
@@ -148,13 +149,13 @@ function AccountMenu({ profile, problems, openSection, onSettings, onGuide }: {
     return () => { current = false; };
   }, []);
   return <>
-    <button type="button" className="account-menu__item account-menu__me" onClick={() => openSection('profile')}>
+    <button type="button" className="slate-menu__item account-menu__me" onClick={() => openSection('profile')}>
       <Photo profile={profile} size={32} />
       <span className="account-menu__grow">
         <span className="account-menu__line">{profile === null ? 'Profile' : profile.name ?? profile.login}</span>
         <span className="account-menu__sub">{profile === null ? 'On this Mac' : `@${profile.login} · on this Mac`}</span>
       </span>
-      <ChevronRight size={14} aria-hidden="true" />
+      <ChevronRight aria-hidden="true" />
     </button>
     {problems.map(problem => (
       <div key={problem.key} className="account-menu__alert" role="status">
@@ -166,8 +167,8 @@ function AccountMenu({ profile, problems, openSection, onSettings, onGuide }: {
         </div>
       </div>
     ))}
-    <div className="account-menu__sep" />
-    <button type="button" className="account-menu__item account-menu__usage" onClick={() => openSection('usage')}>
+    <hr className="slate-menu__line" />
+    <button type="button" className="slate-menu__item account-menu__usage" onClick={() => openSection('usage')}>
       <span className="account-menu__head"><Gauge size={16} aria-hidden="true" /><span className="account-menu__grow">Usage</span>
         {checked !== null && <span className="account-menu__sub">Checked {new Date(checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}</span>
       {limits === null ? <span className="account-menu__sub">Reading plan limits…</span>
@@ -182,18 +183,18 @@ function AccountMenu({ profile, problems, openSection, onSettings, onGuide }: {
           </span>
         ))}
     </button>
-    <div className="account-menu__sep" />
-    <button type="button" className="account-menu__item" onClick={() => openSection('resources')}>
-      <Activity size={16} aria-hidden="true" /><span className="account-menu__grow">Resources</span>
-      {running > 0 && <span className="account-menu__sub">{running} {running === 1 ? 'task' : 'tasks'} running</span>}
+    <hr className="slate-menu__line" />
+    <button type="button" className="slate-menu__item" onClick={() => openSection('resources')}>
+      <Activity aria-hidden="true" /><span className="slate-menu__label">Resources</span>
+      {running > 0 && <span className="slate-menu__note">{running} {running === 1 ? 'task' : 'tasks'} running</span>}
     </button>
-    <button type="button" className="account-menu__item" onClick={onSettings}>
-      <Settings size={16} aria-hidden="true" /><span className="account-menu__grow">Settings</span><kbd className="account-menu__kbd">⌘,</kbd>
+    <button type="button" className="slate-menu__item" onClick={onSettings}>
+      <Settings aria-hidden="true" /><span className="slate-menu__label">Settings</span><span className="slate-menu__note">⌘,</span>
     </button>
-    <div className="account-menu__sep" />
-    <button type="button" className="account-menu__item" onClick={onGuide}>
-      <BookOpen size={16} aria-hidden="true" /><span className="account-menu__grow">Guide</span><ExternalLink size={14} aria-hidden="true" />
+    <hr className="slate-menu__line" />
+    <button type="button" className="slate-menu__item" onClick={onGuide}>
+      <BookOpen aria-hidden="true" /><span className="slate-menu__label">Guide</span><ExternalLink aria-hidden="true" />
     </button>
-    {version !== null && <div className="account-menu__version">Shifting {version}</div>}
+    {version !== null && <div className="slate-menu__about">Shifting {version}</div>}
   </>;
 }

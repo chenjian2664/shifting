@@ -20,7 +20,8 @@
 .slate-wnav-head[data-filtering] { padding-left: var(--space-2); }
 .slate-wnav-title { color: var(--muted-foreground); font-size: 13px; }
 .slate-wnav-q { min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
-.slate-wnav-tools { display: flex; gap: var(--space-0-5); margin-left: auto; }
+.slate-wnav-tools { position: relative; display: flex; gap: var(--space-0-5); margin-left: auto; }
+.slate-wnav-view { position: absolute; z-index: 50; top: calc(100% + var(--space-1)); right: 0; width: 200px; }
 .slate-wnav-filter { display: flex; min-width: 0; height: 30px; flex: 1; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border-radius: var(--radius-md);
   background: var(--sidebar-accent); color: var(--muted-foreground); }
 .slate-wnav-filter:focus-within { box-shadow: 0 0 0 var(--field-focus-halo) var(--ring); }
@@ -38,16 +39,6 @@
 .slate-wnav-list { display: grid; gap: var(--space-0-5); margin: var(--space-0-5) 0 0; padding: 0; list-style: none; }
 .slate-wnav[data-density='compact'] .slate-wnav-list { gap: 0; }
 .slate-wnav-empty { margin: var(--space-1-5) var(--space-2); color: var(--muted-foreground); font-size: 13px; }
-
-.slate-menu { z-index: 50; min-width: 200px; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground);
-  box-shadow: var(--shadow-lg); font: var(--menu-font); }
-.slate-menu-label { padding: var(--space-1-5) var(--space-2); font-weight: var(--font-weight-medium); }
-.slate-menu-item { position: relative; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-2) var(--space-1-5) var(--space-8); border-radius: var(--radius-sm);
-  outline: none; cursor: default; user-select: none; }
-.slate-menu-item[data-highlighted] { background: var(--accent); color: var(--accent-foreground); }
-.slate-menu-check { position: absolute; left: var(--space-2); display: flex; width: 14px; height: 14px; align-items: center; justify-content: center; }
-.slate-menu-check svg { width: 8px; height: 8px; fill: currentColor; }
-.slate-menu-sep { height: 1px; margin: var(--space-1) calc(-1 * var(--space-1)); background: var(--border); }
 
 .slate-witem { font-weight: var(--font-weight-regular); }
 .slate-witem-row { position: relative; container-type: inline-size; }

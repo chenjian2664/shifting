@@ -175,16 +175,12 @@
   color: var(--foreground);
 }
 
-.rule-history {
+.slate-menu.rule-history {
   position: fixed;
+  z-index: 95;
   width: 300px;
   padding: var(--space-1-5) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--popover);
-  box-shadow: var(--shadow-xl);
   font-size: var(--font-size-sm);
-  animation: atn-pop 100ms ease-out;
 }
 
 .rule-history__head {
@@ -1920,27 +1916,20 @@
 .task-pill.is-failed > svg { color: var(--destructive); }
 .task-pill__dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--foreground); }
 /* A pill's task under it: what it reported or asks, its newest steps, Stop, and a box for its next turn. */
-.task-pop {
+.slate-menu.task-pop {
   position: absolute;
   top: calc(100% + var(--space-2));
   right: 0;
   display: flex;
   width: 420px;
   max-height: calc(100vh - 64px);
-  box-sizing: border-box;
   flex-direction: column;
   gap: var(--space-2-5);
   overflow-y: auto;
   padding: var(--space-2) var(--space-3-5) var(--space-2-5);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  background: var(--popover);
-  box-shadow: var(--shadow-xl);
-  color: var(--foreground);
-  font-size: var(--ui-font-size);
 }
 .task-pop > :is(.small-card, .small-card__beside, .task-pop__steps) { padding-top: var(--space-2-5); border-top: 1px solid var(--border); }
-.task-pop.is-list { width: 360px; gap: 0; padding: var(--space-1-5); }
+.slate-menu.task-pop.is-list { width: 360px; gap: 0; padding: var(--space-1); }
 .task-pop__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The task and what it works on, each on a line, with its buttons at the first one's end. */
 .task-pop__head { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--space-2); line-height: 28px; }
@@ -1949,13 +1938,9 @@
 .task-pop__type { display: flex; color: var(--muted-foreground); }
 .task-pop__meta { display: flex; min-width: 0; grid-column: 2 / -1; align-items: center; overflow: hidden; color: var(--muted-foreground); font-size: 13px; line-height: 20px; white-space: pre; }
 .task-pop__meta > .assistant-card__subject { flex: none; margin-right: var(--space-1-5); }
-.task-pop__row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; width: 100%; min-height: 32px; align-items: center; column-gap: var(--space-2); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-md);
-  background: transparent; color: inherit; font: inherit; line-height: 20px; text-align: left; cursor: pointer; }
-.task-pop__row:hover { background: var(--hover); }
-.task-pop__row > svg, .task-pop__state { color: var(--muted-foreground); font-size: 13px; }
-.task-pop__row.is-waiting > :is(svg, .task-pop__state) { color: var(--warning-text); }
-.task-pop__row.is-done > svg { color: var(--success-text); }
-.task-pop__row.is-failed > svg { color: var(--destructive); }
+.task-pop > .is-waiting > :is(svg, .slate-menu__note) { color: var(--warning-text); }
+.task-pop > .is-done > svg { color: var(--success-text); }
+.task-pop > .is-failed > svg { color: var(--destructive); }
 .task-pop__steps ol { display: grid; gap: var(--space-0-5); margin: var(--space-1) 0 0; padding: 0; color: var(--muted-foreground); font-size: 13px; line-height: 24px; list-style: none; }
 .task-pop__steps li { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; column-gap: var(--space-2); }
 .task-pop__steps li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

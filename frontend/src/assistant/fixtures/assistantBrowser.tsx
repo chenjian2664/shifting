@@ -26,7 +26,7 @@ import { HOLD_MS, LINGER_MS } from '../../home/hold';
 import { forgetReminder } from '../../reviews/useReviews';
 import { AGENDA_CHANGED, useTodayAgenda, type TodayAgenda } from '../../home/useTodayAgenda';
 import '../../index.css';
-import { changeInput, controlTimers, element, press as pressOn, runScenarios, until, showPage } from '../../fixtures/harness';
+import { changeInput, closeMenu, controlTimers, element, press as pressOn, runScenarios, until, showPage } from '../../fixtures/harness';
 import type { WorkItemDto } from '../../workitems/contracts';
 import { previewTask } from '../../agents/fixtures/previewBridge';
 import { uploadLine } from '../../agents/pageBlocks';
@@ -560,8 +560,8 @@ async function followsTasksFromPills(): Promise<void> {
     assert(pills().length === 1 && pills()[0].classList.contains('is-waiting'), 'The count turns amber while one waits on the user');
     pills()[0].click();
     await settle();
-    const rows = [...dock.host.querySelectorAll<HTMLButtonElement>('.task-pop__row')];
-    assert(JSON.stringify(rows.map(row => row.querySelector('.task-pop__title')?.textContent)) === '["Expose snapshot id in metadata","Metadata cache","Retry commit on conflict"]',
+    const rows = [...dock.host.querySelectorAll<HTMLButtonElement>('.task-pop .slate-menu__item')];
+    assert(JSON.stringify(rows.map(row => row.querySelector('.slate-menu__label')?.textContent)) === '["Expose snapshot id in metadata","Metadata cache","Retry commit on conflict"]',
       `It lists work, what waits on the user, and an unread report, in Running's order; a read one is not listed: ${JSON.stringify(rows.map(row => row.textContent))}`);
     rows[0].click();
     await until(() => popover()?.querySelector('.task-pop__steps li') != null, 'The working task opens to its newest steps');
@@ -2071,21 +2071,22 @@ async function putsPeopleFirstInDecide(): Promise<void> {
     await settle();
     const more = element<HTMLElement>('.atn-menu', document, 'The menu opens');
     assert(more.textContent?.includes('Not interested') === true && more.textContent.includes('out for a year') && more.textContent.includes('Dismissuntil they ask again'), `Each says how long it lasts: ${more.textContent}`);
-    const action = element<HTMLElement>('.atn-menu__text', more, 'The action has a label');
-    const hint = element<HTMLElement>('.atn-menu__hint', more, 'The action has a hint');
+    const action = element<HTMLElement>('.slate-menu__label', more, 'The action has a label');
+    const hint = element<HTMLElement>('.slate-menu__note', more, 'The action has a hint');
     const actionStyle = getComputedStyle(action);
     const bodyStyle = getComputedStyle(document.body);
     assert(actionStyle.fontSize === bodyStyle.fontSize && actionStyle.fontWeight === bodyStyle.fontWeight
       && parseFloat(getComputedStyle(hint).fontSize) < parseFloat(actionStyle.fontSize), 'Menu actions use regular body text and smaller hints');
     assert(action.getBoundingClientRect().right <= hint.getBoundingClientRect().left && more.scrollWidth <= more.clientWidth,
       'The action and its hint both fit in the menu');
-    element<HTMLElement>('.atn-menu-catcher', document, 'A click beside the menu closes it').click();
+    closeMenu();
     await settle();
+    assert(document.querySelector('.atn-menu') === null, 'A press beside the menu closes it');
     buttonIn(card, 'Later')?.click();
     await settle();
-    const options = [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')].map(each => each.querySelector('.atn-menu__text')?.textContent);
+    const options = [...document.querySelectorAll<HTMLButtonElement>('.atn-menu .slate-menu__item')].map(each => each.querySelector('.slate-menu__label')?.textContent);
     assert(JSON.stringify(options) === JSON.stringify(['Tomorrow', 'Next push', 'Checks pass']), `Later offers tomorrow, the next push and the checks: ${JSON.stringify(options)}`);
-    document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')[0].click();
+    document.querySelectorAll<HTMLButtonElement>('.atn-menu .slate-menu__item')[0].click();
     await settle();
     const waiting = element<HTMLElement>('.upfront-pick[aria-label="Add metadata cache"]', fresh.host, 'The card stays while Later waits');
     assert(acting(waiting) === 'Setting aside until tomorrowUndo 5s' && buttonsOff(waiting) && barNote(fresh.host) === 'Setting aside until tomorrow' && fresh.held.length === 0,
@@ -2118,8 +2119,8 @@ async function holdsAgentCardsInDecide(): Promise<void> {
     later.click();
     await settle();
     const menu = element('.atn-menu');
-    const options = [...menu.querySelectorAll<HTMLButtonElement>('.atn-menu__item')];
-    const offered = options.map(option => option.querySelector('.atn-menu__text')?.textContent);
+    const options = [...menu.querySelectorAll<HTMLButtonElement>('.slate-menu__item')];
+    const offered = options.map(option => option.querySelector('.slate-menu__label')?.textContent);
     assert(menu.getAttribute('aria-label') === 'Show again' && JSON.stringify(offered) === JSON.stringify(labels),
       `Later offers the applicable options: ${JSON.stringify(offered)}`);
     options[labels.indexOf(choice)].click();
@@ -2313,7 +2314,7 @@ async function leadsWithWhatCanHelpFailingChecks(): Promise<void> {
 async function opensItsRule(card: HTMLElement): Promise<void> {
   element<HTMLButtonElement>('[aria-label="More"]', card, 'The card has its menu').click();
   await settle();
-  const choice = [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')].find(each => each.textContent?.includes('Why you see this'));
+  const choice = [...document.querySelectorAll<HTMLButtonElement>('.atn-menu .slate-menu__item')].find(each => each.textContent?.includes('Why you see this'));
   assert(choice !== undefined, 'The menu says why the card is here');
   choice?.click();
   await settle();
@@ -2337,7 +2338,7 @@ async function namesTheRuleBehindEachCard(): Promise<void> {
       && text.includes('What it didDrafted the reply below for you to edit and send') && text.includes('Your answerWaiting for you'), `The history says each step: ${text}`);
     assert(element<HTMLAnchorElement>('.rule-history__rules', history, 'It links to the rules').getAttribute('href') === '#/settings/agents/rules',
       'It opens Settings → Rules, where the rule is switched off');
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await settle();
     assert(document.querySelector('.rule-history') === null, 'Escape closes it');
   }
@@ -2351,7 +2352,7 @@ async function namesTheRuleBehindEachCard(): Promise<void> {
     element<HTMLButtonElement>('[aria-label="More"]', card, 'The card has its menu').click();
     await settle();
     assert(document.querySelector('.atn-menu')?.textContent?.includes('Why you see this') === false, 'The user’s own pull request came to the queue by itself');
-    element<HTMLElement>('.atn-menu-catcher', document.body, 'The menu closes on a click elsewhere').click();
+    closeMenu();
   }
   finally { own.dispose(); }
 
@@ -4455,8 +4456,8 @@ async function sendsThePickedAnswerAfterItsUndo(): Promise<void> {
       'Undo brings the pick’s buttons back and marks nothing');
     element<HTMLButtonElement>('.home-today__foot [aria-label="More"]', pick, 'Done and Less like this wait behind the pick’s “…”').click();
     await settle();
-    const more = [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')];
-    assert(JSON.stringify(more.map(each => each.querySelector('.atn-menu__text')?.textContent)) === '["Done","Less like this"]', `The “…” offers Done and Less like this: ${more.length}`);
+    const more = [...document.querySelectorAll<HTMLButtonElement>('.atn-menu .slate-menu__item')];
+    assert(JSON.stringify(more.map(each => each.querySelector('.slate-menu__label')?.textContent)) === '["Done","Less like this"]', `The “…” offers Done and Less like this: ${more.length}`);
     more[0].click();
     await settle();
     assert(pick.querySelector('.hold-status__label')?.textContent === `Marking done · ${title}` && view.marks.length === 0,
@@ -4572,7 +4573,7 @@ async function takesActionsBackNewestFirst(): Promise<void> {
     const dismissReview = async () => {
       element<HTMLButtonElement>('[aria-label="More"]', card(REVIEW), 'The review has a menu').click();
       await settle();
-      [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')].find(each => each.querySelector('.atn-menu__text')?.textContent === 'Dismiss')?.click();
+      [...document.querySelectorAll<HTMLButtonElement>('.atn-menu .slate-menu__item')].find(each => each.querySelector('.slate-menu__label')?.textContent === 'Dismiss')?.click();
       await settle();
     };
     await dismissReview();
@@ -4837,10 +4838,10 @@ async function listsUpdates(): Promise<void> {
     await settle();
     element<HTMLButtonElement>('.home-updates__row [aria-label="More for this update"]', card, 'Each update has its menu').click();
     await settle();
-    const offered = [...document.querySelectorAll('.atn-menu .atn-menu__text')].map(each => each.textContent);
+    const offered = [...document.querySelectorAll('.atn-menu .slate-menu__label')].map(each => each.textContent);
     assert(JSON.stringify(offered) === '["Pin to the sidebar","Snooze for an hour","Snooze until tomorrow","Snooze until next Monday"]',
       `It pins and snoozes, as Needs attention's rows did; a pull request offers no Start: ${JSON.stringify(offered)}`);
-    [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')][1].click();
+    [...document.querySelectorAll<HTMLButtonElement>('.atn-menu .slate-menu__item')][1].click();
     await settle();
     assert(texts().length === 5 && !texts().includes('sam approved “Read the end of the table log in parallel”'), `A snoozed update leaves: ${JSON.stringify(texts())}`);
     // Mark as read takes one update; a second marked before the first runs keeps both away, and both stay read.

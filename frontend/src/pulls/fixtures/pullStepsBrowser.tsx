@@ -162,15 +162,18 @@ export const MESSAGES: PullMessage[] = [
   { key: 'talk', conversation: 'talk-1', kind: 'talk', title: 'Uploads fail', who: 'you and the Assistant', how: 'ASKED', at: ago(31), address: '#/assistant/talk-1', place: null, answers: [] },
   { key: 'mail', conversation: 'MAIL:p1:t1', kind: 'mail', title: 'Upload limits for the demo', who: 'cleo', how: 'ASKED', at: ago(30), address: 'https://mail.google.com/mail/?authuser=dan%40demo.example#all/t1', place: null, answers: [] },
 ];
+/** The open menu, not one on its way out. */
+const menu = (): HTMLElement | null => document.querySelector<HTMLElement>('.atn-menu:not([data-leaving])');
 const inMenu = (label: string): HTMLButtonElement => {
-  const found = [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')].find(item => item.textContent?.trim() === label);
-  assert(found !== undefined, `The menu has ${label}: ${[...document.querySelectorAll('.atn-menu__item')].map(item => item.textContent).join(', ')}`);
+  const items = [...menu()?.querySelectorAll<HTMLButtonElement>('.slate-menu__item') ?? []];
+  const found = items.find(item => item.textContent?.trim() === label);
+  assert(found !== undefined, `The menu has ${label}: ${items.map(item => item.textContent).join(', ')}`);
   return found;
 };
 
 async function choose(shown: ReturnType<typeof showSteps>, label: string): Promise<HTMLFormElement> {
   button('Add a step', shown.section() ?? shown.host).click();
-  await until(() => document.querySelector('.atn-menu') !== null, 'The menu opens');
+  await until(() => menu() !== null, 'The menu opens');
   inMenu(label).click();
   await until(() => shown.host.querySelector('.pull-step__form') !== null, 'The form opens');
   return element<HTMLFormElement>('.pull-step__form', shown.host);
@@ -455,7 +458,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => shown.calls.length === 2, 'The mail opens');
         assert(JSON.stringify(shown.calls) === JSON.stringify([['slack', 'T1', 'C1', '1766600000.000100'], ['open', MESSAGES[3].address]]), `What opened: ${JSON.stringify(shown.calls)}`);
         button('Send a message', section() as HTMLElement).click();
-        await until(() => document.querySelector('.atn-menu') !== null, 'The menu opens');
+        await until(() => menu() !== null, 'The menu opens');
         inMenu('Tell someone in Slack').click();
         await until(() => (shown.host.querySelector<HTMLSelectElement>('.pull-step__form select')?.options.length ?? 0) === 4, 'The threads and the channels are there');
         const form = element<HTMLFormElement>('.pull-step__form', shown.host);

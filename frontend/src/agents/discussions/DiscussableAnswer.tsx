@@ -181,7 +181,12 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
   useEffect(() => {
     const dismiss = (event: KeyboardEvent): void => {
       // Alt+Enter is the keyboard route into the composer, printed once on the pill itself.
-      if (event.key === 'Escape') place(null);
+      if (event.key === 'Escape') {
+        if (offer === null || event.isComposing || event.defaultPrevented) return;
+        // Handled, so a card this conversation is in stays open.
+        event.preventDefault();
+        place(null);
+      }
       else if (event.key === 'Enter' && event.altKey) {
         setOffer(current => (current?.kind === 'ask' ? { ...current, kind: 'compose' } : current));
       }
@@ -200,7 +205,7 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
       document.removeEventListener('keydown', dismiss);
       document.removeEventListener('mouseup', released);
     };
-  }, [capture]);
+  }, [capture, offer]);
 
   const place = (next: Offer | null): void => {
     setMoved(null);

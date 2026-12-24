@@ -20,23 +20,16 @@
 .account-dot { position: absolute; top: calc(-1 * var(--space-0-5)); right: calc(-1 * var(--space-0-5)); width: 9px; height: 9px; border-radius: var(--radius-full); background: var(--warning); box-shadow: 0 0 0 2px var(--sidebar); }
 
 /* The menu beside it: who you are, a look at plan limits, then where to go. */
-.account-menu { position: fixed; top: auto; right: auto; margin: 0; box-sizing: border-box; width: 292px; padding: var(--space-1); overflow: auto;
-  border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--popover); color: var(--popover-foreground);
-  box-shadow: var(--shadow-lg); font: var(--ui-font-size)/20px var(--font-sans); }
+.account-menu { position: fixed; top: auto; right: auto; margin: 0; width: 292px; overflow: auto; }
 .account-menu *, .account-menu *::before { box-sizing: border-box; }
-.account-menu__item { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 32px; padding: var(--space-1-5) var(--space-2); border: 0; border-radius: var(--radius-md);
-  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.account-menu__item:hover { background: var(--accent); }
-.account-menu__item > svg, .account-menu__head > svg { flex: none; color: var(--muted-foreground); }
-.account-menu__me { gap: var(--space-2-5); padding: var(--space-2); }
+.account-menu__head > svg { flex: none; color: var(--muted-foreground); }
+.slate-menu__item.account-menu__me { gap: var(--space-2-5); padding: var(--space-2); }
 .account-menu__grow { display: flex; flex: 1; min-width: 0; flex-direction: column; }
 .account-menu__line, .account-menu__cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-menu__sub { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .account-menu__grow > .account-menu__sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account-menu__sep { height: 1px; flex: none; margin: var(--space-1) calc(-1 * var(--space-1)); background: var(--border); }
-.account-menu__kbd { min-width: 20px; padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--muted); color: var(--muted-foreground); font: var(--font-size-sm)/20px var(--font-sans); text-align: center; }
 
-.account-menu__usage { flex-direction: column; align-items: stretch; gap: var(--space-2-5); padding: var(--space-2) var(--space-2) var(--space-2-5); }
+.slate-menu__item.account-menu__usage { flex-direction: column; align-items: stretch; gap: var(--space-2-5); padding: var(--space-2) var(--space-2) var(--space-2-5); }
 .account-menu__head { display: flex; align-items: center; gap: var(--space-2); }
 .account-menu__limit { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: var(--space-1-5) var(--space-2); }
 .account-menu__bar { grid-column: 2 / 4; height: 4px; overflow: hidden; border-radius: var(--radius-full); background: var(--muted); }
@@ -54,4 +47,3 @@
 .account-menu button.account-menu__fix { align-self: flex-start; height: 28px; margin-top: var(--space-2); padding: 0 var(--space-2-5); border: 1px solid var(--border); border-radius: var(--radius-md);
   background: var(--background); color: var(--foreground); font: inherit; font-weight: 500; cursor: pointer; }
 .account-menu button.account-menu__fix:hover { background: var(--accent); }
-.account-menu__version { padding: var(--space-1-5) var(--space-2) var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }

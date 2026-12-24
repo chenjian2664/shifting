@@ -302,7 +302,7 @@ export async function run(): Promise<{ name: string }[]> {
     window.location.hash = '#/workspaces/workspace/commits';
     await until(() => document.querySelector('[aria-label="Workspace navigation"]') !== null, 'The workspace reopens');
     element<HTMLButtonElement>('#browser-rail .account-button').click();
-    const settingsItem = () => [...document.querySelectorAll<HTMLButtonElement>('.account-menu:popover-open .account-menu__item')]
+    const settingsItem = () => [...document.querySelectorAll<HTMLButtonElement>('.account-menu:popover-open .slate-menu__item')]
       .find(item => item.textContent?.startsWith('Settings'));
     await until(() => settingsItem() !== undefined, 'Your photo opens your menu, with Settings in it');
     settingsItem()?.click();

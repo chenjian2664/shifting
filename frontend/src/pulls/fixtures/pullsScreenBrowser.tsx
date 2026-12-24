@@ -43,7 +43,7 @@ import { reviewDraftFixture, reviewFixture } from '../agent-review/fixtures/revi
 import '../../css/base.css';
 import '../../css/assistant.css';
 import '../../css/tailwind.css';
-import { assert, changeInput, closeMenu, controlTimers, element as fixtureElement, headerChoice, settle, showPage, textButton, until } from '../../fixtures/harness';
+import { assert, changeInput, closeMenu, controlTimers, element as fixtureElement, headerChoice, press, settle, showPage, textButton, until } from '../../fixtures/harness';
 import { loadHandled } from '../../home/attention';
 import { setCached } from '../../dataCache';
 import { ZOOM_REFERENCE } from '../../githubReference';
@@ -270,6 +270,15 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
       && host.querySelector('.zoom-scrim') !== null, 'Zoom must open a card over the list, not cover the window');
     assert(host.querySelector('.pull-detail.zoom-card .attention-visit-status') === null, 'The zoom header must omit the visit label');
     const zoomed = fixtureElement('.pull-detail.zoom-card', host);
+    press(fixtureElement<HTMLButtonElement>('.work-head [aria-label="More"]', zoomed), 'keys'); await settle();
+    assert(document.activeElement?.matches('.atn-menu [data-lit]') === true, 'A key opens the card\'s menu on its first row');
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+    assert(document.querySelector('.atn-menu') === null && host.querySelector('.pull-detail.zoom-card') === zoomed && document.activeElement?.ariaLabel === 'More',
+      'Escape puts the menu away, not the card behind it');
+    press(fixtureElement<HTMLButtonElement>('.work-head [aria-label="More"]', zoomed)); await settle();
+    const pressBeside = () => fixtureElement('.zoom-scrim', host).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+    assert(!pressBeside(), 'A press beside the card is the open menu\'s'); await settle();
+    assert(document.querySelector('.atn-menu') === null && pressBeside(), 'which it closes, and the next press is the card\'s');
     const submitSelector = '.work-head__tools button[aria-label="Submit review, 1 pending review comment"]';
     const submit = fixtureElement<HTMLButtonElement>(submitSelector, zoomed, 'The header must offer the staged review');
     view('Summary', zoomed).click(); await settle();
@@ -1766,8 +1775,8 @@ export async function runAssignedPrActions(): Promise<string> {
       workspaceId={workspaceId} loading={false} contextError={null} existingTask={existingTask} review={existing} onRetryContext={() => {}}
       onOpen={target => { route = target.kind === 'task' ? `task/${target.taskId}` : target.kind === 'review' ? `review/${target.reviewId}` : target.kind; }} /><Said /></>));
   };
-  const menuItem = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')]
-    .find(item => item.querySelector('.atn-menu__text')?.textContent === name);
+  const menuItem = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('.atn-menu .slate-menu__item')]
+    .find(item => item.querySelector('.slate-menu__label')?.textContent === name);
   const button = (name: string): HTMLButtonElement => {
     if (menuItem(name) === undefined) flushSync(() => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click());
     const item = menuItem(name);
@@ -2270,7 +2279,7 @@ export async function runTitleEdit(): Promise<string> {
       'A late save must not affect another PR');
     detail = { ...detail, viewerCanWrite: false }; render();
     await headerChoice('Copy link', host);
-    assert(![...document.querySelectorAll('.atn-menu__text')].some(text => text.textContent === 'Edit title'), 'Another author requires write permission');
+    assert(![...document.querySelectorAll('.atn-menu .slate-menu__label')].some(text => text.textContent === 'Edit title'), 'Another author requires write permission');
     closeMenu();
     return 'Inline title edits preserve drafts and scope writes to the selected PR';
   }

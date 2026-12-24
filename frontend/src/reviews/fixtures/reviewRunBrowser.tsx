@@ -51,7 +51,7 @@ const notes = () => rows().map(each => [...each.querySelectorAll('.slate-witem-m
 const at = (number: number) => window.location.hash.endsWith(`/${number}`) && text('.work-heading .work-head__number') === `#${number}`;
 const steps = () => text('.rv-steps > span');
 const submit = () => element<HTMLButtonElement>('.pr-review-sheet button.is-primary, .pr-review-sheet__footer .is-primary');
-const menu = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')].find(each => text('.atn-menu__text', each) === label);
+const menu = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.atn-menu:not([data-leaving]) .slate-menu__item')].find(each => text('.slate-menu__label', each) === label);
 
 async function choose(label: string): Promise<void> {
   element<HTMLButtonElement>('.rv-later').click();

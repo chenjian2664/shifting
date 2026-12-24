@@ -94,7 +94,7 @@ export async function run(): Promise<ScenarioResult[]> {
     }],
     ['opens Profile, Resources, Settings and the guide', async () => {
       const follow = async (selector: (menu: HTMLElement) => HTMLButtonElement) => { selector(await openMenu()).click(); await settle(); };
-      const item = (label: string) => (menu: HTMLElement) => [...menu.querySelectorAll<HTMLButtonElement>('.account-menu__item')]
+      const item = (label: string) => (menu: HTMLElement) => [...menu.querySelectorAll<HTMLButtonElement>('.slate-menu__item')]
         .find(button => button.textContent?.startsWith(label)) ?? (() => { throw new Error(`Missing ${label}`); })();
       await follow(menu => element<HTMLButtonElement>('.account-menu__me', menu));
       assert(hash() === '#/settings/account/profile', 'Your name opens Profile');

@@ -169,7 +169,7 @@ export function Tasks({ work }: { work: Pick<PullWork, 'tasks' | 'start' | 'note
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const { tasks, start, notes } = work;
   return <DetailSection title="Task" tools={tasks.length > 0 && start.length > 0 && <DetailTool label="Start a task" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null}
-    onClick={event => setMenu(event.currentTarget.getBoundingClientRect())} />}>
+    onClick={event => setMenu(menu === null ? event.currentTarget.getBoundingClientRect() : null)} />}>
     {tasks.map(task => {
       const Icon = task.end === undefined ? TASK_ICONS[task.kind] : ListChecks;
       return <button key={task.kind} type="button" className={`pull-details__row${task.end === undefined ? '' : ' is-tall'}`} aria-current={task.open || undefined} title={task.title} onClick={task.onOpen}>

@@ -14,8 +14,9 @@
 
 import { SettingsCard } from '@shifting/ui/settings';
 import { Button } from '@shifting/ui/slate';
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { Check, Copy, Ellipsis, MessageSquare, Ticket, Trash2, UserCheck } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { MOST_CODES, type RemoteInviteCode, type RemoteInviteCodes, type RemotePeople } from '../contracts';
 import { useRemoteHost, type RemoteRowMenu } from './host';
 import { AskDialog, Foot, Outline, Pill, Primary, Section, Tile, TileRow, ago, day, icon } from './parts';
@@ -45,8 +46,7 @@ export function InviteCodes({ server, host, codes, people, chatsAs, now, busy, e
   const [usedShown, setUsedShown] = useState(codes.used <= FEW);
   /** The code whose invite was just copied, which shows what to paste until it's clicked away. */
   const [given, setGiven] = useState<string | null>(null);
-  const popup = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (given !== null) popup.current?.showPopover(); }, [given]);
+  const dismiss = usePopoverDismiss(() => setGiven(null), true);
   const { left, used, newest } = codes;
   const shown = newest.filter(code => usedShown || code.usedBy === undefined);
   const give = ({ code }: RemoteInviteCode, text: string, what: string | null) => copied(text, what).then(done => {
@@ -79,7 +79,7 @@ export function InviteCodes({ server, host, codes, people, chatsAs, now, busy, e
               <Outline label={taken ? undefined : `Copy invite with ${code.code}`} onClick={() => void give(code, inviteText(server, host, code.code), null).then(done => { if (done) setGiven(code.code); })}>
                 {taken ? <><Check size={14} aria-hidden="true" />Copied</> : <><Copy size={14} aria-hidden="true" />Copy invite</>}
               </Outline>
-              {taken && <div ref={popup} popover="auto" role="status" className="remote-copied__what" onToggle={event => { if (event.newState === 'closed') setGiven(null); }}>
+              {taken && <div ref={dismiss} popover="manual" role="status" className="remote-copied__what slate-menu" data-soft="popover">
                 <p>{inviteText(server, host, '')}<span className="remote-invite-code">{code.code}</span></p>
                 <p className="remote-quiet">This is what you paste to your friend. The address is the same for everyone, and the code isn’t in it.</p>
               </div>}

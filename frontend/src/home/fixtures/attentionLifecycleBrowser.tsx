@@ -50,7 +50,7 @@ function item(number: number): AttentionItem {
 function button(host: ParentNode, label: string): HTMLButtonElement {
   const found = [...host.querySelectorAll<HTMLButtonElement>('button')]
     .find(candidate => candidate.getAttribute('aria-label') === label || candidate.textContent?.trim() === label
-      || candidate.querySelector('.atn-menu__text')?.textContent === label);
+      || candidate.querySelector('.slate-menu__label')?.textContent === label);
   assert(found !== undefined, `Missing button: ${label}`);
   return found;
 }
@@ -372,6 +372,8 @@ async function snoozing(): Promise<void> {
     await settle();
     button(f.host, 'Snooze #44').click(); await settle();
     assert(!document.querySelector('.atn-menu')?.textContent?.includes('Until new activity'), 'Snooze must offer only a timed return');
+    const held = (at: Element) => !at.dispatchEvent(new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true }));
+    assert(held(f.host) && !held(element('.atn-menu')), 'The page stays still under the menu, which has its own scroll');
     button(document, '1 hour').click(); await settle();
     assert(f.cards().length === 1 && loadHandled()[original.key]?.kind === 'snooze', 'Snooze action must hide only its own card');
     // The reminders wait an hour while the item changes and is read, so a slow machine can't reach their time before the checks that

@@ -12,13 +12,14 @@
  * limitations under the License.
  */
 import { moveTab } from '../tabNavigation';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { plural } from '@shifting/ui/displayText';
+import { useMenu } from '@shifting/ui/useMenu';
 import { AlarmClock, CalendarDays, Check, ChevronDown, ChevronUp, Clock, EyeOff, LoaderCircle, Sun, Undo2, X, type LucideIcon } from 'lucide-react';
 import Toast from '../Toast';
 import Avatar from '../Avatar';
-import { anchorPanel } from '../ReferenceCard';
+import { anchorPanel, useStillPage } from '../ReferenceCard';
 import { CardAge, ItemRow, SourceIcon } from '../cards/Card';
 import AttentionRow from './AttentionRow';
 import { pullRequestIsMine } from '../pulls/model';
@@ -393,13 +394,15 @@ export const SNOOZE_OPTIONS: { id: SnoozeId; label: string; icon: ReactNode }[] 
   { id: 'monday', label: 'Next Monday', icon: <CalendarDays /> },
 ];
 
-/** The snooze choices, under the button that asked for them; a click anywhere else closes them. */
+/** The snooze choices, under the button that asked for them. */
 export function SnoozeMenu({ anchor, onPick, onClose }: { anchor: DOMRect; onPick: (option: typeof SNOOZE_OPTIONS[number]) => void; onClose: () => void }) {
   return <ChoiceMenu anchor={anchor} label="Snooze until" options={SNOOZE_OPTIONS} hint={option => snoozeHint(option.id, Date.now())} onPick={onPick} onClose={onClose} />;
 }
 
-/** A few labelled choices under the button that asked for them, such as when to snooze; a click anywhere else closes them. */
-/** `section` heads the choices under it; `title` says more on hover, such as why one is off. */
+/**
+ * A few labelled choices under the button that asked for them, such as when to snooze. `section` heads the choices under it; `title` says more
+ * on hover, such as why one is off.
+ */
 export function ChoiceMenu<T extends { id: string; label: string; icon: ReactNode; disabled?: boolean; section?: string; title?: string }>({ anchor, label, options, hint, onPick, onClose }: {
   anchor: DOMRect;
   label: string;
@@ -408,28 +411,30 @@ export function ChoiceMenu<T extends { id: string; label: string; icon: ReactNod
   onPick: (option: T) => void;
   onClose: () => void;
 }) {
-  const menu = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), menu = useMenu<HTMLDivElement>(onClose);
+  const ref = useCallback((host: HTMLDivElement) => { box.current = host; return menu(host); }, [menu]);
+  useStillPage('.atn-menu');
   useLayoutEffect(() => {
-    const panel = menu.current;
+    const panel = box.current;
     if (!panel) return;
     const { offsetWidth: width, offsetHeight: height } = panel;
     const { left, top } = anchorPanel(anchor, width, height, anchor.right - width);
     panel.style.left = `${left}px`;
     panel.style.top = `${top}px`;
+    panel.dataset.from = top < anchor.top ? 'bottom right' : 'top right';
   }, [anchor, options]);
 
   return createPortal(
-    <div className="atn-menu-catcher" onClick={onClose}>
-      <div ref={menu} className="atn-menu" role="group" aria-label={label} onClick={event => event.stopPropagation()}>
-        {options.map((option, index) => <Fragment key={option.id}>
-          {option.section !== undefined && option.section !== options[index - 1]?.section && <div className="atn-menu__section">{option.section}</div>}
-          <button className="atn-menu__item" type="button" title={option.title} disabled={option.disabled} onClick={() => onPick(option)}>
-            <span className="atn-menu__icon" aria-hidden="true">{option.icon}</span>
-            <span className="atn-menu__text">{option.label}</span>
-            {hint !== undefined && <span className="atn-menu__hint">{hint(option)}</span>}
-          </button>
-        </Fragment>)}
-      </div>
+    <div ref={ref} className="atn-menu slate-menu" data-soft="menu" role="menu" aria-label={label} onClick={event => event.stopPropagation()}>
+      {options.map((option, index) => <Fragment key={option.id}>
+        {option.section !== undefined && option.section !== options[index - 1]?.section && <>
+          {index > 0 && <hr className="slate-menu__line" />}<div className="slate-menu__heading">{option.section}</div></>}
+        <button className="slate-menu__item" type="button" role="menuitem" title={option.title} disabled={option.disabled} onClick={() => onPick(option)}>
+          <span className="slate-menu__icon" aria-hidden="true">{option.icon}</span>
+          <span className="slate-menu__label">{option.label}</span>
+          {hint !== undefined && <span className="slate-menu__note">{hint(option)}</span>}
+        </button>
+      </Fragment>)}
     </div>,
     document.body,
   );

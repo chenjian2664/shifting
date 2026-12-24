@@ -16,10 +16,10 @@
 // Ported from the design system's bundle with the same class names and markup.
 import { useEffect, useId, useRef, useState, type CSSProperties, type FocusEventHandler, type KeyboardEventHandler, type MouseEvent, type ReactNode } from 'react';
 import { cn } from 'cn';
-import { DropdownMenu } from 'radix-ui';
-import { ArrowRight, ArrowUpRight, ChevronDown, Circle, CircleCheck, CircleDot, CodeXml, Ellipsis, Eye, FileText, Flag, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest,
+import { ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, CircleDot, CodeXml, Ellipsis, Eye, FileText, Flag, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest,
   GitPullRequestClosed, GitPullRequestDraft, Hash, Link as LinkIcon, ListChecks, ListFilter, Mail, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, TriangleAlert, User,
   Wrench, X, type LucideIcon } from 'lucide-react';
+import { useMenu } from '../useMenu';
 import { Button } from './button';
 import { Spinner } from './spinner';
 import './activity.css';
@@ -203,7 +203,7 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
         <WorkStatus status={dot === null ? item.status : null} checks={item.checks} />
       </RowLink>
       {dot !== null && <UrgentDot urgent={dot} onSelect={onSelect} onSelectTask={onSelectTask} />}
-      {onMore && <button type="button" className="slate-witem-more" aria-label={`More actions for ${item.title}`} onClick={event => onMore(item, event)}><Ellipsis /></button>}
+      {onMore && <button type="button" className="slate-witem-more" aria-label={`More actions for ${item.title}`} aria-haspopup="menu" onClick={event => onMore(item, event)}><Ellipsis /></button>}
       {chips.length > 0 && <span className="slate-wchips">{chips.map((task, index) => <TaskChip key={task.id ?? index} task={task} count={count} onSelect={onSelectTask} />)}</span>}
     </div>
     {children.length > 0 && <ul className="slate-witem-kids" aria-label="Sub-tasks">{children.map(child => <WorkItem key={child.id} item={child} density={density} nested
@@ -224,12 +224,6 @@ function matches(item: WorkItemData, query: string) {
 }
 type Group = { id: string; title: string; repo?: Repo; items: WorkItemData[] };
 
-function MenuRadio({ value, children }: { value: string; children: ReactNode }) {
-  return <DropdownMenu.RadioItem value={value} className="slate-menu-item">
-    <span className="slate-menu-check"><DropdownMenu.ItemIndicator><Circle /></DropdownMenu.ItemIndicator></span>{children}
-  </DropdownMenu.RadioItem>;
-}
-
 /** The left nav's work: a quiet header with filter and view tucked into icons, then groups by the chosen mode. `/` opens the filter. */
 export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 'sections', onModeChange, density: chosenDensity, defaultDensity = 'detailed', onDensityChange,
   filter, onFilterChange, onSelect, onSelectTask, onMore, title, globalShortcut = true, 'aria-label': label, className, style }: {
@@ -245,6 +239,8 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
   const [ownDensity, setOwnDensity] = useState(defaultDensity);
   const density = chosenDensity ?? ownDensity;
   const setDensity = (next: Density) => { setOwnDensity(next); onDensityChange?.(next); };
+  const [viewing, setViewing] = useState(false);
+  const viewMenu = useMenu(() => setViewing(false), true);
   const [filtering, setFiltering] = useState(false);
   const [ownQuery, setOwnQuery] = useState('');
   const query = filter ?? ownQuery;
@@ -288,22 +284,18 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
   groups = groups.filter(group => group.items.length > 0);
 
   const close = () => { setQuery(''); setFiltering(false); };
-  const view = <DropdownMenu.Root>
-    <DropdownMenu.Trigger asChild><Button variant="ghost" size="icon-sm" aria-label="View options"><SlidersHorizontal /></Button></DropdownMenu.Trigger>
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content align="end" sideOffset={4} className="slate-menu">
-        <DropdownMenu.Label className="slate-menu-label">Group by</DropdownMenu.Label>
-        <DropdownMenu.RadioGroup value={mode} onValueChange={value => { const next = MODES.find(([key]) => key === value); if (next !== undefined) setMode(next[0]); }}>
-          {MODES.map(([key, name]) => <MenuRadio key={key} value={key}>{name}</MenuRadio>)}
-        </DropdownMenu.RadioGroup>
-        <DropdownMenu.Separator className="slate-menu-sep" />
-        <DropdownMenu.Label className="slate-menu-label">Density</DropdownMenu.Label>
-        <DropdownMenu.RadioGroup value={density} onValueChange={value => setDensity(value === 'compact' ? 'compact' : 'detailed')}>
-          <MenuRadio value="detailed">Detailed</MenuRadio><MenuRadio value="compact">Compact</MenuRadio>
-        </DropdownMenu.RadioGroup>
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  </DropdownMenu.Root>;
+  const choice = (name: string, chosen: boolean, pick: () => void) => <button key={name} type="button" role="menuitemradio" aria-checked={chosen} className="slate-menu__item"
+    onClick={() => { setViewing(false); pick(); }}><span className="slate-menu__check">{chosen && <Check aria-hidden="true" />}</span>{name}</button>;
+  const view = <>
+    <Button variant="ghost" size="icon-sm" aria-label="View options" aria-haspopup="menu" aria-expanded={viewing} onClick={() => setViewing(!viewing)}><SlidersHorizontal /></Button>
+    {viewing && <div ref={viewMenu} className="slate-wnav-view slate-menu" data-soft="menu" role="menu" aria-label="View options">
+      <div className="slate-menu__heading">Group by</div>
+      {MODES.map(([key, name]) => choice(name, mode === key, () => setMode(key)))}
+      <hr className="slate-menu__line" />
+      <div className="slate-menu__heading">Density</div>
+      {choice('Detailed', density === 'detailed', () => setDensity('detailed'))}{choice('Compact', density === 'compact', () => setDensity('compact'))}
+    </div>}
+  </>;
   const head = filtering
     ? <div className="slate-wnav-head" data-filtering="">
       <label className="slate-wnav-filter"><ListFilter />

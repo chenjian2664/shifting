@@ -173,13 +173,13 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
     window.dispatchEvent(new MouseEvent('mousemove', { clientX: start + 500 }));
     window.dispatchEvent(new MouseEvent('mouseup')); await settle();
     const pane = host.querySelector<HTMLElement>('.agt-panel');
-    const metadata = host.querySelector<HTMLDetailsElement>('.wb-changes__details');
+    const metadata = host.querySelector<HTMLButtonElement>('.wb-changes__details > button');
     assert(pane !== null && metadata !== null, 'The narrow panel must retain revision metadata');
-    metadata.open = true; await settle();
-    const bounds = metadata.querySelector('.wb-changes__details-body')?.getBoundingClientRect();
+    metadata.click(); await settle();
+    const bounds = host.querySelector('.wb-changes__details-body')?.getBoundingClientRect();
     assert(bounds !== undefined && bounds.width > 100 && bounds.left >= pane.getBoundingClientRect().left
       && bounds.right <= pane.getBoundingClientRect().right, 'Revision details must fit the narrow panel');
-    metadata.open = false;
+    metadata.click();
     if (!keepMounted) {
       const localReads = requests.length;
       flushSync(() => linkPullRequest()); await settle();

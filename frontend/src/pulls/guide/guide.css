@@ -215,15 +215,13 @@
 .pg-mark:is(:hover, [aria-current]) i { background: var(--foreground); }
 .pg-mark[aria-current] i { transform: scale(1.35); }
 .pg-language { anchor-name: --pg-language; }
-.pg .pg-language:has(+ :popover-open) { background: var(--hover); color: var(--foreground); }
-.pg-narration {
+.pg .pg-language[aria-expanded="true"] { background: var(--hover); color: var(--foreground); }
+.slate-menu.pg-narration {
+  display: grid; gap: var(--space-3);
   position: fixed; position-anchor: --pg-language; margin: 0; inset: auto; bottom: anchor(--pg-controls top);
   left: clamp(var(--space-2), calc(anchor(right) - 280px), calc(100vw - 288px));
   width: min(280px, 95vw); max-height: calc(100vh - 96px); padding: var(--card-pad-y) var(--space-4);
-  color: var(--popover-foreground); background: var(--popover); border: 1px solid var(--border);
-  border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); font: var(--control-font);
 }
-.pg-narration:popover-open { display: grid; gap: var(--space-3); }
 .pg-narration label { display: grid; gap: var(--space-1); font: var(--action-font); }
 .pg-narration select {
   width: 100%; min-width: 0; padding-inline: var(--space-2); height: var(--control-height); font: var(--control-font);

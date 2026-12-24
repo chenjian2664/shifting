@@ -130,10 +130,10 @@ export async function runScenarios(
 export async function headerChoice(label: string, root: ParentNode = document): Promise<HTMLButtonElement> {
   const heads = [...root.querySelectorAll<HTMLElement>('.work-head, .task-bar')].filter(candidate => candidate.offsetHeight > 0);
   assert(heads.length > 0, 'The page has no header');
-  const choice = () => [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')].find(item => item.querySelector('.atn-menu__text')?.textContent === label);
+  const choice = () => [...document.querySelectorAll<HTMLButtonElement>('.atn-menu:not([data-leaving]) .slate-menu__item')].find(item => item.querySelector('.slate-menu__label')?.textContent === label);
   for (const head of heads) {
     if (choice() !== undefined) break;
-    document.querySelector<HTMLElement>('.atn-menu-catcher')?.click();
+    closeMenu();
     await settle();
     head.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click();
     await settle();
@@ -154,4 +154,4 @@ export function press(target: HTMLElement, by: 'pointer' | 'keys' = 'pointer'): 
 export const arrived = async (box: Element): Promise<void> => { await Promise.allSettled(box.getAnimations().map(each => each.finished)); };
 
 /** Closes a menu by pressing outside it. */
-export const closeMenu = (): void => element<HTMLElement>('.atn-menu-catcher').click();
+export const closeMenu = (): void => { document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); };

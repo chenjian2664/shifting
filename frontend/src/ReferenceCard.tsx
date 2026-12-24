@@ -126,6 +126,15 @@ export function anchorPanel(
   };
 }
 
+/** Holds the page still under a panel placed where its button was when it opened: the wheel scrolls only the panel itself. */
+export function useStillPage(panel: string): void {
+  useEffect(() => {
+    const hold = (event: WheelEvent) => { if (!(event.target instanceof Element && event.target.closest(panel) !== null)) event.preventDefault(); };
+    window.addEventListener('wheel', hold, { capture: true, passive: false });
+    return () => window.removeEventListener('wheel', hold, { capture: true });
+  }, [panel]);
+}
+
 /** A moved card may leave at most half its width past the right edge and 30% of its height past the bottom. */
 export function clampCardOrigin(
   left: number,
@@ -255,10 +264,10 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
   useLayoutEffect(() => {
     if (anchor === null || card.current === null) return;
     const element = card.current;
+    // Its whole size, not what is drawn of it while it arrives.
     const measure = () => {
-      const rect = element.getBoundingClientRect();
-      setWidth(rect.width);
-      setHeight(rect.height);
+      setWidth(element.offsetWidth);
+      setHeight(element.offsetHeight);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -337,10 +346,11 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
   const github = item.type === 'pr' || item.type === 'issue';
   const url = item.url === undefined ? referenceUrl(item) : item.url;
   const byline = item.byline ?? defaultByline(item);
+  const place = anchorPanel(anchor, width, height, anchor.left + 40);
   const style: CSSProperties = {
     // No taller than the roomier side of the anchor past anchorPanel's gap and margin, so the card never covers its row.
     maxHeight: Math.min(CARD_MAX_HEIGHT, Math.max(window.innerHeight - anchor.bottom, anchor.top) - 16),
-    ...anchorPanel(anchor, width, height, anchor.left + 40),
+    ...place,
     ...moved,
     ...sized,
   };
@@ -349,7 +359,9 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
     <div
       ref={card}
       id={id}
-      className="ref-card"
+      className="ref-card slate-menu"
+      data-soft="popover"
+      data-from={place.top < anchor.top ? 'bottom left' : 'top left'}
       style={style}
       role="dialog"
       aria-label={`${KINDS[item.type]} preview`}

@@ -14,7 +14,7 @@
 
 import type { RemoteAccount, RemoteGitHubUser, RemoteInvitation, RemoteInviteCodes, RemotePeople, RemoteServerJoin, RemoteServerStatus } from '@shifting/remote/contracts';
 import { createRoot, type Root } from 'react-dom/client';
-import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, closeMenu, element, runScenarios, settle, until } from '../../fixtures/harness';
 import type { Bridge } from '../../types';
 import TurnOnChat from '../../chat/TurnOnChat';
 import Said from '../../said';
@@ -730,8 +730,12 @@ export async function run() {
         `It shows what was copied: ${pasted()?.innerText}`);
       button('Copy invite', row(CODES[1])).click();
       await until(() => pasted()?.innerText.includes(CODES[1]) === true && copied.at(-1) === invite(CODES[1]), 'Another one shows in its place');
-      pasted()?.hidePopover();
-      await until(() => !has('Copied') && pasted() === null, 'Closed, its button copies again');
+      closeMenu();
+      await until(() => !has('Copied') && pasted() === null, 'A press beside it closes it, and its button copies again');
+      button('Copy invite', row(CODES[1])).click();
+      await until(() => pasted() !== null, 'Copied again, it shows again');
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await until(() => !has('Copied') && pasted() === null, 'So does Escape');
       // One nobody has goes at once; one someone has asks first.
       const menu = () => [...document.querySelectorAll<HTMLElement>('[role="menu"]')].find(one => one.matches(':popover-open'));
       button(`More for ${CODES[1]}`).click();

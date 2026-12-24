@@ -133,6 +133,24 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   await clear();
 
   await clear();
+  await scenario('takes an Escape only for what it has open, so the card around it stays', async () => {
+    const escape = async (): Promise<boolean> => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      document.dispatchEvent(event);
+      await settle();
+      return event.defaultPrevented;
+    };
+    assert(!await escape(), 'With nothing open the key is for what is around it');
+    select('falls back to any', false);
+    release(document.body);
+    await settle();
+    pill()?.click();
+    await settle();
+    assert(document.querySelector('.agt-disc-pop') !== null, 'The inline composer did not open');
+    assert(await escape() && document.querySelector('.agt-disc-pop') === null, 'The key closes the composer and goes no further');
+  }, results);
+  await clear();
+
   await scenario('keeps the pill inside the answer when the passage is on its first line', async () => {
     select('It resolves', false);
     release(document.body);

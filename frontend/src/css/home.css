@@ -405,69 +405,14 @@
 }
 
 /* ── Card action menus ───────────────────────────────────────── */
-.atn-menu-catcher {
-  position: fixed;
-  inset: 0;
-  z-index: 95;
-}
-
 .atn-menu {
   position: fixed;
-  box-sizing: border-box;
+  z-index: 95;
   width: max-content;
   min-width: min(224px, 100vw - 24px);
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 20px);
   overflow: auto;
-  background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  padding: var(--space-1);
-  animation: atn-pop 100ms ease-out;
-}
-
-.atn-menu__section { padding: var(--space-1-5) var(--space-2) var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.atn-menu__section:not(:first-child) { margin-top: var(--space-1); border-top: 1px solid var(--border); }
-.atn-menu__item {
-  display: flex;
-  width: 100%;
-  min-height: 32px;
-  align-items: center;
-  text-align: left;
-  gap: var(--space-2);
-  border: none;
-  background: none;
-  padding: var(--space-1-5) var(--space-2);
-  border-radius: var(--radius-sm);
-  font: var(--menu-font);
-  color: var(--foreground);
-  cursor: pointer;
-}
-
-.atn-menu__item:is(:hover, :focus-visible):not(:disabled) {
-  background: var(--accent);
-}
-
-.atn-menu__item:disabled { opacity: .5; cursor: default; }
-
-.atn-menu__icon {
-  display: flex;
-  flex: none;
-  color: var(--muted-foreground);
-}
-
-.atn-menu__icon > svg { width: 16px; height: 16px; }
-
-.atn-menu__text {
-  flex: auto;
-}
-
-.atn-menu__hint {
-  margin-left: var(--space-2);
-  font-size: var(--font-size-sm);
-  line-height: 16px;
-  color: var(--muted-foreground);
 }
 
 /* ── Hover preview ───────────────────────────────────────────── */
