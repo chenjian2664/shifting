@@ -24,8 +24,8 @@
 .sgs-place { padding: var(--space-2-5) var(--space-3) var(--space-0-5); border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .sgs-place:first-child { border-top: 0; }
 .sgs-place + .sgs-workspace { border-top: 0; }
-.sgs-workspace:hover { background: var(--fill); }
-.sgs-workspace.is-on { background: var(--accent); }
+.sgs-workspace:hover { background: var(--hover); }
+.sgs-workspace.is-on { background: var(--selection-fill); }
 .sgs-workspace__pick { display: flex; align-items: center; gap: var(--space-2); width: 100%; text-align: left; }
 /* The whole row picks its workspace; its schedule buttons sit above that. */
 .sgs-workspace__pick::after { content: ''; position: absolute; inset: 0; }
@@ -48,7 +48,7 @@
 .sgs-trow { display: flex; align-items: center; gap: var(--space-2-5); min-height: 40px; padding: var(--space-1) var(--space-3); border-top: 1px solid var(--border); }
 .sgs-trow:first-child { border-top: 0; }
 .sgs-trow.is-head { min-height: 34px; background: var(--fill); color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.sgs-trow.is-on { background: var(--fill); }
+.sgs-trow.is-on { background: var(--selection-fill); }
 .sgs-reach { flex: 0 0 140px; }
 .sgs-how { flex: 0 0 220px; display: flex; align-items: center; gap: var(--space-0-5); }
 .sgs .sgs-day { width: 26px; height: 24px; padding: 0; border-radius: var(--radius-sm); color: var(--muted-foreground); font-size: var(--font-size-sm); }

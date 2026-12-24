@@ -73,7 +73,7 @@
 .slack-picture.is-loading { width: 240px; height: 140px; border-radius: var(--radius-md); background: var(--muted); }
 .slack-file { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; padding: var(--space-1-5) var(--space-2-5); border: 1px solid var(--border); border-radius: var(--radius-md);
   color: var(--foreground); font-size: var(--ui-font-size); text-decoration: none; }
-.slack-file:hover { background: var(--fill); }
+.slack-file:hover { background: var(--hover); }
 .slack-file__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* What Put in Slack or a failure says under the composer. */
@@ -90,7 +90,7 @@
 .slack-mentions__group { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1-5) var(--space-2) var(--space-1); }
 .slack-mentions__sep { height: 1px; margin: var(--space-1) 0; background: var(--border); }
 .slack-mentions__item { display: flex; min-height: 36px; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border-radius: var(--radius-md); cursor: pointer; }
-.slack-mentions__item.is-on { background: var(--accent); color: var(--accent-foreground); }
+.slack-mentions__item.is-on { background: var(--selection-fill); color: var(--accent-foreground); }
 .slack-mentions__item .slack-ava { width: 24px; height: 24px; font-size: var(--font-size-sm); }
 .slack-mentions__name, .slack-mentions__hint { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slack-mentions__item kbd { color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); }

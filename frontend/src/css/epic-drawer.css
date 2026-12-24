@@ -111,7 +111,7 @@
 }
 
 .epic-create__label:hover {
-  background: var(--fill);
+  background-image: linear-gradient(var(--hover) 0 0);
 }
 
 /* Where "Epics" will appear once the panel is out. */

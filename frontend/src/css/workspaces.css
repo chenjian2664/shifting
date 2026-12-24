@@ -95,7 +95,7 @@
 }
 
 .ws-card:first-child { border-top: var(--divider-width) solid var(--border); }
-.ws-card:has(.ws-card__hit:hover) { background: var(--fill); }
+.ws-card:has(.ws-card__hit:hover) { background: var(--hover); }
 .ws-card.is-failed .ws-card-foot__text { color: var(--destructive); }
 
 /* The whole card is the link; action buttons sit above it as siblings. */
@@ -137,7 +137,7 @@
   cursor: pointer;
 }
 
-.ws-card-actions button:hover { background: var(--control-hover); color: var(--foreground); }
+.ws-card-actions button:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .ws-card-actions button:disabled { opacity: 0.5; cursor: default; }
 .ws-card-actions button.is-danger:hover { color: var(--destructive-text); background: var(--destructive-subtle); }
 
@@ -277,7 +277,7 @@
   white-space: nowrap;
 }
 
-.ws-card__retry:hover { background: var(--accent); }
+.ws-card__retry:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .ws-card__retry:disabled { opacity: 0.6; cursor: default; }
 
 @container repositories (width < 800px) {

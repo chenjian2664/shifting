@@ -26,7 +26,7 @@
 /* Split marks: this task waits on a fix, the tasks it split off, or the task it was split from. */
 .tb-split { display: inline-flex; flex: none; min-width: 0; max-width: 230px; height: 20px; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-full); background: var(--muted); color: var(--foreground); font: inherit; font-size: var(--font-size-sm); line-height: 1; }
 button.tb-split { cursor: pointer; }
-button.tb-split:hover { background: var(--accent); }
+button.tb-split:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .tb-split > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tb-split > svg { flex: none; width: 12px; height: 12px; }
 .tb-split.is-waiting { color: var(--warning-text); background: var(--warning-subtle); }
@@ -47,7 +47,7 @@ button.tb-split:hover { background: var(--accent); }
 :root .page-tabs__add > [data-slot="button"] { width: 28px; height: 28px; color: var(--muted-foreground); }
 .page-tabs .tb-extra { min-width: 32px; height: 28px; flex: 0 1 auto; }
 .page-tabs .tb-extra { max-width: 240px; }
-.page-tabs .tb-extra.is-active { min-width: 72px; background: var(--muted); }
+.page-tabs .tb-extra.is-active { min-width: 72px; background: var(--selection-fill); }
 .page-tabs .tb-view { min-width: 0; height: 28px; flex: 0 1 auto; padding: 0 var(--space-2); color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; gap: var(--space-1-5); }
 .page-tabs .tb-view[aria-selected="true"] { color: var(--foreground); }
 .page-tabs .tb-view > svg { flex: none; }
@@ -63,7 +63,7 @@ button.tb-split:hover { background: var(--accent); }
 
 .tb-view { position: relative; display: inline-flex; flex: none; min-width: var(--control-height); height: var(--control-height); align-items: center; justify-content: center; gap: var(--space-1); padding: 0 var(--space-2); border: 0; border-radius: var(--control-radius); background: none; color: var(--action-foreground); font: inherit; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
 .tb-view > svg { width: 16px; height: 16px; }
-.tb-view:hover:not([aria-disabled="true"]) { color: var(--foreground); background: var(--fill); }
+.tb-view:hover:not([aria-disabled="true"], [aria-selected="true"]) { color: var(--foreground); background: var(--hover); }
 .tb-view[aria-selected="true"] { color: var(--foreground); background: var(--selection-fill); }
 .tb-view[aria-disabled="true"] { opacity: 0.4; cursor: default; }
 .tb-view:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent); }
@@ -73,7 +73,7 @@ button.tb-split:hover { background: var(--accent); }
 .tb-status i { width: 7px; height: 7px; }
 /* Room is kept for Close, so a tab is as wide in front as behind and showing it never moves the next one. */
 .tb-extra { display: inline-flex; flex: none; height: var(--control-height); align-items: center; border-radius: var(--control-radius); }
-.tb-extra:hover { background: var(--fill); }
+.tb-extra:hover { background: var(--hover); }
 .tb-extra.is-active { background: var(--selection-fill); }
 .tb-extra > .tb-view:is(:hover, [aria-selected="true"]) { background: none; }
 /* The tabs' slot for those views: display: contents puts them in the tabs' own row. */
@@ -81,7 +81,7 @@ button.tb-split:hover { background: var(--accent); }
 .tb-extra__close { display: grid; place-items: center; visibility: hidden; width: 20px; height: 20px; margin: 0 var(--space-1-5) 0 calc(-1 * var(--space-1)); padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; }
 .tb-extra__close > svg { width: 14px; height: 14px; }
 .tb-extra:is(.is-active, :hover, :focus-within) > .tb-extra__close { visibility: visible; }
-.tb-extra__close:hover { color: var(--foreground); background: var(--fill); }
+.tb-extra__close:hover { color: var(--foreground); background: var(--hover); }
 
 /* The Changes view's own tools, under the tabs. */
 .tb-subrow { display: flex; flex: none; height: 40px; min-width: 0; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-1-5) 0 var(--space-2-5); box-sizing: border-box; border-bottom: 1px solid var(--border); font-size: var(--ui-font-size); }

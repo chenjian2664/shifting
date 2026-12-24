@@ -62,5 +62,5 @@
 }
 
 .sh-signin-dialog__button:hover {
-  background: var(--accent);
+  background-image: linear-gradient(var(--hover) 0 0);
 }

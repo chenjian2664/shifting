@@ -72,7 +72,7 @@
 .setup-preview figcaption { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-3) var(--space-4); font-size: var(--font-size-sm); line-height: 1.6; color: var(--foreground); border-top: 1px solid var(--border); }
 .setup-preview figcaption > span { flex: 1; }
 .setup-preview figcaption button { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; height: var(--control-height-sm); padding: 0 var(--space-1-5); border: 0; border-radius: var(--control-radius); background: transparent; color: var(--foreground); font-size: var(--font-size-sm); }
-.setup-preview figcaption button:hover { background: var(--control-hover); }
+.setup-preview figcaption button:hover { background-image: linear-gradient(var(--hover) 0 0); }
 @media (prefers-reduced-motion: no-preference) {
   .setup-preview.is-playing img { animation: setup-pan 10s ease-in-out infinite alternate; }
 }

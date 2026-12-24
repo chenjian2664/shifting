@@ -22,7 +22,7 @@
 .shared-talk__button.is-off { border-style: dashed; }
 .shared-talk__button > svg, .shared-talk__count > svg { flex: none; }
 button.shared-talk__button, .shared-talk__count { cursor: pointer; }
-button.shared-talk__button:hover, .shared-talk__count:hover { background: color-mix(in oklab, var(--muted) 70%, transparent); color: var(--foreground); }
+button.shared-talk__button:hover, .shared-talk__count:hover { background: var(--hover); color: var(--foreground); }
 
 .shared-talk__away { position: fixed; z-index: 5; inset: 0; padding: 0; border: 0; background: transparent; cursor: default; }
 
@@ -69,7 +69,7 @@ button.shared-talk__button:hover, .shared-talk__count:hover { background: color-
   cursor: pointer;
   font: inherit;
 }
-.shared-talk__switch:hover { background: color-mix(in oklab, var(--muted) 70%, transparent); }
+.shared-talk__switch:hover { background: var(--hover); }
 .shared-talk__track { position: relative; width: 22px; height: 12px; flex: none; border-radius: var(--radius-full); background: var(--muted-foreground); transition: background 120ms ease; }
 .shared-talk__track > span { position: absolute; top: var(--space-0-5); left: var(--space-0-5); width: 8px; height: 8px; border-radius: 50%; background: var(--background); transition: left 120ms ease; }
 .shared-talk__switch[aria-checked="true"] > .shared-talk__track { background: var(--info); }

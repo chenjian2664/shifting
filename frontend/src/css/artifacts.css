@@ -8,7 +8,6 @@
 
 /* Artifacts: the list, then a conversation with its page beside it. The page is a native view laid over .artifacts-page__view. */
 .artifacts-page {
-  --artifacts-hover: var(--muted);
   --artifacts-hair: var(--border);
   display: flex;
   height: 100%;
@@ -58,7 +57,7 @@
   color: var(--muted-foreground);
 }
 
-.artifacts-icon-button:hover { background: var(--artifacts-hover); }
+.artifacts-icon-button:hover { background: var(--hover); }
 
 .artifacts-scroll {
   display: flex;
@@ -109,7 +108,7 @@
   text-align: left;
 }
 
-.artifacts-row:hover { background: var(--artifacts-hover); }
+.artifacts-row:hover { background: var(--hover); }
 
 .artifacts-row__icon {
   width: 16px;
@@ -315,7 +314,7 @@
 .artifacts-pageline .artifacts-dim { flex: none; }
 
 .artifacts-pageline:hover,
-.artifacts-pageline.is-shown { background: var(--artifacts-hover); }
+.artifacts-pageline.is-shown { background: var(--hover); }
 
 .artifacts-pageline__icon {
   flex: none;

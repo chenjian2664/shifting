@@ -64,7 +64,7 @@
 .home-today__foot { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .home-today__foot > .pr-copy-button { display: inline-flex; height: var(--control-height-sm); align-items: center; gap: var(--space-1-5); margin-left: calc(-1 * var(--space-2)); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md);
   background: none; color: var(--foreground); font: inherit; cursor: pointer; }
-.home-today__foot > .pr-copy-button:hover { background: var(--accent); }
+.home-today__foot > .pr-copy-button:hover { background: var(--hover); }
 .home-today__foot > .pr-copy-button.is-copied { color: var(--success-text); }
 .home-today__foot > .pr-copy-button.is-copied > .pr-copy-button__message { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
 .home-today__foot > .hold-status { width: 100%; min-height: var(--control-height); margin: 0; padding: var(--space-0-5) 0; overflow: visible; border: 0; }
@@ -78,7 +78,7 @@
 .home-plan__head.is-quiet { color: var(--muted-foreground); }
 .home-plan__bar { display: inline-flex; min-width: 0; max-width: calc(100% + 12px); align-items: center; align-self: flex-start; gap: var(--space-2); margin: calc(-1 * var(--space-0-5)) calc(-1 * var(--space-1-5)); padding: var(--space-0-5) var(--space-1-5);
   border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
-.home-plan__bar:hover { background: var(--fill); color: var(--foreground); }
+.home-plan__bar:hover { background: var(--hover); color: var(--foreground); }
 .home-plan__bar[aria-expanded="true"] > svg { transform: rotate(180deg); }
 /* Many pieces share the line, so each gets narrower. */
 .home-plan__segs { display: inline-flex; min-width: 0; flex: 0 1 auto; gap: 2px; }
@@ -98,10 +98,10 @@
 .home-plan__step { display: grid; width: 100%; box-sizing: border-box; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); padding: 5px var(--space-2); border: 0; border-radius: var(--radius-md);
   background: none; color: var(--muted-foreground); font: inherit; text-align: left; overflow-wrap: anywhere; }
 button.home-plan__step { cursor: pointer; }
-button.home-plan__step:hover { background: var(--fill); }
+button.home-plan__step:hover { background: var(--hover); }
 .home-plan__step.is-now { color: var(--foreground); }
 /* Mixed over the card, which in dark is lighter than the page. */
-.home-plan__step.is-on, .home-plan__step.is-on:hover { background: color-mix(in oklab, var(--foreground) 9%, transparent); }
+.home-plan__step.is-on, .home-plan__step.is-on:hover { background: var(--selection-fill); }
 .home-plan__step.is-on > small { color: var(--foreground); }
 .home-plan :is(.home-plan__bar, .home-plan__step):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
 .home-plan__node { display: grid; width: 18px; height: 18px; box-sizing: border-box; place-items: center; margin-top: 1px; border-radius: 50%; }
@@ -130,7 +130,7 @@ button.home-plan__step:hover { background: var(--fill); }
 .aim-parts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); margin: var(--space-1) 0 0; padding: 0; list-style: none; }
 .aim-parts > li:not(.is-add) { display: inline-flex; height: 26px; align-items: center; gap: var(--space-0-5); padding: 0 var(--space-1) 0 var(--space-2-5); border-radius: var(--radius-full); background: var(--muted); font-size: 13px; }
 .aim-parts > li:not(.is-add) > button { display: grid; width: 20px; height: 20px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted-foreground); cursor: pointer; }
-.aim-parts > li:not(.is-add) > button:hover { background: var(--border); color: var(--foreground); }
+.aim-parts > li:not(.is-add) > button:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .setw-dialog-body .aim-parts input { width: 150px; height: 28px; padding: 0 var(--space-2-5); }
 .aim-parts__note { display: flex; align-items: center; gap: var(--space-1-5); margin: var(--space-3) 0 0; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 .aim-spin { animation: sh-spin 1.6s linear infinite; }

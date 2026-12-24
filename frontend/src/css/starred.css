@@ -111,7 +111,7 @@
   cursor: pointer;
 }
 
-.starred-card__open:hover { background: var(--accent); }
+.starred-card__open:hover { background-image: linear-gradient(var(--hover) 0 0); }
 
 .starred-card__top { display: flex; min-height: 28px; align-items: center; justify-content: space-between; }
 
@@ -164,18 +164,18 @@
 
 .starred-mark__badge {
   position: absolute;
-  right: calc(-1 * var(--space-1));
-  bottom: calc(-1 * var(--space-1));
+  right: calc(-1 * var(--space-1-5));
+  bottom: calc(-1 * var(--space-1-5));
   display: grid;
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   place-items: center;
   border-radius: var(--radius-full);
   background: var(--popover);
-  box-shadow: 0 0 0 2px var(--popover);
 }
 
-.starred-card__open:hover .starred-mark__badge { background: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+/* The disc cuts the mark in the card's own color, also under the pointer. */
+.starred-card__open:hover .starred-mark__badge { background-image: linear-gradient(var(--hover) 0 0); }
 .starred-mark__badge.is-open { color: var(--success-text); }
 .starred-mark__badge.is-draft { color: var(--muted-foreground); }
 .starred-mark__badge.is-merged { color: var(--merged-text); }
@@ -198,7 +198,7 @@
   opacity: 0;
 }
 
-.starred-card__remove:hover { background: var(--muted); color: var(--foreground); }
+.starred-card__remove:hover { background: var(--hover); color: var(--foreground); }
 
 /* The × takes the number key's corner while the card is pointed at or chosen, and always on a gone card. */
 .starred-card:is(:hover, :focus-within, .is-gone) .starred-card__remove { opacity: 1; }

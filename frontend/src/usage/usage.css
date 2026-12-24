@@ -21,7 +21,7 @@
 .usage-card { padding: var(--card-pad-y) var(--space-4); }
 .usage-card > .usage-empty:first-child { margin: 0; }
 .usage-icon-button { display: inline-flex; align-items: center; justify-content: center; width: var(--control-height-sm); height: var(--control-height-sm); padding: 0; color: var(--muted-foreground); border: 0; background: transparent; border-radius: var(--control-radius); cursor: pointer; }
-.usage-icon-button:hover:not(:disabled) { background: var(--control-hover); color: var(--foreground); }
+.usage-icon-button:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
 .usage-icon-button:disabled { opacity: .5; cursor: default; }
 .usage-muted { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .usage-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -73,7 +73,7 @@
 }
 
 .today-fact--button:hover {
-  background: var(--accent);
+  background: var(--hover);
   color: var(--foreground);
 }
 
@@ -135,7 +135,7 @@
 
 /* The Key's button stays down while the key shows. */
 .today-fact--button[aria-pressed="true"] {
-  background: var(--accent);
+  background: var(--selection-fill);
   color: var(--foreground);
 }
 
@@ -173,7 +173,7 @@
   cursor: pointer;
 }
 
-.pick-row:hover { background: var(--fill); }
+.pick-row:hover { background: var(--hover); }
 .pick-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .pick-row__main { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); }
 .pick-row__title { overflow: hidden; font-size: var(--ui-font-size); line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
@@ -623,8 +623,8 @@
   cursor: pointer;
 }
 
-.picks-sheet__chip:hover { background: var(--accent); color: var(--foreground); }
-.picks-sheet__chip[aria-pressed="true"] { border-color: var(--muted-foreground); background: var(--accent); color: var(--foreground); }
+.picks-sheet__chip:hover { background: var(--hover); color: var(--foreground); }
+.picks-sheet__chip[aria-pressed="true"] { border-color: var(--muted-foreground); background: var(--selection-fill); color: var(--foreground); }
 
 .picks-sheet__less {
   display: flex;
@@ -1005,7 +1005,7 @@
   cursor: pointer;
 }
 
-.stretch__next:hover { background: var(--fill); }
+.stretch__next:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .stretch__next > svg { color: var(--muted-foreground); }
 
 @media (prefers-reduced-motion: reduce) {

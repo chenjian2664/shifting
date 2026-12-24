@@ -87,7 +87,7 @@
   cursor: pointer;
 }
 
-.medal-open__row.is-link:hover { background: var(--fill); }
+.medal-open__row.is-link:hover { background: var(--hover); }
 
 /* A row with a story keeps the line above it, and the story's button sits at its end. */
 .medal-open__line {

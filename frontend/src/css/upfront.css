@@ -180,7 +180,7 @@
   cursor: pointer;
 }
 
-.upfront__undo:hover { background: var(--accent); }
+.upfront__undo:hover { background-image: linear-gradient(var(--hover) 0 0); }
 /* Where the open card stands in the queue, at the bar's end. */
 .upfront__position { flex: none; padding: 0 var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
@@ -227,7 +227,7 @@
   text-align: left;
 }
 .upfront-held__row:focus-visible, button.upfront-list__row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.upfront-held__row:hover:enabled { background: var(--accent); }
+.upfront-held__row:hover:enabled { background: var(--hover); }
 
 .upfront-held__row {
   display: flex;
@@ -298,7 +298,7 @@
 }
 
 .hold-status__undo > svg { color: var(--muted-foreground); }
-.hold-status__undo:hover { border-color: var(--muted-foreground); background: var(--fill); }
+.hold-status__undo:hover { border-color: var(--muted-foreground); background: var(--hover); }
 .hold-status__undo:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 :is(.upfront, .answers-page) :is(.card-acting, .hold-status) > .hold-status__undo { order: -1; }
 .hold-status__bar { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; }
@@ -358,7 +358,7 @@
   cursor: pointer;
 }
 
-.upfront-next:hover { background: var(--fill); }
+.upfront-next:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .upfront-next__label, .upfront-next__position { flex: none; color: var(--muted-foreground); font-size: 13px; }
 .upfront-next__kind { display: inline-flex; flex: none; align-items: center; gap: var(--space-1-5); font-weight: var(--font-weight-medium); }
 .upfront-next__kind > svg, .upfront-next__arrow { flex: none; color: var(--muted-foreground); }
@@ -413,7 +413,7 @@
   cursor: pointer;
 }
 
-.upfront-ref:hover { border-color: var(--muted-foreground); background: var(--fill); }
+.upfront-ref:hover { border-color: var(--muted-foreground); background: var(--hover); }
 .upfront-ref__icon { flex: none; color: var(--muted-foreground); }
 .upfront-ref.is-pr .upfront-ref__icon,
 .upfront-ref.is-issue .upfront-ref__icon { color: var(--success-text); }
@@ -466,7 +466,7 @@
   cursor: pointer;
 }
 
-.upfront-link:hover { background: var(--fill); }
+.upfront-link:hover { background: var(--hover); }
 .upfront-link.is-small { height: 26px; align-self: flex-start; gap: var(--space-1); margin-top: 0; padding: 0 var(--space-1); font: var(--control-font); }
 .upfront-link.is-small:hover { background: transparent; }
 
@@ -497,7 +497,7 @@
   cursor: pointer;
 }
 
-.upfront-list__row:hover { background: var(--fill); }
+.upfront-list__row:hover { background: var(--hover); }
 .upfront-list__row > .is-success { color: var(--success-text); }
 .upfront-list__row > .is-muted { color: var(--muted-foreground); }
 .upfront-list__row > .is-link { color: var(--brand-text); }
@@ -685,7 +685,7 @@ button.decision-card__repo:hover { text-decoration: underline; text-underline-of
 .assistant-actions.is-sheet :is(.assistant-button:not(.is-primary), .upfront-button:not(.is-primary), .assistant-text-button),
 .upfront-pick.is-sheet > .upfront-pick__foot .upfront-button:not(.is-primary) { border-color: transparent; color: var(--action-foreground); }
 .assistant-actions.is-sheet :is(.assistant-button:not(.is-primary, .is-boxed), .upfront-button:not(.is-primary), .assistant-text-button):hover:not(:disabled),
-.upfront-pick.is-sheet > .upfront-pick__foot .upfront-button:not(.is-primary):hover:not(:disabled) { border-color: transparent; background: var(--accent); color: var(--foreground); }
+.upfront-pick.is-sheet > .upfront-pick__foot .upfront-button:not(.is-primary):hover:not(:disabled) { border-color: transparent; color: var(--foreground); }
 
 /* Preserve the action labels as the pane narrows. Icon-only menus keep their glyph. */
 @container upfront (width < 460px) {
@@ -695,7 +695,7 @@ button.decision-card__repo:hover { text-decoration: underline; text-underline-of
 /* A Slack question an agent works on, out of the queue until it needs the user; a click brings its card back. */
 .upfront__handoff { display: inline-flex; min-width: 0; height: var(--control-height-sm); align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border: 0; border-radius: var(--control-radius);
   background: transparent; color: var(--foreground); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
-.upfront__handoff:hover { background: var(--fill); }
+.upfront__handoff:hover { background: var(--hover); }
 .upfront__handoff > .agt-spin { flex: none; color: var(--info-text); }
 .upfront__handoff > svg { flex: none; }
 .upfront__handoff-text { min-width: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -10,7 +10,7 @@
 .home-week__cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-week__count { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--muted-foreground); font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
 .home-week__clear { display: grid; width: 20px; height: 20px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; }
-.home-week__clear:hover { background: var(--muted); color: var(--foreground); }
+.home-week__clear:hover { background: var(--hover); color: var(--foreground); }
 .home-week__link { flex: none; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); line-height: 16px; cursor: pointer; }
 .home-week__link:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
 .home-week__link.is-rows { align-self: flex-start; }
@@ -38,8 +38,8 @@
 .home-week__table .is-quiet { color: var(--muted-foreground); }
 .home-week__table tfoot :is(th, td) { height: 28px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .home-week__repo { display: flex; width: 100%; height: 28px; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
-.home-week__repo:hover { background: var(--fill); }
-.home-week__repo.is-on { background: var(--accent); }
+.home-week__repo:hover { background: var(--hover); }
+.home-week__repo.is-on { background: var(--selection-fill); }
 .home-week__fresh { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .home-week__cell { display: block; width: 100%; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--shade); color: var(--foreground); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
 .home-week :is(.home-week__cell, .home-week__square:enabled):hover { box-shadow: inset 0 0 0 1px var(--muted-foreground); }
@@ -67,7 +67,7 @@
 .home-week__list { container: worklist / inline-size; display: flex; min-width: 0; flex-direction: column; }
 .home-week__list > .home-week__link { align-self: flex-start; margin: var(--space-1) 0 0 26px; }
 .home-week__work { display: grid; width: calc(100% + var(--space-4)); grid-template-columns: 16px minmax(0, 1fr); gap: 0 var(--space-2-5); margin: 0 calc(-1 * var(--space-2)); padding: var(--space-1-5) var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
-.home-week__work:hover { background: var(--fill); }
+.home-week__work:hover { background: var(--hover); }
 .home-week__work > svg { margin-top: 2px; color: var(--muted-foreground); }
 .home-week__work > svg.is-merged { color: var(--merged-text); }
 .home-week__work > svg.is-open { color: var(--success-text); }

@@ -66,7 +66,7 @@
 
 .mw-row { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) 176px 112px 60px; align-items: center; column-gap: var(--space-2); min-height: 36px; box-sizing: border-box;
   padding: var(--space-1-5) var(--space-2) var(--space-1-5) 30px; border-radius: var(--radius-md); }
-.mw-row:hover { background: var(--fill); }
+.mw-row:hover { background: var(--hover); }
 .mw-row.is-on { background: var(--selection-fill); }
 /* The whole row picks it; only its own controls sit above that. */
 .mw-row > :not(.mw-row__hit) { position: relative; pointer-events: none; }
@@ -177,7 +177,7 @@
 .mw-line { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 28px; padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; text-align: left; }
 .mw-line__end { flex: none; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .mw-line.is-link { width: calc(100% + var(--space-4)); margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
-.mw-line.is-link:hover { background: var(--fill); }
+.mw-line.is-link:hover { background: var(--hover); }
 
 .mw-page :is(.mw-filter__off, .mw-group__head, .mw-row__hit, .mw-line.is-link, .mw-link):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
 
@@ -193,7 +193,7 @@
 /* Home's one line of counts */
 .mw-home__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-left: calc(-1 * var(--space-2)); font-size: var(--ui-font-size); line-height: 20px; }
 .mw-home__line > a { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 32px; padding: 0 var(--space-2); border-radius: var(--radius-md); color: var(--muted-foreground); text-decoration: none; white-space: nowrap; }
-.mw-home__line > a:hover { background: var(--muted); }
+.mw-home__line > a:hover { background: var(--hover); }
 .mw-home__line > a:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
 .mw-home__line b { color: var(--foreground); font-weight: 500; font-variant-numeric: tabular-nums; }
 .mw-home__line > a.is-all { margin-left: auto; padding-right: 0; color: var(--foreground); }

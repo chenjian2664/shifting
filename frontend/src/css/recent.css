@@ -52,7 +52,6 @@
 .rc-page {
   --rc-line: var(--border);
   --rc-gutter: max(var(--space-6), calc((100% - 912px) / 2));
-  --rc-hover: var(--muted);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -94,7 +93,7 @@
   cursor: pointer;
 }
 
-.rc-tool:hover, .rc-chip:hover { background: var(--rc-hover); }
+.rc-tool:hover, .rc-chip:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .rc-tool__label { min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .rc-tool__icon { flex: none; color: var(--muted-foreground); }
 .rc-tool__chevron { flex: none; color: var(--muted-foreground); }
@@ -169,7 +168,7 @@
   cursor: pointer;
 }
 
-.rc-menu > button:is(:hover, :focus-visible) { background: var(--rc-hover); }
+.rc-menu > button:is(:hover, :focus-visible) { background: var(--hover); }
 .rc-menu__check { display: grid; width: 14px; flex: none; place-items: center; }
 
 .rc-filters {
@@ -204,7 +203,7 @@
   cursor: pointer;
 }
 
-.rc-seg__item:hover { background: var(--rc-hover); color: var(--foreground); }
+.rc-seg__item:hover { background: var(--hover); color: var(--foreground); }
 .rc-seg__item[aria-selected="true"] { background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--border); color: var(--foreground); }
 
 .rc-chip {
@@ -226,7 +225,7 @@
 }
 
 .rc-chip.is-check { gap: var(--space-1-5); }
-.rc-chip[aria-pressed="true"] { background: var(--accent); }
+.rc-chip[aria-pressed="true"] { background: var(--selection-fill); }
 
 .rc-check {
   display: grid;
@@ -287,7 +286,7 @@
 
 /* What the user wrote unfolds under its row, inside the card, without a divider of its own. */
 .rc-day__list > * + .rc-row { border-top: 1px solid var(--border); }
-.rc-row:hover, .rc-row.is-open { background: var(--fill); }
+.rc-row:hover, .rc-row.is-open { background: var(--hover); }
 .rc-row__icon { display: flex; padding-top: var(--space-0-5); }
 .rc-row__icon.is-mine { color: var(--merged-text); }
 .rc-row__icon.is-theirs, .rc-row__icon.is-success { color: var(--success-text); }
@@ -521,7 +520,7 @@
   text-align: left;
   cursor: pointer;
 }
-.rc-item.is-active { background: var(--fill); }
+.rc-item.is-active { background: var(--selection-fill); }
 .rc-item > .rc-glyph { margin-top: 1px; }
 
 .rc-item__body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
@@ -565,7 +564,7 @@
 .rc-item.is-search > .rc-glyph { margin: 0 1px; }
 .rc-item.is-search .rc-item__title { font-weight: 400; }
 .rc-item.is-search .rc-item__end { padding-top: 0; }
-.rc-item.is-search:hover { background: var(--fill); }
+.rc-item.is-search:hover { background: var(--hover); }
 
 .rc-word__sentence {
   display: -webkit-box;

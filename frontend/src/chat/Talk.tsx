@@ -346,7 +346,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
         {past !== null && <div ref={finish} />}
       </MessageList>
     </div>
-    {under === undefined && (past !== null || away) && <div className="chat-latest"><Button type="button" variant="outline" size="sm" className="dark:bg-popover dark:hover:bg-accent" onClick={toLatest}>
+    {under === undefined && (past !== null || away) && <div className="chat-latest"><Button type="button" variant="outline" size="sm" className="dark:bg-popover" onClick={toLatest}>
       <ArrowDown size={16} aria-hidden="true" />{say.latest}{unread > 0 && <span className="slate-convo-unread" aria-label={`${unread} unread`}>{badgeCount(unread)}</span>}</Button></div>}
     <div className="chat-foot">
       {error !== null && <p className="chat-error" role="alert">{error}</p>}

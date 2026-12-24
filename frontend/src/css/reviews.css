@@ -21,7 +21,7 @@
 .rv-line__first b { font-weight: var(--font-weight-regular); }
 .rv-line__fold { display: inline-flex; flex: none; height: 32px; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md); background: none;
   color: var(--muted-foreground); font: inherit; white-space: nowrap; cursor: pointer; }
-.rv-line__fold:hover { background: var(--muted); }
+.rv-line__fold:hover { background: var(--hover); }
 :is(.rv-line__fold, .rv-row, .rv-yours__words):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
 
 /* The same line opened: every review, a row each. */
@@ -30,7 +30,7 @@
 .rv-box:not(.is-folded) > .rv-line { margin: 0; padding: var(--space-1) var(--space-2); }
 .rv-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 28px; align-items: center; gap: var(--space-0-5) var(--space-3); padding: var(--card-pad-y) var(--space-4); border-top: 1px solid var(--border);
   color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; text-decoration: none; }
-.rv-row:hover { background: var(--fill); }
+.rv-row:hover { background: var(--hover); }
 .rv-row__title { overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
 .rv-row__marks { display: inline-flex; gap: var(--space-2); }
 .rv-row__age { font-size: var(--font-size-sm); text-align: right; font-variant-numeric: tabular-nums; }

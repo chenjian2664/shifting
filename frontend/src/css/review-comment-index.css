@@ -27,7 +27,7 @@
 .review-comment-index__rows .pull-comment-list__row { grid-template-columns: 28px minmax(0, 1fr); gap: var(--space-1-5); }
 /* The Changes list fills its current row; here words say so, and only the pointed row is filled. */
 .review-comment-index__rows .pull-comment-list__row:not(.is-pointed) { background: transparent; }
-.review-comment-index__rows .pull-comment-list__row.is-pointed { background: var(--accent); }
+.review-comment-index__rows .pull-comment-list__row.is-pointed { background: var(--hover); }
 .review-comment-index__rows .pull-comment-list__meta { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); white-space: nowrap; }
 .review-comment-index__rows .pull-comment-list__meta > span { flex: none; }
 .review-comment-index__rows .pull-comment-list__meta > .review-comment-index__place { min-width: 0; overflow: hidden; flex: 0 1 auto; text-overflow: ellipsis; }

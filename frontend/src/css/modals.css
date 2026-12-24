@@ -74,7 +74,7 @@
   cursor: pointer;
 }
 
-.modal-repo-row:hover { background: var(--fill); }
+.modal-repo-row:hover { background: var(--hover); }
 
 .modal-repo-row:focus-visible {
   outline: 2px solid var(--ring);

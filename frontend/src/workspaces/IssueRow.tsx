@@ -37,7 +37,7 @@ export function IssueDevelopmentActions({ issue, onStart, onViewTask, onToggleEp
       onClick={() => { if (issue.developmentTask != null) onViewTask(issue.developmentTask); }}><ListTodo size={16} aria-hidden="true" /></Button>}
     {action === 'start' && onStart !== undefined && <Button variant="ghost" size="icon-sm" className="pulls-toolbar-button" type="button" disabled={changingEpic}
       title="Use agent to develop" aria-label="Start development" onClick={() => onStart(issue.number)}><Play size={16} aria-hidden="true" /></Button>}
-    {onToggleEpic !== undefined && <Button variant="ghost" size="icon-sm" className={`pulls-toolbar-button${issue.isEpic ? ' is-active' : ''}`} type="button"
+    {onToggleEpic !== undefined && <Button variant="ghost" size="icon-sm" className="pulls-toolbar-button" type="button"
       disabled={changingEpic} onClick={onToggleEpic} aria-pressed={issue.isEpic === true}
       title={issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic'} aria-label={issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic'}>
       <Flag size={16} aria-hidden="true" />

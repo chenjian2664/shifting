@@ -4,7 +4,7 @@
 .wb-changes__details { position: static; min-width: 0; max-width: 190px; }
 .wb-changes__details summary { display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-height-sm); padding: 0 var(--space-1-5); cursor: pointer; list-style: none; border-radius: var(--control-radius); color: var(--action-foreground); font-size: var(--font-size-sm); }
 .wb-changes__details summary::-webkit-details-marker { display: none; }
-.wb-changes__selection select:hover, .wb-changes__details summary:hover, .wb-changes__details[open] summary { background: var(--control-hover); color: var(--foreground); }
+.wb-changes__selection select:hover, .wb-changes__details summary:hover, .wb-changes__details[open] summary { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .wb-changes__selection select:focus-visible, .wb-changes__details summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .wb-changes__details summary code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-changes__details summary svg { flex: none; width: 14px; height: 14px; }

@@ -34,7 +34,7 @@
 
 .card.is-selected {
   border-color: var(--foreground);
-  background: var(--fill);
+  background-image: linear-gradient(var(--selection-fill) 0 0);
 }
 
 :is(.card, .card-row):focus-visible {
@@ -80,7 +80,7 @@
 }
 
 .card-iconbtn:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--hover);
   color: var(--foreground);
 }
 
@@ -101,7 +101,7 @@
 /* The chosen one of a set, such as a list's style: filled, as a pressed toggle is. */
 .card-iconbtn.is-selected,
 .card-iconbtn.is-selected:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--selection-fill);
   color: var(--foreground);
 }
 
@@ -229,7 +229,7 @@
 }
 
 .item-row:hover {
-  background: var(--fill);
+  background-image: linear-gradient(var(--hover) 0 0);
 }
 
 .item-row__icon {
@@ -299,7 +299,7 @@ button.item-person {
 }
 
 button.item-person:hover {
-  background: var(--accent);
+  background: var(--hover);
 }
 
 .item-person > span {

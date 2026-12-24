@@ -20,10 +20,10 @@
 .ask-head { flex: none; display: flex; align-items: center; gap: var(--space-0-5); height: 44px; padding: 0 var(--space-2) 0 var(--space-4); border-bottom: 1px solid var(--border); }
 .ask-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); font-weight: 500; }
 .ask-icon { display: inline-grid; flex: none; width: 28px; height: 28px; place-items: center; border-radius: var(--radius-md); color: var(--muted-foreground); }
-.ask-icon:hover { background: var(--accent); color: var(--foreground); }
+.ask-icon:hover { background: var(--hover); color: var(--foreground); }
 .ask-backpage { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 28px; margin-right: var(--space-1-5); padding: 0 var(--space-2-5); border: 1px solid var(--border);
   border-radius: var(--radius-md); white-space: nowrap; }
-.ask-backpage:hover { background: var(--accent); }
+.ask-backpage:hover { background: var(--hover); }
 
 /* Newest at the bottom: column-reverse keeps the last answer in view. */
 .ask-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column-reverse; }
@@ -37,7 +37,7 @@
 .ask-starter { display: flex; align-items: center; gap: var(--space-2-5); width: 100%; min-height: 36px; padding: var(--space-2);
   border-radius: var(--radius-md); text-align: left; }
 .ask-starter > svg { flex: none; color: var(--muted-foreground); }
-.ask-starter:hover:not(:disabled) { background: var(--accent); }
+.ask-starter:hover:not(:disabled) { background: var(--hover); }
 .ask-starter:disabled { color: var(--muted-foreground); }
 .ask-intro { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--card-pad-y) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card);
   box-shadow: var(--shadow-xs); }
@@ -81,7 +81,7 @@
 .ask-quote > svg { flex: none; margin-top: var(--space-0-5); color: var(--muted-foreground); }
 .ask-clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ask-x { display: inline-grid; flex: none; width: 22px; height: 22px; place-items: center; border-radius: var(--radius-sm); color: var(--muted-foreground); }
-.ask-x:hover { background: var(--accent); color: var(--foreground); }
+.ask-x:hover { background: var(--hover); color: var(--foreground); }
 .ask-mini > svg { flex: none; color: var(--muted-foreground); }
 .ask-favicon { flex: none; width: 14px; height: 14px; border-radius: 3px; }
 .ask-note { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3-5) 0; font-size: var(--font-size-sm); line-height: 18px; }
@@ -96,7 +96,7 @@
 .ask-picker__space { padding: var(--space-2) var(--space-2) var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: 500; }
 .ask-picker__row { display: flex; align-items: center; gap: var(--space-2-5); width: 100%; min-height: 40px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); text-align: left;
   line-height: 20px; }
-.ask-picker__row.is-highlighted:not(:disabled) { background: var(--accent); }
+.ask-picker__row.is-highlighted:not(:disabled) { background: var(--selection-fill); }
 .ask-picker__row:disabled { opacity: 0.5; }
 .ask-picker__none { margin: 0; padding: var(--space-2-5) var(--space-2); }
 .ask-picker__foot { flex: none; display: flex; gap: var(--space-3); padding: var(--space-1-5) var(--space-3); border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); }
@@ -108,7 +108,8 @@
 .ask-day { padding: var(--space-2) var(--space-2) var(--space-0-5); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: 500; }
 .ask-hrow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--space-2-5); align-items: center; width: 100%; min-height: 48px; padding: var(--space-1-5) var(--space-2);
   border-radius: var(--radius-md); text-align: left; line-height: 20px; }
-.ask-hrow:hover, .ask-hrow.is-current { background: var(--accent); }
+.ask-hrow:hover { background: var(--hover); }
+.ask-hrow.is-current { background: var(--selection-fill); }
 .ask-hrow > svg { color: var(--muted-foreground); }
 .ask-time { color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .ask-none { margin: 0; padding: var(--space-1) var(--space-2); }

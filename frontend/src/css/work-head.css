@@ -44,7 +44,8 @@ button.work-head__repo:hover { color: var(--foreground); text-decoration: underl
 .task-buttons:empty { display: none; }
 :root .task-buttons .task-buttons__button { position: relative; }
 :root .task-buttons .task-buttons__button:has(> .task-buttons__mark) { color: var(--foreground); }
-:root .task-buttons .task-buttons__button[aria-pressed="true"] { background: var(--muted); }
+/* On while what it opens is open, as the button for the details is. */
+:is(.task-buttons, .work-head__details) > [aria-pressed="true"] { background: var(--selection-fill); }
 .task-buttons__mark { box-sizing: content-box; position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border: 2px solid var(--background); border-radius: var(--radius-full); background: var(--brand); }
 .task-buttons__mark.is-needs-you { background: var(--warning); }
 .task-buttons__mark.is-failed { background: var(--destructive); }
@@ -73,18 +74,18 @@ button.work-fact:hover { color: var(--foreground); }
 .work-fact--branches { max-width: 100%; gap: var(--space-2); }
 .work-fact--branches > .work-fact__copy:first-child { flex: none; max-width: 40%; }
 .work-fact__copy { display: inline-flex; min-width: 0; max-width: 320px; height: 24px; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: var(--muted); color: var(--foreground); cursor: copy; }
-.work-fact__copy:hover { background: var(--selection-fill); }
+.work-fact__copy:hover { background-image: linear-gradient(var(--hover) 0 0); }
 /* A branch is cut at its start, so its distinctive end stays. */
 .work-fact__copy code { overflow: hidden; direction: rtl; font-family: var(--font-mono); font-size: var(--font-size-sm); text-overflow: ellipsis; }
 .work-fact__copy > svg { flex: none; width: 14px; height: 14px; color: var(--success-text); }
 .work-sum { display: inline-flex; height: 24px; align-items: center; gap: var(--space-1); padding: 0 var(--space-1-5); border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
-.work-sum:hover { background: var(--accent); color: var(--foreground); }
+.work-sum:hover { background: var(--hover); color: var(--foreground); }
 .work-sum > svg { width: 14px; height: 14px; }
 :is(.work-fact, .work-fact__copy, .work-sum, .work-live, .work-head__repo):focus-visible { border-radius: var(--radius-sm); outline: 2px solid var(--ring); outline-offset: 1px; }
 
 /* How much something holds, after its name. */
 .work-count { display: inline-flex; min-width: 20px; height: 20px; box-sizing: border-box; align-items: center; justify-content: center; padding: 0 var(--space-1-5); border-radius: var(--radius-full); background: var(--muted); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); line-height: 16px; }
-[aria-selected="true"] > .work-count { background: color-mix(in oklab, var(--foreground) 9%, var(--background)); color: var(--foreground); }
+[aria-selected="true"] > .work-count { background: var(--selection-fill); color: var(--foreground); }
 .work-delta { display: inline-flex; flex: none; gap: var(--space-1-5); font-size: var(--ui-font-size); font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
 .work-delta > :first-child { color: var(--success-text); }
 .work-delta > :last-child { color: var(--destructive); }
@@ -93,7 +94,7 @@ button.work-fact:hover { color: var(--foreground); }
 .work-live-host { position: relative; display: flex; }
 .work-live { display: inline-flex; height: 24px; align-items: center; gap: var(--space-2); padding: 0 var(--space-1-5); border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
 .work-live:disabled { cursor: default; }
-.work-live:is(:hover:not(:disabled), [aria-expanded="true"]) { background: var(--accent); color: var(--foreground); }
+.work-live:is(:hover:not(:disabled), [aria-expanded="true"]) { background: var(--hover); color: var(--foreground); }
 .work-live > span { display: inline-flex; align-items: center; gap: var(--space-1); }
 /* An automation pill needs the room more than the token counts, which its card still says. */
 .agt-auto-row:has(.agt-auto-pill) .work-live > [title] { display: none; }

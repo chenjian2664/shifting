@@ -141,7 +141,7 @@
   cursor: pointer;
 }
 
-.card-thread__fold:hover { background: color-mix(in oklab, var(--muted) 50%, transparent); }
+.card-thread__fold:hover { background: var(--hover); }
 .card-thread__icon { flex: none; }
 .card-thread__count { flex: none; color: var(--foreground); }
 .card-thread__last { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -184,7 +184,7 @@
 /* The talk about the whole review: one line when folded, or open on a quiet fill. It is never posted. */
 .private-comment__fold { display: flex; min-width: 0; min-height: 32px; flex: 1; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md);
   background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.private-comment__fold:hover { background: color-mix(in oklab, var(--muted) 60%, transparent); }
+.private-comment__fold:hover { background: var(--hover); }
 .private-comment__fold > svg { flex: none; color: var(--muted-foreground); }
 .private-comment__fold-name { flex: none; }
 .private-comment__last { min-width: 0; flex: 1; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
@@ -224,7 +224,7 @@
   cursor: pointer;
 }
 
-.comment-choices > button:hover { background: color-mix(in oklab, var(--muted) 50%, transparent); }
+.comment-choices > button:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .comment-choices__text { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .comment-choices__tag { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 
@@ -315,7 +315,7 @@
   font: var(--font-weight-medium) var(--ui-font-size)/20px var(--font-sans);
   text-align: left;
 }
-:is(.home-fold__row, .home-fold__end):hover { background: var(--fill); color: var(--foreground); }
+:is(.home-fold__row, .home-fold__end):hover { background: var(--hover); color: var(--foreground); }
 :is(.home-fold__row, .home-fold__end):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 /* The words start where the fold's name does. */
 .home-fold__description > .markdown-body { padding: 0; }

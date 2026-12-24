@@ -212,8 +212,6 @@
   border-radius: var(--radius-xl);
 }
 
-.setw-card-foot button:hover { background: var(--accent); }
-
 /* A footer that reports rather than acts: a muted line with one button beside it. */
 .setw-foot-row {
   display: flex;
@@ -230,7 +228,6 @@
 }
 
 .setw-foot-row button { width: auto; padding: var(--space-1) var(--space-2-5); }
-.setw-foot-row button:hover { background: var(--accent); }
 .setw-foot-row progress { width: 96px; }
 .setw-foot-row > .setw-foot-percent { flex: none; font-variant-numeric: tabular-nums; }
 
@@ -625,7 +622,7 @@
   cursor: pointer;
 }
 
-.setw-dialog-close:hover { background: var(--fill); }
+.setw-dialog-close:hover { background: var(--hover); }
 
 /* Each side of the scroll boundary contributes half the space before the actions. */
 .setw-dialog-body { min-height: 0; overflow-y: auto; padding: var(--space-4) var(--space-5) var(--space-2); overflow-wrap: break-word; }
@@ -714,7 +711,7 @@
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.setw-chip:hover:not(:disabled, .is-picked) { background: var(--fill); }
+.setw-chip:hover:not(:disabled, .is-picked) { background: var(--hover); }
 .setw-chip.is-added { color: var(--muted-foreground); border-style: dashed; cursor: default; }
 .setw-chip.is-picked { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
 .setw-rule-items { gap: var(--space-1-5); margin-bottom: var(--space-1-5); }
@@ -743,7 +740,7 @@
 /* The Rules page: a section's note stands right beside its title, and a rule's row opens what it says from anywhere but its controls. */
 .setw-rules .setw-section-title { flex: none; }
 .setw-row:has(.setw-rule-open) { position: relative; min-height: 60px; }
-.setw-row:has(.setw-rule-open:hover) { background: var(--fill); }
+.setw-row:has(.setw-rule-open:hover) { background: var(--hover); }
 .setw-rules .setw-card > .setw-row:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .setw-rules .setw-card > .setw-row:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 .setw-rule-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -762,7 +759,7 @@
 .setw-rule-gone { color: var(--muted-foreground); font-weight: var(--font-weight-regular); }
 .setw-rule-more { display: block; width: 100%; min-height: 40px; padding: 0 var(--space-4) 0 calc(var(--space-4) + 16px + var(--space-3)); border: 0; border-top: 1px solid var(--border);
   border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px); background: none; color: var(--muted-foreground); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-.setw-rule-more:hover { background: var(--fill); color: var(--foreground); }
+.setw-rule-more:hover { background: var(--hover); color: var(--foreground); }
 .setw-rule-old { margin-top: var(--space-3); }
 .setw-rule-old > summary { display: inline-flex; min-height: 32px; align-items: center; gap: var(--space-2-5); padding: 0 var(--space-2) 0 0; border-radius: var(--radius-sm); color: var(--muted-foreground);
   font-size: 13px; list-style: none; cursor: pointer; }
@@ -904,7 +901,7 @@
   font-size: var(--ui-font-size);
 }
 
-:root .setw-card-foot button:hover { background: var(--accent); color: var(--accent-foreground); }
+:root .setw-card-foot button:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 :root .setw-foot-row { gap: var(--space-2); padding: var(--card-pad-y) var(--space-4); }
 :root .setw-foot-row button { padding: 0 var(--space-3); }
 
@@ -963,7 +960,6 @@
   color: var(--foreground);
 }
 
-:root .setw-btn:hover:not(:disabled) { background: var(--control-hover); }
 :root .setw-btn.is-quiet { border-color: transparent; background: transparent; color: var(--muted-foreground); }
 :root .setw-btn.is-quiet:hover:not(:disabled) { color: var(--foreground); }
 
@@ -1236,7 +1232,7 @@
 /* Wide enough that choosing another value does not move the row's other controls. */
 :root .setw-pill { min-width: 112px; }
 :root .setw-pill-label { text-align: left; }
-:root .setw-pill:hover:not(:disabled) { background: var(--control-hover); }
+:root .setw-pill:hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); }
 :root .setw-pill:disabled { opacity: 0.5; }
 
 :root .setw-pill > .lucide-chevron-down {
@@ -1302,7 +1298,7 @@
 .profile-me__text { flex: 1 1 200px; min-width: 0; }
 .profile-me__name { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: 24px; overflow-wrap: anywhere; }
 .profile-link { color: inherit; text-decoration: none; }
-.profile-link:hover { background: color-mix(in oklab, var(--muted) 45%, transparent); }
+.profile-link:hover { background: var(--hover); }
 .setw-card > .profile-link:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .setw-card > .profile-link:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 .profile-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -162,7 +162,7 @@
 }
 
 .epic-view__sync:hover:not(:disabled) {
-  background: var(--fill);
+  background-image: linear-gradient(var(--hover) 0 0);
 }
 
 /* The filters stay put while the work scrolls under them; their line shows only while something is under them. */
@@ -228,13 +228,13 @@
   font: var(--action-font);
 }
 
-.epic-view__tool:hover:not(:disabled) {
-  background: var(--fill);
+.epic-view__tool:hover:not(:disabled, .is-active) {
+  background-image: linear-gradient(var(--hover) 0 0);
 }
 
 .epic-view__tool.is-active {
   border-color: var(--foreground);
-  background: var(--fill);
+  background-image: linear-gradient(var(--selection-fill) 0 0);
 }
 
 .epic-view__tool.is-suggest {
@@ -308,7 +308,7 @@
 }
 
 .goal-result:hover {
-  background: var(--fill);
+  background: var(--hover);
 }
 
 .goal-result__title {
@@ -457,7 +457,7 @@
 }
 
 .epic-view__quiet:hover:not(:disabled) {
-  background: var(--fill);
+  background: var(--hover);
 }
 
 .epic-view__add {
@@ -727,7 +727,7 @@
 }
 
 .epic-row__accept:hover:not(:disabled) {
-  background: var(--fill);
+  background-image: linear-gradient(var(--hover) 0 0);
 }
 
 .epic-row__wait {
@@ -743,7 +743,7 @@
 }
 
 .epic-row__wait:hover:not(:disabled) {
-  background: var(--fill);
+  background: var(--hover);
 }
 
 .epic-view__composer {
@@ -790,7 +790,7 @@
 }
 
 .epic-view__link:hover {
-  background: var(--fill);
+  background: var(--hover);
 }
 
 .epic-view__dropped > summary {

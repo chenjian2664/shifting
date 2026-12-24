@@ -89,8 +89,8 @@
 }
 
 .cmt-line-repo:hover,
-.cmt-pill:hover { background: var(--accent); color: var(--foreground); }
-.cmt-line-repo.is-active { background: var(--accent); color: var(--foreground); }
+.cmt-pill:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
+.cmt-line-repo.is-active { background-image: linear-gradient(var(--selection-fill) 0 0); color: var(--foreground); }
 .cmt-line-repo > svg,
 .cmt-pill > svg { flex: none; }
 .cmt-pill { max-width: 280px; }
@@ -209,7 +209,7 @@
   color: var(--muted-foreground);
 }
 
-.cmt-refresh:hover:not(:disabled) { background: var(--control-hover); color: var(--foreground); }
+.cmt-refresh:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
 .cmt-refresh:disabled { cursor: default; }
 
 .cmt-sync-text {
@@ -405,7 +405,7 @@
   padding: 0;
 }
 
-.cmt-day-action:hover { background: var(--fill); color: var(--foreground); }
+.cmt-day-action:hover { background: var(--hover); color: var(--foreground); }
 
 /* The same box the rows carry, so a day reads as one more thing to tick. */
 .cmt-day-check {
@@ -432,9 +432,9 @@
 /* The group header's own border already separates the first row. */
 .cmt-day-head + div .cmt-commit-row { border-top: none; }
 
-.cmt-commit-row:hover { background: var(--fill); }
+.cmt-commit-row:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .cmt-commit-row.is-selected,
-.cmt-commit-row.is-viewed { background: var(--accent); }
+.cmt-commit-row.is-viewed { background-image: linear-gradient(var(--selection-fill) 0 0); }
 
 .cmt-commit-row input[type='checkbox'] {
   width: 15px;
@@ -667,7 +667,7 @@
 }
 
 .cmt-view-body-toggle:hover,
-.cmt-view-body-toggle[aria-expanded='true'] { background: var(--accent); color: var(--foreground); }
+.cmt-view-body-toggle[aria-expanded='true'] { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 
 .cmt-view-body {
   margin: var(--space-2) 0 0;
@@ -815,7 +815,7 @@
   border-bottom-right-radius: var(--radius-md);
 }
 
-.cmt-task-row:hover { background: var(--fill); }
+.cmt-task-row:hover { background-image: linear-gradient(var(--hover) 0 0); }
 
 .cmt-task-id {
   flex: none;
@@ -1057,7 +1057,7 @@
 .cmt-pr-panel-foot { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
 .cmt-pr-panel-foot span { flex: 1; font-size: var(--ui-font-size); color: var(--muted-foreground); line-height: 1.4; }
 
-.cmt-pr-panel-foot button:hover, .cmt-pr-skip > button:is(:hover, [aria-expanded="true"]) { background: var(--control-hover); }
+.cmt-pr-panel-foot button:hover, .cmt-pr-skip > button:is(:hover, [aria-expanded="true"]) { background-image: linear-gradient(var(--hover) 0 0); }
 .cmt-pr-panel-foot button {
   min-height: var(--control-height-sm);
   padding: 0 var(--space-3);
@@ -1317,8 +1317,8 @@
   cursor: pointer;
 }
 
-.cmt-merged-row:hover { background: var(--fill); }
-.cmt-merged-row.is-selected { background: var(--brand-subtle); }
+.cmt-merged-row:hover { background-image: linear-gradient(var(--hover) 0 0); }
+.cmt-merged-row.is-selected { background-image: linear-gradient(var(--selection-fill) 0 0); }
 .cmt-merged-icon { flex: none; margin-top: var(--space-0-5); color: var(--merged-text); }
 .cmt-merged-main { display: flex; flex-direction: column; gap: var(--space-0-5); min-width: 0; }
 .cmt-merged-title { color: var(--foreground); font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
@@ -1380,7 +1380,7 @@
   cursor: pointer;
 }
 
-.cmt-rd-icon:hover, .cmt-modal-close:hover { background: var(--control-hover); color: var(--foreground); }
+.cmt-rd-icon:hover, .cmt-modal-close:hover { background: var(--hover); color: var(--foreground); }
 
 .cmt-rd-body {
   display: flex;
@@ -1474,7 +1474,7 @@
   cursor: pointer;
 }
 
-.cmt-rd-btn:hover { background: var(--accent); }
+.cmt-rd-btn:hover { background-image: linear-gradient(var(--hover) 0 0); }
 
 .cmt-rd-btn.is-primary {
   border-color: var(--input);

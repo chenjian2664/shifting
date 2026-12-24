@@ -1139,7 +1139,7 @@ function PullsContent({
             <span className={`sh-spinner${syncing ? ' is-spinning' : ''}`}><RefreshIcon /></span>
           </Button>
           <Button variant="ghost" size="icon-sm"
-            className={`pulls-toolbar-button${paneShown ? ' is-active' : ''}`}
+            className="pulls-toolbar-button"
             type="button"
             title="Toggle pull request details"
             aria-label="Toggle pull request details"

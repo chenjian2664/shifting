@@ -19,7 +19,8 @@
 .rel-group__node > svg { width: 14px; height: 14px; }
 .rel-group__head { padding: var(--space-0-5) 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .rel-row { display: flex; width: calc(100% + var(--space-4)); min-height: 28px; box-sizing: border-box; align-items: center; gap: var(--space-2); margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.rel-row:is(:hover, .is-current) { background: var(--fill); }
+.rel-row:hover:not(:disabled, .is-current) { background: var(--hover); }
+.rel-row.is-current { background: var(--selection-fill); }
 .rel-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent); }
 .rel-row__icon { flex: none; width: 16px; height: 16px; }
 .rel-row__num { flex: 0 1 auto; min-width: 40px; max-width: 50%; overflow: hidden; color: var(--muted-foreground); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
@@ -34,7 +35,7 @@
 /* Under the no-PR block, the related rows run the panel's width below a rule. */
 .rel-nopr { border-top: 1px solid var(--border); }
 .rel-unlink { display: grid; flex: none; width: 20px; height: 20px; place-items: center; margin: 0 calc(-1 * var(--space-1)) 0 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; }
-.rel-unlink:hover { color: var(--foreground); background: var(--fill); }
+.rel-unlink:hover { color: var(--foreground); background: var(--hover); }
 .rel-unlink > svg { width: 12px; height: 12px; }
 
 .rel-link-form { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; padding: var(--space-0-5) 0 0; }
@@ -46,5 +47,4 @@
 .rel-link-form__error { color: var(--destructive); font-size: var(--font-size-sm); }
 /* Matches from the pull request list, drawn as related rows; picking one links it. */
 .rel-link-results { display: flex; flex-direction: column; }
-.rel-link-results > .rel-row:hover:not(:disabled) { background: var(--fill); }
 .rel-link-results > .rel-row:disabled { cursor: default; opacity: 0.6; }

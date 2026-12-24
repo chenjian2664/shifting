@@ -28,7 +28,7 @@ s.remote-invite-code { color: var(--muted-foreground); }
 .remote-copied__what > p { margin: 0; }
 .remote-copied__what > p:first-child { padding: var(--space-2-5) var(--space-3); border-radius: var(--radius-lg); background: var(--muted); user-select: text; }
 .remote-copied__what > .remote-quiet { margin-top: var(--space-2-5); font-size: var(--font-size-sm); line-height: 18px; }
-.remote-page [aria-haspopup="menu"][aria-expanded="true"] { background: var(--accent); }
+.remote-page [aria-haspopup="menu"][aria-expanded="true"] { background: var(--hover); }
 .remote-many { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) 0 var(--space-1); }
 .setw-dialog-body .remote-many input { width: 80px; }
 /* A person's devices, opened under them. */

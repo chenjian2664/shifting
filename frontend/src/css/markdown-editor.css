@@ -14,7 +14,7 @@
 .pull-diff-review__header strong { font-weight: var(--font-weight-medium); }
 .pull-diff-review__toolbar { display: flex; flex-wrap: wrap; align-items: center; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); cursor: default; }
 .pull-diff-review__toolbar button { display: grid; width: 28px; height: 28px; place-items: center; cursor: pointer; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-foreground); padding: 0; }
-.pull-diff-review__toolbar button:enabled:hover { background: var(--accent); color: var(--foreground); }
+.pull-diff-review__toolbar button:enabled:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .pull-diff-review__toolbar button:disabled { opacity: 0.5; cursor: default; }
 .pull-diff-review__divider { width: 1px; height: 16px; margin: 0 var(--space-1); background: var(--border); }
 .pull-diff-review__private { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted-foreground); padding: 0 var(--space-1); font-size: var(--font-size-sm); }
@@ -56,7 +56,7 @@
 /* What posts nothing sits at the left, as quiet buttons in line with the box. */
 .comment-box__start { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0 auto 0 calc(-1 * var(--space-2)); }
 .comment-box__start > button { display: inline-flex; height: var(--control-height); align-items: center; gap: var(--space-1-5); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); padding: 0 var(--space-2); font: var(--control-font); cursor: pointer; }
-.comment-box__start > button:hover:not(:disabled) { background: var(--accent); }
+.comment-box__start > button:hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); }
 .comment-box__start > button:disabled { color: var(--muted-foreground); cursor: default; }
 .comment-box__start svg { color: var(--muted-foreground); }
 /* In a narrow column the tools take a line of their own. */

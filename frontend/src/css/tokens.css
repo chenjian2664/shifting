@@ -100,11 +100,12 @@
   /* Lighter than Slate's zinc-50 in light (#FDFDFD), so the side panels sit as close to the white page as the desktop's own windows do. */
   --sidebar: light-dark(oklch(0.994 0 0), oklch(0.21 0.006 285.885));
   --sidebar-foreground: light-dark(oklch(0.141 0.005 285.823), oklch(0.985 0 0));
-  --sidebar-accent: light-dark(oklch(0.967 0.001 286.375), oklch(0.274 0.006 286.033));
-  --selection-fill: color-mix(in oklab, var(--foreground) 9%, var(--background));
-  /* What the pointer is over, and what is pressed: see-through layers, so they show on every surface. */
+  /* What the pointer is over, what is chosen and what is pressed: three depths of one see-through layer, so they show on every surface. An element
+     with a fill of its own takes one as its background image, over that fill. */
   --hover: light-dark(color-mix(in oklab, var(--foreground) 6%, transparent), color-mix(in oklab, var(--foreground) 7%, transparent));
+  --selection-fill: light-dark(color-mix(in oklab, var(--foreground) 9%, transparent), color-mix(in oklab, var(--foreground) 13%, transparent));
   --press: light-dark(color-mix(in oklab, var(--foreground) 14%, transparent), color-mix(in oklab, var(--foreground) 18%, transparent));
+  --sidebar-accent: var(--hover);
   --sidebar-accent-foreground: light-dark(oklch(0.21 0.006 285.885), oklch(0.985 0 0));
   --sidebar-border: light-dark(oklch(0.92 0.004 286.32), oklch(1 0 0 / 10%));
   --radius-sm: 6px;
@@ -146,9 +147,8 @@
   --heatmap-gitlab-3: color-mix(in oklab, var(--label-amber) 76%, var(--muted));
   --heatmap-gitlab-4: var(--label-amber);
 
-  /* Control fills that differ by theme: clear in light, a translucent input fill in dark. */
+  /* A control's own fill differs by theme: clear in light, a translucent input fill in dark. */
   --control: light-dark(transparent, color-mix(in oklab, var(--input) 30%, transparent));
-  --control-hover: light-dark(var(--accent), color-mix(in oklab, var(--input) 50%, transparent));
   /* Slate's muted fill for rows and panels with text on them: muted text reads 4.4:1 on the full muted fill in light. */
   --fill: light-dark(color-mix(in oklab, var(--muted) 70%, var(--background)), var(--muted));
   /* Behind a dialog, sheet or zoomed page, as shadcn dims the page behind its dialogs. */

@@ -232,7 +232,7 @@
 
 .atn-toggle.is-active {
   border-color: var(--foreground);
-  background: var(--accent);
+  background: var(--selection-fill);
   color: var(--foreground);
 }
 
@@ -681,7 +681,7 @@
   border-bottom: none;
 }
 .home-heatmap__popover-row:hover {
-  background: var(--accent);
+  background: var(--hover);
 }
 .home-heatmap__popover-repo {
   grid-column: 1 / 2;
@@ -974,7 +974,7 @@
   color: var(--muted-foreground);
 }
 
-.atn-tray__row > .atn-tray__back:hover { background: var(--fill); color: var(--foreground); }
+.atn-tray__row > .atn-tray__back:hover { background: var(--hover); color: var(--foreground); }
 
 /* Everything on the list was handled this session. */
 .atn-clear.is-hidden { display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-5); }

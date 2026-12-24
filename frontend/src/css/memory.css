@@ -68,8 +68,8 @@
   text-align: left; cursor: pointer; }
 /* The page's buttons keep to one line; a memory row wraps its text. */
 .rcp .mem-row, .rcp .mem-need { white-space: normal; }
-.mem-row:hover, .mem-need:hover { background: var(--fill); }
-.mem-row.is-selected { background: var(--brand-subtle); }
+.mem-row:hover, .mem-need:hover { background-image: linear-gradient(var(--hover) 0 0); }
+.mem-row.is-selected { background-image: linear-gradient(var(--selection-fill) 0 0); }
 .rcp :is(.mem-row, .mem-need, .mem-replay, .mem-tab):focus-visible { outline-offset: -2px; }
 .mem-row__main, .mem-need__main,
 .mem-learn__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1-5); }
@@ -145,7 +145,7 @@
 .mem-replay { display: flex; width: 100%; align-items: center; gap: var(--space-3); padding: var(--card-pad-y) var(--space-4); border: 0; background: var(--background); color: inherit; text-align: left;
   cursor: pointer; }
 .rcp .mem-replay { white-space: normal; }
-.mem-replay:hover { background: var(--fill); }
+.mem-replay:hover { background-image: linear-gradient(var(--hover) 0 0); }
 .mem-replay__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-0-5); }
 .mem-replay__side, .mem-replay__sum { flex: none; display: flex; align-items: center; gap: var(--space-3); font-size: var(--font-size-sm); color: var(--muted-foreground); }
 .mem-replay-sides { display: flex; gap: var(--space-2-5); }
@@ -160,7 +160,7 @@
 .mem-replay-marks { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .mem-mark { display: inline-flex; align-items: center; gap: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); padding: var(--space-0-5) var(--space-2);
   font-size: var(--ui-font-size); line-height: 20px; color: var(--muted-foreground); cursor: pointer; }
-.mem-mark:hover:not(.is-raised, :disabled) { background: var(--control-hover); color: var(--foreground); }
+.mem-mark:hover:not(.is-raised, :disabled) { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .mem-mark.is-raised { border-color: color-mix(in oklab, var(--success) 40%, transparent); background: var(--success-subtle); color: var(--success-text); }
 .mem-replay-finding { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-size-sm); color: var(--foreground); padding: 0 var(--space-0-5); overflow-wrap: anywhere; }
 

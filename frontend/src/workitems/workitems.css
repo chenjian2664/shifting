@@ -13,10 +13,11 @@
 .work-items > .pull-detail { flex: 0 1 auto; min-width: 0; }
 .work-items .pull-detail__header-actions { flex: 0 1 auto; flex-wrap: wrap; }
 .pull-detail__header-actions button.work-items__header-action { font-weight: var(--font-weight-medium); cursor: pointer; }
-.pull-detail__header-actions button.work-items__header-action:is([aria-pressed="true"], [aria-expanded="true"], :active):not(:disabled) {
+.pull-detail__header-actions button.work-items__header-action:enabled:is([aria-pressed="true"], [aria-expanded="true"]) {
   border-color: var(--muted-foreground);
-  background: var(--accent);
+  background-image: linear-gradient(var(--selection-fill) 0 0);
 }
+.pull-detail__header-actions button.work-items__header-action:enabled:active { background-image: linear-gradient(var(--press) 0 0); }
 .pull-detail__header-actions button.work-items__header-action:disabled { color: var(--muted-foreground); background: var(--background); cursor: default; }
 .work-items .pulls-list__toolbar { height: auto; min-height: 47px; flex: 0 0 auto; flex-wrap: wrap; }
 .work-items__scope { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-right: var(--space-1); }
@@ -40,7 +41,7 @@
 .work-items__card-foot { display: flex; align-items: center; gap: var(--space-1-5); padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .work-items__plain { flex: none; min-height: 30px; padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--background); color: var(--foreground);
   font: inherit; font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); cursor: pointer; }
-.work-items__plain:hover:not(:disabled) { background: var(--fill); }
+.work-items__plain:hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); }
 .work-items__plain:disabled { opacity: 0.5; cursor: default; }
 
 /* What the work is tied to: its issue or ticket, its tasks and pull requests, its Epic and what it waits on. */
@@ -103,7 +104,7 @@
 .work-items__dests { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .work-items__dests > button { display: flex; flex: 1 1 200px; flex-direction: column; align-items: flex-start; gap: var(--space-0-5); padding: var(--card-pad-y) var(--space-3); border: 1px solid var(--border);
   border-radius: var(--radius-lg); background: transparent; color: var(--foreground); font: inherit; font-size: var(--ui-font-size); text-align: left; cursor: pointer; }
-.work-items__dests > button[aria-pressed="true"] { border-color: var(--foreground); background: var(--accent); }
+.work-items__dests > button[aria-pressed="true"] { border-color: var(--foreground); background: var(--selection-fill); }
 .work-items__dests > button > span { display: inline-flex; align-items: center; gap: var(--space-1-5); }
 .work-items__dests small { color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .work-items__publish label { color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: 400; gap: var(--space-1); }

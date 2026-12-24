@@ -56,7 +56,7 @@
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
 }
-.agr-action:hover:not(:disabled) { background: var(--fill); }
+.agr-action:hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); }
 .agr-action:disabled { color: var(--muted-foreground); cursor: default; }
 .agr-action.is-primary { border-color: var(--border); background: var(--primary); color: var(--primary-foreground); }
 .agr-action.is-primary:hover:not(:disabled) { background: color-mix(in oklab, var(--primary) 90%, transparent); }
@@ -177,7 +177,7 @@
 .agr-run__item { border-top: 1px solid var(--border); }
 .agr-run__item[open] { background: var(--fill); }
 .agr-run__item > summary { display: grid; grid-template-columns: 34px 92px minmax(0, 1fr); align-items: center; gap: var(--space-2); padding: var(--space-1) 0; color: var(--foreground); font: var(--control-font); list-style: none; cursor: pointer; }
-.agr-run__item > summary:hover { background: var(--fill); }
+.agr-run__item > summary:hover { background: var(--hover); }
 .agr-run__item > summary > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agr-run__item > summary > span:nth-child(2) { color: var(--muted-foreground); }
 .agr-run__item-body { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-1) var(--space-2-5) var(--space-2-5) var(--space-10); font: var(--control-font); }

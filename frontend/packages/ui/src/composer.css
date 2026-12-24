@@ -89,10 +89,9 @@
 }
 .agt-compose__chip > svg { flex: none; }
 .agt-compose__chip.is-icon { width: var(--control-height-sm); flex: none; justify-content: center; padding: 0; }
-.agt-compose__under .agt-compose__chip:not(.is-icon) { border-color: var(--input); background: var(--card); color: var(--foreground); padding: 0 var(--space-2-5); }
-.agt-compose__chip.agt-compose__chip:enabled:is(:hover, [aria-expanded="true"]) { background: var(--control-hover); color: var(--foreground); }
-/* Over the card it is drawn on, which in the dark is lighter than the page the selection fill is mixed for. */
-.agt-compose__chip[aria-pressed="true"] { background: color-mix(in oklab, var(--foreground) 10%, transparent); color: var(--foreground); }
+.agt-compose__under .agt-compose__chip:not(.is-icon) { border-color: var(--input); background-color: var(--card); color: var(--foreground); padding: 0 var(--space-2-5); }
+.agt-compose__chip:enabled:is(:hover, [aria-expanded="true"]):not([aria-pressed="true"]) { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
+.agt-compose__chip[aria-pressed="true"] { background-image: linear-gradient(var(--selection-fill) 0 0); color: var(--foreground); }
 .agt-compose__chip:disabled { opacity: 0.5; cursor: default; }
 .agt-compose__chip:focus-visible,
 .agt-send:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }

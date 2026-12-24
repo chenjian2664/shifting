@@ -43,6 +43,6 @@
 /* A thread that shows at a later reply, or in the request, leaves this line at its place. */
 .moved-thread { display: flex; min-height: 32px; align-items: center; gap: var(--space-2-5); padding: var(--space-1) var(--space-3); border: 1px dashed var(--border);
   border-radius: var(--radius-lg); background: transparent; color: var(--foreground); font: inherit; font-size: var(--font-size-sm); text-align: left; cursor: pointer; }
-.moved-thread:hover { background: var(--accent); }
+.moved-thread:hover { background: var(--hover); }
 .moved-thread:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .moved-thread > :last-child { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); }

@@ -27,6 +27,7 @@
   border: 0; border-radius: var(--radius-lg); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--ui-font-size); line-height: 22px; text-align: start; }
 button.answer-row__head { cursor: pointer; }
 button.answer-row__head:hover .answer-row__comment { color: var(--foreground); }
+.answer-row.is-open > button.answer-row__head:hover { background: var(--hover); }
 button.answer-row__head:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .answer-row__icon { display: inline-flex; height: 22px; align-items: center; }
 .answer-row__icon.is-good { color: var(--success-text); }

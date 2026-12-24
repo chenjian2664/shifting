@@ -227,10 +227,10 @@ svg.lucide { stroke-width: 1.7; }
 
 .sh-button:hover:not(:disabled) {
   border-color: var(--border);
-  background: var(--accent);
+  background-image: linear-gradient(var(--hover) 0 0);
 }
 
-.sh-button:active:not(:disabled) { background: var(--selection-fill); }
+.sh-button:active:not(:disabled) { background-image: linear-gradient(var(--press) 0 0); }
 
 .sh-button:focus-visible,
 .sh-input:focus-visible {
@@ -249,10 +249,7 @@ svg.lucide { stroke-width: 1.7; }
   box-shadow: none;
 }
 
-.sh-button--ghost:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--accent);
-}
+.sh-button--ghost:hover:not(:disabled) { border-color: transparent; }
 
 .sh-button--primary,
 .sh-button[aria-pressed="true"] {
@@ -585,7 +582,7 @@ samp {
   border: 1px solid var(--border);
 }
 .onboarding__cta--secondary:hover:not(:disabled) {
-  background: var(--accent);
+  background-image: linear-gradient(var(--hover) 0 0);
 }
 .onboarding__oauth {
   display: flex;
@@ -756,7 +753,7 @@ samp {
 .app-sidebar__toggle > svg,
 .app-sidebar__history svg { width: 16px; height: 16px; }
 .app-sidebar__toggle:hover,
-.app-sidebar__history button:hover:not(:disabled) { background: var(--sidebar-accent); }
+.app-sidebar__history button:hover:not(:disabled) { background: var(--hover); }
 .app-sidebar__toggle:focus-visible,
 .app-sidebar__history button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .app-sidebar__history button:disabled { color: var(--muted-foreground); cursor: default; }
@@ -799,7 +796,7 @@ samp {
 .agt-pr-icon.is-merged { color: var(--merged-text); }
 .agt-pr-icon.is-closed { color: var(--closed); }
 
-.app-sidebar__item:hover { background: var(--sidebar-accent); }
+.app-sidebar__item:hover { background: var(--hover); }
 .app-sidebar__item:disabled {
   cursor: help;
   opacity: 0.5;
@@ -850,7 +847,7 @@ samp {
 /* The work list's header: the open workspace, when there is one. */
 .app-sidebar__head { display: flex; align-items: center; gap: var(--space-1); }
 .work-filter__clear { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-foreground); }
-.work-filter__clear:hover { color: var(--foreground); background: var(--sidebar-accent); }
+.work-filter__clear:hover { color: var(--foreground); background: var(--hover); }
 .app-sidebar__head > .app-sidebar__switcher { min-width: 0; flex: 1; }
 .app-sidebar__item > .app-sidebar__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-toggle { position: relative; }
@@ -889,7 +886,7 @@ samp {
   background: transparent;
   color: var(--muted-foreground);
 }
-.pin-button:hover { color: var(--foreground); background: var(--accent); }
+.pin-button:hover { color: var(--foreground); }
 .pin-button.is-pinned { color: var(--foreground); }
 .pin-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
@@ -915,7 +912,7 @@ samp {
   cursor: pointer;
 }
 
-.app-sidebar__ws-head:hover { background: var(--sidebar-accent); }
+.app-sidebar__ws-head:hover { background: var(--hover); }
 .app-sidebar__ws-head:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
 .app-sidebar__ws-name {
@@ -1037,7 +1034,7 @@ samp {
 }
 
 .find-bar button:hover {
-  background: var(--accent);
+  background-image: linear-gradient(var(--hover) 0 0);
   color: var(--foreground);
 }
 

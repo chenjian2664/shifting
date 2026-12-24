@@ -41,7 +41,7 @@
 }
 
 .create-epic__close:hover:not(:disabled) {
-  background: var(--fill);
+  background: var(--hover);
   color: var(--foreground);
 }
 

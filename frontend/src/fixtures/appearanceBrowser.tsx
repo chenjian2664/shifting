@@ -41,6 +41,8 @@ const surfaces = [
   ['Tears of time', 'ct'], ['Settings', 'setw-btn'], ['Jira', 'jira-btn'], ['Circles', 'cir-page'],
   ['Cards', 'card'], ['Dialogs', 'sh-confirm-dialog'], ['Browser', 'inapp-browser__toolbar'],
 ];
+/** What controls lie on. */
+const grounds = ['background', 'card', 'popover', 'sidebar', 'muted', 'fill', 'card-band'];
 const states = ['agt-state is-running', 'agt-state is-completed', 'agt-state is-failed', 'rc-badge is-purple', 'rc-badge is-amber'];
 const style = { position: 'static', display: 'block', width: 'auto', height: 'auto', minHeight: 0, maxHeight: 'none', margin: 0, padding: 14, borderRadius: 8 } as const;
 
@@ -83,6 +85,9 @@ export async function mount() {
         <strong>{name}</strong><div style={{ color: 'var(--muted-foreground)', fontSize: 12, marginTop: 6 }}>Secondary text · Updated just now</div>
       </div>)}
     </div>
+    {grounds.map(ground => <div key={ground} data-ground={ground} style={{ background: `var(--${ground})` }}>
+      {['hover', 'selection-fill', 'press'].map(layer => <i key={layer} style={{ display: 'block', height: 4, background: `var(--${layer})` }} />)}
+    </div>)}
     <div id="appearance-terminal" style={{ height: 100, marginTop: 20 }} />
   </div>);
   await settle();
@@ -106,6 +111,7 @@ function luminance(rgb: number[]) {
   const c = rgb.slice(0, 3).map(value => value / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
   return c[0] * .2126 + c[1] * .7152 + c[2] * .0722;
 }
+const contrast = (one: number, other: number) => (Math.max(one, other) + .05) / (Math.min(one, other) + .05);
 function background(element: Element): number[] {
   const value = channels(getComputedStyle(element).backgroundColor);
   if (value[3] === 255 || !element.parentElement) return value;
@@ -125,9 +131,14 @@ export async function check(dark: boolean) {
   const issues: string[] = [];
   for (const element of document.querySelectorAll('[data-contrast], [data-surface], .hljs, .hljs span')) {
     const fg = luminance(channels(getComputedStyle(element).color)); const bg = luminance(background(element));
-    const ratio = (Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05);
+    const ratio = contrast(fg, bg);
     if (ratio < 4.5) issues.push(`${element.getAttribute('data-surface') ?? element.textContent}: ${ratio.toFixed(2)} ${getComputedStyle(element).color} on ${getComputedStyle(element).backgroundColor} dark=${dark}`);
     if (dark && element.hasAttribute('data-surface') && bg > .15) issues.push(`${element.getAttribute('data-surface')}: light surface`);
+  }
+  // What is pointed at, chosen and pressed shows on every ground, each deeper than the one before.
+  for (const ground of document.querySelectorAll('[data-ground]')) {
+    const [hover, chosen, pressed] = [...ground.children].map(layer => contrast(luminance(background(layer)), luminance(background(ground))));
+    if (hover < 1.1 || chosen < hover + .05 || pressed < chosen + .05) issues.push(`${ground.getAttribute('data-ground')}: ${[hover, chosen, pressed].map(each => each.toFixed(2)).join(' ')} dark=${dark}`);
   }
   assert(issues.length === 0, issues.join('\n'));
   return { dark, checked: document.querySelectorAll('[data-contrast], [data-surface], .hljs, .hljs span').length };
