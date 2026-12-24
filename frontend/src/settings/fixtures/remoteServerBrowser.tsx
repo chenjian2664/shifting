@@ -42,6 +42,8 @@ let status: RemoteServerStatus | null;
 let calls: string[];
 /** How often the page asked where this Mac stands. */
 let reads = 0;
+/** What a decision about a device waits for. */
+let answers: Promise<void> = Promise.resolve();
 /** Invite links clicked in other apps, as the main process keeps them, and the page's ear for a new one. */
 let invites: string[] = [];
 let inviteHeard: (() => void) | null = null;
@@ -104,6 +106,7 @@ async function show(helper: Partial<Helper> = {}, macName: string | null = 'Stud
     },
     decideRemoteDevice: async (deviceID, choice, digits, also = []) => {
       calls.push([choice, deviceID, ...digits === undefined ? [] : [digits], ...also].join(' '));
+      await answers;
       [deviceID, ...also].forEach(id => helper.decide?.(id, choice));
       return answer();
     },
@@ -559,7 +562,13 @@ export async function run() {
       assert(text().includes('These aren’t the right digits. Look at Travel Mac again, and decline it if it really shows these.') && field.getAttribute('aria-invalid') === 'true'
         && !calls.some(call => call.startsWith('approve')), 'Others let nothing in');
       assert(await typed('731204') === '731 204' && text().includes('Type the six digits Travel Mac shows') && compares() === compared, 'With the digits in, it asks no more');
-      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      const helper = Promise.withResolvers<void>();
+      answers = helper.promise;
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
+      assert(button('Approve').ariaBusy === 'true' && !button('Approve').disabled && button('Decline').disabled, 'Approve waits in its place, and the others are off');
+      button('Approve').click(); await settle();
+      assert(calls.filter(call => call.startsWith('approve')).length === 1, 'A second press asks nothing more');
+      helper.resolve();
       await until(() => calls.includes(`approve ${TRAVEL} 731204`) && !text().includes('Waiting for you') && text().includes('Travel Mac Approved by Studio Mac'),
         'Approving lets it in');
       button('Remove', row('Jane’s iPhone')).click(); await settle();

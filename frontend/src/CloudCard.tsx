@@ -13,7 +13,7 @@
  */
 import type { ReactNode } from 'react';
 import { SERVICE_ADDS, SERVICE_NEEDS, type SignInGuide } from '@shifting/remote/renderer';
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import './css/cloud-card.css';
 
 /** What the service adds and what it takes, over `children`: the way to turn it on. */
@@ -35,10 +35,10 @@ export function turnOnGuide(card: (next: ReactNode) => ReactNode, busy: boolean,
   return {
     start: (signIn, happened) => card(<>
       {happened !== null && <p className="cloud-card__small" role="status">{happened}</p>}
-      <Button type="button" disabled={busy} onClick={() => { started(); signIn(); }}>{happened === null ? 'Turn it on' : 'Sign in again'}</Button>
+      <WaitButton busy={busy} onClick={() => { started(); return signIn(); }}>{happened === null ? 'Turn it on' : 'Sign in again'}</WaitButton>
     </>),
     waiting: (openAgain, cancel) => card(<Waiting text="Waiting for your browser…">
-      <Button type="button" variant="outline" size="sm" onClick={openAgain}>Open again</Button><Button type="button" variant="ghost" size="sm" onClick={cancel}>Cancel</Button>
+      <WaitButton variant="outline" size="sm" onClick={openAgain}>Open again</WaitButton><Button type="button" variant="ghost" size="sm" onClick={cancel}>Cancel</Button>
     </Waiting>),
   };
 }

@@ -66,7 +66,7 @@ export function InviteCodes({ server, host, codes, people, chatsAs, now, busy, e
     <SettingsCard footer={<Foot>
       <span>{chatsAs === undefined || none ? ONCE : 'Whoever uses a code is your friend in Chats.'}{none ? '' : ` ${left === 0 ? 'None' : left} left${used === 0 ? '' : `, ${used} used`}.`}</span>
       {used > 0 && <Outline onClick={() => setUsedShown(!usedShown)}>{usedShown ? 'Hide used' : 'Show used'}</Outline>}
-      <Make disabled={busy} onClick={() => setMaking(true)}>Make codes</Make>
+      <Make busy={busy} onClick={() => setMaking(true)}>Make codes</Make>
     </Foot>}>
       {shown.length === 0 && <TileRow tile={<Tile><Ticket {...icon} /></Tile>} title={none ? 'No codes yet' : 'No codes left'}
         sub={`Make some${none ? ' now' : ''} and give them to friends whenever you like.`} />}

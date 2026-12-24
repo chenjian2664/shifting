@@ -81,12 +81,12 @@ export function StartCard({ service, happened, busy, onSignIn, onCancel, onOwn }
       </TileRow> : <TileRow tile={happened === null ? <Tile><Cloud {...icon} /></Tile>
         : <Tile tone={happened.tone}>{happened.tone === 'bad' ? <CircleX {...icon} /> : <Clock {...icon} />}</Tile>} title={service}
         sub={happened?.text ?? 'Off. Your iPhone reaches this Mac over Wi-Fi and through your iCloud.'}>
-        <Primary disabled={busy} onClick={onSignIn}>{happened !== null ? 'Sign in again' : ours ? 'Turn on' : 'Sign in'}</Primary>
+        <Primary busy={busy} onClick={onSignIn}>{happened !== null ? 'Sign in again' : ours ? 'Turn on' : 'Sign in'}</Primary>
       </TileRow>}
       {ours && SERVICE_ADDS.map(({ Icon, title, sub }) => <TileRow key={sub} tile={<Tile><Icon {...icon} /></Tile>} title={title} sub={sub} />)}
     </SettingsCard>
     <SettingsCard>
-      <OwnServerRow sub="One that you or your company runs. Join with its setup line."><Outline disabled={busy} onClick={onOwn}>Join</Outline></OwnServerRow>
+      <OwnServerRow sub="One that you or your company runs. Join with its setup line."><Outline busy={busy} onClick={onOwn}>Join</Outline></OwnServerRow>
     </SettingsCard>
   </>;
 }
@@ -97,7 +97,7 @@ export function SignInReview({ service, invitation: { email, github }, busy, onC
 }) {
   return <SettingsCard footer={<Foot>
     <span>Your iPhones join through this Mac. Nothing to type on them.</span>
-    <Outline disabled={busy} onClick={onCancel}>Cancel</Outline><Primary disabled={busy} onClick={onConnect}>Connect</Primary>
+    <Outline busy={busy} onClick={onCancel}>Cancel</Outline><Primary busy={busy} onClick={onConnect}>Connect</Primary>
   </Foot>}>
     <TileRow tile={<Tile><Cloud {...icon} /></Tile>} title={service} sub={`Signed in as ${email}${github === undefined ? '' : `, ${github.login} on GitHub`}`} />
     <SettingsRow title="What goes through it" subtitle="Messages between your devices, each sealed so only the device it’s for can open it." />
@@ -109,14 +109,14 @@ export function SignInReview({ service, invitation: { email, github }, busy, onC
 
 /** Signed in, until a device of the account lets this Mac in: which can, then the digits both show. `page` names this page as a Mac does. */
 export function WaitingCard({ service, page, status, busy, onCancel, onConfirm, onStartOver }: {
-  service: string; page: string; status: RemoteServerStatus; busy: boolean; onCancel: () => void; onConfirm: (digits: string) => void; onStartOver: () => void;
+  service: string; page: string; status: RemoteServerStatus; busy: boolean; onCancel: () => unknown; onConfirm: (digits: string) => unknown; onStartOver: () => void;
 }) {
   const { email, devices, comparisons = [] } = status;
   const one = comparisons.at(0);
   return <SettingsCard footer={devices === undefined ? undefined : <Foot>
-    <span>Lost all your devices? Start over with only this Mac.</span><Outline disabled={busy} onClick={onStartOver}>Start over</Outline>
+    <span>Lost all your devices? Start over with only this Mac.</span><Outline busy={busy} onClick={onStartOver}>Start over</Outline>
   </Foot>}>
-    <TileRow tile={<Tile><Spinner size={16} /></Tile>} title={service} sub={`Signed in as ${email}`}><Outline disabled={busy} onClick={onCancel}>Cancel</Outline></TileRow>
+    <TileRow tile={<Tile><Spinner size={16} /></Tile>} title={service} sub={`Signed in as ${email}`}><Outline busy={busy} onClick={onCancel}>Cancel</Outline></TileRow>
     {one === undefined
       ? <SettingsRow title={`Approve this Mac on ${devices === undefined || devices.length === 0 ? 'one of your devices' : listed(devices, 'disjunction')}`}
         subtitle={`On a Mac, open Settings → ${page}. On an iPhone, open Shifting. This page moves on by itself.`} />
@@ -124,7 +124,7 @@ export function WaitingCard({ service, page, status, busy, onCancel, onConfirm, 
         : <SettingsRow title={one.confirmed ? `Now type these digits on ${one.name}` : `Does ${one.name} show the same digits?`}
           subtitle={one.confirmed ? 'This page moves on by itself.' : 'If it does, choose They match here, then type them there.'}>
           <output aria-label="Request code" className="remote-code">{spaced(one.digits)}</output>
-          {!one.confirmed && <Primary disabled={busy} onClick={() => onConfirm(one.digits)}>They match</Primary>}
+          {!one.confirmed && <Primary busy={busy} onClick={() => onConfirm(one.digits)}>They match</Primary>}
         </SettingsRow>}
   </SettingsCard>;
 }

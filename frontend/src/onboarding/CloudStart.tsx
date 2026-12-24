@@ -15,7 +15,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Cloud, Laptop } from 'lucide-react';
 import { RemoteHostProvider, RemoteServerContents, ServerUnread, signedOut, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
 import { SERVICE_NAME } from '@shifting/remote/contracts';
-import { Button } from '@shifting/ui/slate';
+import { WaitButton } from '@shifting/ui/slate';
 import { chatTold, useChat } from '../chat/chatStore';
 import { keepFirstChat } from '../chat/firstChat';
 import { chatRoute } from '../chat/model';
@@ -28,8 +28,8 @@ import { remoteHost } from '../settings/RemoteServerPage';
 import SetupShell from './SetupShell';
 
 type Answers = {
-  /** Without the service, for now. */
-  onWithout: () => void;
+  /** Without the service, for now; its button waits for what this gives. */
+  onWithout: () => unknown;
   /** It's on: where its person's chats open. */
   onChats: (route: string) => void;
 };
@@ -38,9 +38,9 @@ type Answers = {
 export default function FirstStart() {
   const [next, setNext] = useState<'chats' | 'alone' | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
-  const goOn = (to: 'chats' | 'alone') => void window.bridge.chooseWork('mac').then(() => setNext(to), failure => setTrouble(errorMessage(failure)));
+  const goOn = (to: 'chats' | 'alone') => window.bridge.chooseWork('mac').then(() => setNext(to), failure => setTrouble(errorMessage(failure)));
   if (next !== null) return next === 'chats' ? <AlmostThere /> : <GettingReady />;
-  return <CloudStart trouble={trouble} onWithout={() => goOn('alone')} onChats={route => { keepFirstChat(route); goOn('chats'); }} />;
+  return <CloudStart trouble={trouble} onWithout={() => goOn('alone')} onChats={route => { keepFirstChat(route); void goOn('chats'); }} />;
 }
 
 /**
@@ -100,13 +100,13 @@ function Question({ trouble, onWithout, onChats }: { trouble: string | null } & 
   const asks = connecting || status === null || status !== undefined && signedOut(status, signInServer) !== null;
   useEffect(() => { heading.current?.focus(); }, [chats, asks]);
   // This Mac may have signed in by then.
-  const without = () => { if (status) void act.leave(); onWithout(); };
+  const without = () => { if (status) void act.leave(); return onWithout(); };
   const cards = (next: ReactNode) => <div className="cloud-start">
     <section className="cloud-card" aria-label={`With ${SERVICE_NAME}`}><span className="setw-tile is-good"><Cloud size={16} strokeWidth={1.7} aria-hidden="true" /></span>
       <h2>With {SERVICE_NAME}</h2><CloudAdds>{next}</CloudAdds></section>
     <section className="cloud-card" aria-label="Only this Mac"><span className="setw-tile"><Laptop size={16} strokeWidth={1.7} aria-hidden="true" /></span>
       <h2>Only this Mac</h2><p>Your iPhone reaches it on the same Wi-Fi, and elsewhere through your iCloud in a few seconds.</p><p className="cloud-card__small">No account, and no Chats.</p>
-      <div className="cloud-card__act"><Button type="button" variant="outline" onClick={without}>Continue without it</Button></div></section>
+      <div className="cloud-card__act"><WaitButton variant="outline" onClick={without}>Continue without it</WaitButton></div></section>
   </div>;
   const getting = engine.progress !== null && engine.progress.state !== 'ready';
   return <SetupShell low={getting ? <><span>Getting Shifting ready</span><EngineBar engine={engine} status={engineStatus(engine.progress, null, 0)} /></>
@@ -116,7 +116,7 @@ function Question({ trouble, onWithout, onChats }: { trouble: string | null } & 
       <header><h1 ref={heading} tabIndex={-1}>{asks || status === undefined ? `Turn on ${SERVICE_NAME}?` : `Turning on ${SERVICE_NAME}`}</h1>
         <p>Shifting runs on this Mac either way, with your code and your agents here.</p></header>
       {(trouble ?? error) !== null && <div className="setup-error" role="alert">{trouble ?? error}</div>}
-      <div className="setup-body remote-page">{status === undefined ? <ServerUnread server={server}><Button type="button" variant="ghost" size="sm" onClick={without}>Continue without it</Button></ServerUnread>
+      <div className="setup-body remote-page">{status === undefined ? <ServerUnread server={server}><WaitButton variant="ghost" size="sm" onClick={without}>Continue without it</WaitButton></ServerUnread>
         : connecting ? cards(<Waiting text="Connecting…" />)
         : <RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} signInServer={signInServer}
           guide={turnOnGuide(cards, busy, () => { window.bridge.parts.fetch('engine').catch(() => { /* its progress says why */ }); })} />}</div>

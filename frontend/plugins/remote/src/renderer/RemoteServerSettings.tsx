@@ -55,11 +55,11 @@ export type RemoteActions = {
 /** A code the server took, and what joining with it makes this Mac. */
 export type RemoteReview = RemoteServerCode & { invitation: RemoteInvitation };
 
-/** How a page of the app's own draws signing in, in place of Settings' cards: each part gets what its buttons do. */
+/** How a page of the app's own draws signing in, in place of Settings' cards: each part gets what its buttons do, and wait for. */
 export type SignInGuide = {
   /** `happened` says why this Mac has to sign in again. */
-  start: (signIn: () => void, happened: string | null) => ReactNode;
-  waiting: (openAgain: () => void, cancel: () => void) => ReactNode;
+  start: (signIn: () => unknown, happened: string | null) => ReactNode;
+  waiting: (openAgain: () => unknown, cancel: () => void) => ReactNode;
 };
 
 /** An invite asked for, and the invite this Mac had before, so a link shows only once it's the new one. */
@@ -115,8 +115,8 @@ export function JoinReview({ review, macName, busy, onCancel, onJoin }: {
   const { client = false } = useRemoteHost();
   return <SettingsCard footer={<Foot>
     <span>{client ? '' : 'Your iPhones join through this Mac. Nothing to type on them.'}</span>
-    <Outline disabled={busy} onClick={onCancel}>Cancel</Outline>
-    <Primary disabled={busy} onClick={onJoin}>{admin ? 'Set up' : 'Join'}</Primary>
+    <Outline busy={busy} onClick={onCancel}>Cancel</Outline>
+    <Primary busy={busy} onClick={onJoin}>{admin ? 'Set up' : 'Join'}</Primary>
   </Foot>}>
     <TileRow tile={<Tile><Server {...icon} /></Tile>} title={addressText(review)}
       sub={admin ? `From the setup line. You become its first admin, ${email}, with ${macName} as your first device.`
@@ -146,9 +146,8 @@ function AskingDevice({ device, most, now, busy, act }: {
   const { name, kind, digits, confirmed } = device;
   const types = most === undefined && digits !== undefined && confirmed && compared === digits;
   const approve = () => {
-    if (!types) setCompared(digits);
-    else if (typed === digits) void act.decide(device.deviceID, 'approve', typed);
-    else setWrong(true);
+    if (!types) return setCompared(digits);
+    return typed === digits ? act.decide(device.deviceID, 'approve', typed) : setWrong(true);
   };
   return <TileRow tile={<DeviceTile kind={kind} />} title={`${name} wants to join your account`}
     sub={most !== undefined ? `Your account has ${most} devices, the most it can have. Remove one below to let it in.`
@@ -158,10 +157,10 @@ function AskingDevice({ device, most, now, busy, act }: {
             : `${types ? `Type the six digits ${name} shows` : confirmed ? `Approve it if ${name} shows the same digits` : `Choose They match on ${name} if it shows the same digits`} · asked ${ago(device.askedAt, now)}`}</>}>
     {types ? <input autoFocus className="setw-input remote-digits" inputMode="numeric" autoComplete="off" placeholder="000 000" aria-label={`The digits ${name} shows`}
       aria-invalid={wrong} value={typed.length > 3 ? spaced(typed) : typed} onChange={event => { setTyped(event.target.value.replace(/\D/g, '').slice(0, 6)); setWrong(false); }}
-      onKeyDown={event => { if (event.key === 'Enter' && !busy && typed.length === 6) approve(); }} />
+      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.closest('.setw-row')?.querySelector<HTMLButtonElement>('.setw-btn-primary:not(:disabled)')?.click(); }} />
       : most === undefined && digits !== undefined && <output aria-label="Code" className="remote-code">{spaced(digits)}</output>}
-    <Outline disabled={busy} onClick={() => void act.decide(device.deviceID, 'decline')}>Decline</Outline>
-    <Primary disabled={busy || most !== undefined || digits === undefined || !confirmed || types && typed.length < 6} onClick={approve}>Approve</Primary>
+    <Outline busy={busy} onClick={() => act.decide(device.deviceID, 'decline')}>Decline</Outline>
+    <Primary busy={busy} disabled={most !== undefined || digits === undefined || !confirmed || types && typed.length < 6} onClick={approve}>Approve</Primary>
   </TileRow>;
 }
 
@@ -243,7 +242,7 @@ function People({ people, you, now, busy, act, ask, newLink }: {
       <span>{people.total !== undefined && people.total > people.people.length
         ? <>The newest {people.people.length} of {people.total} people. On the server, <code>shifting-server people</code> lists everyone.</>
         : `${people.codes === undefined ? 'Invites work once, for 7 days, for the email and GitHub username you name.' : 'New people come in with a code.'} Admins never see anyone’s tasks, prompts or code.`}</span>
-      {people.codes === undefined && <Outline disabled={busy} onClick={() => ask({ kind: 'invite', email: '', login: '', asked: null })}>Invite someone</Outline>}
+      {people.codes === undefined && <Outline busy={busy} onClick={() => ask({ kind: 'invite', email: '', login: '', asked: null })}>Invite someone</Outline>}
     </Foot>}>
       {people.people.map(person => {
         const me = same(person.email, you);
@@ -258,24 +257,24 @@ function People({ people, you, now, busy, act, ask, newLink }: {
             sub={me ? `You · ${handle ?? 'no GitHub username'} · ${person.admin ? 'admin' : 'member'} · ${devicesText(person.devices.length)}`
               : `${handle ?? 'No GitHub username'} · ${person.admin ? 'Admin' : 'Member'} · ${devicesText(person.devices.length)} · joined ${day(person.joinedAt)}`}>
             {/* The setup line names nobody on GitHub, so the first admin adds their own. */}
-            {person.github === undefined && <Outline disabled={busy} onClick={() => ask({ kind: 'github', email: person.email, you: me })}>Add GitHub username</Outline>}
-            {me ? person.admin && admins > 1 ? <Outline disabled={busy} onClick={() => void act.manage('member', person.email)}>Step down</Outline> : undefined : <>
-              {person.admin ? <Outline disabled={busy} onClick={() => void act.manage('member', person.email)}>Make member</Outline>
-                : <Outline disabled={busy} onClick={() => ask({ kind: 'admin', email: person.email })}>Make admin</Outline>}
-              <Outline disabled={busy} onClick={() => ask({ kind: 'person', email: person.email, devices: person.devices.length })}>Remove</Outline>
+            {person.github === undefined && <Outline busy={busy} onClick={() => ask({ kind: 'github', email: person.email, you: me })}>Add GitHub username</Outline>}
+            {me ? person.admin && admins > 1 ? <Outline busy={busy} onClick={() => act.manage('member', person.email)}>Step down</Outline> : undefined : <>
+              {person.admin ? <Outline busy={busy} onClick={() => act.manage('member', person.email)}>Make member</Outline>
+                : <Outline busy={busy} onClick={() => ask({ kind: 'admin', email: person.email })}>Make admin</Outline>}
+              <Outline busy={busy} onClick={() => ask({ kind: 'person', email: person.email, devices: person.devices.length })}>Remove</Outline>
             </>}
           </TileRow>
           {unfolded && person.devices.map(device => <TileRow key={device.deviceID} indent tile={<DeviceTile kind={device.kind} />} title={device.name}
             sub={`Joined ${day(device.joinedAt)}`}>
-            <Outline disabled={busy} onClick={() => ask({ kind: 'theirs', deviceID: device.deviceID, name: device.name })}>Remove</Outline>
+            <Outline busy={busy} onClick={() => ask({ kind: 'theirs', deviceID: device.deviceID, name: device.name })}>Remove</Outline>
           </TileRow>)}
         </Fragment>;
       })}
       {people.invites.filter(invite => open(invite, now)).map(invite =>
         <TileRow key={invite.email} tile={<Tile><Mail {...icon} /></Tile>} title={invite.email}
           sub={`${invite.github === undefined ? '' : `@${invite.github.login} · `}Invited ${day(invite.madeAt)} · ends ${day(invite.expiresAt)}`}>
-          <Outline disabled={busy} onClick={() => newLink(invite.email, invite.github)}>New link</Outline>
-          <Outline disabled={busy} onClick={() => void act.manage('uninvite', invite.email)}>Cancel invite</Outline>
+          <Outline busy={busy} onClick={() => newLink(invite.email, invite.github)}>New link</Outline>
+          <Outline busy={busy} onClick={() => act.manage('uninvite', invite.email)}>Cancel invite</Outline>
         </TileRow>)}
     </SettingsCard>
   </>;
@@ -411,9 +410,9 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
   const close = () => setAsking(null);
   const mark = hosted ? <Cloud {...icon} /> : <Server {...icon} />;
   const leave = () => setAsking({ kind: 'server' });
-  const plainRemove = <Outline disabled={busy} onClick={leave}>{hosted ? 'Sign out' : 'Remove'}</Outline>;
-  const remove = hosted ? plainRemove : <Danger disabled={busy} onClick={leave}>Remove</Danger>;
-  const askAgain = status !== null && status.email !== '' && <Outline disabled={busy} onClick={() => void act.join({ host: status.host,
+  const plainRemove = <Outline busy={busy} onClick={leave}>{hosted ? 'Sign out' : 'Remove'}</Outline>;
+  const remove = hosted ? plainRemove : <Danger busy={busy} onClick={leave}>Remove</Danger>;
+  const askAgain = status !== null && status.email !== '' && <Outline busy={busy} onClick={() => act.join({ host: status.host,
     ...(status.fingerprint === undefined ? {} : { fingerprint: status.fingerprint }), email: status.email, name: status.name })}>Ask again</Outline>;
   const onICloud = client || hosted ? undefined : <Foot><span>Your iPhones still reach this Mac through iCloud meanwhile.</span></Foot>;
   const show = (next: 'invite' | 'device') => { setForm(next); setNote(null); };
@@ -483,19 +482,19 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
   if (review !== null) {
     const { invitation } = review;
     const cancel = () => setReview(null);
-    const go = () => void join(review).then(joined => { if (joined) { setReview(null); setEntry(''); } });
+    const go = () => join(review).then(joined => { if (joined) { setReview(null); setEntry(''); } });
     body = review.host === service && !invitation.admin && invitation.invitedBy === undefined
       ? <SignInReview service={serverName(service, ours)} invitation={invitation} busy={busy} onCancel={cancel} onConnect={go} />
       : <JoinReview review={review} macName={macName} busy={busy} onCancel={cancel} onJoin={go} />;
   }
   else if (out && service !== null && step === 'browser') {
-    const again = () => void openSignIn(service);
+    const again = () => openSignIn(service);
     const cancel = () => setStep('start');
     body = guide?.waiting(again, cancel) ?? <StartCard service={serverName(service, ours)} happened={null} busy={busy} onSignIn={again} onCancel={cancel} onOwn={own} />;
   }
   else if (out && service !== null && step !== 'own') {
     const why = step === 'over' ? SIGN_IN_OVER : happened;
-    const go = () => void signIn(service);
+    const go = () => signIn(service);
     body = guide?.start(go, why?.text ?? null) ?? <StartCard service={serverName(service, ours)} happened={why} busy={busy} onSignIn={go} onOwn={own} />;
   }
   else if (out || status.state === 'wrongKey' || codeRefused) {
@@ -508,7 +507,7 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
           <span>{client || service !== null ? '' : 'With a server, your iPhone and this Mac reach each other in under a second instead of several. iCloud keeps working underneath.'}</span>
           <GuideLink />
           {service !== null && <Outline onClick={() => { setStep('start'); setNote(null); if (!out) void act.leave(); }}>Cancel</Outline>}
-          <Button type="submit" className="setw-btn-primary" disabled={busy}>Continue</Button>
+          <Button type="submit" className="setw-btn-primary" pending={busy}>Continue</Button>
         </Foot>}>
           {service !== null && <OwnServerRow sub="One that you or your company runs." />}
           <FieldRow id="remote-invite" label="Invite or setup line" sub="From whoever runs the server. If that’s you, paste the setup line it printed." note={entryNote}>
@@ -529,7 +528,7 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
         <SettingsCard footer={<Foot>
           <span>A device already in your account approves {here}. Nobody else can.</span>
           <a className="setw-link remote-link" href="#" onClick={event => { event.preventDefault(); show('invite'); }}>Join with an invite instead</a>
-          <Button type="submit" className="setw-btn-primary" disabled={busy}>Continue</Button>
+          <Button type="submit" className="setw-btn-primary" pending={busy}>Continue</Button>
         </Foot>}>
           <FieldRow id="remote-address" label="Server address" sub="The server your account is on." note={addressNote}>
             <input id="remote-address" className={`setw-input remote-mono${addressNote === null ? '' : ' is-invalid'}`} aria-invalid={addressNote !== null}
@@ -552,28 +551,27 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
       : <SettingsCard footer={onICloud}>
         <TileRow tile={left > 0 ? <Tile tone="warning">{mark}</Tile> : <Tile tone="warning"><Spinner size={16} /></Tile>} title={shown}
           sub={left > 0 ? `Can’t reach it · trying again in ${left} s` : 'Can’t reach it · trying now'} live>
-          <Outline disabled={busy || left <= 0} onClick={() => void act.retry()}>Try now</Outline>{remove}
+          <Outline busy={busy} disabled={left <= 0} onClick={() => act.retry()}>Try now</Outline>{remove}
         </TileRow>
       </SettingsCard>;
   }
   else if (status.state === 'waiting' && hosted) {
-    body = <WaitingCard service={shown} page={pageName(ours)} status={status} busy={busy} onCancel={() => void act.leave()} onConfirm={digits => void act.confirm(digits)}
+    body = <WaitingCard service={shown} page={pageName(ours)} status={status} busy={busy} onCancel={act.leave} onConfirm={act.confirm}
       onStartOver={() => setAsking({ kind: 'startOver', devices: status.devices ?? [] })} />;
   }
   else if (status.state === 'waiting') {
     // The digits come once a device of the account starts comparing with this Mac; this Mac's person says they match first.
     const { comparisons = [] } = status;
     const one = comparisons.at(0);
-    const confirm = (digits: string) => void act.confirm(digits);
     body = <SettingsCard footer={<Foot><span>Requests last 24 hours. This page moves on by itself once you approve.</span></Foot>}>
       <TileRow tile={<Tile><Spinner size={16} /></Tile>} title={shown} sub={`Waiting for you to approve it on ${one === undefined ? 'one of your devices' : listed(comparisons.map(({ name }) => name), 'disjunction')}`} live>
-        <Outline disabled={busy} onClick={() => void act.leave()}>Cancel request</Outline>
+        <Outline busy={busy} onClick={() => act.leave()}>Cancel request</Outline>
       </TileRow>
-      {comparisons.length > 1 ? <SeveralDigits comparisons={comparisons} busy={busy} onConfirm={confirm} />
+      {comparisons.length > 1 ? <SeveralDigits comparisons={comparisons} busy={busy} onConfirm={act.confirm} />
         : <SettingsRow title="Your code" subtitle={one === undefined ? `Open Settings → ${pageName(ours)} on one of your devices.`
           : one.confirmed ? `Now type them on ${one.name}.` : `Does ${one.name} show the same digits? Tap They match, then type them there.`}>
           {one !== undefined && <output aria-label="Request code" className="remote-code">{spaced(one.digits)}</output>}
-          {one?.confirmed === false && <Primary disabled={busy} onClick={() => confirm(one.digits)}>They match</Primary>}
+          {one?.confirmed === false && <Primary busy={busy} onClick={() => act.confirm(one.digits)}>They match</Primary>}
         </SettingsRow>}
     </SettingsCard>;
   }
@@ -605,7 +603,7 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
           : status.closeCode === 4423
             ? <TileRow tile={<Tile tone="bad"><Ban {...icon} /></Tile>} title={shown}
               sub={hosted ? <>Your account is blocked. If that’s a mistake, <ContactLink />.</> : 'An admin suspended your account.'}>
-              <Outline disabled={busy} onClick={() => void act.retry()}>Try again</Outline>{plainRemove}
+              <Outline busy={busy} onClick={() => act.retry()}>Try again</Outline>{plainRemove}
             </TileRow>
             : <TileRow tile={<Tile tone="bad"><CircleX {...icon} /></Tile>} title={shown}
               sub={status.closeCode === 4403 && !status.joining ? `${Here} isn’t in an account here any more.` : `That server didn’t accept ${here}.`}>{remove}</TileRow>}
@@ -634,14 +632,14 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
           {devices.map(device =>
             <TileRow key={device.deviceID} tile={<DeviceTile kind={device.kind} />} title={device.name} sub={deviceText(device, Here, account.hasBook)}>
               {/* A client opens onto its Cloud host by itself. */}
-              {device.kind === 'host' && !client && <Outline disabled={busy || !device.online} onClick={() => void act.openHost(device.deviceID)}>Open window</Outline>}
-              {device.thisDevice ? undefined : <Outline disabled={busy || !mayRemove(account)} onClick={() => setAsking({ kind: 'device', device })}>Remove</Outline>}
+              {device.kind === 'host' && !client && <Outline busy={busy} disabled={!device.online} onClick={() => act.openHost(device.deviceID)}>Open window</Outline>}
+              {device.thisDevice ? undefined : <Outline busy={busy} disabled={!mayRemove(account)} onClick={() => setAsking({ kind: 'device', device })}>Remove</Outline>}
             </TileRow>)}
         </SettingsCard>
       </>}
       {hosted && !admin && <SettingsCard>
         <SettingsRow title="Delete your account" subtitle={`${shown} forgets you and all your devices.`}>
-          <Outline disabled={busy} onClick={() => setAsking({ kind: 'account', devices: devices.map(device => device.name) })}>Delete</Outline>
+          <Outline busy={busy} onClick={() => setAsking({ kind: 'account', devices: devices.map(device => device.name) })}>Delete</Outline>
         </SettingsRow>
       </SettingsCard>}
       {admin && status.people !== undefined

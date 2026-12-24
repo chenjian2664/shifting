@@ -172,9 +172,11 @@ it('has the rules of a server anyone may sign up to only on that server', () => 
   expect(words(nine)).toContain('Shifting Cloud On · jane@example.com Sign out Waiting for you');
   expect(words(nine)).toContain('Approve it if Travel Mac shows the same digits · asked just now 482 913 Decline Approve');
   expect(words(nine)).toContain('Delete your account Shifting Cloud forgets you and all your devices. Delete');
+  expect(nine).not.toMatch(/disabled=""[^>]*><span[^>]*>Approve/);
   // With every device it may have, nothing more is approved, and the page says why.
   const full = signUp(connected(10));
   expect(words(full)).toContain('Travel Mac wants to join your account Your account has 10 devices, the most it can have. Remove one below to let it in. Decline Approve');
+  expect(full).toMatch(/disabled=""[^>]*><span[^>]*>Approve/);
   expect(full).not.toContain('remote-digits');
   // An admin's account runs the server, and a server of your own has neither rule.
   expect(words(signUp(connected(1, true)))).not.toContain('Delete your account');

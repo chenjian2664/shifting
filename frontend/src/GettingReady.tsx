@@ -96,7 +96,7 @@ export default function GettingReady() {
         </div>
         {!failed && <EngineDownload progress={progress} />}
       </SettingsCard>
-      <Button variant="outline" type="button" className="setw-btn" disabled={leaving} onClick={useHost}>Use my own server instead</Button>
+      <Button variant="outline" type="button" className="setw-btn" pending={leaving} onClick={useHost}>Use my own server instead</Button>
     </div>
   </SetupShell>;
 }

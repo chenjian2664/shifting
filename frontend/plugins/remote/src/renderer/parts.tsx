@@ -13,7 +13,7 @@
  */
 
 import { SettingsRow } from '@shifting/ui/settings';
-import { Badge, Button } from '@shifting/ui/slate';
+import { Badge, WaitButton } from '@shifting/ui/slate';
 import { CircleAlert, Cloud, Laptop, Monitor, Smartphone } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { RemoteComparison, RemoteDeviceKind } from '../contracts';
@@ -59,19 +59,20 @@ export function FieldRow({ id, label, sub, note, children }: { id: string; label
   </div>;
 }
 
-type Press = { children: ReactNode; disabled?: boolean; onClick: () => void };
+/** `busy` says that the page is at something: the button that gave its promise waits for it, and the others are off. */
+type Press = { children: ReactNode; busy?: boolean; disabled?: boolean; onClick: () => unknown };
 
 /** `label` tells it from others that read the same. */
-export function Outline({ children, label, disabled, onClick }: Press & { label?: string }) {
-  return <Button variant="outline" type="button" className="setw-btn" aria-label={label} disabled={disabled} onClick={onClick}>{children}</Button>;
+export function Outline({ label, ...press }: Press & { label?: string }) {
+  return <WaitButton variant="outline" className="setw-btn" aria-label={label} {...press} />;
 }
 
-export function Primary({ children, disabled, onClick }: Press) {
-  return <Button type="button" className="setw-btn-primary" disabled={disabled} onClick={onClick}>{children}</Button>;
+export function Primary(press: Press) {
+  return <WaitButton className="setw-btn-primary" {...press} />;
 }
 
-export function Danger({ children, disabled, onClick }: Press) {
-  return <Button variant="destructive" type="button" className="setw-btn is-danger" disabled={disabled} onClick={onClick}>{children}</Button>;
+export function Danger(press: Press) {
+  return <WaitButton variant="destructive" className="setw-btn is-danger" {...press} />;
 }
 
 /** Asks before something only the server can do. Without its answer the dialog stays, says why with `failure`, and can try again. */
@@ -130,7 +131,7 @@ export function listed(names: string[], type: 'conjunction' | 'disjunction'): st
 }
 
 /** While several devices compare with this Mac, each with its own digits: any one of them can let it in. */
-export function SeveralDigits({ comparisons, busy, onConfirm }: { comparisons: RemoteComparison[]; busy: boolean; onConfirm: (digits: string) => void }) {
+export function SeveralDigits({ comparisons, busy, onConfirm }: { comparisons: RemoteComparison[]; busy: boolean; onConfirm: (digits: string) => unknown }) {
   const matching = comparisons.filter(one => one.confirmed).map(one => one.name);
   return <>
     {matching.length === 0
@@ -138,7 +139,7 @@ export function SeveralDigits({ comparisons, busy, onConfirm }: { comparisons: R
       : <SettingsRow title={`Now type its digits on ${listed(matching, 'disjunction')}`} subtitle="This page moves on by itself." />}
     {comparisons.map(({ name, digits, confirmed }) => <SettingsRow key={`${name} ${digits}`} title={name}>
       <output aria-label={`Code for ${name}`} className="remote-code">{spaced(digits)}</output>
-      {!confirmed && <Outline label={`They match on ${name}`} disabled={busy} onClick={() => onConfirm(digits)}>They match</Outline>}
+      {!confirmed && <Outline label={`They match on ${name}`} busy={busy} onClick={() => onConfirm(digits)}>They match</Outline>}
     </SettingsRow>)}
   </>;
 }
