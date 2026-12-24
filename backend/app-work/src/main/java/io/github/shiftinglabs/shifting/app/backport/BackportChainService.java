@@ -78,6 +78,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -510,142 +511,195 @@ public class BackportChainService
         }
     }
 
+    /** Takes the first step any ready hop has now; one that still waits lets the next hop try. */
     private void advance(BackportChain chain)
     {
         if (chain.sourcePullRequest().isEmpty()) {
-            Route sourceRoute = chain.source();
-            String sourceBranch = chain.sourceBranch();
-            var matches = read(sourceRoute, (contents, target) -> contents.identitiesByHead(target, sourceRoute.pushRepository(), sourceBranch));
-            checkState(matches.size() <= 1, "Several PRs match the source conversation; choose its intended published PR first");
-            if (matches.isEmpty()) {
-                checkState(tasks.find(TaskId.valueOf(chain.sourceTaskId().orElseThrow())).isPresent(), "Source conversation is unavailable");
-                var sourceTurns = turns.list(TaskId.valueOf(chain.sourceTaskId().orElseThrow()));
-                if (!sourceTurns.isEmpty()) {
-                    var latest = sourceTurns.getLast();
-                    checkState(latest.state() == TurnState.ACCEPTED || latest.state() == TurnState.RUNNING
-                                    || latest.state() == TurnState.COMPLETED,
-                            "The source conversation stopped before publishing. Continue there, then resume this chain.");
-                }
-                return;
-            }
-            var pr = matches.getFirst();
-            verifyPr(chain.source(), chain.sourceBranch(), pr);
-            checkState(pr.state() != PullRequestIdentity.State.CLOSED, "Source PR was closed without merging");
-            chains.save(chain.withSource(pr.pullRequest(), clock.instant()));
+            findSource(chain);
             return;
         }
         for (int index = 0; index < chain.hops().size(); index++) {
-            Hop hop = chain.hops().get(index);
-            if (!chain.ready(index)) {
-                continue;
-            }
-            Route source = chain.sourceRoute(index);
-            Optional<PullRequestRef> sourcePr = chain.sourcePr(index);
-            if (hop.landedSource().isEmpty() && hop.selection().isEmpty()) {
-                checkState(sourcePr.isPresent(), "Select landed commits in the previous destination to continue after its no-op.");
-                if (stillOpen(source, sourcePr.orElseThrow())) {
-                    continue;
-                }
-                var pr = identity(source, sourcePr.orElseThrow());
-                String branch = hop.sourceHop() < 0 ? chain.sourceBranch() : executionStore.findByIdempotencyKey(chain.executionKey(hop.sourceHop()))
-                        .orElseThrow(() -> new IllegalStateException("Previous execution is unavailable")).workspace().workBranch();
-                if (hop.sourceHop() < 0 && chain.sourceTaskId().isEmpty()) {
-                    checkState(pr.pullRequest().equals(sourcePr.orElseThrow()) && pr.baseRepository().equals(source.repository())
-                            && pr.baseBranch().equals(source.branch()), "Source PR routing changed");
-                }
-                else {
-                    verifyPr(source, branch, pr);
-                }
-                checkState(pr.state() != PullRequestIdentity.State.CLOSED, "Source PR was closed without merging");
-                if (pr.state() != PullRequestIdentity.State.MERGED) {
-                    readOpen.put(sourcePr.orElseThrow(), clock.instant());
-                    continue;
-                }
-                // Siblings that copy the same pull request read it afresh rather than trust the stored row the sync has not updated yet.
-                readOpen.remove(sourcePr.orElseThrow());
-                if (hop.sourceHop() < 0 && !chain.sourceMerged()) {
-                    chain = chains.save(chain.withSourceMerged(clock.instant()));
-                }
-                chains.save(chain.withHop(index, hop.withSource(landed.resolve(source.workspaceId(), source.remote(), sourcePr.orElseThrow())), clock.instant()));
+            if (chain.ready(index) && advanceHop(chain, index)) {
                 return;
             }
-            var existing = executionStore.findByIdempotencyKey(chain.executionKey(index));
-            if (hop.executionId().isEmpty()) {
-                if (existing.isPresent()) {
-                    var execution = existing.orElseThrow();
-                    verifyExecution(chain, index, execution);
-                    chains.save(chain.withHop(index, hop.withExecution(execution.id().toString()), clock.instant()));
-                    return;
-                }
-                String remote = sourceRemote(chain, hop.route(), source);
-                var local = repositories.requireReadyRepository(hop.route().workspaceId());
-                var command = new PreviewCherryPickRangeCommand(local.repository(), local.workspaceId(), OptionalLong.of(source.repositoryId()),
-                        remote, hop.sourceBaseSha(), hop.sourceTipSha(), hop.route().remote(), hop.route().branch());
-                var preview = hop.selection().isPresent() ? previews.preview(command) : previews.preview(command, hop.landedSource().orElseThrow());
-                checkState(preview.commits().stream().map(CherryPickCommitPreview::sourceSha).collect(toImmutableList())
-                        .equals(hop.sourceCommits()), "The selected source changed");
-                var plan = new BackportChain.Plan(preview.targetSha(), drafts.create(chain, index, local.repository(), preview));
-                chain = chains.save(chain.withHop(index, hop.withPlan(plan), clock.instant()));
-                hop = chain.hops().get(index);
-                requireActive(chain.id());
-                validate(chain);
-                var execution = executions.start(new StartCherryPickExecutionCommand(preview.previewId(), preview.sourceBaseSha(),
-                        preview.sourceTipSha(), preview.targetSha(), ImmutableList.of(), hop.laneId(), hop.model(), hop.effort(), chain.executionKey(index),
-                        plan.draft(), false),
-                        local.workspaceId(), local.repository(), new RepositoryIdentity(local.selectedRepository().owner(), local.selectedRepository().repo()));
-                chains.save(chain.withHop(index, hop.withExecution(execution.id().toString()), clock.instant()));
-                return;
-            }
-            var execution = existing.orElseThrow(() -> new IllegalStateException("Backport execution is unavailable"));
-            verifyExecution(chain, index, execution);
-            checkState(execution.status() != CherryPickExecution.Status.PAUSED, execution.summary().orElse("Cherry-pick needs attention"));
-            if (execution.status() != CherryPickExecution.Status.FINISHED) {
-                continue;
-            }
-            checkState(execution.finishReason().orElseThrow() == CherryPickExecution.FinishReason.COMPLETED,
-                    execution.summary().orElse("Cherry-pick stopped; inspect its retained work"));
-            if (execution.items().stream().noneMatch(item -> item.result() == CherryPickItem.Result.APPLIED)) {
-                var next = chain.withHop(index, hop.finish(true), clock.instant());
-                int completedIndex = index;
-                if (chain.hops().stream().anyMatch(value -> value.sourceHop() == completedIndex)) {
-                    next = next.withState(State.BLOCKED, Optional.of("Already present in this destination. Select its landed commits to continue to the next repository."),
-                            clock.instant());
-                }
-                chains.save(next);
-                return;
-            }
-            if (hop.pullRequest().isEmpty()) {
-                boolean uncertain = hop.publicationAttempted();
-                if (!uncertain) {
-                    chain = chains.save(chain.withHop(index, hop.publishing(), clock.instant()));
-                }
-                int published = delivery.deliverChain(chain.id(), index, uncertain);
-                ownership.cameFrom(hop.route().workspaceId(), published, chain.sourceRoute(index).workspaceId(), chain.sourcePr(index).orElseThrow().number());
-                chains.save(require(chain.id()).withHop(index, require(chain.id()).hops().get(index).withPullRequest(
-                        PullRequestRef.of(hop.route().repository().owner(), hop.route().repository().repo(), published)), clock.instant()));
-                return;
-            }
-            PullRequestRef published = hop.pullRequest().orElseThrow();
-            if (!stillOpen(hop.route(), published)) {
-                var pr = identity(hop.route(), published);
-                verifyPr(hop.route(), execution.workspace().workBranch(), pr);
-                checkState(pr.state() != PullRequestIdentity.State.CLOSED, "Backport PR was closed without merging");
-                if (pr.state() == PullRequestIdentity.State.MERGED) {
-                    readOpen.remove(published);
-                    chains.save(chain.withHop(index, hop.finish(false), clock.instant()));
-                    return;
-                }
-                readOpen.put(published, clock.instant());
-            }
-            ciStore.findByIdempotencyKey("cherry-pick-delivery-ci:" + execution.id()).ifPresent(run -> {
-                checkState(run.status() != CiAutofixRun.Status.PAUSED, run.summary().orElse("CI needs attention"));
-                checkState(run.status() != CiAutofixRun.Status.FINISHED || run.finishReason().filter(CiAutofixRun.FinishReason.GREEN::equals).isPresent(),
-                        run.summary().orElse("CI stopped; inspect its run before continuing"));
-            });
         }
         if (chain.hops().stream().allMatch(Hop::completed)) {
             chains.save(chain.withState(State.COMPLETED, Optional.empty(), clock.instant()));
         }
+    }
+
+    /** Keeps the pull request the source conversation published; until there is one, the conversation must still be able to publish it. */
+    private void findSource(BackportChain chain)
+    {
+        Route route = chain.source();
+        var matches = read(route, (contents, target) -> contents.identitiesByHead(target, route.pushRepository(), chain.sourceBranch()));
+        checkState(matches.size() <= 1, "Several PRs match the source conversation; choose its intended published PR first");
+        if (matches.isEmpty()) {
+            TaskId source = TaskId.valueOf(chain.sourceTaskId().orElseThrow());
+            checkState(tasks.find(source).isPresent(), "Source conversation is unavailable");
+            var sourceTurns = turns.list(source);
+            if (!sourceTurns.isEmpty()) {
+                var latest = sourceTurns.getLast();
+                checkState(latest.state() == TurnState.ACCEPTED || latest.state() == TurnState.RUNNING
+                                || latest.state() == TurnState.COMPLETED,
+                        "The source conversation stopped before publishing. Continue there, then resume this chain.");
+            }
+            return;
+        }
+        var pr = matches.getFirst();
+        verifyPr(route, chain.sourceBranch(), pr);
+        checkState(pr.state() != PullRequestIdentity.State.CLOSED, "Source PR was closed without merging");
+        chains.save(chain.withSource(pr.pullRequest(), clock.instant()));
+    }
+
+    /** Takes a ready hop's next step; false while it waits for something else. */
+    private boolean advanceHop(BackportChain chain, int index)
+    {
+        Hop hop = chain.hops().get(index);
+        if (hop.landedSource().isEmpty() && hop.selection().isEmpty()) {
+            return takeSource(chain, index);
+        }
+        var saved = executionStore.findByIdempotencyKey(chain.executionKey(index));
+        if (hop.executionId().isEmpty()) {
+            saved.ifPresentOrElse(execution -> adopt(chain, index, execution), () -> startCherryPick(chain, index));
+            return true;
+        }
+        var execution = saved.orElseThrow(() -> new IllegalStateException("Backport execution is unavailable"));
+        verifyExecution(chain, index, execution);
+        checkState(execution.status() != CherryPickExecution.Status.PAUSED, execution.summary().orElse("Cherry-pick needs attention"));
+        if (execution.status() != CherryPickExecution.Status.FINISHED) {
+            return false;
+        }
+        checkState(execution.finishReason().orElseThrow() == CherryPickExecution.FinishReason.COMPLETED,
+                execution.summary().orElse("Cherry-pick stopped; inspect its retained work"));
+        if (execution.items().stream().noneMatch(item -> item.result() == CherryPickItem.Result.APPLIED)) {
+            finishAsAlreadyPresent(chain, index);
+            return true;
+        }
+        if (hop.pullRequest().isEmpty()) {
+            publish(chain, index);
+            return true;
+        }
+        return followPublished(chain, index, execution);
+    }
+
+    /** Keeps the commits the hop's source pull request landed, once it has merged. */
+    private boolean takeSource(BackportChain chain, int index)
+    {
+        Hop hop = chain.hops().get(index);
+        Route source = chain.sourceRoute(index);
+        PullRequestRef pullRequest = chain.sourcePr(index)
+                .orElseThrow(() -> new IllegalStateException("Select landed commits in the previous destination to continue after its no-op."));
+        boolean merged = merged(source, pullRequest, "Source PR was closed without merging", pr -> {
+            if (hop.sourceHop() < 0 && chain.sourceTaskId().isEmpty()) {
+                checkState(pr.pullRequest().equals(pullRequest) && pr.baseRepository().equals(source.repository())
+                        && pr.baseBranch().equals(source.branch()), "Source PR routing changed");
+                return;
+            }
+            String branch = hop.sourceHop() < 0 ? chain.sourceBranch() : executionStore.findByIdempotencyKey(chain.executionKey(hop.sourceHop()))
+                    .orElseThrow(() -> new IllegalStateException("Previous execution is unavailable")).workspace().workBranch();
+            verifyPr(source, branch, pr);
+        });
+        if (!merged) {
+            return false;
+        }
+        var current = hop.sourceHop() < 0 && !chain.sourceMerged() ? chains.save(chain.withSourceMerged(clock.instant())) : chain;
+        chains.save(current.withHop(index, hop.withSource(landed.resolve(source.workspaceId(), source.remote(), pullRequest)), clock.instant()));
+        return true;
+    }
+
+    /** Takes up a cherry-pick an earlier tick started, whose answer was lost before the chain could keep it. */
+    private void adopt(BackportChain chain, int index, CherryPickExecution execution)
+    {
+        verifyExecution(chain, index, execution);
+        chains.save(chain.withHop(index, chain.hops().get(index).withExecution(execution.id().toString()), clock.instant()));
+    }
+
+    private void startCherryPick(BackportChain chain, int index)
+    {
+        Hop hop = chain.hops().get(index);
+        Route source = chain.sourceRoute(index);
+        String remote = sourceRemote(chain, hop.route(), source);
+        var local = repositories.requireReadyRepository(hop.route().workspaceId());
+        var command = new PreviewCherryPickRangeCommand(local.repository(), local.workspaceId(), OptionalLong.of(source.repositoryId()),
+                remote, hop.sourceBaseSha(), hop.sourceTipSha(), hop.route().remote(), hop.route().branch());
+        var preview = hop.selection().isPresent() ? previews.preview(command) : previews.preview(command, hop.landedSource().orElseThrow());
+        checkState(preview.commits().stream().map(CherryPickCommitPreview::sourceSha).collect(toImmutableList())
+                .equals(hop.sourceCommits()), "The selected source changed");
+        var plan = new BackportChain.Plan(preview.targetSha(), drafts.create(chain, index, local.repository(), preview));
+        var planned = chains.save(chain.withHop(index, hop.withPlan(plan), clock.instant()));
+        requireActive(planned.id());
+        validate(planned);
+        var execution = executions.start(new StartCherryPickExecutionCommand(preview.previewId(), preview.sourceBaseSha(),
+                preview.sourceTipSha(), preview.targetSha(), ImmutableList.of(), hop.laneId(), hop.model(), hop.effort(), planned.executionKey(index),
+                plan.draft(), false),
+                local.workspaceId(), local.repository(), new RepositoryIdentity(local.selectedRepository().owner(), local.selectedRepository().repo()));
+        chains.save(planned.withHop(index, planned.hops().get(index).withExecution(execution.id().toString()), clock.instant()));
+    }
+
+    /** Ends a hop whose every commit was in its destination before. With no pull request to copy from, a hop after it needs the user's choice. */
+    private void finishAsAlreadyPresent(BackportChain chain, int index)
+    {
+        var finished = chain.withHop(index, chain.hops().get(index).finish(true), clock.instant());
+        if (chain.hops().stream().anyMatch(value -> value.sourceHop() == index)) {
+            finished = finished.withState(State.BLOCKED, Optional.of("Already present in this destination. Select its landed commits to continue to the next repository."),
+                    clock.instant());
+        }
+        chains.save(finished);
+    }
+
+    private void publish(BackportChain chain, int index)
+    {
+        Hop hop = chain.hops().get(index);
+        boolean uncertain = hop.publicationAttempted();
+        if (!uncertain) {
+            chains.save(chain.withHop(index, hop.publishing(), clock.instant()));
+        }
+        int published = delivery.deliverChain(chain.id(), index, uncertain);
+        ownership.cameFrom(hop.route().workspaceId(), published, chain.sourceRoute(index).workspaceId(), chain.sourcePr(index).orElseThrow().number());
+        var current = require(chain.id());
+        chains.save(current.withHop(index, current.hops().get(index).withPullRequest(
+                PullRequestRef.of(hop.route().repository().owner(), hop.route().repository().repo(), published)), clock.instant()));
+    }
+
+    /** Ends the hop once its own pull request has merged. Until then the chain stops when the pull request's checks need the user. */
+    private boolean followPublished(BackportChain chain, int index, CherryPickExecution execution)
+    {
+        Hop hop = chain.hops().get(index);
+        if (merged(hop.route(), hop.pullRequest().orElseThrow(), "Backport PR was closed without merging",
+                pr -> verifyPr(hop.route(), execution.workspace().workBranch(), pr))) {
+            chains.save(chain.withHop(index, hop.finish(false), clock.instant()));
+            return true;
+        }
+        ciStore.findByIdempotencyKey("cherry-pick-delivery-ci:" + execution.id()).ifPresent(run -> {
+            checkState(run.status() != CiAutofixRun.Status.PAUSED, run.summary().orElse("CI needs attention"));
+            checkState(run.status() != CiAutofixRun.Status.FINISHED || run.finishReason().filter(CiAutofixRun.FinishReason.GREEN::equals).isPresent(),
+                    run.summary().orElse("CI stopped; inspect its run before continuing"));
+        });
+        return false;
+    }
+
+    /**
+     * Whether {@code pullRequest} has merged, which the hosting service is asked unless it was open a moment ago.
+     *
+     * @param closed why the chain stops when it was closed instead
+     * @param verify refuses a pull request that is not the one the chain waits for
+     */
+    private boolean merged(Route route, PullRequestRef pullRequest, String closed, Consumer<PullRequestIdentity> verify)
+    {
+        if (stillOpen(route, pullRequest)) {
+            return false;
+        }
+        var pr = identity(route, pullRequest);
+        verify.accept(pr);
+        checkState(pr.state() != PullRequestIdentity.State.CLOSED, closed);
+        if (pr.state() != PullRequestIdentity.State.MERGED) {
+            readOpen.put(pullRequest, clock.instant());
+            return false;
+        }
+        // Siblings that copy the same pull request read it afresh rather than trust the stored row the sync has not updated yet.
+        readOpen.remove(pullRequest);
+        return true;
     }
 
     /**
