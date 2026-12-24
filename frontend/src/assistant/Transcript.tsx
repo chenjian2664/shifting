@@ -13,7 +13,8 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { Fragment, createContext, useContext, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { AlarmClock, ArrowDown, ArrowUpRight, Ban, CalendarCheck, CalendarClock, CalendarPlus, CheckCheck, CircleCheck, CircleDot, Clock, Crosshair, EyeOff, Flag, GitBranch, GitCompareArrows, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListEnd, LoaderCircle, ListPlus, Mail, MessageSquare, MessageSquarePlus, MessageSquareReply, Pencil, Play, RefreshCw, RotateCw, ScrollText, Send, ShieldCheck, Sparkle, SquareLibrary, SquarePlus, Tag, TriangleAlert, Undo2, UserPlus, Wrench, type LucideIcon } from 'lucide-react';
+import { AlarmClock, ArrowDown, ArrowUpRight, Ban, CalendarCheck, CalendarClock, CalendarPlus, CheckCheck, CircleCheck, CircleDot, Clock, Crosshair, EyeOff, Flag, GitBranch, GitCompareArrows, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListEnd, LoaderCircle, ListPlus, Mail, MessageSquare, MessageSquarePlus, MessageSquareReply, Pencil, Play, RefreshCw, RotateCw, ScrollText, Send, ShieldCheck, SquareLibrary, SquarePlus, Tag, TriangleAlert, Undo2, UserPlus, Wrench, type LucideIcon } from 'lucide-react';
+import BotFace from '../BotFace';
 import { errorMessage } from '../errorMessage';
 import { renderMarkdown } from '../agents/markdown';
 import PickedText from '../agents/PickedText';
@@ -170,8 +171,8 @@ export default function Transcript({ conversation, chat, notices, chatEnabled, t
     <div className="assistant-talk" onClickCapture={openLink} onAuxClickCapture={openLink}>
       {grouped.map((turn, index) => !turn.assistant ? <Fragment key={index}>{turn.nodes}</Fragment> : (
         <div key={index} className="assistant-zoom__turn">
-          <span className="assistant-zoom__mark is-turn" aria-hidden="true"><Sparkle size={14} /></span>
-          <div className="assistant-zoom__said">{turn.nodes}</div>
+          <BotFace who="assistant" />
+          <div className="assistant-zoom__said"><span className="assistant-zoom__who">Assistant</span>{turn.nodes}</div>
         </div>
       ))}
     </div>

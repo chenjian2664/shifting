@@ -14,7 +14,8 @@
 import { useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent,
   type ReactNode } from 'react';
 import { ArrowLeft, AtSign, Bot, Check, Copy, FileText, GitPullRequest, Globe, History, ListChecks, Loader, Lock, MessageSquare, Play, Plug, Power,
-  Quote, Search, Settings, Sparkle, SquarePen, TriangleAlert, X } from 'lucide-react';
+  Quote, Search, Settings, SquarePen, TriangleAlert, X } from 'lucide-react';
+import BotFace from './BotFace';
 import { renderMarkdown } from './agents/markdown';
 import { JiraIcon } from '@shifting/jira/renderer';
 import { stopwatch } from '@shifting/ui/displayText';
@@ -261,7 +262,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
         {takeover && <button type="button" className="ask-backpage" onClick={onClose}><ArrowLeft size={14} aria-hidden="true" />Back to page</button>}
         {history && <button type="button" className="ask-icon" aria-label="Back to the conversation" title="Back to the conversation" onClick={() => setHistory(false)}>
           <ArrowLeft size={16} aria-hidden="true" /></button>}
-        <span className="ask-title">{!history && <Sparkle size={16} aria-hidden="true" />}<span className="ask-cut">{title}</span></span>
+        <span className="ask-title">{!history && <BotFace who="assistant" size={20} />}<span className="ask-cut">{title}</span></span>
         {!history && blocked === null && <>
           <button type="button" className="ask-icon" aria-label="New conversation" title="New conversation (⌘N)" onClick={fresh}><SquarePen size={16} aria-hidden="true" /></button>
           <button type="button" className="ask-icon" aria-label="Earlier conversations" title="Earlier conversations" onClick={() => setHistory(true)}>
@@ -434,7 +435,7 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
         typed == null || question === undefined ? null : noteBlock('What I asked', question.text),
         noteBlock('What Ask answered', item.text), ...about, ...tickets].filter(Boolean).join('\n\n');
       return <div key={item.id} className="ask-answer">
-        <div className="ask-who"><Sparkle size={14} aria-hidden="true" />Assistant</div>
+        <BotFace who="assistant" /><div className="ask-who">Assistant</div>
         {item.read && <span className="ask-read"><Check size={12} aria-hidden="true" />{item.read}</span>}
         <div className="ask-text">{renderMarkdown(linkRefs(item.text, item.targets))}</div>
         <div className="ask-acts">
@@ -461,7 +462,7 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
   const asked = items.findLast(item => item.kind === 'USER' && !waiting.includes(item.id));
   return <div className="ask-talk" onClickCapture={openLink}>
     {nodes}
-    {running && <div className="ask-answer"><div className="ask-who"><Sparkle size={14} aria-hidden="true" />Assistant</div>
+    {running && <div className="ask-answer"><BotFace who="assistant" /><div className="ask-who">Assistant</div>
       <div className="ask-steps" role="status">
         {steps.map(step => <span key={step} className="ask-step"><Check size={14} className="ask-ok" aria-hidden="true" />{step}</span>)}
         <span className="ask-step"><Loader size={14} className="ask-spin" aria-hidden="true" />{log.at(-1)?.kind === 'WRITING' ? 'Writing the answer' : 'Thinking'}

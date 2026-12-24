@@ -535,7 +535,7 @@ button.cal-tl__work { cursor: pointer; }
 .cal-talk__place { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--space-4); }
 .cal-talk__place .home-chat { gap: var(--space-3-5); }
 .cal-talk__place .assistant-zoom__turn { display: block; }
-.cal-talk__place .assistant-zoom__mark.is-turn { display: none; }
+.cal-talk__place :is(.assistant-zoom__turn > .bot-face, .assistant-zoom__who) { display: none; }
 .cal-history { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-3) var(--space-2); overflow-y: auto; }
 .cal-history__row { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; padding: var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent;
   color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }

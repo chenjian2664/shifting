@@ -12,9 +12,10 @@
  * limitations under the License.
  */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Asterisk, Bot, ChevronRight, CornerDownRight, LoaderCircle, MessagesSquare, Sparkle, type LucideIcon } from 'lucide-react';
+import { ChevronRight, CornerDownRight, LoaderCircle, MessagesSquare } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button } from '@shifting/ui/slate';
+import BotFace, { type BotName } from '../BotFace';
 import { SharedCount } from '../agents/SharedTalk';
 import type { TalkAgent, TalkShareDto } from '../agents/discussions/contracts';
 import { plainLine, renderMarkdown } from '../agents/markdown';
@@ -104,11 +105,11 @@ export function AskProvider({ enabled = true, viewer, children }: { enabled?: bo
 export const useAsk = (): Ask => useContext(AskContext);
 
 /** Who answers in a card: the Assistant for decisions and picks, the reviewer for a finding, or an agent the user's words name first. */
-export type Answerer = { name: string; icon: LucideIcon; tone: 'assistant' | 'reviewer' | 'dev' };
+export type Answerer = { name: string; face: BotName };
 
-export const ASSISTANT: Answerer = { name: 'Assistant', icon: Sparkle, tone: 'assistant' };
-export const REVIEWER: Answerer = { name: 'Reviewer', icon: Asterisk, tone: 'reviewer' };
-export const DEV: Answerer = { name: 'Dev agent', icon: Bot, tone: 'dev' };
+export const ASSISTANT: Answerer = { name: 'Assistant', face: 'assistant' };
+export const REVIEWER: Answerer = { name: 'Reviewer', face: 'reviewer' };
+export const DEV: Answerer = { name: 'Dev agent', face: 'dev' };
 
 /** An agent named first, alone or before a space, exactly as the backend reads it: words that only start like a name go to the Assistant. */
 const MENTION = /^\s*@(dev|reviewer)(?:\s+|$)/i;
@@ -158,9 +159,9 @@ export function AskPeople<T extends { who: Answerer; detail: string }>({ people,
   return (
     <div className="home-ask__people" role="group" aria-label="Who to ask">
       {people.map(person => (
-        <button key={person.who.name} type="button" className={`agt-compose__chip is-${person.who.tone}`} aria-pressed={person.who === who} title={person.detail}
+        <button key={person.who.name} type="button" className="agt-compose__chip" aria-pressed={person.who === who} title={person.detail}
           onClick={() => onPick(person)}>
-          <person.who.icon size={16} aria-hidden="true" />{person.who.name}
+          <BotFace who={person.who.face} size={16} />{person.who.name}
         </button>
       ))}
     </div>
@@ -324,10 +325,9 @@ export function ThreadLine({ id, messages, waiting }: { id: string; messages: Th
 }
 
 function Said({ who, children }: { who: Answerer; children: ReactNode }) {
-  const Icon = who.icon;
   return (
     <div className="card-thread__answer">
-      <span className={`card-thread__mark is-${who.tone}`} aria-hidden="true"><Icon size={16} /></span>
+      <BotFace who={who.face} />
       <div className="card-thread__said"><span className="card-thread__who">{who.name}</span>{children}</div>
     </div>
   );

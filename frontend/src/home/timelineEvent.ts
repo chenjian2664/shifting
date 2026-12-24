@@ -17,7 +17,7 @@ import type { TimelineEntry } from '../types';
 import { DEV, REVIEWER, askedWords } from './askInCard';
 
 /** Which Lucide icon a node draws. */
-export type EventIcon = 'ask' | 'agent' | 'assistant' | 'question' | 'approval' | 'decided' | 'denied' | 'stopped' | 'review' | 'commands' | 'plan' | 'notice';
+export type EventIcon = 'ask' | 'agent' | 'reviewer' | 'assistant' | 'question' | 'approval' | 'decided' | 'denied' | 'stopped' | 'review' | 'commands' | 'plan' | 'notice';
 
 export type EventAttachment =
   | { kind: 'quote'; text: string }
@@ -109,7 +109,7 @@ function message(prefix: string, label: string, text: string): TimelineEventView
   if (label === 'Reply failed') return { icon: 'stopped', tone: 'destructive', action: 'A private reply failed', attachment: quote(text) };
   const from = label.endsWith(' · Private reply') ? label.slice(0, -' · Private reply'.length) : label === 'Private reply' ? 'Dev agent' : label;
   const assistant = from === 'Assistant';
-  return { icon: assistant ? 'assistant' : 'agent', tone: assistant ? 'brand' : 'neutral', actor: from, action: 'answered', attachment: quote(text) };
+  return { icon: assistant ? 'assistant' : from === REVIEWER.name ? 'reviewer' : 'agent', tone: assistant ? 'brand' : 'neutral', actor: from, action: 'answered', attachment: quote(text) };
 }
 
 function activity(label: string, text: string): TimelineEventView {

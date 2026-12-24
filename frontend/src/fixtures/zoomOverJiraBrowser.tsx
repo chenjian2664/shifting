@@ -188,7 +188,7 @@ async function pageHeaders(): Promise<void> {
       ['work-items', '.wi-head h1', '.wi-tabs [role="tab"]', '.wi-sync', '.wi-new button'],
       ['home', '.home-top .upfront__tab'],
       ['work', '.mw-bar h1', '.mw-bar [role="tab"]'],
-      ['assistant', '.assistant-page__head .assistant-zoom__mark', '.assistant-page__title'],
+      ['assistant', '.assistant-page__head .bot-face', '.assistant-page__title'],
       ['calendar', '.cal-top h1', '.cal-seg [role="tab"]', '.cal-step'],
       ['jira', '.mw-bar h1', '.mw-bar [role="tab"][aria-selected="true"]'],
       ['recent', '.rc-head h1'],

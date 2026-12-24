@@ -3805,7 +3805,7 @@ async function sendsStraightToACardsAgent(): Promise<void> {
     deliver();
     await until(() => view.host.querySelector('.card-thread')?.textContent?.includes('The test is stable now.') === true, 'The dev agent’s answer shows in the thread');
     const reply = [...view.host.querySelectorAll('.card-thread__answer')].at(-1);
-    assert(reply?.querySelector('.card-thread__mark.is-dev') !== null && reply?.textContent?.includes('Dev agent') === true
+    assert(reply?.querySelector('.bot-face[data-bot=dev]') !== null && reply?.textContent?.includes('Dev agent') === true
       && !view.host.querySelector('.card-thread')?.textContent?.includes('Sent to the dev agent'),
       `The answer is the dev agent's, in its receipt's place: ${reply?.outerHTML}`);
     assert(JSON.stringify(sent[0]?.slice(0, 4)) === JSON.stringify(['card-talk', '@dev Rerun the flaky test', [view.asked.id], 'pr:owner/repository#58']),

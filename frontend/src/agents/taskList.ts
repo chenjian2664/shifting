@@ -169,7 +169,7 @@ export function reviewItem(review: AgentReviewDto): TaskListItem {
     at,
     message: last === null ? null
       : last.author === 'USER' ? { who: 'You', text: last.body, at: last.createdAt }
-        : last.developerTaskId != null ? { who: 'Developer', text: last.body, at: last.createdAt }
+        : last.developerTaskId != null ? { who: 'Dev agent', text: last.body, at: last.createdAt }
           : { who: review.task.laneLabel, laneId: review.task.laneId, text: last.body, at: last.createdAt },
     links: review.number === null ? []
       : [pullRequestLink(review.number, review.pullRequest?.title ?? review.repo, review.pullRequest?.state ?? null, review.pullRequest?.draft ?? false)],

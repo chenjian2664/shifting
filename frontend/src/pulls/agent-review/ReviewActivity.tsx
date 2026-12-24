@@ -157,11 +157,11 @@ export default function ReviewActivity({
           historyUnloaded={history.before !== null || history.after !== null} historyLoading={history.loading}
           onLoadEarlier={() => scroll.loadHistory('older')} />, conversationPanel.bodyTarget)}
       {conversationPanel.bodyTarget !== null && conversationPanel.active === 'discussions' && createPortal(
-        <DiscussionsPanel discussions={discussions} repository={review.repo} focus={discussionFocus}
+        <DiscussionsPanel who="reviewer" discussions={discussions} repository={review.repo} focus={discussionFocus}
           turns={discussionTurns} onJump={revealPassage} onHover={setHoveredDiscussion} />, conversationPanel.bodyTarget)}
     </>}
     <AgentConversation
-      turns={projected} repository={review.repo} durableTurns={turns} models={models} now={now} scroll={scroll} workspaceId={review.workspaceId}
+      turns={projected} agent="reviewer" repository={review.repo} durableTurns={turns} models={models} now={now} scroll={scroll} workspaceId={review.workspaceId}
       discussions={discussions.discussions} discussionBusy={discussions.busy}
       onSelectPassage={conversationPanel === undefined || discussions.disabledReason !== null ? undefined
         : async (passage, question) => { const discussion = await discussions.open({ ...passage, question }); openDiscussion(discussion.id); }}

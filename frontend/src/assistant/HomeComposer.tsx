@@ -14,6 +14,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Check, CornerDownRight, SlidersHorizontal, Workflow, X } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import BotFace from '../BotFace';
 import AddWork from '../agents/AddWork';
 import DefaultAutomation from '../agents/DefaultAutomation';
 import RoleModel from '../agents/RoleModel';
@@ -82,7 +83,7 @@ function AskBox({ target, caret }: {
   const picks = usePickedDraft(draft.text, text => keepDraft(id, { text }), input);
   const agents = target.agents;
   const suggestions = useTaskSuggestions({ draft: picks.text, onDraftChange: picks.change, inputRef: input, disabled: target.busy, backport: false, artifacts: false,
-    agents: agents.map(agent => ({ name: agent.mention, detail: agent.detail, icon: agent.who.icon })) });
+    agents: agents.map(agent => ({ name: agent.mention, detail: agent.detail, face: agent.who.face })) });
 
   // An agent named first answers in place of the one picked.
   const named = namedFirst(draft.text);
@@ -166,15 +167,15 @@ function WhoAnswers({ people, who, onPick }: { people: readonly Person[]; who: A
   const type = who === REVIEWER ? 'REVIEW' : 'DEVELOPMENT';
   return (
     <div className="agt-picker">
-      <button ref={trigger} type="button" className={`agt-compose__chip is-${who.tone}`} aria-label={`Who to ask: ${who.name}`} title="Who to ask" aria-haspopup="dialog"
+      <button ref={trigger} type="button" className="agt-compose__chip" aria-label={`Who to ask: ${who.name}`} title="Who to ask" aria-haspopup="dialog"
         aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(now => !now)}>
-        <who.icon size={16} aria-hidden="true" /><span className="agt-compose__word is-last">{who.name}</span><Chevron open size={12} />
+        <BotFace who={who.face} size={16} /><span className="agt-compose__word is-last">{who.name}</span><Chevron open size={12} />
       </button>
       {open && <div ref={list} id={id} className="agt-picker__card home-ask__who" role="dialog" aria-label="Who to ask">
         {people.map(person => (
           <button key={person.who.name} type="button" className="agt-picker__row" aria-pressed={person.who === who} title={person.detail}
             onClick={() => { setOpen(false); onPick(person); }}>
-            <person.who.icon size={16} aria-hidden="true" /><span>{person.who.name}</span>
+            <BotFace who={person.who.face} size={16} /><span>{person.who.name}</span>
             {person.mention !== null && <span className="agt-picker__value">@{person.mention}</span>}
             {person.who === who && <Check size={14} className="agt-picker__check" aria-hidden="true" />}
           </button>

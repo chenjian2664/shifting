@@ -12,9 +12,10 @@
  * limitations under the License.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bell, BellRing, Bot, Check, ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleDot, CodeXml, MessageCircleQuestion, Sparkle, Undo2 } from 'lucide-react';
+import { ArrowUpRight, Bell, BellRing, Check, ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleDot, CodeXml, MessageCircleQuestion, Undo2 } from 'lucide-react';
 import { Button } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
+import BotFace from '../BotFace';
 import { WrongDecision } from '../agents/AgentConversation';
 import { IconButton } from '../cards/Card';
 import { useAsk } from '../home/askInCard';
@@ -119,7 +120,7 @@ function Said({ icon, more, children }: { icon: ReactNode; more?: string; childr
 const UndoButton = ({ disabled, onClick }: { disabled: boolean; onClick: () => void }) =>
   <Button variant="outline" size="sm" type="button" disabled={disabled} onClick={onClick}><Undo2 size={14} aria-hidden="true" />Undo</Button>;
 
-/** One thing the Assistant did: what it was about, what it did and what came of it, and, for what it may still do alone, a way to be asked instead. */
+/** One thing the Assistant decided, or a rule of the user's did by itself: what it was about, what it did and what came of it, and, for what it may still do alone, a way to be asked instead. */
 function DidRow({ row, now }: { row: AssistantDidDto; now: number }) {
   const [open, setOpen] = useState(false);
   const { busy, error, run } = useAsyncAction();
@@ -132,7 +133,7 @@ function DidRow({ row, now }: { row: AssistantDidDto; now: number }) {
     setStopped({ id, version: rule.version });
   });
   return (
-    <Row icon={<Sparkle size={16} className="handled__mark" aria-hidden="true" />} title={row.title} place={where(row.key)} why={row.why} at={row.at} now={now} open={open || error !== null} onOpen={setOpen}>
+    <Row icon={<BotFace who={row.decided ? 'assistant' : 'automation'} />} title={row.title} place={where(row.key)} why={row.why} at={row.at} now={now} open={open || error !== null} onOpen={setOpen}>
       <Lines of={row.steps.map(({ at, text }) => ({ name: stepTime(at, now), text }))} />
       {row.waitRemovedSeconds !== null && <p className="handled__note">You usually take {minutesText(row.waitRemovedSeconds)} to answer these yourself.</p>}
       {stopped !== null && <Said icon={<Check size={16} aria-hidden="true" />} more={`${row.rule} is back on Watch.`}>{NEXT[stopped.id] ?? 'The next one comes to you.'}</Said>}
@@ -215,7 +216,7 @@ function BotsRow({ rows, now }: { rows: readonly AssistantQuietDto[]; now: numbe
   const lines = rows.map(row => ({ name: where(row.key), text: row.what }));
   const rest = lines.length - 2;
   return (
-    <Row icon={<Mark icon={Bot} tone="quiet" />} title={lines.length === 1 ? '1 update by a bot' : `${lines.length} updates by bots`}
+    <Row icon={<BotFace who="bot" />} title={lines.length === 1 ? '1 update by a bot' : `${lines.length} updates by bots`}
       place={`${lines.slice(0, 2).map(line => line.name).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`} why="Automated reports only." at={rows[0].at} now={now} open={open} onOpen={setOpen}>
       <Lines of={lines} />
     </Row>
@@ -258,7 +259,7 @@ export default function AssistantLine({ day, earlier, now, free }: { day: Assist
   return (
     <section className={`rv-box handled${open ? '' : ' is-folded'}`} aria-label="What the Assistant handled">
       <div className="mw-home__line rv-line handled__line">
-        <span className="handled__from"><Sparkle size={16} className="handled__mark" aria-hidden="true" />Assistant</span>
+        <span className="handled__from"><BotFace who="assistant" />Assistant</span>
         {day.did.length > 0 && <span title="What the Assistant did by itself in the last 24 hours"><b>{day.did.length}</b>done for you</span>}
         {day.quiet.length > 0 && <span title="What it read in the last 24 hours and did not tell you, because nothing was asked of you"><b>{day.quiet.length}</b>needed nothing from you</span>}
         {open ? <small>last 24 hours</small>

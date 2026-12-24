@@ -40,12 +40,12 @@ export default function ReviewThread({ review, messages, viewerLogin, viewerAvat
     const mine = message.author === 'USER';
     // A development agent answers a finding from its own task, so its reply must not read as the reviewer's.
     const developer = message.developerTaskId != null;
-    const author = mine ? viewerLogin || 'You' : developer ? 'Developer' : 'Reviewer';
+    const author = mine ? viewerLogin || 'You' : developer ? 'Dev agent' : 'Reviewer';
     return (
       <div className="sm-msg" key={message.id}>
         <span className={`sm-avatar${mine ? '' : ' is-agent'}`}>
-          {mine ? <Avatar login={viewerLogin || 'You'} avatarUrl={viewerAvatarUrl} size={20} allowGitHubFallback={false} />
-            : <ProviderAvatar id={developer ? '' : review.task.laneId} size={20} />}
+          {mine ? <Avatar login={viewerLogin || 'You'} avatarUrl={viewerAvatarUrl} size={24} allowGitHubFallback={false} />
+            : <ProviderAvatar id={developer ? '' : review.task.laneId} who={developer ? 'dev' : 'reviewer'} size={24} />}
         </span>
         <div className="sm-msg__body">
           <div className="sm-msg__who">

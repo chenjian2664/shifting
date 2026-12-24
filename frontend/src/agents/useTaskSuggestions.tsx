@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type TextareaHTMLAttributes } from 'react';
-import { BookMarked, BookOpen, Bug, CircleDot, Eraser, FileText, FlaskConical, Gauge, GitBranch, GitPullRequest, MessageSquare, NotebookPen, Plug, type LucideIcon } from 'lucide-react';
+import { BookMarked, BookOpen, Bug, CircleDot, Eraser, FileText, FlaskConical, Gauge, GitBranch, GitPullRequest, MessageSquare, NotebookPen, Plug } from 'lucide-react';
+import BotFace, { type BotName } from '../BotFace';
 import { SourceIcon } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
 import type { ComposerItemDto, ComposerItemKind, ComposerSuggestionDto } from '../types';
@@ -118,7 +119,7 @@ export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef
   /** Offers pr:, issue:, jira: and work: lists; puts the chosen item in place of `[start, end)` and gives the caret after it. */
   onPick?: (start: number, end: number, item: ComposerItemDto) => number;
   /** A card's own agents, which @ offers in place of every command, / ones included: the words go straight to the one named first. */
-  agents?: { name: string; detail: string; icon: LucideIcon }[];
+  agents?: { name: string; detail: string; face: BotName }[];
 }) {
   const listId = useId();
   const scoped = repository !== undefined;
@@ -348,7 +349,7 @@ export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef
       </> : focusing !== null ? focusing.map((entry, index) => <SuggestionRow key={entry.name} id={optionId(index)} active={index === active} onChoose={() => choose(index)}>
         <entry.icon size={16} aria-hidden="true" />{entry.name}<span>{entry.detail}</span>
       </SuggestionRow>) : search === null ? commands.map((entry, index) => <SuggestionRow key={entry.name} id={optionId(index)} active={index === active} onChoose={() => choose(index)}>
-        <entry.icon size={16} aria-hidden="true" />{slashWord !== null ? '/' : '@'}{entry.name}<span>{entry.detail}</span>
+        {'face' in entry ? <BotFace who={entry.face} size={16} /> : <entry.icon size={16} aria-hidden="true" />}{slashWord !== null ? '/' : '@'}{entry.name}<span>{entry.detail}</span>
       </SuggestionRow>) : <>
         <div className="agt-mentions__heading">{BACKPORTS}<span>Search by title or number</span></div>
         {items.map((item, index) => <SuggestionRow key={item.number} title={item.title} id={optionId(index)} active={index === active} onChoose={() => choose(index)}>

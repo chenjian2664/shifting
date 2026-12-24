@@ -798,7 +798,7 @@ function PullsContent({
     selectPullRequest.current?.({ repo: selectedPrRepo, number: selectedPrNumber }, 'replace');
   }, [singlePullRequest, selected, selectedPrId, selectedPrNumber, selectedPrRepo]);
 
-  const localReview = useLocalReviewThreads(selectedPr === null ? null : {
+  const lineComments = useLocalReviewThreads(selectedPr === null ? null : {
     repo: selectedPr.repo, number: selectedPr.number, workspaceId: scopedWorkspaceId,
   }, { active: paneOpen });
 
@@ -869,6 +869,7 @@ function PullsContent({
   const projectedReview = currentReviewContext?.review ?? null;
   const draft = pendingReview.draft;
   const review = useMemo(() => reviewWithDraft(projectedReview, draft), [projectedReview, draft]);
+  const localReview = { ...lineComments, reviewTaskId: review?.task.id };
   // Home's review card asked for this pull request's Changes at a finding: shown once the review is here.
   useEffect(() => {
     if (review === null || selectedPrRepo === undefined || selectedPrNumber === undefined) return;

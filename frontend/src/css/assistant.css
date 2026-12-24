@@ -1551,17 +1551,6 @@
 @keyframes assistant-zoom-fade { from { opacity: 0; } }
 @keyframes assistant-zoom-in { from { opacity: 0; transform: scale(0.97); } }
 
-.assistant-zoom__mark {
-  display: grid;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  place-items: center;
-  border-radius: var(--radius-sm);
-  background: var(--info-subtle);
-  color: var(--foreground);
-}
-
 .assistant-zoom__status {
   display: inline-flex;
   flex: none;
@@ -1607,12 +1596,11 @@
   .agt-compose .home-ask__run :is(.agt-picker__card, .agt-auto-card) { right: -1px; bottom: calc(100% + var(--space-1-5)); width: calc(100% + 2px); }
 }
 
-.agt-compose__chip.is-assistant > svg { color: var(--brand-text); }
 .home-ask__fresh { margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 22px; text-align: right; }
 .home-ask__private { display: inline-flex; flex: none; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 
 /* In Home's window or card the conversation reads as the design's: the user's words in a bubble on the right, each turn of the Assistant's
-   beside a sparkle tile, 12px between them, and no times. */
+   beside its face, 12px between them, and no times. */
 :is(.ask-bar, .home-chat, .assistant-page) .assistant-talk { display: contents; }
 :is(.ask-bar, .home-chat, .assistant-page) .assistant-time { display: none; }
 
@@ -1626,9 +1614,9 @@
   overflow-wrap: anywhere;
 }
 
-.assistant-zoom__turn { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: start; column-gap: var(--space-3); }
-.assistant-zoom__mark.is-turn { width: 26px; height: 26px; border-radius: var(--radius-md); }
-.assistant-zoom__said { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2-5); padding-top: var(--space-1); }
+.assistant-zoom__turn { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; column-gap: var(--space-2-5); }
+.assistant-zoom__said { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2-5); padding-top: 2px; }
+.assistant-zoom__who { margin-bottom: calc(-1 * var(--space-2)); font-size: var(--ui-font-size); font-weight: var(--font-weight-semibold); line-height: 20px; }
 :is(.ask-bar, .home-chat, .assistant-page) .assistant-reply { max-width: none; font-size: var(--ui-font-size); line-height: 20px; }
 
 

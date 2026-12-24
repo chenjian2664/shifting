@@ -45,12 +45,15 @@ function status(discussion: TaskDiscussionDto): { label: string; kind: string; d
   return null;
 }
 
+/** Which agent answers: the developer's, unless it's a review's. */
+type Answering = 'dev' | 'reviewer';
+
 /** One question or one answer, with the speaker its rail and avatar name. */
-function Message({ message, lane, repository }: { message: DiscussionMessageDto; lane: string; repository?: string | null }): React.ReactElement {
+function Message({ message, lane, who, repository }: { message: DiscussionMessageDto; lane: string; who?: Answering; repository?: string | null }): React.ReactElement {
   const reader = message.author === 'USER';
   return (
     <div className={`agt-disc-msg${reader ? ' is-reader' : ''}`}>
-      {reader ? <span className="agt-disc-msg__avatar">Y</span> : <ProviderAvatar id={lane} size={18} />}
+      {reader ? <span className="agt-disc-msg__avatar">Y</span> : <ProviderAvatar id={lane} who={who} size={18} />}
       <div className="agt-disc-msg__main">
         <div className="agt-disc-msg__byline">
           <span>{reader ? 'You' : 'Agent'}</span>
@@ -67,8 +70,9 @@ function Message({ message, lane, repository }: { message: DiscussionMessageDto;
  *
  * <p>The short passage label keeps the subject visible; its full text is available separately from the questions.
  */
-export function DiscussionCard({ discussion, repository, siblings, discussions, open, onToggle, onJump, onHover }: {
+export function DiscussionCard({ discussion, who, repository, siblings, discussions, open, onToggle, onJump, onHover }: {
   discussion: TaskDiscussionDto;
+  who?: Answering;
   /** `owner/repo` a bare `#1234` in the thread refers to. */
   repository?: string | null;
   siblings: TaskDiscussionDto[];
@@ -142,11 +146,11 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
           </details>
           <div className="agt-disc-card__messages">
             {discussion.messages.map(message => (
-              <Message key={message.id} message={message} lane={discussion.providerLane} repository={repository} />
+              <Message key={message.id} message={message} lane={discussion.providerLane} who={who} repository={repository} />
             ))}
             {discussion.pending && (
               <div className="agt-disc-msg">
-                <ProviderAvatar id={discussion.providerLane} size={18} />
+                <ProviderAvatar id={discussion.providerLane} who={who} size={18} />
                 <div className="agt-disc-msg__main">
                   <div className="agt-disc-msg__byline"><span>Agent</span>{` · ${discussion.providerLane} · read-only`}</div>
                   <div className="agt-disc-msg__shimmer">Checking the passage and relevant context…</div>
@@ -207,8 +211,9 @@ export function discussionTurnSummaries(turns: TranscriptTurn[]): { turnId: stri
  * <p>Groups run in transcript order and passages within a group in document order, not the order
  * the questions were asked, so the panel reads as a map of the answer rather than a log.
  */
-export function DiscussionsPanel({ discussions, repository, turns, focus, onJump, onHover }: {
+export function DiscussionsPanel({ discussions, who, repository, turns, focus, onJump, onHover }: {
   discussions: TaskDiscussions;
+  who?: Answering;
   /** `owner/repo` a bare `#1234` in a thread refers to. */
   repository?: string | null;
   /** Turn ordinals and synopses for the answers on screen, for the sticky group headers. */
@@ -273,6 +278,7 @@ export function DiscussionsPanel({ discussions, repository, turns, focus, onJump
                 <DiscussionCard
                   key={discussion.id}
                   discussion={discussion}
+                  who={who}
                   repository={repository}
                   siblings={rows}
                   discussions={discussions}

@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import BotFace from '../../BotFace';
 import { moveTab } from '../../tabNavigation';
 import {
-  Bot,
   ChevronDown,
   ChevronRight,
   CircleCheck,
@@ -271,7 +271,7 @@ export default function RunPanel({
                 <span className="ct-run__tab-label">{runLabel(item)}</span>
                 {item.initiator === 'USER'
                   ? <UserRound className="ct-run__initiator" size={14} aria-label="You started this run" />
-                  : <Bot className="ct-run__initiator" size={14} aria-label="The review agent started this run" />}
+                  : <BotFace who="reviewer" size={16} label="The review agent started this run" />}
                 {runIsStale(item, files) && <span className="ct-tab__dot" title="Code changed since this run — kept as evidence" />}
               </button>
               <button type="button" className="ct-run__tab-close" aria-label="Close run tab" title="Close this tab — the run moves to history"

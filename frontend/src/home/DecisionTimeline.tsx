@@ -12,10 +12,11 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Asterisk, Bot, ChevronDown, ChevronRight, ChevronUp, CircleCheck, CircleDot, CircleQuestionMark, CircleX, GitPullRequest, History, ListChecks, Lock, MessageSquare,
-  ShieldCheck, Sparkle, SquareTerminal } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, CircleCheck, CircleDot, CircleQuestionMark, CircleX, GitPullRequest, History, ListChecks, Lock, MessageSquare,
+  ShieldCheck, SquareTerminal } from 'lucide-react';
 import { Timeline as Rail, TimelineCode, TimelineDecision, TimelineGroup, TimelineItem, TimelineMore, TimelineQuote } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
+import BotFace from '../BotFace';
 import { renderMarkdown } from '../agents/markdown';
 import { useHostingPresentation } from '../pulls/PullRequestWorkspace';
 import { ActivitySection, DecisionNowItem, eventTime, type DecisionNow, type DecisionSince } from './HomeCard';
@@ -155,13 +156,13 @@ function useHistory({ work, workspaceId }: DecisionEventDto) {
 }
 
 const ICONS: Record<EventIcon, ReactNode> = {
-  ask: <MessageSquare />, agent: <Bot />, assistant: <Sparkle />, question: <CircleQuestionMark />, approval: <ShieldCheck />, decided: <CircleCheck />,
-  denied: <CircleX />, stopped: <CircleX />, review: <Asterisk />, commands: <SquareTerminal />, plan: <ListChecks />, notice: <CircleDot />,
+  ask: <MessageSquare />, agent: <BotFace who="dev" size={16} />, reviewer: <BotFace who="reviewer" size={16} />, assistant: <BotFace who="assistant" size={16} />, question: <CircleQuestionMark />, approval: <ShieldCheck />, decided: <CircleCheck />,
+  denied: <CircleX />, stopped: <CircleX />, review: <BotFace who="reviewer" size={16} />, commands: <SquareTerminal />, plan: <ListChecks />, notice: <CircleDot />,
 };
 
 /** What the pill that opens clamped words whole calls them in its tooltip, by the event's kind; anything else's are a comment. */
 const WHOLE: Partial<Record<EventIcon, string>> = {
-  review: 'Show the whole review', plan: 'Show the whole plan', agent: 'Show the whole message', assistant: 'Show the whole message', ask: 'Show the whole message',
+  review: 'Show the whole review', plan: 'Show the whole plan', agent: 'Show the whole message', reviewer: 'Show the whole message', assistant: 'Show the whole message', ask: 'Show the whole message',
 };
 
 function Attachment({ value, icon, repo }: { value: EventAttachment; icon: EventIcon; repo?: string }) {

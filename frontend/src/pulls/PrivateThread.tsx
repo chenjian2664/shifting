@@ -387,6 +387,7 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
   const resolved = started && talk.every(each => each.resolved);
   const said = talk.flatMap(each => each.messages.map(message => ({ thread: each, message })))
     .filter(each => !isSummaryRequest(each.message)).toSorted((left, right) => Date.parse(left.message.createdAt) - Date.parse(right.message.createdAt));
+  const faceOf = (each: TaskDiscussionDto) => <ProviderAvatar id={each.providerLane} who={threads.agentOf?.(each) === 'REVIEWER' ? 'reviewer' : 'dev'} />;
   const nameOf = (each: TaskDiscussionDto) => agents.length < 2 || threads.agentOf === undefined ? 'Agent' : AGENT_NAMES[threads.agentOf(each)];
   const { offer, reread } = useTalkOffer(to === undefined || threads.offer === undefined ? undefined : () => threads.offer?.(threadKey, to) ?? Promise.resolve(null),
     JSON.stringify([threadKey, to, talk.map(each => [each.id, each.version, each.pending])]));
@@ -492,12 +493,12 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
               const agent = message.author === 'AGENT';
               const summary = agent ? parseCommentSummary(message.body) : null;
               return <LocalCardMessage key={message.id} timestamp={message.createdAt} author={agent ? 'Agent' : 'You'}
-                avatar={agent ? <ProviderAvatar id={earlier.providerLane} /> : <Avatar login={viewerLogin ?? 'You'} size={22} allowGitHubFallback={viewerLogin !== undefined} />}>
+                avatar={agent ? faceOf(earlier) : <Avatar login={viewerLogin ?? 'You'} size={22} allowGitHubFallback={viewerLogin !== undefined} />}>
                 {summary !== null ? <CommentSummary summary={summary} /> : <MarkdownBody body={message.body} repository={repository} />}
               </LocalCardMessage>;
             })}
             {earlier.replyDraft && <LocalCardMessage timestamp={earlier.updatedAt} author="Reply draft"
-              avatar={<ProviderAvatar id={earlier.providerLane} />}>
+              avatar={faceOf(earlier)}>
               <MarkdownBody body={earlier.replyDraft} repository={repository} />
             </LocalCardMessage>}
           </details>)}
@@ -506,7 +507,7 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
             const summary = agent ? parseCommentSummary(message.body) : null;
             return <LocalCardMessage key={message.id} timestamp={message.createdAt} author={agent ? nameOf(thread) : 'You'}
               avatar={agent
-                ? <ProviderAvatar id={thread.providerLane} />
+                ? faceOf(thread)
                 : <Avatar login={viewerLogin ?? 'You'} size={22} allowGitHubFallback={viewerLogin !== undefined} className="pr-private-you" />}
               menu={onDraftReply !== undefined && (available.development || thread.replyDraft) && (
                 <button type="button" className="pr-private-draft"
@@ -519,7 +520,7 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
             </LocalCardMessage>;
           })}
           {talk.map(each => each.replyDraft && <LocalCardMessage key={each.id} timestamp={each.updatedAt} author="Reply draft"
-            avatar={<ProviderAvatar id={each.providerLane} />}>
+            avatar={faceOf(each)}>
             <MarkdownBody body={each.replyDraft} repository={repository} />
             <p className="pr-local-review__note">Private draft · review and edit before posting.</p>
           </LocalCardMessage>)}
@@ -535,7 +536,7 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
             </div>
           )}
           {answering !== undefined && (
-            <LocalCardMessage timestamp={null} author={nameOf(answering)} avatar={<ProviderAvatar id={answering.providerLane} />}>
+            <LocalCardMessage timestamp={null} author={nameOf(answering)} avatar={faceOf(answering)}>
               <p className="pr-private-answering"><span className="sh-spinner is-spinning"><LoaderCircle className="pr-task-spinner" size={14} aria-hidden="true" /></span> {nameOf(answering)} is answering…</p>
             </LocalCardMessage>
           )}

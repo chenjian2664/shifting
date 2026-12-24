@@ -839,7 +839,7 @@ export default function AgentReviewTab({
     : [covered ? '' : 'coverage incomplete', warnings.length > 0 ? plural(warnings.length, 'warning') : ''].filter(Boolean).join(', ') || null;
   const askMessages = messagesFor(review, null);
   const lastAsked = askMessages.findLast(message => message.author === 'USER');
-  const { lead: askLead, answer: askAnswer } = agentAnswer(lastAsked === undefined || askMessages.at(-1) !== lastAsked ? null
+  const { lead: askLead, answer: askAnswer } = agentAnswer('reviewer', lastAsked === undefined || askMessages.at(-1) !== lastAsked ? null
     : queued(review, lastAsked) ? 'Queued' : review.activeTurn == null ? null : 'Answering', askMessages.at(-1));
   const askIndex = lastAsked === undefined ? undefined
     : commentIndexTarget({ group: 'mine', lead: askLead, place: 'Whole review', code: false, notes: [askAnswer] }, lastAsked.body);
@@ -1034,7 +1034,7 @@ export default function AgentReviewTab({
             {waiting && <section className="sm-panel is-asking" aria-label="The reviewer is waiting for your answer">
               <div className="sm-panel__body">
                 {approvals.length === 0 ? <div className="sm-msg">
-                  <span className="sm-avatar is-agent"><ProviderAvatar id={review.task.laneId} size={20} /></span>
+                  <span className="sm-avatar is-agent"><ProviderAvatar id={review.task.laneId} who="reviewer" size={20} /></span>
                   <div className="sm-msg__body"><div className="sm-msg__who"><span>Reviewer asks</span></div>
                     The reviewer is waiting for your answer before it can go on.</div>
                 </div> : approvals.map(approval => <PendingApprovalCard key={approval.approvalId} approval={approval}

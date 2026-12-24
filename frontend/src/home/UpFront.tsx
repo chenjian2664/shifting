@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { plural } from '@shifting/ui/displayText';
+import BotFace from '../BotFace';
 import { moveTab } from '../tabNavigation';
 import { Button, TimelineQuote } from '@shifting/ui/slate';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -807,7 +808,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
         const tip = handedOff.map(card => card.handoff === null ? '' : `${card.handoff.title}: ${handoffChip(card.handoff, clock)}`).join('\n');
         return (
           <button type="button" className="upfront__handoff" title={`${tip}\nOpens its Slack card`} onClick={() => openHandoff(first.key)}>
-            <LoaderCircle size={14} className="agt-spin" aria-hidden="true" /><Bot size={14} aria-hidden="true" /><span className="upfront__handoff-text">{words}</span>
+            <LoaderCircle size={14} className="agt-spin" aria-hidden="true" /><BotFace who="dev" size={16} /><span className="upfront__handoff-text">{words}</span>
           </button>
         );
       })()}

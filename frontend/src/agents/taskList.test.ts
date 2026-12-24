@@ -121,7 +121,7 @@ describe('task list items', () => {
     // The last word may be a development agent's reply on a finding, which is not the reviewer speaking.
     const [last] = reviewFixture().messages.slice(-1);
     expect(finished.message?.who).toBe(reviewFixture().task.laneLabel);
-    expect(reviewItem(reviewFixture({ messages: [{ ...last, findingId: 'finding-1', developerTaskId: 'developer-task' }] })).message?.who).toBe('Developer');
+    expect(reviewItem(reviewFixture({ messages: [{ ...last, findingId: 'finding-1', developerTaskId: 'developer-task' }] })).message?.who).toBe('Dev agent');
   });
 
   it('reads a cherry-pick by the stages it came through, and a canceled one as finished, not completed', () => {

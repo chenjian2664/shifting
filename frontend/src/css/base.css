@@ -43,7 +43,11 @@
   display: inline-block;
 }
 
-/* Colored-circle initial, used when the GitHub avatar 404s (bots, commit
+/* A bot's face brings its own light ground, so it reads the same in light and dark. */
+.bot-face { flex: none; border-radius: 50%; vertical-align: middle; }
+.slate-agentav > .bot-face { width: 100%; height: 100%; }
+
+/* Colored-circle initial, used when the GitHub avatar 404s (commit
    authors without linked accounts). Keeps the same footprint as a real
    avatar so surrounding grid/flex layouts don't collapse. */
 .avatar--fallback {

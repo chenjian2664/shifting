@@ -110,7 +110,7 @@ describe('A card’s thread', () => {
     const answered = threadMessages(sent, false, said('DEVELOPER', true, 'Both are **reasonable**.'));
     expect(answered.map(message => [message.mine, message.text, message.from?.name])).toEqual([[true, '@dev Are the comments reasonable?', undefined], [false, 'Both are **reasonable**.', 'Dev agent']]);
     const html = renderToStaticMarkup(<CardThread messages={answered} waiting={DEV} />);
-    expect(html.match(/card-thread__mark is-dev/g)).toHaveLength(2);
+    expect(html.match(/data-bot="dev"/g)).toHaveLength(2);
     expect(html).toContain('<strong>reasonable</strong>');
     expect(html).toContain('<span class="sr-only">You, to the Dev agent: </span>Are the comments reasonable?</span>');
     expect(html).toContain('<span class="card-thread__who">Dev agent</span><span class="card-thread__typing">');

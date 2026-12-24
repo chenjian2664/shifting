@@ -15,6 +15,7 @@
 import CopyLinkButton from '@shifting/ui/CopyLinkButton';
 import { ChevronDown, MessageSquare, type LucideIcon } from 'lucide-react';
 import { useId, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
+import BotFace, { type BotName } from '../BotFace';
 
 export type ReviewRequestTarget =
   | { kind: 'card'; runId: string; cardId: string }
@@ -41,6 +42,8 @@ export type Instruction = {
   action?: string;
   topic: string;
   icon?: LucideIcon | ComponentType<SVGProps<SVGSVGElement>>;
+  /** The bot that asked for it by itself, shown in place of the icon. */
+  by?: BotName;
   card?: ReactNode;
   onOpen?: () => void;
   /** Places the request points at, after the topic; the rest of the row still unfolds the prompt. */
@@ -54,7 +57,7 @@ export type Instruction = {
  * about what. The row unfolds to the exact prompt the agent received, with anything the request
  * carries (its private card, attachments) above it.
  */
-export function InstructionCard({ action, topic, icon: Icon = MessageSquare, card, onOpen, links, meta, prompt, children }: Instruction & { prompt: string; children?: ReactNode }) {
+export function InstructionCard({ action, topic, icon: Icon = MessageSquare, by, card, onOpen, links, meta, prompt, children }: Instruction & { prompt: string; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const contentId = useId();
   const toggle = () => setOpen(value => !value);
@@ -63,7 +66,7 @@ export function InstructionCard({ action, topic, icon: Icon = MessageSquare, car
       <button type="button" className="agt-instruction__open" onClick={onOpen ?? toggle}
         aria-label={onOpen ? `Open ${topic} in Summary` : action === undefined ? topic : `${action}: ${topic}`}
         title={onOpen ? 'Open in Summary' : 'Show prompt'}>
-        <Icon className="agt-instruction__icon" aria-hidden="true" />
+        {by === undefined ? <Icon className="agt-instruction__icon" aria-hidden="true" /> : <BotFace who={by} size={20} />}
         {action !== undefined && <span className="agt-instruction__action">{action}</span>}
         <span className={action === undefined ? 'agt-instruction__text' : 'agt-instruction__topic'} title={topic}>{topic}</span>
       </button>

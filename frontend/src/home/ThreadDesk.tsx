@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LoaderCircle, Lock, MessageCircleReply, Undo2 } from 'lucide-react';
 import { Button } from '@shifting/ui/slate';
+import BotFace from '../BotFace';
 import Composer from '../Composer';
 import { SharePanel, ShareButton, sharedIds, useTalkOffer } from '../agents/SharedTalk';
 import { commentSummaryText, isSummaryRequest, type TalkAgent } from '../agents/discussions/contracts';
@@ -264,7 +265,7 @@ export function ThreadDesk({ id, target, tip, thread, head, answered, mine, how,
           </div>}
           <Composer variant="thin" inputRef={box} aria-label={hint} placeholder={hint} value={draft.text} maxLength={16 * 1024} busy={busy}
             onChange={event => keepDraft(id, { text: event.target.value })} onSubmit={() => question(draft.text)} submitEnabled={ready && draft.text.trim() !== ''}
-            submitLabel={`Ask ${name}`} submitTitle="Ask (Enter) · Shift+Enter for a new line" submitContent={<><agent.icon size={14} aria-hidden="true" />Ask {name}</>}
+            submitLabel={`Ask ${name}`} submitTitle="Ask (Enter) · Shift+Enter for a new line" submitContent={<><BotFace who={agent.face} size={16} />Ask {name}</>}
             notice={<>
               {offer !== null && sharing && <SharePanel offer={offer} off={draft.alone} onOff={alone => keepDraft(id, { alone })} onClose={() => setSharing(false)} />}
               {blocked !== null && <div className="thread-desk__note" role="status">{blocked}{talk.setup}</div>}

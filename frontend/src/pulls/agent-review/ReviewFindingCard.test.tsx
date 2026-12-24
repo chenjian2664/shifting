@@ -122,7 +122,7 @@ describe('the finding card', () => {
     ]);
     // One entry in the comment index, whatever its replies.
     expect(html.match(/data-review-comment=/g)).toHaveLength(1);
-    expect(html).toContain('<span>Developer</span>');
+    expect(html).toContain('<span>Dev agent</span>');
     // Both are agents, drawn as the robot; only the reviewer's own answer carries the reviewer's logo, not the developer's reply.
     expect(html.match(/slate-agentav"/g)).toHaveLength(2);
     expect(html.match(/data-brand="openai"/g)).toHaveLength(1);

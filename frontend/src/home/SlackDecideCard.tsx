@@ -16,6 +16,7 @@ import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button, Composer, Message, MessageList, MessageMore, SyncStatus } from '@shifting/ui/slate';
 import { AlarmClock, ArrowUpRight, AtSign, CalendarClock, Check, Clock, FilePen, Hash, LoaderCircle, Lock, MessageSquare, Reply, Send, Sparkle, Users } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import BotFace from '../BotFace';
 import type { SlackCardDto, SlackReplyInput, SlackThreadDto, SlackTicketCreatedDto, SlackTicketDraftDto } from '../types';
 import { errorMessage } from '../errorMessage';
 import { SlackMessage, slackStructure } from '../slack/SlackMessage';
@@ -490,7 +491,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
           onSelect={event => setCaret(event.currentTarget.selectionStart)} onBlur={() => setCaret(null)} onKeyDown={keyDown}
           role={options.length > 0 ? 'combobox' : undefined} aria-expanded={options.length > 0 ? true : undefined} aria-controls={options.length > 0 ? listId : undefined}
           aria-autocomplete={options.length > 0 ? 'list' : undefined} aria-activedescendant={options.length > 0 ? `${listId}:${active}` : undefined}>
-          {assistant && <span ref={token} className="slack-token"><Sparkle size={14} aria-hidden="true" />Assistant</span>}
+          {assistant && <span ref={token} className="slack-token"><BotFace who="assistant" size={16} />Assistant</span>}
           {options.length > 0 && (
             <div className="slack-mentions" id={listId} role="listbox" aria-label="Mention">
               {options[0] === 'assistant' && <span className="slack-cap slack-mentions__group"><Lock size={12} aria-hidden="true" />In Shifting, not posted</span>}
@@ -505,7 +506,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
                     <div id={`${listId}:${index}`} role="option" aria-selected={index === active} className={`slack-mentions__item${index === active ? ' is-on' : ''}`}
                       onMouseDown={event => { event.preventDefault(); pick(option); }}>
                       {option === 'assistant'
-                        ? <><span className="slack-tile is-ai"><Sparkle size={14} aria-hidden="true" /></span><span>Assistant</span>
+                        ? <><BotFace who="assistant" /><span>Assistant</span>
                           <span className="slack-cap slack-mentions__hint">hands it to an agent</span><kbd>↵</kbd></>
                         : <><SlackFace serverId={card.serverId} userId={option.id} name={option.name} className="slack-ava" /><span className="slack-mentions__name">{option.name}</span>
                           <span className="slack-cap">in this thread</span></>}

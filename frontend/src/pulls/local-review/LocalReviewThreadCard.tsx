@@ -29,7 +29,7 @@ import { canSendAgain, localReviewConversation } from './conversation';
 import type { LocalReviewThreadActions, LocalReviewThreadDto, LocalReviewThreads } from './types';
 
 export default function LocalReviewThreadCard({ thread, viewer, onReply, onResolve, onRetry, disabledReason: codeDisabledReason, learningDisabledReason,
-  showCode = true, outdated = false, badges, open }: LocalReviewThreadActions & Pick<LocalReviewThreads, 'viewer'> & {
+  reviewTaskId, showCode = true, outdated = false, badges, open }: LocalReviewThreadActions & Pick<LocalReviewThreads, 'viewer' | 'reviewTaskId'> & {
   thread: LocalReviewThreadDto;
   /** Starts the card open or folded; by default a resolved one starts folded. */
   open?: boolean;
@@ -56,7 +56,8 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
   const prefix = thread.side === 'LEFT' ? 'L' : 'R';
   const start = thread.startLine ?? thread.line;
   const range = start === thread.line ? `${prefix}${thread.line}` : `${prefix}${start}–${prefix}${thread.line}`;
-  const { lead, answer } = agentAnswer(working ? 'Answering' : queued ? 'Queued' : null, thread.messages.at(-1));
+  const who = thread.taskId === reviewTaskId ? 'reviewer' : 'dev';
+  const { lead, answer } = agentAnswer(who, working ? 'Answering' : queued ? 'Queued' : null, thread.messages.at(-1));
   const learningSha = learning?.cardId.startsWith('commit:') ? learning.cardId.slice('commit:'.length) : undefined;
   const close = () => { setReplying(false); setBody(''); setPreview(false); setError(null); };
   const mutate = async (action: string, operation: () => Promise<void>) => {
@@ -112,7 +113,7 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
     badges={<>{badges}<CopyLinkButton label="conversation" value={localReviewConversation(thread, outdated)} /></>}
     title={learning !== null ? <SummaryCardTitle sha={learningSha} tooltip={learning.title} /> : <CodeCardTitle path={thread.path} range={range} />}
     code={snapshot} controls={controls}>
-    {learning !== null && <LocalCardMessage timestamp={thread.createdAt} author="Developer"
+    {learning !== null && <LocalCardMessage timestamp={thread.createdAt} author="Dev agent"
       avatar={<ProviderAvatar id={thread.laneId} />}
       tag={<span className="lrc-message__meta">Summary at time of question</span>}>
       <MarkdownBody body={learning.body} repository={thread.repo} />
@@ -121,7 +122,7 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
       author={message.author === 'USER' ? 'You' : 'Agent'}
       avatar={message.author === 'USER' && viewer?.login
         ? <UserAvatar login={viewer.login} avatarUrl={viewer.avatarUrl} size={22} />
-        : message.author === 'USER' ? <Avatar login="You" size={22} allowGitHubFallback={false} /> : <ProviderAvatar id={thread.laneId} />}
+        : message.author === 'USER' ? <Avatar login="You" size={22} allowGitHubFallback={false} /> : <ProviderAvatar id={thread.laneId} who={who} />}
       menu={message.author === 'USER' && message.deliveryState !== null && message.deliveryState !== 'COMPLETED'
         && <span className="pr-local-review__delivery">{message.deliveryState === 'UNSENT' ? 'Not sent'
           : message.deliveryState.toLowerCase().replaceAll('_', ' ')}</span>}>

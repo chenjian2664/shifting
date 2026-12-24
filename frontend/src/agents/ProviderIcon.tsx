@@ -14,6 +14,7 @@
 
 import React from 'react';
 import { AgentAvatar } from '@shifting/ui/slate';
+import BotFace from '../BotFace';
 
 type Brand = 'claude' | 'openai' | 'deepseek';
 
@@ -58,7 +59,7 @@ export function ProviderIcon({ id, size = 14 }: { id: string; size?: number }): 
   );
 }
 
-/** An agent beside its words, as Slate draws every agent: the robot, with its provider's logo on the corner when it has one. */
-export function ProviderAvatar({ id, size = 22 }: { id: string; size?: number }): React.JSX.Element {
-  return <AgentAvatar size={size} providerMark={providerBrand(id) === null ? null : <ProviderIcon id={id} />} />;
+/** An agent beside its words, as Slate draws every agent: its face, with its provider's logo on the corner when it has one. */
+export function ProviderAvatar({ id, who = 'dev', size = 22 }: { id: string; who?: 'dev' | 'reviewer'; size?: number }): React.JSX.Element {
+  return <AgentAvatar size={size} icon={<BotFace who={who} size={size} />} providerMark={providerBrand(id) === null ? null : <ProviderIcon id={id} />} />;
 }

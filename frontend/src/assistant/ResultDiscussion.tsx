@@ -62,7 +62,7 @@ export function ResultDiscussion({ report, suggestions, scope, placeholder, onCl
       <MessageCircleQuestion size={14} aria-hidden="true" /><span>{scope}</span><span className="assistant-spacer" />
       <IconButton label="Close" title="Close" onClick={onClose}><X size={14} aria-hidden="true" /></IconButton>
     </div>
-    {rows.length > 0 ? <DiscussionsPanel discussions={{ ...discussions, discussions: rows }} repository={target.repo} focus={focus} /> : <>
+    {rows.length > 0 ? <DiscussionsPanel who={target.kind === 'REVIEW' ? 'reviewer' : 'dev'} discussions={{ ...discussions, discussions: rows }} repository={target.repo} focus={focus} /> : <>
       {suggestions.length > 0 && <div className="assistant-options">
         {suggestions.map(suggestion => <button key={suggestion} type="button" className="assistant-option" disabled={sending} onClick={() => void ask(suggestion)}>{suggestion}</button>)}
       </div>}

@@ -14,10 +14,11 @@
 import { Button, TimelineItem, WorkLineage } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  Activity, AlarmClock, ArrowDown, ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FolderPen, GitCommitHorizontal, Globe, ListChecks, ListTodo, LoaderCircle, MessageCircle,
+  Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FolderPen, GitCommitHorizontal, Globe, ListChecks, ListTodo, LoaderCircle, MessageCircle,
   MessageCircleQuestion, MessageSquareReply, Search, Send, ShieldAlert, ShieldCheck, ShieldOff, Sparkle, Square, SquareTerminal, Terminal, TriangleAlert, Undo2, Upload, X, XCircle,
   type LucideIcon,
 } from 'lucide-react';
+import BotFace from '../BotFace';
 import { ActivitySection, AnswerField, Answers, AskLine, DecisionHead, DecisionNowItem, type DecisionNow, FailTile, MoveUp, RepoName, WaitingItem, eventTime,
   type CardKind, type DecisionAsk } from '../home/HomeCard';
 import { MoreMenu, type MoreChoice } from '../home/MoreMenu';
@@ -123,7 +124,7 @@ export function useAgentName(notice: AppNotice): string {
 /** The agent on a card's facts line; its provider, model and effort are its tooltip. */
 function AgentFact({ who, notice, model, effort }: { who: string; notice: AppNotice; model: string | null | undefined; effort: string | null }) {
   return <span className="decision-card__who" title={[laneLabel(notice.laneId), model, effort === null ? null : `${effortLabel(effort)} effort`].filter(Boolean).join(' · ')}>
-    <Bot size={14} aria-hidden="true" />{who}</span>;
+    <BotFace who={notice.reviewId === null ? 'dev' : 'reviewer'} size={16} />{who}</span>;
 }
 
 /** A task's facts on a Home card: its repository, the agent that works on it, and when it last did. */

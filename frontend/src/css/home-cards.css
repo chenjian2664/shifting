@@ -155,9 +155,7 @@
 .card-thread__quoted { max-width: 100%; overflow: hidden; color: var(--muted-foreground); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .card-thread__bubble { padding: var(--space-1-5) var(--space-3); border-radius: var(--radius-xl); background: var(--muted); line-height: 22px; overflow-wrap: anywhere; white-space: pre-line; }
 .card-thread__answer { display: flex; max-width: 90%; align-items: flex-start; gap: var(--space-2-5); }
-.card-thread__mark { display: flex; height: 20px; flex: none; align-items: center; }
-.card-thread__mark.is-assistant { color: var(--brand-text); }
-.card-thread__said { display: flex; min-width: 0; flex-direction: column; }
+.card-thread__said { display: flex; min-width: 0; flex-direction: column; padding-top: 2px; }
 .card-thread__who { color: var(--muted-foreground); line-height: 20px; }
 .card-thread__text { min-width: 0; line-height: 22px; overflow-wrap: anywhere; text-wrap: pretty; }
 .card-thread__text :is(p, ul, ol) { margin: 0 0 var(--space-1-5); }

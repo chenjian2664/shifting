@@ -11,9 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import BotFace from '../BotFace';
 import { usePullRequestBridge, useHostingPresentation } from './PullRequestWorkspace';
 import { Button, Prose, Timeline as EventRail, TimelineCode, TimelineCommits, TimelineItem as EventItem, TimelineQuote, TimelineRefs, type TimelineTone } from '@shifting/ui/slate';
-import { Bot, MessageSquare, Check, CircleCheck, CircleDot, Copy, Ellipsis, Eye, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed,
+import { MessageSquare, Check, CircleCheck, CircleDot, Copy, Ellipsis, Eye, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed,
   Link, ListTree, LoaderCircle, MessageSquareShare, Milestone, Pencil, Quote, Tag, UserRound, type LucideIcon } from 'lucide-react';
 import { useShareToChat } from '../chat/ShareToChat';
 import { errorMessage } from '../errorMessage';
@@ -449,7 +450,7 @@ function eventIcon({ eventType, payload }: Activity): [ReactNode, TimelineTone] 
     case 'merged': return [<GitMerge />, 'merged'];
     case 'closed': return [<GitPullRequestClosed />, 'destructive'];
     case 'reopened': return [<GitPullRequest />, 'success'];
-    case 'ci_autofix': return [<Bot />, 'neutral'];
+    case 'ci_autofix': return [<BotFace who="automation" size={16} />, 'neutral'];
     default: return [<CircleDot />, 'neutral'];
   }
 }
@@ -1040,7 +1041,7 @@ export function CardHeader({ actor, avatarUrl, bot = false, timestamp, verdict =
 }) {
   return (
     <header className="pr-card__header">
-      <UserAvatar login={actor} avatarUrl={avatarUrl} size={20} showLogin />
+      <UserAvatar login={actor} avatarUrl={avatarUrl} bot={bot || undefined} size={20} showLogin />
       {bot && <span className="pr-bot">bot</span>}
       {verdict !== null && <span className="pr-verdict" data-tone={verdict.tone} title={verdict.title}><verdict.Icon size={14} aria-hidden="true" />{verdict.words}</span>}
       {timestamp && <time>{relativeTime(timestamp)}</time>}

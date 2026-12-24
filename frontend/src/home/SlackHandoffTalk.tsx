@@ -14,8 +14,9 @@
 
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button } from '@shifting/ui/slate';
-import { Bot, Check, Circle, CircleAlert, CircleStop, ExternalLink, LoaderCircle, Lock, MessageCircleQuestion, Sparkle, type LucideIcon } from 'lucide-react';
+import { Check, Circle, CircleAlert, CircleStop, ExternalLink, LoaderCircle, Lock, MessageCircleQuestion, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import BotFace from '../BotFace';
 import { PendingApprovalCard } from '../agents/AgentConversation';
 import { renderMarkdown } from '../agents/markdown';
 import { errorMessage } from '../errorMessage';
@@ -142,7 +143,7 @@ function Answer({ card, handoff, now, actions }: { card: string; handoff: SlackH
   return (
     <div className="slack-task">
       <div className="slack-task__row">
-        <span className="slack-tile is-good"><Bot size={16} aria-hidden="true" /></span>
+        <BotFace who="dev" size={28} />
         <span className="slack-task__title">Dev agent’s answer</span>
         <span className="slack-cap">{handoff.steps.length === 0 ? took : `${took} · ${done} of ${handoff.steps.length} steps`}</span>
         <OpenTask handoff={handoff} />
@@ -213,7 +214,7 @@ export function SlackHandoffTalk({ card, asker, handoff, messages, handingOff, n
         {() => (
           <section className="slack-private" aria-label="Assistant and dev agent, only you see this">
             <header className="slack-private__head">
-              <Sparkle size={16} className="is-ai" aria-hidden="true" /><span>Assistant</span>
+              <BotFace who="assistant" size={20} /><span>Assistant</span>
               <span className="slack-cap slack-private__about">on {asker}’s question</span>
               <span className="slack-cap slack-private__only"><Lock size={12} aria-hidden="true" />Only you see this</span>
             </header>
@@ -229,9 +230,7 @@ export function SlackHandoffTalk({ card, asker, handoff, messages, handingOff, n
               <p className="slack-said">{handoff.plan}</p>
               <div className="slack-task" aria-live="polite">
                 <div className="slack-task__row">
-                  <span className={`slack-tile${handoff.status === 'NEEDS_YOU' ? ' is-warning' : handoff.status === 'FAILED' ? ' is-error' : ''}`}>
-                    {handoff.status === 'NEEDS_YOU' ? <MessageCircleQuestion size={16} aria-hidden="true" /> : <Bot size={16} aria-hidden="true" />}
-                  </span>
+                  <BotFace who="dev" size={28} />
                   <div className="slack-task__name">
                     <span className="slack-task__title">{handoff.title}</span>
                     <span className="slack-cap">{['Dev agent', handoff.agent, handoff.model, handoff.repository, handoff.branch].filter(Boolean).join(' · ')}</span>
