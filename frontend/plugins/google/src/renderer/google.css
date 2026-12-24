@@ -251,7 +251,7 @@ button.gw-dots:hover { background: var(--control-hover); color: var(--foreground
 .gw-top { align-items: flex-start; gap: var(--space-3); }
 .gw-picked { border-color: var(--foreground); background: var(--accent); }
 .gw-ask { padding: 0 var(--space-2); color: var(--foreground); }
-.gw-scrim { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: var(--space-6); background: var(--scrim, rgb(0 0 0 / 0.5)); }
+.gw-scrim { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: var(--space-6); }
 .gw-dialog { display: flex; flex-direction: column; width: 520px; max-width: 100%; max-height: 100%; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-xl);
   background: var(--background); box-shadow: var(--shadow-lg); }
 .gw-dialog-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-4) var(--space-1) var(--space-5); }

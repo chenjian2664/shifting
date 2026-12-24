@@ -269,7 +269,7 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
   };
 
   return (
-    <dialog ref={dialog} className="modal" onCancel={event => { event.preventDefault(); if (!adding) { if (selectedRepositoryId !== null) back(); else onClose(); } }} role="dialog" aria-modal="true" aria-label="Watch a repository">
+    <dialog ref={dialog} data-soft="dialog" className="modal" onCancel={event => { event.preventDefault(); if (!adding) { if (selectedRepositoryId !== null) back(); else onClose(); } }} role="dialog" aria-modal="true" aria-label="Watch a repository">
         <div className="modal__header">
           <h2 className="modal__title">Watch a repository</h2>
           {selectedRepositoryId !== null && preview === null &&

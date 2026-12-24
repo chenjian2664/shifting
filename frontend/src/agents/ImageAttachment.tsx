@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Maximize, Minus, Plus, X } from 'lucide-react';
+import { useModalDialog } from '../useModalDialog';
 
 export function ImageAttachment({ name, url, loadOriginal, compact = false }: {
   name: string;
@@ -49,8 +50,8 @@ export function ImageViewer({ name, url, loadOriginal, original, who, tools, aro
   cover?: ReactNode;
   onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialog = useModalDialog(closeRef);
   const imageRef = useRef<HTMLImageElement>(null);
   const [scale, setScale] = useState<number | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -65,13 +66,6 @@ export function ImageViewer({ name, url, loadOriginal, original, who, tools, aro
     setOriginalState(loadOriginal === undefined ? 'ready' : 'loading');
   }
   const minimumScale = 1 / Math.max(size.width, size.height, 1);
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    dialog?.showModal();
-    closeRef.current?.focus();
-    return () => { dialog?.close(); };
-  }, []);
-
   useEffect(() => {
     if (loadOriginal === undefined) return;
     let active = true;
@@ -102,11 +96,12 @@ export function ImageViewer({ name, url, loadOriginal, original, who, tools, aro
 
   return (
     <dialog
-      ref={dialogRef}
+      ref={dialog}
+      data-soft="dialog"
       className={`agt-image-viewer${around === undefined ? '' : ' is-one-of-several'}`}
       aria-label={`Image preview ${name}`}
-      onClose={(event) => { if (!event.currentTarget.open) onClose(); }}
-      onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}
+      onCancel={(event) => { event.preventDefault(); event.stopPropagation(); onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
       onKeyDown={(event) => {
         event.stopPropagation();
         const go = event.key === 'ArrowLeft' ? around?.before : event.key === 'ArrowRight' ? around?.next : undefined;
@@ -123,9 +118,9 @@ export function ImageViewer({ name, url, loadOriginal, original, who, tools, aro
         <button type="button" aria-label="Fit image to window" title="Fit to window" aria-pressed={scale === null} onClick={() => setScale(null)}><Maximize aria-hidden="true" /></button>
         {originalState !== 'ready' && cover === undefined && <span role="status">{originalState === 'loading' ? 'Loading original…' : 'Original unavailable'}</span>}
         {tools}
-        <button ref={closeRef} type="button" className="agt-image-viewer__close" aria-label="Close image preview" title="Close (Esc)" onClick={() => dialogRef.current?.close()}><X aria-hidden="true" /></button>
+        <button ref={closeRef} type="button" className="agt-image-viewer__close" aria-label="Close image preview" title="Close (Esc)" onClick={onClose}><X aria-hidden="true" /></button>
       </div>
-      <div className="agt-image-viewer__canvas" onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}>
+      <div className="agt-image-viewer__canvas" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
         {cover ?? <img
           ref={imageRef}
           src={originalUrl ?? url}

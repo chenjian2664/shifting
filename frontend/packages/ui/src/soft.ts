@@ -18,8 +18,13 @@ const isSoft = (node: Node): node is HTMLElement => node instanceof HTMLElement 
 const softOf = (node: Node): HTMLElement[] => isSoft(node) ? [node] : node instanceof HTMLElement && node.style.display === 'contents' ? [...node.children].flatMap(softOf) : [];
 const sameKind = (one: HTMLElement, other: HTMLElement): boolean => one.dataset.soft === other.dataset.soft && one.classList[0] === other.classList[0];
 const leaving = (like: HTMLElement): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-soft][data-leaving]')].filter(old => sameKind(old, like));
-/** What moves: the sheet on its overlay, or the element itself. */
-const moving = (node: HTMLElement): Element => node.dataset.soft === 'sheet' ? node.firstElementChild ?? node : node;
+/** Whether it is the overlay that a box lies on: a sheet's, or that of a dialog drawn by its page, which has no backdrop of its own. */
+const isOverlay = (node: HTMLElement): boolean => node.dataset.soft === 'sheet' || node.dataset.soft === 'dialog' && !(node instanceof HTMLDialogElement);
+/** What moves: the box on its overlay, or the element itself. */
+const moving = (node: HTMLElement): Element => isOverlay(node) ? node.firstElementChild ?? node : node;
+
+/** Where the scrim of a dialog goes on from. It has none until it is shown, so its arrival in css/motion.css is told instead of made here. */
+const scrimFrom = (dialog: HTMLElement, opacity: string) => dialog.style.setProperty('--scrim-from', opacity);
 
 /**
  * What React takes off the page leaves softly. An element with `data-soft` that was just removed goes back where it was as a picture of
@@ -38,12 +43,12 @@ export function watchSoft(): () => void {
     node.dataset.leaving = '';
     delete node.dataset.turned;
     node.ariaHidden = 'true';
-    node.ariaModal = null;
+    for (const each of [node, moving(node)]) { each.ariaModal = null; each.role = null; }
     parent.insertBefore(node, before?.parentNode === parent ? before : null);
-    // The top layer keeps a dialog over what it covered, wherever in the page it is drawn.
-    if (node instanceof HTMLDialogElement) { node.popover = 'manual'; node.showPopover(); }
+    // The top layer keeps a dialog over what it covered, wherever in the page it is drawn. One taken away while open is closed first.
+    if (node instanceof HTMLDialogElement) { node.close(); node.popover = 'manual'; node.showPopover(); }
     for (const [each, [left, top]] of places) { each.scrollLeft = left; each.scrollTop = top; }
-    const way = node.getAnimations({ subtree: true }).filter(each => each.effect?.getComputedTiming().iterations !== Infinity);
+    const way = [...new Set([node, moving(node)])].flatMap(each => each.getAnimations()).filter(each => each.effect?.getComputedTiming().iterations !== Infinity);
     void Promise.allSettled(way.map(each => each.finished)).then(() => node.remove());
   };
 
@@ -52,24 +57,29 @@ export function watchSoft(): () => void {
     const travels = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     fresh.dataset.turned = '';
     moving(fresh).animate([{ opacity, ...travels ? { translate, transform } : {} }, {}], TURN);
-    if (moving(fresh) !== fresh) fresh.animate([{ backgroundColor: getComputedStyle(old).backgroundColor }, {}], TURN);
+    if (isOverlay(fresh)) fresh.animate([{ backgroundColor: getComputedStyle(old).backgroundColor }, {}], TURN);
+    else if (fresh instanceof HTMLDialogElement) scrimFrom(fresh, getComputedStyle(old, '::backdrop').opacity);
   };
 
   const changes = new MutationObserver(records => {
-    const gone: [HTMLElement, Node, Node | null][] = [];
+    const gone: [HTMLElement, Node, Node | null][] = [], come: HTMLElement[] = [];
     for (const { target, addedNodes, removedNodes, nextSibling } of records) {
       for (const fresh of [...addedNodes].flatMap(softOf)) {
         if (fresh.dataset.leaving !== undefined) continue;
+        come.push(fresh);
         const [old, ...others] = leaving(fresh);
         if (old !== undefined) turnRound(old, fresh);
         [old, ...others].forEach(each => each?.remove());
       }
       for (const node of [...removedNodes].flatMap(softOf)) if (node.dataset.leaving === undefined) gone.push([node, target, nextSibling]);
     }
-    // One that only moved, or that another of its kind has replaced, has nothing to leave.
+    // One that only moved, or that another of its kind took the place of, has nothing to leave.
     for (const [node, parent, before] of gone) {
-      const replaced = [...document.querySelectorAll<HTMLElement>('[data-soft]:not([data-leaving])')].some(each => sameKind(each, node));
-      if (!node.isConnected && !replaced) leave(node, parent, before);
+      if (node.isConnected) continue;
+      const next = come.find(each => each.isConnected && sameKind(each, node));
+      if (next === undefined) leave(node, parent, before);
+      // The next step of a dialog or a sheet stands there at once, on the scrim that is there already.
+      else if (node.dataset.soft === 'dialog' || node.dataset.soft === 'sheet') { next.dataset.turned = ''; scrimFrom(next, '1'); }
     }
   });
   document.addEventListener('scroll', onScroll, { capture: true, passive: true });

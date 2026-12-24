@@ -479,7 +479,7 @@ export default function FlowView({
 
 function DryRunDialog({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   const dialog = useModalDialog();
-  return <dialog ref={dialog} className="cmt-modal" aria-label="Dry run — execution plan"
+  return <dialog ref={dialog} data-soft="dialog" className="cmt-modal" aria-label="Dry run — execution plan"
     onCancel={event => { event.preventDefault(); onClose(); }}
     onClick={event => { if (event.target === event.currentTarget) onClose(); }}>{children}</dialog>;
 }

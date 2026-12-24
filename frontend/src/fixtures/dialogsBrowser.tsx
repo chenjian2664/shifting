@@ -18,7 +18,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { Dialog, Segmented } from '../settings/primitives';
 import { useModalDialog } from '../useModalDialog';
 import type { ScenarioResult } from './browserFixture';
-import { assert, button, element, runScenarios, until } from './harness';
+import { assert, button, element, runScenarios, settle, until } from './harness';
 import '../index.css';
 import '../css/settings-window.css';
 
@@ -32,6 +32,9 @@ declare global {
 
 const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
 const pictures = () => all('[data-leaving]');
+const animation = (node: Element, pseudo?: string) => getComputedStyle(node, pseudo).animationName;
+/** Until what arrives has arrived. */
+const arrived = (node: Element) => Promise.all(node.getAnimations({ subtree: true }).map(each => each.finished));
 
 let show: (dialog: ReactNode) => void;
 const close = () => show(null);
@@ -59,7 +62,10 @@ function Rename({ label = 'Rename', shared = ConfirmDialog as typeof Dialog }: {
 /** One that waits closed while something else, such as the Assistant, lies over it. */
 function Covered({ under = false }) { return <dialog ref={useModalDialog(undefined, !under)} data-soft="dialog" className="sh-confirm-dialog"><button type="button">Inside</button></dialog>; }
 
-const question = (title: string) => <ConfirmDialog title={title} confirmLabel="Delete" destructive onConfirm={close} onCancel={close}><p>It goes for good.</p></ConfirmDialog>;
+/** A sheet over the whole window, as a review's is. */
+function Sheet() { return <dialog ref={useModalDialog()} closedby="any" data-soft="sheet" className="pr-sheet-overlay"><section className="pr-review-sheet"><button type="button">Close</button></section></dialog>; }
+
+const question = (title: string, cancel = close) => <ConfirmDialog key={title} title={title} confirmLabel="Delete" destructive onConfirm={close} onCancel={cancel}><p>It goes for good.</p></ConfirmDialog>;
 
 const scenarios: Record<string, () => Promise<void>> = {
   async 'starts in the field it asks for and gives the keyboard back'() {
@@ -96,6 +102,96 @@ const scenarios: Record<string, () => Promise<void>> = {
       <Segmented label="Provider" value="one" options={[{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }]} onChange={() => {}} /><input aria-label="Label" /></Dialog>);
     assert(document.activeElement === element('[aria-label="Label"]'), 'unless that one is made already');
     await gone();
+  },
+  async 'leaves a picture of itself, in its own shape'() {
+    for (const dialog of [question('Delete it?'), <Dialog key="wide" wide title="Add a rule" confirmLabel="Save" onConfirm={close} onCancel={close}><p style={{ height: 200 }}>Words</p></Dialog>, <Sheet key="sheet" />]) {
+      const box = await open(dialog), sheet = box.dataset.soft === 'sheet';
+      assert(animation(box) === (sheet ? 'scrim-in' : 'arrive-up') && animation(box, '::backdrop') === (sheet ? 'none' : 'backdrop-in'), 'It arrives, and the scrim with it');
+      await arrived(box);
+      const before = box.getBoundingClientRect();
+      assert(!sheet || before.width === window.innerWidth && before.height === window.innerHeight, 'A sheet dims the whole window');
+      close();
+      await until(() => pictures().length === 1, 'It leaves a picture');
+      const [picture] = pictures(), after = picture.getBoundingClientRect();
+      assert(shown() === null && picture.inert && picture.getAttribute('role') === null && picture.getAttribute('aria-modal') === null, 'which is no dialog any more');
+      // On the way out a box only fades and a scrim stays put, so each is where it was.
+      assert([after.x - before.x, after.y - before.y, after.width - before.width, after.height - before.height].every(each => Math.abs(each) < .5), `in the same place and size: ${JSON.stringify([before, after])}`);
+      assert(animation(picture) === (sheet ? 'scrim-out' : 'leave') && animation(picture, '::backdrop') === (sheet ? 'none' : 'leave'), 'and goes with its scrim');
+      await until(() => pictures().length === 0, 'Then it is gone');
+    }
+  },
+  async 'leaves though nobody closed it first'() {
+    const box = document.createElement('dialog');
+    box.dataset.soft = 'dialog';
+    box.append('Words');
+    document.body.append(box);
+    box.showModal();
+    await settle();
+    box.remove();
+    await until(() => pictures().length === 1, 'One taken away while open leaves a picture too');
+    assert(!box.open && shown() === null, 'and the page is free');
+    await until(() => pictures().length === 0, 'that goes');
+  },
+  async 'goes to its next step without a blink'() {
+    await open(question('Delete it?'));
+    show(question('Really?'));
+    await until(() => shown()?.textContent?.includes('Really?') === true, 'The next one opens');
+    const next = element<HTMLDialogElement>('dialog:modal');
+    assert(pictures().length === 0 && next.dataset.turned === '', 'The first leaves nothing behind');
+    assert(animation(next) === 'none' && getComputedStyle(next, '::backdrop').opacity === '1', 'and the scrim stays as it was');
+    await gone();
+  },
+  async 'turns round when it is opened again on its way out'() {
+    await open(question('Delete it?'));
+    await arrived(element('dialog:modal'));
+    close();
+    await until(() => pictures().length === 1, 'It is on its way out');
+    show(question('Delete it?'));
+    await until(() => shown() !== null && pictures().length === 0, 'Opened again there is one dialog');
+    const back = element<HTMLDialogElement>('dialog:modal');
+    const from = Number(back.style.getPropertyValue('--scrim-from'));
+    assert(back.dataset.turned === '' && animation(back) === 'none' && back.getAnimations().length === 1, 'which goes on from where that was');
+    assert(from > 0 && Number(getComputedStyle(back, '::backdrop').opacity) >= from, `and its scrim too: ${from}`);
+    await gone();
+  },
+  async 'draws a page’s own dialog and a sheet the same way'() {
+    show(<div data-soft="dialog" className="page-scrim"><div className="page-dialog" role="dialog">Words</div></div>);
+    await until(() => document.querySelector('.page-dialog') !== null, 'It opens');
+    const overlay = element('.page-scrim');
+    assert(animation(overlay) === 'scrim-in' && animation(element('.page-dialog')) === 'arrive-up', 'Its scrim fades in and the box arrives');
+    await arrived(overlay);
+    const scrim = getComputedStyle(overlay).backgroundColor;
+    close();
+    await until(() => pictures().length === 1, 'It leaves a picture');
+    assert(animation(overlay) === 'scrim-out' && animation(element('.page-dialog')) === 'leave' && overlay.nextElementSibling?.className === 'after', 'from where it stood');
+    await until(() => pictures().length === 0, 'Then it is gone');
+    show(<div data-soft="sheet" data-from="bottom" style={{ position: 'absolute', inset: 0 }} className="test-sheet"><section>Words</section></div>);
+    await until(() => document.querySelector('.test-sheet') !== null, 'A sheet opens');
+    assert(animation(element('.test-sheet > section')) === 'from-below', 'from the edge it belongs to');
+    await arrived(element('.test-sheet'));
+    assert(getComputedStyle(element('.test-sheet')).backgroundColor === scrim, 'over the same scrim');
+    close();
+    await until(() => pictures().length === 1 && animation(element('.test-sheet > section')) === 'to-below', 'and goes back there');
+    await until(() => pictures().length === 0, 'Then it is gone');
+  },
+  async 'only fades with Reduce Motion'() {
+    await window.reduceMotion(true);
+    try {
+      const box = await open(question('Delete it?'));
+      assert(animation(box) === 'appear', 'It fades in');
+      close();
+      await until(() => pictures().length === 1, 'It leaves a picture');
+      assert(animation(pictures()[0]) === 'leave' && animation(pictures()[0], '::backdrop') === 'leave', 'that fades out');
+      await until(() => pictures().length === 0, 'Then it is gone');
+      show(<div data-soft="sheet" className="test-sheet"><section>Words</section></div>);
+      await until(() => document.querySelector('.test-sheet') !== null, 'A sheet opens');
+      assert(animation(element('.test-sheet')) === 'appear' && animation(element('.test-sheet > section')) === 'none', 'It fades in where it stands');
+      close();
+      await until(() => pictures().length === 1, 'It leaves a picture');
+      assert(animation(element('.test-sheet > section')) === 'none', 'that does not travel');
+      await until(() => pictures().length === 0, 'Then it is gone');
+    }
+    finally { await window.reduceMotion(false); }
   },
 };
 

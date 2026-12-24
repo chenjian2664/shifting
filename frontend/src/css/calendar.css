@@ -104,7 +104,8 @@ button.cal-plan__title:hover { text-decoration: underline; }
 .cal-legend__swatch.is-h4 { background: var(--cal-h4); }
 
 /* The week's report beside the page, as the design draws it: over the week on a narrow window, beside it when the page has room. */
-.cal-sheet { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; box-sizing: content-box; width: min(560px, 100%); min-width: 0; background: var(--cal-bg); border-left: 1px solid var(--cal-border);
+.cal-sheet-side { position: absolute; z-index: 5; inset: 0; background: none; pointer-events: none; }
+.cal-sheet { position: absolute; top: 0; right: 0; bottom: 0; pointer-events: auto; box-sizing: content-box; width: min(560px, 100%); min-width: 0; background: var(--cal-bg); border-left: 1px solid var(--cal-border);
   box-shadow: var(--shadow-lg); display: flex; flex-direction: column; }
 .cal-sheet__head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-height: 44px; padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2); border-bottom: 1px solid var(--cal-border); box-sizing: border-box; }
 .cal-sheet__close { width: var(--control-height-sm); height: var(--control-height-sm); border: 0; border-radius: var(--control-radius); background: transparent; color: var(--cal-text2); display: grid; place-items: center; cursor: pointer; padding: 0; }
@@ -294,10 +295,10 @@ button.cal-plan__title:hover { text-decoration: underline; }
 .cal-rempop__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); margin-top: var(--space-1); }
 .cal-rempop__delete { margin-left: auto; color: var(--cal-text2); }
 
-/* New reminder and Edit reminder, over the page. */
-.cal-scrim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in oklab, var(--foreground) 18%, transparent); }
-.cal-dialog { width: 380px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5);
-  box-sizing: border-box; border: 1px solid var(--cal-border); border-radius: var(--radius-xl); background: var(--popover); box-shadow: var(--shadow-lg); }
+/* New reminder and Edit reminder. The form fills the dialog, so a press on the dialog itself is one beside it. */
+.cal-dialog { display: flex; width: 380px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); margin: auto; padding: 0;
+  box-sizing: border-box; border: 1px solid var(--cal-border); border-radius: var(--radius-xl); background: var(--popover); color: var(--foreground); box-shadow: var(--shadow-lg); }
+.cal-dialog > form { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5); overflow-y: auto; }
 .cal-dialog__head { position: relative; display: flex; align-items: center; gap: var(--space-2); }
 .cal-dialog__head h2 { flex: 1; margin: 0; font-size: var(--font-size-xl); line-height: 24px; font-weight: var(--font-weight-semibold); }
 .cal-dialog__head .cal-pickpop__close { position: static; }

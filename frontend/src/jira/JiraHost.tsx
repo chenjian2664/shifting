@@ -145,7 +145,7 @@ export function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: Jir
     }
     catch (cause) { setError(errorMessage(cause)); setBusy(false); }
   };
-  return <dialog ref={dialog} aria-label={`Assign workspace for ${issue.key}`} className="jira-launch jira-assignment" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+  return <dialog ref={dialog} aria-label={`Assign workspace for ${issue.key}`} data-soft="dialog" className="jira-launch jira-assignment" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <header><h2>Assign a workspace</h2><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Close workspace assignment" disabled={busy} onClick={onClose}><X size={16} /></Button></header>
     <p>Choose the Shifting workspace for <strong>{issue.key}</strong>. This choice is saved for this ticket.</p>
     <form onSubmit={event => { event.preventDefault(); void assign(); }}>
@@ -202,7 +202,7 @@ function JiraLaunchContent({ issue, workspace, launch, draft, replaces, send, on
   ended.current = refresh;
   // Not to the task it may still show: that one is on its way out, and the words are here.
   const onEnded = useCallback(() => { void ended.current(false); }, []);
-  return <dialog ref={dialog} aria-label={`Develop ${issue.key}`} className="jira-launch" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+  return <dialog ref={dialog} aria-label={`Develop ${issue.key}`} data-soft="dialog" className="jira-launch" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <header><h2>Develop {issue.key}</h2><span className="jira-spacer" /><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Refresh development source" title="Refresh ticket context" disabled={busy || refreshing} onClick={() => { void refresh(true); }}><RefreshCw size={16} /></Button><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Close development" disabled={busy} onClick={onClose}><X size={16} /></Button></header>
     <p>{issue.title}</p><JiraWorkspaceBadge workspace={workspace} />
     {launch === undefined && <p className="jira-muted">Starting moves a To Do ticket to In Progress. When this task publishes a PR, Shifting posts the link and a short status update on Jira.</p>}

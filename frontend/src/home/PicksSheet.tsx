@@ -13,10 +13,10 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Check, ChevronRight, Compass, EyeOff, Plus, RotateCcw, SlidersHorizontal, Sparkle, Target, ThumbsDown, TriangleAlert, Undo2, X } from 'lucide-react';
 import { IconButton } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
+import { useModalDialog } from '../useModalDialog';
 import { areaFolder, shortKey } from './today';
 import type { PickReason, PicksDto } from '../types';
 import { AimDialog, MAX_AIMS } from './Aims';
@@ -45,7 +45,8 @@ const POINTS: [fact: string, points: string][] = [
  * change: mute an area, take back a "less like this", turn personal picks off, or forget what was learned. A sheet over the window.
  */
 export default function PicksSheet({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
-  const dialog = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const dialog = useModalDialog(panel);
   const [picks, setPicks] = useState<PicksDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reset, setReset] = useState<'idle' | 'asking' | 'done'>('idle');
@@ -57,7 +58,6 @@ export default function PicksSheet({ onClose, onChanged }: { onClose: () => void
     window.bridge.getPicks().then(value => { if (live) setPicks(value); }).catch((failure: unknown) => { if (live) setError(errorMessage(failure)); });
     return () => { live = false; };
   }, []);
-  useEffect(() => { dialog.current?.focus(); }, []);
 
   const change = (action: () => Promise<PicksDto>) => {
     setError(null);
@@ -71,17 +71,13 @@ export default function PicksSheet({ onClose, onChanged }: { onClose: () => void
   const muted = picks?.areas.filter(area => area.muted).map(area => area.key) ?? [];
   const toggle = (list: string[], key: string) => list.includes(key) ? list.filter(each => each !== key) : [...list, key];
 
-  const sheet = (
-    <div className="picks-sheet"
-      onKeyDown={event => {
-        if (event.key !== 'Escape') return;
-        // Esc closes the sheet first, and only then the panel under it.
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-      }}>
-      <button type="button" className="picks-sheet__backdrop" tabIndex={-1} aria-label="Close" onClick={onClose} />
-      <div ref={dialog} role="dialog" aria-label="Aims and picks" tabIndex={-1} className="picks-sheet__panel">
+  return <>
+    <dialog ref={dialog} data-soft="sheet" data-from="bottom" className="picks-sheet" aria-label="Aims and picks"
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      // Esc closes the sheet first, and only then the panel under it.
+      onKeyDown={event => event.stopPropagation()}
+      onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={panel} tabIndex={-1} className="picks-sheet__panel">
         <div className="picks-sheet__head">
           <SlidersHorizontal size={16} aria-hidden="true" />
           <span className="picks-sheet__title">Aims and picks</span>
@@ -195,10 +191,7 @@ export default function PicksSheet({ onClose, onChanged }: { onClose: () => void
           )}
         </div>
       </div>
-    </div>
-  );
-  return <>
-    {createPortal(sheet, document.body)}
+    </dialog>
     {aiming !== null && <AimDialog area={aiming.area} onClose={() => setAiming(null)} onSaved={value => { setPicks(value); onChanged(); }} />}
   </>;
 }

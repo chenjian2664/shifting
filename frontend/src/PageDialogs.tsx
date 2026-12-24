@@ -21,7 +21,7 @@ type Run = (action: Promise<void>) => void;
 export function PasskeyPicker({ tab, run }: { tab: InAppBrowserTab; run: Run }) {
   const pick = tab.passkeyPick;
   if (!pick) return null;
-  return <div className="page-scrim">
+  return <div data-soft="dialog" className="page-scrim">
     <div className="page-dialog" role="dialog" aria-modal="false" aria-label={`Sign in to ${pick.site}`}>
       <h2>Sign in to {pick.site}</h2>
       <p>Pick a passkey. Touch ID confirms it.</p>
@@ -46,7 +46,7 @@ export function SiteSignIn({ tab, run }: { tab: InAppBrowserTab; run: Run }) {
   const [save, setSave] = useState(true);
   if (!prompt) return null;
   const answer = (value: Parameters<typeof window.bridge.answerLogin>[1]) => run(window.bridge.answerLogin(tab.id, value));
-  return <div className="page-scrim">
+  return <div data-soft="dialog" className="page-scrim">
     <form className="page-dialog" role="dialog" aria-modal="false" aria-label={`Sign in to ${prompt.host}`}
       onSubmit={event => { event.preventDefault(); answer({ username, password, save }); }}>
       <h2>Sign in to {prompt.host}</h2>

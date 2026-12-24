@@ -583,11 +583,10 @@
 
 /* ── Dialog ───────────────────────────────────────────────────────────────── */
 
-.setw-dialog::backdrop {
-  background: var(--scrim);
-}
-
 .setw-dialog {
+  /* A dialog taller than the window scrolls its body, so its title and buttons stay in view. */
+  display: flex;
+  flex-direction: column;
   margin: auto;
   padding: 0;
   color: var(--foreground);
@@ -600,9 +599,6 @@
   box-shadow: var(--shadow-xl);
   overflow: hidden;
 }
-
-/* A dialog taller than the window scrolls its body, so its title and buttons stay in view. */
-.setw-dialog[open] { display: flex; flex-direction: column; }
 
 .setw-dialog-head {
   display: flex;

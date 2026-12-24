@@ -96,7 +96,7 @@ export default function SelectRangeDialog({
   );
 
   return (
-    <dialog ref={dialog} className="cmt-rd" onCancel={event => { event.preventDefault(); onCancel(); }} role="dialog" aria-modal="true" aria-label="Select a commit range">
+    <dialog ref={dialog} data-soft="dialog" className="cmt-rd" onCancel={event => { event.preventDefault(); onCancel(); }} role="dialog" aria-modal="true" aria-label="Select a commit range">
         <div className="cmt-rd-head">
           <Hash size={16} aria-hidden="true" />
           <div className="cmt-rd-head-text">

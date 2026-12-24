@@ -108,11 +108,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: var(--scrim);
-  animation: medal-scrim 200ms ease both;
 }
-
-@keyframes medal-scrim { from { background: transparent; } }
 
 .medal-moment__card {
   width: 440px;
@@ -123,10 +119,7 @@
   background: var(--popover);
   box-shadow: var(--shadow-lg);
   color: var(--foreground);
-  animation: medal-card-in 200ms ease-out both;
 }
-
-@keyframes medal-card-in { from { opacity: 0; transform: translateY(16px) scale(.96); } }
 
 .medal-moment__stage { position: relative; display: grid; height: 230px; place-items: center; overflow: hidden; background: var(--fill); }
 .medal-moment__medals { position: relative; display: flex; align-items: center; gap: var(--space-6); margin-top: var(--space-4); }
@@ -158,11 +151,6 @@
 .medal-card:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .medal-moment,
-  .medal-moment__card { animation: none; }
 }
 
 /* A cold start's milestones, one dated row each, in the design's bordered list. */

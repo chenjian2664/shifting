@@ -434,20 +434,10 @@
 .pull-detail__header-actions button.pull-detail__icon-action:hover { background: var(--accent); }
 
 .pr-sheet-overlay {
-  position: fixed;
   inset: 0 var(--page-beside-width, 0px) 0 0;
   display: flex;
   justify-content: flex-end;
-  width: auto;
-  height: auto;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  padding: 0;
-  background: var(--scrim);
 }
-.pr-sheet-overlay::backdrop { background: transparent; }
 
 .pr-review-sheet {
   position: relative;

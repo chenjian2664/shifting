@@ -107,7 +107,7 @@ export default function CreateEpicDialog({ workspaceId, marked, jiraConnected, o
 
   const sources: [Source, string][] = [['LOCAL', 'Local'], ['ISSUE', `${issueProvider} issue`], ...(jiraConnected ? [['JIRA', 'Jira ticket'] as [Source, string]] : [])];
   return (
-    <dialog ref={dialog} className="sh-confirm-dialog create-epic" aria-labelledby={titleId} aria-modal="true" aria-busy={creating}
+    <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog create-epic" aria-labelledby={titleId} aria-modal="true" aria-busy={creating}
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();

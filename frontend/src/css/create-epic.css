@@ -3,6 +3,7 @@
    with the Development model and a form. */
 
 .create-epic {
+  display: flex;
   flex-direction: column;
   gap: var(--space-3);
   width: 600px;
@@ -12,11 +13,6 @@
 
 .create-epic:focus {
   outline: none;
-}
-
-/* Only an open dialog lays out; a closed one keeps the browser's display: none. */
-.create-epic[open] {
-  display: flex;
 }
 
 .create-epic__head {

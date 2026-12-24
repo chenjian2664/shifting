@@ -1221,8 +1221,6 @@
 
 /* ── Dry run modal ───────────────────────────────────────── */
 
-.cmt-modal::backdrop { background: var(--scrim); }
-
 .cmt-modal {
   margin: auto;
   padding: 0;
@@ -1330,10 +1328,6 @@
 .cmt-merged-note { margin: var(--space-1-5) 0; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 1.5; }
 
 /* ── Select range dialog ─────────────────────────────────── */
-
-.cmt-rd::backdrop {
-  background: var(--scrim);
-}
 
 .cmt-rd {
   margin: auto;

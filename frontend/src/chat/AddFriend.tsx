@@ -58,7 +58,7 @@ export default function AddFriend({ onClose }: { onClose: () => void }) {
   const people = [...here, ...others];
   const chosen = people.find(match => match.github.id === picked) ?? people[0];
 
-  return <dialog ref={dialog} className="sh-confirm-dialog chat-add" aria-label="Add a friend" onCancel={event => { event.preventDefault(); onClose(); }}>
+  return <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog chat-add" aria-label="Add a friend" onCancel={event => { event.preventDefault(); onClose(); }}>
     <div className="chat-add__head">
       <h2>Add a friend</h2>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="Close" title="Close" onClick={onClose}><X size={16} aria-hidden="true" /></Button>

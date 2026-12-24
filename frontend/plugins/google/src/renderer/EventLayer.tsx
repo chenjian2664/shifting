@@ -230,7 +230,7 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
   const title = dialog.review ? (editing ? 'Review the change' : 'Review the new event') : editing ? 'Edit event' : 'New event';
   const { start, end } = draftOf(form);
   const preview: GoogleEvent = { id: '', calendarId: form.calendarId, title: form.title, allDay: form.allDay, myReply: null, mine: true, start, end };
-  return <div className="gw-scrim">
+  return <div data-soft="dialog" className="gw-scrim">
     <form className="gw-dialog" aria-label={title} onSubmit={submit => { submit.preventDefault(); if (dialog.review) onSave(); else if (valid) onChange({ ...dialog, review: true }); }}>
       <div className="gw-dialog-head"><h3>{title}</h3>
         <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Close" onClick={onClose}><X aria-hidden="true" /></Button></div>

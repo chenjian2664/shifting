@@ -39,6 +39,7 @@ export function ConfirmDialog({ title, children, extraAction, confirmLabel, canc
   return (
     <dialog
       ref={dialogRef}
+      data-soft="dialog"
       className="sh-confirm-dialog"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-body`}

@@ -303,7 +303,7 @@
 
 /* ── Dialog ── */
 .sh-confirm-dialog.cir-dialog { width: 540px; padding: 0; overflow: hidden; }
-.cir-dialog[open] { display: flex; flex-direction: column; font-size: var(--ui-font-size); line-height: 20px; }
+.cir-dialog { display: flex; flex-direction: column; font-size: var(--ui-font-size); line-height: 20px; }
 .cir-dialog__head { flex: none; display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-5) var(--space-5) var(--space-1); }
 .cir-dialog__head .cir-stack { flex: 1; }
 .cir-dialog__head .sh-confirm-dialog__title { margin: 0; }

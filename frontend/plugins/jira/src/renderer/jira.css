@@ -183,7 +183,6 @@ textarea.jira-field { width: 100%; height: auto; min-height: calc(4lh + 14px); m
   .jira-part__row, :is(.jira-screen, .jira-launch) .sh-iconbtn):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
 
 /* Development and workspace dialogs over a ticket. */
-.jira-launch::backdrop { background: var(--scrim); }
 .jira-launch { color: var(--foreground); width: min(760px, 100%); max-height: 90vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-2xl); padding: var(--space-3) var(--space-6); background: var(--card); box-shadow: var(--shadow-xl); }
 .jira-launch header { display: flex; align-items: center; justify-content: space-between; }
 .jira-launch h2 { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: 24px; margin: 0; }

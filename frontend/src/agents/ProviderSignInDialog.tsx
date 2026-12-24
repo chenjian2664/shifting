@@ -60,6 +60,7 @@ export default function ProviderSignInDialog({ laneId, providerName, install = f
   return (
     <dialog
       ref={dialogRef}
+      data-soft="dialog"
       className="sh-signin-dialog"
       aria-labelledby={`${id}-title`}
       aria-modal="true"

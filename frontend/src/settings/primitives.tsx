@@ -224,7 +224,7 @@ export function Dialog({ title, children, confirmLabel, confirmDisabled, cancelL
   const dialog = useModalDialog(cancel);
 
   return (
-    <dialog ref={dialog} className={`setw-dialog${wide === true ? ' is-wide' : ''}`} onCancel={event => { event.preventDefault(); onCancel(); }} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <dialog ref={dialog} data-soft="dialog" className={`setw-dialog${wide === true ? ' is-wide' : ''}`} onCancel={event => { event.preventDefault(); onCancel(); }} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="setw-dialog-head">
           <span id={titleId}>{title}</span>
           <button type="button" className="setw-dialog-close" aria-label="Close" onClick={onCancel}>

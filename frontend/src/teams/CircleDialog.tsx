@@ -150,7 +150,7 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
   const suggestions = (watched ?? []).filter(repository => !repositories.includes(repository) && (!draft.trim() || repository.includes(draft.trim().toLowerCase()))).slice(0, 5);
   const title = circle === null ? 'New circle' : 'Edit circle';
 
-  return <dialog ref={dialog} className="sh-confirm-dialog cir-dialog" aria-label={title} aria-modal="true" aria-busy={busy}
+  return <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog cir-dialog" aria-label={title} aria-modal="true" aria-busy={busy}
     onKeyDown={event => event.stopPropagation()}
     onCancel={event => {
       event.preventDefault();

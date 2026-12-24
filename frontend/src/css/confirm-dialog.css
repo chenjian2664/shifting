@@ -13,10 +13,6 @@
   box-shadow: var(--shadow-xl);
 }
 
-.sh-confirm-dialog::backdrop {
-  background: var(--scrim);
-}
-
 .sh-confirm-dialog__title {
   margin: 0 0 var(--space-3);
   font-size: var(--font-size-xl);

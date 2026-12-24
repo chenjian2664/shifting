@@ -352,7 +352,7 @@ async function sheetChangesThePicks(): Promise<void> {
   try {
     button(view.host, 'Why these').click();
     await settle();
-    const sheet = element<HTMLElement>('[role="dialog"][aria-label="Aims and picks"]', document.body, 'Why these opens the sheet over the window');
+    const sheet = element<HTMLDialogElement>('dialog[aria-label="Aims and picks"]:modal', view.host, 'Why these opens the sheet over the window');
     assert(sheet.textContent?.includes('Yours, close to done') === true && !sheet.textContent.includes('Someone waits on you'),
       'The sheet says the three reasons in plain words; what asks something of the user waits in Decide');
     const points = element<HTMLDetailsElement>('.picks-sheet__points', sheet, 'The sheet has the points behind the reasons');
@@ -361,7 +361,8 @@ async function sheetChangesThePicks(): Promise<void> {
     await settle();
     assert(points.open && points.querySelectorAll('.picks-sheet__point').length === 11, 'Opened, the points list every fact');
     assert(points.querySelector('.picks-sheet__point')?.textContent === 'The next ready item of an Epic30', 'Each fact says its points');
-    assert(sheet.scrollWidth <= sheet.clientWidth, 'The points fit the sheet without a sideways scroll');
+    const panel = element('.picks-sheet__panel', sheet);
+    assert(panel.scrollWidth <= panel.clientWidth, 'The points fit the sheet without a sideways scroll');
     assert(sheet.textContent?.includes('Explore resting in plugin/metastore') === true, 'An area resting from explore picks is listed with what was learned');
     assert([...sheet.querySelectorAll('.picks-sheet__area-path')].map(each => each.textContent).join() === 'docs,core/planner', 'An aim is not one of the areas to mute');
     flushSync(() => [...sheet.querySelectorAll<HTMLButtonElement>('.picks-sheet__chip')][0].click());
@@ -373,7 +374,7 @@ async function sheetChangesThePicks(): Promise<void> {
     assert(sheet.querySelectorAll('.picks-sheet__off').length === 2, 'With personal picks off, Focus and Explore say Off');
     assert(JSON.stringify(calls) === JSON.stringify(['save Know storage well|owner/repo:core/planner+owner/repo:docs|true', 'undo pr:owner/repo#590',
       'save Know storage well|owner/repo:docs+owner/repo:core/planner|false']), `The sheet's changes reach the backend: ${JSON.stringify(calls)}`);
-    sheet.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    sheet.dispatchEvent(new Event('cancel', { cancelable: true }));
     await settle();
     assert(document.querySelector('.picks-sheet') === null, 'Esc closes the sheet');
   }

@@ -215,9 +215,9 @@ export async function run(): Promise<{ name: string }[]> {
     await until(() => document.querySelector('.pr-review-sheet') !== null, 'The review sheet opens');
     const sheet = element('.pr-review-sheet');
     const close = button('Close review dialog', sheet);
-    assert(reachable(close) && sheet.getBoundingClientRect().right <= edge + 1, 'The docked browser leaves the review form and Close in reach');
-    close.click(); await settle();
-    assert(!sheet.isConnected, 'Close dismisses just the review form');
+    await until(() => reachable(close) && sheet.getBoundingClientRect().right <= edge + 1, 'The docked browser leaves the review form and Close in reach');
+    close.click();
+    await until(() => !sheet.isConnected, 'Close dismisses just the review form');
     checkCard(false, edge);
     button('Filter work (/)').click(); await settle();
     const input = element<HTMLInputElement>('[aria-label="Filter work"]');

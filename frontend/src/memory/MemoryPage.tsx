@@ -462,8 +462,8 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
         </div>
       </div>
     </div>
-    {drawer !== null && (drawer.kind === 'spec' || selected !== null || replay !== null) && <>
-      <div className="rcp-scrim" onClick={() => setDrawer(null)} />
+    {drawer !== null && (drawer.kind === 'spec' || selected !== null || replay !== null) && <div data-soft="sheet" className="rcp-scrim"
+      onMouseDown={event => { if (event.target === event.currentTarget) setDrawer(null); }}>
       <div ref={panel} className="rcp-drawer" role="dialog" aria-modal="true" aria-label={drawer.kind === 'spec' ? 'Spec check' : drawer.kind === 'replay' ? 'Replay' : 'Memory'}
         tabIndex={-1}>
         {drawer.kind === 'spec'
@@ -480,7 +480,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
             onKeep={() => change(() => window.bridge.keepMemory(workspaceId, selected.id), () => say('Kept as it is'))}
             onDelete={() => change(() => window.bridge.deleteMemory(workspaceId, selected.id), () => { setDrawer(null); say('Memory deleted', selected.id); })} />}
       </div>
-    </>}
+    </div>}
     {deleting !== null && <ConfirmDialog title="Delete replay" confirmLabel="Delete" destructive busy={busy} onCancel={() => setDeleting(null)}
       onConfirm={() => void perform(async () => {
         await window.bridge.deleteReviewReplay(workspaceId, deleting);

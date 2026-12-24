@@ -14,10 +14,11 @@
 
 import { Button } from '@shifting/ui/slate';
 import { AlarmClock, Bell, Check, Link2, Monitor, Repeat, Smartphone, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { errorMessage } from '../errorMessage';
 import { ringsAt } from '../notices/contracts';
 import { isoDay } from '../recent/model';
+import { useModalDialog } from '../useModalDialog';
 import type { ReminderDraft, ReminderDto, ReminderRepeat } from '../types';
 import { HOUR, clock24, hoursOf } from './day';
 import { DayField, TimeField } from './DayTimeFields';
@@ -121,13 +122,7 @@ export function ReminderForm({ reminder, day, now, onClose, onSaved }: {
   const [phone, setPhone] = useState(reminder?.notifyPhone ?? true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const first = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    first.current?.focus();
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const dialog = useModalDialog();
   const at = new Date(`${date}T${time}`);
   const ready = title.trim() !== '' && !Number.isNaN(at.getTime());
   const save = (event: FormEvent) => {
@@ -139,8 +134,9 @@ export function ReminderForm({ reminder, day, now, onClose, onSaved }: {
     window.bridge.saveReminder(draft, reminder?.id).then(() => { onSaved(); onClose(); }, (failure: unknown) => { setError(errorMessage(failure)); setSaving(false); });
   };
   return (
-    <div className="cal-scrim" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-      <form className="cal-dialog" aria-labelledby="cal-rem-heading" onSubmit={save}>
+    <dialog ref={dialog} data-soft="dialog" className="cal-dialog" aria-labelledby="cal-rem-heading" onCancel={event => { event.preventDefault(); onClose(); }}
+      onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <form onSubmit={save}>
         <div className="cal-dialog__head">
           <AlarmClock size={16} className="cal-ink is-yellow" aria-hidden="true" />
           <h2 id="cal-rem-heading">{reminder === null ? 'New reminder' : 'Edit reminder'}</h2>
@@ -148,7 +144,7 @@ export function ReminderForm({ reminder, day, now, onClose, onSaved }: {
         </div>
         <label className="cal-field">
           <span className="cal-field__label">What</span>
-          <input ref={first} className="cal-input" value={title} maxLength={300} onChange={event => setTitle(event.target.value)} />
+          <input className="cal-input" value={title} maxLength={300} onChange={event => setTitle(event.target.value)} />
         </label>
         <label className="cal-field">
           <span className="cal-field__label">Note</span>
@@ -186,7 +182,7 @@ export function ReminderForm({ reminder, day, now, onClose, onSaved }: {
           <Button size="sm" type="submit" disabled={!ready || saving}><Bell size={14} aria-hidden="true" />{saving ? 'Saving…' : 'Save reminder'}</Button>
         </div>
       </form>
-    </div>
+    </dialog>
   );
 }
 

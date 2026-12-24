@@ -183,7 +183,7 @@ export function useMedalMoment(medals: MedalsDto | null, see: () => Promise<void
   const shown = kinds.slice(0, 3);
   const node = <>
     {open && createPortal(
-      <div className="medal-moment" role="presentation">
+      <div data-soft="dialog" className="medal-moment" role="presentation">
         <div className="medal-moment__card" role="dialog" aria-modal="true" aria-labelledby="medal-moment-title">
           <div className="medal-moment__stage">
             <div className="medal-moment__medals">

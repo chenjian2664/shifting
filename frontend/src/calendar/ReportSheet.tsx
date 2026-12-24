@@ -106,7 +106,7 @@ export default function ReportSheet({ report, onClose, onWriteAgain, onSaved }: 
   const SaveIcon = error !== null ? CircleAlert : saving || drafting ? CloudUpload : CircleCheck;
   const saveText = error !== null ? `Not saved: ${error}` : drafting ? 'Writing…' : saving ? 'Saving…' : `${edited ? 'Edited · saved ' : 'Saved '}${savedAt(report.savedAt, new Date())}`;
   return (
-    <aside className="cal-sheet" aria-label="Report">
+    <div data-soft="sheet" className="cal-sheet-side"><aside className="cal-sheet" aria-label="Report">
       <div className="cal-sheet__head">
         <button type="button" className="cal-sheet__close" title="Close" aria-label="Close" onClick={onClose}><X size={16} aria-hidden="true" /></button>
         <div className={`cal-seg${drafting ? ' is-waiting' : ''}`} role="tablist" aria-label="Report view" onKeyDown={moveTab}>
@@ -147,7 +147,7 @@ export default function ReportSheet({ report, onClose, onWriteAgain, onSaved }: 
           <SaveIcon size={12} aria-hidden="true" />{saveText}
         </span>
       </div>
-    </aside>
+    </aside></div>
   );
 }
 

@@ -316,7 +316,7 @@ function InviteDialog({ start, people, invited, now, busy, act, onClose }: {
       .finally(() => setLooking(false));
   };
   const enter = (event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter' && asked === null && !busy && !looking) make(); };
-  return <dialog ref={dialog} className="setw-dialog remote-dialog" aria-labelledby="remote-invite-title" onCancel={event => { event.preventDefault(); onClose(); }}>
+  return <dialog ref={dialog} data-soft="dialog" className="setw-dialog remote-dialog" aria-labelledby="remote-invite-title" onCancel={event => { event.preventDefault(); onClose(); }}>
     <div className="setw-dialog-head">
       <span id="remote-invite-title">Invite someone</span>
       <button type="button" className="setw-dialog-close" aria-label="Close" onClick={onClose}><X size={16} color="var(--muted-foreground)" /></button>

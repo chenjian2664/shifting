@@ -1448,7 +1448,7 @@ function PullActionSheet({ number, busy, onClose, children, footer }: {
   footer: ReactNode;
 }) {
   const dialog = useModalDialog();
-  return <dialog ref={dialog} className="pr-sheet-overlay" aria-modal="true" aria-labelledby="pr-review-title"
+  return <dialog ref={dialog} data-soft="sheet" className="pr-sheet-overlay" aria-modal="true" aria-labelledby="pr-review-title"
     onKeyDown={event => event.stopPropagation()}
     onCancel={event => {
       event.preventDefault();

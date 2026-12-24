@@ -23,10 +23,6 @@
   box-shadow: var(--shadow-xl);
 }
 
-.sh-signin-dialog::backdrop {
-  background: var(--scrim);
-}
-
 .sh-signin-dialog__title {
   margin: 0;
   font-size: var(--ui-font-size);

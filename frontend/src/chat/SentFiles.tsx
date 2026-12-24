@@ -34,7 +34,7 @@ export default function SentFiles({ onClose }: { onClose: () => void }) {
   const ask = (page: number) => void act({ kind: 'listFiles', which: 'mine', page });
   // Deleting one makes room, which the server says.
   useEffect(() => { void act({ kind: 'listFiles', which: 'mine', page: 0 }); }, [act, used]);
-  return <dialog ref={dialog} className="sh-confirm-dialog chat-sent" aria-label="What you sent" onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }} onKeyDown={event => event.stopPropagation()}>
+  return <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog chat-sent" aria-label="What you sent" onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }} onKeyDown={event => event.stopPropagation()}>
     <div className="chat-sent__head"><h2>What you sent</h2><Button type="button" variant="ghost" size="icon-sm" aria-label="Close" title="Close (Esc)" onClick={onClose}><X size={16} aria-hidden="true" /></Button></div>
     {room !== undefined && <div className="chat-sent__room"><progress value={room.used} max={room.most} aria-label="Room used" />
       <span className="chat-muted">{fileSize(room.used)} of {fileSize(room.most)}. Deleting a file here deletes it for everyone.</span></div>}

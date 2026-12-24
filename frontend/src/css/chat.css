@@ -334,8 +334,7 @@ a.chat-note:hover { background: var(--accent); }
 
 /* What you sent */
 .sh-confirm-dialog.chat-sent { width: 520px; max-height: min(680px, calc(100vh - 48px)); padding: 0; overflow: hidden; }
-.chat-sent[open] { display: flex; flex-direction: column; }
-.chat-sent { font-size: var(--ui-font-size); line-height: 20px; }
+.chat-sent { display: flex; flex-direction: column; font-size: var(--ui-font-size); line-height: 20px; }
 .chat-sent :is(h2, p) { margin: 0; }
 .chat-sent__head { display: flex; flex: none; align-items: center; justify-content: space-between; padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5); }
 .chat-sent__head > h2 { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: 24px; }
@@ -370,7 +369,7 @@ a.chat-note:hover { background: var(--accent); }
 
 /* Add a friend */
 .sh-confirm-dialog.chat-add { width: 780px; height: 540px; padding: 0; overflow: hidden; }
-.chat-add[open] { display: flex; flex-direction: column; }
+.chat-add { display: flex; flex-direction: column; }
 .chat-add__head { display: flex; flex: none; align-items: center; justify-content: space-between; padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5); }
 .chat-add__head h2 { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: 24px; }
 .chat-add__body { display: flex; flex: 1; min-height: 0; }

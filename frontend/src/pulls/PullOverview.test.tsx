@@ -397,7 +397,7 @@ describe('PullOverview', () => {
       onClose={() => {}}
       onReviewSubmitted={() => {}} />);
 
-    expect(html).toContain('<dialog class="pr-sheet-overlay" aria-modal="true" aria-labelledby="pr-review-title"');
+    expect(html).toContain('<dialog data-soft="sheet" class="pr-sheet-overlay" aria-modal="true" aria-labelledby="pr-review-title"');
     expect(html).toContain('class="pr-review-sheet"');
     expect(html).toMatch(/pr-better-words" type="button" disabled="" aria-busy="false" aria-label="Better words"/);
     expect(html).toMatch(/<\/textarea><\/div><div class="comment-box__foot"><button class="agt-compose__chip pr-better-words"/);

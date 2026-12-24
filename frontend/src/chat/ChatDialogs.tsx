@@ -36,7 +36,7 @@ export function ChatDialog({ title, confirm, onConfirm, busy = false, error, onC
 }) {
   const dialog = useModalDialog();
   const submit = (event: FormEvent) => { event.preventDefault(); if (!busy) onConfirm?.(); };
-  return <dialog ref={dialog} className="sh-confirm-dialog chat-share" aria-label={title} aria-busy={busy} onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }} onKeyDown={event => event.stopPropagation()}>
+  return <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog chat-share" aria-label={title} aria-busy={busy} onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }} onKeyDown={event => event.stopPropagation()}>
     <form onSubmit={submit}>
       <h2 className="sh-confirm-dialog__title">{title}</h2>
       {children}

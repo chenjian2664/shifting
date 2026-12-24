@@ -2050,6 +2050,8 @@ summary.agt-starting__line { cursor: pointer; }
 
 /* Always dark, so a picture stands out in either theme. */
 .agt-image-viewer {
+  display: flex;
+  flex-direction: column;
   color-scheme: dark;
   box-sizing: border-box;
   width: calc(100vw - 48px);
@@ -2063,15 +2065,6 @@ summary.agt-starting__line { cursor: pointer; }
   background: var(--background);
   color: var(--foreground);
   box-shadow: var(--shadow-xl);
-}
-
-.agt-image-viewer[open] {
-  display: flex;
-  flex-direction: column;
-}
-
-.agt-image-viewer::backdrop {
-  background: var(--scrim);
 }
 
 .agt-image-viewer__toolbar {
@@ -2612,11 +2605,6 @@ summary.agt-starting__line { cursor: pointer; }
   height: 100%;
 }
 
-@keyframes agt-overview-in {
-  from { opacity: 0; transform: scale(1.025); }
-  to { opacity: 1; transform: none; }
-}
-
 /* Above a zoomed task: every task as a window is what the overview is for. */
 .agt-overview {
   position: absolute;
@@ -2626,7 +2614,6 @@ summary.agt-starting__line { cursor: pointer; }
   flex-direction: column;
   /* Nearly opaque instead of a backdrop blur, which redrew the whole window whenever a task below it moved. */
   background: var(--background);
-  animation: agt-overview-in 0.18s ease-out;
 }
 
 .agt-overview__head {
@@ -3583,7 +3570,6 @@ button.agt-item-source:focus-visible { outline: 2px solid var(--ring); outline-o
   .agt-skeleton__bar,
   .agt-skeleton__block,
   .agt-icon.is-outcome > svg,
-  .agt-overview,
   .agt-selbar {
     animation: none;
   }

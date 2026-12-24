@@ -473,29 +473,15 @@
   .today-caught__rule { animation: none; }
 }
 
-/* "Aims and picks": a sheet from the window's bottom over a dimmed backdrop. */
+/* "Aims and picks": a sheet from the window's bottom. */
 .picks-sheet {
-  position: fixed;
-  z-index: 50;
-  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
 }
 
-.picks-sheet__backdrop {
-  position: absolute;
-  inset: 0;
-  padding: 0;
-  border: 0;
-  background: var(--scrim);
-  cursor: default;
-  animation: picks-fade 160ms ease both;
-}
-
 .picks-sheet__panel {
-  position: relative;
   display: flex;
   max-height: 88%;
   box-sizing: border-box;
@@ -508,18 +494,12 @@
   background: var(--popover);
   box-shadow: var(--shadow-xl);
   color: var(--foreground);
-  animation: picks-rise 220ms cubic-bezier(.2, .7, .2, 1) both;
   width: min(560px, calc(100% - 32px));
 }
 
 .picks-sheet__panel:focus { outline: none; }
 
-@keyframes picks-fade { from { opacity: 0; } }
-@keyframes picks-rise { from { opacity: 0; transform: translateY(16px); } }
-
 @media (prefers-reduced-motion: reduce) {
-  .picks-sheet__backdrop,
-  .picks-sheet__panel { animation: none; }
   .picks-sheet__points > summary > svg { transition: none; }
 }
 
@@ -983,7 +963,7 @@
   border-radius: var(--radius-full);
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
-  animation: picks-fade 200ms ease both;
+  animation: appear 200ms ease both;
 }
 
 .stretch__bars {

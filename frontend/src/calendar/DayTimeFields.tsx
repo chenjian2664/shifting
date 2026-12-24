@@ -39,7 +39,7 @@ export function DayField({ id, value, onChange }: { id: string; value: string; o
   const year = value.slice(0, 4) === today.slice(0, 4) ? '' : `, ${value.slice(0, 4)}`;
   return (
     <div className="cal-drop" onBlur={leaves(() => setMonth(null))}
-      onKeyDown={event => { if (event.key === 'Escape' && month !== null) { event.stopPropagation(); setMonth(null); } }}>
+      onKeyDown={event => { if (event.key === 'Escape' && month !== null) { event.preventDefault(); event.stopPropagation(); setMonth(null); } }}>
       <button id={id} type="button" className="cal-input cal-drop__button" aria-haspopup="dialog" aria-expanded={month !== null}
         onClick={() => setMonth(month === null ? value || today : null)}>
         {value === '' ? 'Any day' : <>{weekdayDate(value)}{year}</>}<CalendarDays size={14} aria-hidden="true" />
@@ -72,6 +72,7 @@ export function TimeField({ id, value, onChange }: { id: string; value: string; 
   const choose = (time: string) => { setTyped(null); onChange(time); };
   const key = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape' && open) {
+      event.preventDefault();
       event.stopPropagation();
       setOpen(false);
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

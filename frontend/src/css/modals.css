@@ -1,7 +1,5 @@
 /* ── Watch a repository modal ───────────────────────────── */
 
-.modal::backdrop { background: var(--scrim); }
-
 .modal {
   margin: 9vh auto auto;
   padding: 0;
