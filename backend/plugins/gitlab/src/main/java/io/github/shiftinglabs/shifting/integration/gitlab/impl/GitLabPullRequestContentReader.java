@@ -394,8 +394,9 @@ public final class GitLabPullRequestContentReader
     }
 
     @Override
-    public DiffFileContent fileContent(HostingTarget target, int number, String path, String baseSha, String headSha, boolean fullDiff)
+    public DiffFileContent fileContent(HostingTarget target, int number, DiffFile file, String baseSha, String headSha, boolean fullDiff)
     {
+        String path = file.filename();
         String targetProject = projectPath(target);
         GitLabMergeRequestResponse request = get(target.access(), mergeRequestPath(target, number), GitLabMergeRequestResponse.class);
         String source = request.sourceProjectId() == null ? targetProject : "projects/" + request.sourceProjectId();
@@ -411,7 +412,7 @@ public final class GitLabPullRequestContentReader
         if (compare.compareTimeout()) {
             throw new HostingFailure(UNAVAILABLE, "GitLab comparison timed out; the diff is incomplete");
         }
-        GitLabFileDiff diff = mapped("comparison", () -> compare.diffs().stream().filter(file -> path.equals(file.newPath())).findFirst().orElse(null));
+        GitLabFileDiff diff = mapped("comparison", () -> compare.diffs().stream().filter(change -> path.equals(change.newPath())).findFirst().orElse(null));
         String oldPath = Optional.ofNullable(diff).map(GitLabFileDiff::oldPath).orElse(path);
         return new DiffFileContent(diff != null && diff.newFile() ? null : file(target.access(), targetProject, oldPath, contentBase),
                 diff != null && diff.deletedFile() ? null : file(target.access(), source, path, headSha));

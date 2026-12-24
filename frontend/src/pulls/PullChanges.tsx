@@ -980,7 +980,7 @@ function CommentCells({ children }: { children: ReactNode }) {
 }
 
 function DiffFileCard({
-  file,
+  file: listed,
   baseSha,
   headSha,
   review,
@@ -1030,12 +1030,15 @@ function DiffFileCard({
   const bridge = usePullRequestBridge();
   // A provider without multi-line review comments selects one line at a time.
   const multiLine = useHostingPresentation().capabilities?.multiLineComments !== false;
+  const [content, setContent] = useState<DiffFileContentDto | null>(null);
+  // GitHub counts the changes of a very large file but leaves its diff out of the list, so it comes with the file's text, on a click.
+  const file = useMemo(() => ({ ...listed, patch: listed.patch ?? content?.patch ?? null }), [listed, content]);
+  const leftOut = file.patch === null && file.additions + file.deletions > 0 && loadFileContent !== undefined && content === null;
   const blocks = changeBlocks(file.additions, file.deletions);
   const filenameStart = file.filename.lastIndexOf('/') + 1;
   const directory = file.filename.slice(0, filenameStart);
   const filename = file.filename.slice(filenameStart);
   const language = codeLanguage(file.filename);
-  const [content, setContent] = useState<DiffFileContentDto | null>(null);
   const [contentLoading, setContentLoading] = useState(false);
   const [contentError, setContentError] = useState<string | null>(null);
   const [expansions, setExpansions] = useState<ReadonlyMap<string, number>>(new Map());
@@ -1519,7 +1522,13 @@ function DiffFileCard({
         </span>
       </div>
       {drawn && file.patch === null && (
-        <div className="pull-diff-file__empty">Binary file or diff unavailable.</div>
+        <div className="pull-diff-file__empty" role={contentError ? 'alert' : undefined}>
+          {!leftOut ? 'Binary file or diff unavailable.' : <>
+            {contentError ?? 'GitHub left this diff out because of its size.'}{' '}
+            <Button variant="outline" size="sm" type="button" disabled={contentLoading} onClick={() => { void loadContent(); }}>
+              {contentLoading ? 'Loading diff…' : contentError ? 'Try again' : 'Show diff'}</Button>
+          </>}
+        </div>
       )}
       {drawn && file.patch !== null && hunks.length === 0 && (
         <div className="pull-diff-file__empty">No textual diff was returned.</div>

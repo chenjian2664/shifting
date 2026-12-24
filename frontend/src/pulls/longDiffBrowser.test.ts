@@ -15,7 +15,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'draws a long diff near the view and keeps jumps, notes and search exact, in Chromium',
-  expected: 5,
+  expected: 6,
   timeout: 30_000,
   fixture: { prefix: 'shifting-long-diff-', entry: 'src/pulls/fixtures/longDiffBrowser.tsx', global: 'LongDiffTests', styles: true },
 }]);

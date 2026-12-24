@@ -32,7 +32,6 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceMetadataService;
 import io.github.shiftinglabs.shifting.core.domain.DiffCommit;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
-import io.github.shiftinglabs.shifting.core.domain.DiffFileContent;
 import io.github.shiftinglabs.shifting.core.domain.EventRead;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.HandledAction;
@@ -1139,7 +1138,7 @@ public class PullRequestService
     }
 
     /** Returns locally persisted file content without contacting the provider. */
-    public DiffFileContent getPullRequestDiffFileContent(PullRequestRead route, String path, String baseSha, String headSha)
+    public PullRequestFileContent getPullRequestDiffFileContent(PullRequestRead route, String path, String baseSha, String headSha)
     {
         return readStored(route, () -> snapshots.getFileContent(storedPullRequestId(route), path, baseSha, headSha));
     }

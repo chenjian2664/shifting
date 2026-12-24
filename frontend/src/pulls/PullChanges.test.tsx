@@ -218,6 +218,15 @@ describe('DiffViewer', () => {
     expect(binary).toContain('aria-label="Collapse all file diffs"');
   });
 
+  it('offers to load a diff GitHub left out, but no diff of a binary file', () => {
+    const draw = (shown: Partial<DiffFileDto>, load = true) => renderToStaticMarkup(<DiffViewer files={[{ ...file, patch: null, ...shown }]}
+      loadFileContent={load ? async () => ({ oldContent: '', newContent: '' }) : undefined} />);
+
+    expect(draw({ additions: 3000 })).toContain('Show diff</button>');
+    expect(draw({ additions: 0, deletions: 0 })).toContain('Binary file or diff unavailable.');
+    expect(draw({ additions: 3000 }, false)).toContain('Binary file or diff unavailable.');
+  });
+
   it('renders foldable pending comments below their referenced side and line', () => {
     const html = renderToStaticMarkup(<DiffViewer
       files={[file]}

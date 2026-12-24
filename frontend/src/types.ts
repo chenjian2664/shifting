@@ -184,6 +184,8 @@ export type DiffCommitDto = {
 export type DiffFileContentDto = {
   oldContent: string | null;
   newContent: string | null;
+  /** The diff between them, only when the host left it out of the file list. */
+  patch?: string | null;
 };
 
 export type GitHubCodeSnippetRequest = {

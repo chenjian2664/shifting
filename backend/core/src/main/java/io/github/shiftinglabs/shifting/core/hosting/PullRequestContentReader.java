@@ -83,8 +83,11 @@ public interface PullRequestContentReader
 
     PullRequestCheckLog readCheckLog(HostingTarget target, int number, long jobId);
 
-    /** Full diff coordinates identify the request revision; explicit ranges always compare the supplied endpoints directly. */
-    DiffFileContent fileContent(HostingTarget target, int number, String path, String baseSha, String headSha, boolean fullDiff);
+    /**
+     * Both versions of a file the diff lists. Full diff coordinates identify the request revision; explicit ranges always compare the
+     * supplied endpoints directly. A file listed without a patch comes with the old version its diff starts from, so the two make that diff.
+     */
+    DiffFileContent fileContent(HostingTarget target, int number, DiffFile file, String baseSha, String headSha, boolean fullDiff);
 
     record Checks(List<PrCheckRunState> checkRuns, Optional<String> checkRunsEtag, Optional<String> commitStatusesEtag, boolean complete)
     {

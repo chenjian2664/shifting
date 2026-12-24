@@ -356,7 +356,8 @@ class LiveGitLabCompatibility
         Optional<DiffLine> line = smallDiff.flatMap(LiveGitLabCompatibility::firstAddedLine);
         for (boolean fullDiff : ImmutableList.of(true, false)) {
             probe("contents.fileContent(!" + mr + ", " + line.map(DiffLine::path).orElse("?") + (fullDiff ? ", full diff)" : ", start..head)"),
-                    () -> contents.fileContent(target, mr, need(line, "the diff has no added line").path(), need(start(mr), "fetch returned no start sha"),
+                    () -> contents.fileContent(target, mr, new DiffFile(need(line, "the diff has no added line").path(), "modified", 1, 0, null),
+                            need(start(mr), "fetch returned no start sha"),
                             need(head(mr), "fetch failed"), fullDiff));
         }
     }

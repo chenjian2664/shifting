@@ -17,7 +17,6 @@ import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GitHubCredential;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceOperationLocks;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
-import io.github.shiftinglabs.shifting.core.domain.DiffFileContent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetailRefresh;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -129,7 +128,7 @@ public class PullRequestRefreshService
     }
 
     /** Refreshes one file body and returns the newly persisted content. */
-    public DiffFileContent refreshDiffFileContent(PullRequestRead route, String path, String baseSha, String headSha)
+    public PullRequestFileContent refreshDiffFileContent(PullRequestRead route, String path, String baseSha, String headSha)
     {
         return route.withSnapshot(() -> {
             pullRequests.refreshPullRequestDiffFileContentFromRemote(route, path, baseSha, headSha);

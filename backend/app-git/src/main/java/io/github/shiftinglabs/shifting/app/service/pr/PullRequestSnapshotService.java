@@ -13,10 +13,14 @@
  */
 package io.github.shiftinglabs.shifting.app.service.pr;
 
+import com.google.common.base.CharMatcher;
+import com.google.common.base.Splitter;
 import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
+import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner.Result;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingPullRequestService;
 import io.github.shiftinglabs.shifting.core.domain.DiffCommit;
@@ -50,6 +54,7 @@ import java.util.function.UnaryOperator;
 
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static io.github.shiftinglabs.shifting.core.domain.Failures.joined;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.CompletableFuture.failedFuture;
 import static java.util.concurrent.CompletableFuture.supplyAsync;
@@ -59,21 +64,26 @@ import static java.util.concurrent.CompletableFuture.supplyAsync;
 public class PullRequestSnapshotService
 {
     private static final StoredPrDiff EMPTY_DIFF = new StoredPrDiff(ImmutableList.of(), ImmutableList.of());
+    // The window draws every line and colored word of a diff: 20,000 lines, or 5 MB of minified code, take it gigabytes of memory.
+    private static final int MAXIMUM_BUILT_LINES = 10_000;
+    private static final int MAXIMUM_BUILT_CHARACTERS = 500_000;
 
     private final HostingIntegrations integrations;
     private final HostingPullRequestService requests;
     private final PrDetailStore details;
     private final PrDiffStore diffs;
+    private final GitCommandRunner git;
     // Odd while a row is being cleared, so a read taken outside the snapshot lock can tell that a clear overlapped it.
     private final AtomicLong clears = new AtomicLong();
 
     public PullRequestSnapshotService(HostingIntegrations integrations, HostingPullRequestService requests,
-            PrDetailStore details, PrDiffStore diffs)
+            PrDetailStore details, PrDiffStore diffs, GitCommandRunner git)
     {
         this.integrations = requireNonNull(integrations, "integrations is null");
         this.requests = requireNonNull(requests, "requests is null");
         this.details = requireNonNull(details, "details is null");
         this.diffs = requireNonNull(diffs, "diffs is null");
+        this.git = requireNonNull(git, "git is null");
     }
 
     Optional<PullRequestDetail> findDetail(String repo, int number, long prId, Optional<PullRequestDetail.CiStatus> ciStatus)
@@ -117,11 +127,60 @@ public class PullRequestSnapshotService
         return storedDiff(prId, null, null).commits();
     }
 
-    DiffFileContent getFileContent(long prId, String path, String baseSha, String headSha)
+    PullRequestFileContent getFileContent(long prId, String path, String baseSha, String headSha)
+    {
+        StoredPrDiff stored = storedDiff(prId, baseSha, headSha);
+        DiffFile file = changedFile(stored, path);
+        DiffFileContent content = Optional.ofNullable(stored.fileContents().get(path)).orElseThrow(() -> missing("Pull request file content"));
+        return new PullRequestFileContent(content.oldContent(), content.newContent(), file.patch() == null ? buildPatch(file, content) : Optional.empty());
+    }
+
+    private static DiffFile changedFile(StoredPrDiff diff, String path)
     {
         checkText(path, "path");
-        return Optional.ofNullable(storedDiff(prId, baseSha, headSha).fileContents().get(path))
-                .orElseThrow(() -> missing("Pull request file content"));
+        return diff.files().stream().filter(file -> file.filename().equals(path)).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "This file is no longer in the diff. Refresh the pull request."));
+    }
+
+    private Optional<String> buildPatch(DiffFile file, DiffFileContent content)
+    {
+        Result diff = git.compare(bytes(content.oldContent()), bytes(content.newContent()));
+        if (diff.exitCode() != 1 && !diff.successful()) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Git could not build this diff.");
+        }
+        if (diff.output().length() > MAXIMUM_BUILT_CHARACTERS || diff.output().lines().count() > MAXIMUM_BUILT_LINES) {
+            throw tooLarge();
+        }
+        int hunks = diff.output().indexOf("\n@@ ");
+        if (hunks < 0) {
+            return Optional.empty();
+        }
+        String patch = CharMatcher.is('\n').trimTrailingFrom(diff.output().substring(hunks + 1));
+        // From another start it would show changes that are not this pull request's.
+        if (changes(patch, "+") != file.additions() || changes(patch, "-") != file.deletions()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This diff does not match the changes counted for the file. Refresh the pull request.");
+        }
+        return Optional.of(patch);
+    }
+
+    private static long changes(String patch, String kind)
+    {
+        return Splitter.on('\n').splitToStream(patch).filter(line -> line.startsWith(kind)).count();
+    }
+
+    private static byte[] bytes(String text)
+    {
+        return text == null ? new byte[0] : text.getBytes(UTF_8);
+    }
+
+    private static ResponseStatusException tooLarge()
+    {
+        return new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "This diff is too large to show here.");
+    }
+
+    private static boolean tooLong(String text)
+    {
+        return text != null && text.length() > GitCommandRunner.MAXIMUM_OUTPUT_BYTES;
     }
 
     PrDetailFreshness findFreshness(long prId)
@@ -318,9 +377,9 @@ public class PullRequestSnapshotService
     void refreshFileContent(PullRequestRead route, long prId, String path, String baseSha, String headSha)
     {
         prepareScope(prId, route.scope());
-        checkText(path, "path");
         validateRange(baseSha, headSha);
         StoredPrDiff stored = storedDiff(prId, baseSha, headSha);
+        DiffFile file = changedFile(stored, path);
         String contentBase = baseSha == null ? stored.baseSha().orElse(null) : baseSha;
         String contentHead = headSha == null ? stored.headSha().orElse(null) : headSha;
         if (contentBase == null || contentHead == null) {
@@ -330,7 +389,10 @@ public class PullRequestSnapshotService
             return;
         }
         DiffFileContent content = readRemote(prId, () -> integrations.of(route.target()).contents().fileContent(
-                route.target(), route.number(), path, contentBase, contentHead, baseSha == null));
+                route.target(), route.number(), file, contentBase, contentHead, baseSha == null));
+        if (file.patch() == null && (tooLong(content.oldContent()) || tooLong(content.newContent()))) {
+            throw tooLarge();
+        }
         if (baseSha == null) {
             if (!diffs.saveDefaultFileContent(prId, contentBase, contentHead, path, content)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Pull request diff changed while fetching file content; refresh again");

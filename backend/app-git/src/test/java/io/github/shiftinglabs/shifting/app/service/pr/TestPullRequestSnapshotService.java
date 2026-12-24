@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.service.pr;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.repository.github.ConditionalList;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubActionsClient;
@@ -58,6 +59,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
@@ -97,7 +99,7 @@ class TestPullRequestSnapshotService
     private final GitHubPullRequestContentReader contents = new GitHubPullRequestContentReader(gitHub, actions, mock(GitHubAccountClient.class),
             mock(GitHubNotificationClient.class), Runnable::run);
     private final PullRequestSnapshotService snapshots = new PullRequestSnapshotService(integrations(pullRequests(GITHUB, contents, mock(PullRequestWriter.class))),
-            requests, details, diffs);
+            requests, details, diffs, new GitCommandRunner());
 
     @BeforeEach
     void setUp()
@@ -129,7 +131,7 @@ class TestPullRequestSnapshotService
     void checkResultsRemainUnavailableUntilComplete(boolean complete, boolean previouslyUnavailable)
     {
         var reader = mock(PullRequestContentReader.class);
-        var service = new PullRequestSnapshotService(integrations(pullRequests(GITHUB, reader, mock(PullRequestWriter.class))), requests, details, diffs);
+        var service = new PullRequestSnapshotService(integrations(pullRequests(GITHUB, reader, mock(PullRequestWriter.class))), requests, details, diffs, new GitCommandRunner());
         var previous = new PrCheckRunState(1L, "test", "completed", "failure", null, "job", null, null);
         var current = new PrCheckRunState(2L, "test", "completed", "success", null, "job", null, null);
         StoredPrDetail existing = new StoredPrDetail(raw(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(previous),
@@ -270,18 +272,18 @@ class TestPullRequestSnapshotService
     void fileContentReaderDistinguishesDefaultDiffFromAnExplicitRangeWithTheSameEndpoints(boolean fullDiff)
     {
         var reader = mock(PullRequestContentReader.class);
-        var service = new PullRequestSnapshotService(integrations(pullRequests(GITHUB, reader, mock(PullRequestWriter.class))), requests, details, diffs);
+        var service = new PullRequestSnapshotService(integrations(pullRequests(GITHUB, reader, mock(PullRequestWriter.class))), requests, details, diffs, new GitCommandRunner());
         String base = fullDiff ? null : BASE;
         String head = fullDiff ? null : HEAD;
         var stored = new StoredPrDiff(diff().files(), ImmutableList.of(), ImmutableMap.of(), Optional.of(BASE), Optional.of(HEAD), Optional.of(UPDATED));
         var content = new DiffFileContent("before", "after");
         when(diffs.find(1L, base, head)).thenReturn(Optional.of(stored));
-        when(reader.fileContent(route.target(), 7, "a.txt", BASE, HEAD, fullDiff)).thenReturn(content);
+        when(reader.fileContent(route.target(), 7, stored.files().getFirst(), BASE, HEAD, fullDiff)).thenReturn(content);
         when(diffs.saveDefaultFileContent(1L, BASE, HEAD, "a.txt", content)).thenReturn(true);
 
         service.refreshFileContent(route, 1L, "a.txt", base, head);
 
-        verify(reader).fileContent(route.target(), 7, "a.txt", BASE, HEAD, fullDiff);
+        verify(reader).fileContent(route.target(), 7, stored.files().getFirst(), BASE, HEAD, fullDiff);
         if (fullDiff) {
             verify(diffs).saveDefaultFileContent(1L, BASE, HEAD, "a.txt", content);
         }
@@ -296,13 +298,13 @@ class TestPullRequestSnapshotService
         StoredPrDiff stored = new StoredPrDiff(diff().files(), ImmutableList.of(), ImmutableMap.of(), Optional.of(BASE), Optional.of(HEAD), Optional.of(UPDATED));
         DiffFileContent content = new DiffFileContent("before", "after");
         when(diffs.find(1L, null, null)).thenReturn(Optional.of(stored));
-        when(gitHub.fetchPrDiffFileContent("pat", REF, "a.txt", BASE, HEAD)).thenReturn(content);
+        when(gitHub.fetchPrDiffFileContent("pat", REF, stored.files().getFirst(), BASE, HEAD)).thenReturn(content);
         when(diffs.saveDefaultFileContent(1L, BASE, HEAD, "a.txt", content)).thenReturn(false);
 
         assertThatThrownBy(() -> snapshots.refreshFileContent(route, 1L, "a.txt", null, null))
                 .isInstanceOfSatisfying(ResponseStatusException.class, failure -> assertThat(failure.getStatusCode().value()).isEqualTo(409));
 
-        verify(gitHub).fetchPrDiffFileContent("pat", REF, "a.txt", BASE, HEAD);
+        verify(gitHub).fetchPrDiffFileContent("pat", REF, stored.files().getFirst(), BASE, HEAD);
         verifyNoMoreInteractions(gitHub);
         verify(diffs, never()).saveFileContent(anyLong(), any(), any(), any(), any());
     }
@@ -317,10 +319,68 @@ class TestPullRequestSnapshotService
 
         snapshots.refreshFileContent(route, 1L, "a.txt", base, head);
 
-        assertThat(snapshots.getFileContent(1L, "a.txt", base, head)).isEqualTo(diff().fileContents().get("a.txt"));
+        assertThat(snapshots.getFileContent(1L, "a.txt", base, head)).isEqualTo(new PullRequestFileContent("before", "after", Optional.empty()));
         verifyNoInteractions(gitHub);
         verify(diffs, never()).saveDefaultFileContent(anyLong(), any(), any(), any(), any());
         verify(diffs, never()).saveFileContent(anyLong(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aFileListedWithoutItsDiffComesWithTheDiffBetweenItsVersions()
+    {
+        assertThat(builtPatch(1, 1, new DiffFileContent("one\ntwo\n", "one\nthree\n"))).contains("@@ -1,2 +1,2 @@\n one\n-two\n+three");
+        assertThat(builtPatch(1, 0, new DiffFileContent(null, "one\n"))).contains("@@ -0,0 +1 @@\n+one");
+        assertThat(builtPatch(0, 1, new DiffFileContent("one\n", null))).contains("@@ -1 +0,0 @@\n-one");
+        assertThat(builtPatch(1, 0, new DiffFileContent(null, "one\r+two\n"))).as("a line of its own ends only at a newline").isPresent();
+        assertThat(builtPatch(1, 1, new DiffFileContent("\0one", "\0two"))).as("not text").isEmpty();
+    }
+
+    @Test
+    void aBuiltDiffThatWouldFreezeTheWindowIsRefused()
+    {
+        for (String text : ImmutableList.of("line\n".repeat(10_001), "x".repeat(500_001))) {
+            assertThatThrownBy(() -> builtPatch(1, 0, new DiffFileContent(null, text)))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, failure -> assertThat(failure.getStatusCode().value()).isEqualTo(413));
+        }
+        assertThat(builtPatch(9_000, 0, new DiffFileContent(null, "line\n".repeat(9_000)))).isPresent();
+    }
+
+    @Test
+    void aBuiltDiffWithOtherChangesThanTheHostCountedIsRefused()
+    {
+        DiffFileContent content = new DiffFileContent("one\ntwo\n", "one\nthree\n");
+        assertThatThrownBy(() -> builtPatch(2, 1, content)).hasMessageContaining("does not match");
+        assertThatThrownBy(() -> builtPatch(1, 0, content)).hasMessageContaining("does not match");
+    }
+
+    private Optional<String> builtPatch(int additions, int deletions, DiffFileContent content)
+    {
+        when(diffs.find(1L, null, null)).thenReturn(Optional.of(diff(new DiffFile("big.txt", "modified", additions, deletions, null), ImmutableMap.of("big.txt", content))));
+        return snapshots.getFileContent(1L, "big.txt", null, null).patch();
+    }
+
+    @Test
+    void aTextTooLargeToCompareIsNotKept()
+    {
+        DiffFile file = new DiffFile("big.txt", "added", 1, 0, null);
+        when(diffs.find(1L, null, null)).thenReturn(Optional.of(diff(file, ImmutableMap.of())));
+        when(gitHub.fetchPrDiffFileContent("pat", REF, file, BASE, HEAD)).thenReturn(new DiffFileContent(null, "x".repeat(GitCommandRunner.MAXIMUM_OUTPUT_BYTES + 1)));
+
+        assertThatThrownBy(() -> snapshots.refreshFileContent(route, 1L, "big.txt", null, null))
+                .isInstanceOfSatisfying(ResponseStatusException.class, failure -> assertThat(failure.getStatusCode().value()).isEqualTo(413));
+
+        verify(diffs, never()).saveDefaultFileContent(anyLong(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aFileThatLeftTheDiffIsNotRead()
+    {
+        when(diffs.find(1L, null, null)).thenReturn(Optional.of(diff()));
+
+        assertThatThrownBy(() -> snapshots.refreshFileContent(route, 1L, "gone.txt", null, null))
+                .isInstanceOfSatisfying(ResponseStatusException.class, failure -> assertThat(failure.getStatusCode().value()).isEqualTo(409));
+
+        verifyNoInteractions(gitHub);
     }
 
     @Test
@@ -360,12 +420,12 @@ class TestPullRequestSnapshotService
         assertThat(saved.getValue().fileContents()).isEmpty();
         when(diffs.find(1L, null, null)).thenReturn(Optional.of(saved.getValue()));
         DiffFileContent content = new DiffFileContent("new before", "new after");
-        when(gitHub.fetchPrDiffFileContent("pat", REF, "a.txt", base, head)).thenReturn(content);
+        when(gitHub.fetchPrDiffFileContent("pat", REF, previous.files().getFirst(), base, head)).thenReturn(content);
         when(diffs.saveDefaultFileContent(1L, base, head, "a.txt", content)).thenReturn(true);
 
         snapshots.refreshFileContent(route, 1L, "a.txt", null, null);
 
-        verify(gitHub).fetchPrDiffFileContent("pat", REF, "a.txt", base, head);
+        verify(gitHub).fetchPrDiffFileContent("pat", REF, previous.files().getFirst(), base, head);
         verify(diffs).saveDefaultFileContent(1L, base, head, "a.txt", content);
     }
 
@@ -414,7 +474,9 @@ class TestPullRequestSnapshotService
                 yield () -> snapshots.refreshDiff(route, 1L, BASE, HEAD);
             }
             case "content" -> {
-                when(gitHub.fetchPrDiffFileContent("pat", REF, "new.txt", BASE, HEAD)).thenThrow(failure);
+                DiffFile file = new DiffFile("new.txt", "added", 1, 0, "+line");
+                when(diffs.find(1L, null, null)).thenReturn(Optional.of(diff(file, ImmutableMap.of())));
+                when(gitHub.fetchPrDiffFileContent("pat", REF, file, BASE, HEAD)).thenThrow(failure);
                 yield () -> snapshots.refreshFileContent(route, 1L, "new.txt", null, null);
             }
             default -> throw new AssertionError(source);
@@ -463,8 +525,12 @@ class TestPullRequestSnapshotService
 
     private static StoredPrDiff diff()
     {
-        return new StoredPrDiff(ImmutableList.of(new DiffFile("a.txt", "modified", 1, 0, "+line")), ImmutableList.of(),
-                ImmutableMap.of("a.txt", new DiffFileContent("before", "after")), Optional.of(BASE), Optional.of(HEAD), Optional.of(UPDATED));
+        return diff(new DiffFile("a.txt", "modified", 1, 0, "+line"), ImmutableMap.of("a.txt", new DiffFileContent("before", "after")));
+    }
+
+    private static StoredPrDiff diff(DiffFile file, Map<String, DiffFileContent> contents)
+    {
+        return new StoredPrDiff(ImmutableList.of(file), ImmutableList.of(), contents, Optional.of(BASE), Optional.of(HEAD), Optional.of(UPDATED));
     }
 
     private static PrRawDetail raw()

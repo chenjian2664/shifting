@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.app.repository.github.GitHubNotificationC
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubRepoClient;
 import io.github.shiftinglabs.shifting.core.ci.CiHeadSnapshot;
+import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.DiffFileContent;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.MergedPullRequest;
@@ -275,9 +276,9 @@ public class GitHubPullRequestContentReader
     }
 
     @Override
-    public DiffFileContent fileContent(HostingTarget target, int number, String path, String baseSha, String headSha, boolean fullDiff)
+    public DiffFileContent fileContent(HostingTarget target, int number, DiffFile file, String baseSha, String headSha, boolean fullDiff)
     {
-        return gitHub.fetchPrDiffFileContent(target.access().token(), ref(target, number), path, baseSha, headSha);
+        return gitHub.fetchPrDiffFileContent(target.access().token(), ref(target, number), file, baseSha, headSha);
     }
 
     private static PullRequestRef ref(HostingTarget target, int number)

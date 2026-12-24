@@ -542,11 +542,28 @@ public class GitHubPullRequestReadClient
                 .collect(toImmutableList());
     }
 
-    public DiffFileContent fetchPrDiffFileContent(String pat, PullRequestRef pr, String path, String baseSha, String headSha)
+    public DiffFileContent fetchPrDiffFileContent(String pat, PullRequestRef pr, DiffFile file, String baseSha, String headSha)
     {
         requirePat(pat);
-        checkText(path, "path");
-        return new DiffFileContent(fetchRepositoryFile(pat, pr, path, baseSha), fetchRepositoryFile(pat, pr, path, headSha));
+        boolean added = file.status().equals("added");
+        String oldPath = file.filename();
+        String oldSha = baseSha;
+        if (file.patch() == null && !added) {
+            // The base branch may have moved on, so the diff starts where the two parted, under the name the file had there. Only the
+            // first page of a comparison lists its files, which makes the second a small answer.
+            boolean renamed = file.status().equals("renamed");
+            GitHubCompareResponse comparison = translating(() -> get(gitHubRestClient, pat, "/repos/{owner}/{repo}/compare/{base}...{head}?per_page=1&page={page}",
+                    pr.owner(), pr.repo(), baseSha, headSha, renamed ? 1 : 2)
+                    .retrieve()
+                    .body(GitHubCompareResponse.class));
+            oldSha = comparison.mergeBaseCommit().sha();
+            if (renamed) {
+                oldPath = comparison.previousName(oldPath);
+            }
+        }
+        return new DiffFileContent(
+                added ? null : fetchRepositoryFile(pat, pr, oldPath, oldSha),
+                file.status().equals("removed") ? null : fetchRepositoryFile(pat, pr, file.filename(), headSha));
     }
 
     private String fetchRepositoryFile(String pat, PullRequestRef pr, String path, String ref)
@@ -690,7 +707,18 @@ public class GitHubPullRequestReadClient
         return repositoryUrl.substring(index + REPOS_SEGMENT.length());
     }
 
-    private record GitHubCompareResponse(List<GitHubPullRequestFileWithPatch> files) {}
+    private record GitHubCompareResponse(List<GitHubPullRequestFileWithPatch> files, @JsonProperty("merge_base_commit") GitHubCommitSha mergeBaseCommit)
+    {
+        String previousName(String path)
+        {
+            return files.stream().filter(file -> file.filename().equals(path)).findFirst()
+                    .map(GitHubPullRequestFileWithPatch::previousFilename)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                            "This pull request changes too many files for GitHub to say what this one was called before."));
+        }
+    }
+
+    private record GitHubCommitSha(String sha) {}
 
     /** One changed file with its unified-diff patch. */
     private record GitHubPullRequestFileWithPatch(
@@ -698,5 +726,6 @@ public class GitHubPullRequestReadClient
             int additions,
             int deletions,
             String status,
-            String patch) {}
+            String patch,
+            @JsonProperty("previous_filename") String previousFilename) {}
 }

@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.sun.net.httpserver.HttpServer;
+import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.PrDiffEtags;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
@@ -105,6 +106,11 @@ class TestGitLabPullRequestContentReader
                 URI.create(base + "/group/nested/repo.git"), Optional.empty(), Optional.of("main"));
         http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
         reader = new GitLabPullRequestContentReader(http, new ObjectMapper(), GitLabRelease.CURRENT);
+    }
+
+    private static DiffFile file(String path)
+    {
+        return new DiffFile(path, "modified", 1, 1, "@@ -1 +1 @@");
     }
 
     private HostingTarget target()
@@ -381,7 +387,7 @@ class TestGitLabPullRequestContentReader
         responses.put("/gitlab/api/v4/projects/42/repository/files/old.txt?ref=" + BASE, "{\"encoding\":\"base64\",\"content\":\"b2xk\"}");
         responses.put("/gitlab/api/v4/projects/43/repository/files/new.txt?ref=" + HEAD, "{\"encoding\":\"base64\",\"content\":\"bmV3\"}");
 
-        var content = reader.fileContent(target(), 7, "new.txt", BASE, HEAD, false);
+        var content = reader.fileContent(target(), 7, file("new.txt"), BASE, HEAD, false);
 
         assertThat(content.oldContent()).isEqualTo("old");
         assertThat(content.newContent()).isEqualTo("new");
@@ -401,7 +407,7 @@ class TestGitLabPullRequestContentReader
         responses.put("/gitlab/api/v4/projects/42/repository/files/dir%2Fnew%20name.txt?ref=" + HEAD,
                 "{\"file_path\":\"dir/new name.txt\",\"encoding\":\"base64\",\"content\":\"bmV3\",\"execute_filemode\":false}");
 
-        var content = reader.fileContent(target(), 7, "dir/new name.txt", BASE, HEAD, false);
+        var content = reader.fileContent(target(), 7, file("dir/new name.txt"), BASE, HEAD, false);
 
         assertThat(content.oldContent()).isEqualTo("old");
         assertThat(content.newContent()).isEqualTo("new");
@@ -576,7 +582,7 @@ class TestGitLabPullRequestContentReader
         responses.put("/gitlab/api/v4/projects/42/repository/files/file.txt?ref=" + from, "{\"encoding\":\"base64\",\"content\":\"b2xk\"}");
         responses.put("/gitlab/api/v4/projects/42/repository/files/file.txt?ref=" + HEAD, "{\"encoding\":\"base64\",\"content\":\"bmV3\"}");
 
-        var content = reader.fileContent(target(), 7, "file.txt", BASE, HEAD, fullDiff);
+        var content = reader.fileContent(target(), 7, file("file.txt"), BASE, HEAD, fullDiff);
 
         assertThat(content.oldContent()).isEqualTo("old");
         assertThat(content.newContent()).isEqualTo("new");
@@ -590,7 +596,7 @@ class TestGitLabPullRequestContentReader
                 {"sha":"%s","diff_refs":{"base_sha":"%s","start_sha":"%s","head_sha":"%s"}}
                 """.formatted(BASE, BASE, BASE, BASE));
 
-        assertThatThrownBy(() -> reader.fileContent(target(), 7, "file.txt", BASE, HEAD, true))
+        assertThatThrownBy(() -> reader.fileContent(target(), 7, file("file.txt"), BASE, HEAD, true))
                 .isInstanceOfSatisfying(HostingFailure.class, failure -> assertThat(failure.kind()).isEqualTo(REVISION_CONFLICT));
         assertThat(received).containsExactly(PREFIX);
     }
@@ -602,7 +608,7 @@ class TestGitLabPullRequestContentReader
         responses.put("/gitlab/api/v4/projects/42/repository/compare?from=" + BASE + "&to=" + HEAD + "&straight=true",
                 "{\"compare_timeout\":true,\"diffs\":[]}");
 
-        assertThatThrownBy(() -> reader.fileContent(target(), 7, "new.txt", BASE, HEAD, false))
+        assertThatThrownBy(() -> reader.fileContent(target(), 7, file("new.txt"), BASE, HEAD, false))
                 .isInstanceOfSatisfying(HostingFailure.class, failure -> assertThat(failure.kind()).isEqualTo(UNAVAILABLE));
         assertThat(received).noneMatch(path -> path.contains("/repository/files/"));
     }

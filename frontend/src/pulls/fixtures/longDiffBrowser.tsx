@@ -15,7 +15,7 @@ import { flushSync } from 'react-dom';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import FindBar, { FIND_TEXT } from '../../FindBar';
-import type { Bridge, DiffFileDto } from '../../types';
+import type { Bridge, DiffFileContentDto, DiffFileDto } from '../../types';
 import { DiffViewer, type ReviewThreads } from '../PullChanges';
 import { pr, timelineActivity, timelineComment } from './pullRequest';
 import '../../css/base.css';
@@ -45,13 +45,13 @@ const drawnFiles = () => files.filter((_, file) => drawn(file)).length;
 const offset = (node: Element) => node.getBoundingClientRect().top - scroller().getBoundingClientRect().top;
 
 /** Every file open, as the button leaves it. */
-async function expandAll(): Promise<void> {
+async function expandAll(shown = files, load = async (_path: string): Promise<DiffFileContentDto> => { throw new Error('Not read here'); }): Promise<void> {
   page = createFixtureRoot();
   page.host.style.cssText = 'display: flex; flex-direction: column; width: 900px; height: 600px';
   onFind = () => {};
   window.bridge = { getUserProfile: async () => ({ login: 'alex-kim', avatarUrl: null }), onFindResult: () => () => {}, stopFindInPage: async () => {},
     findInPage: async (text: string) => onFind(text) } as unknown as Bridge;
-  flushSync(() => page.root.render(<><FindBar /><DiffViewer files={files} reviewThreads={reviewThreads} loadFileContent={async () => { throw new Error('Not read here'); }}
+  flushSync(() => page.root.render(<><FindBar /><DiffViewer files={shown} reviewThreads={reviewThreads} loadFileContent={load}
     review={{ repo: 'owner/repo', number: 1, canReview: true, pendingComments: [], onPendingCommentsChange: () => {}, onDetailChange: () => {} }} /></>));
   button('Expand all file diffs', page.host).click();
   await until(() => drawn(1), 'The files in view must be drawn');
@@ -130,6 +130,33 @@ export const run = () => runScenarios([
     window.dispatchEvent(new CustomEvent(FIND_TEXT, { detail: 'value55of7' }));
     page.host.style.display = 'flex';
     assert(!drawn(55), 'A search in another tab must draw nothing here');
+  }],
+  ['A diff GitHub left out comes on a click, and is then like any other', async () => {
+    const [plain, discussed] = [20, NEW];
+    const asked: string[] = [];
+    await expandAll(files.map((file, index) => index === plain || index === discussed ? { ...file, patch: null } : file), async asks => {
+      asked.push(asks);
+      if (asked.length === 1) throw new Error('GitHub did not answer');
+      return { oldContent: null, newContent: null, patch: files.find(file => file.filename === asks)?.patch };
+    });
+    const show = async (file: number, label: string) => {
+      // The files above grow as they are drawn, and push it on.
+      for (let turn = 0; turn < 3; turn++) await scrollTo(offset(card(file)) + scroller().scrollTop - 100);
+      button(label, card(file)).click();
+    };
+    await show(plain, 'Show diff');
+    assert(button('Loading diff…', card(plain)).disabled, 'A diff on its way must not be asked for twice');
+    await until(() => card(plain).textContent?.includes('GitHub did not answer') === true, 'A failure must say why');
+    await show(plain, 'Try again');
+    await until(() => drawn(plain) && card(plain).querySelectorAll('[data-diff-row]').length === 22, 'The diff must be drawn in full');
+    const comment = `[data-comment-key="thread:${discussed}"]`;
+    assert(card(discussed).querySelector(`table ${comment}`) === null && card(discussed).querySelector(comment) !== null, 'Without its line, a comment stands below its file');
+    await show(discussed, 'Show diff');
+    await until(() => card(discussed).querySelector(`table ${comment}`) !== null, 'With its line there, a comment stands at it');
+    await scrollTo(scroller().scrollHeight);
+    await until(() => !drawn(plain), 'Far from the view it must be taken off the page');
+    window.dispatchEvent(new CustomEvent(FIND_TEXT, { detail: `value${plain}of7` }));
+    assert(drawn(plain) && asked.length === 3, `Find must see it without asking again: ${asked}`);
   }],
   ['A hidden tab comes back to the same place', async () => {
     await expandAll();

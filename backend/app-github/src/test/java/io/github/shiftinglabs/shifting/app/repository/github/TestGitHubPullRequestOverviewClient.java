@@ -67,8 +67,67 @@ class TestGitHubPullRequestOverviewClient
         server.expect(requestTo("https://api.github.test/repos/owner/repo/contents/src/App.java?ref=head-sha"))
                 .andRespond(withSuccess("new content", MediaType.TEXT_PLAIN));
 
-        assertThat(client.fetchPrDiffFileContent("pat", PULL_REQUEST, "src/App.java", "base-sha", "head-sha"))
+        assertThat(client.fetchPrDiffFileContent("pat", PULL_REQUEST, new DiffFile("src/App.java", "modified", 1, 1, "@@ -1 +1 @@"), "base-sha", "head-sha"))
                 .isEqualTo(new DiffFileContent("old content", "new content"));
+    }
+
+    @Test
+    void readsTheVersionADiffStartsFromWhenGitHubLeftTheDiffOut()
+    {
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/compare/base-sha...head-sha?per_page=1&page=2"))
+                .andRespond(withSuccess("{\"merge_base_commit\":{\"sha\":\"parted-sha\"},\"commits\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/contents/src/App.java?ref=parted-sha"))
+                .andRespond(withSuccess("old content", MediaType.TEXT_PLAIN));
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/contents/src/App.java?ref=head-sha"))
+                .andRespond(withSuccess("new content", MediaType.TEXT_PLAIN));
+
+        assertThat(client.fetchPrDiffFileContent("pat", PULL_REQUEST, new DiffFile("src/App.java", "modified", 3000, 1, null), "base-sha", "head-sha"))
+                .isEqualTo(new DiffFileContent("old content", "new content"));
+    }
+
+    @Test
+    void readsARenamedFileUnderItsFormerNameWhenGitHubLeftTheDiffOut()
+    {
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/compare/base-sha...head-sha?per_page=1&page=1"))
+                .andRespond(withSuccess("""
+                        {"merge_base_commit":{"sha":"parted-sha"},"commits":[],"files":[
+                        {"filename":"src/Other.java","status":"modified","additions":1,"deletions":0},
+                        {"filename":"src/App.java","previous_filename":"src/Main.java","status":"renamed","additions":3000,"deletions":1}]}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/contents/src/Main.java?ref=parted-sha"))
+                .andRespond(withSuccess("old content", MediaType.TEXT_PLAIN));
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/contents/src/App.java?ref=head-sha"))
+                .andRespond(withSuccess("new content", MediaType.TEXT_PLAIN));
+
+        assertThat(client.fetchPrDiffFileContent("pat", PULL_REQUEST, new DiffFile("src/App.java", "renamed", 3000, 1, null), "base-sha", "head-sha"))
+                .isEqualTo(new DiffFileContent("old content", "new content"));
+    }
+
+    @Test
+    void aRenameGitHubDoesNotListIsNotTakenForANewFile()
+    {
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/compare/base-sha...head-sha?per_page=1&page=1"))
+                .andRespond(withSuccess("{\"merge_base_commit\":{\"sha\":\"parted-sha\"},\"commits\":[],\"files\":[]}", MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.fetchPrDiffFileContent("pat", PULL_REQUEST, new DiffFile("src/App.java", "renamed", 3000, 1, null), "base-sha", "head-sha"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("too many files");
+    }
+
+    @Test
+    void asksOnlyForTheVersionANewOrRemovedFileHas()
+    {
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/contents/src/New.java?ref=head-sha"))
+                .andRespond(withSuccess("new content", MediaType.TEXT_PLAIN));
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/compare/base-sha...head-sha?per_page=1&page=2"))
+                .andRespond(withSuccess("{\"merge_base_commit\":{\"sha\":\"parted-sha\"},\"commits\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://api.github.test/repos/owner/repo/contents/src/Old.java?ref=parted-sha"))
+                .andRespond(withSuccess("old content", MediaType.TEXT_PLAIN));
+
+        assertThat(client.fetchPrDiffFileContent("pat", PULL_REQUEST, new DiffFile("src/New.java", "added", 3000, 0, null), "base-sha", "head-sha"))
+                .isEqualTo(new DiffFileContent(null, "new content"));
+        assertThat(client.fetchPrDiffFileContent("pat", PULL_REQUEST, new DiffFile("src/Old.java", "removed", 0, 3000, null), "base-sha", "head-sha"))
+                .isEqualTo(new DiffFileContent("old content", null));
     }
 
     @Test

@@ -17,13 +17,13 @@ import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.service.pr.AttentionList;
 import io.github.shiftinglabs.shifting.app.service.pr.AttentionPullRequest;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestBrief;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestFileContent;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.domain.DiffCommit;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
-import io.github.shiftinglabs.shifting.core.domain.DiffFileContent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestCheckLog;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
@@ -220,7 +220,7 @@ public class PullRequestController
     }
 
     @PostMapping("/prs/diffContent/refresh")
-    public DiffFileContent refreshDiffContent(
+    public PullRequestFileContent refreshDiffContent(
             @RequestParam("repo") String repo,
             @RequestParam("number") int number,
             @RequestParam("path") String path,

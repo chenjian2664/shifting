@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
+import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.repository.github.ConditionalList;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubAccountClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubActionsClient;
@@ -242,7 +243,7 @@ class TestPullRequestService
         contents = new GitHubPullRequestContentReader(gitHub, actions, accounts, notifications, Runnable::run);
         discovery = new GitHubPullRequestDiscovery(gitHub, notifications, summaries);
         integrations = integrations(pullRequests(GITHUB, contents, new GitHubPullRequestWriter(gitHub, writes, actions, accounts, Clock.systemUTC()), discovery));
-        snapshots = new PullRequestSnapshotService(integrations, requests, detailStore, diffStore);
+        snapshots = new PullRequestSnapshotService(integrations, requests, detailStore, diffStore, new GitCommandRunner());
         service = newService(Clock.systemUTC());
         HostingInstance instance = new HostingInstance(1, GITHUB, URI.create("https://github.com"), URI.create("https://api.github.com"));
         session = new HostingReadSession(10, "desktop-scope", new HostingAccess(instance, "pat"));
@@ -3151,7 +3152,7 @@ class TestPullRequestService
     {
         PullRequestWriter writer = mock(PullRequestWriter.class);
         integrations = integrations(pullRequests(GITHUB, contents, writer, discovery));
-        snapshots = new PullRequestSnapshotService(integrations, requests, detailStore, diffStore);
+        snapshots = new PullRequestSnapshotService(integrations, requests, detailStore, diffStore, new GitCommandRunner());
         service = newService(Clock.systemUTC());
         PrTimelineEvent result = new PrTimelineEvent(null, "system_note", null, null, "Closed", Optional.empty());
         var inline = new InlineReviewComment("file.txt", "/close", 4, "RIGHT", null, null, "head", OptionalLong.empty());
@@ -3689,7 +3690,7 @@ class TestPullRequestService
     {
         PullRequestWriter writer = mock(PullRequestWriter.class);
         integrations = integrations(pullRequests(GITHUB, contents, writer, discovery));
-        snapshots = new PullRequestSnapshotService(integrations, requests, detailStore, diffStore);
+        snapshots = new PullRequestSnapshotService(integrations, requests, detailStore, diffStore, new GitCommandRunner());
         service = newService(Clock.systemUTC());
         PrReviewState previous = new PrReviewState(null, "another-reviewer", null, false, "APPROVED", null, null, null, "head");
         PrReviewState approvedReview = new PrReviewState(null, "me", null, false, "APPROVED", null, null, null, "head");
