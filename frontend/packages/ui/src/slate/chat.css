@@ -122,4 +122,3 @@
 .slate-sync { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .slate-sync-item { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; }
 .slate-sync-item svg { width: 14px; height: 14px; }
-.slate-sync .slate-msg-action { margin-left: calc(-1 * var(--space-2)); }

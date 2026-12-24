@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button, Loading, SegmentedControl } from '@shifting/ui/slate';
+import { Button, Loading, RefreshButton, SegmentedControl } from '@shifting/ui/slate';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, Ellipsis, ExternalLink, RefreshCw, Search, Settings } from 'lucide-react';
+import { Check, ChevronDown, Ellipsis, ExternalLink, Search, Settings } from 'lucide-react';
 import { ago } from '@shifting/ui/relativeTime';
 import { jiraAccountLabel, jiraSiteDomain, type JiraBoard, type JiraPlace, type JiraSprint, type JiraUser } from '../contracts';
 import { sprintNote } from './JiraFields';
@@ -142,7 +142,7 @@ export function JiraListBar({ tickets }: { tickets: JiraTickets }) {
 /** Checks Jira now, and what else belongs to the account the list comes from. */
 export function JiraListTools({ tickets }: { tickets: JiraTickets }) {
   const host = useJiraHost();
-  const { connections, connection, site, listed, fetchedAt, loading } = tickets;
+  const { connections, connection, site, listed, fetchedAt } = tickets;
   const [open, setOpen] = useState(false);
   if (connection === null || site === null) return null;
   const sites = (connections ?? []).flatMap(each => each.sites.map(value => ({ connection: each, site: value, key: `${each.id}/${value.id}` })));
@@ -150,8 +150,7 @@ export function JiraListTools({ tickets }: { tickets: JiraTickets }) {
   const base = site.url.replace(/\/$/, '');
   const close = () => setOpen(false);
   return <>
-    <Button variant="ghost" size="icon-sm" type="button" aria-label="Check Jira now" title={fetchedAt === null ? 'Check Jira now' : `Checked ${ago(fetchedAt)}. Check now`} disabled={loading} onClick={() => { void tickets.reload(); }}>
-      {loading ? <span className="slate-spin"><RefreshCw aria-hidden="true" /></span> : <RefreshCw aria-hidden="true" />}</Button>
+    <RefreshButton aria-label="Check Jira now" title={fetchedAt === null ? 'Check Jira now' : `Checked ${ago(fetchedAt)}. Check now`} onRefresh={tickets.reload} />
     <div className="jira-anchor">
       <Button variant="ghost" size="icon-sm" type="button" aria-label="More for Jira" title="More" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(now => !now)}><Ellipsis aria-hidden="true" /></Button>
       {open && <Popover label="More for Jira" className="jira-list-menu is-tools" onClose={close}>

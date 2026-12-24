@@ -343,7 +343,6 @@
 .cir-template:hover { background-image: linear-gradient(var(--hover) 0 0); }
 
 .cir-loading { padding: var(--space-4) var(--space-6) 0; }
-.cir-loading__note { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-6) 0 var(--space-3-5); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .cir-skeleton { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .cir-skeleton__row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3-5); border-top: 1px solid var(--border); animation: sh-pulse 1.4s ease-in-out infinite; }
 .cir-skeleton__row .cir-stack { flex: 1; gap: var(--space-1-5); }

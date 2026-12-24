@@ -11,10 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Skeleton } from '@shifting/ui/slate';
+import { Button, RefreshButton, Skeleton } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
 import {
-  Archive, Check, ChevronDown, Download, Ellipsis, EyeOff, File, FileImage, Forward, Inbox, Mail, MailPlus, Paperclip, PenLine, RefreshCw, Reply, ReplyAll, Search,
+  Archive, Check, ChevronDown, Download, Ellipsis, EyeOff, File, FileImage, Forward, Inbox, Mail, MailPlus, Paperclip, PenLine, Reply, ReplyAll, Search,
   Settings, Sparkle, Star, SquareArrowOutUpRight, X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -64,22 +64,25 @@ export default function GmailScreen() {
   const generation = useRef(0);
   const reading = useRef('');
 
-  const load = useCallback(async (user: boolean, pageToken = '') => {
-    if (!account) return;
+  /** False when it could not be read. */
+  const load = useCallback(async (user: boolean, pageToken = ''): Promise<boolean> => {
+    if (!account) return true;
     const current = ++generation.current;
     const cacheKey = key;
     setLoading(true);
     if (user) setListError(null);
     try {
       const next = await bridge.searchGoogleMail(account.profile, searchQuery(filter, query), pageToken);
-      if (current !== generation.current) return;
+      if (current !== generation.current) return true;
       const merged = pageToken ? { mail: [...(pages.get(cacheKey)?.mail ?? []), ...next.mail], nextPageToken: next.nextPageToken } : next;
       pages.set(cacheKey, merged);
       setPage(merged);
       setListError(null);
+      return true;
     } catch (cause) {
       // Only a load the user started, or one with nothing on screen, says it failed; a quiet refresh keeps what is there.
       if (current === generation.current && (user || !pages.has(cacheKey))) setListError(errorText(cause, 'Gmail could not be read.'));
+      return false;
     } finally {
       if (current === generation.current) setLoading(false);
     }
@@ -202,9 +205,7 @@ export default function GmailScreen() {
         </div>}
       </div>}
       <span className="gw-grow" />
-      <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => { void load(true); }}>
-        <RefreshCw aria-hidden="true" className={loading ? 'gw-spin' : ''} />
-      </Button>
+      <RefreshButton className="gw-quiet" aria-label="Refresh" title="Refresh" onRefresh={() => load(true)} />
       <Button size="sm" type="button" onClick={() => { setSelected(null); setMessage(null); compose('new'); }}><PenLine aria-hidden="true" />Compose</Button>
     </header>
 

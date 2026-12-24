@@ -908,7 +908,7 @@ async function keepsWhatWasLoaded(): Promise<void> {
     button('Load more tickets', view.host).click();
     await until(() => listed(view.host) === 'ENG-7,ENG-8', 'The second joins it');
     button('Check Jira now', view.host).click();
-    await until(() => reads.length === 3 && !button('Check Jira now', view.host).disabled, 'Jira is asked again');
+    await until(() => reads.length === 3 && button('Check Jira now', view.host).ariaDisabled !== 'true', 'Jira is asked again');
     assert(listed(view.host) === 'ENG-7,ENG-8' && reads.join() === ',second,', `Both pages are still there: ${listed(view.host)}`);
   }
   finally { view.dispose(); }

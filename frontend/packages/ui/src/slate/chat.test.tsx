@@ -39,8 +39,8 @@ it('says where the words go over the line for them', () => {
 });
 
 it('says when mirrored messages were read, with a refresh only when one is given', () => {
-  expect(words(renderToStaticMarkup(<SyncStatus monitoring synced="3 min ago" onRefresh={() => {}} />))).toBe('Monitoring Synced 3 min ago');
-  expect(renderToStaticMarkup(<SyncStatus monitoring synced="3 min ago" onRefresh={() => {}} />)).toContain('aria-label="Refresh now"');
+  expect(words(renderToStaticMarkup(<SyncStatus monitoring synced="3 min ago" onRefresh={async () => {}} />))).toBe('Monitoring Synced 3 min ago');
+  expect(renderToStaticMarkup(<SyncStatus monitoring synced="3 min ago" onRefresh={async () => {}} />)).toContain('aria-label="Refresh now"');
   expect(renderToStaticMarkup(<SyncStatus synced="now" />)).not.toContain('Refresh now');
 });
 

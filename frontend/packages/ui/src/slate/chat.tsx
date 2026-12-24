@@ -16,8 +16,9 @@
 // SystemMessage, MessageMore, Mention, Composer and SyncStatus, ported from the design system's bundle with the same class names and markup.
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from 'cn';
-import { BellOff, ChevronRight, CircleAlert, Clock, MessagesSquare, Radar, RefreshCw } from 'lucide-react';
+import { BellOff, ChevronRight, CircleAlert, Clock, MessagesSquare, Radar } from 'lucide-react';
 import { badgeCount } from '../displayText';
+import { RefreshButton } from './refresh-mark';
 import '../composer.css';
 import './chat.css';
 
@@ -170,13 +171,11 @@ export function Composer({ value, onChange, onSend, destination, sendDisabled = 
 }
 
 /** Where mirrored messages stand, since they are not live: whether they are watched, when they were last read, and a refresh. */
-export function SyncStatus({ monitoring = false, synced, source, onRefresh, refreshing = false, className }:
-  { monitoring?: boolean; synced: ReactNode; source?: ReactNode; onRefresh?: () => void; refreshing?: boolean; className?: string }) {
+export function SyncStatus({ monitoring = false, synced, source, onRefresh, className }:
+  { monitoring?: boolean; synced: ReactNode; source?: ReactNode; onRefresh?: () => Promise<unknown>; className?: string }) {
   return <span data-slot="sync-status" className={cn('slate-sync', className)}>
     {monitoring && <span className="slate-sync-item"><Radar aria-hidden="true" />Monitoring</span>}
     <span className="slate-sync-item">Synced {source !== undefined && <>from {source} </>}{synced}</span>
-    {onRefresh !== undefined && <button type="button" className="slate-msg-action" aria-label="Refresh now" title="Refresh now" disabled={refreshing} onClick={onRefresh}>
-      {refreshing ? <span className="slate-spin"><RefreshCw aria-hidden="true" /></span> : <RefreshCw aria-hidden="true" />}
-    </button>}
+    {onRefresh !== undefined && <RefreshButton aria-label="Refresh now" title="Refresh now" className="-ml-2" onRefresh={onRefresh} />}
   </span>;
 }

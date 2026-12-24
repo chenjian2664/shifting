@@ -11,12 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Fragment, useEffect, useState, type CSSProperties } from 'react';
-import { RefreshCw } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Button, Failure, RefreshButton } from '@shifting/ui/slate';
 import type { ModelOptionDto, ProviderUsageDto, TokenUsageDto, UsageAccountDto } from '../types';
 import { modelName } from '../agents/AgentConversation';
+import { errorMessage } from '../errorMessage';
 import { settingsRoute } from '../settings/routes';
+import { Unread } from '../settings/Unread';
 import { ProviderIcon } from '../agents/ProviderIcon';
 import { LimitChart } from './LimitChart';
 import { ModelSquares, Punchcard, tokenCount } from './TokenCharts';
@@ -32,64 +33,53 @@ type Loaded = { accounts: UsageAccountDto[]; usage: (ProviderUsageDto | null)[];
 export default function UsagePage() {
   const [data, setData] = useState<Loaded | null>(null);
   const [models, setModels] = useState<ModelOptionDto[]>([]);
-  const [error, setError] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
-    const poll = window.setInterval(() => setRevision(value => value + 1), 60_000);
-    void window.bridge.getModelSettings().then(settings => setModels(settings.providers.flatMap(provider => provider.models))).catch(() => undefined);
-    return () => { window.clearInterval(timer); window.clearInterval(poll); };
+  const reads = useRef(0);
+  /** Rejects when it could not be read, and keeps what was read before. */
+  const load = useCallback(async () => {
+    const mine = ++reads.current;
+    try {
+      const accounts = await window.bridge.getUsageAccounts();
+      const [usage, tokens] = await Promise.all([
+        Promise.all(accounts.map(account => window.bridge.getProviderUsage(account.id)
+          .then(result => result.accountId === account.id ? result : null).catch(() => null))),
+        window.bridge.getTokenUsage(Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => null),
+      ]);
+      if (mine !== reads.current) return;
+      // A failed background read keeps the last good one, which turns stale after a minute and a half.
+      setData(previous => ({
+        accounts,
+        usage: usage.map((fresh, index) => fresh ?? previous?.usage[previous.accounts.findIndex(account => account.id === accounts[index].id)] ?? null),
+        tokens: tokens ?? previous?.tokens ?? null,
+      }));
+      setError(null);
+      setNow(Date.now());
+    }
+    catch (failure) {
+      if (mine === reads.current) setError(errorMessage(failure));
+      throw failure;
+    }
   }, []);
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    void (async () => {
-      try {
-        const accounts = await window.bridge.getUsageAccounts();
-        const [usage, tokens] = await Promise.all([
-          Promise.all(accounts.map(account => window.bridge.getProviderUsage(account.id)
-            .then(result => result.accountId === account.id ? result : null).catch(() => null))),
-          window.bridge.getTokenUsage(Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => null),
-        ]);
-        if (!cancelled) {
-          // A failed background read keeps the last good one, which turns stale after a minute and a half.
-          setData(previous => ({
-            accounts,
-            usage: usage.map((fresh, index) => fresh ?? previous?.usage[previous.accounts.findIndex(account => account.id === accounts[index].id)] ?? null),
-            tokens: tokens ?? previous?.tokens ?? null,
-          }));
-          setError(false);
-          setNow(Date.now());
-        }
-      }
-      catch {
-        if (!cancelled) setError(true);
-      }
-      finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [revision]);
+    const quietly = () => { load().catch(() => undefined); };
+    quietly();
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    const poll = window.setInterval(quietly, 60_000);
+    void window.bridge.getModelSettings().then(settings => setModels(settings.providers.flatMap(provider => provider.models))).catch(() => undefined);
+    return () => { window.clearInterval(timer); window.clearInterval(poll); };
+  }, [load]);
   const checked = data?.usage.reduce((latest, usage) => Math.max(latest, usage === null ? 0 : Date.parse(usage.checkedAt)), 0) ?? 0;
   return <div className="setw-page usage-page">
     <div className="usage-head">
       <h1>Usage</h1>
       {checked > 0 && <span className="usage-muted">Checked {new Date(checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
-      <button type="button" className="usage-icon-button" aria-label="Refresh usage" title="Refresh usage (cached for up to a minute)" disabled={loading}
-        onClick={() => setRevision(value => value + 1)}><span className={`sh-spinner${loading ? ' is-spinning' : ''}`}><RefreshCw size={16} aria-hidden="true" /></span></button>
+      <RefreshButton aria-label="Refresh usage" title="Refresh usage (cached for up to a minute)" onRefresh={load} />
     </div>
-    {data === null ? (error
-      ? <div className="usage-empty" role="status">Couldn’t load usage.
-        <Button variant="outline" size="sm" type="button" disabled={loading} onClick={() => setRevision(value => value + 1)}>Try again</Button>
-      </div>
-      : <p className="usage-empty" role="status">Loading usage…</p>)
-      : <>
-        <Limits data={data} now={now} failed={error} />
-        <Tokens tokens={data.tokens} models={models} />
-      </>}
+    {data === null ? <Unread what="usage" error={error} read={load} line /> : <>
+      <Limits data={data} now={now} failed={error !== null} />
+      <Tokens tokens={data.tokens} models={models} onRetry={load} />
+    </>}
     <DailyLearning />
   </div>;
 }
@@ -141,11 +131,11 @@ function Limits({ data, now, failed }: { data: Loaded; now: number; failed: bool
   </section>;
 }
 
-function Tokens({ tokens, models }: { tokens: TokenUsageDto | null; models: ModelOptionDto[] }) {
+function Tokens({ tokens, models, onRetry }: { tokens: TokenUsageDto | null; models: ModelOptionDto[]; onRetry: () => Promise<void> }) {
   if (tokens === null) {
     return <section aria-label="Tokens">
       <div className="setw-section"><span className="setw-section-title">Tokens</span></div>
-      <div className="setw-card usage-card"><p className="usage-empty">Couldn’t read token counts.</p></div>
+      <div className="setw-card usage-card"><Failure title="Couldn’t read token counts" line onRetry={onRetry} /></div>
     </section>;
   }
   const total = (days: TokenUsageDto['days']) => days.reduce((sum, day) => sum + day.tokens.reduce((a, b) => a + b, 0), 0);

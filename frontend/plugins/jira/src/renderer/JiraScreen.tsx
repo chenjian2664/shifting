@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Loading, RefreshButton } from '@shifting/ui/slate';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, Columns3, List, RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, Columns3, List, Search } from 'lucide-react';
 import { ago, relativeTime } from '@shifting/ui/relativeTime';
 import { Card, Clickable } from '@shifting/ui/cards';
 import { jiraIssueLocation, notifyJiraChanged, type JiraIssue, type JiraIssueDetail, type JiraIssuePage } from '../contracts';
@@ -54,7 +54,8 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
     window.addEventListener('hashchange', open);
     return () => window.removeEventListener('hashchange', open);
   }, [host]);
-  const reload = useCallback(async (refresh = true) => {
+  /** False when the tickets could not be read. */
+  const reload = useCallback(async (refresh = true): Promise<boolean> => {
     const request = ++generation.current;
     setLoading(true);
     setError(null);
@@ -65,13 +66,14 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
       }
       catch { /* Keep any displayed snapshot if its cache read fails. */ }
     }
-    if (request !== generation.current) return;
+    if (request !== generation.current) return true;
     try {
       const value = await host.bridge.listWorkspaceJiraIssues(workspaceId, refresh);
-      if (request !== generation.current) return;
+      if (request !== generation.current) return true;
       setPage(value); setError(value.error); notifyJiraChanged();
+      return value.error === null;
     }
-    catch (cause) { if (request === generation.current) setError(message(cause)); }
+    catch (cause) { if (request === generation.current) setError(message(cause)); return false; }
     finally { if (request === generation.current) setLoading(false); }
   }, [host.bridge, workspaceId]);
   const activeReload = useRef<typeof reload | null>(reload);
@@ -161,7 +163,7 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
       </nav>
       <span className="jira-spacer" />
       <span className="jira-muted jira-header__updated">{loading ? 'Updating…' : page.fetchedAt === null ? '' : `Updated ${relativeTime(page.fetchedAt)}`}</span>
-      <Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Refresh tickets" title="Refresh tickets" disabled={loading} onClick={() => { void reload(); }}><span className={`sh-spinner${loading ? ' is-spinning' : ''}`}><RefreshCw size={16} /></span></Button>
+      <RefreshButton className="sh-iconbtn" aria-label="Refresh tickets" title="Refresh tickets" onRefresh={() => reload()} />
     </header>
     <div className="jira-toolbar">
       <span className="jira-muted">Assigned to {workspace.name} · All boards and assignees</span>
@@ -190,8 +192,8 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
           <GroupHead label={group.label} tone={group.tone} count={group.issues.length} />
           <div className="jira-list__rows">{group.issues.map(row)}</div>
         </section>)}</div>}
-      {shown.length === 0 && <div className="jira-empty">{loading ? <><Spinner size={16} /> Loading tickets…</>
-        : page.issues.length === 0 && error !== null ? 'Tickets could not be loaded. Refresh tickets to try again.' : 'No tickets match these filters.'}</div>}
+      {shown.length === 0 && (loading ? <Loading className="px-5 py-10 text-center">Loading tickets…</Loading>
+        : <div className="jira-empty">{page.issues.length === 0 && error !== null ? 'Tickets could not be loaded. Refresh tickets to try again.' : 'No tickets match these filters.'}</div>)}
     </div>
     {launch && <JiraLaunch issue={launch.issue} onChanged={detail => { update(detail, false); launch.onChanged?.(detail); }} onClose={() => setLaunch(null)} />}
   </div>;

@@ -155,8 +155,8 @@
   color: var(--muted-foreground);
 }
 
-.cmt-refresh:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
-.cmt-refresh:disabled { cursor: default; }
+.cmt-refresh:hover:not([aria-disabled='true']) { background: var(--hover); color: var(--foreground); }
+.cmt-refresh[aria-disabled='true'] { cursor: default; }
 
 .cmt-sync-text {
   flex: none;

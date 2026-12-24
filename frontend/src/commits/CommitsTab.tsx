@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading, RefreshMark } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, GitBranch, GitFork, ListChecks, RefreshCw, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -130,7 +130,7 @@ export default function CommitsTab(props: CommitsTabProps) {
   // while the saved workspace override is still unknown.
   if (settings === null || (relationships.data === null && relationships.error === null)) {
     return <div className="cmt-root">
-      {error === null ? <div className="cmt-loading">Loading commits target…</div> : <div className="cmt-error cmt-target-error" role="alert">
+      {error === null ? <Loading className="p-6">Loading commits target…</Loading> : <div className="cmt-error cmt-target-error" role="alert">
         <span>Could not load the commits target: {error}</span>
         <Button variant="outline" size="sm" type="button" onClick={() => setRetry(value => value + 1)}>Retry</Button>
         <Button variant="outline" size="sm" type="button" onClick={props.onOpenSettings}>Workspace settings</Button>
@@ -766,7 +766,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
                     <span className="slate-menu__label cmt-mono">{name}</span>
                   </button>
                 ))}
-                {upBranches.length === 0 && <div className="slate-menu__about">Loading branches…</div>}
+                {upBranches.length === 0 && <p className="slate-menu__about"><Loading className="p-0">Loading branches…</Loading></p>}
               </div>
             </div>
           )}
@@ -779,12 +779,10 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
             ? 'Syncing commit history'
             : `Sync commit history · ${commitSyncLabel(refreshStatus)}`}
           aria-label={syncing ? 'Syncing commit history' : 'Sync commit history'}
-          disabled={syncing}
+          aria-disabled={syncing || undefined}
           onClick={() => { void sync(); }}
         >
-          <span className={`sh-spinner${syncing ? ' is-spinning' : ''}`}>
-            <RefreshCw size={16} aria-hidden="true" />
-          </span>
+          <RefreshMark reading={syncing} failed={error} rests />
         </button>
         <span className="cmt-sync-text">{syncing ? 'syncing…' : commitSyncLabel(refreshStatus)}</span>
 

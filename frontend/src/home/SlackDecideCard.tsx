@@ -160,7 +160,6 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const [ticketDraft, setTicketDraft] = useState<SlackTicketDraftDto | null>(null);
   const [draftingTicket, setDraftingTicket] = useState(false);
   const [created, setCreated] = useState<SlackTicketCreatedDto | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const [synced, setSynced] = useState<number | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const token = useRef<HTMLSpanElement>(null);
@@ -388,13 +387,10 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     }
   };
   // Reads every signed-in workspace now; the cards are read again after it.
-  const refresh = () => {
-    setRefreshing(true);
-    window.bridge.checkSlack().then(() => {
-      setSynced(Date.now());
-      window.dispatchEvent(new Event(SLACK_CARDS_CHANGED));
-    }, failure => setNote({ error: true, words: errorMessage(failure) })).finally(() => setRefreshing(false));
-  };
+  const refresh = () => window.bridge.checkSlack().then(() => {
+    setSynced(Date.now());
+    window.dispatchEvent(new Event(SLACK_CARDS_CHANGED));
+  });
   const lastAsk = talk.messages.filter(message => message.mine).at(-1);
   const hasTalk = handoff !== null || talk.messages.length > 0 || talk.running;
   const listId = `slack-mention:${card.key}`;
@@ -451,7 +447,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
       <DecisionHead mark={SlackMark} kind="Slack" tip={workspace === undefined ? where : `${workspace} / ${where}`}
         title={<>{workspace !== undefined && <><span className="slack-card__workspace">{workspace}</span><span className="slack-card__slash">/</span></>}{where}</>}
         side={group !== undefined && syncedAt !== null && <SyncStatus monitoring={group.live || group.everyMinutes > 0}
-          synced={relativeTime(syncedAt, { style: 'long', now }).replace(/^now$/, 'just now')} onRefresh={refresh} refreshing={refreshing} />}
+          synced={relativeTime(syncedAt, { style: 'long', now }).replace(/^now$/, 'just now')} onRefresh={refresh} />}
         open={{ label: 'Open in Slack', run: openHere }}
         facts={<>
           {story.length > 0 && <div className="slack-card__story">{story.map((piece, index) => <Fragment key={index}>{index > 0 && ' · '}{piece}</Fragment>)}</div>}

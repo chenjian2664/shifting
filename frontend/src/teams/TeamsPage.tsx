@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 import StarButton from '../starred/StarButton';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, RefreshMark } from '@shifting/ui/slate';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, LockKeyhole, Pencil, Plus, RefreshCw, TriangleAlert, UserPlus, Users, X } from 'lucide-react';
+import { Check, ChevronDown, LockKeyhole, Pencil, Plus, TriangleAlert, UserPlus, Users, X } from 'lucide-react';
 import Avatar from '../Avatar';
 import { ConfirmDialog } from '../ConfirmDialog';
 import Toast from '../Toast';
@@ -407,8 +407,8 @@ export default function TeamsPage() {
                 <span className="cir-status__dot" aria-hidden="true" /><span className="cir-ellipsis" aria-live="polite">{status.text}</span>
               </button>
               <Button variant="ghost" size="icon-sm" type="button" className="cir-iconbtn" aria-label="Refresh activity" title="Refresh activity"
-                aria-busy={activity.refreshing} disabled={activity.refreshing} onClick={refresh}>
-                {activity.refreshing ? <Spinner /> : <RefreshCw size={14} aria-hidden="true" />}
+                aria-busy={activity.refreshing} aria-disabled={activity.refreshing || undefined} onClick={activity.refreshing ? undefined : refresh}>
+                <RefreshMark reading={activity.refreshing} failed={activity.refreshError} rests />
               </Button>
               {popover === 'coverage' && <CoveragePopover coverage={coverage} refreshError={activity.refreshError} refreshing={activity.refreshing} onRefresh={refresh} onClose={() => setPopover(null)} />}
             </div>
@@ -580,7 +580,7 @@ function LoadingRows() {
 function LoadingPage() {
   return <main className="cir-main"><div className="cir-work cir-loading">
     <span className="cir-skeleton__line is-title" /><span className="cir-skeleton__line is-text" />
-    <div className="cir-loading__note"><Spinner size={12} />Loading your circles and recorded activity…</div>
+    <Loading className="px-0 pt-6 pb-3.5 text-xs">Loading your circles and recorded activity…</Loading>
     <LoadingRows />
   </div></main>;
 }

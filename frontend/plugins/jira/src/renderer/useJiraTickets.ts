@@ -174,8 +174,9 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
     setLooks(now => ({ ...Object.fromEntries([...list.news.values()].map(each => [each.issueId, each.lookedAt])), ...now }));
   }, [store]);
 
-  const load = useCallback(async (reason: 'open' | 'asked' | 'tick', completed = false, nextPageToken?: string) => {
-    if (query === null) return;
+  /** False when the tickets could not be read. */
+  const load = useCallback(async (reason: 'open' | 'asked' | 'tick', completed = false, nextPageToken?: string): Promise<boolean> => {
+    if (query === null) return true;
     const wanted = { ...query, completed };
     const listKey = keyOf(wanted);
     const request = (reads[listKey] ?? 0) + 1;
@@ -191,13 +192,13 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
         const saved = await bridge.listJiraIssues(place, wanted, false).catch((): null => null);
         if (saved !== null && saved.fetchedAt !== null) {
           const news = await newsOf(saved, false).catch((): List['news'] => new Map());
-          if (!current()) return;
+          if (!current()) return true;
           show(listKey, { page: saved, news });
         }
       }
-      if (!current()) return;
+      if (!current()) return true;
       const answer = await bridge.listJiraIssues(place, wanted, true, nextPageToken);
-      if (!current()) return;
+      if (!current()) return true;
       const before = live.current.lists[listKey];
       // Jira answers a check with its first page; what the viewer loaded after that stays until they leave.
       const told = new Set(answer.issues.map(issue => issue.id));
@@ -206,7 +207,7 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
       if (wanted.mine && wanted.sprints === 'ACTIVE' && !completed) setMySprints(now => ({ ...now, [siteKey]: page.sprints }));
       if (before === undefined) show(listKey, { page, news: new Map() });
       const news = await newsOf(page, true).catch(() => before?.news ?? new Map());
-      if (!current()) return;
+      if (!current()) return true;
       const list = { page, news };
       // While the viewer reads, rows stay where they are: what is new waits behind one button.
       const count = reason !== 'tick' || before === undefined ? 0 : page.issues.filter(issue => {
@@ -216,8 +217,9 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
       }).length;
       if (count > 0) setWaiting({ key: listKey, list, count });
       else show(listKey, list);
+      return page.error === null;
     }
-    catch (cause) { if (current() && reason !== 'tick') setError(message(cause)); }
+    catch (cause) { if (current() && reason !== 'tick') setError(message(cause)); return false; }
     finally { if (current()) setLoading(false); }
   }, [bridge, keyOf, place, query, reads, show, siteKey, viewer]);
 

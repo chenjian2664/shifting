@@ -447,7 +447,7 @@ async function refreshFailure() {
     'A failed refresh must say why');
   assert(document.querySelector('.cir-status')?.textContent === 'Refresh failed', 'The status must turn to failed');
   assert(before !== undefined && document.querySelector('.cir-feed')?.textContent === before, 'A failed refresh must keep what was shown');
-  assert(!button('Refresh activity').disabled && button('Try again') !== null, 'Retry must stay available');
+  assert(button('Refresh activity').ariaDisabled !== 'true' && button('Try again') !== null, 'Retry must stay available');
 }
 
 async function accountSwitchDuringRefresh() {
@@ -455,7 +455,7 @@ async function accountSwitchDuringRefresh() {
   await switcher('Trusted OSS');
   await openTab('Activity');
   f.delayRefresh(); await click('Refresh activity');
-  assert(button('Refresh activity').disabled, 'The delayed refresh must be in flight');
+  assert(button('Refresh activity').ariaDisabled === 'true', 'The delayed refresh must be in flight');
   await f.switchAccount(account([
     { id: 'second-circle', name: 'Second account circle', description: '', avatar: { color: 'gray', shape: 'square' }, repositories: ['acme/query-engine'], members: [cara] },
   ], 3, 'second-viewer'));

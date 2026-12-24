@@ -777,7 +777,7 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       };
       button('Refresh tickets').click(); await until(() => finish !== undefined);
       assert(document.querySelector('.jira-error') === null, 'Retry clears the previous error while loading');
-      finish?.(); await until(() => !button('Refresh tickets').disabled);
+      finish?.(); await until(() => button('Refresh tickets').ariaDisabled !== 'true');
       assert(cards().length === 3, 'Retry brings the tickets back');
     },
     async 'marks automatic detail refresh'() {
