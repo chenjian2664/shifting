@@ -378,7 +378,7 @@ export function MetadataPicker({
   loading: boolean;
   updating: boolean;
   loadingText: string;
-  emptyText: string;
+  emptyText: ReactNode;
   onClose: () => void;
   onToggle: (option: MetadataPickerOption) => void;
   footer?: ReactNode;

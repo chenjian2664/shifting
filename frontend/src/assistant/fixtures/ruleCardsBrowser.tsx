@@ -715,8 +715,21 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         const text = stale.host.textContent ?? '';
         assert(text.includes('Replies no longer held') && !text.includes('Post now'), `A card whose replies went out offers no post: ${text}`);
       }
+      finally { stale.dispose(); }
+      const { readHeldReviewReplies } = window.bridge;
+      window.bridge.readHeldReviewReplies = async () => { throw new Error('The backend is busy'); };
+      held = HELD;
+      const unread = render(REPLIES);
+      try {
+        await settle();
+        const text = unread.host.textContent ?? '';
+        assert(text.includes('Couldn’t read the repliesThe backend is busy') && !text.includes('no longer held') && !text.includes('Post now'), `Replies that can't be read are not gone: ${text}`);
+        window.bridge.readHeldReviewReplies = readHeldReviewReplies;
+        button('Try again', unread.host).click();
+        await until(() => unread.host.textContent?.includes('Use a map here?') === true, 'Try again brings them');
+      }
       finally {
-        stale.dispose();
+        unread.dispose();
         window.bridge = previous;
       }
     }],

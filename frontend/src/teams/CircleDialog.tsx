@@ -11,19 +11,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, CircleAlert, TriangleAlert, X } from 'lucide-react';
 import Avatar from '../Avatar';
 import { useModalDialog } from '../useModalDialog';
-import { errorMessage } from '../errorMessage';
-import type { RepositoryMetadataDto } from '../types';
 import { people } from './activity';
 import { providerName } from '../pulls/PullRequestWorkspace';
 import { CIRCLE_COLORS, CIRCLE_SHAPES, type CircleAvatar, type TeamCircle, type TeamCreateInput, type TeamDirectory } from './types';
+import { useContributors, type Contributor } from './useContributors';
 import '../css/confirm-dialog.css';
 
-type Contributor = RepositoryMetadataDto['contributors'][number];
 type Selected = { remoteId: number; login: string; avatarUrl: string };
 const SHOWN = 50;
 
@@ -71,19 +69,14 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
   const [repositories, setRepositories] = useState<string[]>(circle?.repositories ?? []);
   const [draft, setDraft] = useState('');
   const [repositoryError, setRepositoryError] = useState<string | null>(null);
-  const [contributors, setContributors] = useState<Contributor[] | null>(null);
-  const [contributorError, setContributorError] = useState<string | null>(null);
+  // A circle that exists has its people elsewhere.
+  const { contributors, error: unread, read } = useContributors(circle === null ? accountId : null);
   const [watched, setWatched] = useState<string[] | null>(null);
   const cancel = useRef(onCancel);
   cancel.current = onCancel;
 
   useEffect(() => {
     let current = true;
-    if (circle === null) {
-      Promise.resolve().then(() => window.bridge.fetchTeamContributors(accountId))
-        .then(value => { if (current) setContributors(value); })
-        .catch((failure: unknown) => { if (current) { setContributors([]); setContributorError(errorMessage(failure)); } });
-    }
     const base = (url: string) => url.replace(/\/+$/, '').toLowerCase();
     Promise.resolve().then(() => window.bridge.listWorkspaces())
       .then(workspaces => {
@@ -94,7 +87,7 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
       })
       .catch(() => { /* Suggestions are optional; typing a repository still works. */ });
     return () => { current = false; };
-  }, [accountId, circle, server.webBaseUrl]);
+  }, [server.webBaseUrl]);
 
   const known = new Map(circles.flatMap(item => item.members.map(member => [member.remoteId, member] as const)));
   const normalized = query.trim().replace(/^@/, '').toLowerCase();
@@ -217,10 +210,11 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
               <span className="slate-menu__note">{circlesOf.length > 0 ? `In ${circlesOf[0]}${circlesOf.length > 1 ? ` +${circlesOf.length - 1}` : ''}` : ''}</span>
             </button>;
           })}
-          {contributors === null && <p className="slate-menu__about"><Loading className="p-0">Loading cached contributors…</Loading></p>}
+          {contributors === null && (unread === null ? <p className="slate-menu__about"><Loading className="p-0">Loading cached contributors…</Loading></p>
+            : <Failure line title="Couldn’t load contributors" why={unread} onRetry={read} />)}
           {contributors !== null && options.length === 0 && (contributors.length === 0
             ? <div className="cir-picker__empty"><strong>No cached contributors yet</strong>
-              <span>{contributorError ?? 'Shifting only searches people it has already seen in your watched repositories. Watch a repository and let it sync, or create the circle now and add people later.'}</span></div>
+              <span>Shifting only searches people it has already seen in your watched repositories. Watch a repository and let it sync, or create the circle now and add people later.</span></div>
             : <div className="cir-picker__empty"><strong>No contributors match “{query}”</strong>
               <span>Search covers usernames and display names of contributors cached across your watched repositories. It doesn’t search {providerName(server)}.</span></div>)}
         </div>

@@ -469,7 +469,24 @@ async function failedReads() {
   assert(document.querySelector('.slate-state')?.textContent?.startsWith('Couldn’t load your circlesThe backend is starting') === true, 'Circles that could not be read must say why');
   window.bridge.getTeams = getTeams;
   await click('Try again');
+  const { fetchTeamContributors } = window.bridge;
+  window.bridge.fetchTeamContributors = async () => { throw new Error('The backend is busy'); };
+  await until(() => document.querySelector('[aria-label="New circle"], [title="New circle"]') !== null || text().includes('New circle'), 'The page is back');
+  await click('New circle');
+  assert(document.querySelector('.cir-picker')?.textContent === 'Couldn’t load contributorsThe backend is busyTry again', `People that could not be read are not missing: ${document.querySelector('.cir-picker')?.textContent}`);
+  window.bridge.fetchTeamContributors = fetchTeamContributors;
+  await click('Try again');
+  assert(document.querySelectorAll('.cir-picker [role="option"]').length > 0, 'Try again must bring them');
+  await click('Cancel');
   await until(() => document.querySelector('.cir-feed') !== null || document.querySelector('.cir-needs, .cir-body') !== null, 'Try again must bring them back');
+  await switcher('Trusted OSS');
+  await openTab('Members');
+  window.bridge.fetchTeamContributors = async () => { throw new Error('The backend is busy'); };
+  await click('Add people');
+  assert(document.querySelector('.cir-add .slate-state')?.textContent === 'Couldn’t load contributorsThe backend is busyTry again', 'Nor are the people to add to one');
+  window.bridge.fetchTeamContributors = fetchTeamContributors;
+  await click('Try again');
+  assert(document.querySelector('.cir-add .slate-state') === null && document.querySelectorAll('.cir-add button[aria-label^="@"]').length > 0, 'Try again must bring them there too');
 }
 
 async function accountSwitchDuringRefresh() {

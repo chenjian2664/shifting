@@ -11,11 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Failure } from '@shifting/ui/slate';
 import { MetadataPicker } from '../pulls/PullMetadata';
-import { errorMessage } from '../errorMessage';
-import type { RepositoryMetadataDto } from '../types';
 import type { TeamCircle, TeamMemberInput } from './types';
+import { useContributors } from './useContributors';
 
 /** Add people: the assignee picker over contributors cached from every watched repository; a pick adds at once. */
 export default function TeamPeoplePicker({ accountId, circle, circles, busy, onAdd, onClose }: {
@@ -26,17 +26,9 @@ export default function TeamPeoplePicker({ accountId, circle, circles, busy, onA
   onAdd: (member: TeamMemberInput) => void;
   onClose: () => void;
 }) {
-  const [contributors, setContributors] = useState<RepositoryMetadataDto['contributors']>([]);
+  const { contributors: known, error, read } = useContributors(accountId);
+  const contributors = known ?? [];
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    Promise.resolve().then(() => window.bridge.fetchTeamContributors(accountId)).then(value => { if (current) setContributors(value); })
-      .catch((failure: unknown) => { if (current) setError(errorMessage(failure)); })
-      .finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
-  }, [accountId]);
   const normalized = query.trim().replace(/^@/, '').toLowerCase();
   const names = new Map(circles.flatMap(item => item.members.map(member => [member.remoteId, member.name] as const)));
   const options = contributors.map(person => {
@@ -51,9 +43,10 @@ export default function TeamPeoplePicker({ accountId, circle, circles, busy, onA
     };
   }).filter(person => person.label.toLowerCase().includes(normalized)).sort((left, right) => left.login.localeCompare(right.login));
   return <MetadataPicker className="cir-add" ariaLabel="contributors" placeholder="Search cached contributors…" query={query} setQuery={setQuery}
-    options={options} loading={loading} updating={busy} loadingText="Loading cached contributors…"
-    emptyText={error ?? (contributors.length === 0 ? 'No contributors cached yet. Watch a repository and let it sync to load its people.'
-      : `No cached contributor matches “${query}”. Only people from your watched repositories are searchable.`)}
+    options={options} loading={known === null && error === null} updating={busy} loadingText="Loading cached contributors…"
+    emptyText={error !== null ? <Failure line title="Couldn’t load contributors" why={error} onRetry={read} />
+      : contributors.length === 0 ? 'No contributors cached yet. Watch a repository and let it sync to load its people.'
+        : `No cached contributor matches “${query}”. Only people from your watched repositories are searchable.`}
     onClose={onClose}
     onToggle={option => {
       const person = contributors.find(candidate => candidate.id === Number(option.key));

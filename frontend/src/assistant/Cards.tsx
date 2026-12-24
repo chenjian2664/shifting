@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading, Spinner, TimelineItem, WaitButton, WorkLineage } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner, TimelineItem, WaitButton, WorkLineage } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import {
   Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListChecks, ListTodo, MessageCircle,
@@ -1166,14 +1166,12 @@ function RepliesCard({ notice, onOpen, onClear }: NoticeCardProps) {
   const quote = scope?.ask?.quote;
   const who = useAgentName(notice);
   const [replies, setReplies] = useState<HeldReviewReplyDto[] | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   const left = useTimeLeft(notice.expiresAt);
   const { taskId, workspaceId } = notice;
-  useEffect(() => {
-    let live = true;
-    void window.bridge.readHeldReviewReplies(taskId, workspaceId).then(held => { if (live) setReplies(held); })
-      .catch(() => { if (live) setReplies([]); });
-    return () => { live = false; };
-  }, [taskId, workspaceId, notice.id]);
+  const read = useCallback(() => window.bridge.readHeldReviewReplies(taskId, workspaceId)
+    .then(held => { setReplies(held); setUnread(null); }, (failure: unknown) => setUnread(errorMessage(failure))), [taskId, workspaceId]);
+  useEffect(() => { void read(); }, [read, notice.id]);
   // Posted, kept back or answered elsewhere: a stale card must not offer the post again.
   if (replies !== null && replies.length === 0) return <div className="assistant-receipt" data-card={notice.id}>
     <MessageSquareReply className="assistant-receipt__icon" size={14} aria-hidden="true" />
@@ -1183,7 +1181,7 @@ function RepliesCard({ notice, onOpen, onClear }: NoticeCardProps) {
   const answer = (act: (taskId: string, workspaceId: string) => Promise<unknown>) => async () => { await act(taskId, workspaceId); onClear(); };
   const postAt = replies?.[0]?.postAt;
   const posting = postAt !== undefined && notice.expiresAt === undefined ? postAt : undefined;
-  const list = replies === null ? <Loading className="p-0 text-xs">Loading…</Loading> : <ul className="assistant-replies">
+  const list = replies === null ? unread === null ? <Loading className="p-0 text-xs">Loading…</Loading> : <Failure line title="Couldn’t read the replies" why={unread} onRetry={read} /> : <ul className="assistant-replies">
     {replies.map(reply => <li key={reply.commentId}>
       {reply.comment !== null && <a className="assistant-replies__comment" href={reply.url ?? undefined} target="_blank" rel="noreferrer"
         title={reply.comment}>{reply.author !== null && `${reply.author}: `}{reply.comment}</a>}
