@@ -307,6 +307,8 @@ class TestChatFiles
                         "\r\nContent-Length: 9\r\n\r\n1").getBytes(UTF_8));
                 out.flush();
             }
+            // The answer says that the connection is over, or a proxy would send the next one's request there.
+            assertThat(new String(slow.getFirst().getInputStream().readAllBytes(), UTF_8)).startsWith("HTTP/1.1 401").containsIgnoringCase("connection: close");
             TestServerSocket.await(() -> status(() -> jane.get(file.id(), "")) == 429);
             assertThat(sam.get(file.id(), "").statusCode()).isEqualTo(200);
         }

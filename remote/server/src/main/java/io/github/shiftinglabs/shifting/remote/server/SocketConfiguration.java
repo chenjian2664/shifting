@@ -110,7 +110,7 @@ public class SocketConfiguration
 
     /**
      * Ends the connection of whoever is still sending what nothing here reads. Tomcat would wait a minute for the rest of it, so a few
-     * hundred requests that never finish took every thread it has.
+     * hundred requests that never finish took every thread it has. The answer says so, or the proxy would send someone else's request there.
      */
     @Bean
     public static WebServerFactoryCustomizer<TomcatServletWebServerFactory> unread()
@@ -123,6 +123,9 @@ public class SocketConfiguration
             {
                 getNext().invoke(request, response);
                 if (!request.isFinished()) {
+                    if (!response.isCommitted()) {
+                        response.setHeader("Connection", "close");
+                    }
                     request.getCoyoteRequest().action(ActionCode.DISABLE_SWALLOW_INPUT, null);
                 }
             }
