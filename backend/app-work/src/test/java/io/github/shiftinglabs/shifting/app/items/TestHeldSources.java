@@ -1,0 +1,78 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.items;
+
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import org.junit.jupiter.api.Test;
+
+import java.util.Optional;
+
+import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.link;
+import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.task;
+import static io.github.shiftinglabs.shifting.app.service.settings.SourceLimit.Kind.JIRA;
+import static io.github.shiftinglabs.shifting.app.service.settings.SourceLimit.Kind.WEB;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NOT_READ;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
+import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_COM;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class TestHeldSources
+{
+    private static final SourceLimit SITE = new SourceLimit(JIRA, "cloud", "demo.atlassian.net", false, ImmutableList.of("ws1"));
+    private static final SourceLimit WIKI = new SourceLimit(WEB, "demo.example", "demo.example", false, ImmutableList.of("ws1"));
+
+    private final ItemsFixture items = new ItemsFixture(GITHUB_COM);
+    private final SourceAccess access = mock(SourceAccess.class);
+    private final HeldSources held = new HeldSources(items.origins, items.links, items.tasks, access);
+    private final AgentTask question = items.saved(task("workspace", "Why do uploads fail?"));
+    private final AgentTask fix = items.saved(task("workspace", "Raise the limit"));
+
+    @Test
+    void whatATaskAndTheOnesBeforeItOpenedGoesNoFurtherThanItMay()
+    {
+        String asked = WorkLink.task(question.id().toString());
+        String fixing = WorkLink.task(fix.id().toString());
+        when(items.tasks.listLive()).thenReturn(ImmutableList.of(question, fix, items.task));
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        when(access.pageRefusal("ws2", "https://wiki.demo.example/a")).thenReturn(Optional.of("closed too"));
+        assertThat(held.refusal("ws2", fix)).isEmpty();
+
+        items.kept.add(link(fixing, CAME_FROM, asked, "task “Why do uploads fail?”"));
+        when(items.origins.of(any(), any())).thenAnswer(call -> call.getArgument(0).equals(fixing) ? ImmutableList.of(items.kept.getFirst()) : ImmutableList.of());
+        // A ticket it could not open told it nothing.
+        items.kept.add(link(asked, NOT_READ, WorkLink.unopened("DEMO-9"), "DEMO-9 no answer"));
+        assertThat(held.refusal("ws2", fix)).isEmpty();
+
+        items.kept.add(link(asked, READ, WorkLink.jira("cloud", "7"), "DEMO-7 Uploads fail"));
+        assertThat(held.refusal("ws2", question)).contains("closed");
+        assertThat(held.refusal("ws2", fix)).contains("closed");
+        assertThat(held.refusal("ws1", fix)).isEmpty();
+        assertThat(held.openTasks(SITE)).containsExactly(question, fix);
+        assertThat(held.openTasks(WIKI)).isEmpty();
+
+        items.kept.removeLast();
+        items.kept.add(link(fixing, NAMED, WorkLink.page("https://wiki.demo.example/a"), "Limits", "https://wiki.demo.example/a"));
+        assertThat(held.refusal("ws2", fix)).contains("closed too");
+        assertThat(held.openTasks(WIKI)).containsExactly(fix);
+    }
+}

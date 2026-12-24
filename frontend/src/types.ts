@@ -1051,6 +1051,9 @@ export type McpServerDto = McpServerConfig & {
   /** A browser sign-in server's client has a saved secret, whose value never comes back. */
   hasClientSecret: boolean;
 };
+/** The repositories that may use one Jira site, by its cloud id, or one website with everything under it. A source without a line is open to all. */
+export type SourceLimitDto = { kind: 'JIRA' | 'WEB'; id: string; host: string; allRepositories: boolean; workspaceIds: string[] };
+export type SourceTaskDto = { taskId: string; workspaceId: string; title: string };
 export type McpLaneState = 'CONNECTED' | 'SIGN_IN_NEEDED' | 'WAITING' | 'FAILED' | 'UNKNOWN';
 /** One agent account and what it found for each server; `unavailable` says why it checked none. */
 export type McpLaneDto = {
@@ -3456,6 +3459,14 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   getMcpServers: (workspaceId?: string) => Promise<McpServerDto[]>;
   saveMcpServer: (id: string | null, input: McpServerInput) => Promise<McpServerDto[]>;
   removeMcpServer: (id: string) => Promise<McpServerDto[]>;
+  /** Fails when the saved list no longer reads: then every source is closed, and no screen may show it as none. */
+  getSourceLimits: () => Promise<SourceLimitDto[]>;
+  saveSourceLimit: (limit: Omit<SourceLimitDto, 'host'>) => Promise<SourceLimitDto[]>;
+  removeSourceLimit: (kind: SourceLimitDto['kind'], id: string) => Promise<SourceLimitDto[]>;
+  /** The open tasks that have something of the source already, which stays in their conversations. */
+  getSourceTasks: (kind: SourceLimitDto['kind'], id: string) => Promise<SourceTaskDto[]>;
+  /** The watched repositories to which the page at this address may not be attached. */
+  getClosedRepositories: (address: string) => Promise<string[]>;
   getMcpLanes: (serverIds?: string[], laneId?: string) => Promise<McpLaneDto[]>;
   /** Starts the agent's own browser sign-in and opens its page. */
   signInMcpServer: (serverId: string, laneId: string) => Promise<void>;

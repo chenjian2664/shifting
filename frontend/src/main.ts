@@ -41,6 +41,7 @@ import { repositoryAvatar, siteLogo } from './repositoryAvatars';
 import { ARTIFACT_NOTICE, REMINDER_NOTICE, reminderNotice } from './notices/contracts';
 import { NoticeHost } from './notices/host';
 import { mcpAuthorizationUrl, mcpLaneId, mcpServerId, parseMcpLanes, parseMcpServers } from './settings/mcpContracts';
+import { parseClosedRepositories, parseSourceLimits, parseSourceTasks } from './settings/sourceLimits';
 import {
   parseSlackCards, parseSlackGroupChannels, parseSlackGroupSettings, slackGroupChange, parseSlackPolished, parseSlackTicketCreated, parseSlackTicketDraft,
   parseSlackView, slackAgentChoice, slackCard, slackFaces, slackId, slackReply, slackSend, slackTeam, slackTicketRequest, slackTs,
@@ -166,6 +167,7 @@ import type {
   ReminderDto,
   RepositoryIssueSnapshotDto,
   RepositorySearchResultDto,
+  SourceLimitDto,
   StartAgentTurnRequest,
   SteerAgentTurnRequest,
   WatchRepositoryCommand,
@@ -1983,6 +1985,18 @@ function registerIpc(): void {
     if (laneId !== undefined) query.set('laneId', mcpLaneId(laneId));
     return backendJson(`${mcpServersUrl(event)}/lanes?${query}`).then(parseMcpLanes);
   });
+  const sourceLimitsUrl = (event: Electron.IpcMainInvokeEvent, path = '', query: Record<string, string> = {}) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) {
+      throw new Error('Repositories can only be chosen from Shifting.');
+    }
+    return `${backendBase()}/api/settings/source-limits${path}?${new URLSearchParams(query)}`;
+  };
+  ipcMain.handle('source-limits:list', event => backendJson(sourceLimitsUrl(event)).then(parseSourceLimits));
+  ipcMain.handle('source-limits:save', (event, limit: Omit<SourceLimitDto, 'host'>) => backendJson(sourceLimitsUrl(event), jsonInit('PUT', limit)).then(parseSourceLimits));
+  ipcMain.handle('source-limits:remove', (event, kind: string, id: string) =>
+    backendJson(sourceLimitsUrl(event, '', { kind, id }), { method: 'DELETE' }).then(parseSourceLimits));
+  ipcMain.handle('source-limits:tasks', (event, kind: string, id: string) => backendJson(sourceLimitsUrl(event, '/tasks', { kind, id })).then(parseSourceTasks));
+  ipcMain.handle('source-limits:closed', (event, address: string) => backendJson(sourceLimitsUrl(event, '/closed', { address })).then(parseClosedRepositories));
   const mcpLaneUrl = (event: Electron.IpcMainInvokeEvent, serverId: string, laneId: string, action: string) =>
     `${mcpServersUrl(event)}/${mcpServerId(serverId)}/lanes/${mcpLaneId(laneId)}/${action}`;
   ipcMain.handle('mcp:sign-in', async (event, serverId: string, laneId: string) => {
