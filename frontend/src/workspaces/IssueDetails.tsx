@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LabelChip, nearestLabelColor, WORK_INPUT_ICONS } from '@shifting/ui/slate';
+import { Failure, LabelChip, nearestLabelColor, WaitButton, WORK_INPUT_ICONS } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { CircleDot, Plus, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -24,7 +24,9 @@ import { closesLine, NumberForm, Tasks, type PullWork } from '../pulls/PullDetai
 import { MetadataPicker, toggleSelection } from '../pulls/PullMetadata';
 import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
 import { usePullRequestBridge } from '../pulls/PullRequestWorkspace';
+import { useKept } from '../settings/saves';
 import type { IssueStandingDto, LinkedIssueDto, RepoLabelDto, RepositoryMetadataDto, RepoUserDto, WorkspaceIssueTypeDto } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import UserAvatar from '../UserAvatar';
 import { GOALS_CHANGED } from '../workitems/changes';
 import type { UnifiedWorkItem, WorkItemContextLink } from '../workitems/contracts';
@@ -38,6 +40,8 @@ export type IssuePerson = { login: string; avatarUrl: string | null };
 /** A work item tied to the issue; `trackedWork` is the tracked work that holds the link, which is the other one where the issue is not tracked itself. */
 type IssueLink = { link: Pick<WorkItemContextLink, 'id' | 'targetId' | 'source' | 'title' | 'status' | 'reference'>; trackedWork: UnifiedWorkItem; targetId: string };
 
+const NO_WORK: { items: UnifiedWorkItem[]; links: IssueLink[] } = { items: [], links: [] };
+
 const repositoryName = (repo: string): string => repo.slice(repo.lastIndexOf('/') + 1);
 const colorOf = (color?: string | null): string => `var(--label-${nearestLabelColor(color)})`;
 
@@ -46,29 +50,29 @@ const ticketOrIssue = (reference: UnifiedWorkItem['reference']): WorkItemContext
 
 /** The issue's own tracked work, the Epic that holds it and the work it is tied to, all from local reads. */
 function useIssueWork(workspaceId: string, repository: string, issue: Issue) {
-  const [read, setRead] = useState<{ items: UnifiedWorkItem[]; links: IssueLink[] }>({ items: [], links: [] });
   const key = `${repository}#${issue.number}`.toLowerCase();
   const identity = issue.epicId;
+  const isOwn = (item: UnifiedWorkItem) => item.work !== null && item.reference?.kind === 'ISSUE' && item.reference.key.toLowerCase() === key;
+  const { value, error, read } = useKept(async (): Promise<{ items: UnifiedWorkItem[]; links: IssueLink[] }> => {
+    const items = await window.bridge.listUnifiedWorkItems(workspaceId, true);
+    const own = items.find(isOwn);
+    const from = own?.work == null || own.work.contextLinks.length === 0 ? [] : await window.bridge.listWorkItemContextLinks(workspaceId, own.work.id);
+    const to = items.flatMap(item => item === own ? [] : (item.work?.contextLinks ?? []).filter(link => link.targetId === own?.id || (identity !== '' && link.targetId === identity))
+      .map(link => ({ link: { id: item.id, targetId: item.id, source: item.source, title: item.title, status: item.status, reference: ticketOrIssue(item.reference) }, trackedWork: item, targetId: link.targetId })));
+    return { items, links: [...own === undefined ? [] : from.map(link => ({ link, trackedWork: own, targetId: link.targetId })), ...to.filter(entry => !from.some(link => link.id === entry.link.id))] };
+  }, `${workspaceId} ${key} ${identity}`);
   useEffect(() => {
-    let live = true;
-    const load = async () => {
-      const items = await window.bridge.listUnifiedWorkItems(workspaceId, true);
-      const own = items.find(item => item.work !== null && item.reference?.kind === 'ISSUE' && item.reference.key.toLowerCase() === key);
-      const from = own?.work == null || own.work.contextLinks.length === 0 ? [] : await window.bridge.listWorkItemContextLinks(workspaceId, own.work.id);
-      const to = items.flatMap(item => item === own ? [] : (item.work?.contextLinks ?? []).filter(link => link.targetId === own?.id || (identity !== '' && link.targetId === identity))
-        .map(link => ({ link: { id: item.id, targetId: item.id, source: item.source, title: item.title, status: item.status, reference: ticketOrIssue(item.reference) }, trackedWork: item, targetId: link.targetId })));
-      if (live) setRead({ items, links: [...own === undefined ? [] : from.map(link => ({ link, trackedWork: own, targetId: link.targetId })), ...to.filter(entry => !from.some(link => link.id === entry.link.id))] });
-    };
-    const changed = (event: Event) => { if ((event as CustomEvent<string>).detail === workspaceId) void load().catch(() => {}); };
-    void load().catch(() => {});
+    const changed = (event: Event) => { if ((event as CustomEvent<string>).detail === workspaceId) void read(); };
     window.addEventListener(GOALS_CHANGED, changed);
-    return () => { live = false; window.removeEventListener(GOALS_CHANGED, changed); };
-  }, [workspaceId, key, identity]);
-  const own = read.items.find(item => item.work !== null && item.reference?.kind === 'ISSUE' && item.reference.key.toLowerCase() === key) ?? null;
-  const epic = own === null ? null : findWorkItem(read.items, { itemId: own.id })?.epic ?? null;
+    return () => window.removeEventListener(GOALS_CHANGED, changed);
+  }, [read, workspaceId]);
+  const { items, links } = value ?? NO_WORK;
+  const own = items.find(isOwn) ?? null;
+  const epic = own === null ? null : findWorkItem(items, { itemId: own.id })?.epic ?? null;
   const epicId = own?.work?.epicId;
-  const progress = epicId == null ? null : summarize({ items: epicWork(read.items.flatMap(item => item.work === null ? [] : [item.work]), epicId) });
-  return { ...read, own, epic, progress };
+  const progress = epicId == null ? null : summarize({ items: epicWork(items.flatMap(item => item.work === null ? [] : [item.work]), epicId) });
+  /** `known` once it was read; until then `error` is why it could not be. */
+  return { known: value !== null, error, read, items, links, own, epic, progress };
 }
 
 /** Who and what an issue is for, each with its picker. One picker is open at a time, and a click in it saves. */
@@ -81,21 +85,26 @@ export function useIssueMetadata({ issue, repository, workspaceId, readOnly, met
   onChange: (assignees: string[], labels: string[]) => Promise<void>;
 }): { assignees: ReactNode; labels: ReactNode } {
   const [open, setOpen] = useState<'assignees' | 'labels' | null>(null);
-  const [users, setUsers] = useState<RepoUserDto[]>([]);
-  const [labels, setLabels] = useState<RepoLabelDto[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Null until they were read. One picker can be opened while the other's are still on their way.
+  const [users, setUsers] = useState<RepoUserDto[] | null>(null);
+  const [labels, setLabels] = useState<RepoLabelDto[] | null>(null);
+  const [failed, setFailed] = useState<{ assignees?: string; labels?: string }>({});
   const [updating, setUpdating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const colors = Object.fromEntries((metadata?.labels ?? []).map(label => [label.name, label.color]));
+  const load = async (kind: 'assignees' | 'labels') => {
+    try {
+      if (kind === 'labels') setLabels(await window.bridge.fetchRepoLabels(repository));
+      else setUsers(await window.bridge.fetchRepoUsers(repository, workspaceId));
+      setFailed(now => ({ ...now, [kind]: undefined }));
+    }
+    catch (failure) { setFailed(now => ({ ...now, [kind]: errorMessage(failure) })); }
+  };
   const toggle = (kind: 'assignees' | 'labels') => {
     setQuery('');
-    setError(null);
+    setFailed({});
     setOpen(current => current === kind ? null : kind);
-    if (loading || (kind === 'labels' ? labels.length > 0 : users.length > 0)) return;
-    setLoading(true);
-    void (kind === 'labels' ? window.bridge.fetchRepoLabels(repository).then(setLabels) : window.bridge.fetchRepoUsers(repository, workspaceId).then(setUsers))
-      .catch(failure => setError(errorMessage(failure))).finally(() => setLoading(false));
+    if ((kind === 'labels' ? labels : users) === null) void load(kind);
   };
   const save = async (nextAssignees: string[], nextLabels: string[]) => {
     setUpdating(true);
@@ -106,26 +115,27 @@ export function useIssueMetadata({ issue, repository, workspaceId, readOnly, met
   const opener = (kind: 'assignees' | 'labels') => ({ disabled: updating, 'aria-expanded': open === kind, 'aria-haspopup': 'listbox' as const, onClick: () => toggle(kind) });
   const search = query.trim().toLowerCase();
   const chosen = new Set(issue.labels.map(label => label.toLowerCase()));
-  const picker = { query, setQuery, loading, updating, onClose: () => setOpen(null) };
-  const failed = (kind: 'assignees' | 'labels') => error !== null && open === kind && <div className="pull-details__error" role="alert">Could not load the choices. {error}</div>;
+  const error = open === null ? undefined : failed[open];
+  const picker = { query, setQuery, loading: (open === 'labels' ? labels : users) === null && error === undefined, updating, onClose: () => setOpen(null) };
+  const people = issueAssigneeOptions(issue.assignees, users ?? []).filter(user => user.login.toLowerCase().includes(search));
+  const unread = (className?: string) => error !== undefined && open !== null
+    && <Failure line className={className} title={open === 'labels' ? 'Couldn’t load the labels' : 'Couldn’t load the people'} why={error} onRetry={() => load(open)} />;
   return {
     assignees: <div className="pull-details__picker">
       <DetailSection title="Assignees" tools={!readOnly && <DetailTool label="Add assignees" icon={Plus} {...opener('assignees')} />}>
         {issue.assignees.length === 0 && <DetailNone />}
         {issue.assignees.map(login => <div key={login} className="pull-details__row"><Avatar login={login} size={20} /><span className="pull-details__name">{login}</span></div>)}
-        {failed('assignees')}
       </DetailSection>
-      {open === 'assignees' && <MetadataPicker {...picker} ariaLabel="assignees" placeholder="Search users..." loadingText="Loading repository users…" emptyText="No users found"
-        options={issueAssigneeOptions(issue.assignees, users).filter(user => user.login.toLowerCase().includes(search))}
+      {open === 'assignees' && <MetadataPicker {...picker} ariaLabel="assignees" placeholder="Search users..." loadingText="Loading repository users…" emptyText={unread('p-0') || 'No users found'}
+        options={people} footer={people.length > 0 && unread()}
         onToggle={option => { void save(toggleSelection(issue.assignees, option.key), issue.labels); }} />}
     </div>,
     labels: <div className="pull-details__picker">
       <DetailSection title="Labels" tools={!readOnly && <DetailTool label="Add labels" icon={Plus} {...opener('labels')} />}>
         {issue.labels.length === 0 ? <DetailNone /> : <div className="pull-details__labels">{issue.labels.map(label => <LabelChip key={label} size="sm" color={nearestLabelColor(colors[label])}>{label}</LabelChip>)}</div>}
-        {failed('labels')}
       </DetailSection>
-      {open === 'labels' && <MetadataPicker {...picker} ariaLabel="labels" placeholder="Search labels..." loadingText="Loading repository labels…" emptyText="No labels found"
-        options={labels.filter(label => label.name.toLowerCase().includes(search)).map(label => ({ key: label.name, label: label.name, color: colorOf(label.color), selected: chosen.has(label.name.toLowerCase()) }))}
+      {open === 'labels' && <MetadataPicker {...picker} ariaLabel="labels" placeholder="Search labels..." loadingText="Loading repository labels…" emptyText={unread('p-0') || 'No labels found'}
+        options={(labels ?? []).filter(label => label.name.toLowerCase().includes(search)).map(label => ({ key: label.name, label: label.name, color: colorOf(label.color), selected: chosen.has(label.name.toLowerCase()) }))}
         onToggle={option => { void save(issue.assignees, toggleSelection(issue.labels, option.key)); }} />}
     </div>,
   };
@@ -163,7 +173,7 @@ export default function IssueDetails({ issue, repository, workspaceId, readOnly,
     <DetailSection title="Properties">
       <dl className="pull-details__props">
         {!readOnly && <><dt>Type</dt><dd><IssueTypeSelect issueType={issueType} onChange={onTypeChange} /></dd></>}
-        <dt>Milestone</dt><dd>{standing?.milestone ?? <span className="pull-details__none">None</span>}</dd>
+        <dt>Milestone</dt><dd>{standing?.milestone ?? <span className="pull-details__none">{standing === null ? UNKNOWN : 'None'}</span>}</dd>
         {tied.epic !== null && <><dt>Epic</dt><dd><button type="button" className="pull-details__value" title={`Open Epic: ${tied.epic.title}`} onClick={() => {
           const link = tied.epic === null ? null : epicLink(workspaceId, tied.epic);
           if (link !== null) zoomReference(link.target);
@@ -192,20 +202,13 @@ function LinkedWorkItems({ tied, issue, workspaceId, repository, standing }: {
   standing: IssueStandingDto | null;
 }) {
   const [adding, setAdding] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAsyncAction();
   const children = standing?.children ?? [];
-  const change = async (write: () => Promise<unknown>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await write();
-      setAdding(false);
-      window.dispatchEvent(new CustomEvent(GOALS_CHANGED, { detail: workspaceId }));
-    }
-    catch (failure) { setError(errorMessage(failure)); }
-    finally { setBusy(false); }
-  };
+  const change = (write: () => Promise<unknown>) => run(async () => {
+    await write();
+    setAdding(false);
+    window.dispatchEvent(new CustomEvent(GOALS_CHANGED, { detail: workspaceId }));
+  });
   // A link is held by tracked work: the issue's own, or the other item's while the issue has none.
   const link = (item: UnifiedWorkItem) => change(async () => {
     const [on, target] = tied.own?.work != null ? [tied.own.work, item.id] : [item.work, issue.epicId];
@@ -226,9 +229,11 @@ function LinkedWorkItems({ tied, issue, workspaceId, repository, standing }: {
           <SourceMark source={entry.link.source} />
           <span className="pull-details__name">{entry.link.title}<small>{entry.link.reference?.label ?? 'Local work item'} · {entry.link.status}</small></span>
         </button>
-        <button type="button" className="pull-details__again" disabled={busy} title="Unlink (Shifting only)" aria-label={`Unlink ${entry.link.title}`} onClick={() => { void unlink(entry); }}><X aria-hidden="true" /></button>
+        <WaitButton variant="ghost" size="icon-xs" className="pull-details__again disabled:opacity-0" title="Unlink (Shifting only)" aria-label={`Unlink ${entry.link.title}`} busy={busy}
+          onClick={() => unlink(entry)}><X className="size-3.5" aria-hidden="true" /></WaitButton>
       </div>)}
-      {children.length === 0 && tied.links.length === 0 && <DetailNone />}
+      {!tied.known && tied.error !== null ? <Failure line className="px-0" title="Couldn’t load linked work" why={tied.error} onRetry={tied.read} />
+        : children.length === 0 && tied.links.length === 0 && <DetailNone>{standing === null || !tied.known ? UNKNOWN : 'None'}</DetailNone>}
       {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
     </DetailSection>
     {adding && <WorkItemPicker tied={tied} workspaceId={workspaceId} busy={busy} onClose={() => setAdding(false)} onPick={item => { void link(item); }} />}
@@ -243,25 +248,21 @@ function SourceMark({ source }: { source: UnifiedWorkItem['source'] }) {
 
 function WorkItemPicker({ tied, workspaceId, busy, onClose, onPick }: { tied: ReturnType<typeof useIssueWork>; workspaceId: string; busy: boolean; onClose: () => void; onPick: (item: UnifiedWorkItem) => void }) {
   const [query, setQuery] = useState('');
-  const [every, setEvery] = useState<UnifiedWorkItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const tracked = tied.own !== null;
-  useEffect(() => {
-    if (!tracked) return;
-    let live = true;
-    void window.bridge.listUnifiedWorkItems(workspaceId).then(items => { if (live) setEvery(items); }, failure => { if (live) setError(errorMessage(failure)); });
-    return () => { live = false; };
-  }, [tracked, workspaceId]);
+  const every = useKept(() => window.bridge.listUnifiedWorkItems(workspaceId), tracked);
+  // Until the issue is tracked itself, only tracked work can hold the link.
+  const from = tracked ? { known: every.value !== null, items: every.value ?? [], error: every.error, read: every.read } : tied;
   const linked = new Set([tied.own?.id, ...tied.links.map(entry => entry.link.id)]);
   const search = query.trim().toLowerCase();
-  // Until the issue is tracked itself, only tracked work can hold the link.
-  const choices = (tracked ? every ?? [] : tied.items).filter(item => !linked.has(item.id) && `${item.title} ${item.reference?.label ?? ''}`.toLowerCase().includes(search));
-  return <MetadataPicker ariaLabel="work items" placeholder="Search work items..." query={query} setQuery={setQuery} loading={tracked && every === null} updating={busy}
-    loadingText={error ?? 'Loading work items…'} emptyText="No other work item matches" onClose={onClose}
+  const choices = from.items.filter(item => !linked.has(item.id) && `${item.title} ${item.reference?.label ?? ''}`.toLowerCase().includes(search));
+  return <MetadataPicker ariaLabel="work items" placeholder="Search work items..." query={query} setQuery={setQuery} loading={!from.known && from.error === null} updating={busy}
+    loadingText="Loading work items…" emptyText={!from.known ? <Failure line className="p-0" title="Couldn’t load the work items" why={from.error} onRetry={from.read} /> : 'No other work item matches'} onClose={onClose}
     options={choices.slice(0, 50).map(item => ({ key: item.id, label: item.title, hint: [item.reference?.label, item.status].filter(Boolean).join(' · '), icon: <SourceMark source={item.source} />, selected: false }))}
     onToggle={option => { const item = choices.find(candidate => candidate.id === option.key); if (item) onPick(item); }} />;
 }
 
+/** Said of what only the issue's details can tell, until they are read. */
+const UNKNOWN = 'Not loaded yet';
 const CLOSING = { draft: 'closes this issue', open: 'closes this issue', merged: 'closed this issue', closed: 'closed, not merged' } as const;
 
 /** The pull requests that close the issue when they merge, then those its tracked work names. `children` are links of another kind under the same `title`. */
@@ -303,7 +304,7 @@ export function LinkedPullRequests({ issue, repository, workspaceId, standing, o
         <span className="pull-details__name">{item.title}<small>{repositoryName(repo)} #{number} · {item.status}</small></span>
       </button>;
     })}
-    {closing.length + named.length === 0 && !children && !adding && <DetailNone />}
+    {closing.length + named.length === 0 && !children && !adding && <DetailNone>{standing === null ? UNKNOWN : 'None'}</DetailNone>}
     {adding && <NumberForm label="Pull request number" placeholder="Pull request number, such as 123" title={`Adds “Closes #${issue.number}” to its description`} onLink={link} onClose={() => setAdding(false)} />}
   </DetailSection>;
 }
@@ -320,7 +321,7 @@ function IssueTypeSelect({ issueType, onChange }: { issueType: WorkspaceIssueTyp
   };
   return <span className="issue-type" data-type={current.toLowerCase() || undefined}>
     <select aria-label="Issue type" value={current} disabled={!issueType || updating} onChange={event => { void update(event.target.value); }}>
-      <option value="">{issueType ? 'None' : 'Loading…'}</option>
+      <option value="">{issueType ? 'None' : UNKNOWN}</option>
       {options.map(type => <option value={type} key={type}>{type}</option>)}
     </select>
   </span>;

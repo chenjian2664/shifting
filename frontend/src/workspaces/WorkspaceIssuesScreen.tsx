@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading, Prose, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Prose, Spinner } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
 import { CodeXml, ExternalLink, Flag, Link, ListChecks, Maximize2, Pin, PinOff, RefreshCw } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -63,7 +63,7 @@ import IssueDetails, { IssueChips, openLinkedIssue, type IssuePerson } from './I
 import { EpicBadge, type Issue } from './IssueRow';
 import { CLOSED_STATUS, IssueMark, IssueStatus, statusCloses, storedStatus } from './IssueStatus';
 import { useUnmarkEpic } from './useUnmarkEpic';
-import { copied } from '../said';
+import { copied, say } from '../said';
 
 const PAGE_SIZE = 50;
 
@@ -144,14 +144,14 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     return previewedIssue(preview, number, loadHandled()[issueAttentionKey(repository, number, workspaceId)]?.snoozedItem?.commentCount);
   }, [repository, workspaceId]);
 
-  const refreshPreview = async (number: number) => {
-    setDetailLoading(true); setDetailError(null);
+  const refreshPreview = async (number: number, onFailed: (why: string) => void) => {
+    setDetailLoading(true);
     try {
       const issue = await readPreview(number);
       setPreviewIssue(current => current?.number === number ? issue : current);
       setClosedIssueId(issue.state.toLowerCase() === 'closed' ? issue.id : null);
     }
-    catch (failure) { setDetailError(errorMessage(failure)); }
+    catch (failure) { onFailed(errorMessage(failure)); }
     finally { setDetailLoading(false); }
   };
 
@@ -170,13 +170,13 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       : null);
   }, []);
 
-  const loadDetail = useCallback(async (issueNumber: number, refresh = false): Promise<WorkspaceIssueDetailDto | null> => {
+  const loadDetail = useCallback(async (issueNumber: number, refresh = false, onFailed: (why: string) => void = setDetailError): Promise<WorkspaceIssueDetailDto | null> => {
     const request = ++detailRequest.current;
     setDetailLoading(true);
-    setDetailError(null);
     try {
       const detail = await loadWorkspaceIssueDetail(window.bridge, workspaceId, issueNumber, refresh);
       if (request === detailRequest.current) {
+        setDetailError(null);
         setTimeline(detail.timeline);
         setIssueType({ current: detail.currentType, available: detail.availableTypes });
         setStanding(detail.standing);
@@ -186,7 +186,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     }
     catch (failure) {
       if (request === detailRequest.current) {
-        setDetailError(errorMessage(failure));
+        onFailed(errorMessage(failure));
       }
     }
     finally {
@@ -294,6 +294,30 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
 
   useKeyboardIn(overlayRef, overlay);
 
+  /** Shows the issue that was asked for: from the stored page, else read alone, else from its server. */
+  const openIssue = useCallback(async (number: number, stored: RepositoryIssueSnapshotDto | null): Promise<void> => {
+    openedInitialIssue.current = number;
+    const local = stored?.issues.find(issue => issue.number === number);
+    if (local) {
+      setSelectedId(local.id);
+      return;
+    }
+    // Only another issue makes this read stale: a newer page re-runs the effect without reading again.
+    const cancelled = () => openedInitialIssue.current !== number;
+    try {
+      const issue = await window.bridge.fetchWorkspaceIssue(workspaceId, number).catch((): null => null);
+      const preview = issue === null ? await readPreview(number) : null;
+      if (cancelled()) return;
+      if (preview !== null) {
+        setPreviewIssue(preview);
+        setClosedIssueId(preview.state.toLowerCase() === 'closed' ? preview.id : null);
+      }
+      if (issue !== null) setSnapshot(current => current && { ...current, issues: [issue, ...current.issues.filter(candidate => candidate.id !== issue.id)] });
+      setSelectedId((issue ?? preview)?.id ?? null);
+    }
+    catch (failure) { if (!cancelled()) setError(errorMessage(failure)); }
+  }, [workspaceId, readPreview]);
+
   const loadedWorkspace = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -323,34 +347,18 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
 
   useEffect(() => {
     if (initialIssueNumber === null || loading || openedInitialIssue.current === initialIssueNumber) return;
-    openedInitialIssue.current = initialIssueNumber;
-    const local = snapshot?.issues.find(issue => issue.number === initialIssueNumber);
-    if (local) {
-      setSelectedId(local.id);
-      return;
-    }
-    // Only another issue makes this read stale: a newer page re-runs the effect without reading again.
-    const cancelled = () => openedInitialIssue.current !== initialIssueNumber;
-    void window.bridge.fetchWorkspaceIssue(workspaceId, initialIssueNumber)
-      .catch((): null => null)
-      .then(issue => issue ?? readPreview(initialIssueNumber))
-      // Named, so the preview's state survives: a cached issue and a preview of one would otherwise collapse into the cached type.
-      .then((issue: Issue | (Issue & { state: string })) => {
-        if (cancelled()) return;
-        if ('state' in issue) {
-          setPreviewIssue(issue);
-          setClosedIssueId(issue.state.toLowerCase() === 'closed' ? issue.id : null);
-        }
-        else setSnapshot(current => current ? {
-          ...current,
-          issues: [issue, ...current.issues.filter(candidate => candidate.id !== issue.id)],
-        } : current);
-        setSelectedId(issue.id);
-      })
-      .catch(failure => {
-        if (!cancelled()) setError(errorMessage(failure));
-      });
-  }, [initialIssueNumber, loading, snapshot, workspaceId, readPreview]);
+    // Why another issue could not be read says nothing of this one, unless it was the page that holds them.
+    if (snapshot !== null) setError(null);
+    void openIssue(initialIssueNumber, snapshot);
+  }, [initialIssueNumber, loading, snapshot, openIssue]);
+
+  /** Reads the issue that could not be opened once more, and first the page it may be on where that failed too. */
+  const tryAgain = async () => {
+    if (initialIssueNumber === null) return;
+    const stored = snapshot ?? await window.bridge.fetchWorkspaceIssues(workspaceId, 0, PAGE_SIZE).catch((): null => null);
+    if (stored !== null && snapshot === null) { apply(stored); loadedWorkspace.current = workspaceId; }
+    await openIssue(initialIssueNumber, stored);
+  };
 
   const selected = snapshot?.issues.find(issue => issue.id === selectedId) ?? (previewIssue?.id === selectedId ? previewIssue : null);
   // An Epic's issue has its Work tab wherever it opens.
@@ -376,6 +384,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       setTimeline([]);
       setIssueType(null);
       setStanding(null);
+      setDetailError(null);
       setMutationError(null);
     }
     shownDetail.current = detailKey;
@@ -411,16 +420,19 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     workspaceId,
   });
 
-  const refreshSelected = () => {
-    if (selected === null) return;
-    if (selected === previewIssue) void refreshPreview(selected.number);
-    void loadDetail(selected.number, true);
+  /** Answers null or why it could not be read, which the header says. An issue whose details were never read goes on saying so itself. */
+  const refreshSelected = async (): Promise<string | null> => {
+    if (selected === null) return null;
+    let failed: string | null = null;
+    const onFailed = (why: string) => { failed = why; if (detailError !== null) setDetailError(why); };
+    await Promise.all([selected === previewIssue ? refreshPreview(selected.number, onFailed) : null, loadDetail(selected.number, true, onFailed)]);
+    return failed;
   };
   const seenSync = useRef(synced);
   useEffect(() => {
     if (seenSync.current === synced) return;
     seenSync.current = synced;
-    refreshSelected();
+    void refreshSelected();
   });
   const visit = useAttentionVisit(selected === null ? null : {
     ...issueAttentionItem(selected, repository, workspaceId),
@@ -456,7 +468,8 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       // Start took its button, and the details that list it are put away.
       ...link !== null && canStart && !details.shown && !inTab ? [{ id: 'task', label: 'Open the last task', icon: <ListChecks aria-hidden="true" />, hint: '', run: showTask }] : [],
       ...readOnly ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', disabled: changingEpic !== null, run: () => { void toggleEpic(issue); } }],
-      { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: detailLoading ? 'Refreshing…' : '', disabled: detailLoading, run: refreshSelected },
+      { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: detailLoading ? 'Refreshing…' : '', disabled: detailLoading,
+        run: () => { void refreshSelected().then(why => { if (why !== null) say(`Couldn’t refresh. ${why}`); }); } },
     ].map(choice => ({ ...choice, section: 'Issue' as const }));
     const mark = <IssueMark status={status} />;
     const parent = standing?.parent ?? null;
@@ -507,9 +520,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       {selected === null && (
         <section key="detail" className={`pull-detail issues-detail${overlay ? ` ${zoom.cardClass}` : ''}`}>
           <div className="pull-detail__body">
-            {error
-              ? <div className="pull-detail__error" role="alert">{error}</div>
-              : <Loading>Loading…</Loading>}
+            {error !== null ? <Failure title="Couldn’t load this issue" why={error} onRetry={tryAgain} /> : <Loading>Loading…</Loading>}
           </div>
         </section>
       )}
@@ -517,11 +528,8 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       {selected && (
         <section key="detail" className={`pull-detail issues-detail${overlay ? ` ${zoom.cardClass}` : ''}`} onScrollCapture={onScrollCapture}>
           {header(selected)}
-          {detailError && !workShown && (
-            <div className="pull-detail__error" role="alert">
-              Could not load issue details. {detailError}
-            </div>
-          )}
+          {/* A later read that fails leaves what is there alone. */}
+          {detailError !== null && issueType === null && !workShown && <Failure line title="Couldn’t load the issue’s details" why={detailError} onRetry={refreshSelected} />}
           {mutationError && !workShown && <div className="pull-detail__error" role="alert">Could not update issue. {mutationError}</div>}
           {workShown && <div className="pull-detail__body">
             <EpicWork epic={epic} workspaceId={workspaceId} repository={repository} work={work} onShowSource={() => setWorkFor(null)} />

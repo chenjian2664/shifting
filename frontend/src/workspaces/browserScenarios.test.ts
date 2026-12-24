@@ -58,6 +58,11 @@ testBrowserScenarios([
     },
   },
   {
+    name: 'says what an issue page could not read, calls nothing missing before it was read, and reads it again',
+    expected: 4, timeout: 30_000,
+    fixture: { prefix: 'shifting-issue-unread-', entry: 'src/workspaces/fixtures/issueUnreadBrowser.tsx', global: 'IssueUnreadTests', styles: true, width: 1280, height: 900 },
+  },
+  {
     name: 'calls no workspace list empty before it was read, waits where it was asked, and tries again after a failure',
     expected: 3, timeout: 30_000,
     fixture: { prefix: 'shifting-workspaces-read-', entry: 'src/workspaces/fixtures/workspacesReadBrowser.tsx', global: 'WorkspacesReadTests', styles: true },

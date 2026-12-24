@@ -11,9 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
+import { Failure } from '@shifting/ui/slate';
 import StatusMenu, { type StatusChoice, type StatusTone } from '../StatusMenu';
-import { errorMessage } from '../errorMessage';
+import { useSearch } from '../useSearch';
 import { MetadataPicker } from '../pulls/PullMetadata';
 import type { IssueStandingDto, IssueStatusDto } from '../types';
 
@@ -64,21 +65,12 @@ export function IssueStatus({ status, standing, workspaceId, number, busy, onCha
 
 /** Which issue a duplicate repeats: an open one of the repository by its title, or any by its number. */
 function RepeatedIssue({ workspaceId, number, onClose, onPick }: { workspaceId: string; number: number; onClose: () => void; onPick: (original: number) => void }) {
-  const [query, setQuery] = useState('');
-  const [found, setFound] = useState<{ number: number; title: string }[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { query, setQuery, found, searching, error, again } = useSearch(useCallback((words: string) =>
+    window.bridge.fetchWorkspaceIssues(workspaceId, 0, 20, words.trim() === '' ? undefined : { q: words.trim() }), [workspaceId]));
   const typed = Number(/^#?(\d+)$/.exec(query.trim())?.[1] ?? 0);
-  useEffect(() => {
-    let live = true;
-    const timer = window.setTimeout(() => {
-      void window.bridge.fetchWorkspaceIssues(workspaceId, 0, 20, query.trim() === '' ? undefined : { q: query.trim() })
-        .then(page => { if (live) { setFound(page.issues); setError(null); } }, failure => { if (live) setError(errorMessage(failure)); });
-    }, 200);
-    return () => { live = false; window.clearTimeout(timer); };
-  }, [workspaceId, query]);
-  const listed = (found ?? []).filter(issue => issue.number !== number);
+  const listed = (found?.issues ?? []).filter(issue => issue.number !== number);
   const named = typed > 0 && typed !== number && !listed.some(issue => issue.number === typed) ? [{ number: typed, title: `Issue #${typed}` }] : [];
-  return <MetadataPicker ariaLabel="issues this repeats" placeholder="Duplicate of: title or #number" query={query} setQuery={setQuery} loading={found === null} updating={false}
-    loadingText={error ?? 'Reading issues…'} emptyText="No open issue matches. Type its number." onClose={onClose} onToggle={option => onPick(Number(option.key))}
+  return <MetadataPicker ariaLabel="issues this repeats" placeholder="Duplicate of: title or #number" query={query} setQuery={setQuery} loading={searching && error === null} updating={false}
+    loadingText="Reading issues…" emptyText={error === null ? 'No open issue matches. Type its number.' : <Failure line className="p-0" title="Couldn’t load the open issues" why={error} onRetry={again} />} onClose={onClose} onToggle={option => onPick(Number(option.key))}
     options={[...named, ...listed].map(issue => ({ key: String(issue.number), label: issue.title, hint: `#${issue.number}`, icon: <IssueMark status={OPEN_STATUS} />, selected: false }))} />;
 }
