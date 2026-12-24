@@ -152,14 +152,6 @@
   --divider-width: 0.5px;
   --left-nav-group-padding: 0 var(--left-nav-group-inset);
   --left-nav-group-gap: 1px;
-
-  /* Motion */
-  --motion-fast: 80ms ease-out;
-  --motion-base: 140ms ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root { --motion-fast: 0s; --motion-base: 0s; }
 }
 
 html {
@@ -1075,7 +1067,7 @@ samp {
 input, textarea, select { accent-color: var(--primary); }
 
 /* Class layout rules must not reveal a closed native dialog. */
-dialog:not([open]) { display: none; }
+dialog:not([open], [data-leaving]) { display: none; }
 
 /* The app's shared fields, as Slate draws its Input, Textarea and Select. */
 :root :is(.sh-input, .setw-input, .jira-field, .modal__search, .onboarding__input, .mem-select) {

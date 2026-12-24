@@ -1,0 +1,87 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+const TURN: KeyframeAnimationOptions = { duration: 140, easing: 'cubic-bezier(.2, .8, .2, 1)' };
+const isSoft = (node: Node): node is HTMLElement => node instanceof HTMLElement && node.dataset.soft !== undefined;
+/** The soft elements a removed or added node stands for: itself, or what a wrapper that draws nothing holds. */
+const softOf = (node: Node): HTMLElement[] => isSoft(node) ? [node] : node instanceof HTMLElement && node.style.display === 'contents' ? [...node.children].flatMap(softOf) : [];
+const sameKind = (one: HTMLElement, other: HTMLElement): boolean => one.dataset.soft === other.dataset.soft && one.classList[0] === other.classList[0];
+const leaving = (like: HTMLElement): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-soft][data-leaving]')].filter(old => sameKind(old, like));
+/** What moves: the sheet on its overlay, or the element itself. */
+const moving = (node: HTMLElement): Element => node.dataset.soft === 'sheet' ? node.firstElementChild ?? node : node;
+
+/**
+ * What React takes off the page leaves softly. An element with `data-soft` that was just removed goes back where it was as a picture of
+ * itself, out of reach of the pointer, the keyboard and screen readers, plays its way out (css/motion.css) and is gone. The part it was
+ * drawn by has already let go of it, so nothing waits for the motion. Opened again meanwhile, the new one turns round from where it is.
+ */
+export function watchSoft(): () => void {
+  // A node put back on the page starts at the top of what it scrolled.
+  const scrolled = new WeakMap<Element, [number, number]>();
+  const onScroll = ({ target }: Event) => { if (target instanceof Element && target.closest('[data-soft]') !== null) scrolled.set(target, [target.scrollLeft, target.scrollTop]); };
+
+  const leave = (node: HTMLElement, parent: Node, before: Node | null) => {
+    if (!parent.isConnected) return;
+    const places = [node, ...node.querySelectorAll('*')].flatMap(each => { const place = scrolled.get(each); return place === undefined ? [] : [[each, place] as const]; });
+    node.inert = true;
+    node.dataset.leaving = '';
+    delete node.dataset.turned;
+    node.ariaHidden = 'true';
+    node.ariaModal = null;
+    parent.insertBefore(node, before?.parentNode === parent ? before : null);
+    // The top layer keeps a dialog over what it covered, wherever in the page it is drawn.
+    if (node instanceof HTMLDialogElement) { node.popover = 'manual'; node.showPopover(); }
+    for (const [each, [left, top]] of places) { each.scrollLeft = left; each.scrollTop = top; }
+    const way = node.getAnimations({ subtree: true }).filter(each => each.effect?.getComputedTiming().iterations !== Infinity);
+    void Promise.allSettled(way.map(each => each.finished)).then(() => node.remove());
+  };
+
+  const turnRound = (old: HTMLElement, fresh: HTMLElement) => {
+    const { translate, transform } = getComputedStyle(moving(old)), opacity = Math.min(Number(getComputedStyle(moving(old)).opacity), Number(getComputedStyle(old).opacity));
+    const travels = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    fresh.dataset.turned = '';
+    moving(fresh).animate([{ opacity, ...travels ? { translate, transform } : {} }, {}], TURN);
+    if (moving(fresh) !== fresh) fresh.animate([{ backgroundColor: getComputedStyle(old).backgroundColor }, {}], TURN);
+  };
+
+  const changes = new MutationObserver(records => {
+    const gone: [HTMLElement, Node, Node | null][] = [];
+    for (const { target, addedNodes, removedNodes, nextSibling } of records) {
+      for (const fresh of [...addedNodes].flatMap(softOf)) {
+        if (fresh.dataset.leaving !== undefined) continue;
+        const [old, ...others] = leaving(fresh);
+        if (old !== undefined) turnRound(old, fresh);
+        [old, ...others].forEach(each => each?.remove());
+      }
+      for (const node of [...removedNodes].flatMap(softOf)) if (node.dataset.leaving === undefined) gone.push([node, target, nextSibling]);
+    }
+    // One that only moved, or that another of its kind has replaced, has nothing to leave.
+    for (const [node, parent, before] of gone) {
+      const replaced = [...document.querySelectorAll<HTMLElement>('[data-soft]:not([data-leaving])')].some(each => sameKind(each, node));
+      if (!node.isConnected && !replaced) leave(node, parent, before);
+    }
+  });
+  document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  changes.observe(document.body, { childList: true, subtree: true });
+  return () => { document.removeEventListener('scroll', onScroll, { capture: true }); changes.disconnect(); };
+}
+
+/** Says on the page whether the last press was a key or the pointer: what a key opens or moves is there at once. */
+export function watchHands(): () => void {
+  const by = (hand: string) => () => { document.documentElement.dataset.by = hand; };
+  const keys = by('keys'), pointer = by('pointer');
+  window.addEventListener('keydown', keys, true);
+  window.addEventListener('pointerdown', pointer, true);
+  return () => { window.removeEventListener('keydown', keys, true); window.removeEventListener('pointerdown', pointer, true); };
+}

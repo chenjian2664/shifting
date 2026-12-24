@@ -1,0 +1,58 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* How things come and go. What arrives is solid within a third of its way, so its words never lie over the page's; the rest only settles. */
+@keyframes arrive { from { opacity: 0; transform: translateY(-6px) scale(0.98); } 36% { opacity: 1; } }
+@keyframes arrive-up { from { opacity: 0; transform: translateY(6px) scale(0.98); } 36% { opacity: 1; } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes leave { to { opacity: 0; } }
+@keyframes leave-down { to { opacity: 0; transform: translateY(4px); } }
+@keyframes from-right { from { translate: 100% 0; } }
+@keyframes to-right { to { translate: 100% 0; } }
+@keyframes scrim-in { from { background-color: transparent; } }
+@keyframes scrim-out { to { background-color: transparent; } }
+/* A check's drawing starts at its long end; a hand starts at the short one. */
+@keyframes tick-in { from { stroke-dasharray: 24; stroke-dashoffset: -24; } to { stroke-dasharray: 24; stroke-dashoffset: 0; } }
+
+/* What opens says what it is with data-soft, and which corner it hangs from with data-from. soft.ts keeps its picture for the way out. */
+[data-soft][data-leaving] { pointer-events: none; }
+:is([data-soft='menu'], [data-soft='popover']) { transform-origin: top left; animation: arrive var(--motion-base); }
+:is([data-soft='menu'], [data-soft='popover'])[data-from='top right'] { transform-origin: top right; }
+:is([data-soft='menu'], [data-soft='popover'])[data-from^='bottom'] { transform-origin: bottom left; animation-name: arrive-up; }
+:is([data-soft='menu'], [data-soft='popover'])[data-from='bottom right'] { transform-origin: bottom right; }
+/* A menu a key opened stands there at once. */
+:root[data-by='keys'] [data-soft='menu'] { animation: none; }
+[data-soft='toast'], dialog[data-soft='dialog'] { animation: arrive-up var(--motion-base); }
+dialog[data-soft='dialog']::backdrop { animation: appear var(--fade-in); }
+/* A sheet comes from the window's edge and goes back there, solid all the way. Its overlay grows no scroll bar while it is half way out. */
+dialog[data-soft='sheet'] { overflow: clip; animation: scrim-in var(--fade-in); }
+dialog[data-soft='sheet'] > * { animation: from-right var(--motion-move); }
+
+:is([data-soft='menu'], [data-soft='popover'])[data-leaving] { animation: leave var(--fade-out) both; }
+[data-soft='toast'][data-leaving] { animation: leave-down 100ms ease-out both; }
+dialog[data-soft='dialog'][data-leaving] { animation: leave 100ms ease-out both; }
+dialog[data-soft='dialog'][data-leaving]::backdrop { background: var(--scrim); animation: leave 100ms ease-out both; }
+dialog[data-soft='sheet'][data-leaving] { animation: scrim-out 160ms ease-out both; }
+dialog[data-soft='sheet'][data-leaving] > * { animation: to-right 160ms cubic-bezier(0.36, 0.2, 0.7, 1) both; }
+/* Opened again on the way out: soft.ts turns it round from where it was. */
+[data-soft][data-turned], dialog[data-soft='sheet'][data-turned] > * { animation: none; }
+/* A dialog's picture is closed as far as the browser knows, so its own layout shows it, or this. */
+:where(dialog[data-leaving]) { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-soft]:not([data-turned], [data-leaving]) { animation: appear var(--fade-in); }
+  dialog[data-soft='sheet']:not([data-turned]) > * { animation: appear var(--fade-in); }
+  [data-soft][data-leaving], dialog[data-soft='sheet'][data-leaving] > * { animation: leave var(--fade-out) both; }
+  :root[data-by='keys'] [data-soft='menu']:not([data-leaving]) { animation: none; }
+}

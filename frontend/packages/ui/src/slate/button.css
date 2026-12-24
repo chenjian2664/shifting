@@ -1,0 +1,31 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Hover, then the press, as one layer over whatever fill the button has, so one that floats over the page stays solid. The layer itself is
+   drawn in the app's tailwind.css, below Slate's utilities. */
+@property --button-layer { syntax: '<color>'; inherits: false; initial-value: transparent; }
+[data-slot='button']:is([data-variant='outline'], [data-variant='ghost'], [data-variant='secondary']):hover:not(:disabled, [aria-disabled='true']) { --button-layer: var(--hover); }
+[data-slot='button']:is([data-variant='outline'], [data-variant='ghost'], [data-variant='secondary']):active:not(:disabled, [aria-disabled='true']) { --button-layer: var(--press); }
+[data-slot='button']:is([data-variant='default'], [data-variant='destructive']):active:not(:disabled, [aria-disabled='true']) { --button-layer: color-mix(in oklab, currentColor 22%, transparent); }
+
+/* Waiting: the same box, its words given way to the spinner, or to a check. */
+.slate-wait { position: relative; }
+.slate-wait__label { display: inline-flex; align-items: center; justify-content: center; gap: inherit; transition: opacity var(--fade-out); }
+.slate-wait__label > svg { display: block; flex-shrink: 0; }
+.slate-wait__mark { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity var(--fade-out); pointer-events: none; }
+.slate-wait:is([data-shows='spinner'], [data-shows='check']) > .slate-wait__label { opacity: 0; }
+.slate-wait:is([data-shows='spinner'], [data-shows='check']) > .slate-wait__mark { opacity: 1; }
+.slate-wait[data-shows='check'] .lucide-check > path { animation: tick-in 180ms ease-out both; }
+.slate-wait[aria-busy='true'] { cursor: progress; }
+@media (prefers-reduced-motion: reduce) { .slate-wait[data-shows='check'] .lucide-check > path { animation: none; } }

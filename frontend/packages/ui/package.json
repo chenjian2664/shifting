@@ -11,6 +11,7 @@
     "./relativeTime": "./dist/relativeTime.js",
     "./CopyLinkButton": "./dist/CopyLinkButton.js",
     "./usePopoverDismiss": "./dist/usePopoverDismiss.js",
+    "./soft": "./dist/soft.js",
     "./cards": "./dist/cards.js",
     "./cards.css": "./dist/cards.css",
     "./slate": "./dist/slate/index.js"
@@ -40,6 +41,9 @@
       ],
       "slate": [
         "dist/slate/index.d.ts"
+      ],
+      "soft": [
+        "dist/soft.d.ts"
       ]
     }
   },

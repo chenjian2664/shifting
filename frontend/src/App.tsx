@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { watchHands, watchSoft } from '@shifting/ui/soft';
 import AppSidebar, { WindowBar, type AppPage } from './AppSidebar';
 import AssistantPage from './assistant/AssistantPage';
 import AskBar, { focusAskBar } from './assistant/AskBar';
@@ -151,6 +152,8 @@ function composer(selector: string): HTMLTextAreaElement | undefined {
 }
 
 export default function App() {
+  useEffect(watchHands, []);
+  useEffect(watchSoft, []);
   return <AgentAvailabilityProvider><SmallCards><AppContent /></SmallCards></AgentAvailabilityProvider>;
 }
 

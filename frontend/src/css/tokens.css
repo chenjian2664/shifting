@@ -102,6 +102,9 @@
   --sidebar-foreground: light-dark(oklch(0.141 0.005 285.823), oklch(0.985 0 0));
   --sidebar-accent: light-dark(oklch(0.967 0.001 286.375), oklch(0.274 0.006 286.033));
   --selection-fill: color-mix(in oklab, var(--foreground) 9%, var(--background));
+  /* What the pointer is over, and what is pressed: see-through layers, so they show on every surface. */
+  --hover: light-dark(color-mix(in oklab, var(--foreground) 6%, transparent), color-mix(in oklab, var(--foreground) 7%, transparent));
+  --press: light-dark(color-mix(in oklab, var(--foreground) 14%, transparent), color-mix(in oklab, var(--foreground) 18%, transparent));
   --sidebar-accent-foreground: light-dark(oklch(0.21 0.006 285.885), oklch(0.985 0 0));
   --sidebar-border: light-dark(oklch(0.92 0.004 286.32), oklch(1 0 0 / 10%));
   --radius-sm: 6px;
@@ -199,4 +202,16 @@
   --font-size-h4: 20px;
   --font-size-h3: 24px;
   --font-size-pair-code: 28px;
+
+  /* Hover, focus and whatever leaves. What arrives, and a part that changes its state. What crosses the window: a card, a sheet, the work list. */
+  --motion-fast: 80ms ease-out;
+  --motion-base: 140ms ease-out;
+  --motion-move: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* What only fades. Reduce Motion stops what travels and keeps these, so a change is still seen. */
+  --fade-in: 140ms ease-out;
+  --fade-out: 80ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 0s; --motion-base: 0s; --motion-move: 0s; --fade-in: 80ms linear; --fade-out: 80ms linear; }
 }
