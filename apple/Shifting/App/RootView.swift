@@ -96,7 +96,7 @@ struct RootView: View {
       case let (.pullRequest(pull), tab?)?: shell.show(PullRequestTabRoute(pullRequest: pull, tab: tab))
       case let (.pullRequest(pull), nil)?: shell.open(pullRequest: pull)
       case let (.issue(route), _)?: shell.show(route)
-      default: return .systemAction
+      default: return Shell.leaves(url) ? .systemAction : .discarded
       }
       return .handled
     })

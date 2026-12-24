@@ -581,9 +581,29 @@ struct MarkdownView: View {
     if let cached = parsed.object(forKey: key) {
       return cached.blocks
     }
-    let blocks = parse(text, repository: repository)
+    var cells = mostCells
+    let blocks = bounded(parse(text, repository: repository), &cells)
     parsed.setObject(Parsed(blocks), forKey: key)
     return blocks
+  }
+
+  /// How many cells a text's tables may have: each is a view, made and measured with all the others, so that a few thousand characters of
+  /// table can take a minute and all the memory. A table with more shows its rows as they're written.
+  private static let mostCells = 2000
+
+  private static func bounded(_ blocks: [Block], _ left: inout Int) -> [Block] {
+    blocks.map { block in
+      var block = block
+      block.children = bounded(block.children, &left)
+      guard case let .table(columns) = block.kind else { return block }
+      let cells = columns * block.rows.count
+      guard cells > left else {
+        left -= cells
+        return block
+      }
+      let rows = block.rows.map { $0.map { String($0.characters).replacing("\n", with: " ") }.joined(separator: " | ") }
+      return Block(kind: .code, text: AttributedString(rows.joined(separator: "\n")), quoted: block.quoted)
+    }
   }
 
   /// A text can nest thousands of sections or lists, too deep to draw: past this many the rest is words.
@@ -829,11 +849,16 @@ struct MarkdownView: View {
           keys.append(table.identity)
         }
         if rowKeys.last != row {
-          blocks[blocks.count - 1].rows.append(Array(repeating: AttributedString(), count: columns.count))
+          blocks[blocks.count - 1].rows.append([])
           rowKeys.append(row)
         }
         if cell < columns.count {
-          blocks[blocks.count - 1].rows[blocks[blocks.count - 1].rows.count - 1][cell].append(piece)
+          let (table, last) = (blocks.count - 1, blocks[blocks.count - 1].rows.count - 1)
+          // Only up to the last cell with words: a row of one under a thousand headers would keep a thousand.
+          while blocks[table].rows[last].count <= cell {
+            blocks[table].rows[last].append(AttributedString())
+          }
+          blocks[table].rows[last][cell].append(piece)
         }
         continue
       }

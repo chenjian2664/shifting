@@ -110,6 +110,23 @@ struct ChatFrameTests {
     }
     #expect(ChatFrame.read(Data(#"{"type":"chat","frame":{"kind":"typing"}}"#.utf8)) == nil)
   }
+
+  /// Counted on from, some numbers would close the app.
+  @Test func readsNoNumberThatNoChatHas() throws {
+    let example = try String(contentsOf: Self.examples.appending(path: "messages.json"), encoding: .utf8)
+    let sent = try #require(example.firstMatch(of: /"sentAt" : (\d+)/))
+    let with = { (number: String) in Data(example.replacingCharacters(in: sent.output.1.startIndex ..< sent.output.1.endIndex, with: number).utf8) }
+    for number in ["0", "7", "999999999999999"] {
+      #expect(ChatFrame.read(with(number)) != nil, "\(number)")
+    }
+    for number in ["-1", "1000000000000000", "\(Int64.max)", "1e3", "1E3", "10.0"] {
+      #expect(ChatFrame.read(with(number)) == nil, "\(number)")
+    }
+    // What stands in words is no number.
+    let text = try #require(example.firstMatch(of: /"text" : "([^"]*)"/))
+    let says = { (words: String) in Data(example.replacingCharacters(in: text.output.1.startIndex ..< text.output.1.endIndex, with: words).utf8) }
+    #expect(ChatFrame.read(says(#"-1 \" 12345678901234567890 \\"#)) != nil)
+  }
 }
 
 struct ChatStateTests {

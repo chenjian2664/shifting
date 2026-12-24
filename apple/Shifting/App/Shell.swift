@@ -109,6 +109,12 @@ final class Shell {
   /// Opens an address outside the app, in its own app or the browser. Not `openURL`, which looks for a pull request's repository by
   /// name on every Mac: Home only uses this for what its own Mac doesn't watch, and another Mac may read it with another account.
   @ObservationIgnored var openOutside: @MainActor (URL) -> Void = { UIApplication.shared.open($0) }
+
+  /// Whether a link in someone's words may leave the app: any other kind would start another app, such as a call, a payment or a shortcut.
+  static func leaves(_ url: URL) -> Bool {
+    ["http", "https", "mailto"].contains(url.scheme?.lowercased())
+  }
+
   /// A Home card to scroll to and light up, such as `decision:‹id›`; Home clears it once there.
   var jump: String?
   /// A result just dismissed, which stays as "Dismissed · Undo" for five seconds.

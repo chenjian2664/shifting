@@ -118,7 +118,7 @@ private struct Elapsed: View {
 
   var body: some View {
     if !state.phase.ends {
-      Text(timerInterval: Date(timeIntervalSince1970: Double(state.startedAt) / 1000) ... .distantFuture, countsDown: false)
+      Text(timerInterval: min(Date(timeIntervalSince1970: Double(state.startedAt) / 1000), .distantFuture) ... .distantFuture, countsDown: false)
         .monospacedDigit()
         .multilineTextAlignment(.trailing)
     }

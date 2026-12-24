@@ -35,7 +35,8 @@ struct ChatPictureViewer: View {
     let key = ChatFileList.Key(which: .pictures, place: chats.state.placeOfFiles(start.conversation))
     let own = chats.state.memo?.id == start.conversation
     let list = key.place.flatMap { chats.state.files(.pictures, in: $0) }
-    let count = list?.count ?? 0
+    // Each has its place in the row, so not more than anyone swipes through, whatever the server says.
+    let count = min(list?.count ?? 0, 100_000)
     let first = list?.files.firstIndex { $0.id == start.id }
     let current = first.flatMap { list?.files[safe: $0 - (at ?? 0)] } ?? start
     let covered = chats.coversPictures(of: current.from.id)

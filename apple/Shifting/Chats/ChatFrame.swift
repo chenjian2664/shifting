@@ -385,9 +385,32 @@ enum ChatFrame: Decodable, Equatable {
     let frame: ChatFrame
   }
 
-  /// A frame as the server wrote it, a line of JSON; nil for one this version doesn't read.
+  /// A frame as the server wrote it, a line of JSON; nil for one this version doesn't read, or with a number no chat has.
   static func read(_ line: Data) -> ChatFrame? {
-    try? JSONDecoder().decode(Carried.self, from: line).frame
+    countsRight(line) ? try? JSONDecoder().decode(Carried.self, from: line).frame : nil
+  }
+
+  /// Only whole numbers from 0 up, of at most 15 digits, so that counting on from any of them never leaves what an `Int` holds, which would
+  /// close the app.
+  private static func countsRight(_ line: Data) -> Bool {
+    var quoted = false
+    var escaped = false
+    var digits = 0
+    for byte in line {
+      if quoted {
+        quoted = escaped || byte != UInt8(ascii: "\"")
+        escaped = !escaped && byte == UInt8(ascii: "\\")
+      } else if (UInt8(ascii: "0") ... UInt8(ascii: "9")).contains(byte) {
+        digits += 1
+        guard digits <= 15 else { return false }
+      } else if byte == UInt8(ascii: "-") || digits > 0 && [UInt8(ascii: "."), UInt8(ascii: "e"), UInt8(ascii: "E")].contains(byte) {
+        return false
+      } else {
+        digits = 0
+        quoted = byte == UInt8(ascii: "\"")
+      }
+    }
+    return true
   }
 }
 

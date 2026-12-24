@@ -232,6 +232,40 @@ struct MarkdownViewTests {
     }
   }
 
+  /// Each cell is a view, made with all the others: 8,000 characters could ask for more than a million.
+  @Test func aTableOfTooManyCellsReadsAsItsRows() async {
+    let row = { (cells: Int) in "|" + String(repeating: "a|", count: cells) + "\n" }
+    let table = { (columns: Int, rows: Int) in row(columns) + "|" + String(repeating: "-|", count: columns) + "\n" + String(repeating: row(columns), count: rows - 1) }
+    #expect(MarkdownView.blocks(table(50, 40)).map(\.kind) == [.table(columns: 50)])
+    let folded = MarkdownView.blocks(table(2, 600) + "\n<details>\n\n" + table(2, 600) + "\n</details>\n\n" + table(2, 3))
+    #expect(folded.map(\.kind) == [.table(columns: 2), .details(open: false), .table(columns: 2)])
+    #expect(folded[1].children.map(\.kind) == [.code])
+    #expect(String(folded[1].children[0].text.characters).hasPrefix("a | a\na | a\n"))
+
+    let wide = String(repeating: "|", count: 1001) + "\n" + String(repeating: "|-", count: 1000) + "|\n" + String(repeating: "a|\n", count: 1600)
+    var blocks: [MarkdownView.Block] = []
+    #expect(cpuTime { blocks = MarkdownView.blocks(wide) } < .seconds(1))
+    // The parser itself ends a table that leaves out too many.
+    #expect(blocks.map(\.kind) == [.code, .paragraph])
+
+    await OnScreen.take()
+    defer { OnScreen.free() }
+    for text in [table(50, 40), table(2, 1000), wide] {
+      let host = UIHostingController(rootView: MarkdownView(text: text, size: 14, style: .conversation, tags: [:]))
+      #expect(cpuTime { _ = host.sizeThatFits(in: CGSize(width: 360, height: CGFloat.greatestFiniteMagnitude)) } < .seconds(5))
+    }
+  }
+
+  /// One tap on a link in someone's words never starts a call, a payment or a shortcut.
+  @Test func onlyLinksToPagesAndEmailLeaveTheApp() throws {
+    for link in ["https://example.com", "HTTP://example.com", "mailto:jane@example.com"] {
+      #expect(try Shell.leaves(#require(URL(string: link))), "\(link)")
+    }
+    for link in ["tel:123", "sms:123", "facetime:jane@example.com", "shortcuts://run-shortcut?name=a", "shifting://join?server=example.com", "app-settings:", "example.com"] {
+      #expect(try !Shell.leaves(#require(URL(string: link))), "\(link)")
+    }
+  }
+
   /// A long log's words are found one after another, and each character stays as it was.
   @Test func aLongLogIsColoredAtOnce() {
     let log = String(repeating: "at org.example.Main.run(Main.java:42) // 👩‍👩‍👧‍👦 e\u{301}\n", count: 1000)
