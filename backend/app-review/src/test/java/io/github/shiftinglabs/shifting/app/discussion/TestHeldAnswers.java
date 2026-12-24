@@ -1,0 +1,301 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.discussion;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
+import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
+import io.github.shiftinglabs.shifting.agent.core.AutomationLevel;
+import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
+import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
+import io.github.shiftinglabs.shifting.agent.core.TurnState;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
+import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.CREATED;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.REPO;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.comment;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.detail;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.pullRequest;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.thread;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class TestHeldAnswers
+{
+    private static final Instant NOW = CREATED.plus(Duration.ofDays(1));
+    private static final String HEAD = "c".repeat(40);
+    private static final String LATER = "d".repeat(40);
+
+    private final AgentTurnService turns = mock(AgentTurnService.class);
+    private final PullRequestStore pullRequestStore = mock(PullRequestStore.class);
+    private final PrDetailStore details = mock(PrDetailStore.class);
+    private final PullRequestService pullRequests = mock(PullRequestService.class);
+    private final CommentWordsService words = mock(CommentWordsService.class);
+    private final Clock clock = mock(Clock.class);
+    private final InMemoryReviewFixStore store = new InMemoryReviewFixStore();
+    private final HeldAnswers answers = new HeldAnswers(turns, new ReviewCommentReader(pullRequestStore, details), store, pullRequests, words, clock);
+    private final AgentTask task = TestReviewFixService.task(AutomationLevel.COMMIT);
+    private final PullRequest pr = pullRequest();
+    private int rounds;
+
+    @BeforeEach
+    void setUp()
+    {
+        when(pullRequestStore.findIdByRepoAndNumber(REPO, 12)).thenReturn(Optional.of(12L));
+        // Every round starts at its own time, which names it.
+        when(clock.instant()).thenAnswer(_ -> NOW.plusSeconds(rounds));
+        when(turns.start(any())).thenAnswer(call -> {
+            rounds++;
+            return TestReviewFixService.turn(task, call.<StartAgentTurnCommand>getArgument(0).idempotencyKey());
+        });
+    }
+
+    @Test
+    void asksAboutEveryOpenCommentOfAPersonInARoundThatSendsNothing()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "coderabbitai[bot]", true, "Null check missing.")),
+                thread(30, comment(31L, "me", false, "Answered.")));
+        when(words.samples(task.workspaceId(), REPO, 12)).thenReturn(ImmutableList.of("static import"));
+        List<ReviewThreadItem> open = answers.unasked(pr, Optional.of(task.id()));
+        assertThat(open).extracting(ReviewThreadItem::latestCommentId).containsExactly(11L);
+
+        answers.prepare(task, pr, open, "Keep the replies short.");
+
+        StartAgentTurnCommand started = lastRound();
+        assertThat(started.idempotencyKey()).startsWith(AgentTurn.HELD_PREFIX);
+        assertThat(started.developmentAutomation()).contains(DevelopmentAutomation.COMMIT_ONLY);
+        assertThat(started.message().text()).contains("Keep the replies short.", "commentId 11: ", "Rename it.", "\n- static import\n")
+                .doesNotContain("Null check missing.", "Answered.");
+        assertThat(row(11).waiting()).isTrue();
+        assertThat(row(11).rootCommentId()).isEqualTo(10);
+        assertThat(row(11).head()).isEmpty();
+        // Each comment is asked about once.
+        assertThat(answers.unasked(pr, Optional.of(task.id()))).isEmpty();
+    }
+
+    @Test
+    void anAnswerStandsOnTheCommitItsRoundEndedWithAndAFailedRoundTakesNoOtherAway()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "carol", false, "Why?")));
+        prepare();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD));
+
+        assertThat(row(11).head()).contains(HEAD);
+        assertThat(row(11).reply()).contains("done");
+        assertThat(row(21).failure()).contains("The agent finished without answering this comment");
+        assertThat(answers.stoodOn(task.id(), HEAD)).isTrue();
+        assertThat(answers.stoodOn(task.id(), LATER)).isFalse();
+
+        // A comment that joins them later, in a round that fails, leaves the ready one as it is.
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(30, comment(31L, "bob", false, "And here?")));
+        prepare();
+        answers.ended(ended(TurnState.FAILED, true, new ReviewThreadReply(11, "other words", true), new ReviewThreadReply(31, "done", true)), Optional.of(LATER));
+        assertThat(row(31).failure()).contains("The agent did not finish its answer to this comment");
+        assertThat(row(11).head()).contains(HEAD);
+        assertThat(row(11).reply()).contains("done");
+    }
+
+    @Test
+    void aRoundWithoutAFinishedCommitLeavesItsCommentsForTheUserToSee()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")));
+        prepare();
+
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.empty());
+        answers.ended(ended(TurnState.COMPLETED, false, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD));
+
+        assertThat(row(11).waiting()).isTrue();
+        assertThat(row(11).head()).isEmpty();
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of(11L, "done"))).isEqualTo(new HeldAnswers.Sent(0, 0));
+        verify(pullRequests, never()).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
+    }
+
+    @Test
+    void postsTheWordsTheUserApprovedOnceAndResolvesOnlyWhatTheChangeSettled()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), thread(30, comment(31L, "bob", false, "Test it.")));
+        prepare();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false),
+                new ReviewThreadReply(31, "added one", true)), Optional.of(HEAD));
+        // One thread went on while the answers waited.
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")),
+                thread(30, comment(31L, "bob", false, "Test it."), comment(32L, "bob", false, "And the docs?")));
+
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of(11L, "done, thanks"))).isEqualTo(new HeldAnswers.Sent(3, 0));
+
+        verify(pullRequests).replyToReviewComment(REPO, 12, 10, "done, thanks");
+        verify(pullRequests).replyToReviewComment(REPO, 12, 20, "on purpose");
+        verify(pullRequests).replyToReviewComment(REPO, 12, 30, "added one");
+        verify(pullRequests).setReviewThreadResolved(REPO, 12, 10, true);
+        verify(pullRequests, times(1)).setReviewThreadResolved(anyString(), anyInt(), anyLong(), anyBoolean());
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(0, 0));
+        verify(pullRequests, times(3)).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
+    }
+
+    @Test
+    void aReplyThatMayBeOnThePullRequestIsCountedAndNeverSentAgain()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")));
+        prepare();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false)), Optional.of(HEAD));
+        doThrow(new IllegalStateException("connection reset")).when(pullRequests).replyToReviewComment(REPO, 12, 10, "done");
+        // The app stopped in the middle of an earlier post.
+        store.update(row(21).postStarted(NOW));
+
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(0, 1));
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(0, 0));
+
+        verify(pullRequests, times(1)).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
+        assertThat(row(11).failure().orElseThrow()).startsWith("The reply may not have been posted");
+        assertThat(row(21).failure().orElseThrow()).startsWith("The reply's outcome is unknown");
+    }
+
+    @Test
+    void whatTheUserSettledOnThePullRequestGetsNoReply()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), thread(30, comment(31L, "bob", false, "Test it.")));
+        prepare();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false),
+                new ReviewThreadReply(31, "added one", true)), Optional.of(HEAD));
+        show(thread(10, PrTimelinePayload.builder().resolved(true), comment(11L, "bob", false, "Rename it.")),
+                thread(20, comment(21L, "bob", false, "Why?"), comment(22L, "me", false, "See the design.")), thread(30, comment(31L, "bob", false, "Test it.")));
+
+        assertThat(answers.settled(task.id(), pr)).extracting(ReviewFixReply::commentId).containsExactly(31L);
+        assertThat(row(11).failure()).contains("The thread was resolved");
+        assertThat(row(21).failure()).contains("You answered it yourself");
+
+        answers.drop(task.id(), "You did not send it");
+        assertThat(answers.waiting(task.id())).isEmpty();
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(0, 0));
+        verify(pullRequests, never()).replyToReviewComment(eq(REPO), eq(12), anyLong(), anyString());
+    }
+
+    @Test
+    void aChangeTheUserAsksForTakesTheAnswersBackUntilItIsMade()
+    {
+        show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")));
+        prepare();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false)), Optional.of(HEAD));
+
+        answers.change(task, 11, "Call it retryCount.");
+
+        assertThat(lastRound().message().text()).contains("About comment 11 they say: Call it retryCount.", "11, 21");
+        assertThat(answers.waiting(task.id())).allSatisfy(row -> {
+            assertThat(row.head()).isEmpty();
+            assertThat(HeldAnswers.changed(row)).isTrue();
+        });
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(0, 0));
+        assertThatThrownBy(() -> answers.change(task, 99, "Anything")).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("no longer waits");
+
+        // What it reports next replaces the change; a comment it does not mention keeps its reply.
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "renamed", true)), Optional.of(LATER));
+        assertThat(row(11).reply()).contains("renamed");
+        assertThat(row(21).reply()).contains("on purpose");
+        assertThat(answers.waiting(task.id())).allSatisfy(row -> assertThat(row.head()).contains(LATER));
+    }
+
+    @Test
+    void theRepliesTheUserApprovedStayTheirsWhileTheAgentMakesWhatTheyPicked()
+    {
+        show(thread(10, comment(11L, "bob", false, "Drop this option?")));
+        prepare();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "Drop it, or keep it?", false)), Optional.of(HEAD));
+
+        answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"));
+
+        assertThat(lastRound().message().text()).contains("“Drop it” for comment 11 (Drop the option?)");
+        assertThat(row(11).head()).isEmpty();
+        assertThat(row(11).postAt()).isPresent();
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "I removed the option.", true)), Optional.of(LATER));
+        assertThat(row(11).reply()).contains("dropped");
+        assertThat(row(11).fixed()).isTrue();
+        assertThat(row(11).postAt()).isPresent();
+
+        // What could not go out by itself waits for the user's click again, in their words.
+        answers.askUser(task.id());
+        assertThat(row(11).postAt()).isEmpty();
+        assertThat(row(11).reply()).contains("dropped");
+        assertThat(row(11).head()).contains(LATER);
+
+        // Without the change, the approved words would not be true, so the agent's own wait for the user.
+        answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"));
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "one caller still needs it", false)), Optional.of(LATER));
+        assertThat(row(11).postAt()).isEmpty();
+        assertThat(row(11).reply()).contains("one caller still needs it");
+        assertThat(row(11).fixed()).isFalse();
+    }
+
+    private void show(PrTimelineEvent... threads)
+    {
+        when(details.find(12L)).thenReturn(Optional.of(detail(threads)));
+    }
+
+    private void prepare()
+    {
+        answers.prepare(task, pr, answers.unasked(pr, Optional.of(task.id())), "Answer them.");
+    }
+
+    private AgentTurn ended(TurnState state, boolean ready, ReviewThreadReply... replies)
+    {
+        return TestReviewFixService.turn(task, lastRound().idempotencyKey()).markDeliveryStarted(NOW).running(new ProviderTurnRef("provider-turn"), Optional.empty())
+                .withDevelopmentResult(new DevelopmentResultReport(ready, ready ? Optional.empty() : Optional.of("A test fails"), ImmutableList.copyOf(replies)))
+                .finish(state, AgentMetrics.empty(), state == TurnState.COMPLETED ? Optional.empty() : Optional.of("The agent stopped"), NOW);
+    }
+
+    private StartAgentTurnCommand lastRound()
+    {
+        ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
+        verify(turns, times(rounds)).start(started.capture());
+        return started.getValue();
+    }
+
+    private ReviewFixReply row(long commentId)
+    {
+        return answers.find(task.id(), commentId).orElseThrow();
+    }
+}

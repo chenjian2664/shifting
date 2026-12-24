@@ -421,6 +421,17 @@ class TestTaskPublicationService
     }
 
     @Test
+    void workHeldForTheUserIsPublishedByTheirClickAlone()
+    {
+        AgentTurn held = AgentTurn.accepted(TurnId.random(), id, AgentTurn.HELD_PREFIX + "prepare:1", settings, Instant.EPOCH);
+        when(turns.findActive(id)).thenReturn(Optional.of(held));
+
+        assertThatThrownBy(() -> service.push(id, held.id(), Optional.empty())).hasMessageContaining("holds this turn's work for the user");
+        assertThatThrownBy(() -> service.updateDescription(id, held.id(), new DescriptionEdit(body, "replacement"))).hasMessageContaining("holds this turn's work for the user");
+        verifyNoInteractions(writer);
+    }
+
+    @Test
     void updatesTheCompleteDescriptionAndVerifiesItWithoutRepeatingTheWrite()
     {
         String expected = body;

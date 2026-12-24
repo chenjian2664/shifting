@@ -196,7 +196,11 @@ class TestAssistantRules
                 ImmutableList.of("acme/warehouse release-1.2")));
         assertThat(history.rules()).containsExactly(new AssistantRules.Saved("Review pull requests that touch storage", "review-requested", "review",
                 ImmutableList.of("acme/warehouse"), ImmutableList.of("src/storage/**"), ImmutableList.of(), ImmutableList.of(), "observe", false),
-                builtIn("Prepare reviews", "review-requested", "review"), builtIn("Start on assigned issues", "issue-assigned", "task"),
+                builtIn("Prepare reviews", "review-requested", "review"),
+                // The one that works from the start.
+                new AssistantRules.Saved("Answer reviewers", "reviewer-commented", "answer", ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
+                        ImmutableList.of(), "suggest", false),
+                builtIn("Start on assigned issues", "issue-assigned", "task"),
                 builtIn("Merge when ready", "pull-request-ready", "merge"), builtIn("Rerun failed checks", "checks-failed", "rerun"),
                 builtIn("Hand off chores", "chore-waiting", "fix"), builtIn("Check finished tasks", "task-ready", "check"));
 

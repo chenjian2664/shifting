@@ -34,6 +34,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantFinished.Did;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantFinished.Quiet;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantFinished.Step;
@@ -93,11 +94,12 @@ class TestAssistantFinished
     private final EventReadStore updates = mock(EventReadStore.class);
     private final AssistantRows rows = mock(AssistantRows.class);
     private final PullRequestStore pullRequests = mock(PullRequestStore.class);
+    private final ReviewAnswers answers = mock(ReviewAnswers.class);
     private final AssistantSettings settings = new AssistantSettings(new InMemoryAppSettingsStore(), new ObjectMapper());
     private final InMemoryAppSettingsStore marks = new InMemoryAppSettingsStore();
     private final ToldTasks toldTasks = new ToldTasks(marks, tasks, follows, CLOCK);
     private final AssistantFinished finished = new AssistantFinished(picks, tasks, turns, mock(QueuedInputStore.class), mock(TaskPullRequestOwnership.class), rules, decisions,
-            follows, updates, rows, settings, toldTasks, pullRequests, CLOCK);
+            follows, updates, rows, settings, toldTasks, pullRequests, answers, CLOCK);
 
     @Test
     void listsWhatDecideForMeAndTheRulesDidNewestFirst()
@@ -214,6 +216,37 @@ class TestAssistantFinished
         PullRequest later = checks(PullRequestDetail.CiStatus.FAILING, hoursAgo(1));
         when(pullRequests.findById(7)).thenReturn(Optional.of(later));
         assertThat(finished.lastWeek().did()).singleElement().extracting(Did::why).isEqualTo("Reran its failed checks: The importer test timed out.");
+    }
+
+    @Test
+    void showsAnswersToReviewersWhileTheAgentIsAtThemThenWhatTheUserMadeOfThem()
+    {
+        AgentTask task = task("Cache block reads");
+        PullRequest pr = checks(PullRequestDetail.CiStatus.PASSING, hoursAgo(5));
+        when(pr.repo()).thenReturn("owner/repo");
+        when(pr.number()).thenReturn(4021);
+        when(pr.title()).thenReturn("Cache block reads");
+        RuleRun run = RuleRun.suggested("builtin-answer-reviewers", "pr:7:comments:501", "owner/repo#4021", "Cache block reads", hoursAgo(2))
+                .started("answers:" + task.id() + ":501").because("3 comments by kenji-mori");
+        runs.save(run);
+        when(answers.working()).thenReturn(ImmutableList.of(new ReviewAnswers.Working(task, pr, "3 comments by kenji-mori", false, false, hoursAgo(1))));
+        AssistantFinished.Week week = finished.lastWeek();
+        assertThat(week.did()).isEmpty();
+        assertThat(week.answering()).singleElement().satisfies(work -> {
+            assertThat(work.key()).isEqualTo("owner/repo#4021");
+            assertThat(work.comments()).isEqualTo("3 comments by kenji-mori");
+            assertThat(work.stopped()).isFalse();
+        });
+
+        when(answers.working()).thenReturn(ImmutableList.of());
+        assertThat(finished.lastWeek().answering()).isEmpty();
+        assertThat(finished.lastWeek().did()).singleElement().extracting(Did::why)
+                .isEqualTo("Drafted answers to 3 comments by kenji-mori. It waits for you to check it.");
+        runs.save(run.decide(RuleRun.Verdict.EDITED));
+        assertThat(finished.lastWeek().did()).singleElement().extracting(Did::why).isEqualTo("Drafted answers to 3 comments by kenji-mori. You changed it first.");
+        runs.save(run.skip("You pushed your own change"));
+        assertThat(finished.lastWeek().did()).singleElement().extracting(Did::why)
+                .isEqualTo("Drafted answers to 3 comments by kenji-mori. You pushed your own change. Nothing was sent.");
     }
 
     private static PullRequest checks(PullRequestDetail.CiStatus status, Instant pushed)

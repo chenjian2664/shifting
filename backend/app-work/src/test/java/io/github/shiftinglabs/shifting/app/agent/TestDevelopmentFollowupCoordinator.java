@@ -148,6 +148,7 @@ class TestDevelopmentFollowupCoordinator
             "https://github.com/owner/repo.git", "origin", "main", BASE, worktree.generatedBranch(), Optional.empty());
     private AgentTask task = created(taskId, true, "Develop", TitleSource.USER, AgentLaneId.CODEX_CLI, worktree,
             AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO).withDevelopmentAutomation(FULL), NOW);
+    private String key = "user-";
     private AgentTurn source;
     private DevelopmentTurnCompletion outcome;
 
@@ -479,6 +480,21 @@ class TestDevelopmentFollowupCoordinator
 
         verify(turns).holdDevelopmentContinuation(taskId, source.id(), DevelopmentFollowupCoordinator.REVIEW_HOLD);
         verify(git, never()).inspectPublication(any(), any());
+    }
+
+    @Test
+    void heldWorkIsTheUsersToReadFirstSoNothingReviewsOrPublishesIt()
+    {
+        key = AgentTurn.HELD_PREFIX + "prepare:1";
+        prepare(local(BASE, false), local(HEAD, false), DevelopmentAutomation.COMMIT_ONLY, true);
+
+        advance();
+
+        verifyNoInteractions(reviewRound, writes);
+        verify(turns).finishDevelopmentContinuation(taskId, source.id());
+        verify(git, never()).pushDevelopmentHead(any(), any(), anyString(), any());
+        verify(ci, never()).startDevelopment(any(), any(), any(), any());
+        noFollowup();
     }
 
     @Test
@@ -1875,7 +1891,7 @@ class TestDevelopmentFollowupCoordinator
     {
         AgentTurnSettings settings = new AgentTurnSettings(Optional.of("model"), Optional.empty(), AgentPermissionPolicy.AUTO,
                 Duration.ofMinutes(10), ImmutableList.of(), Optional.empty(), Optional.of(automation));
-        return AgentTurn.accepted(TurnId.random(), taskId, "user-" + history.size(), settings, NOW)
+        return AgentTurn.accepted(TurnId.random(), taskId, key + history.size(), settings, NOW)
                 .markDeliveryStarted(NOW).running(new ProviderTurnRef("provider"), Optional.empty());
     }
 

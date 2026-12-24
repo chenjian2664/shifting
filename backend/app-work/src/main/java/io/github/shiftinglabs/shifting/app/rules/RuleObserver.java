@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.app.activity.AreaProfile;
 import io.github.shiftinglabs.shifting.app.activity.AreaProfiles;
 import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.memory.GrowthNotes;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
@@ -96,6 +97,7 @@ import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.WAITIN
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.AGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.DISAGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.PENDING;
+import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITHUB;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -141,6 +143,7 @@ public class RuleObserver
     private final AreaProfiles areas;
     private final AgentTaskStore tasks;
     private final AgentTurnStore turns;
+    private final ReviewAnswers answers;
     private final BackgroundWorker worker = new BackgroundWorker("rule-observer", log);
     private final Set<String> misses = ConcurrentHashMap.newKeySet();
     // ponytail: nothing stores when a pull request fell behind or into a conflict, or an issue was assigned, so those count only when seen
@@ -151,7 +154,7 @@ public class RuleObserver
     public RuleObserver(AgentRuleService rules, RuleRunStore runs, RuleWork work, PullRequestStore pullRequests, PrDiffStore diffs, WorkspaceStore workspaces,
             IssueDevelopmentService issues, IssueDevelopmentStore issueTasks, JiraService jira, JiraIssueTaskStore jiraTasks, BackportChainStore backports,
             CredentialService credentials, Clock clock, PrDetailStore details, PullRequestService reads, RuleLineOwnership lineOwnership, WorkspaceHostingService hosting,
-            GrowthNotes growthNotes, AreaProfiles areas, AgentTaskStore tasks, AgentTurnStore turns)
+            GrowthNotes growthNotes, AreaProfiles areas, AgentTaskStore tasks, AgentTurnStore turns, ReviewAnswers answers)
     {
         this.rules = requireNonNull(rules, "rules is null");
         this.runs = requireNonNull(runs, "runs is null");
@@ -174,6 +177,7 @@ public class RuleObserver
         this.areas = requireNonNull(areas, "areas is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
+        this.answers = requireNonNull(answers, "answers is null");
     }
 
     /**
@@ -220,7 +224,7 @@ public class RuleObserver
                         && LocalDate.ofInstant(run.occurredAt(), ZoneId.systemDefault()).equals(today)).count()));
         for (AgentRuleView rule : saved) {
             // Read for a paused rule too, so what a state was at the last check stays current while the rule waits.
-            List<Happened> events = happened.computeIfAbsent(rule.rule().event(), type -> happened(type, candidates, viewers, now));
+            List<Happened> events = happened.computeIfAbsent(rule.rule().event(), type -> happened(type, candidates, viewers, now, saved));
             List<RuleRun> record = records.get(rule.id());
             if (rule.paused()) {
                 continue;
@@ -332,7 +336,8 @@ public class RuleObserver
         return rule.rule().action() == RuleDefinition.Action.RERUN;
     }
 
-    private List<Happened> happened(RuleDefinition.Event event, Supplier<List<PullRequest>> candidates, Function<PullRequest, Optional<String>> viewers, Instant now)
+    private List<Happened> happened(RuleDefinition.Event event, Supplier<List<PullRequest>> candidates, Function<PullRequest, Optional<String>> viewers, Instant now,
+            List<AgentRuleView> saved)
     {
         Optional<String> viewer = credentials.cachedLogin();
         Supplier<Stream<PullRequest>> open = () -> candidates.get().stream().filter(PullRequest::open);
@@ -372,6 +377,18 @@ public class RuleObserver
             case CHECKS_FAILED -> failing(open.get().filter(pr -> CheckReruns.helps(pr) && pr.mine(viewers.apply(pr).or(() -> viewer))),
                     pr -> details.findMetadata(pr.id()).flatMap(CachedPrMetadata::viewerCanWrite).filter(Boolean::booleanValue).isPresent(), AgentRuleService::failedPush)
                     .collect(toImmutableList());
+            // Yours in a watched repository on GitHub, whose host alone says who may push; known by the newest comment, so a later one is another.
+            case REVIEWER_COMMENTED -> {
+                // Reading the comments of a pull request takes longer than its row, and one that did not change since no rule asks about has none that count.
+                Instant changed = now.minus(Duration.ofDays(saved.stream().filter(rule -> rule.rule().event() == event && !rule.paused())
+                        .mapToInt(rule -> rule.rule().withinDays()).max().orElse(0)));
+                yield workspaces.findAll().stream().filter(workspace -> workspace.server().provider() == GITHUB)
+                        .flatMap(workspace -> open.get().filter(pr -> pr.updatedAt().isAfter(changed) && RuleWork.watchedWorkspace(pr, workspace)
+                                        && viewers.apply(pr).filter(login -> pr.mine(Optional.of(login))).isPresent())
+                                .flatMap(pr -> answers.unanswered(workspace.id(), pr).stream()
+                                        .map(newest -> pullRequest(pr, "comments:" + newest.commentId(), newest.at()))))
+                        .collect(toImmutableList());
+            }
             case TASK_READY -> readyTasks();
             // Provider approvals enter through the same rule registry at their request boundary, rather than polling here.
             case PERMISSION_REQUESTED -> ImmutableList.of();
@@ -442,7 +459,9 @@ public class RuleObserver
                 .collect(toImmutableList());
         Map<TaskId, AgentTurn> results = open.isEmpty() ? ImmutableMap.of() : turns.findLatestDevelopmentResults(open.stream().map(AgentTask::id).collect(toImmutableSet()));
         return open.stream().flatMap(task -> Optional.ofNullable(results.get(task.id()))
-                        .filter(turn -> turn.endedAt().isPresent() && turn.developmentResult().filter(DevelopmentResultReport::readyForDelivery).isPresent())
+                        // Answers to reviewers wait for the user as they are.
+                        .filter(turn -> turn.endedAt().isPresent() && !turn.publicationHeld()
+                                && turn.developmentResult().filter(DevelopmentResultReport::readyForDelivery).isPresent())
                         .map(turn -> new Happened("task:" + task.id() + ":" + turn.id(), task.repository().toString(), task.title(), turn.endedAt().orElseThrow(),
                                 Optional.of(task.repository().toString()), ImmutableList.of(), Optional.empty(), OptionalLong.empty()))
                         .stream())
@@ -576,6 +595,8 @@ public class RuleObserver
             // The checks of the same push came to something else after they failed, as only another run of them does.
             case RERAN_CHECKS -> pullRequest(key).filter(pr -> !after(pr.headPushedAt(), run))
                     .filter(pr -> after(pullRequests.findCiStatusTimes(ImmutableSet.of(pr.id())).get(pr.id()), run)).isPresent();
+            case SENT_ANSWERS -> pullRequest(key).filter(pr -> answers.answeredByUser(pr, Long.parseLong(key[2].substring(key[2].indexOf(':') + 1)), run.occurredAt()))
+                    .isPresent();
             case OPENED_BACKPORT -> pullRequest(key).filter(pr -> backports.list().stream().flatMap(chain -> chain.sourcePullRequest().stream())
                     .anyMatch(source -> lower(source.owner() + "/" + source.repo()).equals(lower(pr.repo())) && source.number() == pr.number())).isPresent();
             case STARTED_TASK -> key[0].equals("jira")

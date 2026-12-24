@@ -99,7 +99,9 @@ final class AgentSessionPolicy
         // Asked of every session, for a yes is also kept for the other agents on the same change. A repair, a cherry-pick or a review in the
         // developer's checkout has no command line of the host and no push anyway, and keeps its own orders.
         boolean given = taskTools.privateGiven(task) && full && settings.permissionPolicy() == AgentPermissionPolicy.AUTO;
-        AgentPermissionScope base = new AgentPermissionScope(settings.permissionPolicy(), access, review, given || full && taskTools.issueBound(taskId))
+        // Work held for the user has no command line of the host and no push either, so only their click sends it.
+        boolean held = full && turn.publicationHeld();
+        AgentPermissionScope base = new AgentPermissionScope(settings.permissionPolicy(), access, review, given || held || full && taskTools.issueBound(taskId))
                 .withReviewSandboxedCommands(given);
         // Shifting's command rules lead the agent's instructions and tell Claude's own reviewer what to refuse.
         AgentPermissionScope scope = AgentCommandPolicy.apply(base
@@ -149,9 +151,10 @@ final class AgentSessionPolicy
                 codeQueriesBridge(task),
                 offered.instructions().isEmpty() ? instructions : instructions + "\n\n" + offered.instructions(),
                 tools,
-                // A review or an unattended turn has nobody to answer a question.
-                access == SessionAccess.FULL && !scope.review() && !scope.unattended(),
-                taskTools.mcpServers(task, scope));
+                // A review or an unattended turn has nobody to answer a question, and held work asks on its own card.
+                access == SessionAccess.FULL && !scope.review() && !scope.unattended() && !held,
+                // A connected server can write to places outside this Mac, which held work never does.
+                held ? ImmutableList.of() : taskTools.mcpServers(task, scope));
     }
 
     /** A review's remote and history writes are refused before any card: review authority is never extended by an approval. */

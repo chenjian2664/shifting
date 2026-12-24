@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge.ReviewReplies;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -58,12 +59,16 @@ public class DevelopmentResultBridgeResolverImpl
                         .filter(turn -> turn.settings().flatMap(AgentTurnSettings::developmentAutomation).filter(DevelopmentAutomation::enabled).isPresent())
                         .map(turn -> {
                             boolean canRename = turn.developmentOrigin().isEmpty() && naming.getObject().renamable(task);
-                            boolean reviewReplies = turn.developmentOrigin().isEmpty()
-                                    && turn.settings().flatMap(AgentTurnSettings::developmentAutomation).filter(DevelopmentAutomation::reviewFix).isPresent();
+                            ReviewReplies replies = turn.developmentOrigin().isPresent() ? ReviewReplies.NONE : turn.publicationHeld() ? ReviewReplies.HELD
+                                    : turn.settings().flatMap(AgentTurnSettings::developmentAutomation).filter(DevelopmentAutomation::reviewFix).isPresent()
+                                            ? ReviewReplies.POSTED : ReviewReplies.NONE;
                             return new DevelopmentResultBridge(turn.id().toString(),
-                                    DevelopmentResultBridge.INSTRUCTION + (canRename ? DevelopmentResultBridge.NAMING_INSTRUCTION : "")
-                                            + (reviewReplies ? DevelopmentResultBridge.REVIEW_REPLY_INSTRUCTION : ""),
-                                    reviewReplies,
+                                    DevelopmentResultBridge.INSTRUCTION + (canRename ? DevelopmentResultBridge.NAMING_INSTRUCTION : "") + switch (replies) {
+                                        case NONE -> "";
+                                        case POSTED -> DevelopmentResultBridge.REVIEW_REPLY_INSTRUCTION;
+                                        case HELD -> DevelopmentResultBridge.HELD_REPLY_INSTRUCTION;
+                                    },
+                                    replies,
                                     canRename ? Optional.of((title, suffix) -> naming.getObject().rename(id, turn.id(), title, suffix)) : Optional.empty());
                         }));
     }

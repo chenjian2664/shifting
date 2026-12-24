@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.app.activity.AreaProfile;
 import io.github.shiftinglabs.shifting.app.activity.AreaProfiles;
 import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.memory.GrowthNotes;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
@@ -121,9 +122,10 @@ class TestRuleObserver
     private final AreaProfiles areas = mock(AreaProfiles.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
+    private final ReviewAnswers answers = mock(ReviewAnswers.class);
     private final RuleObserver observer = new RuleObserver(rules, runs, work, pullRequests, diffs, workspaces, issues, issueTasks, jira, mock(JiraIssueTaskStore.class),
             mock(BackportChainStore.class), credentials, clock, details, reads, mock(RuleLineOwnership.class), hosting, growthNotes, areas, tasks,
-            turns);
+            turns, answers);
 
     @BeforeEach
     void setUp()
@@ -595,6 +597,43 @@ class TestRuleObserver
         tick(Duration.ofMinutes(1));
         assertThat(rules.record(id)).singleElement().extracting(RuleRun::verdict).isEqualTo(AGREED);
         verify(work, never()).start(any(), any());
+    }
+
+    @Test
+    void reviewersCommentsCountOncePerNewestOneOnYourPullRequestAndAgreeWhenYouAnswer()
+    {
+        String id = rule("""
+                when: reviewer-commented
+                does: answer
+                agrees-when: sent-answers
+                """);
+        // The built-in one works from the start and would answer first.
+        rules.level("builtin-answer-reviewers", AgentRuleService.Level.OFF);
+        when(work.starting(any())).thenReturn(true);
+        PullRequest yours = own(11, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, SAVED);
+        candidates(yours, own(12, "octocat", PullRequestDetail.CiStatus.PASSING, true, null, SAVED));
+        when(pullRequests.findById(11)).thenReturn(Optional.of(yours));
+        when(answers.unanswered(WAREHOUSE.id(), yours)).thenReturn(Optional.of(new ReviewAnswers.Unanswered(501, SAVED.plusSeconds(20))));
+        tick(Duration.ofMinutes(1));
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(id)).singleElement().satisfies(run -> {
+            assertThat(run.key()).isEqualTo("pr:11:comments:501");
+            assertThat(run.occurredAt()).isEqualTo(SAVED.plusSeconds(20));
+            assertThat(run.verdict()).isEqualTo(PENDING);
+        });
+        verify(answers, never()).unanswered(any(), argThat(pr -> pr.id() == 12));
+        verify(work, never()).start(any(), any());
+
+        when(answers.answeredByUser(yours, 501, SAVED.plusSeconds(20))).thenReturn(true);
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(id)).singleElement().extracting(RuleRun::verdict).isEqualTo(AGREED);
+
+        // In Suggest, which this rule needs no record for, a newer comment has the agent answer.
+        rules.level(id, AgentRuleService.Level.SUGGEST);
+        when(answers.unanswered(WAREHOUSE.id(), yours)).thenReturn(Optional.of(new ReviewAnswers.Unanswered(502, clock.instant())));
+        tick(Duration.ofMinutes(6));
+        tick(Duration.ofMinutes(1));
+        verify(work, times(1)).start(any(), argThat(run -> run.key().equals("pr:11:comments:502") && run.suggestion()));
     }
 
     @Test

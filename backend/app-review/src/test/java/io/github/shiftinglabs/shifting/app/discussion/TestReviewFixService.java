@@ -443,6 +443,28 @@ class TestReviewFixService
     }
 
     @Test
+    void answersThatWaitForTheUsersClickAreNeitherPostedNorAskedForAgain()
+    {
+        ReviewFixReply waits = ReviewFixReply.requested(task.id().toString(), REPO, 12, 10, 11, AgentTurn.HELD_PREFIX + "prepare:1", NOW)
+                .answeredAt("c".repeat(40), "done", true);
+        rows.put(waits.id(), waits);
+        cache(thread(10, comment(11L, "bob", false, "Rename it.")));
+
+        service.request(task);
+        service.publish(task.id(), answered(new ReviewThreadReply(11, "other words", true)), true);
+        at(ReviewFixService.HOLD);
+        service.postDueReplies();
+        service.postNow(task);
+
+        verify(turns, never()).start(any());
+        verify(pullRequests, never()).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
+        assertThat(rows.values()).containsExactly(waits);
+        assertThat(service.hold(task)).isEmpty();
+        assertThat(service.awaitingPost(task.id())).isFalse();
+        assertThat(service.summary(task.id().toString())).isEmpty();
+    }
+
+    @Test
     void aThreadResolvedDuringTheHoldGetsNoReply()
     {
         cache(thread(10, comment(11L, "bob", false, "Rename it.")));
@@ -477,7 +499,7 @@ class TestReviewFixService
         // A post interrupted before its outcome was saved is given up on the next pass, not repeated.
         rows.replaceAll((id, reply) -> new ReviewFixReply(reply.taskId(), reply.repo(), reply.number(), reply.rootCommentId(), reply.commentId(), reply.requestKey(),
                 reply.requestedAt(), reply.reply(), reply.fixed(), reply.postAt(), Optional.of(NOW.minus(Duration.ofMinutes(6))), Optional.empty(), Optional.empty(),
-                Optional.empty()));
+                Optional.empty(), Optional.empty()));
         service.request(task);
         assertThat(rows.values()).singleElement().satisfies(reply -> assertThat(reply.failure().orElseThrow()).startsWith("The reply's outcome is unknown"));
     }
@@ -610,6 +632,11 @@ class TestReviewFixService
 
     private AgentTurn turn(String key)
     {
+        return turn(task, key);
+    }
+
+    static AgentTurn turn(AgentTask task, String key)
+    {
         return AgentTurn.accepted(TurnId.random(), task.id(), key, settings(), CREATED);
     }
 
@@ -631,7 +658,7 @@ class TestReviewFixService
         when(details.find(12L)).thenReturn(Optional.of(detail(timeline)));
     }
 
-    private static AgentTask task(AutomationLevel level)
+    static AgentTask task(AutomationLevel level)
     {
         TaskId id = TaskId.random();
         TaskWorktree worktree = new TaskWorktree(id, "w1", new RepositoryIdentity("owner", "repo"), Path.of("/managed/worktrees", id.toString()), "shifting/task/" + id,

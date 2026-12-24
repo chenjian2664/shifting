@@ -17,7 +17,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge.ReviewReplies;
+import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
+import io.github.shiftinglabs.shifting.agent.spi.TestRun;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -28,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestDevelopmentResultTool
 {
     private final ObjectMapper json = new ObjectMapper();
-    private final DevelopmentResultBridge bridge = new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.INSTRUCTION, false, Optional.empty());
+    private final DevelopmentResultBridge bridge = new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.INSTRUCTION, ReviewReplies.NONE, Optional.empty());
 
     @Test
     void reportsRoundTripWithoutChangingReadiness()
@@ -75,7 +78,7 @@ class TestDevelopmentResultTool
     void reviewRepliesAreAcceptedOnlyWhileReviewFixIsOn()
             throws Exception
     {
-        DevelopmentResultBridge reviewFix = new DevelopmentResultBridge("turn-1", bridge.instruction(), true, Optional.empty());
+        DevelopmentResultBridge reviewFix = new DevelopmentResultBridge("turn-1", bridge.instruction(), ReviewReplies.POSTED, Optional.empty());
         var input = json.readTree("""
                 {"readyForDelivery":true,"reviewReplies":[
                   {"commentId":42,"body":"Renamed it","fixed":true},{"commentId":43,"body":"Kept the name: it is public API.","fixed":false}]}
@@ -99,10 +102,51 @@ class TestDevelopmentResultTool
     }
 
     @Test
+    void onlyHeldWorkReportsItsTestsAndLeavesADecisionToTheUser()
+            throws Exception
+    {
+        DevelopmentResultBridge held = new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.HELD_REPLY_INSTRUCTION, ReviewReplies.HELD, Optional.empty());
+        String decision = """
+                {"question":"Retry a 404 too?","choices":[{"label":"Only a 503","reason":"A 404 does not come back.","reply":"only a 503, a 404 stays","change":false},
+                  {"label":"Both","reason":"Some mirrors lag.","reply":"both now","change":true}]}""";
+        var input = json.readTree("""
+                {"readyForDelivery":true,"tests":{"result":"PASSED"},"reviewReplies":[{"commentId":42,"body":"done","fixed":true,"test":"TestRetry"},
+                  {"commentId":43,"body":"only a 503, a 404 stays","fixed":false,"decision":%s}]}
+                """.formatted(decision));
+        var report = DevelopmentResultTool.parse(input, held);
+        assertThat(report.tests()).hasValue(new TestRun(TestRun.Result.PASSED, Optional.empty()));
+        assertThat(report.reviewReplies()).containsExactly(new ReviewThreadReply(42, "done", true, Optional.of("TestRetry"), Optional.empty()),
+                new ReviewThreadReply(43, "only a 503, a 404 stays", false, Optional.empty(), Optional.of(new ReviewDecision("Retry a 404 too?", ImmutableList.of(
+                        new ReviewDecision.Choice("Only a 503", "A 404 does not come back.", "only a 503, a 404 stays", false),
+                        new ReviewDecision.Choice("Both", "Some mirrors lag.", "both now", true))))));
+        assertThat(DevelopmentResultTool.readReceipt(DevelopmentResultTool.receipt("turn-1", report), "turn-1")).contains(report);
+        assertThat(DevelopmentResultTool.schema(held).toString()).contains("choices", "failing", "once the user sends them");
+
+        DevelopmentResultBridge posted = new DevelopmentResultBridge("turn-1", bridge.instruction(), ReviewReplies.POSTED, Optional.empty());
+        assertThatThrownBy(() -> DevelopmentResultTool.parse(input, posted)).hasMessageContaining("only accepted in a turn Shifting holds");
+        assertThat(DevelopmentResultTool.schema(posted).toString()).doesNotContain("choices", "failing");
+
+        String changed = "\"reviewReplies\":[{\"commentId\":42,\"body\":\"done\",\"fixed\":true}]}";
+        assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + changed), held)).hasMessageContaining("tests must say");
+        assertThat(DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + changed), posted).tests()).isEmpty();
+
+        // Work whose tests fail is never ready, and a comment the user decides on is not fixed yet.
+        String failed = "\"tests\":{\"result\":\"FAILED\",\"failing\":\"TestRetry\"}";
+        assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + failed + "}"), held)).hasMessageContaining("not ready");
+        assertThat(DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":false," + failed + "}"), held).tests().orElseThrow().failing()).contains("TestRetry");
+        for (String reply : ImmutableList.of("\"fixed\":true,\"decision\":" + decision, "\"fixed\":false,\"decision\":{\"question\":\"Go?\",\"choices\":[]}",
+                "\"fixed\":false,\"decision\":" + decision.replace("both now", "word ".repeat(60).strip()))) {
+            String replies = "\"reviewReplies\":[{\"commentId\":42,\"body\":\"x\"," + reply + "}]";
+            assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree("{\"readyForDelivery\":true," + replies + "}"), held))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
     void aLongReviewReplyIsSentBackButAStoredOneStillReads()
             throws Exception
     {
-        DevelopmentResultBridge reviewFix = new DevelopmentResultBridge("turn-1", bridge.instruction(), true, Optional.empty());
+        DevelopmentResultBridge reviewFix = new DevelopmentResultBridge("turn-1", bridge.instruction(), ReviewReplies.POSTED, Optional.empty());
         String report = "{\"readyForDelivery\":true,\"reviewReplies\":[{\"commentId\":42,\"body\":\"" + "word ".repeat(30) + "\",\"fixed\":true}]}";
         assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree(report), reviewFix))
                 .isInstanceOf(IllegalArgumentException.class)

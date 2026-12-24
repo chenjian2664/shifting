@@ -25,15 +25,21 @@ import static java.util.Objects.requireNonNull;
  *
  * @param body the latest comment's text, shown beside a reply the user checks before it posts
  * @param outdated a later push changed the lines it comments on
+ * @param line the line of {@code path} it is on, in the pull request's own code; empty for a comment on the whole file
+ * @param code that line's text, as the reviewer saw it
  */
-record ReviewThreadItem(long rootCommentId, ReviewCommentItem latest, String body, Optional<String> url, boolean outdated)
+public record ReviewThreadItem(long rootCommentId, ReviewCommentItem latest, String body, Optional<String> url, boolean outdated, Optional<String> path, Optional<Integer> line,
+        Optional<String> code)
 {
-    ReviewThreadItem
+    public ReviewThreadItem
     {
         checkArgument(rootCommentId > 0, "rootCommentId must be positive");
         requireNonNull(latest, "latest is null");
         requireNonNull(body, "body is null");
         requireNonNull(url, "url is null");
+        requireNonNull(path, "path is null");
+        requireNonNull(line, "line is null");
+        requireNonNull(code, "code is null");
     }
 
     /**
@@ -45,7 +51,7 @@ record ReviewThreadItem(long rootCommentId, ReviewCommentItem latest, String bod
         return !outdated && !latest.author().equalsIgnoreCase(pr.author());
     }
 
-    long latestCommentId()
+    public long latestCommentId()
     {
         return Long.parseLong(latest.anchor().key().substring("review_comment:".length()));
     }

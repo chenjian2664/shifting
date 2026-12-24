@@ -157,7 +157,7 @@ public class ReviewFixService
         String taskId = task.id().toString();
         List<ReviewFixReply> handled = store.listByTask(taskId).stream().filter(reply -> belongsTo(reply, pr)).collect(toImmutableList());
         abandonUnknownPosts(handled);
-        List<ReviewFixReply> unanswered = handled.stream().filter(reply -> reply.waiting() && reply.reply().isEmpty()).collect(toImmutableList());
+        List<ReviewFixReply> unanswered = handled.stream().filter(not(HeldAnswers::isHeld)).filter(reply -> reply.waiting() && reply.reply().isEmpty()).collect(toImmutableList());
         if (!unanswered.isEmpty()) {
             settle(task, pr, unanswered);
             return;
@@ -215,7 +215,7 @@ public class ReviewFixService
         }
         saveAnswers(taskId, turnId, current.orElseThrow());
         Instant postAt = clock.instant().plus(HOLD);
-        for (ReviewFixReply reply : store.listByTask(taskId.toString())) {
+        for (ReviewFixReply reply : fixes(taskId.toString())) {
             if (!belongsTo(reply, current.orElseThrow()) || !reply.waiting() || reply.reply().isEmpty() || reply.postAt().isPresent() || (reply.fixed() && !pushed)) {
                 continue;
             }
@@ -332,7 +332,7 @@ public class ReviewFixService
 
     private List<ReviewFixReply> heldOn(AgentTask task, PullRequest pr)
     {
-        return store.listByTask(task.id().toString()).stream().filter(reply -> belongsTo(reply, pr) && reply.held()).collect(toImmutableList());
+        return fixes(task.id().toString()).stream().filter(reply -> belongsTo(reply, pr) && reply.held()).collect(toImmutableList());
     }
 
     private static boolean fixesReviews(AgentTask task)
@@ -362,7 +362,7 @@ public class ReviewFixService
                 .filter(DevelopmentResultReport::readyForDelivery)
                 .map(report -> report.reviewReplies().stream().collect(toImmutableMap(ReviewThreadReply::commentId, Function.identity(), (first, second) -> first)))
                 .orElse(ImmutableMap.of());
-        for (ReviewFixReply reply : store.listByTask(taskId.toString())) {
+        for (ReviewFixReply reply : fixes(taskId.toString())) {
             ReviewThreadReply answer = answers.get(reply.commentId());
             if (belongsTo(reply, pr) && answer != null && reply.postStartedAt().isEmpty() && reply.postedAt().isEmpty()
                     && reply.waiting()
@@ -379,7 +379,7 @@ public class ReviewFixService
             return false;
         }
         return tasks.find(taskId).flatMap(ownership::linkedPullRequest).filter(TaskPullRequestOwnership::isOpen)
-                .map(pr -> store.listByTask(taskId.toString()).stream()
+                .map(pr -> fixes(taskId.toString()).stream()
                         .anyMatch(reply -> belongsTo(reply, pr) && reply.waiting() && reply.reply().isPresent() && reply.postAt().isEmpty()))
                 .orElse(false);
     }
@@ -397,6 +397,12 @@ public class ReviewFixService
         return replacements.find(taskId).filter(operation -> !operation.completed()).isPresent();
     }
 
+    /** The comments this service handed over; answers held for the user are sent by them alone. */
+    private List<ReviewFixReply> fixes(String taskId)
+    {
+        return store.listByTask(taskId).stream().filter(not(HeldAnswers::isHeld)).collect(toImmutableList());
+    }
+
     static boolean belongsTo(ReviewFixReply reply, PullRequest pr)
     {
         return reply.repo().equalsIgnoreCase(pr.repo()) && reply.number() == pr.number();
@@ -408,8 +414,9 @@ public class ReviewFixService
         return summary(store.listByTask(taskId));
     }
 
-    public static Optional<ReviewFixSummary> summary(List<ReviewFixReply> replies)
+    public static Optional<ReviewFixSummary> summary(List<ReviewFixReply> saved)
     {
+        List<ReviewFixReply> replies = saved.stream().filter(not(HeldAnswers::isHeld)).collect(toImmutableList());
         if (replies.isEmpty()) {
             return Optional.empty();
         }

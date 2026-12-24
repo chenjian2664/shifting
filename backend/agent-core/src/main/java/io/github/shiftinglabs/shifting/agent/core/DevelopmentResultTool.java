@@ -24,17 +24,22 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge.ReviewReplies;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewReplyForm;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
+import io.github.shiftinglabs.shifting.agent.spi.TestRun;
 import io.github.shiftinglabs.shifting.agent.spi.ToolSchemas;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 
 /**
  * The development report tool's strict input and its receipt. The tool returns the receipt, and Shifting
@@ -43,8 +48,11 @@ import static com.google.common.base.Preconditions.checkArgument;
 public final class DevelopmentResultTool
 {
     private static final ObjectMapper MAPPER = new ObjectMapper().registerModule(new Jdk8Module()).setSerializationInclusion(JsonInclude.Include.NON_ABSENT);
-    private static final Set<String> ARGUMENTS = ImmutableSet.of("readyForDelivery", "message", "reviewReplies", "question");
-    private static final Set<String> REPLY_FIELDS = ImmutableSet.of("commentId", "body", "fixed");
+    private static final Set<String> ARGUMENTS = ImmutableSet.of("readyForDelivery", "message", "reviewReplies", "question", "tests");
+    private static final Set<String> REPLY_FIELDS = ImmutableSet.of("commentId", "body", "fixed", "test", "decision");
+    private static final Set<String> DECISION_FIELDS = ImmutableSet.of("question", "choices");
+    private static final Set<String> CHOICE_FIELDS = ImmutableSet.of("label", "reason", "reply", "change");
+    private static final Set<String> TEST_FIELDS = ImmutableSet.of("result", "failing");
     private static final Set<String> QUESTION_FIELDS = ImmutableSet.of("text", "options");
     private static final int MAXIMUM_RECEIPT_LENGTH = 512_000;
 
@@ -56,7 +64,8 @@ public final class DevelopmentResultTool
         checkArgument(arguments.path("readyForDelivery").isBoolean(), "readyForDelivery must be a boolean");
         return new DevelopmentResultReport(arguments.get("readyForDelivery").booleanValue(), text(arguments, "message"),
                 arguments.has("reviewReplies") ? replies(arguments.get("reviewReplies")) : ImmutableList.of(),
-                arguments.has("question") ? Optional.of(question(arguments.get("question"))) : Optional.empty());
+                arguments.has("question") ? Optional.of(question(arguments.get("question"))) : Optional.empty(),
+                arguments.has("tests") ? Optional.of(tests(arguments.get("tests"))) : Optional.empty());
     }
 
     public static DevelopmentResultReport parse(JsonNode arguments, DevelopmentResultBridge bridge)
@@ -83,17 +92,49 @@ public final class DevelopmentResultTool
                                 + "text is a direct question in plain words, such as Keep the old setting name working for one more release?, "
                                 + "with no commit hash, file path, or tool name. options are short answers to click, your recommendation first, such as Keep it and Remove it; "
                                 + "omit them when the answer needs the user's own words."));
-        if (bridge.reviewRepliesAllowed()) {
+        if (bridge.reviewReplies() != ReviewReplies.NONE) {
+            boolean held = bridge.reviewReplies() == ReviewReplies.HELD;
+            ImmutableMap.Builder<String, Object> reply = ImmutableMap.<String, Object>builder()
+                    .put("commentId", ImmutableMap.of("type", "integer", "minimum", 1))
+                    .put("body", string(ReviewThreadReply.MAXIMUM_BODY_LENGTH))
+                    .put("fixed", ImmutableMap.of("type", "boolean"));
+            if (held) {
+                reply.put("test", string(TestRun.MAXIMUM_NAME_LENGTH)).put("decision", decisionSchema());
+                properties.put("tests", ImmutableMap.of(
+                        "type", "object",
+                        "properties", ImmutableMap.of(
+                                "result", ImmutableMap.of("type", "string", "enum", Stream.of(TestRun.Result.values()).map(Enum::name).collect(toImmutableList())),
+                                "failing", string(TestRun.MAXIMUM_NAME_LENGTH)),
+                        "required", ImmutableList.of("result"), "additionalProperties", false,
+                        "description", "How the tests that cover your change ended when you ran them here; failing names one that still fails."));
+            }
             properties.put("reviewReplies", ImmutableMap.of(
                     "type", "array", "maxItems", DevelopmentResultReport.MAXIMUM_REVIEW_REPLIES,
-                    "items", ImmutableMap.of("type", "object", "properties", ImmutableMap.of(
-                                    "commentId", ImmutableMap.of("type", "integer", "minimum", 1),
-                                    "body", string(ReviewThreadReply.MAXIMUM_BODY_LENGTH),
-                                    "fixed", ImmutableMap.of("type", "boolean")),
+                    "items", ImmutableMap.of("type", "object", "properties", reply.buildOrThrow(),
                             "required", ImmutableList.of("commentId", "body", "fixed"), "additionalProperties", false),
-                    "description", "One reply per review comment this turn was asked to fix; Shifting posts them after the fix is pushed."));
+                    "description", "One reply per review comment this turn was asked to fix; Shifting posts them "
+                            + (held ? "once the user sends them." : "after the fix is pushed.")));
         }
         return ToolSchemas.object(properties.buildOrThrow(), "readyForDelivery");
+    }
+
+    private static Map<String, Object> decisionSchema()
+    {
+        return ImmutableMap.of(
+                "type", "object",
+                "properties", ImmutableMap.of(
+                        "question", string(ReviewDecision.MAXIMUM_QUESTION_LENGTH),
+                        "choices", ImmutableMap.of("type", "array", "minItems", ReviewDecision.CHOICES, "maxItems", ReviewDecision.CHOICES,
+                                "items", ImmutableMap.of("type", "object",
+                                        "properties", ImmutableMap.of(
+                                                "label", string(ReviewDecision.MAXIMUM_LABEL_LENGTH),
+                                                "reason", string(ReviewDecision.MAXIMUM_REASON_LENGTH),
+                                                "reply", string(ReviewThreadReply.MAXIMUM_BODY_LENGTH),
+                                                "change", ImmutableMap.of("type", "boolean")),
+                                        "required", ImmutableList.of("label", "reason", "reply", "change"), "additionalProperties", false))),
+                "required", ImmutableList.of("question", "choices"), "additionalProperties", false,
+                "description", "Only for a comment whose answer is the user's to decide: the reviewer's question and two answers, your recommendation first. "
+                        + "change says whether the code must still change for that answer.");
     }
 
     public static String receipt(String turnId, DevelopmentResultReport report)
@@ -141,10 +182,23 @@ public final class DevelopmentResultTool
 
     private static void checkAllowed(DevelopmentResultBridge bridge, DevelopmentResultReport report)
     {
-        checkArgument(bridge.reviewRepliesAllowed() || report.reviewReplies().isEmpty(), "reviewReplies are only accepted while Auto-Review fix is on");
-        report.reviewReplies().forEach(reply -> ReviewReplyForm.problem(reply.body(), reply.fixed()).ifPresent(problem -> {
-            throw new IllegalArgumentException("reviewReplies for comment " + reply.commentId() + ": " + problem);
-        }));
+        checkArgument(bridge.reviewReplies() != ReviewReplies.NONE || report.reviewReplies().isEmpty(), "reviewReplies are only accepted while Auto-Review fix is on");
+        checkArgument(bridge.reviewReplies() == ReviewReplies.HELD || report.tests().isEmpty() && report.reviewReplies().stream().noneMatch(reply -> reply.decision().isPresent()),
+                "tests and decision are only accepted in a turn Shifting holds for the user");
+        checkArgument(bridge.reviewReplies() != ReviewReplies.HELD || !report.readyForDelivery() || report.tests().isPresent()
+                        || report.reviewReplies().stream().noneMatch(ReviewThreadReply::fixed),
+                "a reply says the code changed, so tests must say how the tests that cover it ended");
+        report.reviewReplies().forEach(reply -> {
+            checkForm(reply.commentId(), reply.body(), reply.fixed());
+            reply.decision().ifPresent(decision -> decision.choices().forEach(choice -> checkForm(reply.commentId(), choice.reply(), choice.change())));
+        });
+    }
+
+    private static void checkForm(long commentId, String body, boolean done)
+    {
+        ReviewReplyForm.problem(body, done).ifPresent(problem -> {
+            throw new IllegalArgumentException("reviewReplies for comment " + commentId + ": " + problem);
+        });
     }
 
     private static List<ReviewThreadReply> replies(JsonNode value)
@@ -154,9 +208,32 @@ public final class DevelopmentResultTool
         value.forEach(reply -> {
             object(reply, REPLY_FIELDS);
             checkArgument(reply.path("commentId").canConvertToExactIntegral() && reply.path("fixed").isBoolean(), "commentId must be an integer and fixed a boolean");
-            replies.add(new ReviewThreadReply(reply.get("commentId").longValue(), requiredText(reply, "body"), reply.get("fixed").booleanValue()));
+            replies.add(new ReviewThreadReply(reply.get("commentId").longValue(), requiredText(reply, "body"), reply.get("fixed").booleanValue(),
+                    text(reply, "test"), reply.has("decision") ? Optional.of(decision(reply.get("decision"))) : Optional.empty()));
         });
         return replies.build();
+    }
+
+    private static ReviewDecision decision(JsonNode value)
+    {
+        object(value, DECISION_FIELDS);
+        checkArgument(value.path("choices").isArray(), "choices must be an array");
+        ImmutableList.Builder<ReviewDecision.Choice> choices = ImmutableList.builder();
+        value.get("choices").forEach(choice -> {
+            object(choice, CHOICE_FIELDS);
+            checkArgument(choice.path("change").isBoolean(), "change must be a boolean");
+            choices.add(new ReviewDecision.Choice(requiredText(choice, "label"), requiredText(choice, "reason"), requiredText(choice, "reply"),
+                    choice.get("change").booleanValue()));
+        });
+        return new ReviewDecision(requiredText(value, "question"), choices.build());
+    }
+
+    private static TestRun tests(JsonNode value)
+    {
+        object(value, TEST_FIELDS);
+        String result = requiredText(value, "result");
+        return new TestRun(Stream.of(TestRun.Result.values()).filter(each -> each.name().equals(result)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("unknown test result: " + result)), text(value, "failing"));
     }
 
     private static void object(JsonNode value, Set<String> fields)

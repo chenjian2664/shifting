@@ -24,13 +24,15 @@ import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
 /**
- * One reviewer comment that Auto-Review fix handed to a task's agent, and what became of it. The agent's reply reaches
- * the pull request only after its fix is pushed and the user had time to check it. A post is marked started before it is sent, so a
- * post whose outcome is unknown is reported instead of repeated.
+ * One reviewer comment that was handed to a task's agent, and what became of it. The agent's reply reaches the pull request only after
+ * its fix is pushed and the user had time to check it, or, for held work, once the user sends it. A post is marked started before it is
+ * sent, so a post whose outcome is unknown is reported instead of repeated.
  *
  * @param requestKey the idempotency key of the input that asked the agent to fix this comment
  * @param rootCommentId the comment that opens the review thread, which replies and resolution address
- * @param postAt when a held reply posts, unless the user posts it sooner or keeps it back
+ * @param postAt when a held reply posts, unless the user posts it sooner or keeps it back; for held work, when the user approved the reply
+ *     to go out as soon as the change they asked for is ready
+ * @param head the newest commit on this Mac when a held answer was saved, which the user's click pushes with it; empty while an agent works on it
  */
 @Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record ReviewFixReply(
@@ -47,7 +49,8 @@ public record ReviewFixReply(
         Optional<Instant> postStartedAt,
         Optional<Instant> postedAt,
         Optional<Instant> resolvedAt,
-        Optional<String> failure)
+        Optional<String> failure,
+        Optional<String> head)
 {
     public ReviewFixReply
     {
@@ -62,12 +65,19 @@ public record ReviewFixReply(
         requireNonNull(postedAt, "postedAt is null");
         requireNonNull(resolvedAt, "resolvedAt is null");
         requireNonNull(failure, "failure is null");
+        requireNonNull(head, "head is null");
     }
 
     public static ReviewFixReply requested(String taskId, String repo, int number, long rootCommentId, long commentId, String requestKey, Instant now)
     {
         return new ReviewFixReply(taskId, repo, number, rootCommentId, commentId, requestKey, now, Optional.empty(), false,
-                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+    }
+
+    /** The same comment asked about anew under {@code key}. The reply so far stays, but it stands on no commit until the new round ended. */
+    public ReviewFixReply askedAgain(String key, Instant now)
+    {
+        return toBuilder().requestKey(key).requestedAt(now).postAt(Optional.empty()).failure(Optional.empty()).head(Optional.empty()).build();
     }
 
     public String id()
@@ -91,6 +101,12 @@ public record ReviewFixReply(
     public ReviewFixReply answered(String body, boolean fixed)
     {
         return toBuilder().reply(Optional.of(body)).fixed(fixed).postAt(Optional.empty()).failure(Optional.empty()).build();
+    }
+
+    /** Answered by the work up to {@code commit}, which waits with the reply until the user sends both, or goes out when they approved it. */
+    public ReviewFixReply answeredAt(String commit, String body, boolean fixed)
+    {
+        return toBuilder().reply(Optional.of(body)).fixed(fixed).head(Optional.of(commit)).build();
     }
 
     public ReviewFixReply heldUntil(Instant at)

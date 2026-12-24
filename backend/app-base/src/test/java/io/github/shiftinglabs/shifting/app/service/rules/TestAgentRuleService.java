@@ -107,14 +107,15 @@ class TestAgentRuleService
     }
 
     @Test
-    void builtInRulesStartObservingAtTheFirstReadAndCanBePausedButNotEditedOrRemoved()
+    void builtInRulesStartAtTheFirstReadAndCanBePausedButNotEditedOrRemoved()
     {
         List<AgentRuleView> shipped = service(SAVED).list();
         assertThat(shipped).extracting(view -> view.rule().name())
-                .containsExactly("Prepare reviews", "Start on assigned issues", "Merge when ready", "Rerun failed checks", "Hand off chores", "Check finished tasks");
+                .containsExactly("Prepare reviews", "Answer reviewers", "Start on assigned issues", "Merge when ready", "Rerun failed checks", "Hand off chores",
+                        "Check finished tasks");
         assertThat(shipped).allSatisfy(view -> {
             assertThat(view.builtIn()).isTrue();
-            assertThat(view.mode()).isEqualTo(AgentRule.Mode.OBSERVE);
+            assertThat(view.mode()).isEqualTo(view.id().equals(BuiltInRules.ANSWER_REVIEWERS) ? AgentRule.Mode.SUGGEST : AgentRule.Mode.OBSERVE);
             assertThat(view.paused()).isFalse();
             assertThat(view.recordSince()).isEqualTo(SAVED);
         });
@@ -125,7 +126,7 @@ class TestAgentRuleService
                 .satisfies(view -> assertThat(view.paused()).isTrue()).extracting(AgentRuleView::recordSince).isEqualTo(SAVED);
         assertThatThrownBy(() -> later.update(BuiltInRules.PREPARE_REVIEWS, STORAGE_REVIEW)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("text is fixed");
         assertThatThrownBy(() -> later.remove(BuiltInRules.PREPARE_REVIEWS)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not removed");
-        assertThat(later.add(STORAGE_REVIEW)).extracting(AgentRuleView::builtIn).containsExactly(false, true, true, true, true, true, true);
+        assertThat(later.add(STORAGE_REVIEW)).extracting(AgentRuleView::builtIn).containsExactly(false, true, true, true, true, true, true, true);
     }
 
     @Test
@@ -167,6 +168,27 @@ class TestAgentRuleService
         AgentRuleView active = rules.activate(chores.id(), chores.version()).stream().filter(view -> view.id().equals(chores.id())).findFirst().orElseThrow();
         assertThat(active.mode()).isEqualTo(AgentRule.Mode.AUTO);
         assertThat(rules.authorization(active.id(), active.version())).isPresent();
+    }
+
+    @Test
+    void answeringReviewersPreparesFromTheStartIsTheUsersToTurnOffAndNeverSendsByItself()
+    {
+        AgentRuleService rules = service(SAVED);
+        AgentRuleView answers = answering(rules.list());
+        assertThat(answers.mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+
+        // What the user picked instead stays, and the way back needs no record.
+        AgentRuleView watching = answering(rules.level(answers.id(), AgentRuleService.Level.WATCH));
+        assertThat(watching.mode()).isEqualTo(AgentRule.Mode.OBSERVE);
+        assertThat(watching.suggestable()).isTrue();
+        assertThat(answering(service(EDITED).list()).mode()).isEqualTo(AgentRule.Mode.OBSERVE);
+        assertThat(rules.movable()).isEmpty();
+        AgentRuleView preparing = answering(rules.level(answers.id(), AgentRuleService.Level.SUGGEST));
+        assertThat(preparing.mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+        assertThatThrownBy(() -> rules.activate(answers.id(), preparing.version())).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cannot be activated");
+        // What the user sends often asks for nothing more, since every answer waits for their click.
+        suggest(answers.id(), 100, 20, AGREED);
+        assertThat(rules.activatable()).isEmpty();
     }
 
     @Test
@@ -433,6 +455,11 @@ class TestAgentRuleService
     }
 
     /** Saves {@code count} answered runs of the rule, a second apart, from {@code fromSecond} seconds after it was saved. */
+    private static AgentRuleView answering(List<AgentRuleView> rules)
+    {
+        return rules.stream().filter(view -> view.id().equals(BuiltInRules.ANSWER_REVIEWERS)).findFirst().orElseThrow();
+    }
+
     private void suggest(String id, int fromSecond, int count, RuleRun.Verdict verdict)
     {
         for (int i = 0; i < count; i++) {

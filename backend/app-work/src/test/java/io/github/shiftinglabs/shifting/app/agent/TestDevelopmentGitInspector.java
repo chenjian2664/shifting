@@ -834,6 +834,50 @@ class TestDevelopmentGitInspector
         assertThat(inspector.branchHeld(worktree, remoteOnly)).isFalse();
     }
 
+    @Test
+    void aTaskTakesANewerPushOnlyIntoACleanCheckoutOfTheSameHistory()
+            throws IOException
+    {
+        String pushed = commitIn(ciCheckout(), "a reviewer's push");
+        Path draft = worktree.canonicalWorktree().resolve("draft.txt");
+        Files.writeString(draft, "not committed\n");
+        assertThat(inspector.catchUp(worktree, pushed)).contains("Its task has changes that are not committed");
+        assertThat(inspector.committedHead(worktree)).isEmpty();
+        Files.delete(draft);
+
+        assertThat(inspector.catchUp(worktree, pushed)).isEmpty();
+        assertThat(inspector.committedHead(worktree)).contains(pushed);
+        assertThat(inspector.holds(worktree, pushed)).isTrue();
+        // It never goes back, and its own newer commits stay.
+        String own = commit("own work");
+        assertThat(inspector.catchUp(worktree, pushed)).isEmpty();
+        assertThat(inspector.committedHead(worktree)).contains(own);
+        assertThat(inspector.commitsBetween(worktree, baseSha, own)).isEqualTo(2);
+
+        String elsewhere = commitIn(temporaryDirectory.resolve("ci-checkout"), "another push");
+        assertThat(inspector.catchUp(worktree, elsewhere)).contains("Its task’s branch and the pull request went different ways");
+        assertThat(inspector.committedHead(worktree)).contains(own);
+        assertThat(inspector.holds(worktree, elsewhere)).isFalse();
+    }
+
+    @Test
+    void tellsWhoPushedACommitAndWhetherItOnlyTakesTheBaseBranchIn()
+            throws IOException
+    {
+        DevelopmentPublicationRoute route = inspector.route(worktree);
+        String own = commitIn(ciCheckout(), "my push from another checkout");
+        assertThat(inspector.newer(worktree, route, own)).isEqualTo(new DevelopmentGitInspector.Newer("Shifting Test", true, 1, false));
+
+        String theirs = run(repository, "-c", "user.name=Dana", "-c", "user.email=dana@example.invalid", "commit-tree", own + "^{tree}", "-p", own, "-m", "Fix the typo");
+        assertThat(inspector.newer(worktree, route, theirs)).isEqualTo(new DevelopmentGitInspector.Newer("Dana", false, 2, false));
+
+        String branch = commit("the task's own work");
+        run(repository, "update-ref", "refs/remotes/origin/main", own);
+        String updated = run(repository, "-c", "user.name=Dana", "-c", "user.email=dana@example.invalid", "commit-tree", branch + "^{tree}", "-p", branch, "-p", own,
+                "-m", "Merge main");
+        assertThat(inspector.newer(worktree, route, updated)).isEqualTo(new DevelopmentGitInspector.Newer("Dana", false, 2, true));
+    }
+
     /** Another linked checkout of the task's repository. */
     private Path ciCheckout()
     {

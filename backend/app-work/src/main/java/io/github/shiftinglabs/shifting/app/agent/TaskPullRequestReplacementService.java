@@ -335,6 +335,7 @@ public class TaskPullRequestReplacementService
     private AgentTask requireTask(TaskId id, TurnId turnId)
     {
         AgentTask task = eligible(id).orElseThrow(() -> new IllegalStateException("PR replacement is available only to the task's open development conversation"));
+        checkState(turns.findActive(id).filter(AgentTurn::publicationHeld).isEmpty(), TaskPublicationService.HELD);
         checkState(turns.findActive(id).filter(turn -> turn.id().equals(turnId) && turn.cancellationRequestedAt().isEmpty() && turn.developmentOrigin().isEmpty()).isPresent(),
                 "The user turn ended or was stopped; request PR replacement in the current conversation");
         checkState(queue.listQueued(id).stream().noneMatch(input -> input.state().live() && input.turnId().filter(turnId::equals).isEmpty()),

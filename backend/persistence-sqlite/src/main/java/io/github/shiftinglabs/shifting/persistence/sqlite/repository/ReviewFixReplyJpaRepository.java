@@ -25,4 +25,6 @@ public interface ReviewFixReplyJpaRepository
     List<ReviewFixReplyEntity> findByTaskIdOrderByRequestedAtAscCommentIdAsc(String taskId);
 
     List<ReviewFixReplyEntity> findByTaskIdIn(Set<String> taskIds);
+
+    List<ReviewFixReplyEntity> findByRequestKeyStartingWithAndPostedAtIsNullAndFailureIsNullOrderByRequestedAtAscCommentIdAsc(String keyPrefix);
 }

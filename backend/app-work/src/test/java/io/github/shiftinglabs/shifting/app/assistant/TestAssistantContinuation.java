@@ -106,6 +106,14 @@ class TestAssistantContinuation
     }
 
     @Test
+    void workHeldForTheUserIsNotTakenFurtherBeforeTheyReadIt()
+    {
+        when(turn.publicationHeld()).thenReturn(true);
+        assertThat(continuation.continueWork(assessment(false, Optional.of(conversationId)))).isEqualTo(AssistantContinuation.Outcome.NOT_ELIGIBLE);
+        verifyNoInteractions(executor);
+    }
+
+    @Test
     void duplicateAssessmentReusesAcceptanceAndNeverStartsASecondAttempt()
     {
         when(turns.findByIdempotencyKey(taskId, AgentTurn.ASSISTANT_CONTINUATION_PREFIX + turnId)).thenReturn(Optional.of(turn));

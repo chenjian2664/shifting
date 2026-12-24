@@ -22,6 +22,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.SessionRefs;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
@@ -46,6 +47,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.json;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
@@ -191,6 +193,9 @@ public class RelatedWorkTools
         try {
             Request request = REQUESTS.readValue(json, Request.class);
             checkArgument(request != null, "Expected an object");
+            // Work in another repository would go on without the user, who has not read this turn's yet.
+            checkState(request instanceof Read || request instanceof DiscoverBackport || request instanceof ReadChain
+                    || turns.findActive(task.id()).filter(AgentTurn::publicationHeld).isEmpty(), TaskPublicationService.HELD);
             Object result = switch (request) {
                 case Read read -> {
                     RelatedWorkspaceWork.View view = services.getObject().read(taskId, turnId, read.operationKey());

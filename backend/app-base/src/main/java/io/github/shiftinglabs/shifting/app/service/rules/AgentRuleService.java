@@ -204,8 +204,8 @@ public class AgentRuleService
 
     /**
      * Sets the level the user picked. Off pauses the rule where it stands, so picking Act again asks again; Watch and Suggest also resume it.
-     * Leaving Suggest or Act for Watch restarts the count toward the next offer. Suggest is the user's to pick once the rule can suggest at all
-     * and, while it watches, once its record earns it.
+     * Leaving Suggest or Act for Watch restarts the count toward the next offer. Suggest is the user's to pick as {@link AgentRuleView#suggestable}
+     * says.
      */
     public synchronized List<AgentRuleView> level(String id, Level level)
     {
@@ -300,7 +300,8 @@ public class AgentRuleService
 
     private boolean movable(AgentRule rule)
     {
-        return rule.mode() == AgentRule.Mode.OBSERVE && !rule.paused() && AgentRuleView.of(rule, record(rule)).suggestable();
+        AgentRuleView view = AgentRuleView.of(rule, record(rule));
+        return rule.mode() == AgentRule.Mode.OBSERVE && !rule.paused() && view.suggestable() && view.earned();
     }
 
     private List<AgentRule> saved()
@@ -333,7 +334,8 @@ public class AgentRuleService
     /** The user's own rules as they saved them, then the built-in ones. */
     private List<AgentRuleView> views(List<AgentRule> rules)
     {
-        return rules.stream().sorted(Comparator.comparing(rule -> BuiltInRules.is(rule.id()))).map(rule -> AgentRuleView.of(rule, record(rule))).collect(toImmutableList());
+        return rules.stream().sorted(Comparator.comparingInt(rule -> BuiltInRules.position(rule.id()))).map(rule -> AgentRuleView.of(rule, record(rule)))
+                .collect(toImmutableList());
     }
 
     private List<RuleRun> record(AgentRule rule)

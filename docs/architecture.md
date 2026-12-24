@@ -2197,7 +2197,9 @@ authorizes the revision shown. The Rules page sets every level from one drop-dow
 per rule, offering only the levels its action reaches: Off pauses the rule where it
 stands, Watch and Suggest resume it, and Act opens the Activate dialog, so a paused
 active rule asks again. While a rule watches, Suggest opens only once its record
-earns it; the rule's view reports that and the answered runs counting toward it. The approval boundary matches typed operations and exact hosts before
+earns it, or at once for answers to reviewers, which start there and all wait for
+the user's click; the rule's view reports that and the answered runs counting
+toward it. The approval boundary matches typed operations and exact hosts before
 publishing a pending request, and persists the resolution and rule attribution
 together. Generic shell text is insufficient to authorize a permission.
 
@@ -2285,6 +2287,33 @@ sends the rules it breaks, each with its evidence, to the task under the
 rule's key. One rule sends a task back twice at most, so a rule the work
 cannot meet does not loop; work the brief calls Good, or with no rule on, is
 left as it is.
+
+Answer reviewers reads the user's own open pull requests in a watched GitHub
+repository for comments people left on the code, once the newest is five minutes
+old and nothing runs in the pull request's task, once per newest comment.
+Watching, a run agrees when the branch gets a new push or the user answers the
+comment. It has no Act. In Suggest, `ReviewAnswers` moves the task's clean
+checkout on to the pull request's newest commit and starts a held turn with the
+comments of people who can push. A task with changes or commits the user has not
+pushed is left alone.
+
+A held turn is known by its key. Its session has no host command line, push,
+saved sign-in, connected server or question card, and publication, pull request
+replacement, work in another repository and continuation refuse it, so nothing it
+does leaves this Mac. A step that finishes it is held like it, and it never waits
+in the queue, whose turns have keys of their own. Its report says how the tests
+ended, and leaves what only the user can decide as a question with two answers.
+`HeldAnswers` keeps each reply with the commit it stands on.
+
+The user's click pushes exactly the commit the card showed, with a lease, and
+only then posts the replies and resolves the threads the change settled. When
+their pick needs a change, the agent makes it first, and the rest goes out
+without another click only if they read every reply, the change was made and its
+tests passed; otherwise the card asks again. Commits the answers do not stand on
+hold everything back until the agent took them in, and the user's own push takes
+the answers' place. While answers wait, no rule merges the pull request or sends
+its task work. The phone leaves the card out, since it can't show what the click
+sends.
 
 An automatic private review records its start before invoking the review service.
 An interrupted start becomes an uncertain result rather than replaying silently.

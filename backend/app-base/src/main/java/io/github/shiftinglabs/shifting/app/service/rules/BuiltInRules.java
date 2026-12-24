@@ -22,13 +22,15 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The rules Shifting ships, so the user meets rules on the first day rather than once their own history can suggest one. Each starts in
- * Observe, which only records what it would have done. The app owns the text: the user can pause one, move it and activate it, but not
- * edit or remove it, and a later version's text replaces the saved one as the user's own edit would.
+ * The rules Shifting ships, so the user meets rules on the first day rather than once their own history can suggest one. Answer reviewers
+ * works from the start, since nothing it prepares leaves this Mac before the user sends it. Each other one starts in Observe, which only
+ * records what it would have done. The app owns the text: the user can pause one, move it and activate it, but not edit or remove it, and a
+ * later version's text replaces the saved one as the user's own edit would.
  */
 final class BuiltInRules
 {
     static final String PREPARE_REVIEWS = "builtin-prepare-reviews";
+    static final String ANSWER_REVIEWERS = "builtin-answer-reviewers";
     static final String ASSIGNED_ISSUES = "builtin-assigned-issues";
     static final String MERGE_WHEN_READY = "builtin-merge-when-ready";
     static final String RERUN_CHECKS = "builtin-rerun-checks";
@@ -44,6 +46,16 @@ final class BuiltInRules
                     agrees-when: reviewed
                     ---
                     Review it for correctness first, then tests and naming.
+                    """,
+            ANSWER_REVIEWERS, """
+                    ---
+                    name: Answer reviewers
+                    when: reviewer-commented
+                    does: answer
+                    agrees-when: sent-answers
+                    ---
+                    Make the change each comment asks for, and nothing else. Run the tests that cover it. Write each reply the way the user types it, in 10 words or fewer.
+                    If a comment asks for something only the user can decide, ask.
                     """,
             ASSIGNED_ISSUES, """
                     ---
@@ -101,7 +113,13 @@ final class BuiltInRules
         return TEXTS.containsKey(id);
     }
 
-    /** The saved rules with every built-in among them at its shipped text: a missing one starts observing now, and a new text is an edit. */
+    /** Where Settings lists it among the built-in rules, whenever each was added; -1 for the user's own, which come first. */
+    static int position(String id)
+    {
+        return ImmutableList.copyOf(TEXTS.keySet()).indexOf(id);
+    }
+
+    /** The saved rules with every built-in among them at its shipped text: a missing one starts now, and a new text is an edit. */
     static List<AgentRule> current(List<AgentRule> saved, Instant now)
     {
         ImmutableList.Builder<AgentRule> rules = ImmutableList.builder();
@@ -110,7 +128,7 @@ final class BuiltInRules
         }
         TEXTS.forEach((id, text) -> {
             if (saved.stream().noneMatch(rule -> rule.id().equals(id))) {
-                rules.add(new AgentRule(id, text, AgentRule.Mode.OBSERVE, false, now, Optional.empty(), 0));
+                rules.add(new AgentRule(id, text, id.equals(ANSWER_REVIEWERS) ? AgentRule.Mode.SUGGEST : AgentRule.Mode.OBSERVE, false, now, Optional.empty(), 0));
             }
         });
         return rules.build();

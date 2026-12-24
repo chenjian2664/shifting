@@ -38,6 +38,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.QuestionToolInput;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
@@ -94,6 +95,7 @@ import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.review.ReviewFinding.SEVERITIES;
 import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
+import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.joining;
 
 /** Reads local facts without opening transcripts, contacting providers, or changing execution. */
@@ -116,6 +118,8 @@ public class AppNoticeService
     private static final String REPLIES_NOTICE = "replies:";
     // A task's finished turn, as against a rule-created review's result.
     private static final String FINISHED_NOTICE = "finished:";
+    // Answers to reviewers that wait for the user's click, which only the Mac's card sends.
+    public static final String ANSWERS_NOTICE = "answers:";
     private static final String DELIVERED = "The turn delivered its work: a pushed branch, a pull request or a review's verdict.";
     private static final String QUIET_FINISHES_OFF = "Quiet finishes is off, so every finished turn tells you.";
     /** How much of an agent's own outcome report a finished card carries; the task holds all of it. */
@@ -142,6 +146,7 @@ public class AppNoticeService
     private final RuleWork ruleWork;
     private final AssistantFollowStore follows;
     private final ReviewFixService reviewFixes;
+    private final ReviewAnswers answers;
     // The Assistant's decisions hold notices here too, so they are looked up when the alerts are read, not when this service is built.
     private final ObjectProvider<AssistantDecisions> decisions;
     private final WriteVersion writes;
@@ -167,6 +172,7 @@ public class AppNoticeService
             RuleWork ruleWork,
             AssistantFollowStore follows,
             ReviewFixService reviewFixes,
+            ReviewAnswers answers,
             ObjectProvider<AssistantDecisions> decisions,
             WriteVersion writes,
             AssistantSettings assistant,
@@ -188,6 +194,7 @@ public class AppNoticeService
         this.ruleWork = requireNonNull(ruleWork, "ruleWork is null");
         this.follows = requireNonNull(follows, "follows is null");
         this.reviewFixes = requireNonNull(reviewFixes, "reviewFixes is null");
+        this.answers = requireNonNull(answers, "answers is null");
         this.decisions = requireNonNull(decisions, "decisions is null");
         this.writes = requireNonNull(writes, "writes is null");
         this.assistant = requireNonNull(assistant, "assistant is null");
@@ -221,7 +228,7 @@ public class AppNoticeService
     /** Changes with what no write to the database tells: the cards and questions being read for the user, and the turns that look stuck. */
     public int unsaved()
     {
-        return Objects.hash(reading, questionsReading, watchdog.stuck());
+        return Objects.hash(reading, questionsReading, watchdog.stuck(), answers.unsaved());
     }
 
     /**
@@ -544,19 +551,21 @@ public class AppNoticeService
         var pending = Multimaps.index(requests.stream()
                 .filter(request -> Optional.ofNullable(latestTurns.get(request.taskId())).filter(turn -> turn.state().active() && turn.id().equals(request.turnId())).isPresent())
                 .iterator(), request -> repairs.getOrDefault(request.taskId(), request.taskId()));
+        Map<String, ReviewAnswers.Asking> asking = answers.asking();
         ImmutableList.Builder<AppNotice> notices = ImmutableList.builder();
         for (AgentTask task : candidates.values()) {
             Optional<AgentReview> review = Optional.ofNullable(scopedReviews.get(task.id()));
             Optional<AgentTurn> latest = Optional.ofNullable(latestTurns.get(task.id()));
             Optional<ReviewRunOverview> overview = review.map(value -> runs.get(value.id()));
             Optional<ApprovalRequest> approval = pending.get(task.id()).stream().min(comparing(ApprovalRequest::requestedAt));
-            select(task, latest, Optional.ofNullable(reports.get(task.id())), approval, review, overview).ifPresent(notices::add);
+            select(task, latest, Optional.ofNullable(reports.get(task.id())), approval, review, overview, Optional.ofNullable(asking.get(task.id().toString())))
+                    .ifPresent(notices::add);
         }
         return notices.build();
     }
 
     private Optional<AppNotice> select(AgentTask task, Optional<AgentTurn> latest, Optional<AgentTurn> report, Optional<ApprovalRequest> approval,
-            Optional<AgentReview> review, Optional<ReviewRunOverview> overview)
+            Optional<AgentReview> review, Optional<ReviewRunOverview> overview, Optional<ReviewAnswers.Asking> answersAsk)
     {
         if (task.state() == TaskState.FAILED) {
             return Optional.of(notice(task, review, overview, latest, "failed:" + task.id(), AppNotice.Kind.FAILURE,
@@ -592,6 +601,12 @@ public class AppNoticeService
         if (hold.isPresent()) {
             return Optional.of(replies(task, review, overview, latest, hold.orElseThrow()));
         }
+        // So are the answers to reviewers that are ready while the agent works on a newer comment.
+        if (answersAsk.isPresent()) {
+            ReviewAnswers.Asking ask = answersAsk.orElseThrow();
+            return Optional.of(notice(task, review, overview, latest, ANSWERS_NOTICE + task.id() + ":" + ask.state() + ":" + ask.since().toEpochMilli(),
+                    AppNotice.Kind.APPROVAL, answers(ask), ask.since()));
+        }
         // A question about a finished review is a turn of its task, maybe queued behind another, but the verdict stands while it is answered:
         // the review's card stays, and shows the answer.
         boolean verdictStands = overview.filter(ReviewRunOverview::active).isEmpty() && review.flatMap(this::verdict).isPresent();
@@ -613,8 +628,10 @@ public class AppNoticeService
         }
         // A turn that holds delivery asks the user only with a question; otherwise it is a result, such as nothing to deliver.
         // A development reply need not have a report of its own. Reading about an open question keeps it current.
+        // A turn that Shifting holds for the user speaks through the card of its answers alone.
         Optional<AgentTurn> held = task.state() == TaskState.OPEN && latest.filter(turn -> turn.state() == TurnState.COMPLETED).isPresent()
-                ? report.filter(turn -> turn.state() == TurnState.COMPLETED && turn.developmentResult().filter(result -> !result.readyForDelivery()).isPresent())
+                ? report.filter(not(AgentTurn::publicationHeld))
+                        .filter(turn -> turn.state() == TurnState.COMPLETED && turn.developmentResult().filter(result -> !result.readyForDelivery()).isPresent())
                         .filter(turn -> !latest.orElseThrow().supersedesReportOf(turn))
                 : Optional.empty();
         if (held.filter(this::waitingForAnswer).isPresent()) {
@@ -632,7 +649,8 @@ public class AppNoticeService
                 .filter(input -> !input.state().historical()).collect(ImmutableList.toImmutableList()) : ImmutableList.of();
         Optional<QueuedAgentInput> paused = queue.stream().findFirst()
                 .filter(input -> input.state() == QueuedAgentInput.State.PAUSED || input.state() == QueuedAgentInput.State.UNCERTAIN);
-        if (!turnIsEarlier && latest.filter(turn -> turn.state() == TurnState.FAILED || turn.state() == TurnState.INTERRUPTED).isPresent()) {
+        if (!turnIsEarlier && latest.filter(not(AgentTurn::publicationHeld)).filter(turn -> turn.state() == TurnState.FAILED || turn.state() == TurnState.INTERRUPTED)
+                .isPresent()) {
             AgentTurn failed = latest.orElseThrow();
             String message = failed.terminalReason().orElse("The turn stopped before it finished.");
             if (paused.isPresent()) {
@@ -666,7 +684,8 @@ public class AppNoticeService
                 && turn.developmentResult().filter(DevelopmentResultReport::readyForDelivery).isPresent()
                 && latest.filter(last -> last.id().equals(turn.id()) || origin(last, REFINE_SUMMARY)).isPresent());
         // A held report's result keeps the agent's own words, even when a summary refinement ran after it.
-        return resultTurn(review, latest).map(turn -> finished(task, review, overview, published.or(() -> held).orElse(turn), published.isPresent()));
+        return resultTurn(review, latest).filter(not(AgentTurn::publicationHeld))
+                .map(turn -> finished(task, review, overview, published.or(() -> held).orElse(turn), published.isPresent()));
     }
 
     /** The turn a result is about: the latest, or a review's verdict turn, so the questions answered since keep its card the same card. */
@@ -710,6 +729,22 @@ public class AppNoticeService
         }
         return notice(task, review, overview, latest, id, AppNotice.Kind.APPROVAL, count + (one ? " is" : " are") + " ready to check before " + (one ? "it posts." : "they post."),
                 hold.postAt().minus(ReviewFixService.HOLD), Optional.empty(), Optional.empty());
+    }
+
+    private static String answers(ReviewAnswers.Asking ask)
+    {
+        return switch (ask.state()) {
+            case READY -> ask.answers() == 1
+                    ? ask.decisions() == 1 ? "A reviewer asks something only you can decide." : "The answer to a reviewer is ready. Nothing is sent before you click."
+                    : ask.answers() + " answers to reviewers are ready. " + switch (ask.decisions()) {
+                        case 0 -> "Nothing is sent before you click.";
+                        case 1 -> "One needs your decision.";
+                        default -> ask.decisions() + " need your decision.";
+                    };
+            case MOVED -> "The branch changed, so the answers to its reviewers no longer fit. Nothing was sent.";
+            case FAILED -> "The agent could not finish the answers to the reviewers. Nothing was sent.";
+            case WORKING, STOPPED -> throw new IllegalArgumentException("Nothing is asked while they are " + ask.state());
+        };
     }
 
     private Optional<AppNotice> ruleReviewResult(AgentTask task, Optional<AgentTurn> latest, AgentReview review, Optional<ReviewRunOverview> overview, RuleRun origin)

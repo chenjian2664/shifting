@@ -74,6 +74,10 @@ class AssistantContinuation
         if (source.idempotencyKey().startsWith(AgentTurn.ASSISTANT_CONTINUATION_PREFIX)) {
             return Outcome.LIMIT_REACHED;
         }
+        // The user reads held work first, and going on with it would no longer be held.
+        if (source.publicationHeld()) {
+            return Outcome.NOT_ELIGIBLE;
+        }
         if (turns.findByIdempotencyKey(taskId, AgentTurn.ASSISTANT_CONTINUATION_PREFIX + source.id()).isPresent()) {
             return Outcome.ALREADY_ACCEPTED;
         }

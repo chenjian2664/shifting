@@ -329,6 +329,16 @@ class TestTaskPullRequestReplacementService
     }
 
     @Test
+    void workHeldForTheUserReplacesNoPullRequest()
+    {
+        AgentTurn held = AgentTurn.accepted(TurnId.random(), id, AgentTurn.HELD_PREFIX + "prepare:1", settings, Instant.EPOCH);
+        when(turns.findActive(id)).thenReturn(Optional.of(held));
+
+        assertThatThrownBy(() -> service.prepare(id, held.id(), BRANCH, Optional.empty())).hasMessageContaining("holds this turn's work for the user");
+        verifyNoInteractions(writer);
+    }
+
+    @Test
     void stopDuringTheFinalRefreshKeepsCompletionWithoutStartingCi()
     {
         doAnswer(ignored -> {

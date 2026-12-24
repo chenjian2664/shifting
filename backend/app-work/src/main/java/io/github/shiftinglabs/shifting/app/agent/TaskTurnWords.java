@@ -83,7 +83,7 @@ public class TaskTurnWords
     }
 
     /** Whether the user started this turn, not Shifting for them, and has not stopped it. */
-    static boolean attended(AgentTurn turn)
+    public static boolean attended(AgentTurn turn)
     {
         return turn.developmentOrigin().isEmpty() && turn.cancellationRequestedAt().isEmpty() && !ReviewFixTurns.isFixTurn(turn)
                 && !turn.idempotencyKey().startsWith(AgentTurn.ASSISTANT_CONTINUATION_PREFIX);

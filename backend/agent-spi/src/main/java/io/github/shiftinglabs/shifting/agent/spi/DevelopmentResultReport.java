@@ -27,8 +27,10 @@ import static java.util.Objects.requireNonNull;
  *
  * @param reviewReplies its answers to the review comments an Auto-Review fix turn asked it to fix
  * @param question the decision a not-ready turn waits on, which cards show instead of the message
+ * @param tests how the tests that cover the change ended, which a turn that Shifting holds for the user says
  */
-public record DevelopmentResultReport(boolean readyForDelivery, Optional<String> message, List<ReviewThreadReply> reviewReplies, Optional<DevelopmentQuestion> question)
+public record DevelopmentResultReport(boolean readyForDelivery, Optional<String> message, List<ReviewThreadReply> reviewReplies, Optional<DevelopmentQuestion> question,
+        Optional<TestRun> tests)
 {
     /** The tools that push the task's branch and close its pull request; a report names one when it asks whether Shifting should. */
     public static final String PUSH_TOOL_NAME = "push_task_branch";
@@ -46,6 +48,11 @@ public record DevelopmentResultReport(boolean readyForDelivery, Optional<String>
         this(readyForDelivery, message, reviewReplies, Optional.empty());
     }
 
+    public DevelopmentResultReport(boolean readyForDelivery, Optional<String> message, List<ReviewThreadReply> reviewReplies, Optional<DevelopmentQuestion> question)
+    {
+        this(readyForDelivery, message, reviewReplies, question, Optional.empty());
+    }
+
     public DevelopmentResultReport
     {
         checkOptionalText(message, "message");
@@ -54,6 +61,8 @@ public record DevelopmentResultReport(boolean readyForDelivery, Optional<String>
         checkArgument(reviewReplies.size() <= MAXIMUM_REVIEW_REPLIES, "too many review replies");
         requireNonNull(question, "question is null");
         checkArgument(!readyForDelivery || question.isEmpty(), "a ready report has no open question");
+        requireNonNull(tests, "tests is null");
+        checkArgument(!readyForDelivery || tests.filter(run -> run.result() == TestRun.Result.FAILED).isEmpty(), "work whose tests fail is not ready");
     }
 
     /**

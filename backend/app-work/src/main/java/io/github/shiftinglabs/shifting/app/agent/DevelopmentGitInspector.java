@@ -51,6 +51,7 @@ import java.util.function.Consumer;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.util.concurrent.Uninterruptibles.sleepUninterruptibly;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkSha;
 import static java.util.Objects.requireNonNull;
@@ -111,6 +112,13 @@ public class DevelopmentGitInspector
     {
         TaskWorktree worktree = task.taskWorktree().orElseThrow(() -> new IllegalStateException("Development task has no managed worktree"));
         WorktreeSnapshot snapshot = worktrees.inspect(worktree);
+        DevelopmentPublicationRoute route = route(worktree);
+        return new DevelopmentBaseline(worktree, route, inspectLocal(worktree, route, snapshot));
+    }
+
+    /** Where the task's commits go, from Git and the persisted workspace routing; the checkout may be in use meanwhile. */
+    public DevelopmentPublicationRoute route(TaskWorktree worktree)
+    {
         Workspace workspace = workspace(worktree);
         String sourceRemote = workspace.upstreamRepositoryId().isPresent() ? "upstream" : "origin";
         Optional<PullRequestRef> assigned = assignedPullRequest(worktree);
@@ -124,10 +132,9 @@ public class DevelopmentGitInspector
                 .orElse(worktree.generatedBranch());
         String baseSha = output(worktree, "rev-parse", "--verify", "refs/remotes/" + sourceRemote + "/" + baseBranch + "^{commit}").strip();
         checkSha(baseSha, "sha");
-        DevelopmentPublicationRoute route = new DevelopmentPublicationRoute(
+        return new DevelopmentPublicationRoute(
                 workspace.server(), workspace.selectedRepository(), workspace.monitoredRepository(), workspace.originCloneUrl(), sourceRemote,
                 baseBranch, baseSha, headBranch, assigned);
-        return new DevelopmentBaseline(worktree, route, inspectLocal(worktree, route, snapshot));
     }
 
     public DevelopmentLocalFacts inspectLocal(TaskWorktree worktree, DevelopmentPublicationRoute route)
@@ -403,6 +410,77 @@ public class DevelopmentGitInspector
         ImmutableList.Builder<String> arguments = ImmutableList.<String>builder().add("rev-list", "-n", "1", revision, "--not", branch);
         output(worktree, "reflog", "show", "--format=%H", branch).lines().distinct().forEach(arguments::add);
         return output(worktree, arguments.build().toArray(String[]::new)).isBlank();
+    }
+
+    /**
+     * Moves the task's clean checkout on to a commit that only adds to what it has, such as a newer push to its pull request.
+     *
+     * @return what keeps it where it is, in words for the user; empty when the checkout holds that commit
+     */
+    public Optional<String> catchUp(TaskWorktree worktree, String commit)
+    {
+        WorktreeSnapshot snapshot = worktrees.inspect(worktree);
+        if (snapshot.gitOperationInProgress()) {
+            return Optional.of("Its task has an unfinished " + openOperation(worktree));
+        }
+        if (snapshot.uncommitted()) {
+            return Optional.of("Its task has changes that are not committed");
+        }
+        if (isAncestor(worktree, commit, snapshot.head())) {
+            return Optional.empty();
+        }
+        if (!isAncestor(worktree, snapshot.head(), commit)) {
+            return Optional.of("Its task’s branch and the pull request went different ways");
+        }
+        Result moved = git.run(worktree.canonicalWorktree(), "-c", "core.hooksPath=/dev/null", "merge", "--ff-only", "--no-overwrite-ignore", commit);
+        checkState(moved.successful() && worktrees.inspect(worktree).head().equals(commit), "The task could not take the pull request's newest commit: %s", moved.output().strip());
+        return Optional.empty();
+    }
+
+    /** Whether the task's branch holds the commit now. */
+    public boolean holds(TaskWorktree worktree, String commit)
+    {
+        return isAncestor(worktree, commit, worktrees.inspect(worktree).head());
+    }
+
+    /** The checkout's newest commit, when it holds nothing that is not committed. */
+    public Optional<String> committedHead(TaskWorktree worktree)
+    {
+        return Optional.of(worktrees.inspect(worktree)).filter(snapshot -> !snapshot.uncommitted() && !snapshot.gitOperationInProgress()).map(WorktreeSnapshot::head);
+    }
+
+    public int commitsBetween(TaskWorktree worktree, String base, String head)
+    {
+        requireCommit(worktree, base);
+        requireCommit(worktree, head);
+        return Integer.parseInt(output(worktree, "rev-list", "--count", base + ".." + head).strip());
+    }
+
+    /**
+     * What a commit someone pushed brings that the task's branch does not have.
+     *
+     * @param author who wrote the commit
+     * @param own whether that is who commits in this checkout
+     * @param onlyBase whether it brings nothing but the base branch, as an update of the branch does
+     */
+    public record Newer(String author, boolean own, int commits, boolean onlyBase)
+    {
+        public Newer
+        {
+            requireNonNull(author, "author is null");
+        }
+    }
+
+    /** Reads {@link Newer} from commits that were fetched. */
+    public Newer newer(TaskWorktree worktree, DevelopmentPublicationRoute route, String pushed)
+    {
+        requireCommit(worktree, pushed);
+        String branch = "refs/heads/" + worktree.generatedBranch();
+        List<String> author = output(worktree, "log", "-1", "--format=%an%n%ae", pushed).lines().collect(toImmutableList());
+        Result email = git.run(worktree.canonicalWorktree(), "config", "user.email");
+        return new Newer(author.getFirst(), email.successful() && email.output().strip().equalsIgnoreCase(author.getLast()),
+                Integer.parseInt(output(worktree, "rev-list", "--count", pushed, "--not", branch).strip()),
+                output(worktree, "rev-list", "--no-merges", "-n", "1", pushed, "--not", branch, "refs/remotes/" + route.sourceRemote() + "/" + route.baseBranch()).isBlank());
     }
 
     private WorktreeSnapshot verify(TaskWorktree worktree, DevelopmentPublicationRoute route)

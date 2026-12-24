@@ -2612,6 +2612,25 @@ class TestDefaultAgentTurnService
     }
 
     @Test
+    void aStepThatFinishesHeldWorkIsHeldToo()
+    {
+        enableDevelopment(ignored -> {});
+        AgentTurn source = service.start(command("Answer the reviewers", AgentTurn.HELD_PREFIX + "prepare:1"));
+        reportReady(source);
+        driver.complete("Done");
+
+        service.startGeneratedTurn(task.id(), new DevelopmentTurnOrigin(DevelopmentTurnOrigin.Kind.AUTO_COMMIT, source.id()), "Commit");
+
+        assertThat(stores.findActive(task.id()).orElseThrow().publicationHeld()).isTrue();
+        assertThat(planned(task.id()).scope().githubCommands()).isFalse();
+        // A queued input's turn has a key of its own, which would not say so.
+        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Answer another"), ImmutableList.of(),
+                AgentTurn.HELD_PREFIX + "change:1", Optional.empty()))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cannot wait in the queue");
+        driver.complete("Committed");
+        service.finishDevelopmentContinuation(task.id(), source.id());
+    }
+
+    @Test
     void noAutomationSettingStartsASummaryTurn()
     {
         enableDevelopment(ignored -> {});

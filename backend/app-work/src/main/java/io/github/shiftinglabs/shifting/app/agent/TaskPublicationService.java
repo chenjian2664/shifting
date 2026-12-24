@@ -116,6 +116,7 @@ public class TaskPublicationService
     // Asks to open one, as "open a PR" or "create the draft pull request" do, rather than only naming it, as "once the PR is up" does.
     private static final Pattern PULL_REQUEST_REQUEST = Pattern.compile(
             "\\b(?:create|open|publish|raise|submit|file|make|send|put)(?: up)?(?: (?:an?|the|this|that|my|our|its|new|draft|task's))* (?:pr|pull request)\\b");
+    static final String HELD = "Shifting holds this turn's work for the user, who sends it with one click; commit it and report instead";
     private static final String OPEN_OPERATION = "Finish or abort the open merge, rebase, cherry-pick, revert or bisect first";
     private static final Pattern REPOSITORY_REFERENCE = Pattern.compile("https?://[^\\s<>()\"'`]+|[\\w.-]+(?:/[\\w.-]+)+");
 
@@ -819,6 +820,7 @@ public class TaskPublicationService
     AgentTask requireTask(TaskId id, TurnId turnId)
     {
         AgentTask task = eligible(id).orElseThrow(() -> new IllegalStateException("Publication is available only to the task's open development conversation"));
+        checkState(turns.findActive(id).filter(AgentTurn::publicationHeld).isEmpty(), HELD);
         checkState(turns.findActive(id).filter(turn -> turn.id().equals(turnId) && turn.cancellationRequestedAt().isEmpty() && turn.developmentOrigin().isEmpty()).isPresent(),
                 "The user turn ended or was stopped; ask again in the current conversation");
         checkState(queue.listQueued(id).stream().noneMatch(input -> input.state().live() && input.turnId().filter(turnId::equals).isEmpty()),

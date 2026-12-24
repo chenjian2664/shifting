@@ -556,7 +556,9 @@ public final class DefaultAgentTurnService
             List<AgentAttachment> attachments = readAttachments(taskId, settings.attachments());
             completion = runtimeRegistry.registerDevelopmentTurn(taskId, origin);
             try {
-                acceptance = acceptTurnLocked(task, "development:" + origin.parentUserTurnId() + ":" + origin.kind(), untyped(message), attachments, settings, Optional.of(origin));
+                // A step that finishes held work is held like it.
+                String key = (source.publicationHeld() ? AgentTurn.HELD_PREFIX : "") + "development:" + origin.parentUserTurnId() + ":" + origin.kind();
+                acceptance = acceptTurnLocked(task, key, untyped(message), attachments, settings, Optional.of(origin));
             }
             catch (RuntimeException failure) {
                 completion.completeExceptionally(failure);
@@ -1207,6 +1209,8 @@ public final class DefaultAgentTurnService
     public QueuedAgentInput enqueue(QueueAgentInputCommand command)
     {
         requireNonNull(command, "command is null");
+        // The turn of a queued input has a key of its own, which would not say that its work waits for the user.
+        checkArgument(!command.idempotencyKey().startsWith(AgentTurn.HELD_PREFIX), "Work held for the user cannot wait in the queue");
         retryCompletedTurn(command.taskId());
         synchronized (runtimeRegistry.taskLock(command.taskId())) {
             drainPending(outboxStore, eventService, command.taskId());

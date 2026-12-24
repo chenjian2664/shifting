@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
@@ -178,14 +179,9 @@ public class PullRequestTaskService
             detail = pullRequests.getPullRequestDetail(selected);
             boolean authored = login.equalsIgnoreCase(detail.author());
             checkArgument(authored || confirmedOtherAuthor, "The pull request's author changed; reload it on the Mac before starting its task");
-            String baseRef = Optional.ofNullable(detail.baseRef()).orElseThrow(() -> new AgentConflictException("The pull request's base branch is unknown; reload it on the Mac"));
+            String baseRef = baseRef(detail);
             String remote = workspace.pullRequestRemote();
-            String ref = "refs/shifting/assigned-pr/" + number;
-            requireGit(git.run(workspace.repository(), Duration.ofMinutes(2),
-                    credentials.gitAuthenticationEnvironment(workspaceId, ImmutableList.of(selected.repository().httpCloneUrl().toString())),
-                    ImmutableList.of("fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", remote,
-                            "+" + pullRequests.requestHeadRef(selected) + ":" + ref, "+refs/heads/" + baseRef + ":refs/remotes/" + remote + "/" + baseRef)));
-            String head = requireGit(git.run(workspace.repository(), "rev-parse", "--verify", ref + "^{commit}"));
+            String head = fetchHead(workspace, selected, number, baseRef);
             if (pullRequests.findHeadSha(selected).filter(head::equals).isEmpty()) {
                 // A push within the last minute, which that read can miss: what the task starts from is read once more in full.
                 refresh.refreshAllDetail(selected);
@@ -215,6 +211,38 @@ public class PullRequestTaskService
             assignments.insert(new PullRequestTask(id.toString(), workspaceId, repository, number, message));
             return tasks.get(id);
         });
+    }
+
+    /** The pull request's newest commit, which every checkout of the workspace holds afterwards under {@link #headRef}, with its base branch's. */
+    public String fetchHead(String workspaceId, String repo, int number)
+    {
+        requireWorkspace(workspaceId, repo, number);
+        return WorkspaceOperationLocks.withLock(workspaceId, () -> {
+            WorkspaceRepositoryContext workspace = repositories.requireReadyRepository(workspaceId);
+            PullRequestRead selected = pullRequests.prepareRead(workspaceId, repo.toLowerCase(Locale.ROOT), number);
+            return fetchHead(workspace, selected, number, baseRef(pullRequests.getPullRequestDetail(selected)));
+        });
+    }
+
+    public static String headRef(int number)
+    {
+        return "refs/shifting/assigned-pr/" + number;
+    }
+
+    private static String baseRef(PullRequestDetail detail)
+    {
+        return Optional.ofNullable(detail.baseRef()).orElseThrow(() -> new AgentConflictException("The pull request's base branch is unknown; reload it on the Mac"));
+    }
+
+    private String fetchHead(WorkspaceRepositoryContext workspace, PullRequestRead selected, int number, String baseRef)
+    {
+        String remote = workspace.pullRequestRemote();
+        String ref = headRef(number);
+        requireGit(git.run(workspace.repository(), Duration.ofMinutes(2),
+                credentials.gitAuthenticationEnvironment(workspace.workspaceId(), ImmutableList.of(selected.repository().httpCloneUrl().toString())),
+                ImmutableList.of("fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", remote,
+                        "+" + pullRequests.requestHeadRef(selected) + ":" + ref, "+refs/heads/" + baseRef + ":refs/remotes/" + remote + "/" + baseRef)));
+        return requireGit(git.run(workspace.repository(), "rev-parse", "--verify", ref + "^{commit}"));
     }
 
     private void requireWorkspace(String workspaceId, String repo, int number)

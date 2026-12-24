@@ -68,12 +68,12 @@ public record RuleDefinition(
     }
 
     /**
-     * Whether Shifting can do this rule's work in Suggest today: a review, or a task for an issue, which cannot push. Rebases, backports and
-     * tasks for pull requests keep observing until each has a step that stops before publishing.
+     * Whether Shifting can do this rule's work in Suggest today: a review, answers to reviewers, or a task for an issue, none of which can
+     * push. Rebases, backports and tasks for pull requests keep observing until each has a step that stops before publishing.
      */
     public boolean suggests()
     {
-        return action == Action.REVIEW || action == Action.TASK && event == Event.ISSUE_ASSIGNED;
+        return action == Action.REVIEW || action == Action.ANSWER || action == Action.TASK && event == Event.ISSUE_ASSIGNED;
     }
 
     /** An event Shifting matches in code, with the jobs and the agreeing actions that fit it. */
@@ -89,6 +89,8 @@ public record RuleDefinition(
         CHORE_WAITING(true, ImmutableSet.of(Action.FIX), ImmutableSet.of(Agreement.UPDATED_BRANCH)),
         // Red checks on the user's own pull request wherever they may run them again, which some failures need nothing more than.
         CHECKS_FAILED(true, ImmutableSet.of(Action.RERUN), ImmutableSet.of(Agreement.RERAN_CHECKS)),
+        // Comments of reviewers on the code of the user's own pull request, once they have been quiet for a while.
+        REVIEWER_COMMENTED(true, ImmutableSet.of(Action.ANSWER), ImmutableSet.of(Agreement.SENT_ANSWERS)),
         // A development task whose agent called its work ready, which the user may read and send back for more.
         TASK_READY(false, ImmutableSet.of(Action.CHECK), ImmutableSet.of(Agreement.ASKED_FOR_CHANGES)),
         PERMISSION_REQUESTED(false, ImmutableSet.of(Action.ALLOW), ImmutableSet.of(Agreement.ALLOWED));
@@ -140,7 +142,9 @@ public record RuleDefinition(
         // Writes the task's brief by the user's pull request rules and sends the rules it breaks back to the task.
         CHECK,
         // Reads the failed logs, and runs the checks again where the same code may pass.
-        RERUN;
+        RERUN,
+        // Makes the changes the comments ask for and writes the replies in the pull request's task, all of which the user sends.
+        ANSWER;
 
         public String key()
         {
@@ -158,7 +162,8 @@ public record RuleDefinition(
         MERGED,
         ALLOWED,
         ASKED_FOR_CHANGES,
-        RERAN_CHECKS;
+        RERAN_CHECKS,
+        SENT_ANSWERS;
 
         public String key()
         {

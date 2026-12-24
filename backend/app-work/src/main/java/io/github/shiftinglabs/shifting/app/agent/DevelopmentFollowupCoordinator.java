@@ -304,8 +304,9 @@ public class DevelopmentFollowupCoordinator
             if (local.commitCount() == 0 || !local.diffFromBase()) {
                 return End.FINISHED;
             }
-            // New work waits for the repository's reviewer once; work this turn did not add was already reviewed or published.
-            if (pendingWork) {
+            // New work waits for the repository's reviewer once; work this turn did not add was already reviewed or published, and held work
+            // is the user's own to read.
+            if (pendingWork && !completion.turn().publicationHeld()) {
                 step = Step.REVIEW_ROUND;
                 if (reviewRound.holdsDelivery(completion.task())) {
                     return End.HELD_FOR_REVIEW;

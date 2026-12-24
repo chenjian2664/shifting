@@ -26,9 +26,9 @@ import static java.util.Objects.requireNonNull;
  * @param author the commenter's login; empty when the provider reported none
  * @param createdAt the review's submission time, or the comment's creation time
  */
-record ReviewCommentItem(ReviewCommentAnchor anchor, String author, boolean bot, Optional<Instant> createdAt)
+public record ReviewCommentItem(ReviewCommentAnchor anchor, String author, boolean bot, Optional<Instant> createdAt)
 {
-    ReviewCommentItem
+    public ReviewCommentItem
     {
         requireNonNull(anchor, "anchor is null");
         requireNonNull(author, "author is null");

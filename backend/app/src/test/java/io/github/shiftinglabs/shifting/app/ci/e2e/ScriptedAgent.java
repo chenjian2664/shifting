@@ -49,13 +49,14 @@ import static com.google.common.base.Ascii.truncate;
 import static com.google.common.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
-/** The CI repair tests' agent: each pull request's turns follow the script the test enqueued for it, in its own checkout. */
+/** The end-to-end tests' agent: each pull request's turns follow the script the test enqueued for it, in its own checkout. */
 final class ScriptedAgent
 {
     static final AgentLaneId LANE = new AgentLaneId("ci-e2e");
 
     private static final String CI_MEMORY_TOOL = "read_ci_memory";
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final DevelopmentResultReport READY = new DevelopmentResultReport(true, Optional.empty());
 
     private final FakeAgent agent = new FakeAgent("codex");
     private final Map<String, AgentScript> scripts = new HashMap<>();
@@ -114,7 +115,12 @@ final class ScriptedAgent
 
     synchronized void enqueueCompleted(PullRequestRef pullRequest, String untrustedFinalResponse, WorktreeAction action)
     {
-        requireScript(pullRequest).actions().add(AgentAction.completed(untrustedFinalResponse, action, "worktree-action", Optional.empty(), Optional.empty()));
+        requireScript(pullRequest).actions().add(AgentAction.completed(untrustedFinalResponse, action, "worktree-action", Optional.empty(), Optional.empty(), READY));
+    }
+
+    synchronized void enqueueReported(PullRequestRef pullRequest, WorktreeAction action, DevelopmentResultReport report)
+    {
+        requireScript(pullRequest).actions().add(AgentAction.completed("Done.", action, "worktree-action", Optional.empty(), Optional.empty(), report));
     }
 
     synchronized void enqueueCompleted(
@@ -125,7 +131,7 @@ final class ScriptedAgent
             Optional<String> memoryQuery,
             Optional<String> changedPath)
     {
-        requireScript(pullRequest).actions().add(AgentAction.completed(untrustedFinalResponse, action, actionName, memoryQuery, changedPath));
+        requireScript(pullRequest).actions().add(AgentAction.completed(untrustedFinalResponse, action, actionName, memoryQuery, changedPath, READY));
     }
 
     synchronized List<TurnCall> turns()
@@ -184,7 +190,7 @@ final class ScriptedAgent
         }
         if (succeeded && options.tools().stream().anyMatch(tool -> tool.name().equals(DevelopmentResultBridge.TOOL_NAME))) {
             // The report tool's completed root call, named as a provider names a Shifting tool, with the receipt the tool returns for this turn.
-            String receipt = call(turn, DevelopmentResultBridge.TOOL_NAME, arguments(new DevelopmentResultReport(true, Optional.empty())));
+            String receipt = call(turn, DevelopmentResultBridge.TOOL_NAME, arguments(action.report()));
             turn.emit(new AgentEvent.ToolCall(Source.root(), "report-" + UUID.randomUUID(), "shifting/" + DevelopmentResultBridge.TOOL_NAME,
                     AgentEvent.Activity.COMPLETED, Optional.of(DevelopmentResultBridge.TOOL_NAME), Optional.empty(), Optional.of(receipt)));
         }
@@ -293,7 +299,8 @@ final class ScriptedAgent
             boolean waitsForCancellation,
             String actionName,
             Optional<String> memoryQuery,
-            Optional<String> changedPath)
+            Optional<String> changedPath,
+            DevelopmentResultReport report)
     {
         private AgentAction
         {
@@ -303,18 +310,20 @@ final class ScriptedAgent
             requireNonNull(actionName, "actionName is null");
             requireNonNull(memoryQuery, "memoryQuery is null");
             requireNonNull(changedPath, "changedPath is null");
+            requireNonNull(report, "report is null");
         }
 
         /** A turn that runs until the test stops it. */
         private static AgentAction blockedAction()
         {
-            return new AgentAction(Optional.empty(), ignored -> {}, new TurnResult.Interrupted(Duration.ZERO), true, "blocked", Optional.empty(), Optional.empty());
+            return new AgentAction(Optional.empty(), ignored -> {}, new TurnResult.Interrupted(Duration.ZERO), true, "blocked", Optional.empty(), Optional.empty(), READY);
         }
 
-        private static AgentAction completed(String untrustedFinalResponse, WorktreeAction action, String actionName, Optional<String> memoryQuery, Optional<String> changedPath)
+        private static AgentAction completed(String untrustedFinalResponse, WorktreeAction action, String actionName, Optional<String> memoryQuery, Optional<String> changedPath,
+                DevelopmentResultReport report)
         {
             return new AgentAction(Optional.of(untrustedFinalResponse), action, ScriptedAgent.completed(untrustedFinalResponse), false, actionName, memoryQuery,
-                    changedPath);
+                    changedPath, report);
         }
     }
 }

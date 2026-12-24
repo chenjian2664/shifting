@@ -35,6 +35,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.IssueSourceInput;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.brief.BriefService;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewProjection;
@@ -156,6 +157,16 @@ class TestRuleWork
             Change only what the fix needs.
             """;
 
+    private static final String ANSWER_RULE = """
+            ---
+            name: Answer reviewers
+            when: reviewer-commented
+            does: answer
+            agrees-when: sent-answers
+            ---
+            Keep the replies short.
+            """;
+
     private final AgentReviewService reviewer = mock(AgentReviewService.class);
     private final AgentReviewStore reviews = mock(AgentReviewStore.class);
     private final PullRequestService reads = mock(PullRequestService.class);
@@ -173,6 +184,7 @@ class TestRuleWork
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
     private final BriefService briefs = mock(BriefService.class);
     private final CheckReruns reruns = mock(CheckReruns.class);
+    private final ReviewAnswers answers = mock(ReviewAnswers.class);
     private final RuleWork work = work(MoreExecutors.newDirectExecutorService());
     private final RuleRun run = RuleRun.suggested("rule-1", "pr:21:requested:0", "acme/warehouse#21", "Fix the importer", AT).started("review:review-21");
 
@@ -712,6 +724,56 @@ class TestRuleWork
     }
 
     @Test
+    void answersToReviewersAreJudgedByWhatTheUserMakesOfThem()
+    {
+        PullRequest pr = own(PullRequestDetail.CiStatus.PASSING);
+        when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace()));
+        when(pullRequests.findById(21)).thenReturn(Optional.of(pr));
+        AgentRuleView rule = view("rule-1", ANSWER_RULE);
+        RuleRun commented = RuleRun.suggested("rule-1", "pr:21:comments:501", "acme/warehouse#21", "Fix the importer", AT);
+        when(answers.cannotStart("ws1", pr, AT)).thenReturn(Optional.of("You took it up in its task"));
+        assertThat(work.cannotStart(rule, commented)).contains("You took it up in its task");
+        when(answers.start("ws1", pr, "Keep the replies short.")).thenReturn(new ReviewAnswers.Start(Optional.empty(), Optional.of("Its task has commits you have not pushed")));
+        work.start(rule, commented);
+        assertThat(runs.findByRule("rule-1")).containsExactly(commented.skip("Its task has commits you have not pushed"));
+
+        TaskId taskId = TaskId.random();
+        when(answers.start("ws1", pr, "Keep the replies short."))
+                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, 501, "3 comments by kenji-mori")), Optional.empty()));
+        work.start(rule, commented);
+        RuleRun started = commented.started("answers:" + taskId + ":501").because("3 comments by kenji-mori");
+        assertThat(runs.findByRule("rule-1")).containsExactly(started);
+
+        assertThat(work.judge(started)).isEqualTo(started);
+        when(answers.outcome(taskId, 501)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, Optional.empty())),
+                Optional.of(new ReviewAnswers.Outcome(true, true, Optional.empty())), Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You did not send it"))),
+                Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You pushed your own change"))));
+        assertThat(work.judge(started).verdict()).isEqualTo(RuleRun.Verdict.AGREED);
+        assertThat(work.judge(started).verdict()).isEqualTo(RuleRun.Verdict.EDITED);
+        assertThat(work.judge(started).verdict()).isEqualTo(RuleRun.Verdict.DISAGREED);
+        assertThat(work.judge(started)).isEqualTo(started.skip("You pushed your own change"));
+    }
+
+    @Test
+    void whileAnswersWaitForTheUserNoRuleMergesThePullRequestOrStartsItsTask()
+    {
+        PullRequest pr = own(PullRequestDetail.CiStatus.FAILING);
+        when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace()));
+        when(pullRequests.findById(21)).thenReturn(Optional.of(pr));
+        when(answers.waiting(pr)).thenReturn(true);
+        RuleRun chore = automatic("pr:21:rule:1:chore:failing:0");
+        RuleRun ready = automatic("pr:21:rule:1:ready:head-1");
+
+        work.start(view("rule-1", FIX_RULE), chore);
+        work.start(view("rule-1", MERGE_RULE), ready);
+
+        assertThat(runs.findByRule("rule-1")).containsExactlyInAnyOrder(chore.skip("Answers to its reviewers wait for you"),
+                ready.started("pr:21").finished(RuleRun.Outcome.WAITING));
+        verifyNoInteractions(turnService);
+        verify(merges, never()).mergeAuthorized(any(), any(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
     void anActivatedCheckSendsTheTaskBackWithTheRulesItsWorkBreaksTwiceAtMost()
     {
         TaskId taskId = new TaskId(UUID.randomUUID());
@@ -818,7 +880,7 @@ class TestRuleWork
     private RuleWork work(ExecutorService executor)
     {
         return new RuleWork(reviewer, reviews, reads, pullRequests, workspaces, starter, tasks, turns, mock(TaskPullRequestOwnership.class), runs, executor, rules, merges,
-                lineOwnership, follows, pullRequestTasks, turnService, briefs, reruns);
+                lineOwnership, follows, pullRequestTasks, turnService, briefs, reruns, answers);
     }
 
     private RuleRun automatic(String key)

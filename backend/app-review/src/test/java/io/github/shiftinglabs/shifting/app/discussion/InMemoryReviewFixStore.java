@@ -50,4 +50,10 @@ public final class InMemoryReviewFixStore
     {
         return rows.values().stream().filter(reply -> reply.taskId().equals(taskId)).collect(toImmutableList());
     }
+
+    @Override
+    public List<ReviewFixReply> listWaiting(String keyPrefix)
+    {
+        return rows.values().stream().filter(reply -> reply.requestKey().startsWith(keyPrefix) && reply.waiting()).collect(toImmutableList());
+    }
 }

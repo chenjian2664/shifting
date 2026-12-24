@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewCommentAnchor;
 import io.github.shiftinglabs.shifting.core.domain.PrReviewState;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
@@ -28,11 +29,14 @@ import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import org.springframework.stereotype.Component;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.core.discussion.ReviewCommentAnchor.MAX_SNAPSHOT_CHARACTERS;
 import static java.util.Objects.requireNonNull;
@@ -81,7 +85,7 @@ public final class ReviewCommentReader
      * resolving it. A thread whose latest comment has no id or is over its budget is left out, and so is one that only
      * members of the project see.
      */
-    List<ReviewThreadItem> openThreads(String repo, int number)
+    public List<ReviewThreadItem> openThreads(String repo, int number)
     {
         Optional<StoredPrDetail> detail = pullRequests.findIdByRepoAndNumber(repo, number).flatMap(details::find);
         if (detail.isEmpty()) {
@@ -94,22 +98,67 @@ public final class ReviewCommentReader
             if (!"review_thread".equals(event.event()) || payload.resolved() || payload.internal() || payload.comments().isEmpty()) {
                 continue;
             }
-            List<PrTimelineComment> thread = payload.comments();
-            PrTimelineComment root = thread.stream().filter(comment -> comment.inReplyToId() == null).findFirst().orElse(thread.getFirst());
-            PrTimelineComment latest = thread.getLast();
-            if (root.remoteId() == null || latest.remoteId() == null) {
-                continue;
-            }
-            int index = thread.size() - 1;
-            String snapshot = reviewComment(payload, thread.subList(Math.max(0, index - THREAD_CONTEXT), index), latest, commits);
-            if (snapshot.length() <= MAX_SNAPSHOT_CHARACTERS) {
-                threads.add(new ReviewThreadItem(root.remoteId(), new ReviewCommentItem(
-                        new ReviewCommentAnchor(repo, number, "review_comment:" + latest.remoteId(), snapshot),
-                        requireNonNullElse(latest.actor(), ""), latest.actorBot(), Optional.ofNullable(latest.timestamp())),
-                        requireNonNullElse(latest.body(), ""), Optional.ofNullable(latest.htmlUrl()), payload.outdated()));
-            }
+            thread(repo, number, payload, payload.comments().size() - 1, commits).ifPresent(threads::add);
         }
         return threads.build();
+    }
+
+    /** The review comments with these ids as {@link #openThreads} captures one, wherever each stands in its thread, resolved or not. */
+    Map<Long, ReviewThreadItem> reviewComments(String repo, int number, Set<Long> ids)
+    {
+        Optional<StoredPrDetail> detail = pullRequests.findIdByRepoAndNumber(repo, number).flatMap(details::find);
+        ImmutableMap.Builder<Long, ReviewThreadItem> found = ImmutableMap.builder();
+        for (PrTimelinePayload payload : reviewThreads(detail)) {
+            for (int index = 0; index < payload.comments().size(); index++) {
+                Long id = payload.comments().get(index).remoteId();
+                if (id != null && ids.contains(id)) {
+                    thread(repo, number, payload, index, commits(detail.orElseThrow())).ifPresent(item -> found.put(id, item));
+                }
+            }
+        }
+        return found.buildKeepingLast();
+    }
+
+    /**
+     * The review comments that need no answer any more, as the cached detail shows, each with the reason: its thread was resolved, or
+     * {@code author} wrote after it.
+     */
+    Map<Long, String> settled(String repo, int number, String author)
+    {
+        Map<Long, String> settled = new HashMap<>();
+        for (PrTimelinePayload payload : reviewThreads(pullRequests.findIdByRepoAndNumber(repo, number).flatMap(details::find))) {
+            boolean answered = false;
+            for (PrTimelineComment comment : payload.comments().reversed()) {
+                if ((payload.resolved() || answered) && comment.remoteId() != null) {
+                    settled.put(comment.remoteId(), answered ? "You answered it yourself" : "The thread was resolved");
+                }
+                answered |= author.equalsIgnoreCase(comment.actor());
+            }
+        }
+        return ImmutableMap.copyOf(settled);
+    }
+
+    private static List<PrTimelinePayload> reviewThreads(Optional<StoredPrDetail> detail)
+    {
+        return detail.stream().flatMap(found -> found.timeline().stream()).filter(event -> "review_thread".equals(event.event())).map(PrTimelineEvent::payload)
+                .collect(toImmutableList());
+    }
+
+    private static Optional<ReviewThreadItem> thread(String repo, int number, PrTimelinePayload payload, int index, Map<Long, String> commits)
+    {
+        List<PrTimelineComment> thread = payload.comments();
+        PrTimelineComment root = thread.stream().filter(comment -> comment.inReplyToId() == null).findFirst().orElse(thread.getFirst());
+        PrTimelineComment comment = thread.get(index);
+        if (root.remoteId() == null || comment.remoteId() == null) {
+            return Optional.empty();
+        }
+        String snapshot = reviewComment(payload, thread.subList(Math.max(0, index - THREAD_CONTEXT), index), comment, commits);
+        return snapshot.length() > MAX_SNAPSHOT_CHARACTERS ? Optional.empty() : Optional.of(new ReviewThreadItem(root.remoteId(), new ReviewCommentItem(
+                new ReviewCommentAnchor(repo, number, "review_comment:" + comment.remoteId(), snapshot),
+                requireNonNullElse(comment.actor(), ""), comment.actorBot(), Optional.ofNullable(comment.timestamp())),
+                requireNonNullElse(comment.body(), ""), Optional.ofNullable(comment.htmlUrl()), payload.outdated(), Optional.ofNullable(payload.path()), line(payload),
+                // The commented line ends the hunk, after the character that says whether the change added it.
+                Optional.ofNullable(payload.diffHunk()).map(hunk -> hunk.substring(hunk.lastIndexOf('\n') + 1)).filter(code -> code.length() > 1).map(code -> code.substring(1))));
     }
 
     private List<Comment> comments(Optional<Long> pullRequestId)
@@ -158,7 +207,7 @@ public final class ReviewCommentReader
     {
         ObjectNode snapshot = snapshot("review_comment", comment.actor());
         put(snapshot, "path", payload.path() == null ? null : head(payload.path(), PATH_CHARACTERS, ""));
-        Optional.ofNullable(payload.line()).or(() -> Optional.ofNullable(payload.originalLine())).ifPresent(line -> snapshot.put("line", line));
+        line(payload).ifPresent(line -> snapshot.put("line", line));
         snapshot.put("outdated", payload.outdated());
         put(snapshot, "commit", comment.reviewId() == null ? null : commits.get(comment.reviewId()));
         put(snapshot, "hunk", payload.diffHunk() == null ? null : hunk(payload.diffHunk()));
@@ -171,6 +220,11 @@ public final class ReviewCommentReader
             }
         }
         return withBody(snapshot, comment.htmlUrl(), comment.body());
+    }
+
+    private static Optional<Integer> line(PrTimelinePayload payload)
+    {
+        return Optional.ofNullable(payload.line()).or(() -> Optional.ofNullable(payload.originalLine()));
     }
 
     private static ObjectNode snapshot(String kind, String author)

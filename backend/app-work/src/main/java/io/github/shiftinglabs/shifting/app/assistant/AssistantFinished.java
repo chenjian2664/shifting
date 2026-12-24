@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agent.runtime.InputDelivery;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.event.EventReader;
 import io.github.shiftinglabs.shifting.app.notices.ToldTasks;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
@@ -62,6 +63,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
@@ -78,6 +80,7 @@ public class AssistantFinished
     private static final String FIX = "fix:";
     private static final String CHECK = "check:";
     private static final String RERUN = "rerun:";
+    private static final String ANSWERS = "answers:";
     private static final Map<DelegatedPick.Kind, String> ALLOW = ImmutableMap.of(
             DelegatedPick.Kind.PUSH, "the push",
             DelegatedPick.Kind.PR_DESCRIPTION, "the PR description edit",
@@ -101,11 +104,12 @@ public class AssistantFinished
     private final AssistantSettings settings;
     private final ToldTasks toldTasks;
     private final PullRequestStore pullRequests;
+    private final ReviewAnswers answers;
     private final Clock clock;
 
     AssistantFinished(DelegatedPickStore picks, AgentTaskStore tasks, AgentTurnStore turns, QueuedInputStore queue, TaskPullRequestOwnership ownership,
             AgentRuleService rules, AssistantDecisions decisions, AssistantFollowStore follows, EventReadStore updates, AssistantRows rows, AssistantSettings settings,
-            ToldTasks toldTasks, PullRequestStore pullRequests, Clock clock)
+            ToldTasks toldTasks, PullRequestStore pullRequests, ReviewAnswers answers, Clock clock)
     {
         this.picks = requireNonNull(picks, "picks is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
@@ -120,11 +124,38 @@ public class AssistantFinished
         this.settings = requireNonNull(settings, "settings is null");
         this.toldTasks = requireNonNull(toldTasks, "toldTasks is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
+        this.answers = requireNonNull(answers, "answers is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
-    /** Each list is newest first. */
-    public record Week(List<Did> did, List<Quiet> quiet) {}
+    /**
+     * Each list is newest first.
+     *
+     * @param answering what it is still at, or the user stopped
+     */
+    public record Week(List<Did> did, List<Quiet> quiet, List<Answering> answering) {}
+
+    /**
+     * The answers to a pull request's reviewers that an agent is still preparing.
+     *
+     * @param title the pull request's
+     * @param comments what it answers, such as "3 comments by kenji-mori"
+     * @param stopped whether the user stopped it, and may start it again
+     * @param sending whether it pushes and replies once it is done, as the user approved
+     */
+    public record Answering(String taskId, String workspaceId, String title, String key, String comments, boolean stopped, boolean sending, Instant at, AgendaTarget target)
+    {
+        public Answering
+        {
+            checkText(taskId, "taskId");
+            checkText(workspaceId, "workspaceId");
+            checkText(title, "title");
+            checkText(key, "key");
+            checkText(comments, "comments");
+            requireNonNull(at, "at is null");
+            requireNonNull(target, "target is null");
+        }
+    }
 
     /**
      * One thing the Assistant did.
@@ -198,9 +229,19 @@ public class AssistantFinished
         Instant since = clock.instant().minus(WEEK);
         // The finish of what the Assistant sent a task is part of that row, not a row of its own.
         Set<TurnId> sent = new HashSet<>();
-        List<Did> did = Stream.concat(decided(since), ruleWork(since, sent)).sorted(comparing(Did::at).reversed()).collect(toImmutableList());
+        List<Answering> answering = answers.working().stream().map(AssistantFinished::answering).collect(toImmutableList());
+        Set<String> unfinished = answering.stream().map(Answering::taskId).collect(toImmutableSet());
+        List<Did> did = Stream.concat(decided(since), ruleWork(since, sent, unfinished)).sorted(comparing(Did::at).reversed()).collect(toImmutableList());
         List<Quiet> quiet = Stream.concat(finishes(since, sent), activity(since)).sorted(comparing(Quiet::at).reversed()).collect(toImmutableList());
-        return new Week(did, quiet);
+        return new Week(did, quiet, answering);
+    }
+
+    private static Answering answering(ReviewAnswers.Working work)
+    {
+        PullRequest pr = work.pr();
+        String workspaceId = work.task().workspaceId().orElseThrow();
+        return new Answering(work.task().id().toString(), workspaceId, pr.title(), pr.repo() + "#" + pr.number(), work.comments(), work.stopped(), work.sending(), work.since(),
+                AgendaTarget.pull(pr.id(), pr.repo(), pr.number(), Optional.of(workspaceId)));
     }
 
     /** The cards Decide for me answered. */
@@ -221,17 +262,21 @@ public class AssistantFinished
     }
 
     /** What the rules did: an action the user authorized that happened, or work a suggestion started. A watching rule did nothing, and a failed action has a card. */
-    private Stream<Did> ruleWork(Instant since, Set<TurnId> sent)
+    private Stream<Did> ruleWork(Instant since, Set<TurnId> sent, Set<String> answering)
     {
         Map<String, AgentRuleView> known = rules.list().stream().collect(toImmutableMap(AgentRuleView::id, rule -> rule));
-        List<RuleRun> runs = rules.recentRuns().stream().filter(run -> !run.occurredAt().isBefore(since) && did(run).isPresent()).collect(toImmutableList());
+        List<RuleRun> runs = rules.recentRuns().stream().filter(run -> !run.occurredAt().isBefore(since) && did(run).isPresent())
+                // What is not done yet has a row of its own.
+                .filter(run -> run.work().filter(work -> work.startsWith(ANSWERS)).map(work -> work.split(":")[1]).filter(answering::contains).isEmpty())
+                .collect(toImmutableList());
         Map<String, AssistantRow> about = rows.titles(runs.stream().map(AssistantFinished::ref).filter(ref -> AgendaRefs.kind(ref) != AgendaRefs.Kind.TASK).toList());
         return runs.stream().map(run -> {
             Optional<AgentRuleView> rule = Optional.ofNullable(known.get(run.ruleId()));
             List<Step> steps = new ArrayList<>();
             String why = handedTo(run).map(task -> handOff(run, task, steps, sent)).or(() -> rerun(run, steps)).orElseGet(() -> {
                 steps.add(new Step(run.occurredAt(), did(run).orElseThrow()));
-                return did(run).orElseThrow() + "." + (run.suggestion() && run.authorization().isEmpty() ? " " + answer(run.verdict()) : "");
+                return did(run).orElseThrow() + "." + run.skipped().map(reason -> " " + reason + ". Nothing was sent.")
+                        .orElseGet(() -> run.suggestion() && run.authorization().isEmpty() ? " " + answer(run.verdict()) : "");
             });
             return new Did(run.ruleId() + ":" + run.key(), run.title(), run.subject(), why, steps, steps.getLast().at(),
                     Optional.ofNullable(about.get(ref(run))).map(AssistantRow::target).or(() -> handedTo(run).flatMap(tasks::find).flatMap(AssistantFinished::target)),
@@ -303,6 +348,10 @@ public class AssistantFinished
     private static Optional<String> did(RuleRun run)
     {
         boolean review = run.work().filter(work -> work.startsWith(REVIEW)).isPresent();
+        if (run.key().contains(":comments:")) {
+            // The comments are kept on a run whose agent began, also once the user settled them without its answers.
+            return run.because().map(comments -> (comments.startsWith("1 ") ? "Drafted an answer to " : "Drafted answers to ") + comments);
+        }
         if (run.authorization().isEmpty()) {
             return run.suggestion() && run.work().isPresent() && run.skipped().isEmpty() ? Optional.of(review ? "Prepared a review" : "Started a task") : Optional.empty();
         }

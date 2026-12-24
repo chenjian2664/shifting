@@ -60,4 +60,11 @@ public class SqliteReviewFixStore
     {
         return replies.findByTaskIdOrderByRequestedAtAscCommentIdAsc(taskId).stream().map(ReviewFixReplyEntity::toDomain).collect(toImmutableList());
     }
+
+    @Override
+    public List<ReviewFixReply> listWaiting(String keyPrefix)
+    {
+        return replies.findByRequestKeyStartingWithAndPostedAtIsNullAndFailureIsNullOrderByRequestedAtAscCommentIdAsc(keyPrefix).stream()
+                .map(ReviewFixReplyEntity::toDomain).collect(toImmutableList());
+    }
 }

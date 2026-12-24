@@ -62,6 +62,9 @@ public record AgentTurn(
 
     public static final String ASSISTANT_CONTINUATION_PREFIX = "assistant-continuation:";
 
+    /** Keys of the turns whose work waits on this Mac until the user sends it; they start like every key of a turn about review comments. */
+    public static final String HELD_PREFIX = "review-fix:held:";
+
     public AgentTurn(
             TurnId id,
             TaskId taskId,
@@ -253,6 +256,12 @@ public record AgentTurn(
                 .metrics(finalMetrics)
                 .subagents(subagents.map(value -> value.finish(now)))
                 .build();
+    }
+
+    /** Whether nothing this turn does may reach the remote: the user reads it first and sends it themselves. */
+    public boolean publicationHeld()
+    {
+        return idempotencyKey.startsWith(HELD_PREFIX);
     }
 
     public AgentTurn withDevelopmentOrigin(DevelopmentTurnOrigin origin)

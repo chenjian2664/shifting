@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentApprovalHandler;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionScope;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge.ReviewReplies;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
 import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import org.junit.jupiter.api.Test;
@@ -47,7 +48,7 @@ class TestTaskToolCatalogDevelopment
     @Test
     void aDevelopmentTurnGetsItsToolsAndTheBridgesInstruction()
     {
-        DevelopmentResultBridge bridge = new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.INSTRUCTION, false, Optional.empty());
+        DevelopmentResultBridge bridge = new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.INSTRUCTION, ReviewReplies.NONE, Optional.empty());
         TaskToolCatalog catalog = AgentTaskFixtures.toolCatalog().developments(taskId -> taskId.equals("task-1") ? Optional.of(bridge) : Optional.empty()).build();
         SessionTools offered = catalog.forSession("task-1", FULL, NO_APPROVALS);
 
@@ -69,7 +70,7 @@ class TestTaskToolCatalogDevelopment
             throws Exception
     {
         AtomicReference<Optional<DevelopmentResultBridge>> active = new AtomicReference<>(Optional.of(
-                new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.INSTRUCTION, false, Optional.empty())));
+                new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.INSTRUCTION, ReviewReplies.NONE, Optional.empty())));
         Tool report = tools(AgentTaskFixtures.toolCatalog().developments(taskId -> active.get()).build()).get(DevelopmentResultBridge.TOOL_NAME);
 
         JsonNode schema = json.readTree(report.inputSchema());
@@ -86,7 +87,7 @@ class TestTaskToolCatalogDevelopment
                 "{\"readyForDelivery\":true,\"message\":\"" + "a".repeat(4001) + "\"}")) {
             assertThatThrownBy(() -> report.call(input)).as(input).isInstanceOf(IllegalArgumentException.class).hasMessage("Invalid report_development_result arguments");
         }
-        active.set(Optional.of(new DevelopmentResultBridge("turn-2", DevelopmentResultBridge.INSTRUCTION, false, Optional.empty())));
+        active.set(Optional.of(new DevelopmentResultBridge("turn-2", DevelopmentResultBridge.INSTRUCTION, ReviewReplies.NONE, Optional.empty())));
         assertThatThrownBy(() -> report.call("{\"readyForDelivery\":true}")).hasMessage("Development reporting is unavailable for this turn");
     }
 
@@ -97,7 +98,7 @@ class TestTaskToolCatalogDevelopment
         AtomicReference<String> proposed = new AtomicReference<>();
         AtomicReference<String> activeTurn = new AtomicReference<>("turn-1");
         TaskToolCatalog catalog = AgentTaskFixtures.toolCatalog()
-                .developments(taskId -> Optional.of(new DevelopmentResultBridge(activeTurn.get(), DevelopmentResultBridge.NAMING_INSTRUCTION, false,
+                .developments(taskId -> Optional.of(new DevelopmentResultBridge(activeTurn.get(), DevelopmentResultBridge.NAMING_INSTRUCTION, ReviewReplies.NONE,
                         Optional.of((title, branch) -> {
                             proposed.set(title + " " + branch.orElse("unchanged"));
                             return "Renamed the task: " + title + ". " + branch.map(value -> "Proposed branch: user/shifting/" + value + ".").orElse("Kept the current branch.");
@@ -130,7 +131,7 @@ class TestTaskToolCatalogDevelopment
     {
         List<String> published = new ArrayList<>();
         TaskToolCatalog catalog = AgentTaskFixtures.toolCatalog()
-                .developments(taskId -> Optional.of(new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.INSTRUCTION, false, Optional.empty())))
+                .developments(taskId -> Optional.of(new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.INSTRUCTION, ReviewReplies.NONE, Optional.empty())))
                 .draftPullRequests((taskId, title, body) -> {
                     if (title.equals("Closed window")) {
                         throw new IllegalStateException("Shifting is not requesting a draft pull request for this task right now");

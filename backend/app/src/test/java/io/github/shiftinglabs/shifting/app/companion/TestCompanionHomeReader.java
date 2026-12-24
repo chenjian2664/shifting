@@ -329,9 +329,12 @@ class TestCompanionHomeReader
         AppNotice stuck = new AppNotice("stuck:" + TURN + ":1", AppNotice.Kind.STUCK, "44444444-4444-4444-8444-444444444444", "workspace", Optional.of(TURN), Optional.empty(),
                 "Index rebuild", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), "Quiet 22 min · last: Running tests", "owner/repo", "codex",
                 Optional.empty(), NOW.minusSeconds(60), Optional.empty());
-        when(notices.alerts()).thenReturn(ImmutableList.of(asked, stuck));
+        // Answers to reviewers are read and sent on the Mac alone.
+        AppNotice answers = notice(AppNoticeService.ANSWERS_NOTICE + TASK + ":READY:1762786800000", AppNotice.Kind.APPROVAL, Optional.empty());
+        when(notices.alerts()).thenReturn(ImmutableList.of(answers, asked, stuck));
 
         Home home = reader.home();
+        assertThat(home.cards()).hasSize(2);
         Card question = home.cards().getFirst();
         assertThat(question.kind()).isEqualTo("question");
         // A task's ref already is its title.

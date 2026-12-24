@@ -127,6 +127,26 @@ class TestAgentSessionPolicy
     }
 
     @Test
+    void workHeldForTheUserHasNoWayOutOfThisMac(@TempDir Path root)
+    {
+        TaskId id = TaskId.random();
+        TaskWorktree tree = new TaskWorktree(id, "workspace", RepositoryIdentity.valueOf("example/repo"), root.resolve(id.toString()), "shifting/task/" + id, "a".repeat(40));
+        AgentTask task = AgentTask.created(id, true, Optional.empty(), "Development", TitleSource.USER, CODEX_CLI, tree, AgentTaskDefaults.forPermission(AUTO), Instant.EPOCH);
+        TaskToolCatalog tools = AgentTaskFixtures.toolCatalog().mcpServers(_ -> ImmutableList.of(new McpServer.Remote("docs", URI.create("https://mcp.example.com/mcp")))).build();
+        assertThat(context(tools, task).scope().githubCommands()).isTrue();
+
+        AgentSessionContext held = context(tools, task, AUTO, AgentTurn.HELD_PREFIX + "prepare:1");
+
+        assertThat(held.scope().githubCommands()).isFalse();
+        assertThat(held.mcpServers()).isEmpty();
+        // Its question is on the card with the answers.
+        assertThat(held.asksUser()).isFalse();
+        var options = TaskSessions.plan(held, ImmutableMap.of("HOME", "/home/ana"), CLOSED_FILES).options();
+        assertThat(options.deniedCommands()).contains("gh", "git push", "git credential");
+        assertThat(options.deniedReads()).contains(Path.of("/home/ana/.config/gh"), Path.of("/home/ana/.ssh"));
+    }
+
+    @Test
     void aRepairKeepsItsOwnOrdersWhenTheUserNamesSomethingPrivate(@TempDir Path root)
     {
         TaskId id = TaskId.random();
@@ -192,9 +212,14 @@ class TestAgentSessionPolicy
 
     private static AgentSessionContext context(TaskToolCatalog tools, AgentTask task, AgentPermissionPolicy policy)
     {
+        return context(tools, task, policy, "user");
+    }
+
+    private static AgentSessionContext context(TaskToolCatalog tools, AgentTask task, AgentPermissionPolicy policy, String key)
+    {
         AgentTurnSettings settings = new AgentTurnSettings(Optional.empty(), Optional.empty(), policy, Duration.ZERO, ImmutableList.of(), Optional.empty(), Optional.empty());
         return new AgentSessionPolicy(mock(CodeQueryService.class), _ -> "Instructions", tools, ImmutableMap.of())
-                .context(task, AgentTurn.accepted(TurnId.random(), task.id(), "user", settings, Instant.EPOCH), mock(AgentApprovalHandler.class));
+                .context(task, AgentTurn.accepted(TurnId.random(), task.id(), key, settings, Instant.EPOCH), mock(AgentApprovalHandler.class));
     }
 
     @ParameterizedTest

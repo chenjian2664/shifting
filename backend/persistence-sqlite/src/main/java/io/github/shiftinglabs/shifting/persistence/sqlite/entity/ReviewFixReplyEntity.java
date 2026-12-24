@@ -75,6 +75,9 @@ public class ReviewFixReplyEntity
     @Column(columnDefinition = "TEXT")
     private String failure;
 
+    @Column(name = "head_sha")
+    private String head;
+
     protected ReviewFixReplyEntity() {}
 
     public ReviewFixReplyEntity(ReviewFixReply reply)
@@ -85,13 +88,13 @@ public class ReviewFixReplyEntity
         number = reply.number();
         rootCommentId = reply.rootCommentId();
         commentId = reply.commentId();
-        requestKey = reply.requestKey();
-        requestedAt = reply.requestedAt();
         update(reply);
     }
 
     public void update(ReviewFixReply value)
     {
+        requestKey = value.requestKey();
+        requestedAt = value.requestedAt();
         reply = value.reply().orElse(null);
         fixed = value.fixed();
         postAt = value.postAt().orElse(null);
@@ -99,11 +102,13 @@ public class ReviewFixReplyEntity
         postedAt = value.postedAt().orElse(null);
         resolvedAt = value.resolvedAt().orElse(null);
         failure = value.failure().orElse(null);
+        head = value.head().orElse(null);
     }
 
     public ReviewFixReply toDomain()
     {
         return new ReviewFixReply(taskId, repo, number, rootCommentId, commentId, requestKey, requestedAt, Optional.ofNullable(reply), fixed,
-                Optional.ofNullable(postAt), Optional.ofNullable(postStartedAt), Optional.ofNullable(postedAt), Optional.ofNullable(resolvedAt), Optional.ofNullable(failure));
+                Optional.ofNullable(postAt), Optional.ofNullable(postStartedAt), Optional.ofNullable(postedAt), Optional.ofNullable(resolvedAt), Optional.ofNullable(failure),
+                Optional.ofNullable(head));
     }
 }

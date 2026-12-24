@@ -53,6 +53,8 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.answers.AnswersView;
+import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantPermissions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
@@ -155,6 +157,7 @@ class TestAppNoticeService
     private final AssistantFollowStore follows = mock(AssistantFollowStore.class);
     private final RuleWork ruleWork = mock(RuleWork.class);
     private final ReviewFixService reviewFixes = mock(ReviewFixService.class);
+    private final ReviewAnswers answers = mock(ReviewAnswers.class);
     private final AssistantDecisions decisions = mock(AssistantDecisions.class);
     private final ObjectProvider<AssistantDecisions> decided = decided();
     // The stores are mocks, so a test that changes a review's runs or findings moves their version as the store's write would.
@@ -162,7 +165,7 @@ class TestAppNoticeService
     private final AssistantSettings assistant = new AssistantSettings(new InMemoryAppSettingsStore(), new ObjectMapper());
     private final ToldTasks toldTasks = new ToldTasks(new InMemoryAppSettingsStore(), tasks, follows, Clock.fixed(NOW, ZoneOffset.UTC));
     private final AppNoticeService service = new AppNoticeService(tasks, turns, approvals, queues, reviews, pullRequests, ownership, ciRuns, next, artifacts, workspaces,
-            watchdog, rules, ruleWork, follows, reviewFixes, decided, writes, assistant, toldTasks);
+            watchdog, rules, ruleWork, follows, reviewFixes, answers, decided, writes, assistant, toldTasks);
     private final AgentTask task = created(TaskId.random(), Optional.of("workspace"), true, "Fix recovery", new AgentLaneId("codex"),
             new RepositoryIdentity("owner", "repo"), Path.of("/tmp/notice-worktree"), AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW);
 
@@ -394,7 +397,7 @@ class TestAppNoticeService
         when(retainedRules.recentRuns()).thenReturn(ImmutableList.of());
         when(retainedRules.pendingRuns()).thenReturn(ImmutableList.of(pending));
         AppNoticeService retained = new AppNoticeService(tasks, turns, approvals, queues, reviews, pullRequests, ownership, ciRuns, next, artifacts, workspaces,
-                watchdog, retainedRules, ruleWork, follows, reviewFixes, decided, writes, assistant, toldTasks);
+                watchdog, retainedRules, ruleWork, follows, reviewFixes, answers, decided, writes, assistant, toldTasks);
 
         assertThat(retained.alerts()).singleElement().satisfies(notice -> {
             assertThat(notice.kind()).isEqualTo(AppNotice.Kind.FAILURE);
@@ -1250,6 +1253,38 @@ class TestAppNoticeService
             assertThat(notice.message()).isEqualTo("1 review reply posts when the timer ends.");
             assertThat(notice.occurredAt()).isEqualTo(postAt.minus(ReviewFixService.LAST_CALL));
             assertThat(notice.expiresAt()).contains(postAt);
+        });
+    }
+
+    @Test
+    void answersToReviewersAskOnTheirOwnCardAndTheTurnThatWroteThemSaysNothing()
+    {
+        AgentTurn preparing = AgentTurn.accepted(TurnId.random(), task.id(), AgentTurn.HELD_PREFIX + "prepare:1", SETTINGS, NOW)
+                .markDeliveryStarted(NOW).running(new ProviderTurnRef("provider-held"), Optional.empty());
+        show(task, preparing.finish(TurnState.FAILED, AgentMetrics.empty(), Optional.of("The model is signed out"), NOW.plusSeconds(10)));
+        assertThat(service.current()).isEmpty();
+        show(task, preparing.withDevelopmentResult(new DevelopmentResultReport(false, Optional.of("A test fails")))
+                .finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), NOW.plusSeconds(10)));
+        assertThat(service.current()).isEmpty();
+        show(task, preparing.withDevelopmentResult(new DevelopmentResultReport(true, Optional.empty())).finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(),
+                NOW.plusSeconds(10)));
+        assertThat(service.current()).isEmpty();
+
+        Instant since = NOW.plusSeconds(20);
+        when(answers.asking()).thenReturn(ImmutableMap.of(task.id().toString(), new ReviewAnswers.Asking(AnswersView.State.READY, 3, 1, since)));
+        assertThat(service.current()).singleElement().satisfies(notice -> {
+            assertThat(notice.id()).isEqualTo("answers:" + task.id() + ":READY:" + since.toEpochMilli());
+            assertThat(notice.kind()).isEqualTo(AppNotice.Kind.APPROVAL);
+            assertThat(notice.message()).isEqualTo("3 answers to reviewers are ready. One needs your decision.");
+            assertThat(notice.occurredAt()).isEqualTo(since);
+            assertThat(notice.expiresAt()).isEmpty();
+        });
+
+        // A new id, so a card put off for later comes back.
+        when(answers.asking()).thenReturn(ImmutableMap.of(task.id().toString(), new ReviewAnswers.Asking(AnswersView.State.MOVED, 3, 0, since)));
+        assertThat(service.current()).singleElement().satisfies(notice -> {
+            assertThat(notice.id()).isEqualTo("answers:" + task.id() + ":MOVED:" + since.toEpochMilli());
+            assertThat(notice.message()).endsWith("Nothing was sent.");
         });
     }
 

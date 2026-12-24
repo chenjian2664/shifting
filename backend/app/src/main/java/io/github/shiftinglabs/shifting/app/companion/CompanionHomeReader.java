@@ -45,6 +45,7 @@ import io.github.shiftinglabs.shifting.app.home.CardThreads;
 import io.github.shiftinglabs.shifting.app.home.HomeDecisions;
 import io.github.shiftinglabs.shifting.app.home.PullDecisions;
 import io.github.shiftinglabs.shifting.app.notices.AppNotice;
+import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.app.notices.HomeNotices;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 import io.github.shiftinglabs.shifting.core.domain.EventRead;
@@ -293,7 +294,8 @@ public class CompanionHomeReader
         Set<String> hidden = notices.cleared();
         Predicate<Card> visible = card -> !hidden.contains(card.id());
         Set<String> held = ImmutableSet.copyOf(view.heldNotices());
-        List<AppNotice> current = notices.listed().stream()
+        // Answers to reviewers are sent from the Mac, which shows what they change. Here the comments wait as if no agent had answered them.
+        List<AppNotice> current = notices.listed().stream().filter(notice -> !notice.id().startsWith(AppNoticeService.ANSWERS_NOTICE))
                 .filter(notice -> notice.expiresAt().filter(at -> !at.isAfter(now)).isEmpty() && !held.contains(notice.id()))
                 .collect(toImmutableList());
         List<RunningTask> working = running.current();

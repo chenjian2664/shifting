@@ -50,4 +50,27 @@ class TestSqliteReviewFixStore
         assertThat(store.listByTask("task-1").getFirst()).isEqualTo(failed);
         assertThat(store.listByTask("task-2")).hasSize(1);
     }
+
+    @Test
+    void listsWhatStillWaitsUnderAKeyAndLetsACommentBeAskedAgain()
+    {
+        ReviewFixReply asked = ReviewFixReply.requested("task-1", "owner/repo", 12, 10, 11, "review-fix:held:prepare:1", NOW);
+        store.insertIfAbsent(asked);
+        store.insertIfAbsent(ReviewFixReply.requested("task-1", "owner/repo", 12, 20, 21, "review-fix:held:prepare:1", NOW));
+        store.insertIfAbsent(ReviewFixReply.requested("task-2", "owner/repo", 13, 30, 31, "review-fix:task-2:31", NOW));
+
+        ReviewFixReply answered = asked.answeredAt("a".repeat(40), "done", true);
+        store.update(answered);
+        assertThat(store.listWaiting("review-fix:held:")).extracting(ReviewFixReply::commentId).containsExactly(11L, 21L);
+        assertThat(store.listWaiting("review-fix:held:").getFirst()).isEqualTo(answered);
+
+        store.update(answered.failed("You answered it yourself"));
+        assertThat(store.listWaiting("review-fix:held:")).extracting(ReviewFixReply::commentId).containsExactly(21L);
+
+        ReviewFixReply again = answered.failed("You answered it yourself").askedAgain("review-fix:held:prepare:2", NOW.plusSeconds(60));
+        store.update(again);
+        assertThat(store.listWaiting("review-fix:held:")).containsExactly(store.listByTask("task-1").getFirst(), again);
+        assertThat(again.reply()).contains("done");
+        assertThat(again.head()).isEmpty();
+    }
 }

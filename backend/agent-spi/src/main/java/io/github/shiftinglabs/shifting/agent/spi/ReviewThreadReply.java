@@ -13,21 +13,36 @@
  */
 package io.github.shiftinglabs.shifting.agent.spi;
 
+import java.util.Optional;
+
 import static com.google.common.base.Preconditions.checkArgument;
+import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static java.util.Objects.requireNonNull;
 
 /**
  * The agent's answer to one review comment it was asked to fix: the reply for the reviewer and whether its change
  * addresses the comment. Shifting, not the agent, posts it.
+ *
+ * @param test the test the agent added for this comment, by its name
+ * @param decision what only the user can decide about this comment; the reply is then the first choice's
  */
-public record ReviewThreadReply(long commentId, String body, boolean fixed)
+public record ReviewThreadReply(long commentId, String body, boolean fixed, Optional<String> test, Optional<ReviewDecision> decision)
 {
     public static final int MAXIMUM_BODY_LENGTH = 4_000;
+
+    public ReviewThreadReply(long commentId, String body, boolean fixed)
+    {
+        this(commentId, body, fixed, Optional.empty(), Optional.empty());
+    }
 
     public ReviewThreadReply
     {
         checkArgument(commentId > 0, "commentId must be positive");
         checkText(body, "body");
         checkArgument(body.length() <= MAXIMUM_BODY_LENGTH, "body is too long");
+        checkOptionalText(test, "test", TestRun.MAXIMUM_NAME_LENGTH);
+        requireNonNull(decision, "decision is null");
+        checkArgument(decision.isEmpty() || !fixed, "a comment the user decides on is not fixed yet");
     }
 }

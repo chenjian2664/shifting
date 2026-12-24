@@ -22,6 +22,9 @@ public interface ReviewFixStore
 
     void update(ReviewFixReply reply);
 
-    /** Every comment Auto-Review fix handed to one task, oldest request first. */
+    /** Every comment handed to one task, oldest request first. */
     List<ReviewFixReply> listByTask(String taskId);
+
+    /** The comments of every task whose request key starts so and that are neither answered on the pull request nor given up, oldest request first. */
+    List<ReviewFixReply> listWaiting(String keyPrefix);
 }

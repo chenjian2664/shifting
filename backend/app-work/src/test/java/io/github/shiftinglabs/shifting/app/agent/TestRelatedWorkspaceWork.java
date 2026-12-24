@@ -592,6 +592,25 @@ class TestRelatedWorkspaceWork
 
     @Test
     @SuppressWarnings("unchecked")
+    void aTurnHeldForTheUserReadsRelatedWorkAndStartsNone()
+    {
+        var service = service();
+        ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
+        when(provider.getObject()).thenReturn(service);
+        Tool work = relatedWork(new RelatedWorkTools(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(),
+                provider(held)), source);
+        AgentTurn turn = AgentTurn.accepted(TurnId.random(), source.id(), AgentTurn.HELD_PREFIX + "prepare:1", sourceTurn.settings().orElseThrow(), Instant.now());
+        when(turns.findActive(source.id())).thenReturn(Optional.of(turn));
+
+        assertThatThrownBy(() -> work.call("""
+                {"action":"START","operationKey":"split","purpose":"FIX","question":"Move the logging change into its own pull request"}
+                """)).hasMessageContaining("holds this turn's work for the user");
+        verify(taskService, never()).createInteractive(any());
+        assertThatThrownBy(() -> work.call("{\"action\":\"READ\",\"operationKey\":\"split\"}")).hasMessageNotContaining("holds this turn's work");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void aSplitTakesOverTheUsersOwnPullRequestInsteadOfOpeningAnother()
             throws Exception
     {

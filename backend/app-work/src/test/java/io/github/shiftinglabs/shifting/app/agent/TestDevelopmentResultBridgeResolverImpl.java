@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge.ReviewReplies;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,6 +113,19 @@ class TestDevelopmentResultBridgeResolverImpl
     }
 
     @Test
+    void aTurnHeldForTheUserReportsAnswersThatTheySend()
+    {
+        AgentTask task = task(true, Optional.of(AUTOMATION));
+        accept(task, Optional.of(AUTOMATION));
+        assertThat(resolver.resolve(task.id().toString()).orElseThrow().reviewReplies()).isEqualTo(ReviewReplies.NONE);
+
+        accept(task, Optional.of(DevelopmentAutomation.COMMIT_ONLY), AgentTurn.HELD_PREFIX + "prepare:1");
+        DevelopmentResultBridge held = resolver.resolve(task.id().toString()).orElseThrow();
+        assertThat(held.reviewReplies()).isEqualTo(ReviewReplies.HELD);
+        assertThat(held.instruction()).contains("this turn cannot push, post, reply on, or resolve anything");
+    }
+
+    @Test
     void workflowAndReviewOwnedTasksCannotAcquireTheDevelopmentTool()
     {
         AgentTask workflow = task(false, Optional.of(AUTOMATION));
@@ -151,8 +165,13 @@ class TestDevelopmentResultBridgeResolverImpl
 
     private AgentTurn accept(AgentTask task, Optional<DevelopmentAutomation> automation)
     {
+        return accept(task, automation, "request");
+    }
+
+    private AgentTurn accept(AgentTask task, Optional<DevelopmentAutomation> automation, String key)
+    {
         AgentTurn turn = AgentTurn.accepted(
-                TurnId.random(), task.id(), "request", new AgentTurnSettings(
+                TurnId.random(), task.id(), key, new AgentTurnSettings(
                         Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO, Duration.ofHours(1),
                         ImmutableList.of(), Optional.empty(), automation), task.createdAt());
         ImmutableList<AgentTurn> history = ImmutableList.<AgentTurn>builder().addAll(turns.list(task.id())).add(turn).build();

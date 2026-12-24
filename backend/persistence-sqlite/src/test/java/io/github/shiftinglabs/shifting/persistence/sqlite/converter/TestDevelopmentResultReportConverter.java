@@ -16,7 +16,9 @@ package io.github.shiftinglabs.shifting.persistence.sqlite.converter;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
+import io.github.shiftinglabs.shifting.agent.spi.TestRun;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -42,6 +44,21 @@ class TestDevelopmentResultReportConverter
                 {"readyForDelivery":false,"message":"Waiting for a choice","learningSummary":null,"reviewReplies":[],"question":null}
                 """)).isEqualTo(new DevelopmentResultReport(false, Optional.of("Waiting for a choice")));
         assertThat(converter.convertToDatabaseColumn(new DevelopmentResultReport(true, Optional.empty()))).doesNotContain("learningSummary");
+    }
+
+    @Test
+    void readsRepliesSavedWithoutATestOrADecisionAndKeepsWhatHeldWorkReports()
+    {
+        assertThat(converter.convertToEntityAttribute("""
+                {"readyForDelivery":true,"message":null,"reviewReplies":[{"commentId":11,"body":"Renamed it.","fixed":true}],"question":null}
+                """)).isEqualTo(new DevelopmentResultReport(true, Optional.empty(), ImmutableList.of(new ReviewThreadReply(11, "Renamed it.", true))));
+        ReviewDecision decision = new ReviewDecision("Retry a 404 too?", ImmutableList.of(new ReviewDecision.Choice("Only a 503", "A 404 stays.", "only a 503", false),
+                new ReviewDecision.Choice("Both", "Some mirrors lag.", "both now", true)));
+        DevelopmentResultReport held = new DevelopmentResultReport(true, Optional.empty(), ImmutableList.of(
+                new ReviewThreadReply(11, "done", true, Optional.of("TestRetry"), Optional.empty()),
+                new ReviewThreadReply(21, "only a 503", false, Optional.empty(), Optional.of(decision))),
+                Optional.empty(), Optional.of(new TestRun(TestRun.Result.PASSED, Optional.empty())));
+        assertThat(converter.convertToEntityAttribute(converter.convertToDatabaseColumn(held))).isEqualTo(held);
     }
 
     @Test
