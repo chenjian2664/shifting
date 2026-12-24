@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { errorMessage } from '../errorMessage';
 import { matchesFilter, pendingPullKey, pullKey } from '../recent/focus';
 import type { Bookmark, ComposerItemDto, ComposerItemKind, InAppBrowserTab, RecentItemType, RecentRowDto, RecentWebPage } from '../types';
 import { host, typedWebAddress } from '../webAddress';
@@ -80,40 +81,50 @@ export function mergeWork(text: string, recent: RecentRowDto[], stored: RecentRo
   return [...rows.filter(row => isNumbered(text, row)), ...rows.filter(row => !isNumbered(text, row))].slice(0, WORK);
 }
 
-/** Reads only what Shifting has stored. A read that fails finds nothing and leaves the others. Empty text gives what you touched last. */
+/** Reads only what Shifting has stored. One read that fails finds nothing and leaves the others. Empty text gives what you touched last. */
 export async function findWork(text: string): Promise<RecentRowDto[]> {
-  const none = (): RecentRowDto[] => [];
-  if (text === '') return eachOnce(await window.bridge.searchRecent('', RECENT).catch(none));
+  if (text === '') return eachOnce(await window.bridge.searchRecent('', RECENT));
   const pull = pullShortcut(text);
   const query = pull ? `#${pull.number}` : text;
-  const [recent, ...stored] = await Promise.all([window.bridge.searchRecent(query, RECENT).catch(none),
-    ...STORED.map(([kind, type]) => window.bridge.searchComposerItems(kind, query).then(items => items.map(item => storedRow(type, item))).catch(none))]);
+  const reads = await Promise.allSettled([window.bridge.searchRecent(query, RECENT),
+    ...STORED.map(([kind, type]) => window.bridge.searchComposerItems(kind, query).then(items => items.map(item => storedRow(type, item))))]);
+  const failed = reads.filter(read => read.status === 'rejected');
+  if (!pull && failed.length === reads.length) throw failed[0].reason;
+  const [recent, ...stored] = reads.map(read => read.status === 'fulfilled' ? read.value : []);
   if (!pull) return mergeWork(text, recent, stored.flat());
   const named = [...recent, ...stored.flat()].filter(row => row.number === pull.number && row.repo?.toLowerCase() === pull.repo.toLowerCase());
   return named.length > 0 ? mergeWork(query, named, []) : [storedRow('PULL_REQUEST',
     { ref: '', title: `#${pull.number} in ${pull.repo}`, number: `#${pull.number}`, where: pull.repo, at: new Date().toISOString(), link: pull.url })];
 }
 
-/**
- * The work that matches the text, read once typing pauses. Until the answer is in, `ready` is false and the rows are the ones held that still
- * match. Null for no search.
- */
-export function useWork(text: string | null): { rows: RecentRowDto[]; ready: boolean } {
-  const [held, setHeld] = useState<{ text: string; rows: RecentRowDto[] } | null>(null);
+/** `ready` once `found`, or `error`, is the answer to what is asked now; until then it is the last one, to the text `answered`. */
+type Answer<T> = { answered: string | null; found: T | null; error: string | null; ready: boolean; again: () => Promise<void> };
+
+/** What `find` says about the text, asked once typing pauses. Null for no search. */
+export function useAnswer<T>(text: string | null, find: (text: string) => Promise<T>): Answer<T> {
+  const [held, setHeld] = useState<Pick<Answer<T>, 'answered' | 'found' | 'error'>>({ answered: null, found: null, error: null });
+  const asked = useRef(text);
+  asked.current = text;
+  const again = useCallback(async () => {
+    const answered = asked.current;
+    if (answered === null) return;
+    const answer = await find(answered).then(found => ({ answered, found, error: null }), (error: unknown) => ({ answered, found: null, error: errorMessage(error) }));
+    if (asked.current === answered) setHeld(answer);
+  }, [find]);
   useEffect(() => {
-    if (text === null) return;
-    let current = true;
-    const read = () => void findWork(text).then(rows => { if (current) setHeld({ text, rows }); });
-    const timer = text === '' ? undefined : window.setTimeout(read, PAUSE_MS);
-    if (text === '') read();
-    return () => {
-      current = false;
-      window.clearTimeout(timer);
-    };
-  }, [text]);
-  if (text === null || held === null) return { rows: [], ready: false };
-  if (held.text === text) return { rows: held.rows, ready: true };
-  return { rows: held.rows.filter(row => matchesFilter(text, row.title, row.number, row.repo, row.subtitle)).slice(0, WORK), ready: false };
+    if (text === null) return undefined;
+    const timer = window.setTimeout(() => void again(), text === '' ? 0 : PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [again, text]);
+  return { ...held, ready: text !== null && held.answered === text, again };
+}
+
+/** The work that matches the text. Until the answer is in, the rows are those of the last one that still match. */
+export function useWork(text: string | null): Omit<Answer<never>, 'found'> & { rows: RecentRowDto[] } {
+  const { found, ...answer } = useAnswer(text, findWork);
+  const rows = text === null || found === null ? [] : answer.ready ? found
+    : found.filter(row => matchesFilter(text, row.title, row.number, row.repo, row.subtitle)).slice(0, WORK);
+  return { ...answer, rows };
 }
 
 /** The pages whose name or address holds every word: open ones, then bookmarks, then history, each address once and each kind up to its limit. */

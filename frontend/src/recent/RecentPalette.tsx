@@ -16,7 +16,8 @@ import { PageIcon } from '../BrowserTiles';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../css/recent.css';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { findPages, foundKey, foundRows, isStored, useWork, type Found, type FoundRow, type GoMatch, type PageMatch } from '../search/everything';
+import { Failure, Spinner, useWaiting } from '@shifting/ui/slate';
+import { findPages, foundKey, foundRows, isStored, useAnswer, useWork, type Found, type FoundRow, type GoMatch, type PageMatch } from '../search/everything';
 import { moveTab } from '../tabNavigation';
 import type { Bookmark, InAppBrowserTab, RecentChangeDto, RecentRowDto, RecentWebPage, RecentWordHitDto } from '../types';
 import { copied } from '../said';
@@ -31,6 +32,7 @@ type Scope = 'ALL' | RecentWordHitDto['kind'];
 const PAGE_LIMIT = 5;
 // The backend's cap. Scope counts come from this one fetch, so they top out here.
 const WORD_LIMIT = 50;
+const NO_HITS: RecentWordHitDto[] = [];
 const SEARCHES_KEY = 'shifting.recent.searches';
 
 const SCOPES: Array<[Scope, string]> = [
@@ -40,6 +42,8 @@ const SCOPES: Array<[Scope, string]> = [
   ['TASK_PROMPT', 'Task prompts'],
   ['DRAFT', 'Drafts'],
 ];
+
+const findWords = (text: string) => window.bridge.searchRecentWords(text, WORD_LIMIT);
 
 function readSearches(): string[] {
   try {
@@ -85,19 +89,21 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
   const [scope, setScope] = useState<Scope>('ALL');
   const [history, setHistory] = useState<RecentWebPage[]>([]);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
-  const [hits, setHits] = useState<RecentWordHitDto[]>([]);
   const [changes, setChanges] = useState<Record<string, RecentChangeDto>>({});
   const [searches] = useState(readSearches);
   const [searchCounts, setSearchCounts] = useState<Record<string, number>>({});
   // The row's own key, since results arrive one after another and move the rows below them; null is the first row.
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const [wordsLoaded, setWordsLoaded] = useState(false);
-  const request = useRef(0);
+  /** Return was pressed before the answer was in, and nothing else since. */
+  const entered = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
   const text = query.trim();
   const searching = text !== '';
   const idle = mode === 'words' && !searching;
   const work = useWork(mode === 'items' ? text : null);
+  const words = useAnswer(mode === 'words' && searching ? text : null, findWords);
+  const { answered, error, ready, again } = mode === 'items' ? work : words;
+  const hits = words.found ?? NO_HITS;
 
   useEffect(() => {
     window.bridge.fetchRecentChanges()
@@ -109,24 +115,14 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
     window.bridge.listBookmarks().then(list => setBookmarks(list.items)).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    if (mode !== 'words') return;
-    const current = ++request.current;
-    void window.bridge.searchRecentWords(query, WORD_LIMIT)
-      .then(result => { if (request.current === current) setHits(result); })
-      .catch(() => {
-        // An unreachable backend leaves the last result on screen rather than
-        // replacing it with an error the palette has no room to explain.
-      })
-      .finally(() => { if (request.current === current) setWordsLoaded(true); });
-  }, [mode, query]);
-  useEffect(() => setActiveKey(null), [mode, query, scope]);
+  const mark = (key: string | null) => { entered.current = false; setActiveKey(key); };
+  useEffect(() => mark(null), [mode, query, scope]);
 
   // Counts are re-run rather than stored, so a remembered search never shows a stale number.
   useEffect(() => {
     if (!idle || searches.length === 0) return;
     let live = true;
-    void Promise.all(searches.map(text => window.bridge.searchRecentWords(text, WORD_LIMIT).then(found => [text, found.length] as const)))
+    void Promise.all(searches.map(text => findWords(text).then(found => [text, found.length] as const)))
       .then(entries => { if (live) setSearchCounts(Object.fromEntries(entries)); })
       .catch(() => {});
     return () => { live = false; };
@@ -145,7 +141,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
       .map(({ group, item }, index, all) => ({ heading: all[index - 1]?.group === group ? null : group, item }));
   }, [work.rows, tabs, history, bookmarks, searching, text, today]);
 
-  // Before you type, a reply to the previous query may still be on its way; it must not be openable.
+  // Before you type, the answer to the last search is still held; it must not be openable.
   const wordEntries = useMemo(
     () => (searching ? groupForPalette(scope === 'ALL' ? hits : hits.filter(hit => hit.kind === scope), hit => hit.writtenAt, today) : []),
     [hits, scope, searching, today],
@@ -153,8 +149,8 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
 
   const keys = mode === 'items' ? itemRows.map(({ item }) => foundKey(item)) : wordEntries.map(({ item }) => item.id);
   const count = keys.length;
-  const active = Math.max(0, activeKey === null ? 0 : keys.indexOf(activeKey));
-  const loaded = mode === 'items' ? work.ready : wordsLoaded;
+  const marked = activeKey === null ? 0 : keys.indexOf(activeKey);
+  const active = Math.max(0, marked);
 
   useEffect(() => {
     listRef.current?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
@@ -182,6 +178,18 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
   };
 
   const openFound = (item: Found) => item.kind === 'work' ? onOpenRow(item.row) : onOpenPage(item);
+  const openMarked = () => {
+    const item = itemRows[active]?.item, hit = wordEntries[active]?.item;
+    if (mode === 'items' && item !== undefined) openFound(item);
+    if (mode === 'words' && hit !== undefined) openHit(hit);
+  };
+  // The Return that came first opens what the answer puts first, or what was marked and is still there. It never sends its words to Google.
+  useEffect(() => {
+    if (!entered.current || !ready) return;
+    entered.current = false;
+    const first = mode === 'items' ? itemRows[active]?.item : undefined;
+    if (marked >= 0 && !(first?.kind === 'go' && first.search)) openMarked();
+  });
 
   const dialog = useModalDialog();
   const handleKey = (event: React.KeyboardEvent) => {
@@ -189,27 +197,25 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
     if (event.nativeEvent.isComposing) return;
     if (event.key === 'ArrowDown' || (event.key === 'n' && event.ctrlKey)) {
       event.preventDefault();
-      setActiveKey(keys[(active + 1) % count] ?? null);
+      mark(keys[(active + 1) % count] ?? null);
       return;
     }
     if (event.key === 'ArrowUp' || (event.key === 'p' && event.ctrlKey)) {
       event.preventDefault();
-      setActiveKey(keys[(active - 1 + count) % count] ?? null);
+      mark(keys[(active - 1 + count) % count] ?? null);
       return;
     }
-    const enter = event.key === 'Enter';
-    const copyKey = event.metaKey && event.key.toLowerCase() === 'c';
-    if (!enter && !copyKey) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (ready) openMarked();
+      else entered.current = true;
+      return;
+    }
+    if (!event.metaKey || event.key.toLowerCase() !== 'c') return;
 
     if (mode === 'items') {
       const item = itemRows[active]?.item;
       if (!item) return;
-      if (enter) {
-        event.preventDefault();
-        // Until the work is in, the first row can be the Google search, and a fast Return would send it words meant for this Mac.
-        if (work.ready) openFound(item);
-        return;
-      }
       // The copy paths never navigate: the usual errand is getting the text
       // back without losing your place.
       event.preventDefault();
@@ -220,8 +226,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
     const hit = wordEntries[active]?.item;
     if (!hit) return;
     event.preventDefault();
-    if (copyKey) return copyHit(hit);
-    openHit(hit);
+    copyHit(hit);
   };
 
   const activeHit = mode === 'words' ? wordEntries[active]?.item : undefined;
@@ -232,7 +237,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
       if (event.target === event.currentTarget) onClose();
     }} role="dialog" aria-label="Search" aria-modal="true">
         <div className="rc-palette__head">
-          <Search size={16} aria-hidden="true" />
+          <SearchMark key={query} waiting={!ready && !idle} />
           <input
             className="rc-palette__input"
             value={query}
@@ -262,8 +267,9 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
           </div>
         )}
         <div className="rc-palette__list" ref={listRef} id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${mode}`}>
+          {error !== null && !idle && <Failure line title={mode === 'words' ? 'Couldn’t search what you wrote' : answered === '' ? 'Couldn’t load your recent work' : 'Couldn’t search your work'} why={error} onRetry={again} />}
           {mode === 'items' && itemRows.map(({ heading, item }, index) => {
-            const shared = { active: index === active, onHover: () => setActiveKey(keys[index]), onOpen: () => openFound(item) };
+            const shared = { active: index === active, onHover: () => mark(keys[index]), onOpen: () => openFound(item) };
             return (
               <Fragment key={keys[index]}>
                 {heading && <div className="rc-group">{heading}</div>}
@@ -276,7 +282,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
           {mode === 'words' && wordEntries.map(({ group, item: hit }, index) => (
             <Fragment key={hit.id}>
               {wordEntries[index - 1]?.group !== group && <div className="rc-group">{group}</div>}
-              <WordRow hit={hit} active={index === active} onHover={() => setActiveKey(hit.id)} onOpen={() => openHit(hit)} />
+              <WordRow hit={hit} active={index === active} onHover={() => mark(hit.id)} onOpen={() => openHit(hit)} />
             </Fragment>
           ))}
           {idle && searches.length > 0 && (
@@ -292,11 +298,9 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
             </>
           )}
           {idle && <div className="rc-palette__hint">Searches the comments, reviews and task prompts you wrote in the last two weeks.</div>}
-          {loaded && !idle && count === 0 && (
+          {answered !== null && error === null && !idle && count === 0 && (
             <div className="rc-palette__empty">
-              {mode === 'items'
-                ? (searching ? `Nothing matches “${text}”` : 'Nothing touched in the last two weeks.')
-                : `Nothing you wrote matches “${text}”`}
+              {mode === 'words' ? `Nothing you wrote matches “${answered}”` : answered === '' ? 'Nothing touched in the last two weeks.' : `Nothing matches “${answered}”`}
             </div>
           )}
         </div>
@@ -309,6 +313,11 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
         </div>
     </dialog>
   );
+}
+
+/** The glass, and the spinner in its place when the answer to the last letter typed takes a while. */
+function SearchMark({ waiting }: { waiting: boolean }) {
+  return <span className="rc-palette__mark">{useWaiting(waiting, 300) ? <Spinner size={14} label="Searching" /> : <Search size={16} aria-hidden="true" />}</span>;
 }
 
 function pageUrl(item: PageMatch | GoMatch): string {

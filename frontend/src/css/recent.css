@@ -372,7 +372,7 @@
   padding: var(--space-3-5) var(--space-4);
   border-bottom: 1px solid var(--border);
 }
-.rc-palette__head > svg { flex: none; color: var(--muted-foreground); }
+.rc-palette__mark { display: grid; width: 16px; height: 16px; flex: none; place-items: center; color: var(--muted-foreground); }
 .rc-palette__input {
   flex: 1;
   min-width: 0;

@@ -60,6 +60,14 @@ describe('findWork', () => {
     expect((await findWork('change')).map(found => found.id)).toEqual(['row-3', 'pr:owner/repo#5']);
   });
 
+  it('fails when nothing could be read, but still offers the pull request an address shortcut names', async () => {
+    const fails = async () => { throw new Error('The service does not answer'); };
+    vi.stubGlobal('window', { bridge: { searchRecent: fails, searchComposerItems: fails } });
+    await expect(findWork('change')).rejects.toThrow('The service does not answer');
+    await expect(findWork('')).rejects.toThrow('The service does not answer');
+    expect(await findWork('owner/repo#7')).toMatchObject([{ number: 7 }]);
+  });
+
   it('finds the pull request an address shortcut names, stored or not', async () => {
     vi.stubGlobal('window', { bridge: { searchRecent: async () => [row(7, { repo: 'owner/other' })], searchComposerItems: async () => [] } });
     expect(await findWork('owner/repo#7')).toMatchObject([{ type: 'PULL_REQUEST', repo: 'owner/repo', number: 7, htmlUrl: 'https://github.com/owner/repo/pull/7' }]);
