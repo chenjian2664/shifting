@@ -31,7 +31,7 @@ const REFRESH_MS = 60_000;
 type Read = { workspaceId: string | null; rows: RecentRowDto[]; moved: Map<string, number>; days: number };
 
 /** The window's work, read day by day back to the window's start, with what others moved since you looked. */
-export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDto) => boolean): FocusRow[] {
+export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDto) => boolean): FocusRow[] | null {
   const tasks = useAllRunningTasks().filter(task => workspaceId === null || task.workspaceId === workspaceId);
   // Rows remember whose they are, so another workspace's never show while its own are read.
   const [read, setRead] = useState<Read | null>(null);
@@ -87,7 +87,7 @@ export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDt
       : [{ taskId, workspaceId: row.workspaceId, activeAt: Math.max(Date.parse(row.touchedAt), replies.get(taskId) ?? 0) }];
   }));
   const removed = useRemovedRows();
-  if (current === null) return [];
+  if (current === null) return null;
   return focusRows({ rows: current.rows, opens, tasks, moved: current.moved, facts, removed, days: current.days, now, hide });
 }
 

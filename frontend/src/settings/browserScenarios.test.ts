@@ -15,8 +15,8 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([
   {
-    name: 'says on each row whether its change was saved, preserves a failed instruction and serializes settings saves',
-    expected: 11, timeout: 30_000,
+    name: 'says what could not be read and on each row whether its change was saved, preserves a failed instruction and serializes settings saves',
+    expected: 12, timeout: 30_000,
     fixture: { prefix: 'shifting-settings-saves-', entry: 'src/settings/fixtures/settingsSavesBrowser.tsx', global: 'SettingsSavesTests', styles: true, width: 1000, height: 900 },
   },
   {

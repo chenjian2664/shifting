@@ -17,10 +17,11 @@ import { ConversationComposer } from '../../agents/AgentConversation';
 import McpServerPicker from '../../agents/McpServerPicker';
 import { useTaskSuggestions } from '../../agents/useTaskSuggestions';
 import { assert, button, changeInput, controlTimers, element, settle, until } from '../../fixtures/harness';
-import type { Bridge, McpLaneDto, McpLaneState, McpServerDto } from '../../types';
+import type { Bridge, McpLaneDto, McpLaneState, McpServerDto, WorkspaceDto } from '../../types';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import McpServersPage from '../McpServersPage';
 import { WAIT_POLL_MS } from '../mcpLanes';
+import { kept } from './kept';
 import '../../index.css';
 import '../../css/settings-window.css';
 
@@ -69,7 +70,14 @@ export async function run() {
   Object.defineProperty(window, 'bridge', { value: bridge, configurable: true });
   const noSideways = (what: string) => assert(document.documentElement.scrollWidth <= document.documentElement.clientWidth, `${what} fits without scrolling sideways`);
 
-  createRoot(document.body.appendChild(document.createElement('main'))).render(<McpServersPage workspaces={[workspace]} currentWorkspaceId={workspace.id} />);
+  const settings = createRoot(document.body.appendChild(document.createElement('main')));
+  settings.render(<McpServersPage key="unread" workspaces={{ ...kept<WorkspaceDto[]>(null), error: 'Internal server error' }} />);
+  await settle();
+  button('Add server').click(); await settle();
+  const unread = element('dialog[open]').textContent;
+  assert(unread?.includes('Couldn’t load your repositoriesInternal server error') === true && !unread.includes('You watch no repository yet'), `Repositories that could not be read are not none: ${unread}`);
+  settings.render(<McpServersPage workspaces={kept([workspace])} currentWorkspaceId={workspace.id} />);
+  await settle();
   await until(() => document.querySelector('.mcp-chip') !== null, 'The list shows each server\'s answers from the agents');
   const chips = [...document.querySelectorAll('.mcp-chip')].map(chip => chip.getAttribute('title'));
   assert(chips.join('|') === `2 accounts connected|Codex needs a sign-in|Claude: ${REFUSED}|Antigravity: not checked yet`, `Chips sum up the accounts: ${chips.join('|')}`);

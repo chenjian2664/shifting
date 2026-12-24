@@ -19,7 +19,7 @@ import { newLinesReviewFixture, reviewFixture, runningReviewFixture } from './fi
 import { ReviewActivityPanel, ReviewEvidencePanel, reviewActivity, type ReviewRunActivity } from './ReviewRunPanels';
 import { evidenceTarget } from './ReviewEvidenceLinks';
 
-const NONE: ReviewRunActivity = { turns: [], actions: [], complete: true };
+const NONE: ReviewRunActivity = { turns: [], actions: [], complete: true, read: true };
 const panels = (review: AgentReviewDto, activity = NONE) => renderToStaticMarkup(<>
   <ReviewActivityPanel review={review} run={review.runs[0]} now={Date.parse('2026-09-06T16:05:00Z')} activity={activity} />
   <ReviewEvidencePanel review={review} run={review.runs[0]} />
@@ -42,6 +42,7 @@ describe('the Activity and Evidence tabs', () => {
     expect(html).toMatch(/<li class="is-active" aria-current="step"><span class="agr-run__dot"><span class="slate-spinner".*?<\/svg><\/span><\/span><\/span><strong>Investigation<\/strong><span>5 commits · \d+ files?<\/span>/);
     expect(html).not.toContain('Scope <strong>');
     expect(html).toContain('No actions yet.');
+    expect(panels({ ...running, runs: [run] }, { ...NONE, read: false })).not.toContain('No actions yet.');
     // Evidence links on finding cards open a reference by this id.
     expect(html).toContain(`id="${evidenceTarget(run.id, 'E1')}"`);
     expect(html).toContain('2 references · frozen at head d9a0c41');
@@ -50,7 +51,7 @@ describe('the Activity and Evidence tabs', () => {
   it('marks every pass done for an accepted review and states its scope, coverage and work', () => {
     const review = reviewFixture();
     const actions = reviewActivity([tool(1, 'turn-1', 'COMPLETED', 'a', 'Read PR #31198')], new Set(['turn-1']));
-    const html = panels(review, { ...actions, complete: true });
+    const html = panels(review, { ...actions, complete: true, read: true });
     expect(html.match(/<li class="is-done"/g)).toHaveLength(3);
     expect(html).toContain('<span>Scope <strong>Full review · master → d9a0c41</strong></span>');
     expect(html).toContain('<span>Commits <strong>5</strong></span>');

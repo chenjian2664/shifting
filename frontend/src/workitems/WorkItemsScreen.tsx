@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useUsedName } from '../lastUsed';
 import { useAsyncAction } from '../useAsyncAction';
 import { useAgentAvailability } from '../agents/availability';
@@ -90,22 +90,21 @@ function StateIcon({ state, size = 16 }: { state: WorkItemDto['state']; size?: n
 
 /** One local work item's detail: its context, linked work, close rule, history and actions. */
 export function LocalWorkItems({ workspace, zoomedItemId, headerAction }: { workspace: WorkspaceDto; zoomedItemId: string; headerAction?: ReactNode }) {
-  const [items, setItems] = useState<UnifiedWorkItem[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [read, setRead] = useState<UnifiedWorkItem[] | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const items = read ?? [];
   const [publishing, setPublishing] = useState(false);
-  const { error, setError } = useAsyncAction();
   const lend = useEpicLend(workspace.id);
   const [issueTitles, setIssueTitles] = useState<ReadonlyMap<string, string>>(new Map());
-  const reload = useCallback(async () => setItems(await window.bridge.listUnifiedWorkItems(workspace.id, true)), [workspace.id]);
+  const reload = useCallback(async () => setRead(await window.bridge.listUnifiedWorkItems(workspace.id, true)), [workspace.id]);
+  const load = useCallback(() => reload().catch((cause: unknown) => setUnread(errorMessage(cause))), [reload]);
   useEffect(() => {
-    let active = true;
-    const read = (): void => { void window.bridge.listUnifiedWorkItems(workspace.id, true).then(value => { if (active) { setItems(value); setLoaded(true); } }).catch(cause => { if (active) setError(errorMessage(cause)); }); };
     // An Epic's Work tab can change this work from a layer over the page.
-    const changed = (event: Event) => { if ((event as CustomEvent<string>).detail === workspace.id) read(); };
-    read();
+    const changed = (event: Event) => { if ((event as CustomEvent<string>).detail === workspace.id) void load(); };
+    void load();
     window.addEventListener(GOALS_CHANGED, changed);
-    return () => { active = false; window.removeEventListener(GOALS_CHANGED, changed); };
-  }, [workspace.id, setError]);
+    return () => window.removeEventListener(GOALS_CHANGED, changed);
+  }, [workspace.id, load]);
   const local = items.filter((value): value is LocalItem => value.work !== null);
   const all = local.map(value => value.work);
   const epicName = (id: string): EpicName => {
@@ -140,7 +139,8 @@ export function LocalWorkItems({ workspace, zoomedItemId, headerAction }: { work
         }} onChanged={reload} headerAction={headerAction} />
         : <>
           <DetailHeader label="Local work">{headerAction}</DetailHeader>
-          <div className="pull-detail__body"><div className="work-items__empty">{error ?? (loaded ? 'Work item not found.' : 'Loading work item…')}</div></div>
+          <div className="pull-detail__body">{read !== null ? <div className="work-items__empty">Work item not found.</div>
+            : unread === null ? <Loading>Loading work item…</Loading> : <Failure title="Couldn’t load this work item" why={unread} onRetry={load} />}</div>
         </>}
     </section>
   </div>;

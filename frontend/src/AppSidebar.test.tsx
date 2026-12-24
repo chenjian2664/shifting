@@ -273,11 +273,11 @@ describe('global pinned items', () => {
     expect(render(null)).not.toContain(pull.title);
   });
 
-  it('leaves Pinned out until something is pinned, and says when there is no work at all', () => {
+  it('leaves Pinned out until something is pinned, and says nothing of work that was not read yet', () => {
     storage();
     const markup = render(null);
     expect(markup).not.toContain('aria-label="Pinned"');
-    expect(markup).toContain('<p class="slate-wnav-empty">No work yet.</p>');
+    expect(markup).not.toContain('slate-wnav-empty');
   });
 
   it('opens a pin as the page beside the list', () => {

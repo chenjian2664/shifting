@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Spinner } from '@shifting/ui/slate';
+import { Loading, Spinner } from '@shifting/ui/slate';
 import { Check } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIcon, memberLabel } from '../../agents/AgentConversation';
@@ -39,11 +39,12 @@ const NEW_LINES_PASSES = [
 
 const VISIBLE_ACTIONS = 6;
 
-type ReviewHistory = { events: AgentEventEnvelope[]; complete: boolean };
+/** `read` once there is an answer; until then no events means nothing. */
+type ReviewHistory = { events: AgentEventEnvelope[]; complete: boolean; read: boolean };
 
 /** The newest pages of the review task's own history, then only the events after them while the review runs. */
 function useReviewHistory(reviewId: string | null, taskId: string | null, live: boolean): ReviewHistory {
-  const [history, setHistory] = useState<ReviewHistory>({ events: [], complete: true });
+  const [history, setHistory] = useState<ReviewHistory>({ events: [], complete: true, read: false });
   useEffect(() => {
     if (reviewId === null || taskId === null) return;
     let current = true;
@@ -60,7 +61,7 @@ function useReviewHistory(reviewId: string | null, taskId: string | null, live: 
             const { page, earlier } = await readRecentAgentHistory({ readAgentHistory: readHistory }, taskId);
             if (!current) return;
             latest = page.events.at(-1)?.sequence ?? 0;
-            setHistory({ events: [...earlier, page].flatMap(item => item.events), complete: (earlier[0] ?? page).beforeCursor === null });
+            setHistory({ events: [...earlier, page].flatMap(item => item.events), complete: (earlier[0] ?? page).beforeCursor === null, read: true });
             return;
           }
           // The newest page holds whole command and tool outputs, often megabytes; a poll reads only what came after it.
@@ -96,14 +97,14 @@ export function reviewActivity(events: AgentEventEnvelope[], turnIds: ReadonlySe
   return { turns, actions: members.reverse().map(member => ({ member, at: started.get(member.id) ?? null })) };
 }
 
-export type ReviewRunActivity = ReturnType<typeof reviewActivity> & { complete: boolean };
+export type ReviewRunActivity = ReturnType<typeof reviewActivity> & Pick<ReviewHistory, 'complete' | 'read'>;
 
 /** The run's activity, which the Activity tab lists and counts; history is read only while the tab is shown. */
 export function useReviewActivity(review: AgentReviewDto | null, run: ReviewRunDto | null, shown: boolean, live: boolean): ReviewRunActivity {
   const history = useReviewHistory(shown ? review?.id ?? null : null, review?.task.id ?? null, shown && live);
   const turnIds = [...run?.turnIds ?? [], ...(review?.activeTurn == null ? [] : [review.activeTurn.id])].join(' ');
   const activity = useMemo(() => reviewActivity(history.events, new Set(turnIds.split(' '))), [history.events, turnIds]);
-  return { ...activity, complete: history.complete };
+  return { ...activity, complete: history.complete, read: history.read };
 }
 
 function since(at: string | null, now: number): string {
@@ -151,7 +152,7 @@ export function ReviewActivityPanel({ review, run, now, activity, warnings, chil
       {!running && actions.length > 0 && <span>{activity.complete
         ? `${plural(actions.length, 'action')} · ${plural(turns.length, 'turn')} · ${formatDuration(worked)}` : `latest ${plural(actions.length, 'action')}`}</span>}
     </p>}
-    {actions.length === 0 ? running && !newLines && <p className="agr-run__empty">No actions yet.</p> : <ol className="agr-run__actions">
+    {actions.length === 0 ? running && !newLines && (activity.read ? <p className="agr-run__empty">No actions yet.</p> : <Loading className="p-0">Loading its actions…</Loading>) : <ol className="agr-run__actions">
       {(all ? actions : actions.slice(0, VISIBLE_ACTIONS)).map(({ member, at }, index) => {
         const live = running && index === 0 && member.kind !== 'file' && (member.state === 'STARTED' || member.state === 'PROGRESS');
         const label = memberLabel(member);

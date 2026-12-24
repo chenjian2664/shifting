@@ -147,7 +147,7 @@ async function withApp(hash: string, scenario: () => Promise<void>, bridge: Part
 }
 
 async function workItemFilters(state: string, compact: boolean): Promise<void> {
-  assert(element('.wi-tabs').getBoundingClientRect().right <= element('.wi-sync').getBoundingClientRect().left,
+  assert(element('.wi-tabs').getBoundingClientRect().right <= element('[aria-label="Sync now"]').getBoundingClientRect().left,
     `${state}: all sources fit before Sync`);
   const filters = element('.wi-filters');
   const oneRow = () => assert(filters.scrollHeight <= 56 && filters.scrollWidth <= filters.clientWidth + 1,
@@ -192,7 +192,7 @@ async function pageHeaders(): Promise<void> {
     const origin = toggle().getBoundingClientRect();
     const font = getComputedStyle(element('.wi-head h1')).font;
     const pages = [
-      ['work-items', '.wi-head h1', '.wi-tabs [role="tab"]', '.wi-sync', '.wi-new button'],
+      ['work-items', '.wi-head h1', '.wi-tabs [role="tab"]', '[aria-label="Sync now"]', '.wi-new button'],
       ['home', '.home-top .upfront__tab'],
       ['work', '.mw-bar h1', '.mw-bar [role="tab"]'],
       ['assistant', '.assistant-page__head .bot-face', '.assistant-page__title'],

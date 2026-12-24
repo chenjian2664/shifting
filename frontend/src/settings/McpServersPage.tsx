@@ -21,6 +21,7 @@ import { Dialog, Segmented } from './primitives';
 import { mcpArguments, mcpEnvironment } from './mcpContracts';
 import { plural } from '@shifting/ui/displayText';
 import { settingsRoute } from './routes';
+import type { Known } from './saves';
 import { RepositoryChoice } from './SourceRepositories';
 import { Unread } from './Unread';
 import { workspaceName } from '../workspaces/workspaceName';
@@ -66,7 +67,8 @@ function ServerTile({ server }: { server: McpServerDto }) {
   return <span className="mcp-tile">{server.transport === 'STDIO' ? <SquareTerminal size={16} aria-hidden="true" /> : <Globe size={16} aria-hidden="true" />}</span>;
 }
 
-export default function McpServersPage({ workspaces, currentWorkspaceId }: { workspaces: WorkspaceDto[]; currentWorkspaceId?: string }) {
+export default function McpServersPage({ workspaces: watched, currentWorkspaceId }: { workspaces: Known<WorkspaceDto[]>; currentWorkspaceId?: string }) {
+  const workspaces = watched.value ?? [];
   const [servers, setServers] = useState<McpServerDto[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<McpServerDto | 'new' | null>(null);
@@ -115,7 +117,7 @@ export default function McpServersPage({ workspaces, currentWorkspaceId }: { wor
       </section>
     </> : <ServerPage server={open} workspaces={workspaces} rows={rowsFor(open)} error={shownError} lanes={lanes} onBack={() => setOpenId(null)}
       onEdit={() => setEditing(open)} onRemove={() => { setError(null); setRemoving(open); }} />}
-    {editing && <ServerEditor server={editing === 'new' ? null : editing} workspaces={workspaces} currentWorkspaceId={currentWorkspaceId} onCancel={() => setEditing(null)}
+    {editing && <ServerEditor server={editing === 'new' ? null : editing} workspaces={watched} currentWorkspaceId={currentWorkspaceId} onCancel={() => setEditing(null)}
       onSave={async input => {
         const before = new Set(servers?.map(server => server.id));
         const rows = await window.bridge.saveMcpServer(editing === 'new' ? null : editing.id, input);
@@ -189,7 +191,7 @@ function ServerPage({ server, workspaces, rows, error, lanes, onBack, onEdit, on
 }
 
 function ServerEditor({ server, workspaces, currentWorkspaceId, onSave, onCancel }: {
-  server: McpServerDto | null; workspaces: WorkspaceDto[]; currentWorkspaceId?: string; onSave: (input: McpServerInput) => Promise<void>; onCancel: () => void;
+  server: McpServerDto | null; workspaces: Known<WorkspaceDto[]>; currentWorkspaceId?: string; onSave: (input: McpServerInput) => Promise<void>; onCancel: () => void;
 }) {
   const [name, setName] = useState(server?.name ?? '');
   const [transport, setTransport] = useState<McpServerInput['transport']>(server?.transport ?? 'HTTP');
@@ -259,7 +261,8 @@ function ServerEditor({ server, workspaces, currentWorkspaceId, onSave, onCancel
           <span className="mcp-hint">One NAME=value per line.</span></label>
       </>}
       <div className="mcp-field"><span className="mcp-label">Repositories</span>
-        <RepositoryChoice label="Repositories" workspaces={workspaces} all={all} chosen={selected} onChange={(everyone, some) => { setAll(everyone); setSelected(some); }} /></div>
+        {workspaces.value === null ? <Unread {...workspaces} what="your repositories" line />
+          : <RepositoryChoice label="Repositories" workspaces={workspaces.value} all={all} chosen={selected} onChange={(everyone, some) => { setAll(everyone); setSelected(some); }} />}</div>
     </fieldset>
   </Dialog>;
 }

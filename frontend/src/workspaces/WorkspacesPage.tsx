@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import AddRepoModal from '../AddRepoModal';
 import { getCached, getCachedFresh, setCached } from '../dataCache';
 import { pullRequestNeedsReview } from '../pulls/model';
@@ -69,8 +69,10 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>(() => getCached<WorkspaceDto[]>(SEED.watched) ?? []);
   const [retired, setRetired] = useState<WorkspaceDto[]>(() => getCached<WorkspaceDto[]>(SEED.retired) ?? []);
   const [tab, setTab] = useState<'watched' | 'retired'>('watched');
-  const [refresh, setRefresh] = useState(0);
-  const [loading, setLoading] = useState(() => getCached(SEED.watched) === undefined);
+  /** Whether both lists are known, from this visit or the last one. */
+  const [read, setRead] = useState(() => getCached(SEED.watched) !== undefined);
+  /** Why they could not be read; it counts only until they are. */
+  const [unread, setUnread] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [prs, setPrs] = useState<Record<string, PullRequestDto[]>>({});
   const [executions, setExecutions] = useState<CherryPickExecution[]>([]);
@@ -85,27 +87,26 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
   const [unwatchTarget, setUnwatchTarget] = useState<WorkspaceDto | null>(null);
   const firstSeen = useRef<Record<string, number>>({});
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([window.bridge.listWorkspaces(), window.bridge.listRetiredWorkspaces()])
-      .then(([watchedRows, retiredRows]) => {
-        if (cancelled) return;
-        setWorkspaces(watchedRows);
-        setRetired(retiredRows);
-      })
-      .catch(failure => {
-        if (!cancelled) setError(errorMessage(failure));
-      })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [refresh]);
+  const loads = useRef(0);
+  const load = useCallback(async () => {
+    const mine = ++loads.current;
+    try {
+      const [watchedRows, retiredRows] = await Promise.all([window.bridge.listWorkspaces(), window.bridge.listRetiredWorkspaces()]);
+      if (mine !== loads.current) return;
+      setWorkspaces(watchedRows);
+      setRetired(retiredRows);
+      setRead(true);
+    }
+    catch (failure) { if (mine === loads.current) setUnread(errorMessage(failure)); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
 
-  // A failed first load leaves empty lists, which must not seed the next visit.
+  // Lists that could not be read are empty, which must not seed the next visit.
   useEffect(() => {
-    if (loading || error !== null) return;
+    if (!read) return;
     setCached(SEED.watched, workspaces);
     setCached(SEED.retired, retired);
-  }, [error, loading, retired, workspaces]);
+  }, [read, retired, workspaces]);
 
   useEffect(() => {
     let cancelled = false;
@@ -190,7 +191,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
       setUnwatchTarget(null);
       setWorkspaces(previous => previous.filter(row => row.id !== workspace.id));
       setRetired(previous => [workspace, ...previous.filter(row => row.id !== workspace.id)]);
-      setRefresh(previous => previous + 1);
+      void load();
       say(`Moved ${workspace.monitoredOwner}/${workspace.monitoredRepo} to Retired. Local data kept.`);
     }
     catch (failure) {
@@ -254,25 +255,26 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
       <div className="ws-tabs">
         <div data-tabs="page" role="group" aria-label="Workspace views">
           <button type="button" aria-pressed={tab === 'watched'} onClick={() => setTab('watched')}>
-            Watched {!loading && <span>{workspaces.length}</span>}
+            Watched {read && <span>{workspaces.length}</span>}
           </button>
           <button type="button" aria-pressed={tab === 'retired'} onClick={() => setTab('retired')}>
-            Retired {!loading && <span>{retired.length}</span>}
+            Retired {read && <span>{retired.length}</span>}
           </button>
         </div>
-        {tab === 'watched' && !loading &&
+        {tab === 'watched' && read &&
           <Button type="button" className="ws-watch" onClick={() => openWatch()}>
             <Plus aria-hidden="true" />Watch a repository
           </Button>}
       </div>
       <div className="ws-page__body">
-      {!loading && tab === 'watched' && workspaces.length === 0 && (
+      {read && tab === 'watched' && workspaces.length === 0 && (
         <p className="ws-lede">No watched repositories.</p>
       )}
       {error && <div className="ws-error" role="alert">{error}</div>}
-      {loading && <div className="ws-empty">Loading workspaces…</div>}
+      {!read && (unread === null ? <Loading className="my-6 p-0 text-center">Loading workspaces…</Loading>
+        : <Failure title="Couldn’t load your workspaces" why={unread} onRetry={load} />)}
 
-      {!loading && (tab === 'watched' ? <WorkspaceCards
+      {read && (tab === 'watched' ? <WorkspaceCards
         workspaces={workspaces}
         onOpen={onOpen}
         activity={activity}
@@ -300,7 +302,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
             setWorkspaces(previous => [dto, ...previous.filter(row => row.id !== dto.id)]
               .sort((left, right) => left.displayOrder - right.displayOrder));
             setRetired(previous => previous.filter(row => row.id !== dto.id));
-            setRefresh(previous => previous + 1);
+            void load();
             setTab('watched');
             say(`Watching ${dto.monitoredOwner}/${dto.monitoredRepo} — syncing in the background`);
           }}
@@ -322,7 +324,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
         onDeleted={() => {
           setWorkspaces(previous => previous.filter(row => row.id !== deleting.id));
           setRetired(previous => previous.filter(row => row.id !== deleting.id));
-          setRefresh(previous => previous + 1);
+          void load();
           say(`Deleted local data for ${deleting.selectedOwner}/${deleting.selectedRepo}.`);
           setDeleting(null);
         }}

@@ -210,7 +210,7 @@ function ShiftingTab() {
         </div>
         <div className="rs-tile" title="Time a task's page, editor or terminal was in front while you used Shifting">
           <div className="rs-tile__head"><Eye size={14} aria-hidden="true" />Your time on tasks</div>
-          <div className="rs-tile__value"><b>{minutes(today * 1000) || '0m'}</b><span className="rs-sub">today</span></div>
+          <div className="rs-tile__value"><b>{tasks === null ? '—' : minutes(today * 1000) || '0m'}</b><span className="rs-sub">today</span></div>
           <div className="rs-days" aria-hidden="true">
             {days.map((day, index) => {
               const date = new Date(`${day.day}T12:00:00`);

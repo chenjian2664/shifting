@@ -118,6 +118,13 @@ export function useAllRunningTasks(): RunningTask[] {
   return tasks;
 }
 
+/** Whether running work was read at all; until then an empty list says nothing. */
+export function useRunningTasksRead(): boolean {
+  const [read, setRead] = useState(false);
+  useEffect(() => subscribeRunningTasks(() => setRead(true)), []);
+  return read;
+}
+
 /** What opening a running task shows: its own page, or for a CI fix the pull request it repairs. */
 export function taskTarget({ id, kind, targetId, workspaceId, repository }: RunningTask): PageTarget {
   switch (kind) {

@@ -17,7 +17,7 @@ import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { prDetail } from '../../pulls/fixtures/pullRequest';
 import { assert, changeInput, press, settle, until, element } from '../../fixtures/harness';
 import type { Bridge } from '../../types';
-import type { EpicRecordDto, HostingProviderName, IssueCard, WorkDraftReply, WorkDraftRequest, WorkItemDto, UnifiedWorkItem, WorkItemContextLink } from '../contracts';
+import type { EpicRecordDto, HostingProviderName, IssueCard, IssueCardPage, WorkDraftReply, WorkDraftRequest, WorkItemDto, UnifiedWorkItem, WorkItemContextLink } from '../contracts';
 import type { JiraConnection } from '../../jira/contracts';
 import { confirmStart, startItemFixture } from '../../home/fixtures/startItem';
 import { EPIC_START, takeEpicStart, type EpicStart } from '../../workspaces/epics';
@@ -702,6 +702,48 @@ export async function trackedIssues() {
     return true;
   }
   finally { root.unmount(); host.remove(); }
+}
+
+/** Home before its reads are back and when they fail: nothing is called empty before it was read, and Try again reads what is missing. */
+export async function unreadWork() {
+  window.location.hash = '#/work-items';
+  let work = Promise.withResolvers<UnifiedWorkItem[]>(), issues = Promise.withResolvers<IssueCardPage>();
+  const reads: string[] = [];
+  Object.defineProperty(window, 'bridge', { configurable: true, value: {
+    listEveryWorkItem: () => { reads.push('work'); return work.promise; }, listEveryIssue: () => { reads.push('issues'); return issues.promise; },
+    listWorkspaces: async () => [workspace], listJiraConnections: async () => [], listRunningTasks: async () => [],
+    getWorkspaceMetadata: async () => { throw new Error('Not read here'); },
+  } satisfies Partial<Bridge> });
+  const host = document.createElement('main'); host.style.cssText = 'height:100vh'; document.body.append(host);
+  const root = createRoot(host);
+  try {
+    root.render(<WorkItemsPage workspace={null} />); await settle(); await settle();
+    const list = () => element('.wi-list').textContent ?? '';
+    assert(list() === 'Loading work items…', `Only that it is being read: ${list()}`);
+    work.reject(new Error('The helper stopped'));
+    await until(() => document.querySelector('.slate-state') !== null, 'A failed read says so');
+    assert(list().includes('Couldn’t load work items') && list().includes('The helper stopped') && !list().includes('Loading') && !list().includes('No open'), `with the reason alone: ${list()}`);
+
+    reads.length = 0;
+    work = Promise.withResolvers();
+    button('Try again').click(); await settle();
+    assert(reads.includes('work') && button('Try again').ariaBusy === 'true', 'Try again asks for the work once more and waits for it');
+    issues.reject(new Error('GitHub did not answer in time'));
+    work.resolve([{ ...projected(local('note', 'Write the guide', '')), workspaceId: workspace.id, repositories: ['example-org/example-repo'] }]);
+    await until(() => rows().length === 1, 'The work is there');
+    assert(document.querySelector('.slate-state.is-line')?.textContent?.includes('GitHub did not answer in time') === true, `and one line over it says that the issues are not: ${list()}`);
+    tab('GitHub'); await settle();
+    assert(!list().includes('No open issues') && document.querySelector('.slate-state') !== null, `which are not called empty: ${list()}`);
+
+    reads.length = 0;
+    issues = Promise.withResolvers();
+    button('Try again').click(); await settle();
+    assert(reads.includes('issues'), 'Try again asks for the issues once more');
+    issues.resolve({ issues: [], page: 0, totalIssues: 0, hasMore: false, syncedAt: now });
+    await until(() => list() === 'No open issues.', 'Once they were read, no issues means none');
+  }
+  finally { root.unmount(); host.remove(); }
+  return true;
 }
 
 /** Home without a Jira account: no Jira anywhere, and GitHub pages every watched repository's open issues, a tracked one listed as its work. */

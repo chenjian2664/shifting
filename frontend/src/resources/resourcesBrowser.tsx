@@ -123,6 +123,7 @@ export async function run() {
   document.body.style.margin = '0';
   document.body.append(host);
   flushSync(() => createRoot(host).render(<ResourcesPage />));
+  assert(host.textContent?.includes('Your time on tasks—today') === true, 'Your time is a dash until it was read, as the other numbers are');
   await until(() => document.querySelectorAll('.rs-row').length > 0, 'Tasks never showed');
   await settle();
   const page = element<HTMLElement>('.rs-page');

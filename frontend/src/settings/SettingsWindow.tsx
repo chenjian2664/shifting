@@ -45,7 +45,7 @@ import {
 } from './WorkspacePages';
 import { isWorkspaceSection, type SettingsSection } from './routes';
 import { Unread } from './Unread';
-import { useInOrder, useKept, useSettingsGroup } from './saves';
+import { useInOrder, useKept, useSettingsGroup, type Known } from './saves';
 import type { CliAccountActions } from './CliAccountsCard';
 import UsagePage from '../usage/UsagePage';
 import ProfilePage from './ProfilePage';
@@ -53,12 +53,13 @@ import ResourcesPage from '../resources/ResourcesPage';
 import { errorMessage } from '../errorMessage';
 import '../css/settings-window.css';
 
-export default function SettingsWindow({ section, workspace, workspaces = [], onWorkspacesChanged }: {
+const NO_WORKSPACES: Known<WorkspaceDto[]> = { value: [], error: null, read: async () => {} };
+
+export default function SettingsWindow({ section, workspace, workspaces = NO_WORKSPACES, onWorkspacesChanged }: {
   section: SettingsSection;
   /** Resolved by the shell, because its sidebar owns the workspace picker. */
   workspace: WorkspaceDto | null;
-  /** Null until they are read. */
-  workspaces?: WorkspaceDto[] | null;
+  workspaces?: Known<WorkspaceDto[]>;
   /** Renaming, unwatching or deleting changes the list the picker shows; it settles once that is read again. */
   onWorkspacesChanged: () => unknown;
 }) {
@@ -123,23 +124,22 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
   }, [report, inOrder, modelWorkspaceId]);
 
   // Stable while the list is, since the Rules page reads each repository's rules again for a new one.
-  const ruleWorkspaces = useMemo(() => workspaces?.map(each => ({ id: each.id, repo: `${each.selectedOwner}/${each.selectedRepo}` })) ?? null, [workspaces]);
+  const ruleWorkspaces = useMemo(() => workspaces.value?.map(each => ({ id: each.id, repo: `${each.selectedOwner}/${each.selectedRepo}` })) ?? null, [workspaces.value]);
 
-  const loadAccount = useCallback(() => {
-    void window.bridge.getGitHubAccount()
-      .then(value => {
-        setAccount(value);
-        if (value.configured) {
-          window.bridge.getUserProfile().then(profile => setLogin(profile.login)).catch(() => setLogin(null));
-        }
-        else setLogin(null);
-      })
-      .catch(report);
-  }, [report]);
+  const loadAccount = useCallback(() => window.bridge.getGitHubAccount()
+    .then(value => {
+      setAccount(value);
+      setError(null);
+      if (value.configured) {
+        window.bridge.getUserProfile().then(profile => setLogin(profile.login)).catch(() => setLogin(null));
+      }
+      else setLogin(null);
+    })
+    .catch(report), [report]);
 
   useEffect(() => {
     if (section !== 'github') return;
-    loadAccount();
+    void loadAccount();
   }, [section, loadAccount]);
 
   const workspaceId_ = workspace?.id ?? null;
@@ -348,12 +348,12 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
           ) : null)}
           {section === 'features' && <FeaturesPage preferences={preferences} />}
           {section === 'workflow' && <WorkflowPage automation={automation} preferences={preferences} providers={modelsScope === modelWorkspaceId ? models?.providers ?? [] : []} />}
-          {section === 'mcp' && <McpServersPage workspaces={workspaces ?? []} currentWorkspaceId={workspace?.id} />}
+          {section === 'mcp' && <McpServersPage workspaces={workspaces} currentWorkspaceId={workspace?.id} />}
           {section === 'rules' && (
             <RulesPage
               rules={rules}
               skills={skills}
-              workspaces={ruleWorkspaces}
+              workspaces={{ ...workspaces, value: ruleWorkspaces }}
               error={error}
               onSkillSave={(input, id) => skills.keep(() => window.bridge.updateAgentSkill(id, input))}
               onSkillToggle={(skill, enabled) => skills.keep(() => window.bridge.updateAgentSkill(skill.id, { ...skill, enabled }))}
@@ -371,6 +371,7 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
               preferences={preferences.value}
               copied={copied}
               error={error}
+              onRead={loadAccount}
               onSaveToken={token => { window.bridge.savePat(token).then(loadAccount).catch(report); }}
               onDisconnect={() => { window.bridge.deleteGitHubToken().then(loadAccount).catch(report); }}
               onCopy={() => copyToken(window.bridge.copyGitHubToken())}
@@ -378,10 +379,10 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
             />
           ))}
 
-          {isWorkspaceSection(section) && workspace === null && workspaces !== null && (
+          {isWorkspaceSection(section) && workspace === null && (
             <div className="setw-page">
-              <h1>Workspace</h1>
-              <div className="setw-row-empty">Watch a repository to get workspace settings.</div>
+              {workspaces.value === null ? <Unread {...workspaces} what="your workspaces" />
+                : <><h1>Workspace</h1><div className="setw-row-empty">Watch a repository to get workspace settings.</div></>}
             </div>
           )}
           {section === 'ws-account' && workspace !== null && <WorkspaceHostingAccount key={workspace.id} workspace={workspace} />}

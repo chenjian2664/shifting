@@ -13,8 +13,11 @@
  */
 import { flushSync } from 'react-dom';
 import { FocusBreakProvider } from '../../focus/FocusBreakProvider';
+import { PasswordsPage } from '../PasswordsPages';
 import { SettingsRow } from '../primitives';
+import { useKept } from '../saves';
 import SettingsWindow from '../SettingsWindow';
+import { SitePermissionsCard } from '../SitePermissionsCard';
 import type { AgentSkillInput, AppPreferencesDto, DevelopmentAutomationDto, ModelSettingsDto, QuietHoursDto, WorkspaceSettingsDto } from '../../types';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
@@ -42,6 +45,11 @@ async function openGeneral() {
   const row = (title: string) => element(`[aria-label="${title}"]`).closest<HTMLElement>('.setw-row') ?? view.host;
   return { now, row, dispose: view.dispose, shown: () => button(RUNTIME).textContent,
     pick: async (title: string, option: string) => { button(title).click(); await settle(); button(option, row(title)).click(); await settle(); } };
+}
+
+/** The settings of a repository, for whoever watches none. */
+function RepositorySettings({ section }: { section: 'ws-repository' | 'rules' }) {
+  return <SettingsWindow section={section} workspace={null} workspaces={useKept(() => window.bridge.listWorkspaces())} onWorkspacesChanged={() => {}} />;
 }
 
 const repository = workspaceFixture();
@@ -135,6 +143,35 @@ export async function run() {
         await until(() => saved === 'release-2' && button('Save', view.host).disabled, 'which takes it');
       }
       finally { view.dispose(); }
+    }],
+    ['Call nothing empty that could not be read, and read it again when asked', async () => {
+      let fails = true;
+      const read = <T,>(value: T) => async () => { if (fails) throw new Error('The helper did not answer'); return value; };
+      Object.defineProperty(window, 'bridge', { configurable: true, value: {
+        getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => preferences, getAgentRules: async () => [], getAgentSkills: async () => [],
+        getAssistantPermissions: async () => ({ todayPicks: true }), getPasswordCheckUp: async () => ({ marks: {}, leaksCheckedAt: null }),
+        listPasswords: read({ logins: [], never: [], trusted: [], offers: true }), listSiteSettings: read([]), listWorkspaces: read([]), getGitHubAccount: read({ configured: false, source: 'PERSONAL_ACCESS_TOKEN' }),
+      } });
+      for (const [page, what, empty] of [
+        [<PasswordsPage />, 'your passwords', 'No saved passwords yet'],
+        [<SitePermissionsCard />, 'site permissions', 'No site has its own settings'],
+        [<RepositorySettings section="ws-repository" />, 'your workspaces', 'Watch a repository to get workspace settings.'],
+        [<RepositorySettings section="rules" />, 'your pull request rules', 'Watch a repository to judge its pull requests'],
+        [<SettingsWindow section="github" workspace={null} onWorkspacesChanged={() => {}} />, 'your GitHub account', 'Not connected'],
+      ] as const) {
+        const view = createFixtureRoot(), says = (words: string) => view.host.textContent?.includes(words) === true;
+        fails = true;
+        try {
+          flushSync(() => view.root.render(page));
+          await until(() => says(`Couldn’t load ${what}`), `It says that it could not load ${what}`);
+          assert(says('The helper did not answer') && !says(empty) && !says('Loading'), `and why, and not that there are none: ${view.host.textContent}`);
+          fails = false;
+          button('Try again', view.host).click();
+          await until(() => says(empty), `Read again, it knows: ${empty}`);
+          assert(!says('Couldn’t load') && !says('The helper did not answer'), 'and the failure is gone');
+        }
+        finally { view.dispose(); }
+      }
     }],
     ['Say on a row that its change is being saved and then that it was, and nothing for a quick one', async () => {
       const { now, row, shown, pick, dispose } = await openGeneral();

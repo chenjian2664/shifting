@@ -13,12 +13,12 @@
  */
 
 import { moveTab } from '../tabNavigation';
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure, Loading, RefreshButton } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { useMenu } from '@shifting/ui/useMenu';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, CircleDot, Layers, LockKeyhole, Plus, RefreshCw, Search, SlidersHorizontal, Sparkle, SquarePen, X } from 'lucide-react';
+import { ChevronDown, CircleDot, Layers, LockKeyhole, Plus, Search, SlidersHorizontal, Sparkle, SquarePen, X } from 'lucide-react';
 import Avatar from '../Avatar';
 import { SourceIcon } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
@@ -56,6 +56,7 @@ type Entry = { kind: 'work'; row: UnifiedWorkItem; updatedAt: string } | { kind:
 
 const PROVIDER: Record<HostingProviderName, string> = { GITHUB: 'GitHub', GITLAB: 'GitLab' };
 const GROUPS: [Group, string][] = [['open', 'Open'], ['done', 'Done'], ['closed', 'Closed']];
+const NONE: WorkspaceDto[] = [];
 // The backend syncs every open issue only every few hours; opening a repository's work items syncs a copy older than this.
 const SYNC_ON_OPEN_MS = 10 * 60_000;
 
@@ -109,7 +110,11 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   onSelectIssue?: (number: number, mode: NavigationMode) => void;
 }) {
   const [rows, setRows] = useState<UnifiedWorkItem[] | null>(null);
-  const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>(workspace ? [workspace] : []);
+  /** The workspaces this list covers, null until they are read. */
+  const [covered, setCovered] = useState<WorkspaceDto[] | null>(workspace ? [workspace] : null);
+  const workspaces = covered ?? NONE;
+  /** Why the work or its workspaces could not be read; it counts only until they are. */
+  const [unread, setUnread] = useState<string | null>(null);
   const [tab, setTabState] = useState<Tab>(() => workspace ? routeTab(workspace) : 'ALL');
   const [group, setGroup] = useState<Group>('open');
   const [query, setQuery] = useState('');
@@ -143,7 +148,6 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   const openedDraft = pane?.kind === 'new' ? drafts.find(draft => draft.id === pane.id) ?? null : null;
   const [error, setError] = useState<string | null>(null);
   const [jiraConnected, setJiraConnected] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   // Each Sync also rereads the issue open in the pane.
   const [syncs, setSyncs] = useState(0);
   const [starting, setStarting] = useState<IssueCard | null>(null);
@@ -156,17 +160,16 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   const reload = useCallback(async () => {
     setRows(workspace ? await window.bridge.listUnifiedWorkItems(workspace.id, true) : await window.bridge.listEveryWorkItem());
   }, [workspace]);
+  const load = useCallback(async () => {
+    try { await Promise.all([reload(), workspace ? setCovered([workspace]) : window.bridge.listWorkspaces().then(setCovered)]); }
+    catch (cause) { setUnread(errorMessage(cause)); }
+  }, [reload, workspace]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    let active = true;
-    const read = () => { void reload().then(() => { if (active) setError(null); }, cause => { if (active) setError(errorMessage(cause)); }); };
-    read();
-    window.addEventListener(GOALS_CHANGED, read);
-    return () => { active = false; window.removeEventListener(GOALS_CHANGED, read); };
+    const changed = () => { void reload().catch(() => {}); };
+    window.addEventListener(GOALS_CHANGED, changed);
+    return () => window.removeEventListener(GOALS_CHANGED, changed);
   }, [reload]);
-  useEffect(() => {
-    if (workspace) setWorkspaces([workspace]);
-    else void window.bridge.listWorkspaces().then(setWorkspaces, cause => setError(errorMessage(cause)));
-  }, [workspace]);
   useEffect(() => { void window.bridge.listJiraConnections().then(found => setJiraConnected(anyJiraConnected(found)), () => {}); }, []);
   useEffect(() => {
     if (workspace === null) return;
@@ -217,17 +220,12 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
     void window.bridge.refreshWorkspaceIssues(workspace.id).then(() => { notifyIssueDevelopmentChanged(); void reread(); }, () => {});
   }, [workspace, ownPage, reread]);
   const sync = async () => {
-    setSyncing(true);
-    try {
-      const synced = workspaces.filter(value => watching === null || value.id === watching.id);
-      await Promise.all(synced.map(value => window.bridge.refreshWorkspaceIssues(value.id)));
-      setSyncs(value => value + 1);
-      notifyIssueDevelopmentChanged();
-      await Promise.all([reread(), reload()]);
-      setError(null);
-    }
-    catch (cause) { setError(errorMessage(cause)); }
-    finally { setSyncing(false); }
+    const synced = workspaces.filter(value => watching === null || value.id === watching.id);
+    await Promise.all(synced.map(value => window.bridge.refreshWorkspaceIssues(value.id)));
+    setSyncs(value => value + 1);
+    notifyIssueDevelopmentChanged();
+    await Promise.all([reread(), reload()]);
+    setError(null);
   };
 
   const loadedIssues = Object.values(pages).flatMap(page => page?.issues ?? []);
@@ -277,7 +275,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   const count = (value: Tab) => workOf(value).length + (!issuesShown ? 0 : Object.entries(pages)
     .filter(([provider]) => value === 'ALL' || value === provider)
     .reduce((sum, [, page]) => sum + (page === undefined ? 0 : page.totalIssues - page.issues.filter(isTracked).length), 0));
-  const counted = rows !== null && (watching !== null || providers.every(provider => pages[provider] !== undefined));
+  const counted = rows !== null && covered !== null && (watching !== null || providers.every(provider => pages[provider] !== undefined));
   const visible = entriesOf(tab);
   const moreIn = Object.entries(pages).filter(([provider, page]) => (tab === 'ALL' || tab === provider) && page?.hasMore && issuesShown)
     .map(([provider]) => provider as HostingProviderName);
@@ -334,7 +332,9 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
     if (issue.isEpic) unmarkEpic.request(issue.workspaceId, issue.epicId, () => { void toggleEpic(issue); });
     else void toggleEpic(issue);
   };
-  const shownError = error ?? issuePages.error;
+  const failed = rows === null || covered === null ? unread : issuePages.error;
+  const known = rows !== null && covered !== null
+    && (!issuesShown || sources.every(({ provider }) => tab !== 'ALL' && tab !== provider || pages[provider] !== undefined));
   const moreFilters = <>
     {workspace === null && <FilterChip name="Repository" value={repository} options={repositories.map(value => [value, value])} onChange={setRepository} />}
     <FilterChip name="Label" value={label} options={labels.map(value => [value, value])} onChange={setLabel} />
@@ -355,8 +355,7 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
       </select>
       <div className="wi-head__actions">
         {own === null && syncedAt !== null && <span className="wi-muted" title={new Date(syncedAt).toLocaleString()}>Synced {relativeTime(syncedAt)}</span>}
-        {own === null && <Button variant="ghost" size="icon-sm" type="button" className="wi-sync" aria-label="Sync now" title={syncedAt ? `Sync now · Synced ${relativeTime(syncedAt)}` : 'Sync now'} disabled={syncing}
-          onClick={() => { void sync(); }}><RefreshCw size={16} aria-hidden="true" className={syncing ? 'is-spinning' : undefined} /></Button>}
+        {own === null && <RefreshButton aria-label="Sync now" title={syncedAt ? `Sync now · Synced ${relativeTime(syncedAt)}` : 'Sync now'} onRefresh={sync} />}
         <div className="wi-new">
           <Button ref={newButton} size="sm" type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}
             onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); setMenu(true); } }}>
@@ -388,14 +387,15 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
       </button>}
       {!compactFilters ? <div className="wi-options" role="group" aria-label="More filters">{moreFilters}</div>
         : filtersOpen && <div ref={dismissFilters} className="wi-options slate-menu" data-soft="popover" popover="manual" role="dialog" aria-label="More filters">{moreFilters}</div>}
-      {filtering && (visible.length > 0 || shownError || pane?.kind === 'new') && <Button variant="ghost" size="icon-sm" type="button" className="wi-clear" aria-label="Clear filters" title="Clear filters" onClick={clear}><X size={16} aria-hidden="true" /></Button>}
+      {filtering && (visible.length > 0 || error !== null || failed !== null || pane?.kind === 'new') && <Button variant="ghost" size="icon-sm" type="button" className="wi-clear" aria-label="Clear filters" title="Clear filters" onClick={clear}><X size={16} aria-hidden="true" /></Button>}
     </div>}
     {own ?? <div className="wi-body">
       <section className="wi-list" aria-label="Work items">
-        {shownError && <p className="wi-error" role="alert">{shownError}</p>}
+        {error !== null && <p className="wi-error" role="alert">{error}</p>}
+        {failed !== null && <Failure title="Couldn’t load work items" why={failed} line={visible.length > 0} onRetry={() => Promise.all([load(), reread()])} />}
         <div className="wi-rows" onScroll={moreIn.length > 0 ? event => { if (nearListEnd(event.currentTarget)) moreIn.forEach(loadMore); } : undefined}>
-          {rows === null && <p className="wi-empty">Loading work items…</p>}
-          {rows !== null && visible.length === 0 && !shownError && <div className="wi-empty">
+          {!known && failed === null && visible.length === 0 && <Loading className="mx-4 my-8 p-0 text-center">Loading work items…</Loading>}
+          {known && failed === null && visible.length === 0 && <div className="wi-empty">
             <span role="status">{filtering ? 'No matching work items.'
               : group === 'done' ? 'No completed work items.' : group === 'closed' ? 'No closed work items.'
                 : tab === 'GITHUB' || tab === 'GITLAB' ? 'No open issues.' : tab === 'JIRA' ? 'No open Jira tickets.' : 'No open work items.'}</span>

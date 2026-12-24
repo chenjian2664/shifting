@@ -58,6 +58,11 @@ testBrowserScenarios([
     },
   },
   {
+    name: 'calls no workspace list empty before it was read, and reads it again after a failure',
+    expected: 1, timeout: 30_000,
+    fixture: { prefix: 'shifting-workspaces-read-', entry: 'src/workspaces/fixtures/workspacesReadBrowser.tsx', global: 'WorkspacesReadTests', styles: true },
+  },
+  {
     name: 'edits workspace relationships, opens related views within the current workspace and stays with the workspace whose settings change',
     expected: 3, timeout: 120_000,
     fixture: { prefix: 'shifting-related-',

@@ -53,8 +53,8 @@ export function keepReading(current: IssueCardPage, fresh: IssueCardPage, readin
 export function useIssuePages(scope: string, sources: IssueSource[], filter: IssueFilter, reading: (issue: IssueCard) => boolean) {
   const [pages, setPages] = useState<IssuePages>({});
   const [error, setError] = useState<string | null>(null);
-  const live = useRef({ pages, sources, filter, reading });
-  live.current = { pages, sources, filter, reading };
+  const live = useRef({ pages, sources, filter, reading, error });
+  live.current = { pages, sources, filter, reading, error };
   // Each new scope or filter starts a generation; answers to an older one are dropped.
   const generation = useRef(0);
   const loadingMore = useRef(new Set<HostingProviderName>());
@@ -74,18 +74,21 @@ export function useIssuePages(scope: string, sources: IssueSource[], filter: Iss
     }
   }, [sourceKey, filterKey]);
 
+  /** Reads the loaded pages again, and the first one where that failed. It stays quiet about its own failure unless one is on screen already. */
   const reread = useCallback(async () => {
     const run = generation.current;
-    const { pages: loaded, sources: current } = live.current;
+    const { pages: loaded, sources: current, error: failed } = live.current;
+    const settle = (now: string | null) => { if (run === generation.current && failed !== null) setError(now); };
     await Promise.all(current.map(async source => {
       const have = loaded[source.provider];
-      if (have === undefined) return;
-      const read = await Promise.all(Array.from({ length: have.page + 1 }, (_, page) => source.read(page, live.current.filter)));
+      if (have === undefined && failed === null) return;
+      const read = await Promise.all(Array.from({ length: (have?.page ?? 0) + 1 }, (_, page) => source.read(page, live.current.filter)));
       const fresh = read.reduce((all, next) => ({ ...next, issues: appendNew(all.issues, next.issues) }));
       if (run === generation.current) {
-        setPages(shown => shown[source.provider] !== have ? shown : { ...shown, [source.provider]: keepReading(have, fresh, live.current.reading) });
+        setPages(shown => shown[source.provider] !== have ? shown
+          : { ...shown, [source.provider]: have === undefined ? fresh : keepReading(have, fresh, live.current.reading) });
       }
-    })).catch(() => {});
+    })).then(() => settle(null), cause => settle(errorMessage(cause)));
   }, []);
 
   useEffect(() => {

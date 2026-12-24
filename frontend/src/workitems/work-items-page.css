@@ -37,9 +37,6 @@
   .wi-head > .wi-tabs { display: none; }
   .wi-source { display: block; }
 }
-.wi-sync .is-spinning { animation: wi-spin 1s linear infinite; }
-@keyframes wi-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .wi-sync .is-spinning { animation: none; } }
 
 /* The filter row keeps its height as values are picked and cleared. */
 .wi-filters { display: flex; flex: none; align-items: center; gap: var(--space-1-5); padding: var(--space-1) var(--space-6) var(--space-2); border-bottom: var(--divider-width) solid var(--border); }

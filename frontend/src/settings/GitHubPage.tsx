@@ -17,16 +17,18 @@ import type { AppPreferencesDto, GitHubAccountDto } from '../types';
 import UserAvatar from '../UserAvatar';
 import { SelectPill, SettingsCard, SettingsRow, StatusDot } from './primitives';
 import { settingsRoute } from './routes';
+import { Unread } from './Unread';
 
 export default function GitHubPage({
   account, login, preferences, copied, error,
-  onSaveToken, onDisconnect, onCopy, onPreferences,
+  onRead, onSaveToken, onDisconnect, onCopy, onPreferences,
 }: {
   account: GitHubAccountDto | null;
   login: string | null;
   preferences: AppPreferencesDto;
   copied: boolean;
   error: string | null;
+  onRead: () => Promise<void>;
   onSaveToken: (token: string) => void;
   onDisconnect: () => void;
   onCopy: () => void;
@@ -40,10 +42,10 @@ export default function GitHubPage({
   return (
     <div className="setw-page">
       <h1>GitHub</h1>
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
+      {error !== null && account !== null && <div className="setw-error" role="alert">{error}</div>}
 
       <div className="setw-section"><span className="setw-section-title">Account</span></div>
-      <SettingsCard>
+      {account === null ? <SettingsCard><Unread what="your GitHub account" error={error} read={onRead} line /></SettingsCard> : <SettingsCard>
         <SettingsRow
           title={
             <>
@@ -91,7 +93,7 @@ export default function GitHubPage({
             {editing && <Button variant="outline" type="button" className="setw-btn" onClick={() => { setEditing(false); setToken(''); }}>Cancel</Button>}
           </div>
         )}
-      </SettingsCard>
+      </SettingsCard>}
 
       <div className="setw-section"><span className="setw-section-title">Refresh</span></div>
       <SettingsCard>

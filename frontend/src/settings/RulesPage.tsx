@@ -29,7 +29,7 @@ import type {
 import { AddAction, Badge, Dialog, Segmented, SettingsCard, SettingsRow, Toggle, type SegmentedOption } from './primitives';
 import { settingsRoute } from './routes';
 import { Unread } from './Unread';
-import { useKept, useSettingsGroup, type Kept } from './saves';
+import { useKept, useSettingsGroup, type Kept, type Known } from './saves';
 
 /** What the Assistant does beside the rules, in the order the page lists it. */
 const BEHAVIORS: { key: 'todayPicks' | 'readAsks' | 'decideForMe' | 'quietFinishes'; icon: LucideIcon; title: string; subtitle: string }[] = [
@@ -142,14 +142,14 @@ export default function RulesPage({ rules, skills, workspaces, error, onSkillSav
   rules: Kept<AgentRuleDto[]>;
   skills: Kept<AgentSkillDto[]>;
   /** The watched repositories, null until they are read. A pull request rule can apply to one alone; keep the array stable, since a new one reads the rules again. */
-  workspaces: RuleWorkspace[] | null;
+  workspaces: Known<RuleWorkspace[]>;
   error: string | null;
   onSkillSave: (input: AgentSkillInput, id: string) => Promise<unknown>;
   onSkillToggle: (skill: AgentSkillDto, enabled: boolean) => Promise<unknown>;
   onSkillRemove: (skill: AgentSkillDto) => void;
 }) {
   const [adding, setAdding] = useState<RuleKind | null>(null);
-  const standards = useKept(async () => Object.fromEntries(await Promise.all((workspaces ?? []).map(async each => [each.id, await window.bridge.getBriefRules(each.id)] as const))), workspaces);
+  const standards = useKept(async () => Object.fromEntries(await Promise.all((workspaces.value ?? []).map(async each => [each.id, await window.bridge.getBriefRules(each.id)] as const))), workspaces.value);
   const [instruction, setInstruction] = useState<AgentSkillDto | null>(null);
   const [turning, setTurning] = useState<AgentRuleDto | null>(null);
   const [asked, setAsked] = useState(askedToTurnOn);
@@ -300,7 +300,7 @@ export default function RulesPage({ rules, skills, workspaces, error, onSkillSav
         <div className="setw-footnote">Applies from the next turn · a running turn keeps its instructions</div>
       </section>
 
-      {adding !== null && <AddRuleDialog kind={adding} workspaces={workspaces ?? []} onClose={() => setAdding(null)}
+      {adding !== null && <AddRuleDialog kind={adding} workspaces={workspaces.value ?? []} onClose={() => setAdding(null)}
         onPaste={() => { setAdding(null); setEditing('new'); }}
         onSaved={kind => { void { act: rules, good: standards, work: skills }[kind].read(); }} />}
       {instruction !== null && <InstructionDialog skill={instruction} onCancel={() => setInstruction(null)}
@@ -475,13 +475,13 @@ function TurnOnRule({ rule: { rule }, onTurnOn, onCancel }: { rule: AgentRuleDto
 type Standard = { text: string; workspaceId: string; everywhere: boolean; scope: string };
 
 /** The rules a brief judges pull requests by: those for every repository first, then each watched repository's own. */
-function Standards({ workspaces, lists: { value: lists, keep, ...unread } }: { workspaces: RuleWorkspace[] | null; lists: Kept<Record<string, BriefRulesDto>> }) {
+function Standards({ workspaces: { value: workspaces, ...unlisted }, lists: { value: lists, keep, ...unread } }: { workspaces: Known<RuleWorkspace[]>; lists: Kept<Record<string, BriefRulesDto>> }) {
   const [editing, setEditing] = useState<Standard | null>(null);
 
   if (workspaces?.length === 0) return <div className="setw-row-empty">Watch a repository to judge its pull requests</div>;
   // Every workspace reads the same list for every repository, and the same built-in rules.
   const first = workspaces?.[0].id ?? '', shared = lists?.[first];
-  if (workspaces === null || lists === null || shared === undefined) return <Unread {...unread} what="your pull request rules" line />;
+  if (workspaces === null || lists === null || shared === undefined) return <Unread {...workspaces === null ? unlisted : unread} what="your pull request rules" line />;
   // The request names only this rule, so the lists and the other switches stay as saved now.
   const flip = (rule: BuiltInRuleDto, on: boolean) => keep(async held => {
     const saved = await window.bridge.getBriefRules(first);

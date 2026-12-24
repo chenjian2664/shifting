@@ -37,6 +37,7 @@ it.each([
   ['talks an issue through with the agent, and creates it only once the user confirms the draft', 'agentIssue'],
   ['finds issues with work by label and author, keeps one row once pushed, and keeps the tab an issue opens in', 'trackedIssues'],
   ['pages every watched repository\'s open issues on Home and shows no Jira without an account', 'homeIssues'],
+  ['calls nothing empty before it was read, and reads again what could not be', 'unreadWork'],
 ])('%s', async (_name, scenario) => {
   expect(await fixture.run<boolean>({
     body: `const results = await window.webContents.executeJavaScript('UnifiedWorkTests.${scenario}()');`,

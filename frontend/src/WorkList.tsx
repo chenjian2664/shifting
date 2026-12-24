@@ -16,7 +16,7 @@ import { X } from 'lucide-react';
 import { WorkNav, type WorkInput, type WorkItemData, type WorkStatusValue, type WorkTask } from '@shifting/ui/slate';
 import { useDeleteTask } from './agents/DeleteTasksDialog';
 import { markOpened, pinItems, pinOf, pullPin, refreshRunningTasks, renameTask, taskMenuItems, taskTarget, useAllRunningTasks, useOpenedTasks,
-  useRunningTasks, workingMenuItems } from './agents/RunningTasks';
+  useRunningTasks, useRunningTasksRead, workingMenuItems } from './agents/RunningTasks';
 import { removedFromRunning, standsForPullRequest, taskTree, tasksOnPull, unreadResult, type RunningTask, type TaskNode } from './agents/runningTaskModel';
 import { errorMessage } from './errorMessage';
 import { openPinned, usePinnedItems, type PinnedItem } from './home/pinned';
@@ -132,6 +132,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   const pinnedItems = usePinnedItems();
   const runningTasks = useRunningTasks();
   const allRunningTasks = useAllRunningTasks();
+  const tasksRead = useRunningTasksRead();
   const opened = useOpenedTasks();
   const removed = useRemovedRows();
   const deletion = useDeleteTask(id => { markTaskGone(id); refreshRunningTasks(); });
@@ -281,7 +282,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   });
   rows.set('section:working', { label: 'Working', open: () => {}, menu: workingMenuItems(roots, act) });
 
-  const focused = focus.filter(({ row, linkedTasks = [] }) => {
+  const focused = (focus ?? []).filter(({ row, linkedTasks = [] }) => {
     const linked = row.type === 'PULL_REQUEST' && row.repo && row.number ? tasksOnPull(available, row.repo, row.number, row.workspaceId) : [];
     return matchesFilter(filter, row.title, row.number, row.repo, ...linkedTasks.map(task => task.title), ...linked.flatMap(task => [task.title, task.pullRequestTitle]));
   }).map((item: FocusRow): WorkItemData => {
@@ -346,7 +347,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
 
   return <div className="work-list" onContextMenu={fromRow}
     onKeyDown={event => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') fromRow(event); }}>
-    <WorkNav items={[...pinned, ...working, ...focused]} sections={SECTIONS} mode={mode} density={density} filter={filter} onFilterChange={setFilter}
+    <WorkNav ready={tasksRead && focus !== null} items={[...pinned, ...working, ...focused]} sections={SECTIONS} mode={mode} density={density} filter={filter} onFilterChange={setFilter}
       onModeChange={next => { setMode(next); saveView(MODE_KEY, next); }} onDensityChange={next => { setDensity(next); saveView(DENSITY_KEY, next); }}
       onSelect={item => rows.get(item.id)?.open()} onSelectTask={task => rows.get(task.id ?? '')?.open()}
       onMore={(item, event) => {

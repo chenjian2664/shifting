@@ -37,6 +37,9 @@ export type Kept<T> = {
   read: () => Promise<void>;
 };
 
+/** What was read, or why it could not be, for a part that changes nothing in it. */
+export type Known<T> = Pick<Kept<T>, 'value' | 'error' | 'read'>;
+
 /** Reads it when the page opens and again whenever `wanted` changes, but not while that is false. */
 export function useKept<T>(ask: () => Promise<T>, wanted: unknown = true): Kept<T> {
   const [value, setValue] = useState<T | null>(null);

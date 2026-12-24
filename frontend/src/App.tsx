@@ -80,6 +80,7 @@ import { useUsedLast, type UsedThing } from './lastUsed';
 import { keepPage, layerKey, useScreenHistory, type Screen } from './screenHistory';
 import UsedLast from './UsedLast';
 import { isStored, type GoMatch, type PageMatch } from './search/everything';
+import { useKept } from './settings/saves';
 import SettingsWindow from './settings/SettingsWindow';
 import {
   isWorkspaceSection,
@@ -180,7 +181,6 @@ function AppContent() {
   useScreenTimeFocus();
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [settingsWorkspaceId, setSettingsWorkspaceId] = useState<string | null>(null);
-  const [settingsWorkspaces, setSettingsWorkspaces] = useState<WorkspaceDto[] | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceDto | null>(null);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('home');
   const [relatedWorkspaceId, setRelatedWorkspaceId] = useState<string | null>(null);
@@ -764,10 +764,11 @@ function AppContent() {
     void openRecentItem(hit, hit.id);
   };
 
+  const settingsWorkspaces = useKept(() => window.bridge.listWorkspaces(), page === 'settings');
   // A bare `#/settings` reopens whichever page was last open.
   const settingsPage = page === 'settings' ? settingsSection ?? readLastSection() : null;
-  const settingsWorkspace = settingsWorkspaces?.find(candidate => candidate.id === settingsWorkspaceId)
-    ?? settingsWorkspaces?.[0]
+  const settingsWorkspace = settingsWorkspaces.value?.find(candidate => candidate.id === settingsWorkspaceId)
+    ?? settingsWorkspaces.value?.[0]
     ?? null;
 
   useEffect(() => {
@@ -788,13 +789,6 @@ function AppContent() {
     if (inSettings) setSettingsNavHidden(value => !value);
     else if (!chatsOnly) toggleWorkList();
   }, [besideShown, chatsOnly, listHidden, pageBesideWidth, inSettings, toggleWorkList]);
-
-  const loadSettingsWorkspaces = useCallback(() => window.bridge.listWorkspaces().then(setSettingsWorkspaces).catch(() => setSettingsWorkspaces(now => now ?? [])), []);
-
-  useEffect(() => {
-    if (page !== 'settings') return;
-    void loadSettingsWorkspaces();
-  }, [loadSettingsWorkspaces, page]);
 
   const goToSettings = useCallback((section: SettingsSection, workspaceId?: string | null) => {
     window.location.hash = settingsRoute(
@@ -881,7 +875,8 @@ function AppContent() {
     const [workspaceId, taskId] = shownTaskKey.split('/');
     return pageTarget(address, shownTaskKey === '' ? null : { workspaceId, taskId }, lastWorkspace());
   }, [shownTaskKey]);
-  const [attachTarget, setAttachTarget] = useState<AttachTarget | string>('Add a workspace first');
+  // A blank line in the menu until a page was asked about.
+  const [attachTarget, setAttachTarget] = useState<AttachTarget | string>('\u00a0');
   const targetAsked = useRef(0);
   const findTarget = useCallback(async () => {
     const asked = ++targetAsked.current;
@@ -1126,7 +1121,7 @@ function AppContent() {
 
   // The server and capabilities a zoomed request's workspace selects.
   const workspacePresentation = (workspaceId: string) => {
-    const found = workspace?.id === workspaceId ? workspace : settingsWorkspaces?.find(item => item.id === workspaceId);
+    const found = workspace?.id === workspaceId ? workspace : settingsWorkspaces.value?.find(item => item.id === workspaceId);
     return { server: found?.hostingServer, capabilities: found?.capabilities };
   };
 
@@ -1239,7 +1234,7 @@ function AppContent() {
           settings={settingsPage === null ? undefined : {
             section: settingsPage,
             github: githubConnected,
-            workspaces: settingsWorkspaces ?? [],
+            workspaces: settingsWorkspaces.value ?? [],
             workspaceId: settingsWorkspace?.id ?? null,
             onSection: goToSettings,
             onWorkspace: id => { setSettingsWorkspaceId(id); goToSettings(settingsPage, id); },
@@ -1316,7 +1311,7 @@ function AppContent() {
           <SettingsWindow
             section={settingsPage}
             workspace={settingsWorkspace} workspaces={settingsWorkspaces}
-            onWorkspacesChanged={loadSettingsWorkspaces}
+            onWorkspacesChanged={settingsWorkspaces.read}
           />
         )}
       </main>

@@ -161,6 +161,23 @@ async function filterAndRunning() {
   finally { fixture.dispose(); }
 }
 
+async function quietUntilRead() {
+  const recent = Promise.withResolvers<ReturnType<typeof page>>(), running = Promise.withResolvers<RunningTask[]>();
+  bridge(() => recent.promise, { listRunningTasks: () => running.promise });
+  const fixture = createFixtureRoot();
+  flushSync(() => fixture.root.render(sidebar()));
+  try {
+    const empty = () => document.querySelector('.slate-wnav-empty')?.textContent;
+    await settle();
+    assert(empty() === undefined, 'Nothing was read yet, so nothing is said');
+    running.resolve([]); await settle();
+    assert(empty() === undefined, 'Without running work there may still be work in Focus');
+    recent.resolve(page([]));
+    await until(() => empty() === 'No work yet.', 'Once both are read, an empty list says so');
+  }
+  finally { fixture.dispose(); }
+}
+
 async function rowMenus() {
   const archived: string[] = [];
   window.localStorage.removeItem('shifting.attention.pinned.v1');
@@ -397,6 +414,7 @@ export const run = () => runScenarios([
   ['Every row has one menu, from … or right-click, to pin, archive or reach it', rowMenus],
   ['A workspace change reads its own items even while the window is hidden', hiddenScopeChange],
   ['The work list starts with its heading, and its filter narrows every section', filterAndRunning],
+  ['The work list calls itself empty only once it was read', quietUntilRead],
   // Last: what it opens stays noted for the rest of the page's life.
   ['Focus reads the window, puts moved work first, keeps its last hours and tops what you just opened', windowAndLastHours],
 ]);

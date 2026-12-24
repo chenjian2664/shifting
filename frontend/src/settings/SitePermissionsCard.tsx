@@ -12,10 +12,11 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { useEffect, useState } from 'react';
 import type { SiteSettings } from '../types';
 import { zoomLabel } from '../zoomSteps';
 import { SettingsCard, SettingsRow } from './primitives';
+import { useKept } from './saves';
+import { Unread } from './Unread';
 
 /** What a site's own settings say, such as "Notifications allowed · Zoom 110%". */
 export function siteSummary(site: SiteSettings): string {
@@ -25,20 +26,18 @@ export function siteSummary(site: SiteSettings): string {
 
 /** Settings → Browser → Site permissions: the sites with their own answers or zoom. */
 export function SitePermissionsCard() {
-  const [sites, setSites] = useState<SiteSettings[] | null>(null);
-  const load = () => window.bridge.listSiteSettings().then(setSites, () => setSites([]));
-  useEffect(() => { void load(); }, []);
-  if (sites === null) return null;
+  const { value: sites, ...known } = useKept(() => window.bridge.listSiteSettings());
   return <>
     <div className="setw-section">
       <span className="setw-section-title">Site permissions</span>
       <span className="setw-section-note">Camera and microphone are always blocked.</span>
     </div>
     <SettingsCard>
-      {sites.length === 0 && <SettingsRow title="No site has its own settings" subtitle="Sites you answer or zoom show here." />}
-      {sites.map(site => <SettingsRow key={site.origin} title={site.origin.replace(/^https:\/\//, '')} subtitle={siteSummary(site)}>
+      {sites === null && <Unread {...known} what="site permissions" line />}
+      {sites?.length === 0 && <SettingsRow title="No site has its own settings" subtitle="Sites you answer or zoom show here." />}
+      {sites?.map(site => <SettingsRow key={site.origin} title={site.origin.replace(/^https:\/\//, '')} subtitle={siteSummary(site)}>
         {save => <Button variant="outline" type="button" className="setw-btn"
-          onClick={() => save(() => window.bridge.resetSiteSettings(site.origin).then(load), 'Not reset.')}>Reset</Button>}
+          onClick={() => save(() => window.bridge.resetSiteSettings(site.origin).then(known.read), 'Not reset.')}>Reset</Button>}
       </SettingsRow>)}
     </SettingsCard>
   </>;

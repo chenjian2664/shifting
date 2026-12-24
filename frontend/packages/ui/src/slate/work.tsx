@@ -226,13 +226,13 @@ type Group = { id: string; title: string; repo?: Repo; items: WorkItemData[] };
 
 /** The left nav's work: a quiet header with filter and view tucked into icons, then groups by the chosen mode. `/` opens the filter. */
 export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 'sections', onModeChange, density: chosenDensity, defaultDensity = 'detailed', onDensityChange,
-  filter, onFilterChange, onSelect, onSelectTask, onMore, title, globalShortcut = true, 'aria-label': label, className, style }: {
+  filter, onFilterChange, onSelect, onSelectTask, onMore, title, ready = true, globalShortcut = true, 'aria-label': label, className, style }: {
     items: WorkItemData[]; sections?: { id: string; title: string }[]; mode?: Mode; defaultMode?: Mode; onModeChange?: (mode: Mode) => void;
     density?: Density; defaultDensity?: Density; onDensityChange?: (density: Density) => void;
     /** Controls the filter's text; the nav then shows `items` as given, so the app filters them its own way. */ filter?: string; onFilterChange?: (filter: string) => void;
     onSelect?: (item: WorkItemData) => void; onSelectTask?: (task: WorkTask) => void;
     /** Shows each item's … button; the app opens its own menu. */ onMore?: (item: WorkItemData, event: MouseEvent<HTMLButtonElement>) => void;
-    title?: ReactNode; /** False keeps `/` to when focus is inside the nav. */ globalShortcut?: boolean; 'aria-label'?: string; className?: string; style?: CSSProperties }) {
+    title?: ReactNode; /** False until the items were read: an empty list then says nothing. */ ready?: boolean; /** False keeps `/` to when focus is inside the nav. */ globalShortcut?: boolean; 'aria-label'?: string; className?: string; style?: CSSProperties }) {
   const [ownMode, setOwnMode] = useState(defaultMode);
   const mode = chosenMode ?? ownMode;
   const setMode = (next: Mode) => { setOwnMode(next); onModeChange?.(next); };
@@ -324,7 +324,7 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
           {!isClosed && <ul className="slate-wnav-list">{group.items.map(item => <WorkItem key={item.id} item={item} density={density} showRepo={mode !== 'repo'}
             onSelect={onSelect} onSelectTask={onSelectTask} onMore={onMore} />)}</ul>}
         </section>;
-      }) : <p className="slate-wnav-empty">{query !== '' ? `Nothing matches “${query}”.` : 'No work yet.'}</p>}
+      }) : ready && <p className="slate-wnav-empty">{query !== '' ? `Nothing matches “${query}”.` : 'No work yet.'}</p>}
     </div>
   </nav>;
 }
