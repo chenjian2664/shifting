@@ -304,8 +304,9 @@ public class RuleObserver
                     continue;
                 }
                 if (run.starting()) {
+                    // The start may have ended, and saved what came of it, after this pass read the record.
                     if (!work.starting(run)) {
-                        runs.save(run.skip("Shifting stopped before the work started"));
+                        runs.find(run.ruleId(), run.key()).filter(RuleRun::starting).ifPresent(left -> runs.save(left.skip("Shifting stopped before the work started")));
                     }
                     continue;
                 }

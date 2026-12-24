@@ -895,6 +895,27 @@ class TestRuleObserver
     }
 
     @Test
+    void aStartThatEndsDuringTheCheckKeepsWhatItCameTo()
+    {
+        String id = on("""
+                when: review-requested
+                does: review
+                agrees-when: reviewed
+                """);
+        RuleRun starting = RuleRun.suggested(id, "pr:31:requested:0", "acme/warehouse#31", "Change 31", SAVED.plusSeconds(60));
+        runs.save(starting);
+        when(work.starting(starting)).thenAnswer(_ -> {
+            runs.save(starting.started("review:review-31"));
+            return false;
+        });
+        candidates();
+
+        tick(Duration.ofMinutes(2));
+
+        assertThat(rules.record(id)).containsExactly(starting.started("review:review-31"));
+    }
+
+    @Test
     void aTaskWhoseAgentCalledItsWorkReadyCountsOncePerTurnAndAgreesWhenYouAskForChanges()
     {
         String id = rule("""
