@@ -28,6 +28,17 @@ Let agents build. Explore the intent, code, and tests as deeply as you need.
 Ask questions along the way, then merge with confidence. Use Codex, Claude
 Code, or your agent API, such as DeepSeek.
 
+## Calm. Precise. Powerful.
+
+**Calm.** Stay focused on what matters. Routine work happens quietly in the
+background, and decisions surface when they need your attention.
+
+**Precise.** Know what changed, why it changed, and what has been verified.
+Every detail has a purpose.
+
+**Powerful.** Go as deep as you need. Follow a question into the code,
+tests, and decisions behind a change without losing your place.
+
 ## The Assistant: one agent, only what needs you.
 
 Talk to one agent. It starts the work, follows every task, and brings back

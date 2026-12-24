@@ -173,6 +173,41 @@ capabilities, incomplete data and partially completed writes. The
 implementations can evolve without changing that ownership. Provider-specific
 limitations are recorded there; shared screens remain the product boundary.
 
+## Design philosophy
+
+**Calm. Precise. Powerful.** These three principles guide how Shifting grows,
+from the layout of a review to the way an agent asks for a decision.
+
+### Calm
+
+Respect the user's attention. Let the work take visual priority and keep
+routine updates quiet. Bring decisions, blockers, and serious risks into
+view when they need attention. Keep supporting details easy to find and
+let people choose when to explore them.
+
+### Precise
+
+Make every detail intentional. Use typography, spacing, alignment, and motion
+consistently to show what matters and which action belongs to which item.
+Describe the state of the work just as carefully. Distinguish progress from
+completion, suggestions from decisions, and an agent's claims from verified
+results. Make remaining uncertainty clear.
+
+### Powerful
+
+Keep everyday actions direct and advanced tools within reach. Offer actions
+where people need them, preserve keyboard workflows, and let people follow a
+question into the code, tests, and discussion without losing their place.
+As Shifting gains capabilities, keep familiar tasks just as easy to complete.
+
+### Applying these principles
+
+Evaluate each new capability and design decision with three questions.
+
+- **Calm** — Can people focus on the task and still notice what needs them?
+- **Precise** — Is it clear what changed, what is known, and what each action will do?
+- **Powerful** — Can people finish routine work quickly and go deeper when they need to?
+
 ## Design principles
 
 ### Keep context connected
