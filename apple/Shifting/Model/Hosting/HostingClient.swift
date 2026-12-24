@@ -215,6 +215,8 @@ struct HostingComment: Equatable, Sendable {
   var at: Date?
   /// Written by an app's account.
   var bot = false
+  /// That app's picture, as the host gives it.
+  var picture: String?
   /// The comment's own page, which a link to it names; read only for a chat's card.
   var url: String?
 }
@@ -293,6 +295,8 @@ struct HostingEvent: Equatable, Sendable {
   var association: String?
   /// Written by an app's account, which GitHub marks "bot".
   var bot = false
+  /// That app's picture, as the host gives it.
+  var picture: String?
   /// The comment's own page, where the host gives one.
   var url: String?
 }

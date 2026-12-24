@@ -401,7 +401,7 @@ final class PullRequestUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Member"].waitForExistence(timeout: 10))
   }
 
-  /// A pull request shows the Developer task that wrote it and its Reviewer; each opens its conversation in a sheet with a switch
+  /// A pull request shows the Dev agent’s task that wrote it and its Reviewer; each opens its conversation in a sheet with a switch
   /// between them, the sheet opens the task page, and the task's pull request card goes back instead of opening it again. A pull
   /// request without linked tasks shows neither.
   @MainActor
@@ -409,7 +409,7 @@ final class PullRequestUITests: XCTestCase {
     let app = XCUIApplication.scaled()
     app.launchArguments = ["--ui-sample", "--ui-screen", "pr-147"]
     app.launch()
-    let developer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Developer")).firstMatch
+    let developer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Dev agent")).firstMatch
     XCTAssertTrue(developer.waitForExistence(timeout: 10))
     let reviewer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Reviewer", "3")).firstMatch
     XCTAssertTrue(reviewer.waitForExistence(timeout: 5))
@@ -417,7 +417,7 @@ final class PullRequestUITests: XCTestCase {
     developer.tapWhenStill()
     XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Retry failed webhook deliveries with exponential backoff and keep the existing"))
       .firstMatch.waitForExistence(timeout: 5))
-    capture("Developer sheet")
+    capture("Dev agent sheet")
     app.buttons["Reviewer"].firstMatch.tapWhenStill()
     XCTAssertTrue(app.staticTexts["Review sample/app #147"].waitForExistence(timeout: 5))
     app.buttons["Open task page"].tapWhenStill()
@@ -449,10 +449,10 @@ final class PullRequestUITests: XCTestCase {
           + XCUIApplication.heldTimers
         app.launch()
         let name = "\(way), \(sign)"
-        let developer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Developer")).firstMatch
+        let developer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Dev agent")).firstMatch
         XCTAssertTrue(developer.waitForExistence(timeout: 10), name)
         developer.tapWhenStill()
-        let field = app.otherElements["Developer conversation"].descendants(matching: .any)
+        let field = app.otherElements["Dev agent conversation"].descendants(matching: .any)
           .matching(NSPredicate(format: "label == %@", "Message, or press and hold to talk")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), name)
         let finger = field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -504,18 +504,18 @@ final class PullRequestUITests: XCTestCase {
     func sheet(_ role: String) -> XCUIElement {
       app.otherElements["\(role) conversation"]
     }
-    let developer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Developer")).firstMatch
+    let developer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Dev agent")).firstMatch
     XCTAssertTrue(developer.waitForExistence(timeout: 10))
     developer.tapWhenStill()
-    XCTAssertTrue(field(in: sheet("Developer")).waitForExistence(timeout: 5))
-    field(in: sheet("Developer")).typeWhenFocused("Keep the header")
+    XCTAssertTrue(field(in: sheet("Dev agent")).waitForExistence(timeout: 5))
+    field(in: sheet("Dev agent")).typeWhenFocused("Keep the header")
     app.buttons["Reviewer"].firstMatch.tapWhenStill()
     let reviewers = field(in: sheet("Reviewer"))
     XCTAssertTrue(reviewers.waitForExistence(timeout: 5))
     XCTAssertTrue(waits(5) { reviewers.value as? String != "Keep the header" })
 
-    app.buttons["Developer"].firstMatch.tapWhenStill()
-    let developers = field(in: sheet("Developer"))
+    app.buttons["Dev agent"].firstMatch.tapWhenStill()
+    let developers = field(in: sheet("Dev agent"))
     XCTAssertTrue(developers.waitForExistence(timeout: 5))
     XCTAssertTrue(developers.waitForValue("Keep the header", timeout: 5), developers.value as? String ?? "")
     // Holding it talks; the words wait, as Voice is set to review them first.
@@ -526,7 +526,7 @@ final class PullRequestUITests: XCTestCase {
     XCTAssertTrue(reviewers.waitForExistence(timeout: 5))
     XCTAssertTrue(heard.waitForNonExistence(timeout: 5))
     XCTAssertTrue(waits(5) { reviewers.value as? String != "Keep the header" })
-    app.buttons["Developer"].firstMatch.tapWhenStill()
+    app.buttons["Dev agent"].firstMatch.tapWhenStill()
     XCTAssertTrue(heard.waitForExistence(timeout: 5))
     app.buttons["Edit"].firstMatch.tapWhenStill()
     XCTAssertTrue(developers.waitForExistence(timeout: 5))
@@ -535,11 +535,11 @@ final class PullRequestUITests: XCTestCase {
     app.buttons["Open task page"].tapWhenStill()
     XCTAssertTrue(app.buttons["Back to #147"].waitForExistence(timeout: 5))
     // The sheet's field reads the same and stays found for a moment while the task page opens over it.
-    _ = sheet("Developer").waitForNonExistence(timeout: 5)
+    _ = sheet("Dev agent").waitForNonExistence(timeout: 5)
     XCTAssertTrue(field(in: app).waitForValue("Keep the header What needs me", timeout: 5), field(in: app).value as? String ?? "")
     app.buttons["Back to #147"].firstMatch.tapWhenStill()
     XCTAssertTrue(developer.waitForExistence(timeout: 5))
-    if !sheet("Developer").exists {
+    if !sheet("Dev agent").exists {
       developer.tapWhenStill()
     }
     XCTAssertTrue(developers.waitForExistence(timeout: 5))

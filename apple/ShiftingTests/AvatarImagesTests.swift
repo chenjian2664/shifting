@@ -133,7 +133,7 @@ struct AvatarImagesTests {
     window.rootViewController = UIHostingController(rootView: ScrollView {
       ForEach(cards) { QueueCard(source: .decision($0), actions: actions) }
       PrivateReviewCard(request: pull, head: "head", read: review, mac: cards[0].mac)
-      ThreadList(messages: [ThreadMessage(id: "1", mine: true, text: "Hi", at: now)], answerer: "Assistant", replying: false, macID: macs[0], workspaceID: "elsewhere")
+      ThreadList(messages: [ThreadMessage(id: "1", mine: true, text: "Hi", at: now)], by: .assistant, replying: false, macID: macs[0], workspaceID: "elsewhere")
     }
     .environment(store).environment(sync).environment(shell).environment(overlays).environment(memory).environment(Talk()))
     window.isHidden = false
@@ -148,6 +148,48 @@ struct AvatarImagesTests {
     #expect(await waitUntil { requested.isSuperset(of: faces) })
     try await Task.sleep(for: .milliseconds(200))
     #expect(requested == faces)
+  }
+
+  /// A bot's name leads to nobody on GitHub, or to a stranger who has it too: only the picture GitHub names is asked for. Each of our own
+  /// has a face in the app.
+  @Test func aBotNeverGetsAStrangersFace() async throws {
+    for who in [BotFace.Who.assistant, .dev, .reviewer, .automation, .bot] {
+      #expect(UIImage(named: "Bot-\(who.rawValue)") != nil, "\(who)")
+    }
+    let (savedDirectory, savedSession) = (AvatarImages.directory, AvatarImages.session)
+    AvatarImages.directory = nil
+    AvatarImages.session = HostingStub.session
+    HostingStub.route(token: "") { _ in StubResponse(status: 404, json: "") }
+    defer {
+      HostingStub.forget("")
+      (AvatarImages.directory, AvatarImages.session) = (savedDirectory, savedSession)
+    }
+    let run = UUID().uuidString.lowercased()
+    let picture = "https://example.com/in/\(run)"
+    let store = try AppStore(defaults: #require(UserDefaults(suiteName: "bots-\(run)")), recentFile: nil)
+    await OnScreen.take()
+    defer { OnScreen.free() }
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = UIHostingController(rootView: VStack {
+      Avatar(repository: "owner/repo", login: "app-\(run)[bot]")
+      Avatar(repository: "owner/repo", login: "app-\(run)", bot: true)
+      Avatar(repository: "owner/repo", login: "other-\(run)", bot: true, picture: picture)
+      Avatar(repository: "owner/repo", login: "sam-\(run)")
+    }
+    .environment(store))
+    window.isHidden = false
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+    }
+    var asked: Set<String> {
+      Set(HostingStub.requests("").map(\.url).filter { $0.contains(run) })
+    }
+    let known: Set = [picture, "https://github.com/sam-\(run).png?size=120"]
+    #expect(await waitUntil { asked.isSuperset(of: known) })
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(asked == known)
   }
 
   /// The disk keeps the most recently downloaded faces only.

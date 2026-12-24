@@ -137,7 +137,7 @@ struct PullRequestTimeline: View {
   private func words(_ event: ReadPREvent, look: (icon: String, color: Color, text: String)) -> some View {
     HStack(alignment: .top, spacing: 8) {
       if let actor = event.actor {
-        Avatar(repository: request.repository, login: actor, size: 24).padding(.top, 2)
+        Avatar(repository: request.repository, login: actor, bot: event.bot == true, picture: event.picture, size: 24).padding(.top, 2)
       }
       (Text(event.actor ?? "").font(SlateText.ui.font).foregroundColor(Slate.foreground) + Text(verbatim: " \(look.text) · \(time(event))"))
         .slateText(.muted).foregroundStyle(Slate.mutedForeground).padding(.top, 4)
@@ -250,7 +250,7 @@ struct CardFold: View {
 }
 
 /// A comment as a card: the face, name, age and the author's badges with ··· and the fold beside them, the text, then its
-/// reactions. A bot has a square face and a "bot" badge.
+/// reactions. A bot has a "bot" badge.
 struct CommentSection: View {
   @Environment(Shell.self) private var shell
   let event: ReadPREvent
@@ -269,11 +269,7 @@ struct CommentSection: View {
     let text = PullRequestTimeline.comment(event) ?? event.body
     SlateCard {
       HStack(spacing: 8) {
-        if bot {
-          DesignIcon("bot", size: 16).foregroundStyle(Slate.foreground).frame(width: 32, height: 32).background(Slate.muted, in: Circle())
-        } else {
-          Avatar(repository: request.repository, login: actor, size: 32)
-        }
+        Avatar(repository: request.repository, login: actor, bot: bot, picture: event.picture, size: 32)
         VStack(alignment: .leading, spacing: 4) {
           (Text(actor).font(SlateText.ui.font).foregroundColor(Slate.foreground) + Text(verbatim: " · \(time)"))
             .slateText(.muted).foregroundStyle(Slate.mutedForeground).lineLimit(1)
@@ -558,7 +554,7 @@ struct ThreadComment: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
-        Avatar(repository: repository, login: comment.actor, size: 24)
+        Avatar(repository: repository, login: comment.actor, bot: comment.bot == true, picture: comment.picture, size: 24)
         (Text(comment.actor).font(SlateText.ui.font).foregroundColor(Slate.foreground) + Text(verbatim: time.isEmpty ? "" : " · \(time)"))
           .slateText(.muted).foregroundStyle(Slate.mutedForeground).lineLimit(1)
       }

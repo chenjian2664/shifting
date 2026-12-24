@@ -137,6 +137,8 @@ struct TaskScreen: View {
     for (index, piece) in page.pieces.enumerated() {
       switch piece {
       case let .bubble(text, generated): items.append(.bubble(id: "bubble-\(index)", text: text, generated: generated))
+      case let .automation(text): items.append(.said(id: "bubble-\(index)", by: .automation, agent: nil, text: text))
+      case let .agent(turnID): items.append(.said(id: "agent-\(turnID)", by: task.kind == .review ? .reviewer : .dev, agent: task.agent, text: nil))
       case let .steps(turnID, steps):
         let turn = page.turns.first { $0.turnID == turnID }
         if let turn, turn.stepCount > steps.count {

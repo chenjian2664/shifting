@@ -334,7 +334,7 @@ struct ReviewThreadCard: View {
             }
             VStack(alignment: .leading, spacing: 8) {
               HStack(spacing: 8) {
-                Avatar(repository: repository, login: comment.actor, size: 24)
+                Avatar(repository: repository, login: comment.actor, bot: comment.bot == true, picture: comment.picture, size: 24)
                 (Text(comment.actor).font(SlateText.ui.font).foregroundColor(Slate.foreground)
                   + Text(verbatim: comment.at.map { " · \(Feed.age(Date(milliseconds: $0)))" } ?? ""))
                   .slateText(.muted).foregroundStyle(Slate.mutedForeground).lineLimit(1)

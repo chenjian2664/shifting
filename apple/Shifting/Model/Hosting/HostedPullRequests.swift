@@ -242,7 +242,7 @@ enum HostedPullRequests {
       return ReadPREvent(id: Int64((index - 1) * 1000 + offset + 1), event: event.event, actor: event.actor, at: event.at.map(millis), body: body,
                          thread: thread, truncated: shortened, subject: event.subject, reactions: Array(event.reactions.prefix(8)), review: event.review,
                          association: event.association.map { String($0.prefix(32)) }, bot: event.bot ? true : nil,
-                         url: event.url.flatMap { $0.count <= 2048 ? $0 : nil })
+                         picture: event.picture, url: event.url.flatMap { $0.count <= 2048 ? $0 : nil })
     }
     // Every page reads the threads; the first keeps them, for the files' diffs.
     return ReadPRDiscussion(version: 1, generatedAt: millis(now), workspaceID: repository.workspace.id, hostingAccountID: repository.accountID,
@@ -255,7 +255,7 @@ enum HostedPullRequests {
     ReadPRThread(path: bounded(thread.path, 2048).0, line: thread.line, side: thread.side, resolved: thread.resolved, outdated: thread.outdated,
                  comments: thread.comments.prefix(50).map {
                    let (text, cut) = bounded($0.body, 16 * 1024)
-                   return ReadPRComment(id: nil, actor: $0.actor, at: $0.at.map(millis), body: text, truncated: cut, bot: $0.bot ? true : nil)
+                   return ReadPRComment(id: nil, actor: $0.actor, at: $0.at.map(millis), body: text, truncated: cut, bot: $0.bot ? true : nil, picture: $0.picture)
                  }, truncated: thread.comments.count > 50,
                  // A cut hunk would lose the lines the comment is on, which come last.
                  hunk: thread.hunk.flatMap { bounded($0, 64 * 1024).1 ? nil : $0 },

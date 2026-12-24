@@ -324,16 +324,20 @@ struct AICard<Content: View>: View {
 
 /// A list row like Slate's Item: an icon, alone or on a tile, the words, what follows them, and a chevron when it opens something.
 struct ListRow<Words: View, Trailing: View>: View {
-  let icon: String
+  var icon = ""
   var tint = Slate.mutedForeground
   var tile = false
+  /// A bot's, in place of the icon.
+  var face: BotFace?
   var chevron = false
   @ViewBuilder var words: Words
   @ViewBuilder var trailing: Trailing
 
   var body: some View {
     HStack(spacing: 12) {
-      if tile {
+      if let face {
+        face
+      } else if tile {
         DesignIcon(icon, size: 16).foregroundStyle(tint).slateTile(32)
       } else {
         DesignIcon(icon, size: 16).foregroundStyle(tint)

@@ -297,15 +297,7 @@ struct QueueCard: View {
     }
     let verdict = card?.verdict ?? pick?.why ?? ""
     if !verdict.isEmpty {
-      // The person the words start with shows their face before their name.
-      HStack(alignment: .firstTextBaseline, spacing: 4) {
-        if let by = card?.by, verdict.lowercased().hasPrefix(by.lowercased()) {
-          Avatar(repository: subject.repository, login: by, size: 16).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
-        }
-        Text(verdict).slateText(.muted).foregroundStyle(title == nil ? Slate.foreground : Slate.mutedForeground)
-          .lineLimit(pick != nil ? 1 : typeSize.isAccessibilitySize ? 4 : 2)
-          .frame(maxWidth: .infinity, alignment: .leading)
-      }
+      CardWords(words: verdict, card: card, mac: mac.id, lines: pick != nil ? 1 : typeSize.isAccessibilitySize ? 4 : 2, quiet: title != nil)
     }
   }
 
@@ -787,6 +779,38 @@ struct FooterButton: View {
     case .primary: .default
     case .secondary: .outline
     case .icon: .ghost
+    }
+  }
+}
+
+/// What a card says of its item, `quiet` under a title. The person the words start with shows their face before their name, and so
+/// does the agent whose card it is; an agent's question has its name over it.
+struct CardWords: View {
+  @Environment(AppStore.self) private var store
+  let words: String
+  let card: HomeCard?
+  let mac: UUID
+  let lines: Int
+  let quiet: Bool
+
+  var body: some View {
+    // Its lines, whatever height it's offered.
+    let text = Text(words).slateText(.muted).foregroundStyle(quiet ? Slate.mutedForeground : Slate.foreground).lineLimit(lines)
+      .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    if card?.kind == .question, let who = card?.agent {
+      Said(who: who, agent: store.tasks.first { $0.macID == mac && $0.id == card?.taskID }?.agent) { text }
+    } else {
+      HStack(alignment: .firstTextBaseline, spacing: 4) {
+        Group {
+          if let card, let by = card.by, words.lowercased().hasPrefix(by.lowercased()) {
+            Avatar(repository: card.subject.repository, login: by, size: 16)
+          } else if let who = card?.agent {
+            BotFace(who: who, size: 16)
+          }
+        }
+        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+        text
+      }
     }
   }
 }

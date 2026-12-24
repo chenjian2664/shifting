@@ -17,6 +17,8 @@ import SwiftUI
 enum TalkItem: Identifiable {
   case earlier(loading: Bool, load: () -> Void)
   case bubble(id: String, text: String, generated: String?)
+  /// A bot's face and name, over what it asked for, or over the turn that follows.
+  case said(id: String, by: BotFace.Who, agent: String?, text: String?)
   case queued(id: String, text: String, status: String, icon: String = "clock", sendNow: (() -> Void)?, undo: () -> Void)
   case step(StepRowModel)
   /// How many of a turn's steps come before its newest rows.
@@ -43,7 +45,7 @@ enum TalkItem: Identifiable {
     case .earlier: "earlier"
     case .progress: "progress"
     case let .failed(id, _, _, _): id
-    case let .bubble(id, _, _), let .queued(id, _, _, _, _, _), let .summary(id, _, _), let .reply(id, _), let .meta(id, _, _, _, _), let .files(id, _, _),
+    case let .bubble(id, _, _), let .said(id, _, _, _), let .queued(id, _, _, _, _, _), let .summary(id, _, _), let .reply(id, _), let .meta(id, _, _, _, _), let .files(id, _, _),
          let .pullRequest(id, _, _, _, _, _), let .quiet(id, _, _), let .card(id, _), let .caption(id, _), let .earlierSteps(id, _), let .updated(id, _): id
     case let .step(step): step.id
     }
@@ -59,16 +61,27 @@ enum TalkItem: Identifiable {
         return 8
       }
       return 26
+    case .said:
+      switch previous {
+      case .earlier: return 8
+      case .bubble, .said: return 16
+      default: return 26
+      }
     case .queued: return 12
     case .failed, .progress: return 8
     case .step, .updated:
       switch previous {
-      case .step, .summary, .earlierSteps: return 0
+      case .step, .summary, .earlierSteps, .said: return 0
       default: return 8
       }
     case .earlierSteps: return 8
     case .summary, .files, .pullRequest: return 8
-    case .reply: return 10
+    case .reply:
+      switch previous {
+      case .said: return 4
+      case .bubble: return 16
+      default: return 10
+      }
     case .meta, .quiet: return 2
     case .card: return 16
     case .caption: return 18
@@ -79,6 +92,8 @@ enum TalkItem: Identifiable {
 /// A conversation's page: its items with the design's gaps, and everything but a waiting message greyed while its Mac is offline.
 struct ConversationColumn: View {
   let items: [TalkItem]
+  /// Whose face goes beside each answer; a task's goes over each turn instead.
+  var by: BotFace.Who?
   var dimmed = false
   /// Opens a turn's changes, from its files card's id.
   var viewChanges: ((_ item: String) -> Void)?
@@ -124,20 +139,32 @@ struct ConversationColumn: View {
     switch item {
     case let .earlier(loading, load): EarlierTurns(loading: loading, action: load)
     case let .bubble(_, text, generated): RequestBubble(text: text, generated: generated)
+    case let .said(_, who, agent, text):
+      if let text {
+        Said(who: who, agent: agent) { Text(verbatim: text).slateText(.muted).foregroundStyle(Slate.foreground).textSelection(.enabled) }
+      } else {
+        Said(who: who, agent: agent) { EmptyView() }
+      }
     case let .queued(_, text, status, icon, sendNow, undo): QueuedBubble(text: text, status: status, icon: icon, sendNow: sendNow, undo: undo)
     case let .step(step): StepRow(step: step)
     case let .earlierSteps(_, count): EarlierSteps(count: count)
     case let .updated(_, at): StepsUpdated(at: at)
     case let .summary(_, text, tone): TurnSummary(text: text, tone: tone)
-    case let .reply(_, markdown): ReplyText(markdown: markdown)
+    case let .reply(_, markdown):
+      if let by {
+        Said(who: by) { ReplyText(markdown: markdown) }
+      } else {
+        ReplyText(markdown: markdown)
+      }
     case let .meta(_, text, copy, plain, more):
       MetaLine(text: text, plain: plain, copy: {
         UIPasteboard.general.string = copy
         overlays.show(toast: String(localized: "Copied"))
       }, more: more)
+        .modifier(UnderWords(on: by != nil))
     case let .files(id, files, count): FilesCard(files: files, count: count, viewChanges: viewChanges.map { open in { open(id) } })
     case let .pullRequest(_, ref, title, draft, checks, open): DeliveredPullRequest(ref: ref, title: title, draft: draft, checks: checks, open: open)
-    case let .quiet(_, icon, text): QuietLine(icon: icon, text: text)
+    case let .quiet(_, icon, text): QuietLine(icon: icon, text: text).modifier(UnderWords(on: by != nil))
     case let .failed(_, text, retry, dismiss): SendBanner(text: text, lines: nil, retry: retry, dismiss: dismiss)
     case let .progress(line, mac, address): ChatLineRow(line: line, mac: mac, address: address)
     case let .card(_, card): card

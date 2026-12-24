@@ -207,6 +207,9 @@ struct ChatLineRow: View {
       PageGapView(gap: gap, mac: mac, addresses: [address])
     } else if let words = Self.words(line, mac: mac) {
       HStack(spacing: 8) {
+        if line == .replying {
+          BotFace(who: .assistant, size: UnderWords.face)
+        }
         if line == .iCloud(slow: true) {
           DesignIcon("clock", size: 16)
         } else {

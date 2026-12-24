@@ -104,10 +104,7 @@ struct NewWorkSheet: View {
         .background(Slate.muted, in: RoundedRectangle(cornerRadius: 12))
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
-    HStack(spacing: 6) {
-      DesignIcon("sparkles", size: 12).foregroundStyle(Slate.brandText)
-      Text("Assistant").slateText(.caption).foregroundStyle(Slate.brandText)
-    }
+    Said(who: .assistant) { EmptyView() }
     switch draft?.state {
     case nil, .drafting?:
       HStack(spacing: 8) {

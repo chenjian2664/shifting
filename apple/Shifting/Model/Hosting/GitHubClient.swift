@@ -243,13 +243,13 @@ struct GitHubClient: HostingClient {
         pullRequest(number: $number) {
           reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine originalStartLine diffSide viewerCanResolve viewerCanUnresolve
             opening: comments(first: 1) { nodes { diffHunk } }
-            comments(first: 50) { nodes { id body createdAt author { __typename login } } } } }
+            comments(first: 50) { nodes { id body createdAt \(Self.author) } } } }
           timelineItems(first: 30, after: $after, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, REVIEW_REQUESTED_EVENT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT]) {
             pageInfo { hasNextPage endCursor }
             nodes {
               __typename
-              ... on IssueComment { id url author { __typename login } authorAssociation createdAt body \(Self.reactions) }
-              ... on PullRequestReview { id author { __typename login } authorAssociation submittedAt createdAt state body \(Self.reactions)
+              ... on IssueComment { id url \(Self.author) authorAssociation createdAt body \(Self.reactions) }
+              ... on PullRequestReview { id \(Self.author) authorAssociation submittedAt createdAt state body \(Self.reactions)
                 comments(first: 30) { nodes { id path line originalLine outdated body author { login } \(Self.reactions) } } }
               ... on ReviewRequestedEvent { id actor { login } createdAt requestedReviewer { ... on User { login } ... on Team { slug } } }
               ... on MergedEvent { id actor { login } createdAt }
@@ -545,6 +545,7 @@ struct GitHubClient: HostingClient {
   }
 
   static let reactionNames = ["THUMBS_UP", "THUMBS_DOWN", "LAUGH", "HOORAY", "CONFUSED", "HEART", "ROCKET", "EYES"]
+  private static let author = "author { __typename login ... on Bot { avatarUrl(size: 120) } }"
   private static let reactions = "reactionGroups { content viewerHasReacted reactors { totalCount } }"
 
   private func send(_ url: URL, _ method: String, _ body: [String: Any]) async throws -> Data {
@@ -964,7 +965,7 @@ struct GitHubClient: HostingClient {
         guard let path else { return nil }
         return HostingThread(path: path, line: line, resolved: isResolved, outdated: isOutdated ?? false,
                              comments: comments.nodes.compactMap(\.self).map {
-                               HostingComment(actor: $0.author?.login ?? "ghost", body: $0.body ?? "", at: $0.createdAt, bot: $0.author?.__typename == "Bot", url: $0.url)
+                               HostingComment(actor: $0.author?.login ?? "ghost", body: $0.body ?? "", at: $0.createdAt, bot: $0.author?.isBot == true, picture: $0.author?.avatarUrl, url: $0.url)
                              },
                              side: diffSide, hunk: hunk, id: id, canResolve: canResolve, originalLine: originalLine,
                              originalStartLine: originalStartLine)
@@ -986,7 +987,16 @@ struct GitHubClient: HostingClient {
 
     struct Item: Decodable {
       let __typename: String
-      struct Author: Decodable { let __typename: String?; let login: String }
+      struct Author: Decodable {
+        let __typename: String?
+        let login: String
+        let avatarUrl: String?
+
+        var isBot: Bool {
+          __typename == "Bot"
+        }
+      }
+
       let id: String?
       let author: Author?
       let actor: Login?
@@ -1006,10 +1016,12 @@ struct GitHubClient: HostingClient {
         switch __typename {
         case "IssueComment":
           return [HostingEvent(id: id, event: "commented", actor: author?.login, at: createdAt, body: body ?? "", thread: nil, subject: id,
-                               reactions: Group.reactions(reactionGroups), association: authorAssociation, bot: author?.__typename == "Bot", url: url)]
+                               reactions: Group.reactions(reactionGroups), association: authorAssociation, bot: author?.isBot == true,
+                               picture: author?.avatarUrl, url: url)]
         case "PullRequestReview":
           let review = HostingEvent(id: id, event: state?.lowercased() ?? "reviewed", actor: author?.login, at: submittedAt ?? createdAt, body: body ?? "", thread: nil,
-                                    subject: id, reactions: Group.reactions(reactionGroups), review: id, association: authorAssociation, bot: author?.__typename == "Bot")
+                                    subject: id, reactions: Group.reactions(reactionGroups), review: id, association: authorAssociation, bot: author?.isBot == true,
+                                    picture: author?.avatarUrl)
           // Each thread is one entry under the comment that opened it, with every reply in it, as GitHub's conversation shows it; a
           // reply sent with a later review stays in its thread.
           let lines = (comments?.nodes ?? []).compactMap(\.self).compactMap { comment -> HostingEvent? in
@@ -1018,7 +1030,7 @@ struct GitHubClient: HostingClient {
               return nil
             }
             let replies = thread?.comments.nodes.compactMap(\.self).map {
-              HostingComment(actor: $0.author?.login ?? "ghost", body: $0.body ?? "", at: $0.createdAt, bot: $0.author?.__typename == "Bot")
+              HostingComment(actor: $0.author?.login ?? "ghost", body: $0.body ?? "", at: $0.createdAt, bot: $0.author?.isBot == true, picture: $0.author?.avatarUrl)
             }
             return HostingEvent(id: comment.id, event: "review_comment", actor: comment.author?.login, at: submittedAt ?? createdAt, body: "",
                                 thread: HostingThread(path: comment.path, line: comment.line, resolved: thread?.isResolved ?? false, outdated: comment.outdated,

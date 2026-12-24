@@ -304,7 +304,7 @@ struct FindingSection: View, Equatable {
       + state.asked.enumerated().map { ThreadMessage(id: "\(finding.id)-asked-\($0.offset)", mine: true, text: $0.element, at: .now) }
     let replying = finding.replying == true || !state.asked.isEmpty
     if !messages.isEmpty || replying {
-      ThreadList(messages: messages, answerer: String(localized: "Reviewer"), replying: replying, macID: macID, workspaceID: workspaceID)
+      ThreadList(messages: messages, by: .reviewer, replying: replying, macID: macID, workspaceID: workspaceID)
     }
     if let failure = state.failure {
       Label { Text(failure) } icon: { DesignIcon("circle-alert", size: 16) }

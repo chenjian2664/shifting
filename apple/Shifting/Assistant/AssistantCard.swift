@@ -90,9 +90,7 @@ struct AssistantCard: View {
         .buttonStyle(PressedFade())
         .accessibilityHidden(true)
       }
-      Text(card.verdict).slateText(.muted).foregroundStyle(title == nil ? Slate.foreground : Slate.mutedForeground)
-        .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
+      CardWords(words: card.verdict, card: card, mac: item.mac.id, lines: typeSize.isAccessibilitySize ? 4 : 2, quiet: title != nil)
     }
     if card.command != nil || !card.facts.isEmpty {
       VStack(alignment: .leading, spacing: 12) {

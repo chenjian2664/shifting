@@ -102,7 +102,7 @@ struct MergeBlockedTests {
 
 @MainActor
 struct LinkedTasksTests {
-  /// The Developer is the task that opened the pull request, the Reviewer its review; open findings count, with "+" past a page.
+  /// The Dev agent is the task that opened the pull request, the Reviewer its review; open findings count, with "+" past a page.
   @Test func developerReviewerAndOpenFindings() throws {
     let pull = try #require(SampleData.pullRequests(now: .now).first { $0.number == 142 })
     let task = { (id: String, kind: TaskKind) in

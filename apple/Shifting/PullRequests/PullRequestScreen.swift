@@ -897,7 +897,7 @@ struct PullRequestScreen: View {
     }
   }
 
-  /// The Developer task that wrote this pull request and its Reviewer, from the Mac's task list and the review read.
+  /// The Dev agent's task that wrote this pull request and its Reviewer, from the Mac's task list and the review read.
   private func linked(_ head: String) -> LinkedTasks {
     let review: ReadPRReview? = if case let .pullRequestReview(value) = section(reviewQuery(head)) {
       value

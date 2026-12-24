@@ -15,12 +15,16 @@ import CryptoKit
 import SwiftUI
 
 /// The one avatar view: a repository owner's as a rounded square, or a person's (`login`) as a circle, as on the desktop. A
-/// colored initial tile shows while the image loads and stays if it never arrives, so the line never reflows. `repository` says
-/// which host the name belongs to; only GitHub.com names load an image.
+/// colored initial tile, or for a bot its face, shows while the image loads and stays if it never arrives, so the line never
+/// reflows. `repository` says which host the name belongs to; only GitHub.com names load an image.
 struct Avatar: View {
   @Environment(AppStore.self) private var store
   let repository: String
   var login: String?
+  /// It's a bot, for a login that lost its `[bot]`.
+  var bot = false
+  /// A bot's own picture, where the host gives it: its name leads to nobody, or to a stranger who has it too.
+  var picture: String?
   var size: CGFloat = 16
   @ScaledMetric private var scale: CGFloat = 1
   @State private var image: UIImage?
@@ -30,13 +34,16 @@ struct Avatar: View {
     let side = size * scale
     // Faces are all round, with one or two neutral letters until the image shows.
     let shape = Circle()
+    let bot = bot || name.lowercased().hasSuffix("[bot]")
     // Sample data never goes to the network.
-    let url = store.isPreview || !store.isOnGitHubCom(repository) ? nil : AvatarImages.url(name)
+    let url = store.isPreview || !store.isOnGitHubCom(repository) ? nil : bot ? picture.flatMap(URL.init) : AvatarImages.url(name)
     ZStack {
       shape.fill(Slate.muted)
       // Not under the image, which may be partly transparent.
       if let shown = image ?? url.flatMap(AvatarImages.cached) {
         Image(uiImage: shown).resizable().scaledToFill().clipShape(shape)
+      } else if bot {
+        BotFace(who: .bot, size: size)
       } else {
         Text(name.prefix(login != nil ? 2 : 1).uppercased())
           .font(.custom("Geist-Regular", fixedSize: side * 0.42)).foregroundStyle(Slate.foreground)
@@ -128,6 +135,88 @@ enum AvatarImages {
 
   static func file(_ url: URL) -> URL? {
     directory?.appending(path: SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined() + ".png")
+  }
+}
+
+/// A bot's face, as the desktop shows it: the same in light and dark. `agent` is the product behind it, whose mark goes on the
+/// corner.
+struct BotFace: View {
+  /// `bot` is any other: one on GitHub that has no picture of its own.
+  enum Who: String {
+    case assistant, dev, reviewer, automation, bot
+
+    var name: String {
+      switch self {
+      case .assistant: String(localized: "Assistant")
+      case .dev: String(localized: "Dev agent")
+      case .reviewer: String(localized: "Reviewer")
+      case .automation: String(localized: "Automation")
+      case .bot: String(localized: "Bot")
+      }
+    }
+  }
+
+  let who: Who
+  var size: CGFloat = 24
+  var agent: String?
+  @ScaledMetric private var scale: CGFloat = 1
+
+  var body: some View {
+    let side = size * scale
+    Image("Bot-\(who.rawValue)").resizable().frame(width: side, height: side).clipShape(Circle())
+      .overlay(alignment: .bottomTrailing) {
+        if let agent, AgentMark.brand(agent) != nil {
+          AgentMark(agent: agent, size: size * 0.36).padding(size * scale * 0.07).background(Slate.background, in: Circle())
+            .offset(x: side * 0.14, y: side * 0.07)
+        }
+      }
+      .accessibilityHidden(true)
+  }
+}
+
+/// What a bot says: its face, then its name over the words, if any follow here. At the largest sizes the words start under the
+/// face, as beside it they would wrap a letter at a time.
+struct Said<Words: View>: View {
+  let who: BotFace.Who
+  var agent: String?
+  @ViewBuilder let words: Words
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let name = Text(who.name).slateText(.ui.weight(.semibold)).foregroundStyle(Slate.foreground)
+      .accessibilityLabel(agent.map { "\(who.name), \($0)" } ?? who.name)
+    if typeSize.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: UnderWords.gap) {
+          BotFace(who: who, size: UnderWords.face, agent: agent)
+          name
+        }
+        words
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    } else {
+      HStack(alignment: Words.self == EmptyView.self ? .center : .top, spacing: UnderWords.gap) {
+        BotFace(who: who, size: UnderWords.face, agent: agent)
+        VStack(alignment: .leading, spacing: 2) {
+          name
+          words
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+  }
+}
+
+/// Lines a row up with a bot's words above it, where `on`.
+struct UnderWords: ViewModifier {
+  static let face: CGFloat = 28
+  static let gap: CGFloat = 10
+  var on = true
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric private var scale: CGFloat = 1
+
+  func body(content: Content) -> some View {
+    content.padding(.leading, on && !typeSize.isAccessibilitySize ? Self.face * scale + Self.gap : 0)
   }
 }
 

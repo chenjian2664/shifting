@@ -204,7 +204,8 @@ struct GitHubClientTests {
                                      "viewerCanResolve": false, "viewerCanUnresolve": true,
                                      "opening": {"nodes": [{"diffHunk": "@@ -9,2 +9,2 @@\\n keep\\n+let name = 1"}]},
                                      "comments": {"nodes": [{"id": "comment-1", "body": "Rename this", "createdAt": "2033-05-18T03:05:00Z", "author": {"login": "example-user"}},
-                                                            {"id": "comment-9", "body": "Renamed", "createdAt": null, "author": {"__typename": "Bot", "login": "helper-bot"}}]}},
+                                                            {"id": "comment-9", "body": "Renamed", "createdAt": null,
+                                                             "author": {"__typename": "Bot", "login": "helper-bot", "avatarUrl": "https://example.com/helper.png"}}]}},
                                     {"isResolved": false, "isOutdated": true, "path": "src/App.swift", "line": null, "originalLine": 7, "diffSide": "LEFT", "comments": {"nodes": [{"id": "comment-2"}]}}]},
         "timelineItems": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
           {"__typename": "IssueComment", "id": "issue-1", "url": "https://github.com/owner/repo/pull/41#issuecomment-7", "author": {"login": "author-user"},
@@ -218,7 +219,7 @@ struct GitHubClientTests {
            "state": "COMMENTED", "body": "", "comments": {"nodes": [{"id": "comment-3", "path": "README.md", "line": 2, "outdated": false, "body": "Typo", "author": null}]}},
           {"__typename": "ReviewRequestedEvent", "id": "request-1", "actor": {"login": "author-user"}, "createdAt": "2033-05-18T03:30:00Z", "requestedReviewer": {"slug": "reviewers"}},
           {"__typename": "MergedEvent", "id": "merged-1", "actor": {"login": "author-user"}, "createdAt": "2033-05-18T04:00:00Z"},
-          {"__typename": "PullRequestReview", "id": "review-3", "author": {"__typename": "Bot", "login": "helper-bot"}, "submittedAt": "2033-05-18T04:10:00Z",
+          {"__typename": "PullRequestReview", "id": "review-3", "author": {"__typename": "Bot", "login": "helper-bot", "avatarUrl": "https://example.com/helper.png"}, "submittedAt": "2033-05-18T04:10:00Z",
            "state": "COMMENTED", "body": "", "comments": {"nodes": [{"id": "comment-9", "path": "src/App.swift", "line": 10, "outdated": false, "body": "Renamed", "author": null}]}}]}}}}}
       """)
     }
@@ -239,6 +240,8 @@ struct GitHubClientTests {
     #expect(page.threads.first?.comments.map(\.actor) == ["example-user", "helper-bot"] && page.threads.first?.comments.last?.body == "Renamed")
     // A reply an app wrote is marked, so the page can keep its report compact.
     #expect(page.threads.first?.comments.map(\.bot) == [false, true])
+    // Its picture is where GitHub says, as somebody else may have its name.
+    #expect(page.threads.first?.comments.map(\.picture) == [nil, "https://example.com/helper.png"] && page.events.last?.picture == "https://example.com/helper.png")
     #expect(page.events[0].subject == "issue-1" && page.events[0].reactions == [HostingReaction(content: "THUMBS_UP", count: 2, mine: true)])
     // A comment keeps its own page, for Copy link and Open on GitHub.
     #expect(page.events[0].url == "https://github.com/owner/repo/pull/41#issuecomment-7" && page.events[1].url == nil)

@@ -124,7 +124,7 @@ struct CardThreadView: View {
     VStack(alignment: .leading, spacing: 16) {
       if asking || open {
         if !messages.isEmpty || replying {
-          ThreadList(messages: messages, answerer: String(localized: "Assistant"), replying: replying && asking, macID: mac.id, workspaceID: workspaceID)
+          ThreadList(messages: messages, by: .assistant, replying: replying && asking, macID: mac.id, workspaceID: workspaceID)
         }
       } else if !messages.isEmpty {
         Button { withAnimation(.easeOut(duration: 0.16)) { open = true } } label: {
@@ -141,14 +141,14 @@ struct CardThreadView: View {
       }
       if asking, memory.asking?.editing == true, let draftTo {
         // Editing the drafted reply: Send keeps the words on the card, and its option posts them.
-        InCardComposer(key: key, answerer: draftTo.ref, icon: draftTo.look.icon, subject: String(localized: "draft"), placeholder: String(localized: "Edit the reply…"),
-                       quick: [], typed: memory.asking?.typed)
+        InCardComposer(key: key, to: .item(draftTo), subject: String(localized: "draft"), placeholder: String(localized: "Edit the reply…"), quick: [],
+                       typed: memory.asking?.typed)
         { text in
           memory.drafts[key] = text
           withAnimation(.easeOut(duration: 0.2)) { memory.asking = nil }
         }
       } else if asking {
-        InCardComposer(key: key, answerer: String(localized: "Assistant"), subject: subject, placeholder: placeholder,
+        InCardComposer(key: key, to: .bot(.assistant), subject: subject, placeholder: placeholder,
                        quick: quick && !messages.contains(where: \.mine) ? [String(localized: "What’s this item?"), String(localized: "Why does it need me?"),
                                                                             String(localized: "Why do you recommend it?")] : [],
                        typed: memory.asking?.typed)
@@ -196,10 +196,10 @@ struct FindingThread: View {
     let replying = finding.replying || messages.last?.mine == true
     VStack(alignment: .leading, spacing: 16) {
       if !messages.isEmpty {
-        ThreadList(messages: messages, answerer: String(localized: "Reviewer"), replying: replying, macID: mac.id, workspaceID: card.subject.workspaceID)
+        ThreadList(messages: messages, by: .reviewer, replying: replying, macID: mac.id, workspaceID: card.subject.workspaceID)
       }
       if asking {
-        InCardComposer(key: pendingKey, answerer: String(localized: "Reviewer"), subject: [finding.label, finding.place].compactMap(\.self).joined(separator: " · "),
+        InCardComposer(key: pendingKey, to: .bot(.reviewer), subject: [finding.label, finding.place].compactMap(\.self).joined(separator: " · "),
                        placeholder: String(localized: "Ask the reviewer about this finding…"), quick: [], typed: nil)
         { text in
           memory.pendingAsks[pendingKey, default: []].append(HomeMemory.Pending(text: text, at: .now))
@@ -213,7 +213,8 @@ struct FindingThread: View {
 /// Messages as the design's thread: a face, the name and time, the words; then who is answering, with a spinner.
 struct ThreadList: View {
   let messages: [ThreadMessage]
-  let answerer: String
+  /// Who answers.
+  let by: BotFace.Who
   let replying: Bool
   /// Where the thread is, which says whose face the user's own messages show.
   let macID: UUID
@@ -226,11 +227,11 @@ struct ThreadList: View {
           if message.mine {
             ViewerFace(macID: macID, workspaceID: workspaceID)
           } else {
-            ThreadMark { DesignIcon("sparkles", size: 12).foregroundStyle(Slate.brandText) }
+            BotFace(who: by, size: 24).dynamicTypeSize(.large)
           }
           VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-              Text(message.mine ? String(localized: "You") : answerer).font(SlateText.ui.font).foregroundStyle(Slate.foreground)
+              Text(message.mine ? String(localized: "You") : by.name).font(SlateText.ui.font).foregroundStyle(Slate.foreground)
               Text(Feed.clock(message.at))
             }
             .slateCaption()
@@ -242,10 +243,11 @@ struct ThreadList: View {
       }
       if replying {
         HStack(spacing: 8) {
+          BotFace(who: by, size: 24).dynamicTypeSize(.large)
           Spinner(size: 16, icon: "loader-circle", color: Slate.mutedForeground)
-          Text("\(answerer) is replying…")
+          Text("\(by.name) is replying…")
         }
-        .slateText(.muted).foregroundStyle(Slate.mutedForeground).padding(.leading, 4).frame(minHeight: 24)
+        .slateText(.muted).foregroundStyle(Slate.mutedForeground).frame(minHeight: 24)
         .accessibilityElement(children: .combine)
       }
     }
@@ -261,31 +263,29 @@ private struct ViewerFace: View {
 
   var body: some View {
     if let viewer = store.viewer(macID: macID, workspaceID: workspaceID) {
-      // As wide as the answerer's mark at every text size, so the words line up.
+      // As wide as the answerer's face at every text size, so the words line up.
       Avatar(repository: viewer.repository, login: viewer.login, size: 24).dynamicTypeSize(.large)
     } else {
-      ThreadMark { Text("Y").slateText(.caption.weight(.regular)).foregroundStyle(Slate.foreground) }
+      Text("Y").slateText(.caption.weight(.regular)).foregroundStyle(Slate.foreground)
+        .frame(width: 24, height: 24).overlay { Circle().strokeBorder(Slate.border, lineWidth: 1) }
     }
   }
 }
 
-private struct ThreadMark<Mark: View>: View {
-  @ViewBuilder var mark: Mark
-
-  var body: some View {
-    mark.frame(width: 24, height: 24).overlay { Circle().strokeBorder(Slate.border, lineWidth: 1) }
-  }
-}
-
-/// The composer inside a card: "To ✦ Assistant · subject" with Leave, a pick's quick asks, the field and Send. Hold the field to
+/// The composer inside a card: "To Assistant · subject", with the bot's face, and Leave, a pick's quick asks, the field and Send. Hold the field to
 /// talk, as the bottom composer does.
 struct InCardComposer: View {
+  enum To {
+    case bot(BotFace.Who)
+    /// The item a drafted reply is posted on.
+    case item(HomeSubject)
+  }
+
   @Environment(HomeMemory.self) private var memory
   @Environment(Shell.self) private var shell
   @Environment(Talk.self) private var talk
   let key: String
-  let answerer: String
-  var icon = "sparkles"
+  let to: To
   let subject: String
   let placeholder: String
   let quick: [String]
@@ -302,11 +302,16 @@ struct InCardComposer: View {
       HStack(spacing: 4) {
         Text("To").foregroundStyle(Slate.mutedForeground).fixedSize()
         HStack(spacing: 4) {
-          DesignIcon(icon, size: 12)
-          Text(answerer).font(SlateText.caption.font)
+          switch to {
+          case let .bot(who):
+            BotFace(who: who, size: 16)
+            Text(who.name).font(SlateText.caption.font)
+          case let .item(item):
+            DesignIcon(item.look.icon, size: 12)
+            Text(item.ref).font(SlateText.caption.font)
+          }
         }
-        // The accent names AI; a drafted reply goes to a pull request.
-        .foregroundStyle(icon == "sparkles" ? Slate.brandText : Slate.foreground).fixedSize()
+        .foregroundStyle(Slate.foreground).fixedSize()
         Text("· \(subject)").foregroundStyle(Slate.mutedForeground).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
         Button("Leave") { withAnimation(.easeOut(duration: 0.2)) { memory.asking = nil } }.buttonStyle(SlateButtonStyle(kind: .ghost)).fixedSize()
       }

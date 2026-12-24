@@ -56,7 +56,8 @@ struct ConversationView: View {
           if read == nil, progress.unshown.isEmpty, let gap = feed.pageGap([address], mac: mac) {
             PageGapView(gap: gap, mac: mac, addresses: [address])
           }
-          ConversationColumn(items: items(read, progress: progress, labels: labels, feed: feed, mac: mac), bottom: ConversationColumn.end(chrome: chrome))
+          ConversationColumn(items: items(read, progress: progress, labels: labels, feed: feed, mac: mac), by: .assistant,
+                             bottom: ConversationColumn.end(chrome: chrome))
         }
         .padding(.horizontal, 16).padding(.top, 8)
       }
@@ -72,7 +73,7 @@ struct ConversationView: View {
     .safeAreaInset(edge: .top, spacing: 0) {
       ConversationHeader(back: String(localized: "Home"), title: title) {
         HStack(spacing: 4) {
-          DesignIcon("message-circle", size: 12)
+          BotFace(who: .assistant, size: 16)
           Text("Assistant")
         }
         .slateCaption()
@@ -143,7 +144,7 @@ struct ConversationView: View {
     }
   }
 
-  /// The chat as the conversation parts draw it: your bubbles, the Assistant's words unboxed, a meta line after each answer, its
+  /// The chat as the conversation parts draw it: your bubbles, the Assistant's words beside its face, a meta line after each answer, its
   /// receipts, and the task and pull request cards it posted.
   private func items(_ read: ReadMessages?, progress: ChatProgress, labels: [String: (icon: String, text: String)], feed: Feed, mac: MacBadge) -> [TalkItem] {
     var items: [TalkItem] = []

@@ -14,13 +14,13 @@
 import ShiftingSync
 import SwiftUI
 
-/// The tasks linked to a pull request, as the design's PR page shows them: the Developer task that wrote it, and the Reviewer,
+/// The tasks linked to a pull request, as the design's PR page shows them: the Dev agent's, which wrote it, and the Reviewer's,
 /// the Mac's private review of it.
 enum AgentRole: Hashable {
   case developer, reviewer
 }
 
-/// A pull request's linked tasks, found in the Mac's task list: its review by kind or by the review's task id, the Developer
+/// A pull request's linked tasks, found in the Mac's task list: its review by kind or by the review's task id, the Dev agent's
 /// task by the pull request it opened, or as a Cloud host names it, which may be another Mac's.
 struct LinkedTasks {
   var developer: TaskSummary?
@@ -50,7 +50,7 @@ struct LinkedTasks {
   }
 }
 
-/// The Developer and Reviewer rows of a pull request: the role and its state, with a slow dot while it runs, and how many
+/// The Dev agent and Reviewer rows of a pull request: its face, the name and its state, with a slow dot while it runs, and how many
 /// findings are open. Each opens its conversation in a sheet.
 struct LinkedTaskButtons: View {
   let linked: LinkedTasks
@@ -59,26 +59,24 @@ struct LinkedTaskButtons: View {
   var body: some View {
     SlateCard {
       if let developer = linked.developer {
-        row("Developer", icon: "code-xml", tint: Slate.foreground, state: TaskRow.look(developer.status).label, live: developer.status == .running, count: nil) {
-          open(.developer)
-        }
+        row(.dev, developer, state: TaskRow.look(developer.status).label, live: developer.status == .running, count: nil) { open(.developer) }
       }
-      if linked.reviewer != nil {
+      if let reviewer = linked.reviewer {
         let state = linked.reviewing ? String(localized: "Reviewing") : linked.findings > 0 ? String(localized: "Findings") : String(localized: "No findings")
         if linked.developer != nil {
           SlateDivider()
         }
-        row("Reviewer", icon: "sparkles", tint: Slate.brandText, state: state, live: linked.reviewing,
+        row(.reviewer, reviewer, state: state, live: linked.reviewing,
             count: linked.findings > 0 ? "\(linked.findings)\(linked.moreFindings ? "+" : "")" : nil) { open(.reviewer) }
       }
     }
   }
 
-  private func row(_ role: LocalizedStringKey, icon: String, tint: Color, state: String, live: Bool, count: String?, action: @escaping () -> Void) -> some View {
+  private func row(_ who: BotFace.Who, _ task: TaskSummary, state: String, live: Bool, count: String?, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      ListRow(icon: icon, tint: tint, tile: true, chevron: true) {
+      ListRow(face: BotFace(who: who, size: 32, agent: task.agent), chevron: true) {
         VStack(alignment: .leading, spacing: 0) {
-          Text(role)
+          Text(who.name)
           HStack(spacing: 6) {
             if live {
               PulsingDot(color: Slate.info)
@@ -110,7 +108,7 @@ struct PulsingDot: View {
 
 /// A linked task's conversation in a sheet over the pull request, without a scrim: half the screen or nearly all of it. It shows
 /// the task's state and Mac, what it is doing, its question to answer in place, its result and newest steps, with the task's own
-/// composer pinned below; a Developer | Reviewer switch when both exist.
+/// composer pinned below; a Dev agent | Reviewer switch when both exist.
 struct AgentSheet: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(AppStore.self) private var store
@@ -178,7 +176,7 @@ struct AgentSheet: View {
     .ignoresSafeArea(.container, edges: .bottom)
     .transition(.move(edge: .bottom))
     .accessibilityElement(children: .contain)
-    .accessibilityLabel(role == .reviewer ? "Reviewer conversation" : "Developer conversation")
+    .accessibilityLabel(role == .reviewer ? "Reviewer conversation" : "Dev agent conversation")
   }
 
   /// Which task shows, then the sheet's buttons; at the largest sizes the buttons take a row of their own above it.
@@ -204,14 +202,16 @@ struct AgentSheet: View {
 
   @ViewBuilder private var which: some View {
     if linked.developer != nil, linked.reviewer != nil {
-      FlowRow(spacing: 8, lineSpacing: 8) {
-        segment("Developer", .developer)
-        segment("Reviewer", .reviewer)
+      FlowRow(spacing: 4, lineSpacing: 8) {
+        segment(.dev, .developer)
+        segment(.reviewer, .reviewer)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     } else {
-      HStack(alignment: .firstTextBaseline, spacing: 4) {
-        Text(role == .reviewer ? "Reviewer" : "Developer").foregroundStyle(Slate.foreground)
+      let who = role == .reviewer ? BotFace.Who.reviewer : .dev
+      HStack(spacing: 4) {
+        BotFace(who: who, size: 20).padding(.trailing, 4)
+        Text(who.name).foregroundStyle(Slate.foreground)
         Text(verbatim: "#\(request.number)").foregroundStyle(Slate.mutedForeground)
       }
       .slateText(.ui)
@@ -229,11 +229,17 @@ struct AgentSheet: View {
     SlateIconButton(icon: "x", size: 16, label: String(localized: "Close")) { withAnimation(.easeOut(duration: 0.24)) { show(nil) } }
   }
 
-  private func segment(_ title: LocalizedStringKey, _ value: AgentRole) -> some View {
+  private func segment(_ who: BotFace.Who, _ value: AgentRole) -> some View {
     let on = role == value
-    return Button(title) { show(value) }
-      .buttonStyle(SlateButtonStyle(kind: on ? .secondary : .ghost)).fixedSize()
-      .accessibilityAddTraits(on ? .isSelected : [])
+    return Button { show(value) } label: {
+      HStack(spacing: 6) {
+        BotFace(who: who, size: 16)
+        Text(who.name)
+      }
+    }
+    // The wide style's slim sides keep both on one line of the narrowest iPhone.
+    .buttonStyle(SlateButtonStyle(kind: on ? .secondary : .ghost, wide: true)).fixedSize()
+    .accessibilityAddTraits(on ? .isSelected : [])
   }
 
   /// Another role, or none, which closes the sheet; it fades away over a moment, so what is said here ends first.

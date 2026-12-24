@@ -175,8 +175,9 @@ struct ReadPREvent: Decodable, Equatable, Sendable {
   var review: String?
   /// Read from the host on this iPhone only: GitHub's word for the author's place in the repository.
   var association: String?
-  /// Read from the host on this iPhone only: written by an app's account.
+  /// Read from the host on this iPhone only: written by an app's account, and that app's picture.
   var bot: Bool?
+  var picture: String?
   /// Read from the host on this iPhone only: the comment's own page, for Copy link and Open on GitHub.
   var url: String?
 
@@ -245,8 +246,9 @@ struct ReadPRComment: Decodable, Equatable, Sendable {
   let at: Int64?
   let body: String
   let truncated: Bool
-  /// Read from GitHub on this iPhone only: written by an app's account.
+  /// Read from GitHub on this iPhone only: written by an app's account, and that app's picture.
   var bot: Bool?
+  var picture: String?
 
   fileprivate func validate() throws {
     try ReadBounds.optionalPositive(id)

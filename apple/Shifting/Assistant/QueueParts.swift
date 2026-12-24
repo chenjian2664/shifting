@@ -91,6 +91,13 @@ extension HomeCard.Kind {
   }
 }
 
+extension HomeCard {
+  /// Whose card it is, on a card of one of the Mac's tasks or reviews.
+  var agent: BotFace.Who? {
+    reviewID != nil ? .reviewer : taskID != nil ? .dev : nil
+  }
+}
+
 extension HomePick.Reason {
   var label: String {
     switch self {

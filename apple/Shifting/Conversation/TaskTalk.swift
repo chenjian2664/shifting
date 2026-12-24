@@ -14,10 +14,14 @@
 import Foundation
 
 /// A task's conversation as the design lays it out, worked out from the Mac's reads before any view draws it: each turn's request,
-/// its steps (rows while it runs or after it failed, one summary line once it finished), the final message, the meta line, and the one
-/// thing it delivered.
+/// the agent, its steps (rows while it runs or after it failed, one summary line once it finished), the final message, the meta
+/// line, and the one thing it delivered.
 enum TalkPiece: Equatable {
   case bubble(text: String, generated: String?)
+  /// What an automation asked for by itself.
+  case automation(String)
+  /// The agent, whose work and words follow.
+  case agent(turnID: String)
   case steps(turnID: String, [ReadTaskStepRow])
   case summary(turnID: String, text: String, tone: Tone)
   case reply(turnID: String, markdown: String)
@@ -36,11 +40,8 @@ enum TalkPiece: Equatable {
   /// The pieces of these turns, oldest first. `result` is the task's latest result, whose turn carries the pull request it opened.
   static func of(_ turns: [ReadTaskTurn], result: ReadTaskLatestResult?) -> [TalkPiece] {
     turns.flatMap { turn -> [TalkPiece] in
+      let request = turn.request.map { asked($0.text, label: $0.label) }
       var pieces: [TalkPiece] = []
-      if let request = turn.request {
-        pieces.append(request.label.map { .bubble(text: "\($0.action) · \($0.topic)", generated: generatedIcon($0.action)) }
-          ?? .bubble(text: request.text, generated: nil))
-      }
       switch turn.state {
       // A running turn's newest steps show what it does now; a failed one's say where it failed. An older Mac sends more.
       case .running, .failed:
@@ -80,7 +81,7 @@ enum TalkPiece: Equatable {
           pieces.append(.files(turnID: turn.turnID, turn.files, count: turn.fileCount))
         }
       }
-      return pieces
+      return [request, pieces.isEmpty ? nil : .agent(turnID: turn.turnID)].compactMap(\.self) + pieces
     }
   }
 
@@ -101,9 +102,22 @@ enum TalkPiece: Equatable {
     count == 1 ? String(localized: "1 step") : String(localized: "\(count) steps")
   }
 
+  /// A turn's request: the user's own words, or the Mac's label for one it made, for the user or by an automation.
+  private static func asked(_ text: String, label: ReadTaskOriginalRequest.Label?) -> TalkPiece {
+    guard let label else { return .bubble(text: text, generated: nil) }
+    let words = "\(label.action) · \(label.topic)"
+    return automations.contains(label.action) ? .automation(words) : .bubble(text: words, generated: generatedIcon(label.action))
+  }
+
+  /// What the Mac's automations ask an agent for with no word from the user, by the names its labels give them.
+  static let automations: Set<String> = ["Auto commit", "Check for private information", "Fix CI"]
+
   /// The accent icon for a request the Mac generated: a merge for a conflict fix, an eye for a review.
   static func generatedIcon(_ action: String) -> String {
     let lowered = action.lowercased()
+    if lowered.contains("pull request"), !lowered.contains("review") {
+      return "git-pull-request"
+    }
     if lowered.contains("conflict") || lowered.contains("rebase") {
       return "git-merge"
     }
@@ -117,15 +131,16 @@ enum TalkPiece: Equatable {
   static func fallback(_ detail: ReadTaskDetail) -> [TalkPiece] {
     var pieces: [TalkPiece] = []
     if let original = detail.originalRequest {
-      pieces.append(original.label.map { .bubble(text: "\($0.action) · \($0.topic)", generated: generatedIcon($0.action)) }
-        ?? .bubble(text: original.text, generated: nil))
+      pieces.append(asked(original.text, label: original.label))
     }
     if let turn = detail.currentTurn, let activity = turn.activity, !activity.isEmpty {
+      pieces.append(.agent(turnID: turn.turnID))
       pieces.append(.steps(turnID: turn.turnID, activity.prefix(newestSteps).reversed().enumerated().map { index, step in
         ReadTaskStepRow(id: Int64(index + 1), kind: step.rowKind, tool: nil, target: step.target, state: step.state.rowState, at: step.at, durationMs: nil,
                         added: nil, removed: nil)
       }))
     } else if let result = detail.latestResult, !result.text.isEmpty {
+      pieces.append(.agent(turnID: result.turnID ?? "result"))
       pieces.append(.reply(turnID: result.turnID ?? "result", markdown: result.text))
       if let pull = result.pullRequest {
         pieces.append(.pullRequest(turnID: result.turnID ?? "result", pull))

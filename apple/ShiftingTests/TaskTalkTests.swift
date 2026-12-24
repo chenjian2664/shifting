@@ -49,6 +49,7 @@ struct TaskTalkTests {
     let pieces = TalkPiece.of(turns.turns, result: nil)
     #expect(pieces == [
       .bubble(text: "Parallelize manifest reads.", generated: nil),
+      .agent(turnID: first),
       .summary(turnID: first, text: "Completed · 3 steps · 2 files changed", tone: .done),
       .reply(turnID: first, markdown: "Reads now run in parallel."),
       .meta(turnID: first, text: "4 min 12 s · 3 steps"),
@@ -60,7 +61,7 @@ struct TaskTalkTests {
   @Test(arguments: ["running", "failed"])
   func aRunningOrFailedTurnShowsItsNewestSteps(state: String) throws {
     let turns = try decode([turn(first, state: state, steps: (1 ... 20).map { step($0, "read") }, answer: nil, seconds: 64, stepCount: 34)])
-    guard case let .steps(_, steps) = TalkPiece.of(turns.turns, result: nil)[1] else { Issue.record("Expected steps"); return }
+    guard case let .steps(_, steps) = TalkPiece.of(turns.turns, result: nil)[2] else { Issue.record("Expected steps"); return }
     #expect(steps.map(\.id) == Array(11 ... 20) && steps.count == TalkPiece.newestSteps)
   }
 
@@ -84,9 +85,11 @@ struct TaskTalkTests {
                             turn(second, state: "stopped", steps: [], answer: nil, seconds: 30, files: files, stepCount: 2)])
     #expect(TalkPiece.of(turns.turns, result: nil) == [
       .bubble(text: "Parallelize manifest reads.", generated: nil),
+      .agent(turnID: first),
       .summary(turnID: first, text: "Completed · 34 steps", tone: .done),
       .meta(turnID: first, text: "4 min 12 s · 34 steps"),
       .bubble(text: "Parallelize manifest reads.", generated: nil),
+      .agent(turnID: second),
       .summary(turnID: second, text: "Stopped · 2 steps · 1 file changed", tone: .stopped),
       .quiet(icon: "circle-stop", text: "Stopped by you · \(Feed.clock(Date(milliseconds: 1_030_000)))"),
     ])
@@ -105,7 +108,7 @@ struct TaskTalkTests {
     let turns = try decode([turn(first, state: "running", steps: [step(1, "read"), step(2, "run", state: "running")], answer: nil,
                                  files: [["path": "src/CatalogCache.java", "added": 7, "removed": 3]])])
     let pieces = TalkPiece.of(turns.turns, result: nil)
-    #expect(pieces == [.bubble(text: "Parallelize manifest reads.", generated: nil), .steps(turnID: first, turns.turns[0].steps)])
+    #expect(pieces == [.bubble(text: "Parallelize manifest reads.", generated: nil), .agent(turnID: first), .steps(turnID: first, turns.turns[0].steps)])
   }
 
   @Test func aFailedTurnKeepsItsRowsAndAStoppedOneSaysSoQuietly() throws {
@@ -115,10 +118,12 @@ struct TaskTalkTests {
     let pieces = TalkPiece.of(turns.turns, result: nil)
     #expect(pieces == [
       .bubble(text: "Parallelize manifest reads.", generated: nil),
+      .agent(turnID: first),
       .steps(turnID: first, turns.turns[0].steps),
       .reply(turnID: first, markdown: "Reads now run in parallel."),
       .meta(turnID: first, text: "1 min 04 s · 1 step"),
       .bubble(text: "Parallelize manifest reads.", generated: nil),
+      .agent(turnID: second),
       .summary(turnID: second, text: "Stopped · 2 steps · 1 file changed", tone: .stopped),
       .quiet(icon: "circle-stop", text: "Stopped by you · \(Feed.clock(Date(milliseconds: 1_030_000)))"),
     ])
@@ -145,6 +150,15 @@ struct TaskTalkTests {
     let turns = try decode([value])
     #expect(TalkPiece.of(turns.turns, result: nil).first == .bubble(text: "Fix conflicts · owner/repo#12 · onto main", generated: "git-merge"))
     #expect(TalkPiece.generatedIcon("Review pull request") == "eye")
+    #expect(TalkPiece.generatedIcon("Publish to a pull request") == "git-pull-request")
+  }
+
+  /// What an automation asked for has its name, not a place among the user's own words.
+  @Test(arguments: ["Auto commit", "Check for private information", "Fix CI"])
+  func anAutomationAsksInItsOwnName(action: String) throws {
+    var value = turn(first, state: "running", steps: [], answer: nil, seconds: 1)
+    value["request"] = ["text": "Commit this task's changes.", "label": ["action": action, "topic": "Working changes"]]
+    #expect(try TalkPiece.of(decode([value]).turns, result: nil) == [.automation("\(action) · Working changes")])
   }
 
   @Test func turnsAreBoundedAndTheirCountsNeverFallBelowTheRows() throws {

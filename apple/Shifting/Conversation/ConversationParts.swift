@@ -338,7 +338,7 @@ struct TurnSummary: View {
   }
 }
 
-/// The agent's or the Assistant's words on the page, with no box: Markdown, code blocks that scroll inside themselves.
+/// The agent's or the Assistant's words, with no box: Markdown, code blocks that scroll inside themselves.
 struct ReplyText: View {
   let markdown: String
 
