@@ -11,8 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FindResult } from './types';
 
 const NO_MATCHES: FindResult = { activeMatchOrdinal: 0, matches: 0 };
@@ -53,6 +54,13 @@ export default function FindBar({ browserTabId, openRequest = 0, shortcutHere }:
   const [searched, setSearched] = useState('');
   const [result, setResult] = useState(NO_MATCHES);
   const inputRef = useRef<HTMLInputElement>(null);
+  /** What in the app had the keyboard when the bar opened; a web page has its own. */
+  const opener = useRef<Element | null>(null);
+  const show = useCallback(() => {
+    if (inputRef.current === null && browserTabId === undefined) opener.current = document.activeElement;
+    setOpen(true);
+    inputRef.current?.select();
+  }, [browserTabId]);
 
   // Searching runs only on Enter or an arrow, never per keystroke: scanning a
   // large diff blocks the renderer long enough to stall typing.
@@ -76,7 +84,17 @@ export default function FindBar({ browserTabId, openRequest = 0, shortcutHere }:
     setSearched('');
     setResult(NO_MATCHES);
     setOpen(false);
+    // It goes back where it was, without a scroll away from what was found. A search has taken it from the bar.
+    const at = document.activeElement;
+    if ((at === document.body || at?.closest('.find-bar') != null) && opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
   };
+
+  // Over the app Escape belongs to what opened last, so the bar goes before the card under it. Over a web page it has to hear the key first.
+  const dismiss = usePopoverDismiss(event => {
+    if (event.type === 'pointerdown') return false;
+    close();
+    return true;
+  });
 
   useEffect(() => window.bridge.onFindResult(next => {
     if (next.tabId === browserTabId) setResult(next);
@@ -85,11 +103,9 @@ export default function FindBar({ browserTabId, openRequest = 0, shortcutHere }:
   useEffect(() => {
     if (browserTabId === undefined) return;
     return window.bridge.onInAppBrowserFind(id => {
-      if (id !== browserTabId) return;
-      setOpen(true);
-      inputRef.current?.select();
+      if (id === browserTabId) show();
     });
-  }, [browserTabId]);
+  }, [browserTabId, show]);
 
   // Stepping is driven from the window, not the input: each search moves the
   // page selection and blurs the bar, and refocusing it would re-anchor the
@@ -102,13 +118,11 @@ export default function FindBar({ browserTabId, openRequest = 0, shortcutHere }:
       // The code editor searches its own document, because find-in-page only sees the lines it has rendered.
       if (isFindShortcut(event) && !event.defaultPrevented && (shortcutHereNow.current?.() ?? true)) {
         event.preventDefault();
-        setOpen(true);
-        inputRef.current?.select();
+        show();
         return;
       }
-      if (!open || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+      if (!open || event.key !== 'Enter' && (event.key !== 'Escape' || browserTabId === undefined)) return;
       if (editingElsewhere(event.target, inputRef.current)) return;
-      // The zoomed pull-request pane exits on any Escape it still sees.
       event.preventDefault();
       if (event.key === 'Escape') close();
       else search(!event.shiftKey);
@@ -124,10 +138,8 @@ export default function FindBar({ browserTabId, openRequest = 0, shortcutHere }:
   }, [open]);
 
   useEffect(() => {
-    if (openRequest === 0) return;
-    setOpen(true);
-    inputRef.current?.select();
-  }, [openRequest]);
+    if (openRequest !== 0) show();
+  }, [openRequest, show]);
 
   useEffect(() => () => {
     void window.bridge.stopFindInPage(browserTabId);
@@ -137,7 +149,7 @@ export default function FindBar({ browserTabId, openRequest = 0, shortcutHere }:
   if (!open) return null;
 
   return (
-    <div className="find-bar" role="search">
+    <div ref={browserTabId === undefined ? dismiss : undefined} className="find-bar" role="search">
       <input
         ref={inputRef}
         className="find-bar__input"

@@ -917,8 +917,10 @@ samp {
   /* Above the zoomed pull-request pane (70) and the Home overlays (110),
      below modals (200), which trap focus and should cover the bar. */
   z-index: 150;
-  top: var(--space-2-5);
-  right: var(--space-4);
+  /* Under the window's row, whose buttons and Ask bar stay in reach, and on the app's side of a page beside it. */
+  top: calc(var(--window-row-height) + var(--space-2));
+  right: calc(var(--page-beside-width, 0px) + var(--space-4));
+  animation: appear var(--fade-out);
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -928,6 +930,9 @@ samp {
   padding: var(--space-1) var(--space-1-5);
   box-shadow: var(--shadow-lg);
 }
+
+/* On a card, under the card's own row. */
+.zoom-layer:not([data-kept]):has(.zoom-card:not(.is-full)) ~ .find-bar { top: calc(max(5vh, var(--window-row-height)) + var(--window-row-height) + var(--space-2)); }
 
 .find-bar__input {
   width: 190px;

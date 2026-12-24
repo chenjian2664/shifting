@@ -75,7 +75,7 @@ export function usePopoverDismiss<T extends HTMLElement = HTMLDivElement>(onClos
       // The button that says it has this open closes it with the click that follows.
       if (inside || button?.ariaExpanded === 'true' && button.contains(target)) return;
       // One press closes one thing: a menu open in a box goes first and alone. One that hangs from a row of another menu goes with that menu, and
-      // one that says nothing with `data-soft` stays.
+      // one that says nothing with `data-soft`, such as Find in page, stays.
       if (host.dataset.soft === 'popover' && over.some(each => each.dataset.soft !== undefined && (host.contains(each) || host.contains(openers.get(each) ?? null)))) return;
       const stays = latest.current(event) === false;
       // What dims the page around a card says so with `data-dismiss`, and closes the card with the next press.

@@ -340,6 +340,13 @@ export async function run(): Promise<ScenarioResult[]> {
         await press(beside);
         assert(document.querySelector('.test-card:not([data-leaving])') === null, 'and the box with the next press');
       }
+      await press(named('Card')); await until(() => document.querySelector('.test-card') !== null, 'A box is open');
+      element('.test-card > button').focus();
+      await key('f', 'meta'); await until(() => document.querySelector('.find-bar') !== null, 'and Find in page, asked for from in it');
+      await press(beside);
+      assert(document.querySelector('.test-card:not([data-leaving])') === null && document.querySelector('.find-bar') !== null, 'Find stays, and the box goes all the same');
+      await key('Escape');
+      heard.length = 0;
     }],
     ['a press beside the card it is in', async () => {
       const scrim = element('.test-scrim');

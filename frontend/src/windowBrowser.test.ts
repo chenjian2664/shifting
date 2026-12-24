@@ -39,4 +39,9 @@ testBrowserScenarios([{
   expected: 6,
   timeout: 90_000,
   fixture: { prefix: 'shifting-cards-', entry: 'src/fixtures/cardsBrowser.tsx', global: 'Cards', styles: true, width: 1460, height: 900, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
+}, {
+  name: 'keeps Find in page and what it hangs over in reach',
+  expected: 3,
+  timeout: 60_000,
+  fixture: { prefix: 'shifting-find-bar-', entry: 'src/fixtures/findBarBrowser.tsx', global: 'FindBarTests', styles: true, width: 1460, height: 900, setup: SETUP, timeoutMs: 40_000 },
 }]);
