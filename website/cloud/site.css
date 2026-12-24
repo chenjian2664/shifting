@@ -1,65 +1,5 @@
 /* Licensed under the Apache License, Version 2.0. See the repository LICENSE. */
-/* The Cloud's own pages: their own layout, in style.css's colors, type and accent. They load nothing from outside this folder. */
-@font-face {
-  font-family: "Geist";
-  src: url("geist.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Geist Mono";
-  src: url("geist-mono.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
-:root {
-  color-scheme: dark;
-  --paper: oklch(0.155 0.03 277);
-  --raised: oklch(0.2 0.04 277);
-  --line: oklch(1 0 0 / 12%);
-  --ink: oklch(0.97 0 0);
-  --muted: oklch(0.72 0.02 277);
-  --accent: oklch(0.56 0.21 277);
-  --accent-text: oklch(0.78 0.12 277);
-  --glow: oklch(0.6 0.21 277 / 28%);
-  --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-* {
-  box-sizing: border-box;
-}
-html {
-  scroll-behavior: smooth;
-}
-/* The hero's glow reaches past the page's edge. */
-html,
-body {
-  overflow-x: clip;
-}
-body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font:
-    1rem/1.5rem "Geist",
-    -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-a {
-  color: inherit;
-  text-decoration: none;
-}
-a:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 4px;
-}
-h1,
-h2,
-h3,
-p {
-  margin: 0;
-}
+/* The overview's and the docs' own layout, on top of cloud.css. */
 .skip {
   position: fixed;
   top: -100px;
@@ -71,74 +11,12 @@ p {
 .skip:focus {
   top: 12px;
 }
-.wrap {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 0 32px;
-}
-.head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 24px;
-  padding: 20px 0;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 600;
-}
-.brand small,
-.eyebrow {
-  font: 500 0.75rem/1rem var(--mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--accent-text);
-}
-.nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
-  font-size: 0.875rem;
-  color: var(--muted);
-}
-.nav a:hover,
-.nav [aria-current="page"],
-.foot a:hover,
-.link:hover {
-  color: var(--ink);
-}
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 40px;
-  padding: 0 20px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: oklch(1 0 0 / 4%);
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.btn.primary {
-  border-color: transparent;
-  background: var(--accent);
-  box-shadow: 0 8px 24px -8px var(--glow);
-}
-.btn:disabled {
-  opacity: 0.5;
-}
 .link {
   font-size: 0.875rem;
 }
 .d-xl {
-  font-size: clamp(40px, 6vw, 64px);
-  line-height: 1;
+  font-size: clamp(38px, 5vw, 52px);
+  line-height: 1.04;
   font-weight: 600;
   letter-spacing: -0.035em;
 }
@@ -149,68 +27,66 @@ p {
   letter-spacing: -0.03em;
   text-wrap: balance;
 }
-.lead {
-  max-width: 460px;
-  font-size: 1.125rem;
-  line-height: 1.75rem;
-}
-.lead,
-.muted {
-  color: var(--muted);
-}
 .small {
   font-size: 0.875rem;
   line-height: 1.25rem;
 }
-/* The hero: words beside the iPhone, the accent's glow behind them. */
+/* The hero: words beside Chats on the Mac with the iPhone before it, the accent's glow behind them. */
 .hero {
   position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 48px;
-  padding: 80px 0 96px;
-}
-.hero::before {
-  content: "";
-  position: absolute;
-  inset: -40px -10% auto auto;
-  width: 70%;
-  height: 520px;
-  background: radial-gradient(closest-side, var(--glow), transparent);
-  pointer-events: none;
+  gap: 40px;
+  padding: 48px 0 104px;
 }
 .hero-copy {
   position: relative;
-  flex: 1 1 440px;
+  flex: 1 1 420px;
   display: flex;
   flex-direction: column;
   gap: 24px;
 }
-.hero-shot {
-  position: relative;
-  flex: 0 1 340px;
-  width: 300px;
-  margin: 0 auto;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 28px;
-  background: var(--raised);
-  box-shadow: 0 30px 80px -30px oklch(0 0 0 / 70%);
+/* Shifting is for the Mac, so nobody gets it on a phone or a tablet. */
+@media (hover: none) {
+  .for-mac {
+    display: none;
+  }
 }
-.hero-shot img {
+.hero-copy .lead {
+  max-width: 420px;
+  text-wrap: balance;
+}
+.shots {
+  position: relative;
+  flex: 0 1 580px;
+}
+.shots img {
   display: block;
   width: 100%;
-  height: 560px;
+  height: auto;
+}
+.shots > img {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 30px 80px -30px oklch(0 0 0 / 70%);
+}
+.shots .iphone {
+  position: absolute;
+  left: -36px;
+  bottom: -88px;
+  width: 25.5%;
+  padding: 5px;
+  border: 1px solid oklch(1 0 0 / 18%);
+  border-radius: 24px;
+  background: var(--raised);
+  box-shadow: 0 24px 60px -20px oklch(0 0 0 / 80%);
+}
+.shots .iphone img {
+  aspect-ratio: 136 / 288;
   object-fit: cover;
   object-position: top;
-  border-radius: 20px;
-}
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
+  border-radius: 19px;
 }
 .band {
   padding: 96px 0;
@@ -221,6 +97,60 @@ p {
   flex-direction: column;
   gap: 12px;
   margin-bottom: 40px;
+}
+.band.near {
+  padding: 56px 0;
+}
+.near .band-head {
+  margin-bottom: 28px;
+}
+.near .d-md {
+  font-size: clamp(28px, 3.6vw, 34px);
+}
+/* What the service adds, beside plain Shifting. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 24px;
+}
+.pair .on {
+  border-color: var(--accent);
+}
+.pair .card h3 {
+  font-size: 1.25rem;
+}
+.pair ul {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pair li {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 12px;
+  color: oklch(0.86 0.01 277);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+.pair svg {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+.tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
 }
 .grid3,
 .grid2 {
@@ -261,9 +191,6 @@ p {
   color: var(--muted);
   font-size: 0.875rem;
   line-height: 1.25rem;
-}
-.plan {
-  max-width: 460px;
 }
 /* The way of a message: three places with the two ways between them. On a phone they stack. */
 .flow {
@@ -412,6 +339,8 @@ p {
 .tile svg {
   width: 18px;
   height: 18px;
+}
+:is(.btn, .pair, .tile) svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -439,9 +368,6 @@ p {
 }
 .foot > :last-child {
   margin-left: auto;
-}
-.nav .out {
-  color: var(--accent-text);
 }
 .wip {
   font: 500 0.75rem/1rem var(--mono);
@@ -605,8 +531,18 @@ p {
   }
 }
 @media (max-width: 760px) {
-  .wrap {
-    padding: 0 20px;
+  /* There's room for one of the two, and the first page has the other. */
+  .enter a + .btn {
+    display: none;
+  }
+  .shots {
+    width: calc(100% - 20px);
+    margin: 0 0 88px 20px;
+  }
+  .shots .iphone {
+    left: -20px;
+    width: 31%;
+    border-radius: 18px;
   }
   .docs {
     display: block;

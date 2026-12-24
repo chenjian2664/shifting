@@ -33,20 +33,22 @@ type scale with its paired line heights, and spacing uses 0, 2, 4, 8, 12, 16,
 which keeps the fade and drops the movement under reduced motion. Labels use
 sentence case.
 
-The Cloud's pages, in `cloud/`, are a site of their own: the overview, the
-docs that say what's different from Shifting and what the service promises,
-and what it keeps about people. Shifting's pages describe Shifting alone and
-only link there; whatever is true only of the service belongs in `cloud/`. The
-folder brings its own styles, fonts and pictures and loads nothing from
-outside, so it can be served anywhere by itself, and its links to Shifting's
-pages are whole addresses. The site also answers at `cloud.html`, which only
-leads into the folder. A part people can't use yet says "Work in progress",
-and a promise names what it covers: what runs on our computers, we can read.
-Its layout is `cloud.css`, with `style.css`'s colors, type and accent, labels
-in capitals, and the iPhone screenshot in a phone frame. The drawing of how a
-message travels is plain HTML and CSS, so its words stay text and it stacks in
-a narrow window. Until the service opens, its sign-up button is off and it
-shows no price.
+The Cloud's pages, in [`cloud/`](cloud/), are a site of their own: the overview,
+the docs that say what's different from Shifting and what the service promises,
+and what it keeps about people. The service's server has them at the root of its
+address, and this site doesn't publish them: its `cloud.html` only says that the
+service is coming. Shifting's pages describe Shifting alone; whatever is true
+only of the service belongs in `cloud/`. The folder brings its own styles, fonts
+and pictures and loads nothing from outside, and its links to Shifting's pages
+are whole addresses. A part people can't use yet says "Work in progress", and a
+promise names what it covers: what runs on our computers, we can read.
+
+People register and sign in on the server's own pages, `/register` and
+`/sign-in`. It draws them with `cloud.css`, so that file has what all pages share
+and theirs, and nothing else; the overview's and the docs' own layout is
+`site.css`. Both use `style.css`'s colors, type and accent, labels in capitals,
+and the iPhone screenshot in a phone frame. The drawing of how a message travels
+is plain HTML and CSS, so its words stay text and it stacks in a narrow window.
 
 ## Publish with GitHub Pages
 
@@ -68,7 +70,7 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory website/dist
 ```
 
 Open `http://127.0.0.1:4173/`. Check the landing page, Docs index, eight topic
-guides, design page, the design paper and its Save as PDF print layout, the Cloud's three pages, and `404.html`; also check navigation,
+guides, design page, the design paper and its Save as PDF print layout, `cloud.html`, and `404.html`; also check navigation,
 topic links, section reveals, the still cursor under reduced motion, and
 narrow layouts after edits. GitHub Pages serves `404.html` for missing pages;
 its relative links resolve for missing top-level pages only. The user guide lives in [`documentation.md`](documentation.md) and

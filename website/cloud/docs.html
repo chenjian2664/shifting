@@ -3,11 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="What changes in Shifting when you sign in to Shifting Cloud, what we promise, and how to start." />
+    <meta name="description" content="What changes in Shifting when you turn on Shifting Cloud, what we promise, and how to start." />
     <meta name="theme-color" content="#090b19" />
     <title>What’s different, and what we promise — Shifting Cloud</title>
     <link rel="icon" href="logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="cloud.css" />
+    <link rel="stylesheet" href="site.css" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -19,9 +20,9 @@
         <nav class="nav" aria-label="Main navigation">
           <a href="index.html">Overview</a
           ><a href="docs.html" aria-current="page">Docs</a
-          ><a href="privacy.html">Privacy</a
-          ><a class="out" href="https://shifting-labs.github.io/shifting/documentation.html">Shifting’s docs ↗</a>
+          ><a href="privacy.html">Privacy</a>
         </nav>
+        <div class="enter"><a href="/sign-in">Sign in</a><a class="btn primary sm" href="/register">Create account</a></div>
       </header>
       <main id="main" class="docs">
         <nav class="contents" aria-label="On this page">
@@ -31,9 +32,9 @@
         <article class="article">
           <h1>What’s different, and what we promise</h1>
           <p class="lead">
-            Shifting works without us, and nothing in it needs an account. If you sign in, your iPhone and your Macs
-            reach each other faster, you can chat with people, and your agents can run on our computers, which is still
-            work in progress. This page says what changes then.
+            Shifting works without us, and nothing in it needs an account. If you turn on Shifting Cloud, your iPhone and
+            your Macs reach each other faster, you can chat with people, and your agents can run on our computers, which
+            is still work in progress. This page says what changes then.
           </p>
           <section id="different">
             <h2>What’s different</h2>
@@ -56,12 +57,12 @@
                 <tr>
                   <th scope="row">Chat with people</th>
                   <td data-on="Shifting">No</td>
-                  <td data-on="With Shifting Cloud">Yes, with pictures and files, if you turn it on</td>
+                  <td data-on="With Shifting Cloud">Yes, with pictures and files</td>
                 </tr>
                 <tr>
                   <th scope="row">A memo for yourself</th>
                   <td data-on="Shifting">No</td>
-                  <td data-on="With Shifting Cloud">Yes, with chat: notes, pictures and files on all your devices, which only they can open</td>
+                  <td data-on="With Shifting Cloud">Yes: notes, pictures and files on all your devices, which only they can open</td>
                 </tr>
                 <tr>
                   <th scope="row">Where your agents run</th>
@@ -91,7 +92,7 @@
                 <tr>
                   <th scope="row">Price</th>
                   <td data-on="Shifting">Free</td>
-                  <td data-on="With Shifting Cloud">Free while it’s a test</td>
+                  <td data-on="With Shifting Cloud">Free while it’s by invite</td>
                 </tr>
               </tbody>
             </table>
@@ -173,8 +174,8 @@
                 us, wait until we’re back.
               </li>
               <li>
-                <b>A chat can get lost.</b> While this is a test we keep no second copy. If our machine breaks, the chats
-                and memos on it are gone.
+                <b>A chat can get lost.</b> We keep no second copy yet. If our machine breaks, the chats and memos on it are
+                gone.
               </li>
               <li>
                 <b>A memo needs one of your devices.</b> If you lose all of them, nobody can open it again, not even you.
@@ -187,36 +188,36 @@
           </section>
           <section id="start">
             <h2>Get started</h2>
-            <p>Shifting Cloud is a test for now, and you join with an invite.</p>
+            <p>An account takes an invite code for now, from someone who’s here already. Each code makes one account.</p>
             <ol>
               <li>
-                Open your invite link on your Mac. If you don’t have Shifting yet, choose <b>Download</b> first and
-                put it in Applications.
+                <a href="/register">Create your account</a>: type your code, then continue with GitHub or Google. If you
+                choose Google, connect GitHub next, as people in Chats go by their GitHub username.
               </li>
               <li>
-                Choose <b>Open Shifting</b>, then <b>Sign in</b>. Your browser opens: choose Google or GitHub.
+                Choose <b>Download Shifting</b>, open the download and drag Shifting to Applications. If you have
+                Shifting already, skip this.
               </li>
               <li>
-                Back in Shifting, choose <b>Turn on chat</b>. If you had Shifting before, it asks you to <b>Connect</b>
-                first. You and whoever invited you are friends there. If you signed in with Google, GitHub confirms your
-                username first.
+                Open Shifting, choose <b>Turn it on</b> and sign in the way you registered. Chats opens, with whoever
+                gave you the code in it. In a Shifting you had before, <b>Turn it on</b> is under <b>Chats</b> and in
+                <b>Settings → Shifting Cloud</b>.
               </li>
             </ol>
             <p>Then add what you like:</p>
             <ul>
               <li><b>Your iPhone</b> follows by itself, once it’s paired with this Mac.</li>
               <li>
-                <b>Another Mac:</b> sign in there too. Both Macs show the same digits. Choose <b>They match</b> on the
-                new one, then <b>Approve</b> on the first.
+                <b>Another Mac:</b> turn it on and sign in there too. Both Macs show the same digits. Choose
+                <b>They match</b> on the new one, then <b>Approve</b> on the first.
               </li>
-              <li><b>Chat</b> waits under <b>Chats</b> if you chose <b>Not now</b>.</li>
             </ul>
           </section>
           <section id="lost">
             <h2>If you lose a device</h2>
             <ol>
               <li>
-                On another one, open <b>Settings → Remote server</b> and choose <b>Remove</b> beside it. It’s cut off at
+                On another one, open <b>Settings → Shifting Cloud</b> and choose <b>Remove</b> beside it. It’s cut off at
                 once. A lost iPhone can’t use your Macs any more, over iCloud either.
               </li>
               <li>
@@ -226,7 +227,7 @@
           </section>
           <section id="leave">
             <h2>Leave</h2>
-            <p>Both are in <b>Settings → Remote server</b>.</p>
+            <p>Both are in <b>Settings → Shifting Cloud</b>.</p>
             <ul>
               <li>
                 <b>Sign out</b> takes this Mac out. Your account stays, and your iPhone reaches this Mac through iCloud.
@@ -240,7 +241,7 @@
           <section id="help">
             <h2>Get help</h2>
             <p>
-              Ask whoever invited you. For everything else in Shifting, see
+              Ask whoever gave you your code. For everything else in Shifting, see
               <a href="https://shifting-labs.github.io/shifting/documentation.html">Shifting’s docs</a>.
             </p>
           </section>
@@ -248,8 +249,8 @@
         </article>
       </main>
       <footer class="foot">
-        <a href="https://shifting-labs.github.io/shifting/">Shifting</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a
-        ><a href="https://github.com/shifting-labs/shifting">GitHub</a>
+        <a href="https://shifting-labs.github.io/shifting/">Shifting</a><a href="https://shifting-labs.github.io/shifting/documentation.html">Shifting’s docs</a
+        ><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a><a href="https://github.com/shifting-labs/shifting">GitHub</a>
         <span>Questions? <a class="link" href="docs.html#help">Get help</a></span>
       </footer>
     </div>

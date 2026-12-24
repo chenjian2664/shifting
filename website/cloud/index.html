@@ -5,12 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Shifting Cloud carries messages between your iPhone and the Mac running your agents, and lets you chat with people. Coming soon."
+      content="Shifting Cloud adds chat with people and faster notifications to Shifting, the app for your Mac."
     />
     <meta name="theme-color" content="#090b19" />
     <title>Shifting Cloud</title>
     <link rel="icon" href="logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="cloud.css" />
+    <link rel="stylesheet" href="site.css" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -22,32 +23,102 @@
         <nav class="nav" aria-label="Main navigation">
           <a href="index.html" aria-current="page">Overview</a
           ><a href="docs.html">Docs</a
-          ><a href="privacy.html">Privacy</a
-          ><a class="out" href="https://shifting-labs.github.io/shifting/documentation.html">Shifting’s docs ↗</a>
+          ><a href="privacy.html">Privacy</a>
         </nav>
+        <div class="enter"><a href="/sign-in">Sign in</a><a class="btn primary sm" href="/register">Create account</a></div>
       </header>
       <main id="main">
         <section class="hero">
           <div class="hero-copy">
-            <p class="eyebrow">Shifting Cloud · Coming soon</p>
-            <h1 class="d-xl">Answer your Mac in under a second.</h1>
-            <p class="lead">
-              Shifting Cloud carries messages between your iPhone and the Mac running your agents. Each one is
-              sealed for the device it’s for.
-            </p>
+            <p class="eyebrow">By invite for now</p>
+            <h1 class="d-xl">Chat with people. Answer your Mac from anywhere.</h1>
+            <p class="lead">Shifting runs on your Mac. Shifting Cloud adds chat and faster notifications to it.</p>
             <div class="row">
-              <a class="btn primary" href="docs.html">What’s different</a
-              ><button class="btn" type="button" disabled>Create account · coming soon</button>
+              <a class="btn primary lg" href="/register">Create account</a
+              ><a class="btn lg for-mac" href="https://github.com/shifting-labs/shifting/releases/latest/download/Shifting-arm64.dmg"
+                ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5" /></svg
+                >Download Shifting</a
+              >
             </div>
-            <p class="small muted">
-              Shifting Cloud is a test for now, by invite. Shifting doesn’t need it: your iPhone already reaches your Mac
-              through iCloud and the Wi-Fi link.
-            </p>
+            <p class="small muted">An account takes a code from someone who’s here already.</p>
           </div>
-          <div class="hero-shot">
-            <img src="iphone.jpg" width="603" height="1311"
-              alt="Shifting on iPhone: Decide shows Codex on Travel Mac asking to run a command, with Allow once and Deny" />
+          <div class="shots">
+            <img src="chat.webp" width="1280" height="859" alt="Chats in Shifting on a Mac: two people talk about a pull request" />
+            <div class="iphone">
+              <img src="iphone.jpg" width="603" height="1311"
+                alt="Shifting on iPhone: Decide shows Codex on Travel Mac asking to run a command, with Allow once and Deny" />
+            </div>
           </div>
+        </section>
+        <section class="band near" aria-labelledby="adds-title">
+          <div class="band-head">
+            <p class="eyebrow">What it adds</p>
+            <h2 class="d-md" id="adds-title">Shifting is the app. Shifting Cloud adds to it.</h2>
+          </div>
+          <div class="pair">
+            <section class="card">
+              <h3>Shifting</h3>
+              <ul>
+                <li>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2zM20.054 15.987H3.946" /></svg
+                  ><span>Your code and your agents, on your Mac</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" /><path d="M12 18h.01" /></svg
+                  ><span>Your iPhone reaches it over Wi-Fi, or iCloud in a few seconds</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M17 8l5 5M22 8l-5 5" /><circle cx="9" cy="7" r="4" /></svg
+                  ><span>No account</span>
+                </li>
+              </ul>
+            </section>
+            <section class="card on">
+              <h3>With Shifting Cloud</h3>
+              <ul>
+                <li>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M10.268 21a2 2 0 0 0 3.464 0M22 8c0-2.3-.8-4.3-2-6M4 2C2.8 3.7 2 5.7 2 8M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></svg
+                  ><span>Faster notifications: in about a second, anywhere</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2zM20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1" /></svg
+                  ><span>Chats with people and groups, and a memo for yourself</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 8V4H8M2 14h2M20 14h2M15 13v2M9 13v2" /><rect width="16" height="12" x="4" y="8" rx="2" /></svg
+                  ><span>Agents on our computers <span class="tag">Work in progress</span></span>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </section>
+        <section class="band near" aria-labelledby="start-title">
+          <div class="band-head">
+            <p class="eyebrow">Get started</p>
+            <h2 class="d-md" id="start-title">Three steps, and you’re chatting.</h2>
+          </div>
+          <ol class="grid3">
+            <li class="card">
+              <span class="step">01</span>
+              <h3>Create your account</h3>
+              <p>With GitHub or Google, and an invite code for now.</p>
+            </li>
+            <li class="card">
+              <span class="step">02</span>
+              <h3>Get Shifting</h3>
+              <p>The app for your Mac. It needs Apple silicon and macOS 14.</p>
+            </li>
+            <li class="card">
+              <span class="step">03</span>
+              <h3>Turn on Shifting Cloud</h3>
+              <p>Open Shifting, turn it on and sign in. Whoever gave you the code is your first chat.</p>
+            </li>
+          </ol>
         </section>
         <section class="band" id="how" aria-labelledby="how-title">
           <div class="band-head">
@@ -112,7 +183,7 @@
                 ></span
               >
               <h3>You</h3>
-              <p>On any of your Macs, once you turn chat on.</p>
+              <p>On any of your Macs.</p>
             </div>
             <div class="ways" aria-hidden="true"><p class="way both">Message</p></div>
             <div class="card ours">
@@ -134,29 +205,6 @@
               <p>And the people in your groups.</p>
             </div>
           </div>
-        </section>
-        <section class="band" aria-labelledby="setup-title">
-          <div class="band-head">
-            <p class="eyebrow">Get started</p>
-            <h2 class="d-md" id="setup-title">Set up once, on your Mac.</h2>
-          </div>
-          <ol class="grid3">
-            <li class="card">
-              <span class="step">01</span>
-              <h3>Sign in on your Mac</h3>
-              <p>Open your invite link and choose Open Shifting. Google or GitHub makes your account.</p>
-            </li>
-            <li class="card">
-              <span class="step">02</span>
-              <h3>Your iPhone follows</h3>
-              <p>Phones paired with your Mac find Shifting Cloud through it. Nothing to type.</p>
-            </li>
-            <li class="card">
-              <span class="step">03</span>
-              <h3>Chat, if you like</h3>
-              <p>Turn on chat to write with the people you work with on GitHub. It stays off until you do.</p>
-            </li>
-          </ol>
         </section>
         <section class="band" aria-labelledby="workers-title">
           <div class="grid2">
@@ -210,16 +258,6 @@
             </ul>
           </div>
         </section>
-        <section class="band" aria-labelledby="pricing-title">
-          <div class="band-head">
-            <p class="eyebrow">Pricing</p>
-            <h2 class="d-md" id="pricing-title">One plan for your Macs and iPhones.</h2>
-          </div>
-          <div class="card plan">
-            <h3>Shifting Cloud</h3>
-            <div class="row"><button class="btn" type="button" disabled>Coming soon</button></div>
-          </div>
-        </section>
         <section class="band" id="self-hosted" aria-labelledby="self-hosted-title">
           <div class="grid2">
             <div class="band-head">
@@ -240,8 +278,8 @@
         </section>
       </main>
       <footer class="foot">
-        <a href="https://shifting-labs.github.io/shifting/">Shifting</a><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a
-        ><a href="https://github.com/shifting-labs/shifting">GitHub</a>
+        <a href="https://shifting-labs.github.io/shifting/">Shifting</a><a href="https://shifting-labs.github.io/shifting/documentation.html">Shifting’s docs</a
+        ><a href="docs.html">Docs</a><a href="privacy.html">Privacy</a><a href="https://github.com/shifting-labs/shifting">GitHub</a>
         <span>Questions? <a class="link" href="docs.html#help">Get help</a></span>
       </footer>
     </div>
