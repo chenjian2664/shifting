@@ -138,7 +138,7 @@ public class LookUp
     public String open(Viewer asking, Optional<String> asked, Optional<Part> part, Optional<String> file, int offset)
     {
         String task = WorkLink.task(asking.task().id().toString());
-        Viewer viewer = asking.following(reached.getUnchecked(asking.task().id()));
+        Viewer viewer = reaching(asking);
         String wanted = asked.map(String::strip).orElseGet(() -> AgendaRefs.task(asking.task().id().toString()));
         Part shown = part.orElse(asked.isEmpty() ? Part.LINKS : Part.TEXT);
         try {
@@ -170,17 +170,22 @@ public class LookUp
      *
      * @throws ItemUnavailableException with the reason when the task cannot read it now
      */
-    Opened opened(Viewer asking, String asked)
+    Opened opened(Viewer viewer, String asked)
     {
-        Viewer viewer = asking.following(reached.getUnchecked(asking.task().id()));
         Item item = item(viewer, asked, false);
         return new Opened(item, links(viewer, item, false).shown());
+    }
+
+    /** The task with all that it reached: an open private thing leads on to what it links. */
+    Viewer reaching(Viewer viewer)
+    {
+        return viewer.following(reached.getUnchecked(viewer.task().id()));
     }
 
     /** The key by which saved links and work items know what a name means; empty for what is no name. */
     public Optional<String> key(Viewer viewer, String asked)
     {
-        return called(viewer, asked).map(name -> item(viewer.saved(), name, false).key()).map(key -> key.startsWith("WORK:") || key.startsWith("EPIC:")
+        return called(viewer, asked).map(name -> item(reaching(viewer).saved(), name, false).key()).map(key -> key.startsWith("WORK:") || key.startsWith("EPIC:")
                 ? key.substring("WORK:".length()) : key);
     }
 
@@ -248,7 +253,7 @@ public class LookUp
     /** A repository on the task's own host, to be asked through its workspace's account. It throws, for {@link #reason}, when the task may not read there. */
     public HostingTarget target(Viewer viewer, String path)
     {
-        return hosted.target(viewer.following(reached.getUnchecked(viewer.task().id())), path, path);
+        return hosted.target(reaching(viewer), path, path);
     }
 
     /** Why something could not be read, in words that are safe to show. */

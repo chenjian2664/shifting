@@ -289,7 +289,7 @@ class Tickets
     {
         return start(viewer).filter(start -> Stream.of(start.source().key(), start.source().url(), AgendaRefs.jira(start.source().cloudId(), start.source().issueId()))
                 .anyMatch(asked::equalsIgnoreCase)).map(start -> new Item(WorkLink.jira(start.source().cloudId(), start.source().issueId()),
-                        ref(start.source().key(), start.source().title(), "", start.source().url()), "as this task accepted it on " + day(start.createdAt()), true,
+                        ref(start.source().key(), start.source().title(), "", start.source().url()), "accepted by this task on " + day(start.createdAt()), true,
                         ImmutableSet.of(), Optional.empty(), ImmutableList.of(start.source().url()), unescape(start.source().body()), ImmutableList.of(), ImmutableList.of(),
                         ImmutableList.of()));
     }

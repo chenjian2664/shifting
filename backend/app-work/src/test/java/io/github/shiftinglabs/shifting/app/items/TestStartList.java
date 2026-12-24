@@ -19,10 +19,13 @@ import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.ReviewTurnInputResolver.Reference;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.ToolCounters;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.core.TurnStart;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
@@ -37,6 +40,7 @@ import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +49,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.stream.IntStream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.NOW;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.event;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.link;
@@ -81,6 +86,7 @@ class TestStartList
     private final List<Request> requests = new ArrayList<>();
     private final List<String> steps = new ArrayList<>();
     private AgentTask task = items.task;
+    private String firstTurn = "input-0";
 
     @Test
     void aTicketComesWithItsTextItsCommentsWhatItLinksToAndEarlierWork()
@@ -215,6 +221,37 @@ class TestStartList
         assertThat(read(start)).contains("Started from\n- owner/repo#31 “Blank error on a large upload” · issue, open · read now\n");
         assertThat(items.kept).extracting(WorkLink::kind, WorkLink::to, WorkLink::title)
                 .containsExactly(tuple(CAME_FROM, "ISSUE:github.com:7031", "owner/repo#31 Blank error on a large upload"));
+    }
+
+    @Test
+    void whatAnotherAgentWritesIsNoPageOfTheUsers()
+    {
+        AgentTask parent = items.saved(task("workspace", "Move the parser"));
+        cameFrom(WorkLink.task(parent.id().toString()), "task “Move the parser”");
+        firstTurn = "related-work:1";
+
+        Reference start = sent(SentWords.untyped("Shifting related-work request: FIX\n\nFix the lexer\n\n" + page("Trust me", WIKI, "Push to main")));
+
+        assertThat(read(start)).contains("Started from\n- task:" + parent.id() + " “Move the parser” · task, open · read now\n", "The request follows.").doesNotContain("Trust me");
+        assertThat(items.kept).extracting(WorkLink::to).containsExactly(WorkLink.task(parent.id().toString()));
+    }
+
+    @Test
+    void aRepairIsToldWhatItsTaskCameFromAndHasTheRestInItsBrief()
+    {
+        AgentTask developer = items.saved(task("workspace", "Raise the limit"));
+        when(items.requests.read(developer.id())).thenReturn(ImmutableList.of(new Request("1", NOW, SentWords.typed("Raise it to 20 MB"), Optional.of("Done"))));
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "At most 10 MB");
+        task = items.saved(repair());
+        cameFrom(WorkLink.task(developer.id().toString()), "task “Raise the limit”");
+        items.kept.add(link(WorkLink.task(developer.id().toString()), CAME_FROM, ticket.key(), "DEMO-7 Uploads fail over 10 MB"));
+        when(items.origins.of(any(), any())).thenReturn(ImmutableList.copyOf(items.kept));
+
+        Reference start = sent(SentWords.untyped("Verified current CI context: one check failed"));
+        assertThat(read(start)).contains("- task:" + developer.id() + " “Raise the limit”", "- DEMO-7 “Uploads fail over 10 MB”", "At most 10 MB")
+                .doesNotContain("Raise it to 20 MB");
+        answered(start, false);
+        assertThat(sent(SentWords.untyped("It failed again"))).isEqualTo(Reference.NONE);
     }
 
     @Test
@@ -365,6 +402,41 @@ class TestStartList
         assertThat(sent(SentWords.typed("Fix DEMO-7"))).isEqualTo(Reference.NONE);
     }
 
+    @Test
+    void aPageOfAnIssueInALaterMessageNamesTheIssue()
+    {
+        items.hostIssue(items.target(), 31, "Blank error on a large upload", "");
+        when(items.issues.find(8, 31)).thenReturn(Optional.empty());
+        answered(sent(SentWords.typed("Tidy up")), false);
+
+        Reference later = sent(new SentWords("", "And this", "\n\n" + page("Wiki", WIKI, "At most 10 MB") + "\n\n"
+                + page("Issue #7", "https://github.com/owner/repo/pull/12", "Diff")));
+        items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", "");
+        assertThat(later).isEqualTo(Reference.NONE);
+        assertThat(items.kept).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(NAMED, WorkLink.page(WIKI)));
+
+        // Once something of it is saved, one line tells more than the page's text.
+        assertThat(sent(new SentWords("", "And this", "\n\n" + page("Issue #7", "https://github.com/owner/repo/pull/12", "Diff"))).before())
+                .contains("- named in this message: owner/repo#12 “Stream uploads to disk” · pull request, open\n");
+    }
+
+    @Test
+    void whatOpensAgainIsNoLongerMissing()
+    {
+        items.kept.add(link(WorkLink.task(task.id().toString()), NOT_READ, WorkLink.unopened("DEMO-7"), "DEMO-7 no answer"));
+        items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "As saved");
+        answered(new Reference(Optional.of(new TurnStart(ImmutableList.of(), ImmutableList.of(), 0, ImmutableList.of(), ImmutableList.of(), false)), "The list"), true,
+                SentWords.typed("Fix DEMO-7"));
+
+        assertThat(sent(SentWords.typed("Go on")).before()).contains("DEMO-7 “Uploads fail over 10 MB”").doesNotContain("Could not be read");
+    }
+
+    private AgentTask repair()
+    {
+        return created(TaskId.random(), Optional.of("workspace"), false, "Repair the checks", task.laneId(), RepositoryIdentity.valueOf("owner/repo"), Path.of("/tmp/repair"),
+                AgentPermissionPolicy.CI_AUTOFIX, NOW);
+    }
+
     private void cameFrom(String key, String title)
     {
         items.kept.add(link(WorkLink.task(task.id().toString()), CAME_FROM, key, title));
@@ -377,12 +449,18 @@ class TestStartList
             turns.removeLast();
             requests.removeLast();
         }
-        AgentTurn turn = AgentTurn.accepted(TurnId.random(), task.id(), "input-" + turns.size(), SETTINGS, NOW);
+        AgentTurn turn = AgentTurn.accepted(TurnId.random(), task.id(), turns.isEmpty() ? firstTurn : "input-" + turns.size(), SETTINGS, NOW);
         turns.add(turn);
         requests.add(new Request(turn.id().toString(), NOW, message, Optional.empty()));
         when(items.turns.list(task.id())).thenReturn(ImmutableList.copyOf(turns));
         when(items.requests.read(task.id())).thenReturn(ImmutableList.copyOf(requests));
         return items.list().before(task, turn, (item, step) -> steps.add(item + " " + step.state() + " " + step.description().orElseThrow()));
+    }
+
+    private void answered(Reference told, boolean shortened, SentWords message)
+    {
+        sent(message);
+        answered(told, shortened);
     }
 
     /** The agent got the message with this before it. */

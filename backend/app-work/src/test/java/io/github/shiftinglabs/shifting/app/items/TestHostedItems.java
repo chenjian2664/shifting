@@ -443,7 +443,7 @@ class TestHostedItems
                 "Accepted on 23 Dec 2026: “Blank error on a large upload”\nShows a blank page.");
 
         when(items.hostIssues.preview(any(), eq(31))).thenThrow(new HostingFailure(HostingFailure.Kind.AUTHENTICATION_REQUIRED, "Bad credentials"));
-        assertThat(items.open("owner/repo#31")).startsWith("owner/repo#31 “Blank error on a large upload” · issue · as this task accepted it on 23 Dec 2026; "
+        assertThat(items.open("owner/repo#31")).startsWith("owner/repo#31 “Blank error on a large upload” · issue · accepted by this task on 23 Dec 2026; "
                 + "reading it again failed: sign-in ended\n").contains("Shows a blank page.");
     }
 

@@ -33,6 +33,7 @@ import static java.util.stream.Collectors.joining;
 final class ItemText
 {
     private static final int TITLE = 200;
+    private static final int ABOUT = 300;
     private static final int LABELS = 20;
     private static final Map<String, String> KINDS = ImmutableMap.<String, String>builder()
             .put(WorkRef.PULL_REQUEST, "pull request")
@@ -77,7 +78,7 @@ final class ItemText
     /** The same with a shorter title. */
     static String line(WorkRef ref, int title)
     {
-        return ref.name() + (ref.title().isBlank() ? ref.facts().isEmpty() ? "" : " · " + ref.facts() : " " + quoted(clip(ref.title(), title)) + " · " + about(ref));
+        return ref.name() + (ref.title().isBlank() ? ref.facts().isEmpty() ? "" : " · " + ref.facts() : " " + quoted(clip(ref.title(), title)) + " · " + clip(about(ref), ABOUT));
     }
 
     /** Its kind and state, such as "pull request, merged 2 Dec 2026". GitLab marks its requests with "!". */

@@ -444,7 +444,7 @@ class HostedItems
                 .map(start -> {
                     HostedIssueSource source = start.source();
                     return new Item(WorkItemLink.issueIdentity(source.host(), source.issueId()), new WorkRef(ISSUE, source.repo() + "#" + source.number(), source.title(), "", "",
-                            Optional.of(source.url()), Optional.empty()), "as this task accepted it on " + day(start.createdAt()), false, ImmutableSet.of(),
+                            Optional.of(source.url()), Optional.empty()), "accepted by this task on " + day(start.createdAt()), false, ImmutableSet.of(),
                             Optional.of(source.repo()), ImmutableList.of(source.url()), source.body(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of());
                 });
     }

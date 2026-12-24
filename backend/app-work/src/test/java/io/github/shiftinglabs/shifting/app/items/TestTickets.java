@@ -117,7 +117,7 @@ class TestTickets
         items.signInEnded("https://demo.atlassian.net");
         when(items.ticketStarts.findByTaskId(items.task.id().toString())).thenReturn(accepted("Uploads fail over 10 MB", "At most 10 MB\\."));
 
-        assertThat(items.open("DEMO-7")).startsWith("DEMO-7 “Uploads fail over 10 MB” · ticket · as this task accepted it on 23 Dec 2026; reading it again failed: sign-in ended\n")
+        assertThat(items.open("DEMO-7")).startsWith("DEMO-7 “Uploads fail over 10 MB” · ticket · accepted by this task on 23 Dec 2026; reading it again failed: sign-in ended\n")
                 .contains("At most 10 MB.");
         assertThat(items.open("DEMO-8")).isEqualTo("DEMO-8 could not be read: sign-in ended");
     }

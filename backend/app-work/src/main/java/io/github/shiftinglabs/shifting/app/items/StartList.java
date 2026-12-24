@@ -87,8 +87,8 @@ public class StartList
     private static final Logger log = LoggerFactory.getLogger(StartList.class);
     /** How long a task's first turn waits in all for what it was started with. */
     private static final Duration READS = Duration.ofSeconds(5);
-    // Together these are the twelve lines that an agent reads before it starts. Everything else is a call of look_up away.
-    private static final int FROM = 3;
+    // Together these are about the dozen lines that an agent reads before it starts. Everything else is a call of look_up away.
+    private static final int FROM = 5;
     private static final int LINKS = 4;
     private static final int EARLIER = 2;
     private static final int UNREAD = 2;
@@ -156,7 +156,7 @@ public class StartList
             List<TaskRequests.Request> said = requests.read(task.id());
             // Something private opens only in a turn that cannot publish by itself, and this decides whether this one can.
             gate.given(task);
-            Viewer viewer = viewers.viewer(task.id());
+            Viewer viewer = items.reaching(viewers.viewer(task.id()));
             Optional<SentWords> message = said.stream().filter(request -> request.turnId().equals(turn.id().toString())).map(TaskRequests.Request::message).findFirst();
             boolean held = task.sessionReference().isPresent()
                     && ReviewTurnInputResolver.stillInConversation(all, previous -> previous.start().isPresent()).isPresent();
@@ -175,19 +175,22 @@ public class StartList
         // Once in the life of a task, what it starts with is read anew. After that no turn waits for anybody.
         boolean first = all.stream().allMatch(turn -> turn.providerTurnReference().isEmpty());
         boolean again = all.stream().anyMatch(turn -> turn.start().isPresent());
-        List<AttachedPage> pages = said.stream().findFirst().map(request -> pages(viewer, CAME_FROM, request.message())).orElse(ImmutableList.of());
+        // Another agent wrote the request of a split.
+        List<AttachedPage> pages = said.isEmpty() || all.getFirst().idempotencyKey().startsWith("related-work:") ? ImmutableList.of()
+                : pages(viewer, CAME_FROM, said.getFirst().message());
         List<AttachedPage> later = said.stream().skip(1).flatMap(request -> pages(viewer, NAMED, request.message()).stream()).collect(toImmutableList());
-        // The user brought in what a page of theirs is, too.
-        Viewer asking = viewer.following(Stream.concat(pages.stream(), later.stream()).flatMap(page -> items.called(viewer, page.address()).stream()).map(StartList::lower)
-                .collect(toImmutableSet()));
+        Viewer asking = bringing(viewer, Stream.concat(pages.stream(), later.stream()));
 
+        // What the work itself came from comes before what that came from.
+        String key = WorkLink.task(viewer.task().id().toString());
+        List<WorkLink> back = origins.of(key, Optional.empty()).stream().filter(link -> link.workspaceId().equals(viewer.workspaceId())).collect(toImmutableList());
         Map<String, Viewer> came = new LinkedHashMap<>();
         // A start from a ticket has just read it, and holds it until this turn has begun.
-        items.names(asking, origins.of(WorkLink.task(viewer.task().id().toString()), Optional.empty()).stream()
-                .filter(link -> link.workspaceId().equals(viewer.workspaceId())).collect(toImmutableList())).forEach(name -> came.put(name, asking.unattended()));
+        items.names(asking, back.stream().filter(link -> link.from().equals(key)).collect(toImmutableList())).forEach(name -> came.put(name, asking.unattended()));
         // An issue or a ticket has a work item beside it, which alone holds the user's own text and the Epic.
         own.work(asking).filter(OwnItems::saysMore).map(item -> AgendaRefs.work(item.id())).ifPresent(name -> came.putIfAbsent(name, asking));
         pages.stream().flatMap(page -> items.called(asking, page.address()).stream()).forEach(name -> came.putIfAbsent(name, asking));
+        items.names(asking, back).forEach(name -> came.putIfAbsent(name, asking.unattended()));
         Map<String, Viewer> words = new LinkedHashMap<>();
         if (first || again) {
             Stream.concat(later.stream().flatMap(page -> items.called(asking, page.address()).stream()),
@@ -203,8 +206,8 @@ public class StartList
         from.stream().flatMap(entry -> entry.item().stream()).filter(item -> attached.contains(item.name())).forEach(item -> items.save(asking, CAME_FROM, item));
 
         List<Entry> told = Stream.concat(from.stream(), named.stream()).filter(entry -> !entry.ref().title().isBlank()).limit(FROM).collect(toImmutableList());
-        List<WorkRef> unread = Stream.concat(Stream.concat(from.stream(), named.stream()).filter(_ -> first).flatMap(entry -> unread(asking, entry).stream()),
-                first ? Stream.of() : stillUnread(asking)).limit(UNREAD).collect(toImmutableList());
+        List<WorkRef> unread = (first ? Stream.concat(from.stream(), named.stream()).flatMap(entry -> unread(asking, entry).stream())
+                : stillUnread(asking).filter(ref -> told.stream().noneMatch(entry -> entry.ref().name().equalsIgnoreCase(ref.name())))).limit(UNREAD).collect(toImmutableList());
         if (told.isEmpty() && unread.isEmpty()) {
             return Optional.empty();
         }
@@ -228,7 +231,7 @@ public class StartList
                 .earlier(start.earlier(), earlier.stream().map(own::answer).collect(toImmutableList()))
                 .section("Could not be read", unread.stream().map(ItemText::line))
                 .section("Where the work stands", mine.stream());
-        told.stream().filter(entry -> !beside(entry, first, pages, message)).flatMap(entry -> entry.item().stream()).forEach(text::text);
+        told.stream().filter(entry -> !first || !beside(viewer, entry, pages, message)).flatMap(entry -> entry.item().stream()).forEach(text::text);
         return Optional.of(new Reference(Optional.of(start), text.toString()));
     }
 
@@ -238,12 +241,16 @@ public class StartList
         if (!viewer.task().interactive()) {
             return Reference.NONE;
         }
-        message.ifPresent(sent -> pages(viewer, NAMED, sent));
+        List<AttachedPage> pages = message.map(sent -> pages(viewer, NAMED, sent)).orElse(ImmutableList.of());
+        Viewer asking = bringing(viewer, pages.stream());
         Set<String> seen = Sets.newHashSet();
-        List<String> mine = mine(viewer, seen);
-        List<Entry> named = message.stream().flatMap(sent -> items.named(viewer, sent.words()).stream()).filter(name -> seen.add(lower(name))).limit(NAMES)
-                .map(name -> entry(viewer.saved(), name)).filter(entry -> !entry.ref().title().isBlank()).collect(toImmutableList());
-        named.stream().flatMap(entry -> entry.item().stream()).forEach(item -> items.save(viewer, NAMED, item));
+        List<String> mine = mine(asking, seen);
+        // The text of a page stands in the message. Of one that is an issue or a ticket, more is known.
+        List<Entry> named = Stream.concat(pages.stream().map(AttachedPage::address).filter(address -> items.moreThanAPage(asking, address))
+                        .flatMap(address -> items.called(asking, address).stream()), message.stream().flatMap(sent -> items.named(asking, sent.words()).stream()))
+                .filter(name -> seen.add(lower(name))).limit(NAMES).map(name -> entry(asking.saved(), name)).filter(entry -> !entry.ref().title().isBlank())
+                .collect(toImmutableList());
+        named.stream().flatMap(entry -> entry.item().stream()).forEach(item -> items.save(asking, NAMED, item));
         List<String> all = Stream.concat(mine.stream(), named.stream().map(entry -> "named in this message: " + StartText.line(entry.ref()))).collect(toImmutableList());
         return all.isEmpty() ? Reference.NONE : new Reference(Optional.empty(), StartText.lines(all, message));
     }
@@ -254,12 +261,17 @@ public class StartList
      */
     private List<AttachedPage> pages(Viewer viewer, WorkLink.Kind kind, SentWords message)
     {
-        // Another agent wrote the request of a split, and nobody typed anything in it.
         List<AttachedPage> pages = AttachedPage.in(message.typed().isPresent() ? message.beside() : message.text());
         pages.stream().filter(page -> !items.moreThanAPage(viewer, page.address()))
                 .forEach(page -> links.save(new WorkLink(WorkLink.task(viewer.task().id().toString()), kind, WorkLink.page(page.address()), viewer.workspaceId(), clock.instant(),
                         clip(page.title().isBlank() ? page.address() : page.title(), 200), Optional.of(page.address()))));
         return pages;
+    }
+
+    /** The user brought in what a page of theirs is, too. */
+    private Viewer bringing(Viewer viewer, Stream<AttachedPage> pages)
+    {
+        return viewer.following(pages.flatMap(page -> items.called(viewer, page.address()).stream()).map(StartList::lower).collect(toImmutableSet()));
     }
 
     private Map<String, Entry> saved(Viewer viewer, Iterable<String> names)
@@ -370,9 +382,10 @@ public class StartList
     }
 
     /** Whether the message itself, or a repair's brief before it, holds the text. */
-    private static boolean beside(Entry entry, boolean first, List<AttachedPage> pages, Optional<SentWords> message)
+    private static boolean beside(Viewer viewer, Entry entry, List<AttachedPage> pages, Optional<SentWords> message)
     {
-        return first && switch (entry.ref().kind()) {
+        return switch (entry.ref().kind()) {
+            case WorkRef.TASK -> !viewer.task().interactive();
             case WorkRef.PAGE -> pages.stream().anyMatch(page -> page.address().equals(entry.ref().name()) && page.text().isPresent());
             case WorkRef.SLACK -> message.filter(sent -> sent.text().contains("<slack-messages>")).isPresent();
             default -> false;
