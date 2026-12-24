@@ -11,9 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { applyChat, CHAT_REPOSITORY, checkedChatAction, hiddenBy, NO_CHAT, receivedChat, type ChatAction, type ChatConversation, type ChatEvent, type ChatFile, type ChatFrame, type ChatLink, type ChatMessage,
-  type ChatOutgoing, type ChatSnapshot, type ChatState, type ChatUpdate } from './chat';
+import { applyChat, CHAT_REPOSITORY, checkedChatAction, hiddenBy, MOST_FILE, NO_CHAT, receivedChat, SEAL_BYTES, type ChatAction, type ChatConversation, type ChatEvent, type ChatFile, type ChatFrame, type ChatLink,
+  type ChatMemoDevice, type ChatMessage, type ChatOutgoing, type ChatSnapshot, type ChatState, type ChatUpdate } from './chat';
 import { ChatFiles, refusal, type ChatFilesHost } from './chatFiles';
+import { Memo, sealedFile } from './memo';
 
 export type ChatFeedHost = {
   /** One operation on the helper that keeps the server connection. */
@@ -45,6 +46,7 @@ const LINKS: readonly unknown[] = ['off', 'connecting', 'connected', 'unsupporte
  */
 export class ChatFeed {
   readonly files: ChatFiles;
+  private readonly memo = new Memo();
   /** The messages whose files are on their way, each with what stops the one going now. */
   private readonly sending = new Map<string, { file: string; stop: AbortController }>();
   private state: ChatState = NO_CHAT;
@@ -67,6 +69,7 @@ export class ChatFeed {
       server: async () => (await host.helper('serverStatus')).server as { host: string; key?: string } | undefined ?? null,
       fetch: host.fetchFile,
       askPass: () => this.send({ kind: 'pass' }),
+      memo: id => this.memo.file(id),
     });
     this.look = setInterval(() => { if (this.state.link !== 'off') void this.hint(); }, LOOK_MS);
     this.look.unref?.();
@@ -108,7 +111,7 @@ export class ChatFeed {
   }
 
   private take(value: unknown): void {
-    const chat = (value ?? {}) as { state?: unknown; run?: unknown; frames?: unknown };
+    const chat = (value ?? {}) as { state?: unknown; run?: unknown; frames?: unknown; memo?: { keys: string[]; devices: ChatMemoDevice[] } };
     if (!LINKS.includes(chat.state)) return;
     const link = chat.state as ChatLink;
     const run = typeof chat.run === 'string' ? chat.run : null;
@@ -121,12 +124,15 @@ export class ChatFeed {
       this.run = starts ? run : null;
       this.takesFiles = false;
     }
+    const { keys, devices = [] } = chat.memo ?? {};
+    if (JSON.stringify(devices) !== JSON.stringify(this.state.memoDevices)) events.push({ kind: 'memoDevices', devices });
+    events.push(...this.memo.take(keys, this.state.conversations[this.state.people?.memo?.conversation ?? '']));
     if (typeof chat.frames === 'string') this.partial = Buffer.concat([this.partial, Buffer.from(chat.frames, 'base64')]);
     for (let end = this.partial.indexOf(10); end >= 0; end = this.partial.indexOf(10)) {
       const frame = readFrame(this.partial.subarray(0, end).toString('utf8'));
       this.partial = this.partial.subarray(end + 1);
       if (frame?.kind === 'passed') this.files.passed(frame.token);
-      else if (frame !== null) events.push(frame);
+      else if (frame !== null) events.push(this.memo.opened(frame));
     }
     const unnamed = this.state.people === null;
     this.apply(events);
@@ -145,6 +151,7 @@ export class ChatFeed {
         this.caughtUp = false;
         for (const { stop } of this.sending.values()) stop.abort();
         this.files.forget();
+        this.memo.forget();
       }
       if (before.outbox !== this.state.outbox) {
         const waiting = new Set(filesOf(this.state));
@@ -193,13 +200,19 @@ export class ChatFeed {
     if (action === null) throw new Error('Chat can’t send that.');
     if (action.kind === 'send') {
       const { kind: _kind, ...message } = action;
-      if (message.files?.every(file => this.files.has(file)) === false) throw new Error('Those files aren’t here any more. Add them again.');
+      const { files = [] } = message;
+      if (!files.every(file => this.files.has(file))) throw new Error('Those files aren’t here any more. Add them again.');
+      if (this.memo.is(message.conversation)) {
+        if (files.some(({ size }) => size > MOST_FILE - SEAL_BYTES)) throw new Error('A file can be up to 20 MB.');
+        this.memo.add(files);
+      }
       this.apply([{ kind: 'sending', message: { ...message, sentAt: Date.now() } }]);
       void this.deliver(message.id);
       return;
     }
     if (action.kind === 'older') this.apply([{ kind: 'loading', conversation: action.conversation, thread: action.thread }]);
-    await this.send(action);
+    const sealed = action.kind === 'edit' ? this.memo.edited(action.id, action.text) : null;
+    await this.send(sealed === null ? action : { ...action, ...sealed });
   }
 
   /** Takes a message that didn't go off the outbox, and its files off the server. */
@@ -234,11 +247,13 @@ export class ChatFeed {
   }
 
   private async deliver(id: string): Promise<void> {
+    if (this.memo.is(this.waiting(id)?.conversation) && !this.memo.ready) return;
     if (this.waiting(id)?.files !== undefined && !await this.sendFiles(id)) return;
     const message = this.waiting(id);
     if (message === undefined) return;
     const { conversation, githubID, text, files, replyTo, thread } = message;
-    await this.send({ kind: 'send', id, conversation, githubID, text, files, replyTo, thread }).then(() => {
+    const frame = { kind: 'send', id, conversation, githubID, text, files, replyTo, thread } as const;
+    await this.send(this.memo.is(conversation) ? { ...frame, ...this.memo.words(message), files: files?.map(sealedFile) } : frame).then(() => {
       setTimeout(() => {
         if (this.state.link === 'connected' && this.waiting(id) !== undefined) this.apply([{ kind: 'unsent', id }]);
       }, ECHO_MS).unref?.();
@@ -283,7 +298,7 @@ export class ChatFeed {
     finally { this.sending.delete(id); }
   }
 
-  private send(frame: ChatAction | { kind: 'pass' } | { kind: 'repositories'; repositories: string[] } | { kind: 'catchUp'; seen: { conversation: string; change: number }[] }): Promise<void> {
+  private send(frame: ChatAction & { sealed?: string } | { kind: 'pass' } | { kind: 'repositories'; repositories: string[] } | { kind: 'catchUp'; seen: { conversation: string; change: number }[] }): Promise<void> {
     if (!this.takesFiles && (frame.kind === 'pass' || frame.kind === 'listFiles' || frame.kind === 'dropFile')) return Promise.reject(new Error('The server takes no files now.'));
     const next = this.sent.then(() => this.host.helper('chatSend', { frame: JSON.stringify({ type: 'chat', frame }) }));
     this.sent = next.catch(() => undefined);

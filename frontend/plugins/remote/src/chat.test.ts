@@ -142,6 +142,10 @@ it('holds the messages around one far back until they meet the newest', () => {
   const met = apply(grown, asked([...run(152, 200), message(490)], 501));
   expect(held(met)).toEqual([null, 26, false, false]);
   expect(numbers(met).slice(-3)).toEqual([549, 550, 551]);
+  // The rest of the newest ones comes meanwhile, as all of a memo does: it stays until they reach it.
+  const behind = apply(grown, asked(run(451, 500), 501), asked(run(200, 450), 451));
+  expect(held(behind)).toEqual([[26, 175, 176, false], 200, false, false]);
+  expect(held(apply(behind, asked(run(150, 199), 200)))).toEqual([null, 26, false, false]);
   // Too much missed: nothing says what changed in it.
   expect(held(apply(grown, { kind: 'run' }, talk(), page(run(701, 750), true), { kind: 'caughtUp' }))).toEqual([null, 701, false, false]);
 });
@@ -172,6 +176,13 @@ it('catches up from the last change it surely holds', () => {
   // Too much missed: what's held before the newest page goes, since the ones between aren't there.
   const far = apply(started, { kind: 'run' }, talk(), page(run(101, 150), true), { kind: 'caughtUp' });
   expect(numbers(far)[0]).toBe(101);
+  // The server says nothing of one with nothing in it, so there's nothing older to ask for or to wait for.
+  expect(apply(NO_CHAT, { kind: 'run' }, talk(), { kind: 'caughtUp' }).conversations[TALK].whole).toBe(true);
+  // It may have had the memo as a chat of theirs first, with words nobody sealed.
+  const own = { kind: 'state', memo: { conversation: TALK, github: JANE } } as Extract<ChatEvent, { kind: 'state' }>;
+  expect(started.conversations[TALK].messages).toHaveLength(50);
+  expect(apply(started, own).conversations[TALK]).toMatchObject({ memo: true, messages: [] });
+  expect(apply(started, own, page([message(1)]), own).conversations[TALK].messages).toHaveLength(1);
   // One the server no longer lists is gone, as is one hidden here or on another device.
   expect(apply(started, { kind: 'run' }, { kind: 'caughtUp' }).conversations).toEqual({});
   expect(apply(started, talk({ status: 'hidden' })).conversations).toEqual({});

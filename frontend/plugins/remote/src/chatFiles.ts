@@ -16,7 +16,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { pictureType, type ChatFile, type ChatRefusal } from './chat';
+import { pictureType, SEAL_BYTES, type ChatFile, type ChatRefusal } from './chat';
+import type { MemoFile } from './memo';
 
 /** The server this Mac is on; a private one also with the key it must have, as the start of its hash in hex. */
 export type ChatServer = { host: string; key?: string };
@@ -26,9 +27,13 @@ export type ChatFilesHost = {
   fetch: (server: ChatServer, path: string, init: RequestInit) => Promise<Response>;
   /** Asks the server for a pass, which comes back as a frame. */
   askPass: () => Promise<void>;
+  /** How a file of the person's memo is sealed, since the server gets no other from it; null for one that isn't there. */
+  memo: (id: string) => MemoFile | null;
 };
 
 type Bytes = Uint8Array<ArrayBuffer>;
+/** `sealed` as it goes to the memo, once: a file that goes on from an earlier try has to be the same. */
+type Given = { bytes: Bytes; small?: Bytes; sealed?: { bytes: Bytes; small?: Bytes } };
 
 const PIECE = 256 * 1024;
 /** What a slow line still gets across in the time a server gives one request. */
@@ -75,10 +80,16 @@ async function tries<T>(work: () => Promise<T>, signal?: AbortSignal, again = ma
   }
 }
 
+function opened(memo: MemoFile, sealed: Bytes, part: 'file' | 'small'): Bytes {
+  const bytes = memo.open(sealed, part);
+  if (bytes === null) throw new Error('This file can’t be opened here.');
+  return bytes;
+}
+
 /** Files to and from the Remote server: over HTTPS, beside chat's connection, and in pieces, so messages go on meanwhile and a lost line costs one piece. */
 export class ChatFiles {
   /** What the window gave to send, until the server has its message. */
-  private readonly given = new Map<string, { bytes: Bytes; small?: Bytes }>();
+  private readonly given = new Map<string, Given>();
   private readonly small = new Map<string, Bytes>();
   private way: Promise<{ server: ChatServer; token: string }> | null = null;
   private pass: ((token: string) => void) | null = null;
@@ -127,17 +138,20 @@ export class ChatFiles {
 
   /** Makes room for a file on the server, and says how much of it is there from an earlier try. */
   start({ id, size }: ChatFile, signal: AbortSignal): Promise<number> {
-    return tries(() => this.put(id, size, 0, NOTHING, signal), signal);
+    return tries(() => this.put(id, this.host.memo(id) === null ? size : size + SEAL_BYTES, 0, NOTHING, signal), signal);
   }
 
   /** Sends a file from where the server has it to, as `start` said, and its small picture; `there` hears how much has got there. */
-  async send({ id, size }: ChatFile, from: number, signal: AbortSignal, there: (bytes: number) => void): Promise<void> {
-    const held = this.given.get(id);
-    if (held === undefined) throw new Error('This file isn’t here any more.');
+  async send({ id, size: whole }: ChatFile, from: number, signal: AbortSignal, there: (bytes: number) => void): Promise<void> {
+    const given = this.given.get(id);
+    if (given === undefined) throw new Error('This file isn’t here any more.');
+    const memo = this.host.memo(id);
+    const held = memo === null ? given : given.sealed ??= { bytes: memo.seal(given.bytes, 'file'), small: given.small && memo.seal(given.small, 'small') };
+    const size = held.bytes.length;
     let piece = PIECE;
     let still = 0;
     for (let at = from; at < size;) {
-      there(at);
+      there(Math.min(at, whole));
       const next: number = await tries(() => this.put(id, size, at, held.bytes.subarray(at, at + piece), signal), signal, error => {
         // A slow line needs more time for a piece than it gets, and a proxy set up before files took smaller ones.
         const smaller = piece > LEAST;
@@ -149,11 +163,17 @@ export class ChatFiles {
       at = next;
     }
     if (held.small !== undefined) await tries(() => this.request(`${id}/small`, { method: 'PUT', body: held.small, signal }), signal);
-    there(size);
+    there(whole);
   }
 
   /** All of a file, or as much of its start as asked for. */
   async read(id: string, size: number): Promise<Bytes> {
+    const memo = this.given.has(id) ? null : this.host.memo(id);
+    // One that's sealed opens only whole.
+    return memo === null ? this.pieces(id, size) : opened(memo, await this.pieces(id, memo.size + SEAL_BYTES), 'file').slice(0, size);
+  }
+
+  private async pieces(id: string, size: number): Promise<Bytes> {
     const all = new Uint8Array(size);
     for (let at = 0; at < size;) {
       const piece = await this.piece(id, at);
@@ -174,7 +194,7 @@ export class ChatFiles {
         const type = pictureType(small);
         return type === null ? new Response(null, { status: 415 }) : new Response(small, { headers: { 'Content-Type': type } });
       }
-      return new Response(this.stream(id, size, await this.piece(id, 0)), { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(size),
+      return new Response(this.host.memo(id) === null ? this.stream(id, size, await this.piece(id, 0)) : await this.read(id, size), { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(size),
         'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(searchParams.get('name') ?? '').replace(/['()*]/g, sign => `%${sign.charCodeAt(0).toString(16)}`)}` } });
     }
     catch (error) { return new Response(null, { status: error instanceof Refused ? error.status : 504 }); }
@@ -195,7 +215,12 @@ export class ChatFiles {
   }
 
   private async smallOf(id: string): Promise<Bytes> {
-    const bytes = this.given.get(id)?.small ?? this.small.get(id) ?? await tries(() => this.request(`${id}/small`));
+    let bytes = this.given.get(id)?.small ?? this.small.get(id);
+    if (bytes === undefined) {
+      const memo = this.host.memo(id);
+      bytes = await tries(() => this.request(`${id}/small`));
+      if (memo !== null) bytes = opened(memo, bytes, 'small');
+    }
     this.keep(id, bytes);
     return bytes;
   }

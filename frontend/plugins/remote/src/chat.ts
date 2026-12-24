@@ -64,7 +64,14 @@ export type ChatPeople = {
   reports?: { waiting: ChatReport[]; done: ChatJudged[] };
   /** The bytes your files take on the server, and the most they may. A server without it takes no files. */
   room?: { used: number; most: number };
+  /** The conversation you're alone in, for what you keep for yourself. Your devices seal what's in it, so the server can't read it. */
+  memo?: { conversation: string; github: RemoteGitHubUser };
 };
+/**
+ * A device of yours, and whether it's known to have all the keys that open your memo. One without `hasKeys` this Mac doesn't talk to, as a
+ * phone that's paired with another Mac: it gets them from another of your devices, and this Mac never hears that it did.
+ */
+export type ChatMemoDevice = { name: string; kind: 'mac' | 'client' | 'phone'; thisDevice: boolean; hasKeys?: boolean };
 /**
  * A file in a message. One that's a picture has a small one beside it on the server for the chat to show, and one that's words, such as a
  * log, has the first of them here, and how many lines it has.
@@ -96,6 +103,8 @@ export type ChatMessage = {
   editedAt?: number;
   deleted: boolean;
   reactions: { emoji: string; people: RemoteGitHubUser[] }[];
+  /** A note in your memo that this Mac has no key for yet, as the server keeps it. */
+  sealed?: string;
 };
 /** A message pinned for everyone in its conversation, and who pinned it when. */
 export type ChatPin = { message: ChatMessage; by: RemoteGitHubUser; at: number };
@@ -231,7 +240,8 @@ export type ChatEvent = Exclude<ChatFrame, { kind: 'passed' }>
   /** A message left with nothing goes with its last file. */
   | { kind: 'leftOut'; id: string; file: string }
   | { kind: 'unsent'; id: string; why?: ChatRefusal }
-  | { kind: 'discard'; id: string };
+  | { kind: 'discard'; id: string }
+  | { kind: 'memoDevices'; devices: ChatMemoDevice[] };
 
 export type ChatConversation = ConversationFrame & {
   /** In order; older ones wait on the server until they're asked for. */
@@ -252,6 +262,8 @@ export type ChatConversation = ConversationFrame & {
   heard: number;
   /** The server listed it since this run started. */
   listed: boolean;
+  /** Your memo, which has no one else in it. */
+  memo?: true;
 };
 export type ChatThread = Pick<ChatConversation, 'messages' | 'whole' | 'loading'>;
 /** Every message from its first one up to number `end`, which isn't in it. */
@@ -274,6 +286,8 @@ export type ChatState = {
   /** The last link looked at, and the last one made here, whose code the server doesn't tell again. */
   looked: { code: string; invite?: ChatInvite } | null;
   linked: { group: string; code: string } | null;
+  /** The devices that can open your memo, or will. */
+  memoDevices: ChatMemoDevice[];
 };
 /** What main tells the window, numbered so the window drops what the state it started from already has. */
 export type ChatUpdate = { number: number; events: ChatEvent[] };
@@ -291,6 +305,8 @@ export const MOST_PINS = 50;
 /** In one message. */
 export const MOST_FILES = 10;
 export const MOST_FILE = 20 * 1024 * 1024;
+/** What sealing something for your memo adds to it. */
+export const SEAL_BYTES = 37;
 export const MOST_FILE_NAME = 255;
 /** No picture is longer than this on a side; a longer one goes as any other file. */
 export const MOST_SIDE = 100_000;
@@ -305,7 +321,7 @@ export const CHAT_CODE = /^[A-Za-z0-9_-]{22}$/;
 export const NEWEST = Number.MAX_SAFE_INTEGER;
 export const CHAT_QUERY = /^[A-Za-z0-9-]{1,39}$/;
 export const CHAT_REPOSITORY = /^[a-z0-9_.-]{1,100}\/[a-z0-9_.-]{1,100}$/;
-export const NO_CHAT: ChatState = { link: 'unknown', catching: false, people: null, conversations: {}, groups: {}, outbox: [], found: null, searched: { everywhere: null, within: null }, files: {}, looked: null, linked: null };
+export const NO_CHAT: ChatState = { link: 'unknown', catching: false, people: null, conversations: {}, groups: {}, outbox: [], found: null, searched: { everywhere: null, within: null }, files: {}, looked: null, linked: null, memoDevices: [] };
 
 export const filesKey = ({ which, in: where = '' }: Pick<ChatFileList, 'which' | 'in'>): string => `${which} ${where}`;
 
@@ -338,7 +354,12 @@ export function applyChat(state: ChatState, event: ChatEvent): ChatState {
         ({ ...held, listed: false, loading: false, threads: Object.fromEntries(Object.entries(held.threads).filter(([, thread]) => !thread.loading)) })) };
     case 'state': {
       const { kind: _kind, ...people } = event;
-      return { ...state, people };
+      const { memo } = people;
+      if (memo === undefined) return { ...state, people };
+      // What came in it before it was named wasn't sealed, so it isn't theirs.
+      const held = state.conversations[memo.conversation];
+      return put({ ...state, people }, { ...(held?.memo === true ? held : EMPTY), id: memo.conversation, memo: true, status: 'open',
+        members: [{ github: memo.github }], unread: 0, mentions: 0, muted: false, pinned: false, listed: true });
     }
     case 'found':
       return { ...state, found: { query: event.query, people: event.people } };
@@ -349,8 +370,7 @@ export function applyChat(state: ChatState, event: ChatEvent): ChatState {
         // Without members it's over: who left the server isn't to be found there any more either.
         return { ...state, conversations: others, found: stands.members.length === 0 ? null : state.found };
       }
-      const held = state.conversations[stands.id] ?? { messages: [], whole: false, loading: false, past: null, pins: [], threads: {}, latest: 0, change: 0, heard: 0 };
-      return put(state, { ...held, ...stands, listed: true });
+      return put(state, { ...(state.conversations[stands.id] ?? EMPTY), ...stands, listed: true });
     }
     case 'messages': {
       const held = state.conversations[event.conversation];
@@ -385,7 +405,8 @@ export function applyChat(state: ChatState, event: ChatEvent): ChatState {
     }
     case 'caughtUp':
       return { ...state, catching: false, groups: each(state.groups, group => group.listed ? group : null), conversations: each(state.conversations, held =>
-        held.listed ? { ...held, change: held.heard, latest: Math.max(held.latest, held.topic?.last ?? 0) } : null) };
+        // One that nothing came of has nothing: the server doesn't say so.
+        held.listed ? { ...held, whole: held.whole || held.messages.length === 0, change: held.heard, latest: Math.max(held.latest, held.topic?.last ?? 0) } : null) };
     case 'group': {
       const { kind: _kind, ...group } = event;
       return { ...state, groups: { ...state.groups, [group.id]: { ...group, listed: true } } };
@@ -418,8 +439,13 @@ export function applyChat(state: ChatState, event: ChatEvent): ChatState {
       return { ...state, outbox: state.outbox.map(waiting => waiting.id === event.id ? { ...waiting, unsent: true, why: event.why } : waiting) };
     case 'discard':
       return { ...state, outbox: state.outbox.filter(waiting => waiting.id !== event.id) };
+    case 'memoDevices':
+      return { ...state, memoDevices: event.devices };
   }
 }
+
+/** A conversation nothing came of yet. */
+const EMPTY = { messages: [], whole: false, loading: false, past: null, pins: [], threads: {}, latest: 0, change: 0, heard: 0 };
 
 /** Why a message is kept from this person until they ask to see it: what became of their report of it, their block of someone in a group, or its words. */
 export function hiddenBy(people: ChatPeople | null, { topic, members }: Pick<ConversationFrame, 'topic' | 'members'>, message: Pick<ChatMessage, 'id' | 'from'> & Partial<ChatMessage>):
@@ -473,10 +499,11 @@ const startOf = ({ messages, whole }: Pick<ChatConversation, 'messages' | 'whole
 /** An older page joins the newest messages where it reaches them, or the ones around a message jumped to, or it takes the place of those. */
 function paged(held: ChatConversation, page: ChatPast): ChatConversation {
   const { past } = held;
-  const run = past === null || page.end < startOf(past) || startOf(page) > past.end ? page
-    : { messages: merged(past.messages, page.messages), whole: past.whole || page.whole, end: Math.max(past.end, page.end) };
+  const joins = past !== null && page.end >= startOf(past) && startOf(page) <= past.end;
+  const run = joins ? { messages: merged(past.messages, page.messages), whole: past.whole || page.whole, end: Math.max(past.end, page.end) } : page;
   return run.end < startOf(held) ? { ...held, past: run, loading: false }
-    : { ...held, messages: merged(held.messages, run.messages), whole: held.whole || run.whole, past: null, loading: false };
+    // All of a memo comes, whatever shows of it: the ones around a note jumped to stay until it reaches them.
+    : { ...held, messages: merged(held.messages, run.messages), whole: held.whole || run.whole, past: joins ? null : past, loading: false };
 }
 
 /** News for the threads opened here; the rest of a thread is asked for as it opens. */
@@ -551,6 +578,8 @@ const file = (strict: boolean): Check => value => {
   return kept(read, read.picture === undefined || read.words === undefined);
 };
 const files = maybe(readable(file(false)));
+/** The most a note takes once it's sealed. */
+const MOST_SEALED = 64 * 1024;
 const which = oneOf('pictures', 'others', 'mine');
 const ACTIONS: Record<ChatAction['kind'], Record<string, Check>> = {
   settings: { privacy: fields(privacy, true), notifications: fields(notifications, true) },
@@ -596,7 +625,7 @@ const someone = { github: user, shared: whole(0) };
 const message = fields({ id: uuid, number: whole(1), change: whole(1), from: user, text: text(MOST_TEXT), files, offensive: maybe(flag), replyTo: maybe(uuid), thread: maybe(uuid),
   replies: maybe(fields({ count: whole(1), lastNumber: whole(1), lastAt: whole(0), people: list(user) })), reaches: list(whole(1)), posted: maybe(comment),
   event: maybe(oneOf('joined', 'added', 'left', 'removed', 'renamed', 'pinned')), sentAt: whole(0), editedAt: maybe(whole(0)), deleted: flag,
-  reactions: list(fields({ emoji, people: list(user) })) });
+  reactions: list(fields({ emoji, people: list(user) })), sealed: maybe(sealed => kept(pattern(/^[A-Za-z0-9+/]+={0,2}$/)(sealed), (sealed as string).length <= MOST_SEALED)) });
 const listed = readable(fields(someone));
 const requests = readable(fields({ id: uuid, person: fields(someone), note: maybe(words(MOST_NOTE)), askedAt: whole(0), offensive: maybe(flag) }));
 // A report always has someone behind it.
@@ -614,7 +643,7 @@ const FRAMES: Record<ChatFrame['kind'], Record<string, Check>> = {
   found: { query: pattern(CHAT_QUERY), people: list(fields({ ...someone, askable: flag })) },
   state: { privacy: fields(privacy), notifications: fields(notifications), friends: listed, incoming: requests, outgoing: requests, blocked: listed,
     admins: maybe(list(whole(1))), contact: maybe(pattern(/^[^@\s]+@[^@\s]+$/)), reported: maybe(readable(fields({ message: uuid, standing: oneOf('waiting', 'left', 'suspended') }))), reports: maybe(reports),
-    room: maybe(fields({ used: whole(0), most: whole(1) })) },
+    room: maybe(fields({ used: whole(0), most: whole(1) })), memo: maybe(fields({ ...conversation, github: user })) },
   conversation: { id: uuid, status: oneOf('open', 'request', 'waiting', 'hidden'), members: list(fields({ github: user, read: maybe(whole(0)) })),
     topic: maybe(fields({ ...group, name, last: whole(0) })), unread: whole(0), mentions: whole(0), muted: flag, pinned: flag },
   messages: { ...conversation, thread: maybe(uuid), gap: flag, before: maybe(whole(1)), messages: readable(message) },
@@ -637,6 +666,9 @@ function checked<T>(shapes: Record<string, Record<string, Check>>, value: unknow
 
 /** A file as the window names it, or null. */
 export const checkedChatFile = (value: unknown): ChatFile | null => passed(file(true), value) as ChatFile | null;
+
+/** What a note of the memo said before it was sealed, or null. */
+export const readNote = (value: unknown): Pick<ChatMessage, 'text' | 'files'> | null => passed(fields({ text: text(MOST_TEXT), files }), value) as Pick<ChatMessage, 'text' | 'files'> | null;
 
 /** One thing the window asks for, or null when the server would turn it away. */
 export function checkedChatAction(value: unknown): ChatAction | null {

@@ -14,6 +14,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { applyChat, type ChatState, type ChatUpdate } from './chat';
 import { ChatFeed, type ChatFeedHost } from './chatFeed';
+import { Memo } from './memo';
 
 const TALK = '3f2504e0-4f89-41d3-9a0c-0305e82c3310';
 const WORDS = '3f2504e0-4f89-41d3-9a0c-0305e82c3399';
@@ -32,6 +33,7 @@ function connect() {
   let waiting = Buffer.alloc(0);
   let state = 'connecting';
   let run: string | undefined;
+  let memo: { keys: string[]; devices: object[] } | undefined;
   const sent: { kind: string; [field: string]: unknown }[] = [];
   const helper = vi.fn<Parameters<ChatFeedHost['helper']>, ReturnType<ChatFeedHost['helper']>>(async (operation, payload) => {
     if (operation === 'serverStatus') return { server: { host: 'chat.example.com' } };
@@ -44,7 +46,7 @@ function connect() {
     }
     const frames = waiting.subarray(0, 37);
     waiting = waiting.subarray(37);
-    return { chat: { state, run, frames: frames.toString('base64') }, moreChanges: waiting.length > 0 };
+    return { chat: { state, run, frames: frames.toString('base64'), memo }, moreChanges: waiting.length > 0 };
   });
   const updates: ChatUpdate[] = [];
   const notify = vi.fn<Parameters<ChatFeedHost['notify']>, void>();
@@ -57,7 +59,7 @@ function connect() {
     await feed.hint();
   };
   const connected = async (id: string) => { state = 'connected'; run = id; waiting = Buffer.alloc(0); await feed.hint(); await vi.advanceTimersByTimeAsync(0); };
-  return { feed, helper, fetchFile, sent, updates, notify, says, connected, drop: () => { state = 'connecting'; } };
+  return { feed, helper, fetchFile, sent, updates, notify, says, connected, drop: () => { state = 'connecting'; }, setMemo: (next: typeof memo) => { memo = next; } };
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -286,5 +288,73 @@ it('goes on with files after a lost connection, and says why the server takes no
   // Without its only file nothing is left of it.
   feed.leaveOut(WORDS, PICTURE.id);
   expect(feed.snapshot().state.outbox).toEqual([]);
+  feed.close();
+});
+
+it('keeps the memo sealed on the server and open here, and opens what waited once another device gives its key', async () => {
+  const { feed, fetchFile, sent, notify, says, connected, drop, setMemo } = connect();
+  const MEMO = '3f2504e0-4f89-41d3-9a0c-0305e82c3330';
+  const [mine, phones] = [Buffer.alloc(32, 1), Buffer.alloc(32, 2)].map(key => key.toString('base64'));
+  const device = { name: 'Studio Mac', kind: 'mac', thisDevice: true, hasKeys: true };
+  const phone = new Memo();
+  phone.take([phones], undefined);
+  const note = (id: string, number: number, more: object) => ({ kind: 'messages', conversation: MEMO, gap: false, messages: [{ id, number, change: number, from: JANE, text: '', reaches: [], sentAt: number, deleted: false, reactions: [], ...more }] });
+  const FROM_PHONE = '3f2504e0-4f89-41d3-9a0c-0305e82c3371';
+  setMemo({ keys: [mine], devices: [device] });
+  await connected('one');
+  await says({ ...people, memo: { conversation: MEMO, github: JANE } }, note(FROM_PHONE, 1, { sealed: phone.words({ id: FROM_PHONE, text: 'From the train' }).sealed }), { kind: 'pins', conversation: MEMO, pins: [] }, { kind: 'caughtUp' });
+  const memo = () => feed.snapshot().state.conversations[MEMO];
+  expect(memo()).toMatchObject({ memo: true, status: 'open', unread: 0, members: [{ github: JANE }], messages: [{ text: '', sealed: expect.any(String) as string }] });
+  await expect(feed.act({ kind: 'edit', id: FROM_PHONE, text: 'Hi' })).rejects.toThrow('This note is still locked here.');
+
+  setMemo({ keys: [mine, phones], devices: [device, { ...device, name: 'iPhone', kind: 'phone', thisDevice: false }] });
+  await feed.hint();
+  expect([memo().messages[0].text, memo().messages[0].sealed]).toEqual(['From the train', undefined]);
+  expect(feed.snapshot().state.memoDevices.map(each => each.name)).toEqual(['Studio Mac', 'iPhone']);
+
+  // A note goes with its file, and the server gets neither's name or words.
+  sent.length = 0;
+  feed.files.give(LOG.id, new Uint8Array(5));
+  await feed.act({ kind: 'send', id: WORDS, conversation: MEMO, text: 'The log', files: [LOG] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(feed.snapshot().state.outbox).toMatchObject([{ text: 'The log', files: [LOG], there: { [LOG.id]: 5 } }]);
+  expect(fetchFile.mock.calls.at(-1)?.[1]).toBe(`${LOG.id}?size=42&at=0`);
+  const send = sent[0] as unknown as { sealed: string };
+  expect(send).toEqual({ kind: 'send', id: WORDS, conversation: MEMO, text: '', files: [{ id: LOG.id, name: 'sealed', size: 42 }], sealed: expect.any(String) as string });
+  await says(note(WORDS, 2, { sealed: send.sealed, files: [{ id: LOG.id, name: 'sealed', size: 42 }] }));
+  expect(feed.snapshot().state.outbox).toEqual([]);
+  expect(memo().messages[1]).toMatchObject({ text: 'The log', files: [LOG] });
+  // New words keep its file, and go sealed too.
+  await feed.act({ kind: 'edit', id: WORDS, text: 'Tuesday’s log' });
+  const edit = sent.at(-1) as unknown as { sealed: string };
+  expect(edit).toEqual({ kind: 'edit', id: WORDS, text: '', sealed: expect.any(String) as string });
+  await says({ kind: 'pins', conversation: MEMO, pins: [{ message: note(WORDS, 2, { sealed: send.sealed, files: [{ id: LOG.id, name: 'sealed', size: 42 }] }).messages[0], by: JANE, at: 3 }] },
+    note(WORDS, 2, { change: 3, editedAt: 3, sealed: edit.sealed, files: [{ id: LOG.id, name: 'sealed', size: 42 }] }));
+  expect([memo().messages[1], memo().pins[0].message]).toEqual([1, 2].map(() => expect.objectContaining({ text: 'Tuesday’s log', files: [LOG] }) as unknown));
+  // Among the files they sent it goes by its name, and one of a note further back by none.
+  const row = { conversation: MEMO, message: WORDS, number: 2, from: JANE, sentAt: 2 };
+  await says({ kind: 'listedFiles', which: 'mine', page: 0, count: 2, files: [{ ...row, file: { id: LOG.id, name: 'sealed', size: 42 } }, { ...row, file: { id: PICTURE.id, name: 'sealed', size: 49 } }] });
+  expect(feed.snapshot().state.files['mine '].files.map(({ file, to }) => [file.name, to])).toEqual([['ci-retry.log', 'Memo'], ['A file in your memo', 'Memo']]);
+  expect(notify).not.toHaveBeenCalled();
+
+  // It stays through a new connection. A Mac that has no key offers none, and what was written for it waits rather than go open.
+  await connected('two');
+  await says({ ...people, memo: { conversation: MEMO, github: JANE } }, { kind: 'caughtUp' });
+  expect(memo().messages).toHaveLength(2);
+  drop();
+  await feed.hint();
+  await feed.act({ kind: 'send', id: PICTURE.id, conversation: MEMO, text: 'For me alone' });
+  setMemo(undefined);
+  sent.length = 0;
+  await connected('three');
+  await says({ ...people, memo: { conversation: TALK, github: JANE } }, { kind: 'caughtUp' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(memo()).toBeUndefined();
+  expect(sent.map(frame => frame.kind)).toEqual(['catchUp', 'repositories']);
+  setMemo({ keys: [mine], devices: [device] });
+  await connected('four');
+  await says({ ...people, memo: { conversation: MEMO, github: JANE } }, { kind: 'caughtUp' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.at(-1)).toMatchObject({ kind: 'send', id: PICTURE.id, conversation: MEMO, text: '', sealed: expect.any(String) as string });
   feed.close();
 });

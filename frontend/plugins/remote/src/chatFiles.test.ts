@@ -14,6 +14,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { chatFileAddress, inShort, type ChatFile } from './chat';
 import { ChatFiles, refusal } from './chatFiles';
+import { Memo } from './memo';
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0];
 const id = (number: number) => `3f2504e0-4f89-41d3-9a0c-${String(number).padStart(12, '0')}`;
@@ -33,7 +34,10 @@ function server() {
   let most = Infinity;
   let cut = Infinity;
   let trouble: ((path: string, body: Uint8Array | undefined) => number | Error | Response | undefined) | null = null;
+  const memo = new Memo();
+  memo.take([Buffer.alloc(32, 7).toString('base64')], undefined);
   const files: ChatFiles = new ChatFiles({
+    memo: each => memo.file(each),
     server: async () => ({ host: 'chat.example.com' }),
     askPass: async () => files.passed(`pass-${pass}`),
     fetch: async (_server, path, init) => {
@@ -65,7 +69,7 @@ function server() {
       return Response.json(bytes.length);
     },
   });
-  return { files, held, asked, setPass: (next: number) => { pass = next; }, setMost: (next: number) => { most = next; }, setCut: (next: number) => { cut = next; }, setTrouble: (next: typeof trouble) => { trouble = next; } };
+  return { files, memo, held, asked, setPass: (next: number) => { pass = next; }, setMost: (next: number) => { most = next; }, setCut: (next: number) => { cut = next; }, setTrouble: (next: typeof trouble) => { trouble = next; } };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
@@ -193,4 +197,38 @@ it('goes on from what came of a piece when a slow line took longer than one requ
   // Nothing at all came: it's asked for again, and given up in the end.
   setCut(0);
   await expect(settled(files.read(id(1), 900_000))).rejects.toThrow('cut');
+});
+
+it('gives the server a file of the memo only sealed, the same each time, and opens what comes back', async () => {
+  const { files, memo, held, asked, setTrouble } = server();
+  const [sent, bytes, small] = [{ ...file(1, 600_000), picture: { width: 40, height: 30 } }, bytesOf(600_000), bytesOf(20)];
+  memo.add([sent]);
+  files.give(sent.id, bytes, small);
+  expect(files.has(sent)).toBe(true);
+  const there: number[] = [];
+  // The line drops for good after the first piece.
+  setTrouble((path, body) => path.includes('at=262144') && body !== undefined ? new Error('no line') : undefined);
+  await expect(settled(files.send(sent, await files.start(sent, still), still, now => there.push(now)))).rejects.toThrow('no line');
+  const first = [...held.get(sent.id)!.bytes];
+  setTrouble(null);
+  await files.send(sent, await files.start(sent, still), still, now => there.push(now));
+  expect(Math.max(...there)).toBe(600_000);
+  const kept = held.get(sent.id)!;
+  expect([kept.size, kept.bytes.length, kept.small?.length]).toEqual([600_037, 600_037, 57]);
+  expect(kept.bytes.slice(0, first.length)).toEqual(first);
+  expect(Buffer.from(kept.bytes).includes(Buffer.from(bytes.subarray(0, 32)))).toBe(false);
+  // As on another Mac, which has only the key and the note.
+  files.forget();
+  expect(await files.read(sent.id, 600_000)).toEqual(bytes);
+  expect(await files.read(sent.id, 100)).toEqual(bytes.slice(0, 100));
+  expect(new Uint8Array(await (await files.answer(chatFileAddress('small', sent))).arrayBuffer())).toEqual(small);
+  asked.length = 0;
+  await files.answer(chatFileAddress('small', sent));
+  expect(asked).toEqual([]);
+  const saved = await files.answer(chatFileAddress('save', sent));
+  expect([saved.headers.get('Content-Length'), new Uint8Array(await saved.arrayBuffer())]).toEqual(['600000', bytes]);
+  // One that isn't what was sealed is never shown as it is.
+  kept.bytes[500_000] ^= 1;
+  await expect(files.read(sent.id, 600_000)).rejects.toThrow('This file can’t be opened here.');
+  expect((await files.answer(chatFileAddress('save', sent))).ok).toBe(false);
 });
