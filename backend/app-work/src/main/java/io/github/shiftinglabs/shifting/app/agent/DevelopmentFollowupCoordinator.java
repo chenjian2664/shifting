@@ -37,6 +37,7 @@ import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.domain.CreatedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
@@ -50,13 +51,13 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executor;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
@@ -158,7 +159,7 @@ public class DevelopmentFollowupCoordinator
         }
         catch (RuntimeException failure) {
             fail(completion, "Could not start the development follow-up: " + message(failure));
-            accepted.computeIfPresent(completion.task().id(), (id, current) -> current.turnId().equals(completion.turn().id()) ? null : current);
+            forget(completion);
         }
     }
 
@@ -193,29 +194,69 @@ public class DevelopmentFollowupCoordinator
     private void advance(DevelopmentTurnCompletion completion, Instant activatedAt)
     {
         if (!owns(completion)) {
-            accepted.computeIfPresent(completion.task().id(), (id, value) -> value.turnId().equals(completion.turn().id()) ? null : value);
+            forget(completion);
             return;
         }
-        enum Step
-        {
-            CHECK_RESULT("Check development result"),
-            AUTO_COMMIT("Auto commit"),
-            REVIEW_ROUND("Review round"),
-            CHECK_PUBLICATION("Check publication"),
-            UPDATE_SOURCE("Update work item"),
-            CREATE_DRAFT_PR("Create draft PR"),
-            CI_AUTOFIX("CI Autofix");
-
-            private final String label;
-
-            Step(String label)
-            {
-                this.label = label;
+        Delivery delivery = new Delivery(completion, activatedAt);
+        try {
+            switch (delivery.run()) {
+                case FINISHED -> finish(completion, false);
+                case WAITING_FOR_USER -> finish(completion, true);
+                case HELD_FOR_REVIEW -> hold(completion);
+                case HANDED_TO_QUEUE -> {}
             }
         }
+        catch (RuntimeException failure) {
+            fail(completion, delivery.step.label + ": " + message(failure)
+                    + (delivery.step == Step.CREATE_DRAFT_PR ? ". Remote result may have changed; inspect the branch and PR before another publication attempt." : ""));
+        }
+        finally {
+            forget(completion);
+        }
+    }
 
-        Step action = Step.CHECK_RESULT;
-        try {
+    private void forget(DevelopmentTurnCompletion completion)
+    {
+        accepted.computeIfPresent(completion.task().id(), (id, value) -> value.turnId().equals(completion.turn().id()) ? null : value);
+    }
+
+    /** How a turn's delivery ended. The stages only say it, and {@link #advance} settles the turn. */
+    private enum End { FINISHED, WAITING_FOR_USER, HELD_FOR_REVIEW, HANDED_TO_QUEUE }
+
+    private enum Step
+    {
+        CHECK_RESULT("Check development result"),
+        AUTO_COMMIT("Auto commit"),
+        REVIEW_ROUND("Review round"),
+        CHECK_PUBLICATION("Check publication"),
+        CREATE_DRAFT_PR("Create draft PR"),
+        UPDATE_SOURCE("Update work item"),
+        CI_AUTOFIX("CI Autofix");
+
+        private final String label;
+
+        Step(String label)
+        {
+            this.label = label;
+        }
+    }
+
+    /** Takes one finished turn's work to its pull request, as far as the accepted automation goes. */
+    private final class Delivery
+    {
+        private final DevelopmentTurnCompletion completion;
+        private final Instant activatedAt;
+        // The stage a failure is reported under.
+        private Step step = Step.CHECK_RESULT;
+
+        private Delivery(DevelopmentTurnCompletion completion, Instant activatedAt)
+        {
+            this.completion = completion;
+            this.activatedAt = activatedAt;
+        }
+
+        private End run()
+        {
             requireSuccessful(completion);
             Optional<PullRequestReplacement> replacement = replacements.find(completion.task().id().toString()).filter(operation -> !operation.completed());
             checkState(replacement.isEmpty(), "PR replacement is unfinished; ask the agent to retry replace_task_pull_request with branch %s",
@@ -223,194 +264,198 @@ public class DevelopmentFollowupCoordinator
             if (completion.turn().developmentResult().filter(DevelopmentResultReport::readyForDelivery).isPresent()) {
                 turns.executeDevelopmentAction(completion.task().id(), completion.turn().id(), () -> branches.prepare(completion.task()));
             }
+            // Read after the branch is prepared, which can rename it in the accepted baseline.
             Optional<Accepted> captured = Optional.ofNullable(accepted.get(completion.task().id()))
                     .filter(value -> value.turnId().equals(completion.turn().id()));
             DevelopmentAutomation automation = completion.turn().settings().orElseThrow().developmentAutomation().orElse(DevelopmentAutomation.LOCAL_ONLY);
             if (!automation.enabled()) {
-                finish(completion);
-                return;
+                return End.FINISHED;
             }
             // A turn that only answered a question leaves the checkout exactly as it was accepted, so a
             // missing report withholds nothing and means the same as readyForDelivery=false: wait for the
             // user. A turn that did change something must still report, or finished work would be dropped.
             if (completion.turn().developmentResult().isEmpty() && captured.isPresent() && !undelivered(captured.get())) {
-                finish(completion, true);
-                return;
+                return End.WAITING_FOR_USER;
             }
-            DevelopmentResultReport report = requireResult(completion);
-            if (!report.readyForDelivery()) {
-                finish(completion);
-                return;
+            if (!requireResult(completion).readyForDelivery()) {
+                return End.FINISHED;
             }
             Accepted source = captured.orElseThrow(() -> new IllegalStateException("The accepted development baseline is unavailable"));
             if (turns.handoffDevelopmentContinuationToQueue(completion.task().id(), completion.turn().id())) {
-                return;
+                return End.HANDED_TO_QUEUE;
             }
+            return deliver(source, automation);
+        }
+
+        private End deliver(Accepted source, DevelopmentAutomation automation)
+        {
             DevelopmentBaseline baseline = source.baseline();
             DevelopmentLocalFacts local = inspectLocal(baseline);
             boolean pendingWork = changed(baseline.local(), local) || source.pendingDelivery();
-            if (!pendingWork && local.uncommittedFileCount() > 0) {
-                finish(completion);
-                return;
-            }
             if (local.uncommittedFileCount() > 0) {
-                if (!automation.autoCommit()) {
-                    finish(completion);
-                    return;
+                if (!pendingWork || !automation.autoCommit()) {
+                    return End.FINISHED;
                 }
-                action = Step.AUTO_COMMIT;
-                DevelopmentLocalFacts beforeCommit = local;
-                DevelopmentTurnCompletion committed = followup(completion, DevelopmentTurnOrigin.Kind.AUTO_COMMIT, commitPrompt(baseline, local));
-                if (!requireResult(committed).readyForDelivery()) {
-                    finish(completion);
-                    return;
+                Optional<DevelopmentLocalFacts> committed = commit(baseline, local);
+                if (committed.isEmpty()) {
+                    return End.FINISHED;
                 }
-                local = inspectLocal(baseline);
-                checkState(local.uncommittedFileCount() == 0, "Auto commit left uncommitted task changes");
-                checkState(!local.headSha().equals(beforeCommit.headSha()), "Auto commit did not create a commit");
-                checkState(git.isAncestor(baseline.worktree(), beforeCommit.headSha(), local.headSha()), "Auto commit rewrote existing task history");
+                local = committed.orElseThrow();
             }
             if (local.commitCount() == 0 || !local.diffFromBase()) {
-                finish(completion);
-                return;
+                return End.FINISHED;
             }
             // New work waits for the repository's reviewer once; work this turn did not add was already reviewed or published.
             if (pendingWork) {
-                action = Step.REVIEW_ROUND;
+                step = Step.REVIEW_ROUND;
                 if (reviewRound.holdsDelivery(completion.task())) {
-                    hold(completion);
-                    return;
+                    return End.HELD_FOR_REVIEW;
                 }
             }
-            if (!automation.autoDraftPr()) {
-                finish(completion);
-                return;
+            if (automation.autoDraftPr()) {
+                publish(source, automation, local, pendingWork);
             }
-            action = Step.CHECK_PUBLICATION;
+            return End.FINISHED;
+        }
+
+        /** Has the agent commit what its turn left open; empty when it asks the user instead. */
+        private Optional<DevelopmentLocalFacts> commit(DevelopmentBaseline baseline, DevelopmentLocalFacts before)
+        {
+            step = Step.AUTO_COMMIT;
+            DevelopmentTurnCompletion committed = followup(DevelopmentTurnOrigin.Kind.AUTO_COMMIT, commitPrompt(baseline, before));
+            if (!requireResult(committed).readyForDelivery()) {
+                return Optional.empty();
+            }
+            DevelopmentLocalFacts after = inspectLocal(baseline);
+            checkState(after.uncommittedFileCount() == 0, "Auto commit left uncommitted task changes");
+            checkState(!after.headSha().equals(before.headSha()), "Auto commit did not create a commit");
+            checkState(git.isAncestor(baseline.worktree(), before.headSha(), after.headSha()), "Auto commit rewrote existing task history");
+            return Optional.of(after);
+        }
+
+        private void publish(Accepted source, DevelopmentAutomation automation, DevelopmentLocalFacts local, boolean pendingWork)
+        {
+            step = Step.CHECK_PUBLICATION;
+            DevelopmentBaseline baseline = source.baseline();
             RemoteBaseline remote = source.remote().join();
             checkState(remote.failure().isEmpty(), "Remote baseline unavailable: %s", remote.failure().orElse(""));
-            DevelopmentPublicationFacts original = remote.publication().orElseThrow(() -> new IllegalStateException("The accepted remote baseline is unavailable"));
-            DevelopmentPublicationFacts publication = git.inspectPublication(baseline.worktree(), baseline.route());
-            Optional<PullRequestIdentity> originalPr = matchingPr(baseline.route(), original);
-            Optional<PullRequestIdentity> currentPr = matchingPr(baseline.route(), publication);
-            if (originalPr.isPresent()) {
-                checkState(currentPr.map(PullRequestIdentity::pullRequest).equals(originalPr.map(PullRequestIdentity::pullRequest)),
-                        "The task's pull request changed during development");
-            }
-            if (currentPr.filter(pr -> pr.state() == PullRequestIdentity.State.MERGED).isPresent()) {
-                finish(completion);
+            DevelopmentPublicationFacts before = remote.publication().orElseThrow(() -> new IllegalStateException("The accepted remote baseline is unavailable"));
+            DevelopmentPublicationFacts now = git.inspectPublication(baseline.worktree(), baseline.route());
+            RemoteState original = RemoteState.of(baseline.route(), before);
+            RemoteState current = RemoteState.of(baseline.route(), now);
+            checkState(current.keepsPullRequest(original), "The task's pull request changed during development");
+            if (current.merged()) {
                 return;
             }
-            boolean alreadyPushed = publication.remoteHeadSha().filter(local.headSha()::equals).isPresent();
-            if (!pendingWork && !newlyPublished(baseline, original, publication)) {
-                if (alreadyPushed && currentPr.map(PullRequestIdentity::headSha).filter(local.headSha()::equals).isPresent()) {
-                    action = Step.UPDATE_SOURCE;
-                    updateSource(completion, currentPr.orElseThrow());
+            boolean newWork = pendingWork || newlyPublished(baseline, before, now);
+            Optional<PullRequestIdentity> published = current.pullRequestAt(local.headSha());
+            if (newWork && published.isEmpty()) {
+                published = createDraftPr(baseline, local, original, current);
+                if (published.isEmpty()) {
+                    return;
                 }
-                publishReviewReplies(completion, baseline, automation);
-                finish(completion);
+            }
+            if (published.isPresent()) {
+                updateSource(published.orElseThrow());
+                if (newWork && automation.autoCiFix()) {
+                    startCi(automation, published.orElseThrow());
+                }
+            }
+            publishReviewReplies(baseline, automation);
+        }
+
+        /** Has the agent publish this revision with Shifting's tool; empty when it asks the user instead, or when the pull request was merged meanwhile. */
+        private Optional<PullRequestIdentity> createDraftPr(DevelopmentBaseline baseline, DevelopmentLocalFacts local, RemoteState original, RemoteState current)
+        {
+            // An explicitly requested CLI push can finish before the generated draft-creation step.
+            checkState(current.at(local.headSha()) || current.head().equals(original.head()), "The remote branch changed during development");
+            checkState(current.samePullRequest(original), "The pull request changed during development");
+            // The lease replaces commits the task once held, even when a queued turn took over an earlier
+            // turn's rewrite; commits it never held are someone else's work.
+            checkState(current.head().isEmpty() || git.branchHeld(baseline.worktree(), current.head().orElseThrow()),
+                    "The PR branch has commits this task never had; ask the agent to rebase onto it first");
+            boolean publicPublication = publicPublication(baseline);
+            step = Step.CREATE_DRAFT_PR;
+            PendingPublication window = new PendingPublication(completion.task(), completion.turn().id(), baseline, local.headSha(), current, publicPublication);
+            publications.put(completion.task().id(), window);
+            DevelopmentTurnCompletion published;
+            try {
+                published = followup(DevelopmentTurnOrigin.Kind.CREATE_DRAFT_PR, publicationPrompt(baseline, local, current.pullRequest(), publicPublication));
+            }
+            finally {
+                // The window authorizes exactly this follow-up; a later turn must not publish.
+                publications.remove(completion.task().id(), window);
+            }
+            return requireResult(published).readyForDelivery() ? verifyPublished(baseline, local, current) : Optional.empty();
+        }
+
+        private Optional<PullRequestIdentity> verifyPublished(DevelopmentBaseline baseline, DevelopmentLocalFacts local, RemoteState before)
+        {
+            DevelopmentLocalFacts after = inspectLocal(baseline);
+            checkState(after.uncommittedFileCount() == 0 && after.headSha().equals(local.headSha()), "Publication changed the verified local revision");
+            RemoteState now = RemoteState.of(baseline.route(), git.inspectPublication(baseline.worktree(), baseline.route()));
+            checkState(now.keepsPullRequest(before), "Publication replaced the task's pull request");
+            if (now.merged()) {
+                return Optional.empty();
+            }
+            checkState(now.at(local.headSha()), "Remote result unknown: pushed revision was not verified");
+            Optional<PullRequestIdentity> verified = now.pullRequestAt(local.headSha());
+            checkState(verified.isPresent(), "Remote result unknown: matching pull request was not verified");
+            checkState(before.pullRequest().isPresent() || verified.orElseThrow().draft(), "The created pull request is not a draft");
+            return verified;
+        }
+
+        private void updateSource(PullRequestIdentity pullRequest)
+        {
+            step = Step.UPDATE_SOURCE;
+            ownership.opened(completion.task(), pullRequest.pullRequest().number());
+            requireOwned();
+            development.pullRequestPublished(completion.task().id().toString(), pullRequest);
+        }
+
+        /** CI Autofix watches the pull request beside the task, which takes messages again once this finishes. */
+        private void startCi(DevelopmentAutomation automation, PullRequestIdentity pullRequest)
+        {
+            step = Step.CI_AUTOFIX;
+            requireOwned();
+            ciAutofix.startDevelopment(new StartCiAutofixCommand(
+                    completion.task().workspaceId().orElseThrow(),
+                    pullRequest.pullRequest().number(),
+                    automation.ciLaneId().orElse(completion.task().laneId()),
+                    "development-ci:" + completion.task().id() + ":" + pullRequest.pullRequest().number() + ":" + pullRequest.headSha()),
+                    completion.task().id(), pullRequest, activatedAt);
+        }
+
+        /**
+         * Review replies reach the pull request only once the fix they describe is the pushed head, read fresh here. Posting is the
+         * review service's to report, so a failure here never stops the delivery that already happened.
+         */
+        private void publishReviewReplies(DevelopmentBaseline baseline, DevelopmentAutomation automation)
+        {
+            if (!automation.reviewFix()
+                    || (completion.turn().developmentResult().filter(report -> !report.reviewReplies().isEmpty()).isEmpty() && !reviewFixes.awaitingPost(completion.task().id()))) {
                 return;
             }
-            boolean alreadyPublished = alreadyPushed
-                    && currentPr.map(PullRequestIdentity::headSha).filter(local.headSha()::equals).isPresent();
-            if (!alreadyPublished) {
-                // An explicitly requested CLI push can finish before the generated draft-creation step.
-                checkState(alreadyPushed || publication.remoteHeadSha().equals(original.remoteHeadSha()), "The remote branch changed during development");
-                checkState(currentPr.map(PullRequestIdentity::pullRequest).equals(originalPr.map(PullRequestIdentity::pullRequest)),
-                        "The pull request changed during development");
-                if (publication.remoteHeadSha().isPresent()) {
-                    // The lease replaces commits the task once held, even when a queued turn took over an earlier
-                    // turn's rewrite; commits it never held are someone else's work.
-                    checkState(git.branchHeld(baseline.worktree(), publication.remoteHeadSha().orElseThrow()),
-                            "The PR branch has commits this task never had; ask the agent to rebase onto it first");
-                }
-                boolean publicPublication = publicPublication(baseline);
-                action = Step.CREATE_DRAFT_PR;
-                PendingPublication window = new PendingPublication(completion.task(), completion.turn().id(), baseline, local.headSha(), publication.remoteHeadSha(), currentPr,
-                        publicPublication);
-                publications.put(completion.task().id(), window);
-                DevelopmentTurnCompletion published;
-                try {
-                    published = followup(completion, DevelopmentTurnOrigin.Kind.CREATE_DRAFT_PR, publicationPrompt(baseline, local, currentPr, publicPublication));
-                }
-                finally {
-                    // The window authorizes exactly this follow-up; a later turn must not publish.
-                    publications.remove(completion.task().id(), window);
-                }
-                if (!requireResult(published).readyForDelivery()) {
-                    finish(completion);
-                    return;
-                }
-                DevelopmentLocalFacts after = inspectLocal(baseline);
-                checkState(after.uncommittedFileCount() == 0 && after.headSha().equals(local.headSha()), "Publication changed the verified local revision");
-                publication = git.inspectPublication(baseline.worktree(), baseline.route());
-                Optional<PullRequestIdentity> verifiedPr = matchingPr(baseline.route(), publication);
-                if (currentPr.isPresent()) {
-                    checkState(verifiedPr.map(PullRequestIdentity::pullRequest).equals(currentPr.map(PullRequestIdentity::pullRequest)),
-                            "Publication replaced the task's pull request");
-                }
-                if (verifiedPr.filter(pr -> pr.state() == PullRequestIdentity.State.MERGED).isPresent()) {
-                    finish(completion);
-                    return;
-                }
-                checkState(publication.remoteHeadSha().filter(local.headSha()::equals).isPresent(), "Remote result unknown: pushed revision was not verified");
-                checkState(verifiedPr.isPresent() && verifiedPr.orElseThrow().headSha().equals(local.headSha()), "Remote result unknown: matching pull request was not verified");
-                if (currentPr.isEmpty()) {
-                    checkState(verifiedPr.orElseThrow().draft(), "The created pull request is not a draft");
-                }
-                currentPr = verifiedPr;
+            try {
+                DevelopmentLocalFacts local = inspectLocal(baseline);
+                boolean pushed = local.uncommittedFileCount() == 0
+                        && git.inspectPublication(baseline.worktree(), baseline.route()).remoteHeadSha().filter(local.headSha()::equals).isPresent();
+                reviewFixes.publish(completion.task().id(), completion.turn().id(), pushed);
             }
-            action = Step.UPDATE_SOURCE;
-            updateSource(completion, currentPr.orElseThrow());
-            if (automation.autoCiFix()) {
-                action = Step.CI_AUTOFIX;
-                checkState(owns(completion), "Development automation was stopped");
-                PullRequestIdentity publishedPr = currentPr.orElseThrow();
-                // CI Autofix watches the pull request beside the task, which takes messages again once this finishes.
-                ciAutofix.startDevelopment(new StartCiAutofixCommand(
-                        completion.task().workspaceId().orElseThrow(),
-                        publishedPr.pullRequest().number(),
-                        automation.ciLaneId().orElse(completion.task().laneId()),
-                        "development-ci:" + completion.task().id() + ":" + publishedPr.pullRequest().number() + ":" + publishedPr.headSha()),
-                        completion.task().id(), publishedPr, activatedAt);
+            catch (RuntimeException failure) {
+                log.warn("Review replies for turn {} were not posted", completion.turn().id(), failure);
             }
-            publishReviewReplies(completion, baseline, automation);
-            finish(completion);
         }
-        catch (RuntimeException failure) {
-            fail(completion, action.label + ": " + message(failure)
-                    + (action == Step.CREATE_DRAFT_PR ? ". Remote result may have changed; inspect the branch and PR before another publication attempt." : ""));
-        }
-        finally {
-            accepted.computeIfPresent(completion.task().id(), (id, value) -> value.turnId().equals(completion.turn().id()) ? null : value);
-        }
-    }
 
-    private void updateSource(DevelopmentTurnCompletion completion, PullRequestIdentity pullRequest)
-    {
-        ownership.opened(completion.task(), pullRequest.pullRequest().number());
-        checkState(owns(completion), "Development automation was stopped");
-        development.pullRequestPublished(completion.task().id().toString(), pullRequest);
-    }
+        private DevelopmentTurnCompletion followup(DevelopmentTurnOrigin.Kind kind, String prompt)
+        {
+            requireOwned();
+            return turns.startGeneratedTurn(completion.task().id(), new DevelopmentTurnOrigin(kind, completion.turn().id()), prompt).toCompletableFuture().join();
+        }
 
-    /**
-     * Review replies reach the pull request only once the fix they describe is the pushed head, read fresh here. Posting is the
-     * review service's to report, so a failure here never stops the delivery that already happened.
-     */
-    private void publishReviewReplies(DevelopmentTurnCompletion completion, DevelopmentBaseline baseline, DevelopmentAutomation automation)
-    {
-        if (!automation.reviewFix()
-                || (completion.turn().developmentResult().filter(report -> !report.reviewReplies().isEmpty()).isEmpty() && !reviewFixes.awaitingPost(completion.task().id()))) {
-            return;
-        }
-        try {
-            DevelopmentLocalFacts local = inspectLocal(baseline);
-            boolean pushed = local.uncommittedFileCount() == 0
-                    && git.inspectPublication(baseline.worktree(), baseline.route()).remoteHeadSha().filter(local.headSha()::equals).isPresent();
-            reviewFixes.publish(completion.task().id(), completion.turn().id(), pushed);
-        }
-        catch (RuntimeException failure) {
-            log.warn("Review replies for turn {} were not posted", completion.turn().id(), failure);
+        private void requireOwned()
+        {
+            checkState(owns(completion), "Development automation was stopped");
         }
     }
 
@@ -421,12 +466,6 @@ public class DevelopmentFollowupCoordinator
             throw new IllegalStateException("A " + git.openOperation(baseline.worktree()) + " is still open in this task's worktree; ask the agent to finish or stop it");
         }
         return local;
-    }
-
-    private DevelopmentTurnCompletion followup(DevelopmentTurnCompletion source, DevelopmentTurnOrigin.Kind kind, String prompt)
-    {
-        checkState(owns(source), "Development automation was stopped");
-        return turns.startGeneratedTurn(source.task().id(), new DevelopmentTurnOrigin(kind, source.turn().id()), prompt).toCompletableFuture().join();
     }
 
     static Optional<PullRequestIdentity> matchingPr(DevelopmentPublicationRoute route, DevelopmentPublicationFacts facts)
@@ -455,12 +494,17 @@ public class DevelopmentFollowupCoordinator
 
     private boolean priorQuestion(TaskId taskId, TurnId acceptedTurn)
     {
-        // A summary turn's report records its summary alone, so it answers no question asked before it.
-        List<AgentTurn> history = turnStore.list(taskId).stream().filter(turn -> !turn.id().equals(acceptedTurn))
-                .filter(turn -> turn.developmentOrigin().filter(origin -> origin.kind() == DevelopmentTurnOrigin.Kind.REFINE_SUMMARY).isEmpty())
-                .filter(turn -> turn.developmentResult().isPresent()).toList();
-        return !history.isEmpty() && history.getLast().state() == TurnState.COMPLETED
-                && history.getLast().developmentResult().filter(report -> !report.readyForDelivery()).isPresent();
+        return lastReported(turnStore.list(taskId).reversed().stream().filter(turn -> !turn.id().equals(acceptedTurn)))
+                .filter(turn -> turn.state() == TurnState.COMPLETED)
+                .filter(turn -> !turn.developmentResult().orElseThrow().readyForDelivery()).isPresent();
+    }
+
+    /** The newest turn that reported a result. A summary turn does not count: its report records the summary alone, so it answers no question asked before it. */
+    private static Optional<AgentTurn> lastReported(Stream<AgentTurn> newestFirst)
+    {
+        return newestFirst.filter(turn -> turn.developmentOrigin().filter(origin -> origin.kind() == DevelopmentTurnOrigin.Kind.REFINE_SUMMARY).isEmpty())
+                .filter(turn -> turn.developmentResult().isPresent())
+                .findFirst();
     }
 
     private static boolean changed(DevelopmentLocalFacts before, DevelopmentLocalFacts after)
@@ -473,18 +517,17 @@ public class DevelopmentFollowupCoordinator
         if (baseline.local().uncommittedFileCount() > 0) {
             return false;
         }
-        Optional<PullRequestIdentity> originalPr = matchingPr(baseline.route(), original);
-        Optional<PullRequestIdentity> currentPr = matchingPr(baseline.route(), current);
-        boolean samePr = currentPr.map(PullRequestIdentity::pullRequest).equals(originalPr.map(PullRequestIdentity::pullRequest));
-        checkState(originalPr.isEmpty() || samePr, "The task's pull request changed during development");
-        if (currentPr.filter(pr -> pr.state() == PullRequestIdentity.State.MERGED).isPresent()) {
-            return originalPr.filter(pr -> pr.state() == PullRequestIdentity.State.MERGED).isEmpty();
+        RemoteState before = RemoteState.of(baseline.route(), original);
+        RemoteState now = RemoteState.of(baseline.route(), current);
+        checkState(now.keepsPullRequest(before), "The task's pull request changed during development");
+        if (now.merged()) {
+            return !before.merged();
         }
-        if (current.remoteHeadSha().equals(original.remoteHeadSha()) && samePr) {
+        if (now.head().equals(before.head()) && now.samePullRequest(before)) {
             return false;
         }
         // A push or PR creation can publish finished work without changing the local checkout.
-        checkState(current.remoteHeadSha().filter(baseline.local().headSha()::equals).isPresent(), "The published revision does not match the clean task revision");
+        checkState(now.at(baseline.local().headSha()), "The published revision does not match the clean task revision");
         return true;
     }
 
@@ -502,11 +545,6 @@ public class DevelopmentFollowupCoordinator
         return completion.turn().developmentResult().orElseThrow(() -> new IllegalStateException("The root agent did not report a valid development result"));
     }
 
-    private void finish(DevelopmentTurnCompletion completion)
-    {
-        finish(completion, false);
-    }
-
     /**
      * @param awaitingUser forces the waiting branch for a turn that reported nothing and delivered nothing,
      *         whose own absent report the queue handoff would otherwise read as work not yet ready
@@ -516,11 +554,8 @@ public class DevelopmentFollowupCoordinator
         if (!owns(completion)) {
             return;
         }
-        // A summary turn's report is skipped here too: the question before it still waits.
-        boolean waitingForAnswer = awaitingUser || turnStore.list(completion.task().id()).reversed().stream()
-                .filter(turn -> turn.developmentOrigin().filter(origin -> origin.kind() == DevelopmentTurnOrigin.Kind.REFINE_SUMMARY).isEmpty())
-                .filter(turn -> turn.developmentResult().isPresent())
-                .findFirst().flatMap(AgentTurn::developmentResult).filter(report -> !report.readyForDelivery()).isPresent();
+        boolean waitingForAnswer = awaitingUser || lastReported(turnStore.list(completion.task().id()).reversed().stream())
+                .filter(turn -> !turn.developmentResult().orElseThrow().readyForDelivery()).isPresent();
         if (!waitingForAnswer && turns.handoffDevelopmentContinuationToQueue(completion.task().id(), completion.turn().id())) {
             return;
         }
@@ -603,12 +638,7 @@ public class DevelopmentFollowupCoordinator
         checkState(window != null, "Shifting is not requesting a draft pull request for this task right now; to open one, use %s", TaskPublicationBridge.PULL_REQUEST_TOOL_NAME);
         // A window outlives the manual turn it was opened for, so identity is checked here rather
         // than by removing it: only a publication turn may spend one.
-        checkState(turnStore.findActive(id)
-                        .filter(turn -> turn.cancellationRequestedAt().isEmpty())
-                        .flatMap(AgentTurn::developmentOrigin)
-                        .filter(origin -> origin.kind() == DevelopmentTurnOrigin.Kind.CREATE_DRAFT_PR)
-                        .isPresent(),
-                "This turn is not Shifting's draft pull request request");
+        checkState(publicationTurnRuns(id), "This turn is not Shifting's draft pull request request");
         AgentTask task = window.task();
         String cleanTitle = AgentAttribution.strip(title);
         checkArgument(!cleanTitle.isBlank(), "The pull request title is only an attribution");
@@ -619,46 +649,41 @@ public class DevelopmentFollowupCoordinator
         checkState(local.headSha().equals(window.localHead()) && local.uncommittedFileCount() == 0, "The verified local revision changed; publication was not attempted");
         checkState(publicPublication(window.baseline()) == window.publicPublication(), "Publication visibility changed; retry with the current visibility flag");
         DevelopmentPublicationFacts facts = git.inspectPublication(worktree, route);
-        checkState(publications.get(id) == window && turnStore.findActive(id).filter(turn -> turn.cancellationRequestedAt().isEmpty()).flatMap(AgentTurn::developmentOrigin)
-                        .filter(origin -> origin.kind() == DevelopmentTurnOrigin.Kind.CREATE_DRAFT_PR).isPresent(), "Publication was stopped");
+        checkState(publications.get(id) == window && publicationTurnRuns(id), "Publication was stopped");
         local = git.inspectLocal(worktree, route);
         checkState(local.headSha().equals(window.localHead()) && local.uncommittedFileCount() == 0, "The checked revision changed; publication is held");
-        Optional<PullRequestIdentity> existing = matchingPr(route, facts);
-        if (existing.filter(pr -> pr.state() == PullRequestIdentity.State.MERGED).isEmpty()
-                && facts.remoteHeadSha().filter(window.localHead()::equals).isEmpty()) {
-            checkState(facts.remoteHeadSha().equals(window.expectedRemoteSha()), "The remote branch changed; publication was not attempted");
-            git.pushDevelopmentHead(worktree, route, window.localHead(), window.expectedRemoteSha());
-            facts = git.inspectPublication(worktree, route);
-            existing = matchingPr(route, facts);
+        RemoteState remote = RemoteState.of(route, facts);
+        if (!remote.merged() && !remote.at(window.localHead())) {
+            checkState(remote.head().equals(window.remote().head()), "The remote branch changed; publication was not attempted");
+            git.pushDevelopmentHead(worktree, route, window.localHead(), window.remote().head());
+            remote = RemoteState.of(route, git.inspectPublication(worktree, route));
         }
-        if (existing.isPresent()) {
-            PullRequestIdentity pullRequest = existing.orElseThrow();
-            window.existingPr().ifPresent(original -> checkState(pullRequest.pullRequest().equals(original.pullRequest()), "Publication replaced the task's pull request"));
-            if (pullRequest.state() == PullRequestIdentity.State.MERGED) {
-                return "Pull request " + pullRequest.url() + " is already merged.";
-            }
+        Optional<PullRequestIdentity> existing = remote.pullRequest();
+        checkState(existing.isEmpty() || remote.keepsPullRequest(window.remote()), "Publication replaced the task's pull request");
+        if (remote.merged()) {
+            return "Pull request " + existing.orElseThrow().url() + " is already merged.";
         }
-        checkState(facts.remoteHeadSha().filter(window.localHead()::equals).isPresent(), "The pushed revision was not verified on the remote branch");
+        checkState(remote.at(window.localHead()), "The pushed revision was not verified on the remote branch");
         if (existing.isPresent()) {
             return "Pushed " + window.localHead() + "; pull request " + existing.orElseThrow().url() + " already tracks this branch.";
         }
-        var selected = hosting.captureRead(worktree.workspaceId());
-        checkState(selected.session().access().server().equals(route.server()) && selected.repository().fullPath().equals(route.baseRepository().fullName()),
-                "The publication repository changed");
+        WorkspaceHostingRead selected = publicationHosting(window.baseline());
         CreatedPullRequest created = integrations.of(selected.target()).writer().create(selected.target(),
                 route.headRepository(), route.headBranch(), route.baseBranch(), cleanTitle, route.server().provider().withoutCommands(cleanBody), true);
         return "Pushed " + window.localHead() + "; created draft pull request " + created.url();
     }
 
-    /** One task's authorization to publish: the accepted destination, revision, and remote lease. */
-    private record PendingPublication(
-            AgentTask task,
-            TurnId turnId,
-            DevelopmentBaseline baseline,
-            String localHead,
-            Optional<String> expectedRemoteSha,
-            Optional<PullRequestIdentity> existingPr,
-            boolean publicPublication)
+    private boolean publicationTurnRuns(TaskId taskId)
+    {
+        return turnStore.findActive(taskId)
+                .filter(turn -> turn.cancellationRequestedAt().isEmpty())
+                .flatMap(AgentTurn::developmentOrigin)
+                .filter(origin -> origin.kind() == DevelopmentTurnOrigin.Kind.CREATE_DRAFT_PR)
+                .isPresent();
+    }
+
+    /** One task's authorization to publish: the accepted destination, revision, and the remote its lease was taken on. */
+    private record PendingPublication(AgentTask task, TurnId turnId, DevelopmentBaseline baseline, String localHead, RemoteState remote, boolean publicPublication)
     {
         private PendingPublication
         {
@@ -666,17 +691,23 @@ public class DevelopmentFollowupCoordinator
             requireNonNull(turnId, "turnId is null");
             requireNonNull(baseline, "baseline is null");
             requireNonNull(localHead, "localHead is null");
-            requireNonNull(expectedRemoteSha, "expectedRemoteSha is null");
-            requireNonNull(existingPr, "existingPr is null");
+            requireNonNull(remote, "remote is null");
         }
+    }
+
+    /** The workspace's account, as long as the workspace still points at the repository this work was accepted for. */
+    private WorkspaceHostingRead publicationHosting(DevelopmentBaseline baseline)
+    {
+        WorkspaceHostingRead selected = hosting.captureRead(baseline.worktree().workspaceId());
+        checkState(selected.session().access().server().equals(baseline.route().server())
+                && selected.repository().fullPath().equals(baseline.route().baseRepository().fullName()), "The publication repository changed");
+        return selected;
     }
 
     private boolean publicPublication(DevelopmentBaseline baseline)
     {
         DevelopmentPublicationRoute route = baseline.route();
-        var selected = hosting.captureRead(baseline.worktree().workspaceId());
-        checkState(selected.session().access().server().equals(route.server()) && selected.repository().fullPath().equals(route.baseRepository().fullName()),
-                "The publication repository changed");
+        WorkspaceHostingRead selected = publicationHosting(baseline);
         RepositoryVisibility push = requireNonNull(connections.visibility(selected.session(), route.headRepository().fullName()), "push visibility is null");
         RepositoryVisibility target = route.headRepository().equals(route.baseRepository()) ? push
                 : requireNonNull(connections.visibility(selected.session(), route.baseRepository().fullName()), "target visibility is null");
@@ -758,6 +789,42 @@ public class DevelopmentFollowupCoordinator
         private RemoteBaseline carried()
         {
             return new RemoteBaseline(Optional.empty(), Optional.empty(), pending);
+        }
+    }
+
+    /** What the host shows for the task's branch: its head, and the pull request that tracks it. */
+    private record RemoteState(Optional<String> head, Optional<PullRequestIdentity> pullRequest)
+    {
+        private static RemoteState of(DevelopmentPublicationRoute route, DevelopmentPublicationFacts facts)
+        {
+            return new RemoteState(facts.remoteHeadSha(), matchingPr(route, facts));
+        }
+
+        private boolean at(String sha)
+        {
+            return head.filter(sha::equals).isPresent();
+        }
+
+        private boolean merged()
+        {
+            return pullRequest.filter(pr -> pr.state() == PullRequestIdentity.State.MERGED).isPresent();
+        }
+
+        private boolean samePullRequest(RemoteState other)
+        {
+            return pullRequest.map(PullRequestIdentity::pullRequest).equals(other.pullRequest.map(PullRequestIdentity::pullRequest));
+        }
+
+        /** A branch may gain a pull request, but never trade the one it had. */
+        private boolean keepsPullRequest(RemoteState before)
+        {
+            return before.pullRequest.isEmpty() || samePullRequest(before);
+        }
+
+        /** The pull request, when it and the branch both show this commit. */
+        private Optional<PullRequestIdentity> pullRequestAt(String sha)
+        {
+            return pullRequest.filter(pr -> at(sha) && pr.headSha().equals(sha));
         }
     }
 }

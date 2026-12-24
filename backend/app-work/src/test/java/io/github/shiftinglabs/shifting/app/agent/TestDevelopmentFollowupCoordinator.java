@@ -427,6 +427,20 @@ class TestDevelopmentFollowupCoordinator
         verify(turns).failDevelopmentContinuation(eq(taskId), eq(source.id()), contains("left uncommitted"));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void autoCommitMustAddToTheTasksHistory(boolean rewritten)
+    {
+        prepare(local(BASE, false), local(HEAD, true), FULL, true);
+        when(git.inspectLocal(worktree, route)).thenReturn(local(HEAD, true), local(rewritten ? BASE : HEAD, false));
+        generated(AUTO_COMMIT, true);
+
+        advance();
+
+        verify(turns).failDevelopmentContinuation(eq(taskId), eq(source.id()), contains(rewritten ? "rewrote existing task history" : "did not create a commit"));
+        verify(git, never()).inspectPublication(any(), any());
+    }
+
     @Test
     void existingExactPublishedRevisionDoesNotCreateAnotherPr()
     {
@@ -541,11 +555,12 @@ class TestDevelopmentFollowupCoordinator
         verifyNoMoreInteractions(reviewFixes);
     }
 
-    @Test
-    void repliesSavedEarlierArePostedByALaterDeliveryThatPushes()
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void repliesSavedEarlierArePostedByALaterTurn(boolean opensThePullRequest)
     {
         DevelopmentAutomation reviewFix = new DevelopmentAutomation(true, AutomationLevel.REVIEW_FIX, Optional.empty());
-        when(git.inspectPublication(worktree, route)).thenReturn(publication(Optional.of(HEAD), Optional.empty()));
+        when(git.inspectPublication(worktree, route)).thenReturn(publication(Optional.of(HEAD), opensThePullRequest ? Optional.empty() : Optional.of(pr(HEAD, true))));
         when(reviewFixes.awaitingPost(taskId)).thenReturn(true);
         prepare(local(HEAD, false), local(HEAD, false), reviewFix, true);
         when(git.inspectPublication(worktree, route)).thenReturn(publication(Optional.of(HEAD), Optional.of(pr(HEAD, true))));
@@ -586,6 +601,20 @@ class TestDevelopmentFollowupCoordinator
         noFollowup();
         verify(turns).finishDevelopmentContinuation(taskId, source.id());
         verify(turns, never()).failDevelopmentContinuation(any(), any(), anyString());
+    }
+
+    @Test
+    void aSettledTurnLeavesNothingPendingForTheNextOne()
+    {
+        prepare(local(BASE, false), local(HEAD, false), DevelopmentAutomation.COMMIT_ONLY, true);
+        advance();
+        prepare(local(HEAD, false), local(HEAD, false), FULL, true);
+
+        advance();
+
+        verify(turns).finishDevelopmentContinuation(taskId, source.id());
+        verify(ci, never()).startDevelopment(any(), any(), any(), any());
+        noFollowup();
     }
 
     @Test
@@ -976,6 +1005,8 @@ class TestDevelopmentFollowupCoordinator
         advance();
 
         verify(turns).finishDevelopmentContinuation(taskId, source.id());
+        // Queued input stays behind the user's answer.
+        verify(turns, never()).handoffDevelopmentContinuationToQueue(any(), any());
         verify(turns, never()).failDevelopmentContinuation(any(), any(), anyString());
         noFollowup();
     }
@@ -1165,6 +1196,19 @@ class TestDevelopmentFollowupCoordinator
                 "answer only the template's", "Leave other sections exactly as the template leaves them",
                 "attribution, co-authorship, or generated-with trailer", "AI disclosure, even if the repository requires one");
         assertThat(prompt).doesNotContain("preserve local-check limitations", "local-check limitations");
+    }
+
+    @Test
+    void thePublicationWindowClosesWithItsTurn()
+    {
+        prepare(local(BASE, false), local(HEAD, false), DRAFT_ONLY, true);
+        trackedRemote(Optional.empty(), Optional.empty());
+        generated(CREATE_DRAFT_PR, true, () -> coordinator.publishDraftPullRequest(taskId.toString(), "Add a thing", "Body"));
+        advance();
+        clearInvocations(writes);
+
+        assertThatThrownBy(() -> coordinator.publishDraftPullRequest(taskId.toString(), "Add a thing", "Body")).hasMessageContaining("not requesting a draft pull request");
+        verifyNoInteractions(writes);
     }
 
     @Test
