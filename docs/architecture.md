@@ -2044,12 +2044,16 @@ including its initiating action, so concurrent rules neither send nor claim the
 same merge twice. A queue entry remains progress. An uncertain outcome remains
 attention and prevents an automatic resend. Reconciliation of an accepted merge
 continues after its rule is paused, edited, or removed. A saved run whose pull
-request is gone ends unless its merge was already sent. A merge works wherever
-the user can write, watched or not, by the route the queue opens the pull
-request with, and only on one its own login opened. A rule limited to the user's
-own lines reads them from the watched repository's clone, so elsewhere its run is
-skipped with that reason. The card about a result in no workspace names the scope
-the queue and its history use for that pull request, so the two join.
+request is gone ends unless its merge was already sent. A read that fails for a
+short time before the merge is sent, as when the host is out of reach or at its
+rate limit, leaves the run waiting for the next look; an ended sign-in or
+missing access ends it. A run that ends without a merge keeps the reason. A
+merge works wherever the user can write, watched or not, by the route the queue
+opens the pull request with, and only on one its own login opened. A rule
+limited to the user's own lines reads them from the watched repository's clone,
+so elsewhere its run is skipped with that reason. The card about a result in no
+workspace names the scope the queue and its history use for that pull request,
+so the two join.
 
 Where the user is growing, a rule that would prepare a review or start a task
 only observes, whatever its level. The event's work is placed in its main area

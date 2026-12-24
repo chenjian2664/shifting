@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Files;
@@ -34,6 +35,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static com.google.common.base.Preconditions.checkState;
+import static io.github.shiftinglabs.shifting.core.hosting.HostingFailure.Kind.REVISION_CONFLICT;
+import static io.github.shiftinglabs.shifting.core.hosting.HostingFailure.Kind.UNAVAILABLE;
 import static java.util.Objects.requireNonNull;
 
 /** Reads attribution for removed or replaced lines at the PR's merge base, without checking out or modifying user files. */
@@ -69,8 +72,12 @@ public class RuleLineOwnership
         GitCommandRunner.Result fetched = git.run(repository, Duration.ofMinutes(2), credentials.gitAuthenticationEnvironment(workspace.id(), ImmutableList.of(url)),
                 ImmutableList.of("fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", url,
                         "+" + reads.requestHeadRef(route) + ":" + prefix + "/head", "+refs/heads/" + baseBranch + ":" + prefix + "/base"));
-        checkState(fetched.successful() && !fetched.truncated(), "Could not read the pull request's commits");
-        checkState(read(repository, "rev-parse", prefix + "/head").strip().equals(head), "The pull request changed while checking line ownership");
+        if (!fetched.successful() || fetched.truncated()) {
+            throw new HostingFailure(UNAVAILABLE, "Could not read the pull request's commits");
+        }
+        if (!read(repository, "rev-parse", prefix + "/head").strip().equals(head)) {
+            throw new HostingFailure(REVISION_CONFLICT, "The pull request changed while checking line ownership");
+        }
         String base = read(repository, "merge-base", prefix + "/base", head).strip();
         GitCommandRunner.Result email = git.runLocalBoundedStdout(repository, READ_TIMEOUT, 4096, ImmutableList.of("config", "--get", "user.email"));
         String ownEmail = email.successful() && !email.truncated() ? email.output().strip().toLowerCase(Locale.ROOT) : "";

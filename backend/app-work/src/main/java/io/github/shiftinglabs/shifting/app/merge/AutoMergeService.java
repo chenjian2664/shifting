@@ -327,7 +327,7 @@ public class AutoMergeService
         if (prior.isPresent() && !prior.orElseThrow().actionKey().filter(actionKey::equals).isPresent()
                 && (prior.orElseThrow().headSha().equals(expectedHead) || prior.orElseThrow().outcome().isEmpty()
                         || prior.orElseThrow().outcome().filter(AutoMerge.Outcome.UNKNOWN::equals).isPresent())) {
-            return pending.ended(AutoMerge.Outcome.CANCELLED, "Another authorized action already owns this merge; inspect its result");
+            return pending.ended(AutoMerge.Outcome.CANCELLED, "Another rule or its task already sent this merge");
         }
         if (fresh.mergedAt() != null) {
             if (prior.isEmpty()) {
@@ -346,7 +346,7 @@ public class AutoMergeService
             return unknown;
         }
         if (!expectedHead.equals(fresh.headSha())) {
-            return pending.ended(AutoMerge.Outcome.CANCELLED, "The pull request has a new head; this action is no longer current");
+            return pending.ended(AutoMerge.Outcome.CANCELLED, "A new push came before the merge");
         }
         if (detail.isEmpty() || !expectedHead.equals(detail.orElseThrow().raw().headSha())) {
             return pending;

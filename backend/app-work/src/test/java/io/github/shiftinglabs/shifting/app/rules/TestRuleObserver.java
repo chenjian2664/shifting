@@ -201,6 +201,25 @@ class TestRuleObserver
     }
 
     @Test
+    void aMergeCutOffInItsFirstLookGoesOnWhileItsRuleStands()
+    {
+        String id = rule("""
+                when: pull-request-ready
+                does: merge
+                agrees-when: merged
+                """);
+        rules.activate(id, rules.list().getFirst().version());
+        RuleRun starting = RuleRun.automatic(rules.authorization(id, rules.list().getFirst().version()).orElseThrow(),
+                "pr:7:rule:1:ready:head", "acme/warehouse#7", "Change", SAVED);
+        runs.save(starting);
+
+        tick(Duration.ofMinutes(1));
+
+        verify(work).start(any(), eq(starting));
+        verify(work, never()).reconcileMerge(any());
+    }
+
+    @Test
     void mergeCandidatesAndAtMeUseTheWatchedWorkspacesAccount()
     {
         String id = rule("""

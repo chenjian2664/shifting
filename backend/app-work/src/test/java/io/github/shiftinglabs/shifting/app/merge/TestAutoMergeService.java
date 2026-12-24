@@ -178,6 +178,22 @@ class TestAutoMergeService
     }
 
     @Test
+    void aRuleMergesOnceAfterReadsThatFailedBeforeItWasSent()
+    {
+        PullRequestRead route = ruleReady(HEAD);
+        PullRequestDetail fresh = pullRequests.refreshForAction(route);
+        when(pullRequests.refreshForAction(route)).thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY)).thenReturn(fresh);
+        when(pullRequests.automaticMergeStrategy(route, "main")).thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY)).thenReturn("default");
+        for (int failure = 0; failure < 2; failure++) {
+            assertThatThrownBy(() -> service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", ignored -> true, () -> true)).isInstanceOf(ResponseStatusException.class);
+            assertThat(service.sent(12, "rule-run")).isFalse();
+        }
+
+        assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", ignored -> true, () -> true).outcome()).contains(AutoMerge.Outcome.MERGED);
+        verify(pullRequests, times(1)).mergePullRequest(route, 12L, "default", HEAD);
+    }
+
+    @Test
     void uncertainMergeStaysHeldEvenWhenTheHeadChanges()
     {
         PullRequestRead route = ruleReady(HEAD);

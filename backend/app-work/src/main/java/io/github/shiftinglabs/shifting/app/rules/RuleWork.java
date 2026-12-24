@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.rules;
 
+import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
@@ -44,6 +45,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.merge.AutoMerge;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
@@ -57,7 +59,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
 import java.net.URI;
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
@@ -77,6 +81,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.CANCELLED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.FAILED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.QUEUED;
@@ -90,6 +95,8 @@ import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.EDITED
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
+import static org.springframework.http.HttpStatus.CONFLICT;
+import static org.springframework.http.HttpStatus.TOO_MANY_REQUESTS;
 
 /**
  * Starts suggested work and explicitly authorized actions through their existing services. Reviews draft findings, tasks commit locally,
@@ -254,17 +261,23 @@ public class RuleWork
             };
         }
         catch (RuntimeException failure) {
-            log.warn("Rule {} could not start its work for {}", rule.id(), run.subject(), failure);
             if (rule.rule().action() == RuleDefinition.Action.MERGE && run.authorization().isPresent()) {
-                return run.started("pr:" + pullRequestId(run)).finished(UNKNOWN);
+                return failedLook(run, failure);
             }
+            log.warn("Rule {} could not start its work for {}", rule.id(), run.subject(), failure);
             RuleRun saved = saved(run);
             if (rule.rule().action() == RuleDefinition.Action.REVIEW && saved.outcome().filter(STARTING::equals).isPresent()) {
                 return reviewStartResult(saved);
             }
-            String reason = Optional.ofNullable(failure.getMessage()).orElse(failure.getClass().getSimpleName());
-            return run.skip(ContextText.lineExcerpt("Could not start: " + reason, 200)).finished(FAILED);
+            return run.skip(ContextText.lineExcerpt("Could not start: " + reason(failure), 200)).finished(FAILED);
         }
+    }
+
+    /** Why it failed, without the status code that a host's answer puts first. */
+    private static String reason(RuntimeException failure)
+    {
+        return Optional.of(failure).filter(ResponseStatusException.class::isInstance).map(ResponseStatusException.class::cast)
+                .map(ResponseStatusException::getReason).orElseGet(() -> message(failure));
     }
 
     private RuleRun saved(RuleRun run)
@@ -356,7 +369,45 @@ public class RuleWork
         String head = run.key().substring(run.key().lastIndexOf(':') + 1);
         AutoMerge result = merges.mergeAuthorized(route, pr, head, action,
                 fresh -> definition.filter(rule -> matches(rule, fresh, route.login()) && touches(rule, pr, route, fresh)).isPresent(), authorized);
-        return run.started("pr:" + pr.id()).finished(result.outcome().map(merge -> RuleRun.Outcome.valueOf(merge.name())).orElse(WAITING));
+        RuleRun.Outcome outcome = result.outcome().map(merge -> RuleRun.Outcome.valueOf(merge.name())).orElse(WAITING);
+        return outcome == FAILED || outcome == CANCELLED ? unmerged(run, outcome, result.message().orElseThrow()) : run.started("pr:" + pr.id()).finished(outcome);
+    }
+
+    /** A merge that ended without merging says why. */
+    private static RuleRun unmerged(RuleRun run, RuleRun.Outcome outcome, String reason)
+    {
+        return run.skip(ContextText.lineExcerpt((outcome == FAILED ? "Could not merge it: " : "") + reason, 200)).finished(outcome);
+    }
+
+    /** A merge whose look failed: one already sent still owes its result, one that may go better waits for the next look, and any other ends with the reason. */
+    private RuleRun failedLook(RuleRun run, RuntimeException failure)
+    {
+        long id = pullRequestId(run);
+        boolean sent = merges.sent(id, run.ruleId() + ":" + run.key());
+        if (!sent && mayPass(failure)) {
+            log.info("Rule {} could not look at {} and tries again: {}", run.ruleId(), run.subject(), failure.toString());
+            return run.started("pr:" + id).finished(WAITING);
+        }
+        log.warn("Rule {} could not merge {}", run.ruleId(), run.subject(), failure);
+        return sent ? run.started("pr:" + id).finished(UNKNOWN) : unmerged(run, FAILED, reason(failure));
+    }
+
+    /**
+     * Whether the next look may go better: the app was closing, the host was out of reach, in trouble or at its limit, or the pull request
+     * changed meanwhile. A sign-in that ended or access that is missing stays so until the user acts.
+     */
+    private static boolean mayPass(RuntimeException failure)
+    {
+        return Thread.currentThread().isInterrupted() || Throwables.getCausalChain(failure).stream().anyMatch(cause -> switch (cause) {
+            case HostingFailure hosting -> switch (hosting.kind()) {
+                case RATE_LIMITED, UNAVAILABLE, INVALID_RESPONSE, REVISION_CONFLICT -> true;
+                case AUTHENTICATION_REQUIRED, FORBIDDEN, MISSING_OR_INACCESSIBLE -> false;
+            };
+            case ResponseStatusException response -> response.getStatusCode().is5xxServerError() || response.getStatusCode().isSameCodeAs(TOO_MANY_REQUESTS)
+                    || response.getStatusCode().isSameCodeAs(CONFLICT);
+            case IOException _ -> true;
+            default -> false;
+        });
     }
 
     private static boolean matches(RuleDefinition rule, PullRequestDetail fresh, String viewer)

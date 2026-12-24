@@ -55,6 +55,7 @@ import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequest;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.merge.AutoMerge;
@@ -65,10 +66,17 @@ import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -80,6 +88,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
@@ -89,6 +98,7 @@ import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.EDITED
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -453,12 +463,100 @@ class TestRuleWork
         RuleRun automatic = automatic("pr:21:rule:1:ready:head-1");
         AgentRuleView merge = view("rule-1", MERGE_RULE);
         prepareRepository();
+        when(merges.sent(21, "rule-1:" + automatic.key())).thenReturn(true);
         when(merges.mergeAuthorized(any(), any(), anyString(), anyString(), any(), any()))
                 .thenThrow(new IllegalStateException("The accepted response could not be saved"));
 
         work.start(merge, automatic);
 
         assertThat(runs.pendingAutomatic()).containsExactly(automatic.started("pr:21").finished(RuleRun.Outcome.UNKNOWN));
+    }
+
+    private static Stream<RuntimeException> shortFailures()
+    {
+        return Stream.of(new HostingFailure(HostingFailure.Kind.UNAVAILABLE, "GitHub is temporarily unavailable"),
+                new HostingFailure(HostingFailure.Kind.RATE_LIMITED, "GitHub rate limit reached"),
+                new ResourceAccessException("offline", new IOException("Connection refused")),
+                new RestClientException("Error while extracting response", new IOException("Connection reset")),
+                new ResponseStatusException(HttpStatus.BAD_GATEWAY, "GitHub could not read the pull request"),
+                new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS),
+                new ResponseStatusException(HttpStatus.CONFLICT, "Pull request changed while fetching its diff; refresh again"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("shortFailures")
+    void aMergeWaitsWhileTheHostCannotBeReadAndGoesOnOnceItCan(RuntimeException failure)
+    {
+        RuleRun automatic = automatic("pr:21:rule:1:ready:head-1");
+        RuleRun waiting = automatic.started("pr:21").finished(RuleRun.Outcome.WAITING);
+        prepareRepository();
+        when(merges.mergeAuthorized(any(), any(), anyString(), anyString(), any(), any())).thenThrow(failure, failure)
+                .thenReturn(AutoMerge.waiting("pr:21", "head-1", "Checking").ended(AutoMerge.Outcome.MERGED, "Merged"));
+
+        work.start(view("rule-1", MERGE_RULE), automatic);
+        assertThat(runs.pendingAutomatic()).containsExactly(waiting);
+        work.start(view("rule-1", MERGE_RULE), waiting);
+        assertThat(runs.pendingAutomatic()).containsExactly(waiting);
+
+        work.start(view("rule-1", MERGE_RULE), waiting);
+        assertThat(runs.findByRule("rule-1")).containsExactly(automatic.started("pr:21").finished(RuleRun.Outcome.MERGED));
+    }
+
+    @Test
+    void aMergeWhoseLookTheClosingAppCutOffWaitsForTheNextStart()
+    {
+        RuleRun automatic = automatic("pr:21:rule:1:ready:head-1");
+        prepareRepository();
+        when(reads.attentionRead(pullRequest())).thenAnswer(ignored -> {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("The read was cut off");
+        });
+
+        work.start(view("rule-1", MERGE_RULE), automatic);
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(runs.pendingAutomatic()).containsExactly(automatic.started("pr:21").finished(RuleRun.Outcome.WAITING));
+    }
+
+    private static Stream<Arguments> lastingFailures()
+    {
+        return Stream.of(arguments(new HostingFailure(HostingFailure.Kind.FORBIDDEN, "GitHub denied access with this account"), "GitHub denied access with this account"),
+                arguments(new HostingFailure(HostingFailure.Kind.AUTHENTICATION_REQUIRED, "GitHub authentication is required"), "GitHub authentication is required"),
+                arguments(new ResponseStatusException(HttpStatus.NOT_FOUND, "Not Found"), "Not Found"),
+                arguments(new IllegalStateException("The change is too large to check line ownership automatically"),
+                        "The change is too large to check line ownership automatically"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("lastingFailures")
+    void aMergeThatCannotGoOnEndsWithTheReason(RuntimeException failure, String reason)
+    {
+        RuleRun automatic = automatic("pr:21:rule:1:ready:head-1");
+        prepareRepository();
+        when(reads.attentionRead(pullRequest())).thenThrow(failure);
+
+        work.start(view("rule-1", MERGE_RULE), automatic);
+
+        assertThat(runs.findByRule("rule-1")).containsExactly(automatic.skip("Could not merge it: " + reason).finished(RuleRun.Outcome.FAILED));
+        assertThat(runs.pendingAutomatic()).isEmpty();
+    }
+
+    @Test
+    void aMergeThatEndedWithoutMergingKeepsWhy()
+    {
+        RuleRun automatic = automatic("pr:21:rule:1:ready:head-1");
+        AutoMerge checking = AutoMerge.waiting("pr:21", "head-1", "Checking");
+        prepareRepository();
+        when(merges.mergeAuthorized(any(), any(), anyString(), anyString(), any(), any()))
+                .thenReturn(checking.ended(AutoMerge.Outcome.FAILED, "At least 1 approving review is required"),
+                        checking.ended(AutoMerge.Outcome.CANCELLED, "A new push came before the merge"));
+
+        work.start(view("rule-1", MERGE_RULE), automatic);
+        assertThat(runs.findByRule("rule-1")).containsExactly(
+                automatic.skip("Could not merge it: At least 1 approving review is required").finished(RuleRun.Outcome.FAILED));
+
+        work.start(view("rule-1", MERGE_RULE), automatic);
+        assertThat(runs.findByRule("rule-1")).containsExactly(automatic.skip("A new push came before the merge").finished(RuleRun.Outcome.CANCELLED));
     }
 
     @Test

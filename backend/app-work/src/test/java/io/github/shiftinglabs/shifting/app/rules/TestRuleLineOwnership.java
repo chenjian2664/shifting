@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspacePaths;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -83,11 +84,22 @@ class TestRuleLineOwnership
     {
         RuleLineOwnership ownership = reader(repository);
         when(git.runLocalBoundedStdout(repository, READ_TIMEOUT, MAXIMUM_OUTPUT, HEAD_READ)).thenReturn(new GitCommandRunner.Result(0, "c".repeat(40), false));
-        assertThatThrownBy(() -> ownership.touches(workspace, route, HEAD, "main", FILES)).hasMessageContaining("changed while checking");
+        assertThatThrownBy(() -> ownership.touches(workspace, route, HEAD, "main", FILES))
+                .isInstanceOfSatisfying(HostingFailure.class, failure -> assertThat(failure.kind()).isEqualTo(HostingFailure.Kind.REVISION_CONFLICT))
+                .hasMessageContaining("changed while checking");
         verify(git).run(repository, "check-ref-format", "refs/heads/main");
         verify(git).run(repository, Duration.ofMinutes(2), ImmutableMap.of(), FETCH);
         verify(git).runLocalBoundedStdout(repository, READ_TIMEOUT, MAXIMUM_OUTPUT, HEAD_READ);
         verifyNoMoreInteractions(git);
+    }
+
+    @Test
+    void commitsThatCannotBeFetchedAreTheHostsFailure(@TempDir Path repository)
+    {
+        RuleLineOwnership ownership = reader(repository);
+        when(git.run(repository, Duration.ofMinutes(2), ImmutableMap.of(), FETCH)).thenReturn(new GitCommandRunner.Result(128, "Could not resolve host", false));
+        assertThatThrownBy(() -> ownership.touches(workspace, route, HEAD, "main", FILES))
+                .isInstanceOfSatisfying(HostingFailure.class, failure -> assertThat(failure.kind()).isEqualTo(HostingFailure.Kind.UNAVAILABLE));
     }
 
     @Test

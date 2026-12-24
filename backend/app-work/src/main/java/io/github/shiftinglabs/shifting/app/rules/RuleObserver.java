@@ -314,7 +314,8 @@ public class RuleObserver
                 }
                 continue;
             }
-            Optional<AgentRuleView> current = run.outcome().filter(WAITING::equals).flatMap(ignored -> saved.stream()
+            // One cut off in its first look, as when the app closed, has no outcome yet and goes on like one that waits.
+            Optional<AgentRuleView> current = Optional.of(run.outcome().orElse(WAITING)).filter(WAITING::equals).flatMap(ignored -> saved.stream()
                     .filter(rule -> rule.id().equals(run.ruleId()) && rule.rule().action() == RuleDefinition.Action.MERGE)
                     .filter(rule -> rules.authorization(rule.id(), run.authorization().orElseThrow().ruleVersion()).isPresent()).findFirst());
             if (current.isPresent()) {
