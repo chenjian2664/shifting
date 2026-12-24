@@ -38,6 +38,8 @@ public record RuleAsk(AgentRuleView rule, Step step, List<RuleRun> cases)
     public enum Step
     {
         /** The user did its job by hand often enough in a row, so it is asked whether Shifting does it from now on. */
-        TURN_ON
+        TURN_ON,
+        /** The user pushed what it prepared as it was often enough in a row, so it is asked whether Shifting pushes it from now on. */
+        PUSH
     }
 }

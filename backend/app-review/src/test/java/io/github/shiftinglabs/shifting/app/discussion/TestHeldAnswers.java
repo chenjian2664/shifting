@@ -29,14 +29,17 @@ import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockMakers;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -64,10 +67,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class TestHeldAnswers
 {
     private static final Instant NOW = CREATED.plus(Duration.ofDays(1));
+    private static final String ON = "b".repeat(40);
     private static final String HEAD = "c".repeat(40);
     private static final String LATER = "d".repeat(40);
 
@@ -123,7 +128,7 @@ class TestHeldAnswers
     {
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "carol", false, "Why?")));
         prepare();
-        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD));
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD), Optional.of(ON));
 
         assertThat(row(11).head()).contains(HEAD);
         assertThat(row(11).reply()).contains("done");
@@ -134,8 +139,8 @@ class TestHeldAnswers
         // A comment that joins them later, in a round that fails, leaves the ready one as it is.
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(30, comment(31L, "bob", false, "And here?")));
         prepare();
-        answers.ended(ended(TurnState.FAILED, true, new ReviewThreadReply(11, "other words", true), new ReviewThreadReply(31, "done", true)), Optional.of(LATER));
-        assertThat(row(31).failure()).contains("The agent did not finish its answer to this comment");
+        answers.ended(ended(TurnState.FAILED, true, new ReviewThreadReply(11, "other words", true), new ReviewThreadReply(31, "done", true)), Optional.of(LATER), Optional.of(ON));
+        assertThat(row(31).failure()).contains("The agent did not finish it");
         assertThat(row(11).head()).contains(HEAD);
         assertThat(row(11).reply()).contains("done");
     }
@@ -146,8 +151,8 @@ class TestHeldAnswers
         show(thread(10, comment(11L, "bob", false, "Rename it.")));
         prepare();
 
-        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.empty());
-        answers.ended(ended(TurnState.COMPLETED, false, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD));
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.empty(), Optional.of(ON));
+        answers.ended(ended(TurnState.COMPLETED, false, new ReviewThreadReply(11, "done", true)), Optional.of(HEAD), Optional.of(ON));
 
         assertThat(row(11).waiting()).isTrue();
         assertThat(row(11).head()).isEmpty();
@@ -161,7 +166,7 @@ class TestHeldAnswers
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), thread(30, comment(31L, "bob", false, "Test it.")));
         prepare();
         answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false),
-                new ReviewThreadReply(31, "added one", true)), Optional.of(HEAD));
+                new ReviewThreadReply(31, "added one", true)), Optional.of(HEAD), Optional.of(ON));
         // One thread went on while the answers waited.
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")),
                 thread(30, comment(31L, "bob", false, "Test it."), comment(32L, "bob", false, "And the docs?")));
@@ -182,7 +187,8 @@ class TestHeldAnswers
     {
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")));
         prepare();
-        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false)), Optional.of(HEAD));
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true),
+                new ReviewThreadReply(21, "on purpose", false)), Optional.of(HEAD), Optional.of(ON));
         doThrow(new IllegalStateException("connection reset")).when(pullRequests).replyToReviewComment(REPO, 12, 10, "done");
         // The app stopped in the middle of an earlier post.
         store.update(row(21).postStarted(NOW));
@@ -201,7 +207,7 @@ class TestHeldAnswers
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")), thread(30, comment(31L, "bob", false, "Test it.")));
         prepare();
         answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false),
-                new ReviewThreadReply(31, "added one", true)), Optional.of(HEAD));
+                new ReviewThreadReply(31, "added one", true)), Optional.of(HEAD), Optional.of(ON));
         show(thread(10, PrTimelinePayload.builder().resolved(true), comment(11L, "bob", false, "Rename it.")),
                 thread(20, comment(21L, "bob", false, "Why?"), comment(22L, "me", false, "See the design.")), thread(30, comment(31L, "bob", false, "Test it.")));
 
@@ -220,7 +226,8 @@ class TestHeldAnswers
     {
         show(thread(10, comment(11L, "bob", false, "Rename it.")), thread(20, comment(21L, "bob", false, "Why?")));
         prepare();
-        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false)), Optional.of(HEAD));
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true),
+                new ReviewThreadReply(21, "on purpose", false)), Optional.of(HEAD), Optional.of(ON));
 
         answers.change(task, 11, "Call it retryCount.");
 
@@ -233,7 +240,7 @@ class TestHeldAnswers
         assertThatThrownBy(() -> answers.change(task, 99, "Anything")).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("no longer waits");
 
         // What it reports next replaces the change; a comment it does not mention keeps its reply.
-        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "renamed", true)), Optional.of(LATER));
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "renamed", true)), Optional.of(LATER), Optional.of(ON));
         assertThat(row(11).reply()).contains("renamed");
         assertThat(row(21).reply()).contains("on purpose");
         assertThat(answers.waiting(task.id())).allSatisfy(row -> assertThat(row.head()).contains(LATER));
@@ -244,14 +251,14 @@ class TestHeldAnswers
     {
         show(thread(10, comment(11L, "bob", false, "Drop this option?")));
         prepare();
-        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "Drop it, or keep it?", false)), Optional.of(HEAD));
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "Drop it, or keep it?", false)), Optional.of(HEAD), Optional.of(ON));
 
         answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"));
 
         assertThat(lastRound().message().text()).contains("“Drop it” for comment 11 (Drop the option?)");
         assertThat(row(11).head()).isEmpty();
         assertThat(row(11).postAt()).isPresent();
-        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "I removed the option.", true)), Optional.of(LATER));
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "I removed the option.", true)), Optional.of(LATER), Optional.of(ON));
         assertThat(row(11).reply()).contains("dropped");
         assertThat(row(11).fixed()).isTrue();
         assertThat(row(11).postAt()).isPresent();
@@ -264,10 +271,93 @@ class TestHeldAnswers
 
         // Without the change, the approved words would not be true, so the agent's own wait for the user.
         answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"));
-        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "one caller still needs it", false)), Optional.of(LATER));
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "one caller still needs it", false)), Optional.of(LATER), Optional.of(ON));
         assertThat(row(11).postAt()).isEmpty();
         assertThat(row(11).reply()).contains("one caller still needs it");
         assertThat(row(11).fixed()).isFalse();
+    }
+
+    @Test
+    void whatItMendsWaitsWithTheAnswersAndKeepsItsOwnWords()
+    {
+        show();
+        answers.mend(task, pr, Chore.FAILING_CHECKS, NOW, "The checks failed.", "Change only what the fix needs.", Optional.empty());
+        assertThat(lastRound().idempotencyKey()).startsWith(AgentTurn.HELD_PREFIX);
+        assertThat(lastRound().message().text()).contains("# Fix pull request #12", "The checks failed. Hold your work here", "Change only what the fix needs.",
+                "with message set to one short sentence for the user").doesNotContain("reviewReplies");
+        long id = NOW.getEpochSecond();
+        assertThat(row(id).postAt()).isEmpty();
+        assertThat(HeldAnswers.sender(row(id))).isEmpty();
+        answers.ended(mended("A test expected the old name. I changed it."), Optional.of(HEAD), Optional.of(ON));
+        assertThat(row(id).reply()).contains("A test expected the old name. I changed it.");
+        assertThat(row(id).head()).contains(HEAD);
+        assertThat(answers.goesOn(task.id(), HEAD)).isTrue();
+
+        // The answers that join it stand on a newer commit, which holds the fix as well.
+        show(thread(10, comment(11L, "bob", false, "Rename it.")));
+        prepare();
+        assertThat(row(id).head()).contains(HEAD);
+        answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "done", true)), Optional.of(LATER), Optional.of(ON));
+        assertThat(row(id).head()).contains(LATER);
+        assertThat(row(id).reply()).contains("A test expected the old name. I changed it.");
+
+        // The user's wish about the fix goes back with everything that waits, and what the agent reports on is both.
+        answers.change(task, id, "Keep the old name too.");
+        assertThat(lastRound().message().text()).contains("The user read your fix before pushing it. They say: Keep the old name too.",
+                "with message set to one short sentence for the user", "and reviewReplies for each of these comments: 11.");
+        answers.ended(mended("Both names work now."), Optional.of(HEAD), Optional.of(ON));
+        assertThat(row(id).reply()).contains("Both names work now.");
+        assertThat(HeldAnswers.changed(row(id))).isTrue();
+
+        // Its push is all it needs, so nothing is posted for it.
+        assertThat(answers.post(task.id(), pr, ImmutableMap.of())).isEqualTo(new HeldAnswers.Sent(1, 0));
+        assertThat(row(id).postedAt()).isPresent();
+        verify(pullRequests, times(1)).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
+    }
+
+    @Test
+    void aFixGoesWhenTheAgentFoundNothingToChangeOrThePullRequestNoLongerNeedsIt()
+    {
+        show();
+        long id = NOW.getEpochSecond();
+        answers.mend(task, pr, Chore.CONFLICT, NOW, "It conflicts.", "Change only what the fix needs.", Optional.empty());
+        answers.ended(mended("Nothing conflicts."), Optional.of(ON), Optional.of(ON));
+        assertThat(row(id).failure()).contains("The agent found nothing to change");
+
+        PullRequest now = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(now.repo()).thenReturn(REPO);
+        when(now.number()).thenReturn(12);
+        when(now.author()).thenReturn("me");
+        answers.mend(task, pr, Chore.CONFLICT, NOW, "It conflicts.", "Change only what the fix needs.", Optional.empty());
+        // The host still works out whether it can merge.
+        assertThat(answers.settled(task.id(), now)).hasSize(1);
+        when(now.mergeable()).thenReturn(true);
+        assertThat(answers.settled(task.id(), now)).isEmpty();
+        assertThat(row(id).failure()).contains("The pull request no longer needs it");
+
+        answers.mend(task, pr, Chore.FAILING_CHECKS, NOW, "The checks failed.", "Change only what the fix needs.", Optional.empty());
+        when(now.ciStatus()).thenReturn(PullRequestDetail.CiStatus.PENDING);
+        assertThat(answers.settled(task.id(), now)).hasSize(1);
+        when(now.ciStatus()).thenReturn(PullRequestDetail.CiStatus.PASSING);
+        assertThat(answers.settled(task.id(), now)).isEmpty();
+    }
+
+    @Test
+    void theRuleThatMaySendAFixLosesThatOnceTheUserTakesItUp()
+    {
+        show();
+        long id = NOW.getEpochSecond();
+        HeldAnswers.Sender rule = new HeldAnswers.Sender("builtin-hand-off-chores", 7);
+        answers.mend(task, pr, Chore.FAILING_CHECKS, NOW, "The checks failed.", "Change only what the fix needs.", Optional.of(rule));
+        assertThat(row(id).postAt()).isPresent();
+        assertThat(HeldAnswers.sender(row(id))).contains(rule);
+        answers.askUser(task.id());
+        answers.ended(mended("I fixed it."), Optional.of(HEAD), Optional.of(ON));
+        assertThat(row(id).postAt()).isPresent();
+
+        answers.change(task, id, "Not like this.");
+        assertThat(row(id).postAt()).isEmpty();
+        assertThat(HeldAnswers.sender(row(id))).isEmpty();
     }
 
     private void show(PrTimelineEvent... threads)
@@ -285,6 +375,12 @@ class TestHeldAnswers
         return TestReviewFixService.turn(task, lastRound().idempotencyKey()).markDeliveryStarted(NOW).running(new ProviderTurnRef("provider-turn"), Optional.empty())
                 .withDevelopmentResult(new DevelopmentResultReport(ready, ready ? Optional.empty() : Optional.of("A test fails"), ImmutableList.copyOf(replies)))
                 .finish(state, AgentMetrics.empty(), state == TurnState.COMPLETED ? Optional.empty() : Optional.of("The agent stopped"), NOW);
+    }
+
+    private AgentTurn mended(String said)
+    {
+        return TestReviewFixService.turn(task, lastRound().idempotencyKey()).markDeliveryStarted(NOW).running(new ProviderTurnRef("provider-turn"), Optional.empty())
+                .withDevelopmentResult(new DevelopmentResultReport(true, Optional.of(said))).finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), NOW);
     }
 
     private StartAgentTurnCommand lastRound()

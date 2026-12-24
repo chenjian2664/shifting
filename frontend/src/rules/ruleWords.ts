@@ -13,7 +13,7 @@
  */
 import { CircleDot, Eye, GitBranch, GitCompareArrows, GitMerge, ListTodo, MessageSquareReply, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
 import type { AppNotice } from '../notices/contracts';
-import type { AgentRuleAction, AgentRuleDto, AgentRuleRunDto } from '../types';
+import type { AgentRuleAction, AgentRuleAskDto, AgentRuleDto, AgentRuleRunDto } from '../types';
 
 type Job = {
   icon: LucideIcon;
@@ -40,10 +40,10 @@ const OFFERS: Record<Exclude<AgentRuleAction, 'REBASE' | 'BACKPORT'>, Offer> = {
     question: 'Prepare answers to your reviewers from now on?', did: last => `You answered the ${last} yourself`, just: 'Answered the reviewers of',
     now: 'You make each change and write each reply.', then: 'An agent makes the changes and writes the replies. You send them with one click.',
     yes: at => `From now on an agent prepares answers to your reviewers${at}` },
-  FIX: { icon: Wrench, does: 'An agent makes the fix in the pull request’s task, which asks before it pushes.',
+  FIX: { icon: Wrench, does: 'An agent makes the fix on your Mac. You push it with one click.',
     question: 'Fix failing checks and conflicts for you from now on?', did: last => `You fixed the ${last} yourself`, just: 'Fixed',
-    now: 'You start each fix yourself.', then: 'An agent makes the fix in the pull request’s task, which asks before it pushes.',
-    yes: at => `From now on an agent fixes failing checks and conflicts for you${at}` },
+    now: 'You start each fix yourself.', then: 'An agent makes the fix on your Mac. You push it with one click.',
+    yes: at => `From now on an agent prepares these fixes for you${at}` },
   RERUN: { icon: RefreshCw, does: 'It reads the log first. One rerun for each push.',
     question: 'Rerun checks that failed by chance from now on?', did: last => `You reran the ${last} yourself`, just: 'Reran the checks of',
     now: 'You start every rerun.', then: 'It reads the log first and reruns each push once. A failure your change caused still comes to you.',
@@ -72,7 +72,12 @@ const OFFERS: Record<Exclude<AgentRuleAction, 'REBASE' | 'BACKPORT'>, Offer> = {
 /** What a rule does, by its job; Shifting only counts the last two so far. */
 const JOBS: Record<AgentRuleAction, Job> = { ...OFFERS, REBASE: { icon: GitCompareArrows, does: 'Rebases the branch.' }, BACKPORT: { icon: GitBranch, does: 'Prepares the backport.' } };
 
-export const ruleJob = ({ rule }: Pick<AgentRuleDto, 'rule'>): Job => JOBS[rule.action];
+/** Whether a rule that prepares fixes pushes them too, without a click. */
+export const pushesFixes = ({ rule, mode }: Pick<AgentRuleDto, 'rule' | 'mode'>): boolean => rule.action === 'FIX' && mode === 'AUTO';
+
+/** A rule's job, as far as it does it now. */
+export const ruleJob = (asked: Pick<AgentRuleDto, 'rule' | 'mode'>): Job =>
+  pushesFixes(asked) ? { ...OFFERS.FIX, does: 'An agent makes the fix on your Mac, tests it and pushes it.' } : JOBS[asked.rule.action];
 export const jobDoes = (action: AgentRuleAction): string => JOBS[action].does;
 
 /** What the user did when a rule's event happened: its job by hand, or something with the work the rule prepared. */
@@ -100,14 +105,19 @@ export const ruleCase = ({ ruleAsk }: Pick<AppNotice, 'ruleAsk'>, key: string | 
 /** A question about a rule in words: what Shifting asks, how it goes now and after a yes, and what it asks on. */
 export type RuleWords = { question: string; now: string; then: string; did: string; just: string; yes: string };
 
-/** The words of a question asked on `times` cases; null for a job Shifting cannot take over. */
-export function ruleWords(asked: AgentRuleDto, times: number): RuleWords | null {
+/** The words of a question about a rule; null for a job Shifting cannot take over. */
+export function ruleWords({ rule: asked, step, cases: { length: times } }: Pick<AgentRuleAskDto, 'rule' | 'step' | 'cases'>): RuleWords | null {
   const { builtIn, rule: { name, action, authors, labels, paths } } = asked;
   const offer = (OFFERS as Partial<Record<AgentRuleAction, Offer>>)[action];
   if (offer === undefined) return null;
   const { now, then, just } = offer;
   const place = rulePlace(asked);
   const at = place === null ? '' : ` in ${place}`;
+  if (step === 'PUSH') {
+    return { question: `Push these fixes${at} without asking from now on?`, now: 'You look at each fix and push it.',
+      then: 'An agent makes the fix, tests it and pushes it. It asks you only when the tests don’t pass.', did: `You pushed its last ${times} as they were`, just: 'Pushed the fix of',
+      yes: `From now on Shifting pushes these fixes${at} without asking` };
+  }
   // A rule for less than a repository says in its own name for whom, which label or which folder.
   const closer = authors.length > 0 || labels.length > 0 || paths.length > 0;
   if (place !== null && closer) return { now, then, just, did: offer.did(`last ${times} of these`), question: `${name}${at} from now on?`, yes: `From now on Shifting does “${name}”${at}` };
@@ -122,4 +132,4 @@ export function ruleWords(asked: AgentRuleDto, times: number): RuleWords | null 
  * conditions in its notes hold nothing back.
  */
 export const lookFirst = ({ builtIn, found, rule }: AgentRuleDto): boolean =>
-  !builtIn && !found && (['MERGE', 'ALLOW', 'FIX', 'CHECK', 'RERUN'].includes(rule.action) || rule.action === 'REVIEW' && rule.event === 'PULL_REQUEST_UPDATED');
+  !builtIn && !found && (['MERGE', 'ALLOW', 'CHECK', 'RERUN'].includes(rule.action) || rule.action === 'REVIEW' && rule.event === 'PULL_REQUEST_UPDATED');

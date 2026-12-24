@@ -65,7 +65,7 @@ public class ReviewAnswersController
         return answers.send(task(workspaceId, taskId), click);
     }
 
-    /** Sends nothing. The comments ask no more on Home until someone writes again. */
+    /** Sends nothing. What it was about asks no more on Home until something new happens to the pull request. */
     @PostMapping("/keep")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void keep(@PathVariable String taskId, @RequestParam String workspaceId)
@@ -76,7 +76,7 @@ public class ReviewAnswersController
         view.ifPresent(kept -> pulls.clear(AgendaRefs.pull(kept.repo(), kept.number())));
     }
 
-    /** What the user wants changed about the answer to one comment. */
+    /** What the user wants changed about the answer to one comment, or about the fix, whose id stands in for a comment's. */
     public record Change(long commentId, String said) {}
 
     @PostMapping("/change")

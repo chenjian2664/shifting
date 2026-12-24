@@ -98,13 +98,15 @@ describe('rule authorization bridge contract', () => {
     const choice = { label: 'No', reason: 'It is gone.', reply: 'no', change: false };
     const answer = { commentId: 11, threadId: 10, author: 'riley', comment: '', at: '2026-12-24T08:00:00Z', url: null, path: 'src/Backoff.java', line: 41, code: 'return 1;', ready: true, reply: 'done',
       changed: true, test: 'stops', change, decision: { question: 'retry it?', choices: [choice, { ...choice, change: true }] } };
-    const answers = { taskId: 'task-1', workspaceId: 'ws1', repo: 'owner/repo', number: 9, url: 'https://github.com/owner/repo/pull/9', state: 'READY', since: '2026-12-24T08:10:00Z', head: 'abc1234', commits: 1,
-      additions: 1, deletions: 0, tests: { result: 'PASSED', failing: null }, problem: null, moved: { by: null, commits: 0 }, answers: [answer], otherFiles: [change] };
+    const answers = { taskId: 'task-1', workspaceId: 'ws1', repo: 'owner/repo', number: 9, url: 'https://github.com/owner/repo/pull/9', state: 'READY', since: '2026-12-24T08:10:00Z', head: 'abc1234', commits: 1, onto: 'main',
+      additions: 1, deletions: 0, tests: { result: 'PASSED', failing: null }, problem: null, moved: { by: null, commits: 0 },
+      fix: { id: 1766563200, chore: 'CONFLICT', ready: true, said: 'Kept both names.' }, answers: [answer], otherFiles: [change] };
     expect(parseReviewAnswers(answers)).toEqual(answers);
-    expect(parseReviewAnswers({ ...answers, tests: null, moved: null, answers: [{ ...answer, line: null, change: null, decision: null }] }))
-      .toMatchObject({ tests: null, moved: null, answers: [{ line: null, change: null, decision: null }] });
+    expect(parseReviewAnswers({ ...answers, onto: null, tests: null, moved: null, fix: null, answers: [{ ...answer, line: null, change: null, decision: null }] }))
+      .toMatchObject({ onto: null, tests: null, moved: null, fix: null, answers: [{ line: null, change: null, decision: null }] });
     expect(parseReviewAnswers(null)).toBeNull();
     expect(() => parseReviewAnswers({ ...answers, state: 'SENT' })).toThrow(/state/);
+    expect(() => parseReviewAnswers({ ...answers, fix: { ...answers.fix, chore: 'TYPO' } })).toThrow(/chore/);
     expect(() => parseReviewAnswers({ ...answers, answers: [{ ...answer, ready: 'yes' }] })).toThrow(/ready/);
     expect(parseSentAnswers({ commits: 1, replies: 2, failed: 0, changing: false })).toEqual({ commits: 1, replies: 2, failed: 0, changing: false });
     expect(() => parseSentAnswers({ commits: 1, replies: 2, failed: 0 })).toThrow(/changing/);
@@ -118,7 +120,7 @@ describe('rule authorization bridge contract', () => {
     expect(() => parseAgentRules([{ ...rule, version: '2' }])).toThrow(/version/);
     expect(() => parseAgentRules([{ ...rule, removed: 'yes' }])).toThrow(/removed/);
     expect(() => parseAgentRules([{ ...rule, inRow: '3' }])).toThrow(/inRow/);
-    expect(parseAgentRuleAsk({ rule, step: 'TURN_ON', cases: [] })).toEqual({ rule, step: 'TURN_ON', cases: [] });
+    for (const step of ['TURN_ON', 'PUSH']) expect(parseAgentRuleAsk({ rule, step, cases: [] })).toEqual({ rule, step, cases: [] });
     expect(() => parseAgentRuleAsk({ rule, step: 'MOVE_UP', cases: [] })).toThrow(/step/);
     expect(() => parseAgentRuleDefinition({ ...definition, hosts: '*' })).toThrow(/hosts/);
   });

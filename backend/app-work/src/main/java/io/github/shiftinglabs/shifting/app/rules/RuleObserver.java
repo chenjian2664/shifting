@@ -237,14 +237,14 @@ public class RuleObserver
             }
             Duration within = Duration.ofDays(rule.rule().withinDays());
             Set<String> known = record.stream().map(RuleRun::key).collect(toImmutableSet());
-            // Failed checks stay so until a push, so what the rule did about them before is not done again when it is turned on anew.
-            Set<String> done = record.stream().filter(run -> run.outcome().filter(STARTED::equals).isPresent()).map(run -> VERSION.matcher(run.key()).replaceFirst(":"))
-                    .collect(toImmutableSet());
+            // Failed checks stay so until a push, so what the rule did about them before is not done again when it is turned on anew or goes further.
+            Set<String> done = record.stream().filter(run -> run.outcome().filter(STARTED::equals).isPresent() || run.suggestion() && run.work().isPresent())
+                    .map(run -> VERSION.matcher(run.key()).replaceFirst(":")).collect(toImmutableSet());
             boolean automatic = rule.mode() == AgentRule.Mode.AUTO;
             boolean suggests = rule.mode() == AgentRule.Mode.SUGGEST;
             for (Happened event : events) {
                 String key = automatic ? AgentRuleService.automaticKey(event.key(), rule.version()) : event.key();
-                boolean seen = known.contains(key) || automatic && done.contains(event.key());
+                boolean seen = known.contains(key) || rule.on() && done.contains(event.key());
                 // An event first read after its time passed, as after a week away, would judge the rule by what nobody saw in time.
                 if (!seen && (event.at().isBefore(rule.recordSince()) || !event.at().isAfter(now.minus(within)) || !matches(rule, event, viewers))) {
                     continue;

@@ -835,6 +835,33 @@ class TestDevelopmentGitInspector
     }
 
     @Test
+    void aRebaseOnItsWayHidesNothingThatItsCommitsTell()
+            throws IOException
+    {
+        DevelopmentPublicationRoute route = inspector.capture(task).route();
+        String published = commit("ours");
+        String newer = commitIn(ciCheckout(), "theirs");
+        run(repository, "update-ref", "refs/remotes/origin/main", newer);
+        assertThat(git.run(worktree.canonicalWorktree(), "rebase", newer).successful()).isFalse();
+
+        assertThat(inspector.unfinished(worktree)).contains("rebase");
+        assertThat(inspector.branchHeld(worktree, published)).isTrue();
+        assertThat(inspector.isAncestor(worktree, baseSha, published)).isTrue();
+        assertThat(inspector.committedHead(worktree)).isEmpty();
+        assertThat(inspector.catchUp(worktree, newer)).contains("Its task has an unfinished rebase");
+
+        Files.writeString(worktree.canonicalWorktree().resolve("README.md"), "both\n");
+        run(worktree.canonicalWorktree(), "add", "README.md");
+        run(worktree.canonicalWorktree(), "-c", "core.editor=true", "rebase", "--continue");
+        String moved = inspector.committedHead(worktree).orElseThrow();
+        assertThat(inspector.unfinished(worktree)).isEmpty();
+        assertThat(inspector.forkPoint(worktree, route, published)).isEqualTo(baseSha);
+        assertThat(inspector.forkPoint(worktree, route, moved)).isEqualTo(newer);
+        assertThat(inspector.branchHeld(worktree, published)).isTrue();
+        assertThat(inspector.holds(worktree, published)).isFalse();
+    }
+
+    @Test
     void aTaskTakesANewerPushOnlyIntoACleanCheckoutOfTheSameHistory()
             throws IOException
     {

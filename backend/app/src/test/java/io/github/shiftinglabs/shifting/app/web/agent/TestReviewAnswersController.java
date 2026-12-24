@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.app.answers.AnswersView;
 import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.home.PullDecisions;
 import io.github.shiftinglabs.shifting.app.web.GlobalExceptionHandler;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
@@ -124,7 +125,8 @@ class TestReviewAnswersController
         ReviewDecision decision = new ReviewDecision("Retry a 404 too?", ImmutableList.of(new ReviewDecision.Choice("Only a 503", "A 404 stays.", "only a 503", false),
                 new ReviewDecision.Choice("Both", "Some mirrors lag.", "both now", true)));
         return new AnswersView(task.id().toString(), "workspace", "owner/repo", 12, "https://github.com/owner/repo/pull/12", AnswersView.State.READY, NOW, false,
-                Optional.of(HEAD), 1, 4, 1, Optional.of(new TestRun(TestRun.Result.PASSED, Optional.empty())), Optional.empty(), Optional.empty(),
+                Optional.of(HEAD), 1, Optional.empty(), 4, 1, Optional.of(new TestRun(TestRun.Result.PASSED, Optional.empty())), Optional.empty(), Optional.empty(),
+                Optional.of(new AnswersView.Fix(1_798_000_000, Chore.CONFLICT, true, Optional.of("Main renamed the same method. I kept both changes."))),
                 ImmutableList.of(answer(11, 10, true, Optional.of(change), Optional.empty()), answer(21, 20, false, Optional.empty(), Optional.of(decision))), ImmutableList.of());
     }
 

@@ -83,16 +83,16 @@ public record RuleDefinition(
 
     /**
      * How far the rule goes once the user turns it on. It prepares work for them where a click of theirs still follows: a review, answers to
-     * reviewers, or a task for an issue. It does the rest itself, a review that follows every push too, since its findings stay drafts either
-     * way. Empty for a job Shifting cannot do: rebases, backports and tasks for pull requests have no step that stops before publishing.
+     * reviewers, a fix, or a task for an issue. It does the rest itself, a review that follows every push too, since its findings stay drafts
+     * either way. Empty for a job Shifting cannot do: rebases, backports and tasks for pull requests have no step that stops before publishing.
      */
     public Optional<AgentRule.Mode> whenOn()
     {
         return switch (action) {
             case REVIEW -> Optional.of(event == Event.PULL_REQUEST_UPDATED ? AgentRule.Mode.AUTO : AgentRule.Mode.SUGGEST);
-            case ANSWER -> Optional.of(AgentRule.Mode.SUGGEST);
+            case ANSWER, FIX -> Optional.of(AgentRule.Mode.SUGGEST);
             case TASK -> event == Event.ISSUE_ASSIGNED ? Optional.of(AgentRule.Mode.SUGGEST) : Optional.empty();
-            case MERGE, ALLOW, FIX, CHECK, RERUN -> Optional.of(AgentRule.Mode.AUTO);
+            case MERGE, ALLOW, CHECK, RERUN -> Optional.of(AgentRule.Mode.AUTO);
             case REBASE, BACKPORT -> Optional.empty();
         };
     }
@@ -158,7 +158,7 @@ public record RuleDefinition(
         BACKPORT,
         MERGE,
         ALLOW,
-        // Sends the chore to the pull request's development task, as the queue's Fix does; the task's push still asks.
+        // Mends the chore in the pull request's task on this Mac; the user pushes it, or Shifting does once they handed it that too.
         FIX,
         // Writes the task's brief by the user's pull request rules and sends the rules it breaks back to the task.
         CHECK,

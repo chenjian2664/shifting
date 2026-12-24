@@ -55,10 +55,13 @@ import io.github.shiftinglabs.shifting.app.git.GitBrowseService;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import org.junit.jupiter.api.BeforeEach;
@@ -92,6 +95,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -121,11 +125,12 @@ class TestReviewAnswers
     private final PullRequestService pullRequests = mock(PullRequestService.class);
     private final DevelopmentGitInspector git = mock(DevelopmentGitInspector.class);
     private final GitBrowseService browse = mock(GitBrowseService.class);
+    private final AgentRuleService rules = mock(AgentRuleService.class);
     private final Clock clock = mock(Clock.class);
     private final InMemoryReviewFixStore store = new InMemoryReviewFixStore();
     private final HeldAnswers held = new HeldAnswers(turns, new ReviewCommentReader(pullRequestStore, details), store, pullRequests, mock(CommentWordsService.class), clock);
     private final ReviewAnswers answers = new ReviewAnswers(tasks, turnStore, turns, gate, held, ownership, pullRequestTasks, pullRequests,
-            mock(PullRequestRefreshService.class), details, git, browse, clock);
+            mock(PullRequestRefreshService.class), details, git, browse, rules, clock);
     private final AgentTask task = task(AutomationLevel.DRAFT_PR);
     private final PullRequest pr = pullRequest();
     private final List<AgentTurn> history = new ArrayList<>();
@@ -225,7 +230,8 @@ class TestReviewAnswers
         assertThat(started.given()).contains(new ReviewAnswers.Given(task.id(), 21, "2 comments by bob and carol"));
         assertThat(Iterables.getOnlyElement(asked).message().text()).contains("Rename it.", "Why?").doesNotContain("gist");
         assertThat(answers.working()).singleElement().satisfies(work -> {
-            assertThat(work.comments()).isEqualTo("2 comments by bob and carol");
+            assertThat(work.comments()).contains("2 comments by bob and carol");
+            assertThat(work.chore()).isEmpty();
             assertThat(work.stopped()).isFalse();
         });
         // While the agent works there is nothing to ask the user.
@@ -480,7 +486,7 @@ class TestReviewAnswers
         assertThat(view.head()).contains(HEAD);
         assertThat(view.answers()).extracting(AnswersView.Answer::ready).containsExactly(true, true, false);
         assertThat(answers.send(task, click(HEAD))).isEqualTo(new ReviewAnswers.Sent(2, 2, 0, false));
-        assertThat(answers.working()).singleElement().extracting(ReviewAnswers.Working::comments).isEqualTo("1 comment by bob");
+        assertThat(answers.working()).singleElement().extracting(ReviewAnswers.Working::comments).isEqualTo(Optional.of("1 comment by bob"));
     }
 
     @Test
@@ -494,7 +500,7 @@ class TestReviewAnswers
 
         assertThat(answers.start(WORKSPACE, pr, RULE).given()).contains(new ReviewAnswers.Given(task.id(), 31, "3 comments by bob"));
         assertThat(asked.getLast().message().text()).containsSubsequence("Rename it.", "Why?", "And the docs?");
-        assertThat(answers.working()).singleElement().extracting(ReviewAnswers.Working::comments).isEqualTo("3 comments by bob");
+        assertThat(answers.working()).singleElement().extracting(ReviewAnswers.Working::comments).isEqualTo(Optional.of("3 comments by bob"));
 
         store.rows().clear();
         history.clear();
@@ -520,6 +526,203 @@ class TestReviewAnswers
         assertThat(next).isNotEqualTo(first);
         assertThat(answers.start(WORKSPACE, pr, RULE).given()).contains(new ReviewAnswers.Given(task.id(), next, "2 comments by bob"));
         assertThat(answers.view(task).orElseThrow().answers()).filteredOn(AnswersView.Answer::ready).hasSize(10);
+    }
+
+    @Test
+    void aFixWaitsForTheClickThatPushesIt()
+    {
+        Instant seen = now;
+        assertThat(answers.cannotMend(WORKSPACE, pr, seen)).isEmpty();
+        ReviewAnswers.Start started = answers.mend(WORKSPACE, pr, Chore.FAILING_CHECKS, seen, "Change only what the fix needs.", Optional.empty());
+
+        assertThat(started.given()).contains(new ReviewAnswers.Given(task.id(), seen.getEpochSecond(), "its failing checks"));
+        assertThat(Iterables.getOnlyElement(asked).message().text()).contains("read_pull_request_ci", "Change only what the fix needs.").doesNotContain("rebase");
+        assertThat(answers.working()).singleElement().satisfies(work -> {
+            assertThat(work.comments()).isEmpty();
+            assertThat(work.chore()).contains(Chore.FAILING_CHECKS);
+            assertThat(work.sending()).isFalse();
+        });
+        assertThat(answers.cannotMend(WORKSPACE, pr, seen)).contains("Its task is at work");
+
+        local = HEAD;
+        finish(mended(TestRun.Result.PASSED));
+        answers.checkAll();
+        nothingSent();
+        assertThat(answers.asking().get(task.id().toString())).satisfies(ask -> {
+            assertThat(ask.state()).isEqualTo(State.READY);
+            assertThat(ask.answers()).isZero();
+            assertThat(ask.chore()).contains(Chore.FAILING_CHECKS);
+        });
+        assertThat(answers.cannotMend(WORKSPACE, pr, seen)).contains("Its fix waits for you");
+        AnswersView view = answers.view(task).orElseThrow();
+        assertThat(view.fix()).contains(new AnswersView.Fix(seen.getEpochSecond(), Chore.FAILING_CHECKS, true, Optional.of("A test expected the old name.")));
+        assertThat(view.answers()).isEmpty();
+        assertThat(view.otherFiles()).extracting(AnswersView.Change::path).containsExactly("src/A.java", "src/ATest.java");
+        assertThat(view.onto()).isEmpty();
+        assertThat(view.tests()).contains(new TestRun(TestRun.Result.PASSED, Optional.empty()));
+
+        assertThat(answers.send(task, click(HEAD))).isEqualTo(new ReviewAnswers.Sent(2, 0, 0, false));
+        verify(git).pushDevelopmentHead(any(), any(), eq(HEAD), eq(Optional.of(ON)));
+        assertThat(answers.outcome(task.id(), seen.getEpochSecond())).contains(new ReviewAnswers.Outcome(true, false, Optional.empty()));
+    }
+
+    @Test
+    void whatTheUserHadChangedOrDidNotPushCountsAgainstTheFix()
+    {
+        Instant seen = now;
+        mendedAndReady(seen, Optional.empty());
+        answers.change(task, seen.getEpochSecond(), "Keep the old name too.");
+        local = NEXT;
+        finish(mended(TestRun.Result.PASSED));
+        answers.checkAll();
+        answers.send(task, click(NEXT));
+        assertThat(answers.outcome(task.id(), seen.getEpochSecond())).contains(new ReviewAnswers.Outcome(true, true, Optional.empty()));
+
+        store.rows().clear();
+        history.clear();
+        remote = ON;
+        local = ON;
+        mendedAndReady(seen, Optional.empty());
+        answers.keep(task);
+        assertThat(answers.outcome(task.id(), seen.getEpochSecond()).orElseThrow().declined()).isTrue();
+        // What they turned down is not built on, and does not go out with other work.
+        assertThat(answers.mend(WORKSPACE, pr, Chore.FAILING_CHECKS, now, "Change only what the fix needs.", Optional.empty()).skipped())
+                .contains("Its task has commits you have not pushed");
+        verify(git, times(1)).pushDevelopmentHead(any(), any(), any(), any());
+    }
+
+    @Test
+    void oneClickSendsTheFixAndTheAnswersThatJoinedIt()
+    {
+        Instant seen = now;
+        mendedAndReady(seen, Optional.empty());
+        started();
+        assertThat(answers.view(task).orElseThrow().answers()).extracting(AnswersView.Answer::ready).containsExactly(false, false);
+        local = NEXT;
+        finish(passed(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false)));
+        answers.checkAll();
+
+        assertThat(answers.asking().get(task.id().toString())).satisfies(ask -> {
+            assertThat(ask.answers()).isEqualTo(2);
+            assertThat(ask.chore()).contains(Chore.FAILING_CHECKS);
+        });
+        assertThat(answers.send(task, click(NEXT))).isEqualTo(new ReviewAnswers.Sent(2, 2, 0, false));
+        assertThat(answers.outcome(task.id(), seen.getEpochSecond()).orElseThrow().sent()).isTrue();
+        assertThat(answers.outcome(task.id(), 21).orElseThrow().sent()).isTrue();
+    }
+
+    @Test
+    void anAgentThatMovesTheBranchLeavesTheReadyAnswersInPlaceUnlessItStopsHalfway()
+    {
+        for (boolean finishes : new boolean[] {true, false}) {
+            store.rows().clear();
+            history.clear();
+            local = ON;
+            when(git.holds(any(), any())).thenReturn(true);
+            ready(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false));
+            answers.mend(WORKSPACE, pr, Chore.CONFLICT, now, "Change only what the fix needs.", Optional.empty());
+            // Its rebase replaced the commit the answers stand on. While that is on its way the click waits.
+            when(git.holds(any(), eq(HEAD))).thenReturn(false);
+            when(git.unfinished(any())).thenReturn(Optional.of("rebase"));
+            answers.checkAll();
+            assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.READY);
+            assertThatThrownBy(() -> answers.send(task, click(HEAD))).isInstanceOf(AgentConflictException.class).hasMessageContaining("moving the branch");
+            nothingSent();
+
+            when(git.unfinished(any())).thenReturn(Optional.empty());
+            local = NEXT;
+            if (finishes) {
+                finish(mended(TestRun.Result.PASSED));
+            }
+            else {
+                history.set(history.size() - 1, history.getLast().finish(TurnState.FAILED, AgentMetrics.empty(), Optional.of("The usage limit was reached"), now));
+            }
+            answers.checkAll();
+            answers.checkAll();
+            assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(finishes ? State.READY : State.MOVED);
+        }
+    }
+
+    @Test
+    void aSolvedConflictShowsWhatItChangedAndNotWhatTheBaseBranchBrought()
+    {
+        // The agent moved the branch onto the newer base, so its commit does not stand on the pull request's.
+        doReturn(false).when(git).isAncestor(any(), any(), any());
+        when(git.forkPoint(any(), any(), eq(ON))).thenReturn("1".repeat(40));
+        when(git.forkPoint(any(), any(), eq(HEAD))).thenReturn("2".repeat(40));
+        when(git.commitsBetween(any(), eq("2".repeat(40)), eq(HEAD))).thenReturn(3);
+        when(browse.diff(any(), eq("1".repeat(40)), eq(ON))).thenReturn(ImmutableList.of(
+                new GitBrowseService.DiffFile("src/A.java", "modified", 1, 1, Optional.of("@@ -2,3 +2,3 @@\n same\n-old\n+new")),
+                new GitBrowseService.DiffFile("src/B.java", "modified", 1, 0, Optional.of("@@ -5,0 +6 @@\n+more")),
+                new GitBrowseService.DiffFile("src/Gone.java", "added", 1, 0, Optional.of("@@ -0,0 +1 @@\n+gone"))));
+        when(browse.diff(any(), eq("2".repeat(40)), eq(HEAD))).thenReturn(ImmutableList.of(
+                // Only its place moved.
+                new GitBrowseService.DiffFile("src/A.java", "modified", 1, 1, Optional.of("@@ -20,3 +20,3 @@\n other\n-old\n+new")),
+                new GitBrowseService.DiffFile("src/B.java", "modified", 2, 0, Optional.of("@@ -5,0 +6,2 @@\n+more\n+and both"))));
+        Instant seen = now;
+        assertThat(answers.mend(WORKSPACE, pr, Chore.CONFLICT, seen, "Change only what the fix needs.", Optional.empty()).given())
+                .contains(new ReviewAnswers.Given(task.id(), seen.getEpochSecond(), "its conflict with main"));
+        assertThat(asked.getLast().message().text()).contains("Rebase it onto origin/main");
+        local = HEAD;
+        finish(mended(TestRun.Result.PASSED));
+        answers.checkAll();
+
+        AnswersView view = answers.view(task).orElseThrow();
+        assertThat(view.onto()).contains("main");
+        assertThat(view.commits()).isEqualTo(3);
+        assertThat(view.otherFiles()).extracting(AnswersView.Change::path).containsExactly("src/B.java", "src/Gone.java");
+        assertThat(answers.send(task, click(HEAD)).commits()).isEqualTo(3);
+        verify(git).pushDevelopmentHead(any(), any(), eq(HEAD), eq(Optional.of(ON)));
+    }
+
+    @Test
+    void aFixTheUserHandedToTheRuleGoesOutByItselfOnlyWhileThatStandsAndItsTestsPass()
+    {
+        RuleAuthorization rule = new RuleAuthorization("fixes", "Fix failing checks and conflicts", 4);
+        when(rules.authorization("fixes", 4)).thenReturn(Optional.of(rule));
+        Instant seen = now;
+        answers.mend(WORKSPACE, pr, Chore.FAILING_CHECKS, seen, "Change only what the fix needs.", Optional.of(rule));
+        assertThat(answers.working()).singleElement().extracting(ReviewAnswers.Working::sending).isEqualTo(true);
+        local = HEAD;
+        finish(mended(TestRun.Result.PASSED));
+        answers.checkAll();
+        verify(git).pushDevelopmentHead(any(), any(), eq(HEAD), eq(Optional.of(ON)));
+        assertThat(answers.outcome(task.id(), seen.getEpochSecond())).contains(new ReviewAnswers.Outcome(true, false, Optional.empty()));
+
+        // Without tests that passed it asks, and so it does once the rule was changed or turned off meanwhile.
+        remote = ON;
+        mendedAndReady(seen.plusSeconds(100), Optional.of(rule), TestRun.Result.NOT_RUN);
+        assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.READY);
+        when(rules.authorization("fixes", 4)).thenReturn(Optional.empty());
+        mendedAndReady(seen.plusSeconds(200), Optional.of(rule), TestRun.Result.PASSED);
+        assertThat(answers.asking().get(task.id().toString()).state()).isEqualTo(State.READY);
+
+        // Beside answers the user has not read it waits with them.
+        when(rules.authorization("fixes", 4)).thenReturn(Optional.of(rule));
+        store.rows().clear();
+        history.clear();
+        local = ON;
+        ready(new ReviewThreadReply(11, "done", true), new ReviewThreadReply(21, "on purpose", false));
+        answers.mend(WORKSPACE, pr, Chore.FAILING_CHECKS, seen.plusSeconds(300), "Change only what the fix needs.", Optional.of(rule));
+        local = NEXT;
+        finish(mended(TestRun.Result.PASSED));
+        answers.checkAll();
+        assertThat(answers.asking().get(task.id().toString()).answers()).isEqualTo(2);
+        verify(git, times(1)).pushDevelopmentHead(any(), any(), any(), any());
+    }
+
+    @Test
+    void mendsNothingWhereTheUserIsOnItAlready()
+    {
+        PullRequest pushed = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pushed.repo()).thenReturn(REPO);
+        when(pushed.number()).thenReturn(12);
+        when(pushed.headPushedAt()).thenReturn(now.plusSeconds(1));
+        assertThat(answers.cannotMend(WORKSPACE, pushed, now)).contains("The branch changed since");
+
+        history.add(turn("user:1").finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), now));
+        assertThat(answers.cannotMend(WORKSPACE, pr, history.getLast().createdAt().minusSeconds(1))).contains("You took it up in its task");
+        assertThat(answers.cannotMend(WORKSPACE, pr, history.getLast().createdAt())).isEmpty();
     }
 
     @Test
@@ -581,6 +784,29 @@ class TestReviewAnswers
         local = HEAD;
         finish(passed(replies));
         answers.checkAll();
+    }
+
+    /** The agent mended the failing checks, and its tests passed. */
+    private void mendedAndReady(Instant seen, Optional<RuleAuthorization> rule)
+    {
+        mendedAndReady(seen, rule, TestRun.Result.PASSED);
+    }
+
+    private void mendedAndReady(Instant seen, Optional<RuleAuthorization> rule, TestRun.Result tests)
+    {
+        store.rows().clear();
+        history.clear();
+        local = ON;
+        assertThat(answers.mend(WORKSPACE, pr, Chore.FAILING_CHECKS, seen, "Change only what the fix needs.", rule).given()).isPresent();
+        local = HEAD;
+        finish(mended(tests));
+        answers.checkAll();
+    }
+
+    private static DevelopmentResultReport mended(TestRun.Result tests)
+    {
+        return new DevelopmentResultReport(true, Optional.of("A test expected the old name."), ImmutableList.of(), Optional.empty(),
+                Optional.of(new TestRun(tests, Optional.empty())));
     }
 
     /** The user picked the change of a comment that asks them, and approved the replies to go out with it. */

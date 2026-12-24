@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.persistence.sqlite.store;
 
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -72,5 +73,15 @@ class TestSqliteReviewFixStore
         assertThat(store.listWaiting("review-fix:held:")).containsExactly(store.listByTask("task-1").getFirst(), again);
         assertThat(again.reply()).contains("done");
         assertThat(again.head()).isEmpty();
+    }
+
+    @Test
+    void keepsWhatWasMendedWithoutAComment()
+    {
+        ReviewFixReply mended = ReviewFixReply.requested("task-1", "owner/repo", 12, Chore.CONFLICT, NOW, "review-fix:held:mend:1", NOW.plusSeconds(60));
+        store.insertIfAbsent(mended);
+
+        assertThat(store.listByTask("task-1")).containsExactly(mended);
+        assertThat(mended.id()).isEqualTo("task-1:" + NOW.getEpochSecond());
     }
 }

@@ -37,7 +37,7 @@ import static java.util.Objects.requireNonNull;
  * @param builtIn whether the rule came with Shifting, so its text is fixed
  * @param found whether Shifting found it in what the user does, as a rule that came with it kept to one place
  * @param able whether Shifting can do its job, so that it can be turned on
- * @param inRow how often in a row the user did its job by hand since
+ * @param inRow how often in a row the user did its job by hand since, or used what it prepared as it was once it is on
  * @param needed how often in a row it takes before Shifting asks
  * @param lately how often it did its job in the last seven days
  */
@@ -65,7 +65,8 @@ public record AgentRuleView(String id, String text, AgentRule.Mode mode, boolean
         int lately = (int) counted.record().stream().filter(run -> run.occurredAt().isAfter(now.minus(LATELY)) && run.work().isPresent()
                 && run.outcome().filter(NOT_DONE::contains).isEmpty()).count();
         return new AgentRuleView(saved.id(), saved.text(), saved.mode(), saved.removed(), saved.saidNo(), saved.recordSince(), saved.since(), rule,
-                BuiltInRules.is(saved.id()), FoundRules.is(saved.id()), rule.whenOn().isPresent(), counted.inRow().size(), RuleCount.needed(rule), lately, saved.version());
+                BuiltInRules.is(saved.id()), FoundRules.is(saved.id()), rule.whenOn().isPresent(),
+                counted.inRow().size(), RuleCount.needed(rule, saved.mode()), lately, saved.version());
     }
 
     /** Whether it does its job now, by preparing it for the user or by itself. */

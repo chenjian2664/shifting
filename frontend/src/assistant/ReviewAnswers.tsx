@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowUp, ArrowUpRight, ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, EyeOff, Files, GitCommitHorizontal, GitPullRequest, Loader,
-  Lock, MessageSquareReply, Pencil, RefreshCw, Send, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, EyeOff, Files, GitBranch, GitCommitHorizontal,
+  GitPullRequest, Loader, Lock, MessageSquareReply, Pencil, RefreshCw, Send, TriangleAlert, Upload, Wrench, X, type LucideIcon } from 'lucide-react';
 import { Button, Choice, ChoiceGroup, CodeRef, DiffStat } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
@@ -25,7 +25,7 @@ import { forgetKept, useHoldScope, useKept, type HeldRun, type HoldWords } from 
 import { pollVisible } from '../ide/pollVisible';
 import { ANSWERS_NOTICE, type AppNotice } from '../notices/contracts';
 import CodeExcerpt, { type ReviewCommentLine } from '../pulls/CodeExcerpt';
-import type { AnswerChangeDto, AnswersClickDto, ReviewAnswerDto, ReviewAnswersDto, SentAnswersDto } from '../types';
+import type { AnswerChangeDto, AnswerFixDto, AnswersClickDto, PullChore, ReviewAnswerDto, ReviewAnswersDto, SentAnswersDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import '../css/answers-card.css';
 
@@ -43,9 +43,22 @@ const names = (people: readonly string[]): string => people.length < 3 ? people.
 /** A path as its row shows it: the file, and the line the comment is on. */
 const place = ({ path, line }: ReviewAnswerDto): string | null => path === null ? null : `${path.slice(path.lastIndexOf('/') + 1)}${line === null ? '' : `:${line}`}`;
 
+/** What an agent mends, as the card names it, what is wrong until then, and what it says of itself when the agent said nothing. */
+const CHORES: Record<PullChore, { name: string; wrong: string; mended: string }> = {
+  FAILING_CHECKS: { name: 'failing checks', wrong: 'Its checks fail', mended: 'Fixed the failing checks' },
+  CONFLICT: { name: 'merge conflict', wrong: 'It has a merge conflict', mended: 'Solved the merge conflict' },
+};
+
+/** What the agent prepares for this pull request, as the card's questions name it. */
+const work = ({ fix, answers }: ReviewAnswersDto): string => fix === null ? 'the answers' : answers.length === 0 ? 'the fix' : 'the fix and the answers';
+
+/** What a click pushes: the fix, the branch as it was moved onto its base, or the commits on top of it. */
+const pushes = ({ fix, onto, commits }: ReviewAnswersDto): string => fix?.ready === true ? 'the fix' : onto !== null ? 'the rebased branch' : plural(commits, 'commit');
+
 /** What a click sent, as its receipt says it. A reply whose post failed may be on the pull request, so it is never sent again. */
-export function sentText({ commits, replies, failed }: SentAnswersDto): string {
-  const went = [commits > 0 && `${plural(commits, 'commit')} pushed`, replies > 0 && `${replyCount(replies)} posted`].filter(Boolean).join(' and ');
+export function sentText({ commits, replies, failed }: SentAnswersDto, { fix, onto }: Pick<ReviewAnswersDto, 'fix' | 'onto'>): string {
+  const pushed = fix?.ready === true ? 'Fix' : onto !== null ? 'Rebased branch' : plural(commits, 'commit');
+  const went = [commits > 0 && `${pushed} pushed`, replies > 0 && `${replyCount(replies)} posted`].filter(Boolean).join(' and ');
   const lost = failed === 0 ? '' : `${replyCount(failed)} may be missing, so look at the pull request`;
   return [went, lost].filter(text => text !== '').join('. ');
 }
@@ -56,19 +69,22 @@ export function answersAsk(view: ReviewAnswersDto): { icon: LucideIcon; text: st
   const first = ready.find(answer => answer.decision !== null);
   switch (view.state) {
     case 'MOVED': return { icon: GitPullRequest, text: `${view.moved?.by != null ? `${view.moved.by} pushed to this branch`
-      : (view.moved?.commits ?? 0) > 0 ? 'This branch has new commits' : 'The commits of the task changed'}. Prepare the answers again?` };
-    case 'FAILED': return { icon: TriangleAlert, text: view.tests?.result === 'FAILED' ? 'A test fails after the change. Try again?' : 'The agent did not finish the answers. Try again?' };
-    default: return first?.decision != null ? { icon: CircleQuestionMark, text: `${first.author} asks: ${first.decision.question}` }
-      : { icon: MessageSquareReply, text: `${view.commits > 0 ? `Push ${plural(view.commits, 'commit')} and reply` : 'Reply'} to ${names(authors(ready))}?` };
+      : (view.moved?.commits ?? 0) > 0 ? 'This branch has new commits' : 'The commits of the task changed'}. Prepare ${work(view)} again?` };
+    case 'FAILED': return { icon: TriangleAlert, text: view.tests?.result === 'FAILED' ? 'A test fails after the change. Try again?' : `The agent did not finish ${work(view)}. Try again?` };
+    default:
+      if (first?.decision != null) return { icon: CircleQuestionMark, text: `${first.author} asks: ${first.decision.question}` };
+      if (ready.length === 0 && view.fix !== null) return { icon: Wrench, text: `Push the fix for the ${CHORES[view.fix.chore].name}?` };
+      return { icon: MessageSquareReply, text: `${view.commits > 0 ? `Push ${pushes(view)} and reply` : 'Reply'} to ${names(authors(ready))}?` };
   }
 }
 
 const authors = (answers: readonly ReviewAnswerDto[]): string[] => [...new Set(answers.map(answer => answer.author))];
 
-/** The reviewers and when the newest of them wrote. */
-function saidBy(answers: readonly ReviewAnswerDto[]): string {
+/** What the agent was asked to deal with: what is wrong with the pull request, the reviewers, and when the newest of them wrote. */
+function about({ fix, answers }: ReviewAnswersDto): string {
   const newest = answers.flatMap(answer => answer.at ?? []).sort().at(-1);
-  return `${names(authors(answers))} left ${plural(answers.length, 'comment')}${newest === undefined ? '' : ` ${ago(newest)}`}`;
+  return [fix !== null && CHORES[fix.chore].wrong,
+    answers.length > 0 && `${names(authors(answers))} left ${plural(answers.length, 'comment')}${newest === undefined ? '' : ` ${ago(newest)}`}`].filter(Boolean).join(', and ');
 }
 
 /** The lines of a change, as Changes draws them. */
@@ -94,6 +110,10 @@ function OwnReply({ to, value, disabled, onChange }: { to: string; value: string
     <AnswerField value={value} label={`Your reply to ${to}`} maxLength={MAXIMUM_WORDS} disabled={disabled} onChange={onChange} /></div>;
 }
 
+/** How much these files changed together. */
+const FilesStat = ({ files }: { files: readonly AnswerChangeDto[] }) =>
+  <DiffStat additions={files.reduce((sum, file) => sum + file.additions, 0)} deletions={files.reduce((sum, file) => sum + file.deletions, 0)} bar={false} />;
+
 /** One line that opens to more, with where it is at its end. */
 function Row({ icon, tip, tone, text, under, aside, children }: {
   icon: LucideIcon; tip: string; tone?: 'good' | 'running'; text: ReactNode; under?: ReactNode; aside?: ReactNode;
@@ -115,6 +135,30 @@ function Row({ icon, tip, tone, text, under, aside, children }: {
   </li>;
 }
 
+/** A way to have the agent change what it prepared, in the user's words. */
+function AskForChange({ busy, disabled, onAsk }: { /** The agent is at something else now. */ busy: boolean; disabled: boolean; onAsk: (said: string) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [said, setSaid] = useState('');
+  const tell = () => { if (said.trim() !== '') onAsk(said.trim()); };
+  return asking
+    ? <form className="answer-row__ask" onSubmit={event => { event.preventDefault(); tell(); }}>
+      <AnswerField value={said} label="What should change?" placeholder="What should change?" maxLength={MAXIMUM_WORDS} disabled={disabled} onChange={setSaid} onEnter={tell} />
+      <Button variant="ghost" size="icon-sm" type="button" aria-label="Cancel" title="Cancel" onClick={() => { setAsking(false); setSaid(''); }}><X aria-hidden="true" /></Button>
+      <Button size="icon-sm" type="submit" aria-label="Tell the agent" title="Tell the agent" disabled={disabled || said.trim() === ''}><ArrowUp aria-hidden="true" /></Button>
+    </form>
+    : <div className="answer-row__acts"><Button variant="ghost" size="sm" type="button" disabled={disabled || busy} title={busy ? BUSY : undefined} onClick={() => setAsking(true)}><Pencil size={14} aria-hidden="true" />Ask for a change</Button></div>;
+}
+
+/** What the agent mended, in its own words, with the code it changed for it. */
+function FixRow({ fix, files, busy, disabled, onAsk }: { fix: AnswerFixDto; files: readonly AnswerChangeDto[]; busy: boolean; disabled: boolean; onAsk: (said: string) => void }) {
+  const { wrong, mended } = CHORES[fix.chore];
+  if (!fix.ready) return <Row icon={Loader} tip="Being fixed" tone="running" text={wrong} under={<span className="answer-row__note">Being fixed, ready in a few minutes</span>} />;
+  return <Row icon={CircleCheck} tip="Fixed" tone="good" text={fix.said === null ? mended : headWords(plainLine(fix.said))} aside={files.length === 0 ? undefined : <FilesStat files={files} />}>
+    {files.map(file => <ChangedCode key={file.path} change={file} />)}
+    <AskForChange busy={busy} disabled={disabled} onAsk={onAsk} />
+  </Row>;
+}
+
 /** One reviewer's comment and its answer: the comment and the reply, then the change, the reply's field and a way to ask for another change. */
 function AnswerRow({ answer, passed, several, busy, reply, disabled, onReply, onAsk }: {
   answer: ReviewAnswerDto;
@@ -129,8 +173,6 @@ function AnswerRow({ answer, passed, several, busy, reply, disabled, onReply, on
   onReply: (text: string) => void;
   onAsk: (said: string) => void;
 }) {
-  const [asking, setAsking] = useState(false);
-  const [said, setSaid] = useState('');
   const where = place(answer);
   const comment = plainLine(answer.comment).replace(/\s+/g, ' ').trim() || 'A comment without words';
   const text = <>{several && <>{withPeople(answer.author, [answer.author])}: </>}{headWords(comment)}</>;
@@ -138,7 +180,6 @@ function AnswerRow({ answer, passed, several, busy, reply, disabled, onReply, on
   if (!answer.ready) {
     return <Row icon={Loader} tip="Being answered" tone="running" text={text} aside={aside} under={<span className="answer-row__note">Being answered, ready in a few minutes</span>} />;
   }
-  const tell = () => { if (said.trim() !== '') onAsk(said.trim()); };
   return <Row icon={answer.changed ? CircleCheck : MessageSquareReply} tip={answer.changed ? 'Changed' : 'Answered without a change'} tone={answer.changed ? 'good' : undefined} text={text} aside={aside}
     under={<span className="answer-row__reply"><CornerDownRight size={14} aria-hidden="true" /><span>{reply}</span></span>}>
     {answer.change !== null ? <ChangedCode change={answer.change} href={answer.url ?? undefined} />
@@ -147,13 +188,7 @@ function AnswerRow({ answer, passed, several, busy, reply, disabled, onReply, on
     {answer.test !== null && <p className="answer-row__note">{passed ? <CircleCheck className="is-good" size={14} aria-hidden="true" /> : <CircleAlert size={14} aria-hidden="true" />}
       {passed ? 'New test passes: ' : 'New test, not run: '}<code>{answer.test}</code></p>}
     <OwnReply to={answer.author} value={reply} disabled={disabled} onChange={onReply} />
-    {asking
-      ? <form className="answer-row__ask" onSubmit={event => { event.preventDefault(); tell(); }}>
-        <AnswerField value={said} label="What should change?" placeholder="What should change?" maxLength={MAXIMUM_WORDS} disabled={disabled} onChange={setSaid} onEnter={tell} />
-        <Button variant="ghost" size="icon-sm" type="button" aria-label="Cancel" title="Cancel" onClick={() => { setAsking(false); setSaid(''); }}><X aria-hidden="true" /></Button>
-        <Button size="icon-sm" type="submit" aria-label="Tell the agent" title="Tell the agent" disabled={disabled || said.trim() === ''}><ArrowUp aria-hidden="true" /></Button>
-      </form>
-      : <div className="answer-row__acts"><Button variant="ghost" size="sm" type="button" disabled={disabled || busy} title={busy ? BUSY : undefined} onClick={() => setAsking(true)}><Pencil size={14} aria-hidden="true" />Ask for a change</Button></div>}
+    <AskForChange busy={busy} disabled={disabled} onAsk={onAsk} />
   </Row>;
 }
 
@@ -179,10 +214,11 @@ const NotSent = ({ children }: { children: ReactNode }) => <span title="Nothing 
 
 /** What a click sends, on one line: how much it changes, how its tests ended, and that nothing has left this Mac. */
 function Facts({ view, lead }: { view: ReviewAnswersDto; lead?: ReactNode }) {
-  const { tests, commits } = view;
+  const { tests, commits, onto } = view;
   return <div className="answers__facts">
     {lead}
-    {commits > 0 && <DiffStat additions={view.additions} deletions={view.deletions} bar={false} />}
+    {onto !== null && <span title={`Its commits now start from the newest ${onto}. The push replaces the branch.`}><GitBranch size={14} aria-hidden="true" />Rebased onto {onto}</span>}
+    {commits > 0 && view.answers.length > 0 && <DiffStat additions={view.additions} deletions={view.deletions} bar={false} />}
     {commits > 0 && (tests?.result === 'PASSED'
       ? <span title="The agent ran the tests of the changed code on this Mac. GitHub runs its checks after the push."><CircleCheck className="is-good" size={14} aria-hidden="true" />Tests pass</span>
       : <span title={view.problem ?? 'The agent did not run the tests of the changed code. GitHub runs its checks after the push.'}><CircleAlert className="is-needs" size={14} aria-hidden="true" />Tests not run</span>)}
@@ -193,7 +229,7 @@ function Facts({ view, lead }: { view: ReviewAnswersDto; lead?: ReactNode }) {
 type Words = { replies: Record<string, string>; picked: Record<number, number> };
 const NO_WORDS: Words = { replies: {}, picked: {} };
 
-/** The answers as they stand now, read again while the card is on screen, since a newer comment can join them. */
+/** What was prepared as it stands now, read again while the card is on screen, since a newer comment can join it. */
 function useAnswers({ id, taskId, workspaceId }: AppNotice): { view: ReviewAnswersDto | null | undefined; error: string | null } {
   const [read, setRead] = useState<{ view: ReviewAnswersDto | null | undefined; error: string | null }>({ view: undefined, error: null });
   useEffect(() => {
@@ -210,15 +246,15 @@ function useAnswers({ id, taskId, workspaceId }: AppNotice): { view: ReviewAnswe
   return read;
 }
 
-/** What waits on the user: who wrote, the question, what stands behind it, and the buttons that answer it for the card's row of actions. */
+/** What waits on the user: what it is about, the question, what stands behind it, and the buttons that answer it for the card's row of actions. */
 export type AskedAnswers = {
   said: string; people: string[]; threads: ReadonlySet<number>; icon: LucideIcon; question: string; since: string; body: ReactNode;
   actions: { start: ReactNode; end?: ReactNode; error?: string | null };
 };
 
 /**
- * The answers to a pull request's reviewers an agent prepared on this Mac: each comment with its reply and its change, sent with one click. The
- * card on Home and the pull request's own page draw them.
+ * What an agent prepared for a pull request on this Mac: the fix of what keeps it from merging, and each reviewer's comment with its reply and
+ * its change, sent with one click. The card on Home and the pull request's own page draw it.
  */
 export function useReviewAnswers(notice: AppNotice, { onOpen, onClear }: { onOpen: () => void; onClear: () => void }): AskedAnswers {
   const { taskId, workspaceId } = notice;
@@ -235,7 +271,7 @@ export function useReviewAnswers(notice: AppNotice, { onOpen, onClear }: { onOpe
   const open = <Button variant={scope === null ? 'outline' : 'ghost'} size="sm" type="button" className="assistant-button" onClick={onOpen}>Open task<ArrowUpRight size={14} aria-hidden="true" /></Button>;
   // Settled elsewhere, or back with the agent; the notice goes with the next read.
   if (view == null || view.state === 'WORKING' || view.state === 'STOPPED') {
-    return { icon: MessageSquareReply, question: view === undefined ? notice.message : 'These answers no longer wait for you.', since: notice.occurredAt, said: 'Answers to your reviewers', people: [], threads: new Set(),
+    return { icon: MessageSquareReply, question: view === undefined ? notice.message : 'This no longer waits for you.', since: notice.occurredAt, said: 'Prepared by an agent on this Mac', people: [], threads: new Set(),
       body: error !== null ? <p className="assistant-card__fail" role="alert">{error}</p> : view === undefined && <p className="assistant-dim">Loading…</p>, actions: { start: open } };
   }
   const off = busy || scope?.acting !== undefined;
@@ -250,13 +286,17 @@ export function useReviewAnswers(notice: AppNotice, { onOpen, onClear }: { onOpe
   const done = () => { forgetKept(card); onClear(); };
   const ask = answersAsk(view);
   const people = authors(view.answers);
-  const drawn = { ...ask, question: ask.text, since: view.since, said: saidBy(view.answers), people, threads: new Set(view.answers.map(answer => answer.threadId)) };
+  const { fix } = view;
+  // Only code waits, and no words to a reviewer.
+  const alone = view.answers.length === 0;
+  const drawn = { ...ask, question: ask.text, since: view.since, said: about(view), people, threads: new Set(view.answers.map(answer => answer.threadId)) };
   const button = (label: string, onClick: () => void, title: string) =>
     <Button variant={scope === null ? 'outline' : 'ghost'} size="sm" type="button" className="assistant-button" disabled={off} title={title} onClick={onClick}>{label}</Button>;
   const main = (label: string, Icon: LucideIcon, onClick: () => void, title?: string, blocked = false) =>
     <Button size="sm" type="button" className="assistant-button is-primary" disabled={off || blocked} title={title} onClick={onClick}><Icon size={14} aria-hidden="true" />{label}</Button>;
-  const keep = () => act({ pending: 'Nothing is sent', done: `Nothing was sent.${view.commits > 0 ? ' The commit stays in the task.' : ''}`, icon: EyeOff, tone: 'muted' },
+  const keep = () => act({ pending: `Nothing is ${alone ? 'pushed' : 'sent'}`, done: `Nothing was ${alone ? 'pushed' : 'sent'}.${view.commits > 0 ? ' The commit stays in the task.' : ''}`, icon: EyeOff, tone: 'muted' },
     async () => { await window.bridge.keepReviewAnswers(taskId, workspaceId); done(); });
+  const no = button(alone ? 'Don’t push' : 'Don’t send', keep, `${alone ? 'Push' : 'Send'} nothing and drop ${work(view)}`);
   if (view.state === 'MOVED' || view.state === 'FAILED') {
     const again = () => act({ pending: 'Starting the agent again', done: 'The agent is at it again. You get the card when it is ready.', icon: RefreshCw },
       async () => { await window.bridge.againReviewAnswers(taskId, workspaceId); onClear(); });
@@ -267,52 +307,54 @@ export function useReviewAnswers(notice: AppNotice, { onOpen, onClear }: { onOpe
         {moved ? (view.moved?.commits ?? 0) > 0 && <span><GitCommitHorizontal size={14} aria-hidden="true" />{plural(view.moved?.commits ?? 0, 'new commit')}</span>
           : failing != null ? <span><CircleX className="is-bad" size={14} aria-hidden="true" /><code>{failing}</code></span>
             : view.problem !== null && <span title={view.problem}>{plainLine(view.problem)}</span>}
-        <NotSent>{moved ? 'Nothing was sent' : 'Only on this Mac'}</NotSent>
+        <NotSent>{moved ? `Nothing was ${alone ? 'pushed' : 'sent'}` : 'Only on this Mac'}</NotSent>
       </div>,
       actions: { start: open, error: failure, end: <>
         {main(moved ? 'Prepare again' : 'Try again', RefreshCw, again)}
-        {moved ? button('Don’t send', keep, 'Send nothing and drop the answers') : button('I’ll do it', keep, 'The agent leaves it to you. Nothing is sent.')}
+        {moved ? no : button('I’ll do it', keep, 'The agent leaves it to you. Nothing is sent.')}
       </> } };
   }
   const changing = deciding.some(answer => choiceOf(answer)?.change === true);
-  const answering = ready.length < view.answers.length;
+  const answering = ready.length < view.answers.length || fix?.ready === false;
   const blocked = ready.some(answer => replyOf(answer).trim() === '') ? 'One reply is empty' : changing && answering ? BUSY : undefined;
   const send = () => {
     const click: AnswersClickDto = { head: view.head ?? '', replies: Object.fromEntries(ready.map(answer => [answer.commentId, replyOf(answer).trim()])),
       picked: Object.fromEntries(deciding.map(answer => [answer.commentId, pickOf(answer)])) };
     const posts = `${view.commits > 0 ? 'posting' : 'Posting'} ${replyCount(ready.length)}`;
     act(changing ? { pending: 'Telling the agent to make the change', done: 'The agent makes the change. Then it pushes and replies.', icon: Send }
-      : { pending: view.commits > 0 ? `Pushing ${plural(view.commits, 'commit')} and ${posts}` : posts, done: 'Sent', icon: Send },
+      : { pending: [view.commits > 0 && `Pushing ${pushes(view)}`, ready.length > 0 && posts].filter(Boolean).join(' and '), done: 'Sent', icon: Send },
     async () => {
       const sent = await window.bridge.sendReviewAnswers(taskId, workspaceId, click);
       done();
-      return sent.changing ? undefined : sentText(sent);
+      return sent.changing ? undefined : sentText(sent, view);
     });
   };
-  const askForChange = (answer: ReviewAnswerDto) => (said: string) => act({ pending: 'Telling the agent what to change', icon: Pencil,
+  const askForChange = (id: number, answer?: ReviewAnswerDto) => (said: string) => act({ pending: 'Telling the agent what to change', icon: Pencil,
     done: `The agent works on “${said.length > 60 ? `${said.slice(0, 60).trimEnd()}…` : said}”. You get the card again when it is ready.` }, async () => {
-    await window.bridge.changeReviewAnswer(taskId, workspaceId, answer.commentId, said);
+    await window.bridge.changeReviewAnswer(taskId, workspaceId, id, said);
     // What the agent writes now is what the user asked for, so their earlier edit of this reply goes.
-    setWords({ ...words, replies: Object.fromEntries(Object.entries(words.replies).filter(([key]) => key !== replyKey(answer))) });
+    if (answer !== undefined) setWords({ ...words, replies: Object.fromEntries(Object.entries(words.replies).filter(([key]) => key !== replyKey(answer))) });
     onClear();
   });
   const rows = view.answers.filter(answer => !deciding.includes(answer));
   const others = rows.filter(answer => answer.ready).length;
+  // The code of a fix is told from no other, so its row shows all that is not an answer's.
+  const rest = fix?.ready === true ? [] : view.otherFiles;
   return { ...drawn,
     body: <>
       {deciding.map((answer, index) => <OwnDecision key={answer.commentId} answer={answer} first={index === 0} picked={pickOf(answer)} reply={replyOf(answer)} disabled={off}
         onPick={choice => setWords({ ...words, picked: { ...words.picked, [answer.commentId]: choice } })} onReply={onReply(answer)} />)}
       {(deciding.length === 0 || others > 0) && <Facts view={view} lead={deciding.length > 0 && <span className="answers__more">{others} more {others === 1 ? 'is' : 'are'} ready</span>} />}
-      {rows.length + view.otherFiles.length > 0 && <ul className="answers__rows">
+      {(fix !== null || rows.length + rest.length > 0) && <ul className="answers__rows">
+        {fix !== null && <FixRow fix={fix} files={view.otherFiles} busy={answering} disabled={off} onAsk={askForChange(fix.id)} />}
         {rows.map(answer => <AnswerRow key={answer.commentId} answer={answer} passed={view.tests?.result === 'PASSED'} several={people.length > 1} busy={answering} reply={replyOf(answer)} disabled={off}
-          onReply={onReply(answer)} onAsk={askForChange(answer)} />)}
-        {view.otherFiles.length > 0 && <Row icon={Files} tip="Sent with the changes above" text={`${plural(view.otherFiles.length, 'more file')} in this ${view.commits === 1 ? 'commit' : 'push'}`}
-          aside={<DiffStat additions={view.otherFiles.reduce((sum, file) => sum + file.additions, 0)} deletions={view.otherFiles.reduce((sum, file) => sum + file.deletions, 0)} bar={false} />}>
-          {view.otherFiles.map(file => <ChangedCode key={file.path} change={file} />)}</Row>}
+          onReply={onReply(answer)} onAsk={askForChange(answer.commentId, answer)} />)}
+        {rest.length > 0 && <Row icon={Files} tip="Sent with the changes above" text={`${plural(rest.length, 'more file')} in this ${view.commits === 1 ? 'commit' : 'push'}`} aside={<FilesStat files={rest} />}>
+          {rest.map(file => <ChangedCode key={file.path} change={file} />)}</Row>}
       </ul>}
     </>,
     actions: { start: open, error: failure, end: <>
-      {main(changing ? 'Change, push and reply' : view.commits > 0 ? 'Push and reply' : ready.length === 1 ? 'Post reply' : 'Post replies', Send, send, blocked, blocked !== undefined)}
-      {button('Don’t send', keep, 'Send nothing and drop the answers')}
+      {main(changing ? 'Change, push and reply' : ready.length === 0 ? 'Push' : view.commits > 0 ? 'Push and reply' : ready.length === 1 ? 'Post reply' : 'Post replies', ready.length === 0 ? Upload : Send, send, blocked, blocked !== undefined)}
+      {no}
     </> } };
 }

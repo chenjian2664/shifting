@@ -76,7 +76,7 @@ export const QUESTION_NOTICE = 'question:';
  * with a deadline, counts down the last minutes. The user asked for those two, so neither gets the last-minute nudge.
  */
 export const REPLIES_NOTICE = 'replies:';
-/** Answers to a pull request's reviewers that an agent prepared, which the user sends from their card; the id goes on with how they stand. */
+/** What an agent prepared for a pull request, answers to its reviewers or a fix, which the user sends from its card; the id goes on with how it stands. */
 export const ANSWERS_NOTICE = 'answers:';
 /** A reminder whose alarm went off, `reminder:<id>:<when it rang>`; its `taskId` is the reminder's id. A snooze rings again under a new id. */
 export const REMINDER_NOTICE = 'reminder:';
@@ -124,7 +124,7 @@ export const noticeLabel = (notice: AppNotice): string => notice.id.startsWith(D
   : notice.id.startsWith(RULE_RESULT_NOTICE) ? 'Check suggestion'
     : notice.kind === 'FAILURE' && notice.taskId.startsWith(RULE_NOTICE) ? failedRule(notice)
     : notice.id.startsWith(REPLIES_NOTICE) ? notice.expiresAt === undefined ? 'Replies ready' : 'Posting replies'
-    : notice.id.startsWith(ANSWERS_NOTICE) ? notice.id.includes(':READY:') ? 'Answers ready' : 'Answers not ready'
+    : notice.id.startsWith(ANSWERS_NOTICE) ? notice.id.includes(':READY:') ? 'Ready to send' : 'Not ready'
     : notice.reviewId === null ? toldFinish(notice) ? 'Task finished' : NOTICE_LABELS[unreadFinish(notice) ? 'RECOVERY' : notice.kind]
       : notice.kind === 'TURN_FINISHED' ? 'Review finished' : notice.kind === 'FAILURE' ? 'Review failed' : NOTICE_LABELS[notice.kind];
 /** What an alert's button says: a card answered in Decide says Answer; a rule's finished work and what a rule did open. */

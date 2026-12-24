@@ -102,9 +102,9 @@ function installBridge(initial: AgentRuleDto[]) {
       return backend.rules;
     },
     updateAgentRule: async (id, text) => changeRule(id, rule => ({ ...rule, text, rule: { ...rule.rule, name: read(text).name }, mode: 'OBSERVE', version: rule.version + 1 })),
-    turnOnAgentRule: async (id, version) => changeRule(id, rule => {
+    turnOnAgentRule: async (id, step, version) => changeRule(id, rule => {
       assert(rule.version === version, 'Turning a rule on names the version the user looked at');
-      return { ...rule, mode: rule.rule.action === 'REVIEW' || rule.rule.action === 'ANSWER' ? 'SUGGEST' : 'AUTO', removed: false, since: new Date().toISOString(), version: version + 1 };
+      return { ...rule, mode: step === 'TURN_ON' && ['REVIEW', 'ANSWER', 'FIX'].includes(rule.rule.action) ? 'SUGGEST' : 'AUTO', removed: false, since: new Date().toISOString(), version: version + 1 };
     }),
     watchAgentRule: async id => changeRule(id, rule => ({ ...rule, mode: 'OBSERVE', removed: false, saidNo: false, inRow: 0, version: rule.version + 1 })),
     removeAgentRule: async id => changeRule(id, rule => ({ ...rule, removed: true, version: rule.version + 1 })),
@@ -221,7 +221,7 @@ export async function showPreview(opened = false): Promise<void> {
   const today = new Date().toISOString();
   document.body.replaceChildren();
   const view = fixture([
-    at(BUILT_IN.answer, { mode: 'SUGGEST', lately: 7 }), at(BUILT_IN.fix, { mode: 'AUTO', lately: 4 }), at(BUILT_IN.rerun, { mode: 'AUTO', lately: 2 }), at(BUILT_IN.merge, { mode: 'AUTO', since: today }),
+    at(BUILT_IN.answer, { mode: 'SUGGEST', lately: 7 }), at(BUILT_IN.fix, { mode: 'SUGGEST', lately: 4 }), at(BUILT_IN.rerun, { mode: 'AUTO', lately: 2 }), at(BUILT_IN.merge, { mode: 'AUTO', since: today }),
     at(foundIn(BUILT_IN.check, 'harbor/lakehouse'), { mode: 'AUTO', lately: 3 }), at(foundIn(BUILT_IN.review, 'harbor/mirror'), { inRow: 7 }),
     at(foundIn(BUILT_IN.issues, 'harbor/lakehouse', { name: 'Start on issues labelled bug', labels: ['bug'] }), { inRow: 3 }),
     at(BUILT_IN.review, { inRow: 1 }), at(BUILT_IN.check, { inRow: 2 }), at(BUILT_IN.issues, { removed: true, saidNo: true }),
@@ -290,6 +290,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
 
   await check('says how often a rule that is on did its job this week', async view => {
     assert(view.rows('On')[0].includes('7 this week') && view.rows('On')[1].includes('Since Nov 3'), `Its row counts the week, or says since when it is on: ${view.rows('On').join(' | ')}`);
+    assert(view.rows('On')[1].includes('tests it and pushes it.'), `A rule that pushes its fixes says so: ${view.rows('On')[1]}`);
   }, [{ ...BUILT_IN.answer, mode: 'SUGGEST', lately: 7 }, { ...BUILT_IN.fix, mode: 'AUTO' }]);
 
   await check('lists what it watches by how near each is to its question, and the rest on demand', async view => {

@@ -72,19 +72,11 @@ public class QueueFixes
         String workspaceId = target.workspaceId().orElseThrow(() -> new IllegalArgumentException("The Mac no longer watches that pull request's repository"));
         AgentTask task = pullRequestTasks.assign(workspaceId, target.repo().orElseThrow(), target.number().orElseThrow());
         String key = "agenda-fix:" + LocalDate.ofInstant(clock.instant(), ZoneId.systemDefault()) + ":" + ref + item.at().map(at -> "@" + at.getEpochSecond()).orElse("");
-        deliver(turns, task, words, unspent(task, key));
+        deliver(task, words, unspent(task, key));
         return agenda.today(Optional.empty());
     }
 
-    /** Sends {@code words} to the pull request's development task, opening or making it, once for {@code key}. */
-    public static AgentTask send(PullRequestTaskService pullRequestTasks, AgentTurnService turns, String workspaceId, String repo, int number, SentWords words, String key)
-    {
-        AgentTask task = pullRequestTasks.assign(workspaceId, repo, number);
-        deliver(turns, task, words, key);
-        return task;
-    }
-
-    private static void deliver(AgentTurnService turns, AgentTask task, SentWords words, String key)
+    private void deliver(AgentTask task, SentWords words, String key)
     {
         // A task at work takes the words after its current turn, as a reply to it does.
         TaskInput.accepted(turns, task.id(), key)

@@ -120,8 +120,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   const calls: string[] = [];
   let refused = false;
   window.bridge = {
-    turnOnAgentRule: async (id: string, version: number) => {
-      calls.push(`on ${id} ${version}`);
+    turnOnAgentRule: async (id: string, step: string, version: number) => {
+      calls.push(`on ${id} ${step} ${version}`);
       if (refused) throw new Error('The rule changed; look at what it does now before you turn it on');
       return [];
     },
@@ -457,7 +457,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(calls.at(-1) === 'not now builtin-prepare-reviews' && card.cleared() === 1, `Not now changes nothing and clears the card: ${calls.join(' | ')}`);
         button('Yes, from now on', card.host).click();
         await settle();
-        assert(calls.at(-1) === 'on builtin-prepare-reviews 1' && card.cleared() === 2, `One click turns on the version the card showed: ${calls.join(' | ')}`);
+        assert(calls.at(-1) === 'on builtin-prepare-reviews TURN_ON 1' && card.cleared() === 2, `One click turns on the version the card showed: ${calls.join(' | ')}`);
         refused = true;
         button('Yes, from now on', card.host).click();
         await settle();
@@ -477,7 +477,22 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           && text.includes('Prepare your reviews in harbor/mirror from now on?') && text.includes('You reviewed the last 10 there yourself'), `It names the place: ${text}`);
         button('Yes, from now on', card.host).click();
         await settle();
-        assert(calls.at(-1) === 'on found-REVIEW-harbor/mirror 1' && card.cleared() === 1, `It needs no look in Settings first: ${calls.join(' | ')}`);
+        assert(calls.at(-1) === 'on found-REVIEW-harbor/mirror TURN_ON 1' && card.cleared() === 1, `It needs no look in Settings first: ${calls.join(' | ')}`);
+      }
+      finally { card.dispose(); }
+    }],
+    ['asks to push the fixes too once the user pushed enough of them as they were, and goes on asking after a no', async () => {
+      const card = render(ruleNotice({ ...BUILT_IN.fix, mode: 'SUGGEST', needed: 10 }, 10, undefined, 'PUSH'));
+      try {
+        const text = card.host.textContent ?? '';
+        assert(text.includes('Push these fixes without asking from now on?') && text.includes('NowYou look at each fix and push it.') && text.includes('It asks you only when the tests don’t pass.')
+          && text.includes('You pushed its last 10 as they were'), `It asks for the push alone: ${text}`);
+        button('Not now', card.host).click();
+        await settle();
+        assert(calls.at(-1) === 'not now builtin-hand-off-chores' && card.cleared() === 1, `Not now leaves the click with the user: ${calls.join(' | ')}`);
+        button('Yes, from now on', card.host).click();
+        await settle();
+        assert(calls.at(-1) === 'on builtin-hand-off-chores PUSH 1' && card.cleared() === 2, `A yes hands over the push: ${calls.join(' | ')}`);
       }
       finally { card.dispose(); }
     }],

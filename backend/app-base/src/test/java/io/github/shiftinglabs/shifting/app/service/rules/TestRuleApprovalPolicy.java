@@ -55,7 +55,7 @@ class TestRuleApprovalPolicy
     void usesTheLiveTaskRepositoryAndWithdrawsAuthorityWhenTurnedOff()
     {
         AgentRuleView draft = rules.add(NETWORK_PERMISSION).getFirst();
-        rules.turnOn(draft.id(), draft.version());
+        rules.turnOn(draft.id(), RuleAsk.Step.TURN_ON, draft.version());
         ProviderApprovalScope scope = new ProviderApprovalScope(ProviderApprovalScope.Operation.NETWORK_ACCESS,
                 ImmutableList.of("api.github.com"), Optional.empty());
         ApprovalRequest request = request(Optional.of(scope), ImmutableList.of(ALLOW_ONCE, DENY));
@@ -75,7 +75,7 @@ class TestRuleApprovalPolicy
     void githubReadMatchesTheExplicitTargetInsteadOfTheTasksRepository()
     {
         AgentRuleView draft = rules.add(NETWORK_PERMISSION.replace("network-access", "github-read")).getFirst();
-        rules.turnOn(draft.id(), draft.version());
+        rules.turnOn(draft.id(), RuleAsk.Step.TURN_ON, draft.version());
         ProviderApprovalScope scope = new ProviderApprovalScope(ProviderApprovalScope.Operation.GITHUB_READ,
                 ImmutableList.of("api.github.com"), Optional.of("acme/warehouse"));
         ApprovalRequest request = request(Optional.of(scope), ImmutableList.of(ALLOW_ONCE, DENY));
@@ -94,7 +94,7 @@ class TestRuleApprovalPolicy
     void neverInfersPermissionFromDisplayTextOrARequestThatCannotBeAllowed()
     {
         AgentRuleView draft = rules.add(NETWORK_PERMISSION).getFirst();
-        rules.turnOn(draft.id(), draft.version());
+        rules.turnOn(draft.id(), RuleAsk.Step.TURN_ON, draft.version());
         assertThat(policy.authorize(request(Optional.empty(), ImmutableList.of(ALLOW_ONCE, DENY)))).isEmpty();
         ProviderApprovalScope scope = new ProviderApprovalScope(ProviderApprovalScope.Operation.NETWORK_ACCESS,
                 ImmutableList.of("api.github.com"), Optional.empty());

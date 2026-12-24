@@ -101,10 +101,15 @@ public class DevelopmentGitInspector
     /** The Git operation left open in the task's worktree, named for the user, such as "cherry-pick"; a generic name once its marker is gone. */
     public String openOperation(TaskWorktree worktree)
     {
+        return unfinished(worktree).orElse("Git operation");
+    }
+
+    /** The Git operation the checkout is in the middle of. A rebase takes it off its branch, where {@link WorktreeService#inspect} refuses it. */
+    public Optional<String> unfinished(TaskWorktree worktree)
+    {
         return git.openMarkers(worktree.canonicalWorktree(), OPEN_OPERATIONS.keySet().asList())
                 .flatMap(open -> open.stream().findFirst())
-                .map(OPEN_OPERATIONS::get)
-                .orElse("Git operation");
+                .map(OPEN_OPERATIONS::get);
     }
 
     /** Captures only local Git and persisted workspace routing; no fetch or provider read occurs. */
@@ -387,7 +392,7 @@ public class DevelopmentGitInspector
 
     public boolean isAncestor(TaskWorktree worktree, String ancestor, String descendant)
     {
-        worktrees.inspect(worktree);
+        worktrees.ownedCheckout(worktree);
         requireCommit(worktree, ancestor);
         requireCommit(worktree, descendant);
         Result result = git.run(worktree.canonicalWorktree(), "merge-base", "--is-ancestor", ancestor, descendant);
@@ -401,7 +406,7 @@ public class DevelopmentGitInspector
      */
     public boolean branchHeld(TaskWorktree worktree, String revision)
     {
-        worktrees.inspect(worktree);
+        worktrees.ownedCheckout(worktree);
         checkSha(revision, "sha");
         if (!git.run(worktree.canonicalWorktree(), "cat-file", "-e", revision + "^{commit}").successful()) {
             return false;
@@ -419,10 +424,11 @@ public class DevelopmentGitInspector
      */
     public Optional<String> catchUp(TaskWorktree worktree, String commit)
     {
-        WorktreeSnapshot snapshot = worktrees.inspect(worktree);
-        if (snapshot.gitOperationInProgress()) {
-            return Optional.of("Its task has an unfinished " + openOperation(worktree));
+        Optional<String> open = unfinished(worktree);
+        if (open.isPresent()) {
+            return open.map(operation -> "Its task has an unfinished " + operation);
         }
+        WorktreeSnapshot snapshot = worktrees.inspect(worktree);
         if (snapshot.uncommitted()) {
             return Optional.of("Its task has changes that are not committed");
         }
@@ -437,6 +443,13 @@ public class DevelopmentGitInspector
         return Optional.empty();
     }
 
+    /** Where a commit left the pull request's base branch, as this Mac last fetched it. */
+    public String forkPoint(TaskWorktree worktree, DevelopmentPublicationRoute route, String commit)
+    {
+        requireCommit(worktree, commit);
+        return output(worktree, "merge-base", commit, "refs/remotes/" + route.sourceRemote() + "/" + route.baseBranch()).strip();
+    }
+
     /** Whether the task's branch holds the commit now. */
     public boolean holds(TaskWorktree worktree, String commit)
     {
@@ -446,7 +459,8 @@ public class DevelopmentGitInspector
     /** The checkout's newest commit, when it holds nothing that is not committed. */
     public Optional<String> committedHead(TaskWorktree worktree)
     {
-        return Optional.of(worktrees.inspect(worktree)).filter(snapshot -> !snapshot.uncommitted() && !snapshot.gitOperationInProgress()).map(WorktreeSnapshot::head);
+        return unfinished(worktree).isPresent() ? Optional.empty()
+                : Optional.of(worktrees.inspect(worktree)).filter(snapshot -> !snapshot.uncommitted() && !snapshot.gitOperationInProgress()).map(WorktreeSnapshot::head);
     }
 
     public int commitsBetween(TaskWorktree worktree, String base, String head)

@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Iterables;
 import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
@@ -34,6 +35,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.answers.AnswersView;
 import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantFinished.Did;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantFinished.Quiet;
@@ -42,7 +44,9 @@ import io.github.shiftinglabs.shifting.app.notices.ToldTasks;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.InMemoryRuleRunStore;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.AssistantAssessment;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
@@ -150,7 +154,8 @@ class TestAssistantFinished
         runs.save(RuleRun.automatic(merge, "pr:7:rule:2:ready:abc", "owner/repo#4021", "Cache block reads", hoursAgo(5)).started("pr:7").finished(RuleRun.Outcome.MERGED));
         assertThat(finished.lastWeek().did()).singleElement().extracting(Did::acts).isEqualTo(Optional.empty());
 
-        rules.turnOn("builtin-merge-when-ready", rules.list().stream().filter(rule -> rule.id().equals("builtin-merge-when-ready")).findFirst().orElseThrow().version());
+        rules.turnOn("builtin-merge-when-ready", RuleAsk.Step.TURN_ON,
+                rules.list().stream().filter(rule -> rule.id().equals("builtin-merge-when-ready")).findFirst().orElseThrow().version());
         assertThat(finished.lastWeek().did()).singleElement().extracting(Did::acts).isEqualTo(Optional.of("builtin-merge-when-ready"));
     }
 
@@ -229,12 +234,13 @@ class TestAssistantFinished
         RuleRun run = RuleRun.suggested("builtin-answer-reviewers", "pr:7:comments:501", "owner/repo#4021", "Cache block reads", hoursAgo(2))
                 .started("answers:" + task.id() + ":501").because("3 comments by kenji-mori");
         runs.save(run);
-        when(answers.working()).thenReturn(ImmutableList.of(new ReviewAnswers.Working(task, pr, "3 comments by kenji-mori", false, false, hoursAgo(1))));
+        when(answers.working()).thenReturn(ImmutableList.of(new ReviewAnswers.Working(task, pr, Optional.of("3 comments by kenji-mori"), Optional.empty(), false,
+                false, hoursAgo(1))));
         AssistantFinished.Week week = finished.lastWeek();
         assertThat(week.did()).isEmpty();
         assertThat(week.answering()).singleElement().satisfies(work -> {
             assertThat(work.key()).isEqualTo("owner/repo#4021");
-            assertThat(work.comments()).isEqualTo("3 comments by kenji-mori");
+            assertThat(work.comments()).contains("3 comments by kenji-mori");
             assertThat(work.stopped()).isFalse();
         });
 
@@ -247,6 +253,43 @@ class TestAssistantFinished
         runs.save(run.skip("You pushed your own change"));
         assertThat(finished.lastWeek().did()).singleElement().extracting(Did::why)
                 .isEqualTo("Drafted answers to 3 comments by kenji-mori. You pushed your own change. Nothing was sent.");
+    }
+
+    @Test
+    void saysWhatCameOfAFixOnceTheAgentMadeIt()
+    {
+        TaskId taskId = TaskId.random();
+        RuleRun run = RuleRun.suggested("builtin-hand-off-chores", "pr:7:chore:failing:0", "owner/repo#4021", "Cache block reads", hoursAgo(2))
+                .started("fix:" + taskId + ":501").because("its failing checks");
+        runs.save(run);
+        // Its card says that the agent could not finish, so the list does not call it fixed.
+        when(answers.asking()).thenReturn(ImmutableMap.of(taskId.toString(),
+                new ReviewAnswers.Asking(AnswersView.State.FAILED, 0, 0, Optional.of(Chore.FAILING_CHECKS), hoursAgo(1))));
+        assertThat(finished.lastWeek().did()).isEmpty();
+
+        when(answers.asking()).thenReturn(ImmutableMap.of(taskId.toString(),
+                new ReviewAnswers.Asking(AnswersView.State.READY, 0, 0, Optional.of(Chore.FAILING_CHECKS), hoursAgo(1))));
+        assertThat(why()).isEqualTo("Fixed its failing checks. It waits for you to check it.");
+        runs.save(run.decide(RuleRun.Verdict.AGREED));
+        assertThat(why()).isEqualTo("Fixed its failing checks. You used it as it was.");
+        runs.save(run.skip("You pushed your own change"));
+        assertThat(why()).isEqualTo("Worked on its failing checks. You pushed your own change. Nothing was sent.");
+
+        // One the rule may push by itself has no answer of the user to show.
+        runs.deleteBefore(NOW);
+        RuleAuthorization pushes = new RuleAuthorization("builtin-hand-off-chores", "Fix failing checks and conflicts", 4);
+        runs.save(RuleRun.automatic(pushes, "pr:7:rule:4:chore:conflict:0", "owner/repo#4021", "Cache block reads", hoursAgo(2)).started("fix:" + taskId + ":502")
+                .because("its conflict with main").finished(RuleRun.Outcome.STARTED));
+        assertThat(why()).isEqualTo("Fixed its conflict with main. It waits for you to check it.");
+        when(answers.outcome(taskId, 502)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, Optional.empty())));
+        assertThat(why()).isEqualTo("Fixed its conflict with main. It pushed the fix.");
+        when(answers.outcome(taskId, 502)).thenReturn(Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You did not send it"))));
+        assertThat(why()).isEqualTo("Fixed its conflict with main. You did not send it.");
+    }
+
+    private String why()
+    {
+        return Iterables.getOnlyElement(finished.lastWeek().did()).why();
     }
 
     private static PullRequest checks(PullRequestDetail.CiStatus status, Instant pushed)

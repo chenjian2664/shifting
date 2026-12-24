@@ -17,7 +17,7 @@ import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, controlTimers, element, runScenarios, settle, showPage, until } from '../../fixtures/harness';
 import { HOLD_MS } from '../../home/hold';
 import type { AppNotice } from '../../notices/contracts';
-import type { AnswersClickDto, Bridge, ReviewAnswerDto, ReviewAnswersDto } from '../../types';
+import type { AnswerFixDto, AnswersClickDto, Bridge, ReviewAnswerDto, ReviewAnswersDto } from '../../types';
 import { NoticesOnPage } from '../../pulls/NoticesOnPage';
 import { BUILT_IN, ruleNotice } from '../../rules/fixtures/builtInRules';
 import { NoticeCard } from '../Cards';
@@ -36,23 +36,30 @@ const ASKS = answer(13, 'Should we retry a 404 too?', 'no, a 404 means the file 
   { label: 'No, only reply', reason: 'A 404 means the file is gone.', reply: 'no, a 404 means the file is gone', change: false },
   { label: 'Yes, retry it once', reason: 'Some mirrors answer 404 while they sync.', reply: 'yes, it tries a 404 once more now', change: true }] } });
 
+const FIX: AnswerFixDto = { id: 1793001600, chore: 'FAILING_CHECKS', ready: true, said: 'The new test read the `clock` twice, so I pass it in.' };
+const MENDED = [{ path: 'src/main/java/mirror/Clocked.java', additions: 3, deletions: 1, patch: '@@ -12,1 +12,1 @@\n-    this.clock = clock;\n+    this.clock = requireNonNull(clock);', cut: false },
+  { path: 'src/test/java/mirror/TestClocked.java', additions: 9, deletions: 0, patch: '@@ -40,0 +41,1 @@\n+    void readsTheClockOnce()', cut: false }];
+
 const view = (taskId: string, fields: Partial<ReviewAnswersDto> = {}): ReviewAnswersDto => ({ taskId, workspaceId: 'ws1', repo: 'acme/warehouse', number: 482, url: 'https://github.com/acme/warehouse/pull/482',
-  state: 'READY', since: '2026-11-04T08:30:00Z', head: 'abc1234', commits: 1, additions: 7, deletions: 1, tests: { result: 'PASSED', failing: null }, problem: null, moved: null, answers: [CHANGED, ANSWERED],
+  state: 'READY', since: '2026-11-04T08:30:00Z', head: 'abc1234', commits: 1, onto: null, additions: 7, deletions: 1, tests: { result: 'PASSED', failing: null }, problem: null, moved: null, fix: null, answers: [CHANGED, ANSWERED],
   otherFiles: [{ path: 'src/test/java/mirror/TestBackoff.java', additions: 6, deletions: 0, patch: '@@ -60,0 +61,1 @@\n+    void stopsAtThirtySeconds()', cut: false }], ...fields });
 
 const notice = (taskId: string, state: ReviewAnswersDto['state'] = 'READY'): AppNotice => ({ delivery: 'INTERRUPT', deliveryReason: 'A decision needs your attention.', report: null,
   id: `answers:${taskId}:${state}:1793001600000`, kind: 'APPROVAL', taskId, workspaceId: 'ws1', turnId: 'turn-9', reviewId: null, title: 'Cap the backoff', pullRequest: 'acme/warehouse#482',
   pullRequestTitle: 'Cap the backoff', changes: null, message: '2 answers to reviewers are ready. Nothing is sent before you click.', repository: 'acme/warehouse', laneId: 'codex', occurredAt: '2026-11-04T08:30:00Z' });
 
+/** A pull request of the user's whose checks failed, with nothing but the fix prepared. */
+const mended = (taskId: string, fields: Partial<ReviewAnswersDto> = {}): ReviewAnswersDto => view(taskId, { fix: FIX, answers: [], otherFiles: MENDED, additions: 12, deletions: 1, ...fields });
+
 /** The bridge of one card, with every write written down. */
-function stub(read: () => ReviewAnswersDto | null, shown: AppNotice[] = []): { calls: string[]; clicks: AnswersClickDto[] } {
+function stub(read: () => ReviewAnswersDto | null, shown: AppNotice[] = [], replies = 2): { calls: string[]; clicks: AnswersClickDto[] } {
   const calls: string[] = [];
   const clicks: AnswersClickDto[] = [];
   const write = (name: string) => async (taskId: string) => { calls.push(`${name} ${taskId}`); };
   window.bridge = {
     readReviewAnswers: async () => read(), keepReviewAnswers: write('keep'), stopReviewAnswers: write('stop'), againReviewAnswers: write('again'),
     turnOnAgentRule: async (id: string) => { calls.push(`on ${id}`); return []; }, notNowAgentRule: async (id: string) => { calls.push(`not now ${id}`); return []; },
-    sendReviewAnswers: async (taskId: string, _workspaceId: string, click: AnswersClickDto) => { calls.push(`send ${taskId}`); clicks.push(click); return { commits: 1, replies: 2, failed: 0, changing: false }; },
+    sendReviewAnswers: async (taskId: string, _workspaceId: string, click: AnswersClickDto) => { calls.push(`send ${taskId}`); clicks.push(click); return { commits: 1, replies, failed: 0, changing: false }; },
     changeReviewAnswer: async (taskId: string, _workspaceId: string, commentId: number, said: string) => { calls.push(`change ${taskId} ${commentId} ${said}`); },
     readAppNotices: async () => ({ notices: shown, popupIds: [], viewedIds: [], active: true, maxHeight: 0 }), onAppNotices: () => () => {},
     removeAppNotice: async (id: string) => { calls.push(`remove ${id}`); }, openAppNotice: async (id: string) => { calls.push(`open ${id}`); }, accountViewer: async () => null, findStoredPullRequest: async () => null, onPullRequestsSynced: () => () => {},
@@ -168,6 +175,52 @@ async function offersNoPushWhileNothingFits(): Promise<void> {
     assert(moved.calls.join('|') === 'keep task-moved', `Don’t send gives the answers up: ${moved.calls.join('|')}`);
   }
   finally { moved.dispose(); }
+  const outdated = await card('task-outdated', mended('task-outdated', { state: 'MOVED', head: null, commits: 0, moved: { by: 'ana', commits: 1 } }), 'MOVED');
+  try {
+    assert(outdated.text().includes('ana pushed to this branch. Prepare the fix again?') && outdated.text().includes('Nothing was pushed') && !outdated.labels().includes('Push') && outdated.labels().includes('Don’t push'),
+      `A fix that no longer fits is not pushed: ${outdated.text()}`);
+  }
+  finally { outdated.dispose(); }
+}
+
+/** Only code waits: one row in the agent's words opens to what it changed, and one click pushes it. */
+async function pushesAPreparedFix(): Promise<void> {
+  const shown = await card('task-fix', mended('task-fix'));
+  try {
+    assert(shown.text().includes('Push the fix for the failing checks?') && shown.text().includes('Tests pass') && shown.text().includes('Only on this Mac'), `The question is what its button does: ${shown.text()}`);
+    assert(!shown.text().includes('repl') && !shown.text().includes('more file'), `Nobody is answered, and its row has all of its files: ${shown.text()}`);
+    const row = await shown.open('The new test read the clock twice');
+    assert(row.querySelectorAll('.answer-row__code').length === 2 && row.textContent?.includes('requireNonNull(clock)') === true, `The row opens to what it changed: ${row.textContent}`);
+    button('Ask for a change', shown.host).click();
+    await settle();
+    changeInput(element<HTMLTextAreaElement>('textarea[aria-label="What should change?"]', shown.host, 'The field for the change opens'), 'keep the old constructor');
+    await settle();
+    button('Tell the agent', shown.host).click();
+    await settle();
+    assert(shown.calls.join('|') === `change task-fix ${FIX.id} keep the old constructor`, `The agent gets the user’s words about the fix: ${shown.calls.join('|')}`);
+    button('Push', shown.host).click();
+    await settle();
+    assert(JSON.stringify(shown.clicks) === JSON.stringify([{ head: 'abc1234', replies: {}, picked: {} }]), `A click pushes the commit the card showed: ${JSON.stringify(shown.clicks)}`);
+    button('Don’t push', shown.host).click();
+    await settle();
+    assert(shown.calls.at(-1) === 'keep task-fix', `Don’t push gives the fix up: ${shown.calls.join('|')}`);
+  }
+  finally { shown.dispose(); }
+}
+
+/** A solved conflict beside answers goes out with them, and the card says that the branch was moved. */
+async function sendsAFixWithTheAnswers(): Promise<void> {
+  const shown = await card('task-both', view('task-both', { fix: { ...FIX, chore: 'CONFLICT', said: 'Main named the same target. I kept your name.' }, onto: 'main', commits: 5, otherFiles: MENDED }));
+  try {
+    assert(shown.text().includes('Push the fix and reply to riley?') && shown.text().includes('Rebased onto main'), `One question for both, and what the push does to the branch: ${shown.text()}`);
+    assert(shown.host.querySelectorAll('.answer-row').length === 3 && shown.labels().includes('Push and reply') && shown.labels().includes('Don’t send'), `A row each and one click: ${shown.labels().join('|')}`);
+  }
+  finally { shown.dispose(); }
+  const early = await card('task-early', mended('task-early', { fix: { ...FIX, ready: false, said: null }, answers: [ANSWERED], commits: 0, tests: null, otherFiles: [] }));
+  try {
+    assert(early.text().includes('Being fixed, ready in a few minutes') && early.labels().includes('Post reply'), `What is ready can go out before the fix: ${early.text()}`);
+  }
+  finally { early.dispose(); }
 }
 
 /** While the agent answers a newer comment, what is ready can go out, but nothing more is asked of the agent. */
@@ -189,7 +242,7 @@ async function saysWhenTheyNoLongerWait(): Promise<void> {
   for (const read of [null, view('task-gone', { state: 'WORKING', head: null, answers: [{ ...CHANGED, ready: false }] })]) {
     const shown = await card('task-gone', read);
     try {
-      assert(shown.text().includes('These answers no longer wait for you.') && !shown.labels().some(label => /push|reply/i.test(label)), `Answers settled elsewhere leave nothing to send: ${shown.text()}`);
+      assert(shown.text().includes('This no longer waits for you.') && !shown.labels().some(label => /push|reply/i.test(label)), `What was settled elsewhere leaves nothing to send: ${shown.text()}`);
     }
     finally { shown.dispose(); }
   }
@@ -207,6 +260,16 @@ async function leadsWithTheQuestionInASmallCard(): Promise<void> {
     assert(getComputedStyle(element('.answer-row__place > code', shown.host, 'A row knows its place')).display === 'none', 'The place gives way to the comment');
   }
   finally { shown.dispose(); }
+  for (const [answers, about] of [[[], 'Its checks fail'], [[CHANGED, ANSWERED], 'Its checks fail, and riley left 2 comments']] as const) {
+    const fixed = notice('task-small-fix');
+    stub(() => mended('task-small-fix', { answers: [...answers] }));
+    const both = await render(<SmallCards><SmallCard notice={fixed} place="panel"><NoticeCard notice={fixed} onOpen={() => {}} onClear={() => {}} /></SmallCard></SmallCards>);
+    try {
+      await until(() => both.labels().includes(answers.length === 0 ? 'Push' : 'Push and reply'), `The small card of a fix shows: ${both.text()}`);
+      assert(both.host.querySelector('.small-card__line')?.textContent?.startsWith(about) === true, `Above it stands what is wrong: ${both.host.querySelector('.small-card__line')?.textContent}`);
+    }
+    finally { both.dispose(); }
+  }
 }
 
 /** Merged by hand once more, its page asks whether Shifting does it from now on; the pages of those merged earlier no longer do. */
@@ -277,9 +340,11 @@ const SCENARIOS: Parameters<typeof runScenarios>[0] = [
   ['an empty reply is held back', holdsAnEmptyReplyBack],
   ['a question only the user can answer leads, and its answers each have their own reply', asksWhatOnlyTheUserCanAnswer],
   ['another change goes to the agent in the user’s words', asksForAnotherChange],
+  ['a prepared fix is one row in the agent’s words and one click', pushesAPreparedFix],
+  ['a fix goes out with the answers beside it, and the card says that the branch was moved', sendsAFixWithTheAnswers],
   ['a failed test or a push by someone else leaves nothing to push', offersNoPushWhileNothingFits],
   ['while the agent answers a newer comment, nothing more is asked of it', asksNothingMoreOfABusyAgent],
-  ['answers settled elsewhere say so', saysWhenTheyNoLongerWait],
+  ['what was settled elsewhere says so', saysWhenTheyNoLongerWait],
   ['a small card leads with the question', leadsWithTheQuestionInASmallCard],
   ['on the pull request’s page a click waits with Undo and then says what it sent', holdsTheClickOnThePage],
   ['the page of a pull request asks about the rule whose job the user did there last', asksAboutARuleOnThePage],
@@ -289,4 +354,17 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   const restore = showPage();
   try { return await runScenarios(SCENARIOS); }
   finally { restore(); }
+}
+
+/** One card on a page of its own, for a picture; `opened` unfolds its first row. */
+export async function showPreview(which: 'fix' | 'both' | 'moved', opened = false): Promise<void> {
+  document.body.replaceChildren();
+  const both = { fix: { ...FIX, chore: 'CONFLICT' as const, said: 'Main named the same target. I kept your name.' }, onto: 'main', commits: 5, additions: 19, otherFiles: MENDED };
+  const read = which === 'fix' ? mended('task-look') : which === 'both' ? view('task-look', both)
+    : mended('task-look', { state: 'MOVED', head: null, commits: 0, moved: { by: 'ana', commits: 1 }, otherFiles: [] });
+  stub(() => read, [notice('task-look', read.state)]);
+  const shown = await render(<SmallCards><NoticesOnPage repo="acme/warehouse" number={482} updatedAt={null} /></SmallCards>);
+  await until(() => shown.labels().includes('Open task'), 'The box shows');
+  if (opened) element<HTMLButtonElement>('button.answer-row__head', shown.host).click();
+  await settle();
 }

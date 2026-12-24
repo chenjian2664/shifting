@@ -71,6 +71,7 @@ import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRunId;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.Artifact;
 import io.github.shiftinglabs.shifting.core.domain.AssistantAssessment;
@@ -102,6 +103,7 @@ import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
@@ -191,6 +193,30 @@ class TestAppNoticeService
             assertThat(notice.ruleAsk()).hasValueSatisfying(ask -> assertThat(ask.cases()).hasSize(5));
         });
         assertThat(service.current()).isEmpty();
+    }
+
+    @Test
+    void asksToPushFixesWithoutAskingOnceTheUserPushedEnoughOfThemAsTheyWere()
+            throws Exception
+    {
+        settings.put("agent.rules", new ObjectMapper().findAndRegisterModules().writeValueAsString(ImmutableList.of(new AgentRule("rule-1", """
+                ---
+                name: Fix failing checks
+                when: chore-waiting
+                does: fix
+                agrees-when: updated-branch
+                ---
+                Change only what the fix needs.
+                """, AgentRule.Mode.SUGGEST, false, NOW.minus(Duration.ofDays(9)), Optional.of(NOW.minus(Duration.ofDays(9))), 1, 0))));
+        for (int i = 1; i <= 10; i++) {
+            ruleRuns.save(RuleRun.suggested("rule-1", "pr:" + i + ":chore:failing:0", "acme/warehouse#" + i, "Change " + i, NOW.minusSeconds(i)).started("fix:task:" + i)
+                    .decide(RuleRun.Verdict.AGREED));
+        }
+
+        assertThat(service.alerts()).singleElement().satisfies(notice -> {
+            assertThat(notice.taskId()).isEqualTo("rule:rule-1");
+            assertThat(notice.message()).isEqualTo("You pushed its last 10 fixes as they were. Push them without asking from now on?");
+        });
     }
 
     private ObjectProvider<AssistantDecisions> decided()
@@ -1221,7 +1247,7 @@ class TestAppNoticeService
         assertThat(service.current()).isEmpty();
 
         Instant since = NOW.plusSeconds(20);
-        when(answers.asking()).thenReturn(ImmutableMap.of(task.id().toString(), new ReviewAnswers.Asking(AnswersView.State.READY, 3, 1, since)));
+        when(answers.asking()).thenReturn(ImmutableMap.of(task.id().toString(), new ReviewAnswers.Asking(AnswersView.State.READY, 3, 1, Optional.empty(), since)));
         assertThat(service.current()).singleElement().satisfies(notice -> {
             assertThat(notice.id()).isEqualTo("answers:" + task.id() + ":READY:" + since.toEpochMilli());
             assertThat(notice.kind()).isEqualTo(AppNotice.Kind.APPROVAL);
@@ -1231,11 +1257,28 @@ class TestAppNoticeService
         });
 
         // A new id, so a card put off for later comes back.
-        when(answers.asking()).thenReturn(ImmutableMap.of(task.id().toString(), new ReviewAnswers.Asking(AnswersView.State.MOVED, 3, 0, since)));
+        when(answers.asking()).thenReturn(ImmutableMap.of(task.id().toString(), new ReviewAnswers.Asking(AnswersView.State.MOVED, 3, 0, Optional.empty(), since)));
         assertThat(service.current()).singleElement().satisfies(notice -> {
             assertThat(notice.id()).isEqualTo("answers:" + task.id() + ":MOVED:" + since.toEpochMilli());
             assertThat(notice.message()).endsWith("Nothing was sent.");
         });
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            READY  | 0 | 0 | FAILING_CHECKS | The fix for the failing checks is ready. Nothing is pushed before you click.
+            READY  | 0 | 0 | CONFLICT       | The conflict is solved. Nothing is pushed before you click.
+            READY  | 1 | 0 | FAILING_CHECKS | A fix and an answer to a reviewer are ready. Nothing is sent before you click.
+            READY  | 2 | 0 | CONFLICT       | A fix and 2 answers to reviewers are ready. Nothing is sent before you click.
+            READY  | 1 | 0 |                | The answer to a reviewer is ready. Nothing is sent before you click.
+            MOVED  | 0 | 0 | FAILING_CHECKS | The branch changed, so the fix no longer fits. Nothing was pushed.
+            FAILED | 0 | 0 | CONFLICT       | The agent could not finish the fix. Nothing was pushed.
+            """)
+    void aFixSaysWhatWaitsForTheClick(AnswersView.State state, int count, int decisions, Chore chore, String message)
+    {
+        show(task, turn().finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), NOW.plusSeconds(10)));
+        when(answers.asking()).thenReturn(ImmutableMap.of(task.id().toString(), new ReviewAnswers.Asking(state, count, decisions, Optional.ofNullable(chore), NOW)));
+        assertThat(service.current()).extracting(AppNotice::message).contains(message);
     }
 
     @Test

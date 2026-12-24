@@ -34,7 +34,6 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.IssueSourceInput;
-import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.brief.BriefService;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
@@ -48,6 +47,7 @@ import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
 import io.github.shiftinglabs.shifting.app.service.rules.InMemoryRuleRunStore;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleText;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.ArtifactBrief;
 import io.github.shiftinglabs.shifting.core.domain.AssistantFollow;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
@@ -178,7 +178,6 @@ class TestRuleWork
     private final AutoMergeService merges = mock(AutoMergeService.class);
     private final RuleLineOwnership lineOwnership = mock(RuleLineOwnership.class);
     private final AssistantFollowStore follows = mock(AssistantFollowStore.class);
-    private final PullRequestTaskService pullRequestTasks = mock(PullRequestTaskService.class);
     private final AgentTurnService turnService = mock(AgentTurnService.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
@@ -693,34 +692,58 @@ class TestRuleWork
     }
 
     @Test
-    void anActivatedFixSendsTheChoreToThePullRequestsTaskOnceItStillWaits()
+    void aFixIsPreparedInThePullRequestsTaskAndJudgedByWhatTheUserMakesOfIt()
     {
+        PullRequest failing = own(PullRequestDetail.CiStatus.FAILING);
         when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace()));
-        RuleRun chore = automatic("pr:21:rule:1:chore:failing:0");
-        when(pullRequests.findById(21)).thenReturn(Optional.of(own(PullRequestDetail.CiStatus.FAILING)));
-        AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
-        TaskId taskId = new TaskId(UUID.randomUUID());
-        when(task.id()).thenReturn(taskId);
-        when(task.worktreeMutationClaim()).thenReturn(Optional.empty());
-        when(pullRequestTasks.assign("ws1", "acme/warehouse", 21)).thenReturn(task);
-        AgentTurn turn = mock(AgentTurn.class, withSettings().mockMaker(MockMakers.INLINE));
-        when(turn.id()).thenReturn(new TurnId(UUID.randomUUID()));
-        when(turnService.start(any(StartAgentTurnCommand.class))).thenReturn(turn);
+        when(pullRequests.findById(21)).thenReturn(Optional.of(failing));
+        AgentRuleView rule = view("rule-1", FIX_RULE);
+        RuleRun chore = RuleRun.suggested("rule-1", "pr:21:chore:failing:0", "acme/warehouse#21", "Fix the importer", AT);
+        when(answers.cannotMend("ws1", failing, AT)).thenReturn(Optional.of("Its task is at work"), Optional.empty());
+        assertThat(work.cannotStart(rule, chore)).contains("Its task is at work");
+        assertThat(work.cannotStart(rule, chore)).isEmpty();
 
-        work.start(view("rule-1", FIX_RULE), chore);
-        ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
-        verify(turnService).start(started.capture());
-        assertThat(started.getValue().message().text()).startsWith("The checks failed").endsWith("Change only what the fix needs.");
-        assertThat(started.getValue().idempotencyKey()).isEqualTo("rule:rule-1:pr:21:rule:1:chore:failing:0");
-        // The pull request's task also carries the user's own turns, so the run names it without claiming its results.
-        assertThat(runs.findByRule("rule-1")).containsExactly(chore.started("fix:" + taskId).finished(RuleRun.Outcome.STARTED));
-        assertThat(work.resultTask(runs.findByRule("rule-1").getFirst())).isEmpty();
+        TaskId taskId = TaskId.random();
+        when(answers.mend("ws1", failing, Chore.FAILING_CHECKS, AT, "Change only what the fix needs.", Optional.empty()))
+                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, AT.getEpochSecond(), "its failing checks")), Optional.empty()));
+        work.start(rule, chore);
+        RuleRun started = chore.started("fix:" + taskId + ":" + AT.getEpochSecond()).because("its failing checks");
+        assertThat(runs.findByRule("rule-1")).containsExactly(started);
+        // Its card is the one that asks for the push.
+        assertThat(work.resultTask(started)).isEmpty();
+        verifyNoInteractions(turnService);
+
+        assertThat(work.judge(started)).isEqualTo(started);
+        when(answers.outcome(taskId, AT.getEpochSecond())).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, Optional.empty())),
+                Optional.of(new ReviewAnswers.Outcome(true, true, Optional.empty())), Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You did not send it"))),
+                Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("The pull request no longer needs it"))));
+        assertThat(work.judge(started).verdict()).isEqualTo(AGREED);
+        assertThat(work.judge(started).verdict()).isEqualTo(EDITED);
+        assertThat(work.judge(started).verdict()).isEqualTo(DISAGREED);
+        assertThat(work.judge(started)).isEqualTo(started.skip("The pull request no longer needs it"));
 
         // The user fixed it themselves before the work started.
         when(pullRequests.findById(21)).thenReturn(Optional.of(own(PullRequestDetail.CiStatus.PASSING)));
-        work.start(view("rule-1", FIX_RULE), chore);
+        work.start(rule, chore);
         assertThat(runs.findByRule("rule-1")).containsExactly(chore.skip("Nothing to fix any more"));
-        verify(turnService, times(1)).start(any(StartAgentTurnCommand.class));
+    }
+
+    @Test
+    void aFixTheUserHandedToTheRuleGoesOnWithItsAuthority()
+    {
+        PullRequest conflicting = own(PullRequestDetail.CiStatus.PASSING, false);
+        when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace()));
+        when(pullRequests.findById(21)).thenReturn(Optional.of(conflicting));
+        RuleRun chore = automatic("pr:21:rule:1:chore:conflict:0");
+        TaskId taskId = TaskId.random();
+        when(answers.mend("ws1", conflicting, Chore.CONFLICT, AT, "Change only what the fix needs.", chore.authorization()))
+                .thenReturn(new ReviewAnswers.Start(Optional.of(new ReviewAnswers.Given(taskId, AT.getEpochSecond(), "its conflict with main")), Optional.empty()));
+
+        work.start(view("rule-1", FIX_RULE), chore);
+
+        assertThat(runs.findByRule("rule-1")).containsExactly(chore.started("fix:" + taskId + ":" + AT.getEpochSecond()).because("its conflict with main")
+                .finished(RuleRun.Outcome.STARTED));
+        verifyNoInteractions(turnService);
     }
 
     @Test
@@ -755,21 +778,17 @@ class TestRuleWork
     }
 
     @Test
-    void whileAnswersWaitForTheUserNoRuleMergesThePullRequestOrStartsItsTask()
+    void whileWorkWaitsForTheUsersClickNoRuleMergesThePullRequest()
     {
-        PullRequest pr = own(PullRequestDetail.CiStatus.FAILING);
+        PullRequest pr = own(PullRequestDetail.CiStatus.PASSING);
         when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace()));
         when(pullRequests.findById(21)).thenReturn(Optional.of(pr));
         when(answers.waiting(pr)).thenReturn(true);
-        RuleRun chore = automatic("pr:21:rule:1:chore:failing:0");
         RuleRun ready = automatic("pr:21:rule:1:ready:head-1");
 
-        work.start(view("rule-1", FIX_RULE), chore);
         work.start(view("rule-1", MERGE_RULE), ready);
 
-        assertThat(runs.findByRule("rule-1")).containsExactlyInAnyOrder(chore.skip("Answers to its reviewers wait for you"),
-                ready.started("pr:21").finished(RuleRun.Outcome.WAITING));
-        verifyNoInteractions(turnService);
+        assertThat(runs.findByRule("rule-1")).containsExactly(ready.started("pr:21").finished(RuleRun.Outcome.WAITING));
         verify(merges, never()).mergeAuthorized(any(), any(), anyString(), anyString(), any(), any());
     }
 
@@ -880,7 +899,7 @@ class TestRuleWork
     private RuleWork work(ExecutorService executor)
     {
         return new RuleWork(reviewer, reviews, reads, pullRequests, workspaces, starter, tasks, turns, mock(TaskPullRequestOwnership.class), runs, executor, rules, merges,
-                lineOwnership, follows, pullRequestTasks, turnService, briefs, reruns, answers);
+                lineOwnership, follows, turnService, briefs, reruns, answers);
     }
 
     private RuleRun automatic(String key)
@@ -932,9 +951,14 @@ class TestRuleWork
     /** The user's own pull request #21 whose checks show {@code ci}. */
     private static PullRequest own(PullRequestDetail.CiStatus ci)
     {
+        return own(ci, true);
+    }
+
+    private static PullRequest own(PullRequestDetail.CiStatus ci, boolean mergeable)
+    {
         return new PullRequest(21, "acme/warehouse", 21, "Fix the importer", "viewer", "https://github.com/acme/warehouse/pull/21", AT, AT,
                 PullRequest.Origin.AUTHORED, ImmutableList.of(), ImmutableMap.of(), false, null, null, null, ImmutableList.of(), ci,
-                1, 0, 0, "open", null, null, true, "clean", AT, "feature", null, null, null, null);
+                1, 0, 0, "open", null, null, mergeable, mergeable ? "clean" : "dirty", AT, "feature", null, null, null, null);
     }
 
     private static Workspace workspace()

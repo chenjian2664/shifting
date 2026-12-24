@@ -30,8 +30,9 @@ import { Mark, PullMark } from '../home/WorkRows';
 import type { WorkPr } from '../home/work';
 import { useStoredPullRequest } from '../pulls/PullRequestStateIcon';
 import { repoShort } from '../reviews/model';
+import { pushesFixes } from '../rules/ruleWords';
 import { settingsRoute } from '../settings/routes';
-import type { AgendaTargetDto, AssistantAnsweringDto, AssistantDidDto, AssistantQuietDto, AssistantWeekDto } from '../types';
+import type { AgendaTargetDto, AgentRuleStep, AssistantAnsweringDto, AssistantDidDto, AssistantQuietDto, AssistantWeekDto, PullChore } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import '../css/my-work.css';
 import '../css/reviews.css';
@@ -127,16 +128,17 @@ const UndoButton = ({ disabled, onClick }: { disabled: boolean; onClick: () => v
 function DidRow({ row, now }: { row: AssistantDidDto; now: number }) {
   const [open, setOpen] = useState(false);
   const { busy, error, run } = useAsyncAction();
-  // The rule the user turned off here, at the version its Undo turns on again.
-  const [stopped, setStopped] = useState<{ id: string; version: number } | null>(null);
+  // The rule the user turned off here, at the version its Undo turns on again, as far as it went before.
+  const [stopped, setStopped] = useState<{ id: string; step: AgentRuleStep; version: number } | null>(null);
   const { acts } = row;
   const stop = (id: string) => {
     // The row opens on what the click did, with its Undo.
     setOpen(true);
     void run(async () => {
+      const before = (await window.bridge.getAgentRules()).find(each => each.id === id);
       const rule = (await window.bridge.watchAgentRule(id)).find(each => each.id === id);
-      if (rule === undefined) throw new Error('That rule is gone.');
-      setStopped({ id, version: rule.version });
+      if (before === undefined || rule === undefined) throw new Error('That rule is gone.');
+      setStopped({ id, step: pushesFixes(before) ? 'PUSH' : 'TURN_ON', version: rule.version });
     });
   };
   const shown = open || error !== null;
@@ -148,7 +150,7 @@ function DidRow({ row, now }: { row: AssistantDidDto; now: number }) {
       {stopped !== null && <Said icon={<Check size={16} aria-hidden="true" />} more="It asks when you have done it yourself often enough.">{NEXT[stopped.id] ?? 'The next one comes to you.'}</Said>}
       <Acts about={row} said="which you handled for me" error={error}
         end={stopped === null && <a className="handled__rule" href={settingsRoute('rules')} title="The rule it acted on">{row.rule}</a>}>
-        {stopped !== null ? <UndoButton disabled={busy} onClick={() => void run(async () => { await window.bridge.turnOnAgentRule(stopped.id, stopped.version); setStopped(null); })} />
+        {stopped !== null ? <UndoButton disabled={busy} onClick={() => void run(async () => { await window.bridge.turnOnAgentRule(stopped.id, stopped.step, stopped.version); setStopped(null); })} />
           : acts !== null && <Button variant="outline" size="sm" type="button" disabled={busy} title={`Turn “${row.rule}” off`} onClick={() => stop(acts)}>Stop doing this</Button>}
         {row.decided && (row.wrong ? <span className="handled__note">Marked wrong</span> : <WrongDecision target={{ approvalId: row.id }} />)}
       </Acts>
@@ -232,7 +234,24 @@ function BotsRow({ rows, now }: { rows: readonly AssistantQuietDto[]; now: numbe
   );
 }
 
-/** Answers to reviewers that an agent is still at: Stop keeps everything on this Mac, and Start again goes on with the same comments. */
+/** What an agent mends, as its row names it and says it is at it. */
+const CHORES: Record<PullChore, { of: string; doing: string }> = {
+  FAILING_CHECKS: { of: 'its failing checks', doing: 'fixing its failing checks' }, CONFLICT: { of: 'its merge conflict', doing: 'solving its merge conflict' },
+};
+/** What an agent does for a pull request, such as "fixing its failing checks and answering 2 comments by riley". */
+const doing = ({ chore, comments }: AssistantAnsweringDto): string => [chore !== null && CHORES[chore].doing, comments !== null && `answering ${comments}`].filter(Boolean).join(' and ');
+
+function answeringWhy(row: AssistantAnsweringDto): string {
+  const { chore, comments, stopped, sending } = row;
+  if (stopped) {
+    return `You stopped it and nothing was sent. Still to ${chore === null ? 'answer' : comments === null ? 'fix' : 'do'}: ${[chore !== null && CHORES[chore].of, comments].filter(Boolean).join(' and ')}.`;
+  }
+  if (sending && comments !== null) return `Making the change you picked. When its tests pass, it pushes and answers ${comments}.`;
+  const at = doing(row);
+  return `${at[0].toUpperCase()}${at.slice(1)}. ${sending ? 'When its tests pass, it pushes the fix.' : `You get one card when ${comments === null ? 'it is' : 'they are'} ready.`}`;
+}
+
+/** What an agent is still at for a pull request: Stop keeps everything on this Mac, and Start again goes on with the same work. */
 function AnsweringRow({ row, now, onStopped }: { row: AssistantAnsweringDto; now: number; onStopped: (stopped: boolean) => void }) {
   const { busy, error, run } = useAsyncAction();
   const { stopped } = row;
@@ -247,8 +266,7 @@ function AnsweringRow({ row, now, onStopped }: { row: AssistantAnsweringDto; now
         <span className="handled__title"><button type="button" className="handled__open" title={row.title} onClick={() => openTarget(row.target)}>{row.title}</button> <small>{where(row.key)}</small></span>
         <span className="handled__bell"><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={change}>{stopped ? 'Start again' : 'Stop'}</Button></span>
         <time dateTime={row.at} title={new Date(row.at).toLocaleString()}>{relativeTime(row.at, { now, suffix: false })}</time>
-        <span className="handled__why">{stopped ? `You stopped it and nothing was sent. Still to answer: ${row.comments}.`
-          : row.sending ? `Making the change you picked. When its tests pass, it pushes and answers ${row.comments}.` : `Answering ${row.comments}. You get one card when they are ready.`}</span>
+        <span className="handled__why">{answeringWhy(row)}</span>
       </div>
       {error !== null && <div className="handled__more"><p className="handled__error" role="alert">{error}</p></div>}
     </div>
@@ -291,7 +309,7 @@ export default function AssistantLine({ answering, day, earlier, now, free }: {
   const since = clicked.read === answering ? clicked.stopped : {};
   const rows = answering.map(row => ({ ...row, stopped: since[row.taskId] ?? row.stopped }));
   const working = rows.filter(row => !row.stopped);
-  const [first] = [...working.map(({ title, comments }) => ({ title, why: `answering ${comments}` })), ...day.did, ...day.quiet, ...rows.map(({ title }) => ({ title, why: 'you stopped it' }))];
+  const [first] = [...working.map(row => ({ title: row.title, why: doing(row) })), ...day.did, ...day.quiet, ...rows.map(({ title }) => ({ title, why: 'you stopped it' }))];
   if (first === undefined) return null;
   const open = free ? !hidden : shown;
   const toggle = () => { if (free) setHidden(open); else setShown(!open); };

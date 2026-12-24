@@ -130,18 +130,36 @@ public class AgentRuleService
         if (rules.stream().flatMap(rule -> rule.decidedAt().stream()).anyMatch(at -> at.isAfter(now.minus(BETWEEN_ASKS)))) {
             return ImmutableList.of();
         }
-        return count(rules).all().filter(rule -> !rule.rule().removed() && rule.rule().mode() == AgentRule.Mode.OBSERVE)
-                .map(rule -> new RuleAsk(AgentRuleView.of(rule, now), RuleAsk.Step.TURN_ON, rule.inRow()))
-                .filter(ask -> ask.rule().able() && ask.rule().inRow() >= ask.rule().needed())
+        return count(rules).all().flatMap(rule -> next(rule.rule()).map(step -> new RuleAsk(AgentRuleView.of(rule, now), step, rule.inRow())).stream())
+                .filter(ask -> ask.rule().inRow() >= ask.rule().needed())
                 .sorted(Comparator.comparing(ask -> RuleCount.reached(ask.cases(), ask.rule().needed()))).collect(toImmutableList());
     }
 
-    /** The user has the rule do its job from now on, as the version they looked at says it. */
-    public synchronized List<AgentRuleView> turnOn(String id, long expectedVersion)
+    /** What a yes to the next question about the rule would do; empty where there is nothing more to hand over. */
+    private static Optional<RuleAsk.Step> next(AgentRule rule)
+    {
+        RuleDefinition definition = RuleText.parse(rule.text());
+        return rule.removed() ? Optional.empty() : switch (rule.mode()) {
+            case OBSERVE -> definition.whenOn().map(_ -> RuleAsk.Step.TURN_ON);
+            // What speaks in the user's name always waits for their click; a fix is only code, on their own branch.
+            case SUGGEST -> definition.action() == RuleDefinition.Action.FIX && !rule.askedEnough() ? Optional.of(RuleAsk.Step.PUSH) : Optional.empty();
+            case AUTO -> Optional.empty();
+        };
+    }
+
+    /** The user has the rule do its job from now on, or also push what it prepares, as the version they looked at says it. */
+    public synchronized List<AgentRuleView> turnOn(String id, RuleAsk.Step step, long expectedVersion)
     {
         return replace(id, rule -> {
             checkArgument(rule.version() == expectedVersion, "The rule changed; look at what it does now before you turn it on");
-            return rule.set(RuleText.parse(rule.text()).whenOn().orElseThrow(() -> new IllegalArgumentException("Shifting cannot do this rule's job yet")), clock.instant());
+            RuleDefinition definition = RuleText.parse(rule.text());
+            return rule.set(switch (step) {
+                case TURN_ON -> definition.whenOn().orElseThrow(() -> new IllegalArgumentException("Shifting cannot do this rule's job yet"));
+                case PUSH -> {
+                    checkArgument(definition.action() == RuleDefinition.Action.FIX, "This rule prepares nothing to push");
+                    yield AgentRule.Mode.AUTO;
+                }
+            }, clock.instant());
         });
     }
 
@@ -291,7 +309,9 @@ public class AgentRuleService
         ImmutableList.Builder<CountedRule> found = ImmutableList.builder();
         rules.stream().filter(rule -> !FoundRules.settled(rule, rules)).sorted(Comparator.comparingInt(rule -> BuiltInRules.position(rule.id()))).forEach(rule -> {
             List<RuleRun> record = runs.findByRule(rule.id());
-            List<RuleRun> cases = record.stream().filter(run -> !run.suggestion() && run.authorization().isEmpty() && rule.counts(run.occurredAt())).collect(toImmutableList());
+            // A rule that only watches counts what the user did by hand, and one that prepares work what they made of it.
+            List<RuleRun> cases = record.stream().filter(run -> run.suggestion() == (rule.mode() != AgentRule.Mode.OBSERVE) && run.skipped().isEmpty()
+                    && run.authorization().isEmpty() && rule.counts(run.occurredAt())).collect(toImmutableList());
             if (BuiltInRules.is(rule.id()) && !rule.removed() && rule.mode() == AgentRule.Mode.OBSERVE && !cases.isEmpty()) {
                 Map<String, List<String>> places = runs.places(rule.id());
                 cases = FoundRules.elsewhere(rule, cases, places, rules);

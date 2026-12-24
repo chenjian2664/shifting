@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import type { AppNotice } from '../../notices/contracts';
-import type { AgentRuleAction, AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleEvent } from '../../types';
+import type { AgentRuleAction, AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleEvent, AgentRuleStep } from '../../types';
 
 /** What a rule's text says, where nothing but its job matters. */
 export const ruleOf = (name: string, event: AgentRuleEvent, action: AgentRuleAction, agreement: AgentRuleAgreement, fields: Partial<AgentRuleDefinitionDto> = {}): AgentRuleDefinitionDto => ({
@@ -40,10 +40,10 @@ export const BUILT_IN = {
 export const foundIn = (rule: AgentRuleDto, repository: string, fields: Partial<AgentRuleDefinitionDto> = {}): AgentRuleDto => ({ ...rule, id: `found-${rule.rule.action}-${repository}`,
   builtIn: false, found: true, rule: { ...rule.rule, repositories: [repository], ...fields } });
 
-/** What Shifting asks once the user did a rule's job by hand `times` in a row, the newest of them on `newest`, on Nov 4. */
-export const ruleNotice = (rule: AgentRuleDto, times: number, newest = { subject: 'acme/warehouse#4530', title: `Change ${times}` }): AppNotice => ({ delivery: 'PASSIVE', deliveryReason: 'You can answer this at any time.', report: null,
+/** What Shifting asks once the user did a rule's job by hand, or pushed its fixes as they were, `times` in a row, the newest of them on `newest`, on Nov 4. */
+export const ruleNotice = (rule: AgentRuleDto, times: number, newest = { subject: 'acme/warehouse#4530', title: `Change ${times}` }, step: AgentRuleStep = 'TURN_ON'): AppNotice => ({ delivery: 'PASSIVE', deliveryReason: 'You can answer this at any time.', report: null,
   id: `rule:${rule.id}:1793001600000`, kind: 'QUESTION', taskId: `rule:${rule.id}`, workspaceId: 'rules', turnId: null, reviewId: null,
   title: rule.found ? `${rule.rule.name} in ${rule.rule.repositories[0]}` : rule.rule.name, pullRequest: null, pullRequestTitle: null, changes: null,
-  message: `You did this yourself ${times} times in a row. Do it for you from now on?`, repository: 'Rules', laneId: 'rules', occurredAt: '2026-11-04T09:00:00Z',
-  ruleAsk: { rule: { ...rule, inRow: times }, step: 'TURN_ON', cases: Array.from({ length: times }, (_, at) => ({ ...at === 0 ? newest : { subject: `acme/warehouse#${4530 - at}`, title: `Change ${times - at}` },
-    occurredAt: new Date(Date.parse('2026-11-04T09:00:00Z') - at * 3_600_000).toISOString(), verdict: 'AGREED', suggestion: false, authorization: null, outcome: null, skipped: null })) } });
+  message: step === 'PUSH' ? `You pushed its last ${times} fixes as they were. Push them without asking from now on?` : `You did this yourself ${times} times in a row. Do it for you from now on?`, repository: 'Rules', laneId: 'rules', occurredAt: '2026-11-04T09:00:00Z',
+  ruleAsk: { rule: { ...rule, inRow: times }, step, cases: Array.from({ length: times }, (_, at) => ({ ...at === 0 ? newest : { subject: `acme/warehouse#${4530 - at}`, title: `Change ${times - at}` },
+    occurredAt: new Date(Date.parse('2026-11-04T09:00:00Z') - at * 3_600_000).toISOString(), verdict: 'AGREED', suggestion: step === 'PUSH', authorization: null, outcome: null, skipped: null })) } });

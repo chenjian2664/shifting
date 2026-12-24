@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.answers;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.TestRun;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 
 import java.time.Instant;
 import java.util.List;
@@ -24,18 +25,21 @@ import java.util.Optional;
 import static java.util.Objects.requireNonNull;
 
 /**
- * The answers to reviewers one task holds for the user, as its card draws them.
+ * What one task holds for the user on their pull request, as its card draws it: answers to its reviewers, and what was mended.
  *
  * @param since when they became what they are now: asked for, ready, stopped or failed
  * @param sending whether the user approved them to go out as soon as the change they picked is made
  * @param head the commit a click sends, which holds every ready answer; empty while none is ready
  * @param commits how many commits that sends
+ * @param onto the base branch they were moved onto, so that they take the place of the pull request's own; empty for commits on top of them
  * @param tests how the agent's tests of the change ended
  * @param problem why the agent could not finish, in its own or the provider's words
+ * @param fix what the agent mended beside the answers; the files it changed are among the other ones
  * @param otherFiles what the click sends besides the changes the answers show, such as their tests
  */
 public record AnswersView(String taskId, String workspaceId, String repo, int number, String url, State state, Instant since, boolean sending, Optional<String> head,
-        int commits, int additions, int deletions, Optional<TestRun> tests, Optional<String> problem, Optional<Moved> moved, List<Answer> answers, List<Change> otherFiles)
+        int commits, Optional<String> onto, int additions, int deletions, Optional<TestRun> tests, Optional<String> problem, Optional<Moved> moved, Optional<Fix> fix,
+        List<Answer> answers, List<Change> otherFiles)
 {
     public AnswersView
     {
@@ -46,9 +50,11 @@ public record AnswersView(String taskId, String workspaceId, String repo, int nu
         requireNonNull(state, "state is null");
         requireNonNull(since, "since is null");
         requireNonNull(head, "head is null");
+        requireNonNull(onto, "onto is null");
         requireNonNull(tests, "tests is null");
         requireNonNull(problem, "problem is null");
         requireNonNull(moved, "moved is null");
+        requireNonNull(fix, "fix is null");
         answers = ImmutableList.copyOf(answers);
         otherFiles = ImmutableList.copyOf(otherFiles);
     }
@@ -65,6 +71,22 @@ public record AnswersView(String taskId, String workspaceId, String repo, int nu
         FAILED,
         /** The user stopped the agent. */
         STOPPED,
+    }
+
+    /**
+     * What the agent mended, which no comment asked for.
+     *
+     * @param id what a request to change it names, as a comment's id names its answer
+     * @param ready whether a click sends it; the agent still works on one that is not
+     * @param said what was wrong and what it changed, in the agent's own words
+     */
+    public record Fix(long id, Chore chore, boolean ready, Optional<String> said)
+    {
+        public Fix
+        {
+            requireNonNull(chore, "chore is null");
+            requireNonNull(said, "said is null");
+        }
     }
 
     /**

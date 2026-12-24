@@ -674,7 +674,7 @@ const RULE_ACTIONS = ['REVIEW', 'TASK', 'REBASE', 'BACKPORT', 'ALLOW', 'MERGE', 
 const RULE_AGREEMENTS = ['REVIEWED', 'STARTED_TASK', 'UPDATED_BRANCH', 'OPENED_BACKPORT', 'ALLOWED', 'MERGED', 'ASKED_FOR_CHANGES', 'RERAN_CHECKS', 'SENT_ANSWERS'] as const;
 const RULE_MODES = ['OBSERVE', 'SUGGEST', 'AUTO'] as const;
 const RULE_VERDICTS = ['PENDING', 'AGREED', 'EDITED', 'DISAGREED'] as const;
-const RULE_STEPS = ['TURN_ON'] as const;
+const RULE_STEPS = ['TURN_ON', 'PUSH'] as const;
 
 export function parseAgentRuleDefinition(value: unknown, path = 'agentRule'): AgentRuleDefinitionDto {
   const source = object(value, path);
@@ -848,6 +848,7 @@ export function parseHeldReviewReplies(value: unknown): HeldReviewReplyDto[] {
 
 const ANSWERS_STATES = ['WORKING', 'READY', 'MOVED', 'FAILED', 'STOPPED'] as const;
 const TEST_RESULTS = ['PASSED', 'FAILED', 'NOT_RUN'] as const;
+const PULL_CHORES = ['FAILING_CHECKS', 'CONFLICT'] as const;
 
 function answerChange(value: unknown, path: string): AnswerChangeDto {
   const source = object(value, path);
@@ -864,21 +865,24 @@ function answerDecision(value: unknown, path: string): NonNullable<ReviewAnswerD
   }) };
 }
 
-/** The answers to reviewers a task holds; null when none wait any more. */
+/** What a task holds for the user's click; null when nothing waits any more. */
 export function parseReviewAnswers(value: unknown): ReviewAnswersDto | null {
   if (value === null) return null;
   const path = 'answers';
   const source = object(value, path);
   const tests = source.tests == null ? null : object(source.tests, `${path}.tests`);
   const moved = source.moved == null ? null : object(source.moved, `${path}.moved`);
+  const fix = source.fix == null ? null : object(source.fix, `${path}.fix`);
   return {
     taskId: text(source.taskId, `${path}.taskId`), workspaceId: text(source.workspaceId, `${path}.workspaceId`), repo: text(source.repo, `${path}.repo`),
     number: count(source.number, `${path}.number`), url: text(source.url, `${path}.url`), state: enumText(source.state, ANSWERS_STATES, `${path}.state`),
     since: text(source.since, `${path}.since`), head: optionalText(source.head, `${path}.head`), commits: count(source.commits, `${path}.commits`),
-    additions: count(source.additions, `${path}.additions`), deletions: count(source.deletions, `${path}.deletions`),
+    onto: optionalText(source.onto, `${path}.onto`), additions: count(source.additions, `${path}.additions`), deletions: count(source.deletions, `${path}.deletions`),
     tests: tests === null ? null : { result: enumText(tests.result, TEST_RESULTS, `${path}.tests.result`), failing: optionalText(tests.failing, `${path}.tests.failing`) },
     problem: optionalText(source.problem, `${path}.problem`),
     moved: moved === null ? null : { by: optionalText(moved.by, `${path}.moved.by`), commits: count(moved.commits, `${path}.moved.commits`) },
+    fix: fix === null ? null : { id: count(fix.id, `${path}.fix.id`), chore: enumText(fix.chore, PULL_CHORES, `${path}.fix.chore`), ready: flag(fix.ready, `${path}.fix.ready`),
+      said: optionalText(fix.said, `${path}.fix.said`) },
     answers: list(source.answers, `${path}.answers`).map((item, index) => {
       const at = `${path}.answers[${index}]`;
       const answer = object(item, at);

@@ -904,7 +904,7 @@ function cardVerdict(card: QueueCard): string {
   if (isCloseCard(card)) return closeVerb(card.close);
   if (!('notice' in card)) return card.task.title;
   const { notice } = card;
-  const rule = notice.ruleAsk == null ? null : ruleWords(notice.ruleAsk.rule, notice.ruleAsk.cases.length);
+  const rule = notice.ruleAsk == null ? null : ruleWords(notice.ruleAsk);
   if (rule !== null) return rule.question;
   return notice.kind === 'QUESTION' || notice.kind === 'APPROVAL' ? plainLine(notice.message.split('\n')[0]) || notice.title : notice.pullRequestTitle ?? notice.title;
 }
@@ -946,7 +946,7 @@ function JustDone({ card, done, onHold, failed, acting }: {
 }) {
   const { notice } = card;
   const ask = notice.ruleAsk;
-  const words = ask == null ? null : ruleWords(ask.rule, ask.cases.length);
+  const words = ask == null ? null : ruleWords(ask);
   if (ask == null || words === null) return null;
   const { icon: Icon } = ruleJob(ask.rule);
   const title = ruleCase(notice, targetKey(done.target))?.title;

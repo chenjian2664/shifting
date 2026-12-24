@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.rules;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.Iterables;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
@@ -36,6 +37,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.InMemoryRuleRunStore;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
 import io.github.shiftinglabs.shifting.core.domain.CachedPrMetadata;
@@ -597,7 +599,7 @@ class TestRuleObserver
     }
 
     @Test
-    void aChoreRuleThatIsOnHandsEachNewChoreOffOnce()
+    void aFixRulePreparesEachNewChoreOnceAlsoWhenItMayThenPushByItself()
     {
         String id = rule("""
                 when: chore-waiting
@@ -606,6 +608,7 @@ class TestRuleObserver
                 """);
         turnOn(id);
         when(work.starting(any())).thenReturn(true);
+        when(work.judge(any())).thenAnswer(call -> call.getArgument(0));
         Instant head = SAVED.minus(Duration.ofDays(1));
         failingSince(SAVED.plusSeconds(90));
         candidates(own(11, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, head));
@@ -614,11 +617,22 @@ class TestRuleObserver
         tick(Duration.ofMinutes(1));
         tick(Duration.ofMinutes(1));
 
-        assertThat(rules.record(id)).singleElement().satisfies(run -> {
-            assertThat(run.authorization()).isPresent();
-            assertThat(run.key()).isEqualTo("pr:11:rule:" + rules.list().getFirst().version() + ":chore:failing:" + head.getEpochSecond());
-        });
+        RuleRun prepared = Iterables.getOnlyElement(rules.record(id));
+        assertThat(prepared.suggestion()).isTrue();
+        assertThat(prepared.authorization()).isEmpty();
+        assertThat(prepared.key()).isEqualTo("pr:11:chore:failing:" + head.getEpochSecond());
+        runs.save(prepared.started("fix:task-1:1"));
+
+        // The same failure is not mended a second time because the user handed the push over too; that of a later push is.
+        rules.turnOn(id, RuleAsk.Step.PUSH, rules.list().getFirst().version());
+        tick(Duration.ofMinutes(1));
         verify(work, times(1)).start(any(), any());
+        candidates(own(11, "viewer", PullRequestDetail.CiStatus.FAILING, true, null, SAVED.plusSeconds(100)));
+        failingSince(SAVED.plusSeconds(200));
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(id)).hasSize(2).filteredOn(run -> run.authorization().isPresent()).singleElement().extracting(RuleRun::key)
+                .isEqualTo("pr:11:rule:" + rules.list().getFirst().version() + ":chore:failing:" + SAVED.plusSeconds(100).getEpochSecond());
+        verify(work, times(2)).start(any(), any());
     }
 
     @Test
@@ -1019,7 +1033,7 @@ class TestRuleObserver
 
     private void turnOn(String id)
     {
-        rules.turnOn(id, rules.list().stream().filter(rule -> rule.id().equals(id)).findFirst().orElseThrow().version());
+        rules.turnOn(id, RuleAsk.Step.TURN_ON, rules.list().stream().filter(rule -> rule.id().equals(id)).findFirst().orElseThrow().version());
     }
 
     private void tick(Duration later)

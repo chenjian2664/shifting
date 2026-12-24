@@ -27,7 +27,7 @@ import '../css/upfront.css';
 
 type Box = (props: { notice: AppNotice }) => ReactNode;
 
-/** The answers to its reviewers, in the box Home shows. */
+/** What an agent prepared for it, in the box Home shows. */
 const AnswersBox: Box = ({ notice }) => {
   const now = useNow(true);
   const answer = useAnswer(notice.id);
@@ -35,7 +35,7 @@ const AnswersBox: Box = ({ notice }) => {
   const asked = useReviewAnswers(notice, { onOpen: () => void window.bridge.openAppNotice(notice.id), onClear: () => void window.bridge.removeAppNotice(notice.id, true) });
   const Icon = asked.icon;
   return (
-    <section className="answers-page is-request" aria-label="Answers to your reviewers">
+    <section className="answers-page is-request" aria-label="Prepared for you">
       <p className="decision-card__ask"><FileDiff size={16} className="decision-card__ask-icon is-needs" aria-hidden="true" /><span className="decision-card__ask-words">{withPeople(asked.said, asked.people)}</span></p>
       <EventRail className="decision-timeline">
         <WaitingItem icon={<Icon />} action={asked.question} since={asked.since} now={now}>
@@ -72,7 +72,7 @@ function OnPage({ waiting, box }: { waiting: AppNotice | undefined; box: Box }) 
 /** What the user did here changes the pull request at once, so a question about a rule belongs on its page this long; after that it waits on Home. */
 const JUST_MS = 60 * 60_000;
 
-/** On a pull request's own page: the answers to its reviewers that wait for the user, and the question about a rule whose job they just did here. */
+/** On a pull request's own page: what an agent prepared for it that waits for the user, and the question about a rule whose job they just did here. */
 export function NoticesOnPage({ repo, number, updatedAt }: { repo: string; number: number; updatedAt: string | null }) {
   const key = `${repo}#${number}`.toLowerCase();
   const notices = useNotices();

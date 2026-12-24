@@ -20,7 +20,7 @@ import { plural, shortDate } from '@shifting/ui/displayText';
 import type { BriefRulesDto, BuiltInRuleDto } from '../artifacts/contracts';
 import { errorMessage } from '../errorMessage';
 import AddRuleDialog, { changeStandards, FOLLOWERS, instructionName, RULE_EVENTS, RULE_KINDS, ruleLines, type RuleKind, type RuleWorkspace } from '../rules/AddRuleDialog';
-import { lookFirst, ruleJob, ruleLabel, rulePlace, runAnswer } from '../rules/ruleWords';
+import { jobDoes, lookFirst, pushesFixes, ruleJob, ruleLabel, rulePlace, runAnswer } from '../rules/ruleWords';
 import { useAsyncAction } from '../useAsyncAction';
 import type {
   AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentRuleVerdict, AgentSkillDto, AgentSkillInput, AgentSkillScope, AssistantDecisionLevel,
@@ -198,10 +198,10 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onRu
   const on = shows.filter(rule => rule.mode !== 'OBSERVE');
   const watched = shows.filter(rule => rule.mode === 'OBSERVE').toSorted((left, right) => near(right) - near(left));
   const gone = listed.filter(rule => !shows.includes(rule));
-  const says = (rule: AgentRuleDto) => rule.found ? <span className="setw-rule-place">Only in {rulePlace(rule)}
+  const says = (rule: AgentRuleDto) => rule.found ? <span className="setw-rule-place">Only in {rulePlace(rule)}{pushesFixes(rule) && ' · Pushes the fixes'}
     <span title="Shifting found this in what you do"><Badge>Found in your work</Badge></span></span>
     : rule.builtIn ? elsewhere(rule, on) ?? ruleJob(rule).does
-    : [RULE_EVENTS[rule.rule.event], filters(rule.rule), rule.able ? '' : 'Shifting can’t do this yet, it only counts'].filter(part => part !== '').join(' · ');
+    : [RULE_EVENTS[rule.rule.event], filters(rule.rule), pushesFixes(rule) ? 'Pushes the fixes' : '', rule.able ? '' : 'Shifting can’t do this yet, it only counts'].filter(part => part !== '').join(' · ');
 
   const row = (rule: AgentRuleDto) => {
     const { id, version, rule: { name } } = rule;
@@ -214,7 +214,7 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onRu
     }
     const { icon: Icon } = ruleJob(rule);
     const isOn = rule.mode !== 'OBSERVE';
-    const turnOn = () => { if (lookFirst(rule)) setTurning(rule); else change(() => window.bridge.turnOnAgentRule(id, version)); };
+    const turnOn = () => { if (lookFirst(rule)) setTurning(rule); else change(() => window.bridge.turnOnAgentRule(id, 'TURN_ON', version)); };
     return <SettingsRow key={id} icon={<Icon size={16} aria-hidden="true" />} subtitle={says(rule)}
       title={<button type="button" className="setw-rule-open" aria-haspopup="dialog" onClick={() => edit(rule)}>{name}</button>}>
       {isOn ? <span className="setw-rule-far">{lately(rule)}</span> : <InRow rule={rule} />}
@@ -303,7 +303,7 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onRu
         onSave={async input => { await onSkillSave(input, instruction.id); setInstruction(null); }}
         onRemove={() => { setInstruction(null); onSkillRemove(instruction); }} />}
       {looking !== null && <TurnOnRule rule={looking} onCancel={closeLook}
-        onTurnOn={async () => { await onRules(() => window.bridge.turnOnAgentRule(looking.id, looking.version)); closeLook(); }} />}
+        onTurnOn={async () => { await onRules(() => window.bridge.turnOnAgentRule(looking.id, 'TURN_ON', looking.version)); closeLook(); }} />}
 
       {editing !== null && (
         <RuleDialog
@@ -372,7 +372,7 @@ function RuleSays({ rule }: { rule: AgentRuleDefinitionDto }) {
   const where = filters(rule);
   return <>
     <div>When: {RULE_EVENTS[rule.event]}{where === '' ? '' : ` · ${where}`}</div>
-    <div>Does: {ruleJob({ rule }).does}</div>
+    <div>Does: {jobDoes(rule.action)}</div>
     {rule.action === 'ANSWER' && <div>Starts 5 minutes after the last comment on the code by someone who can push, at most 3 times a day.</div>}
     <div>Counts when {RULE_AGREEMENTS[rule.agreement]} within {rule.withinDays} days</div>
   </>;
@@ -472,16 +472,15 @@ function TurnOnRule({ rule: { rule }, onTurnOn, onCancel }: { rule: AgentRuleDto
       <div className="setw-rule-name">{rule.name}</div>
       <div>When: {RULE_EVENTS[rule.event]}</div>
       <div>Where: {filters(rule) || 'every repository'}</div>
-      <div>Does: {ruleJob({ rule }).does}</div>
+      <div>Does: {jobDoes(rule.action)}</div>
       {rule.body.trim() !== '' && <div className="setw-rule-instructions">
-        <div className="setw-rule-name">{rule.action === 'REVIEW' ? 'Review instructions' : rule.action === 'FIX' || rule.action === 'CHECK' ? 'Fix instructions'
-          : 'Notes (not enforced)'}</div>
+        <div className="setw-rule-name">{rule.action === 'REVIEW' ? 'Review instructions' : rule.action === 'CHECK' ? 'Fix instructions' : 'Notes (not enforced)'}</div>
         {rule.body}
       </div>}
       {rule.action !== 'REVIEW' && <div>Only the event and the places shown here decide when it acts. Conditions written in notes are not enforced.</div>}
       {rule.action === 'MERGE' && <div>It checks again that the pull request is yours, approved and passing before it merges.</div>}
       {rule.action === 'ALLOW' && <div>It allows only the listed operation and exact hosts for each matching request.</div>}
-      {(rule.action === 'FIX' || rule.action === 'CHECK') && <div>The task still asks before it pushes, unless Decide for me allows pushes.</div>}
+      {rule.action === 'CHECK' && <div>The task still asks before it pushes, unless Decide for me allows pushes.</div>}
       {rule.action === 'RERUN' && <div>It leaves a failure your change caused to you.</div>}
       {(rule.action === 'MERGE' || rule.action === 'RERUN') && !rule.ownedLines && <div>Works where you have write access, also in repositories you do not watch.</div>}
     </div>

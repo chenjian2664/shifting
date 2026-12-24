@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.service.rules;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
@@ -48,6 +49,19 @@ public record AgentRule(String id, String text, Mode mode, @JsonProperty("paused
         checkArgument(notNow >= 0, "notNow is negative");
     }
 
+    /**
+     * Reads a saved rule. One without notNow comes from a version whose fix rules asked before a push even where they acted by themselves, so
+     * it goes on preparing its fixes for the user's click.
+     */
+    @JsonCreator
+    static AgentRule read(@JsonProperty("id") String id, @JsonProperty("text") String text, @JsonProperty("mode") Mode mode, @JsonProperty("paused") boolean removed,
+            @JsonProperty("recordSince") Instant recordSince, @JsonProperty("keptObserving") Optional<Instant> decidedAt, @JsonProperty("version") long version,
+            @JsonProperty("notNow") Optional<Integer> notNow)
+    {
+        boolean asksFirst = notNow.isEmpty() && mode == Mode.AUTO && RuleText.parse(text).action() == RuleDefinition.Action.FIX;
+        return new AgentRule(id, text, asksFirst ? Mode.SUGGEST : mode, removed, recordSince, decidedAt, version, notNow.orElse(0));
+    }
+
     /** A rule that only watches, with an empty record. */
     static AgentRule watching(String id, String text, Instant now)
     {
@@ -78,6 +92,12 @@ public record AgentRule(String id, String text, Mode mode, @JsonProperty("paused
         return new AgentRule(id, text, mode, mode == Mode.OBSERVE && notNow + 1 >= ASKED_ENOUGH, recordSince, Optional.of(now), version + 1, notNow + 1);
     }
 
+    /** Whether the user said Not now often enough for Shifting to ask nothing more about it, which leaves one that is on as it is. */
+    boolean askedEnough()
+    {
+        return notNow >= ASKED_ENOUGH;
+    }
+
     /** The rule with another text. A new name changes nothing it does. New instructions take back its leave to act, and a changed header starts a new record. */
     AgentRule edited(String changed, Instant now)
     {
@@ -93,7 +113,7 @@ public record AgentRule(String id, String text, Mode mode, @JsonProperty("paused
     /** Whether it is gone because the user said Not now twice. */
     boolean saidNo()
     {
-        return removed && notNow >= ASKED_ENOUGH;
+        return removed && askedEnough();
     }
 
     AgentRule removed(boolean gone)

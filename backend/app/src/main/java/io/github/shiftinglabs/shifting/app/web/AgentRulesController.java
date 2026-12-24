@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.web;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleDefinition;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -74,11 +75,11 @@ public class AgentRulesController
         return rules.update(id, request.text());
     }
 
-    /** The user has the rule do its job from now on, as the version they looked at says it. */
+    /** The user has the rule do its job from now on, or also push what it prepares, as the version they looked at says it. */
     @PostMapping("/{id}/on")
     public List<AgentRuleView> turnOn(@PathVariable String id, @RequestBody OnRequest request)
     {
-        return rules.turnOn(id, request.version());
+        return rules.turnOn(id, request.step(), request.version());
     }
 
     /** Turns the rule off, or brings a removed one back: it counts what the user does by hand from zero. */
@@ -122,10 +123,11 @@ public class AgentRulesController
         }
     }
 
-    public record OnRequest(@JsonProperty(required = true) long version)
+    public record OnRequest(@JsonProperty(required = true) RuleAsk.Step step, @JsonProperty(required = true) long version)
     {
         public OnRequest
         {
+            requireNonNull(step, "step is null");
             checkArgument(version >= 0, "Rule version must not be negative");
         }
     }

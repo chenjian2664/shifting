@@ -48,10 +48,13 @@ import io.github.shiftinglabs.shifting.app.git.GitBrowseService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -71,6 +74,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -83,11 +87,12 @@ import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.groupingBy;
+import static java.util.stream.Collectors.joining;
 
 /**
- * The answers to reviewers that an agent prepares on this Mac, from the rule's start to the user's click: what the card shows and what its
- * buttons do. The change and the replies leave this Mac only through {@link #send}, or, when the user approved them to go out once a
- * change they picked is made, through the pass that finds it ready.
+ * What an agent prepares on this Mac for the user's own pull request, from the rule's start to the user's click: answers to its reviewers
+ * and fixes of what keeps it from merging, all on one card. It leaves this Mac only through {@link #send}, or through the pass that finds it
+ * ready, when the user approved it to go out once a change they picked is made or handed the push of fixes to the rule that asked for one.
  */
 @Service
 public class ReviewAnswers
@@ -96,7 +101,6 @@ public class ReviewAnswers
     /** How long reviewers are quiet before the agent starts, since a review's comments often come one by one. */
     private static final Duration QUIET = Duration.ofMinutes(5);
     private static final Duration DETAIL_FRESHNESS = Duration.ofMinutes(5);
-    private static final String NOT_SENT = "You did not send it";
     private static final int SAID = 4000;
 
     private final AgentTaskStore tasks;
@@ -111,6 +115,7 @@ public class ReviewAnswers
     private final PrDetailStore details;
     private final DevelopmentGitInspector git;
     private final GitBrowseService browse;
+    private final AgentRuleService rules;
     private final Clock clock;
     private final Striped<Lock> operations = Striped.lock(16);
     private final Cache<String, Sending> sendings = CacheBuilder.newBuilder().maximumSize(20).build();
@@ -120,7 +125,7 @@ public class ReviewAnswers
 
     public ReviewAnswers(AgentTaskStore tasks, AgentTurnStore turnStore, AgentTurnService turns, AgentServingGate gate, HeldAnswers answers,
             TaskPullRequestOwnership ownership, PullRequestTaskService pullRequestTasks, PullRequestService pullRequests, PullRequestRefreshService refresh,
-            PrDetailStore details, DevelopmentGitInspector git, GitBrowseService browse, Clock clock)
+            PrDetailStore details, DevelopmentGitInspector git, GitBrowseService browse, AgentRuleService rules, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turnStore = requireNonNull(turnStore, "turnStore is null");
@@ -134,6 +139,7 @@ public class ReviewAnswers
         this.details = requireNonNull(details, "details is null");
         this.git = requireNonNull(git, "git is null");
         this.browse = requireNonNull(browse, "browse is null");
+        this.rules = requireNonNull(rules, "rules is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -165,30 +171,49 @@ public class ReviewAnswers
             return Optional.of("The branch changed after the comments");
         }
         return known.flatMap(task -> {
-            if (task.defaults().developmentAutomation().filter(DevelopmentAutomation::reviewFix).isPresent()) {
-                return Optional.of("Its task answers reviewers itself");
-            }
-            List<AgentTurn> all = turnStore.list(task.id());
-            if (all.stream().anyMatch(turn -> turn.createdAt().isAfter(commented) && TaskTurnWords.attended(turn) && !turn.idempotencyKey().startsWith("rule:"))) {
-                return Optional.of("You took it up in its task");
-            }
-            return all.stream().max(Comparator.comparing(AgentTurn::createdAt)).flatMap(AgentTurn::developmentResult).filter(DevelopmentResultReport::asks)
-                    .map(_ -> "Its task waits for your answer");
+            return task.defaults().developmentAutomation().filter(DevelopmentAutomation::reviewFix).isPresent()
+                    ? Optional.of("Its task answers reviewers itself") : takenUp(task, commented);
         });
     }
 
+    /** Why the agent is not to mend the pull request, as far as stored data tells. */
+    public Optional<String> cannotMend(String workspaceId, PullRequest pr, Instant seen)
+    {
+        if (pr.headPushedAt() != null && pr.headPushedAt().isAfter(seen)) {
+            return Optional.of("The branch changed since");
+        }
+        return pullRequestTasks.find(workspaceId, pr.repo(), pr.number()).filter(task -> task.state() == TaskState.OPEN).flatMap(task -> {
+            // Held work cannot wait in the task's queue, and what is at work there most likely ends in a push, which runs the checks anew.
+            if (turnStore.findActive(task.id()).isPresent()) {
+                return Optional.of("Its task is at work");
+            }
+            return answers.waiting(task.id()).stream().anyMatch(row -> row.chore().isPresent()) ? Optional.of("Its fix waits for you") : takenUp(task, seen);
+        });
+    }
+
+    /** Whether the user deals with the task themself since then, or has to first. */
+    private Optional<String> takenUp(AgentTask task, Instant since)
+    {
+        List<AgentTurn> all = turnStore.list(task.id());
+        if (all.stream().anyMatch(turn -> turn.createdAt().isAfter(since) && TaskTurnWords.attended(turn) && !turn.idempotencyKey().startsWith("rule:"))) {
+            return Optional.of("You took it up in its task");
+        }
+        return all.stream().max(Comparator.comparing(AgentTurn::createdAt)).flatMap(AgentTurn::developmentResult).filter(DevelopmentResultReport::asks)
+                .map(_ -> "Its task waits for your answer");
+    }
+
     /**
-     * What an agent was given to answer.
+     * What an agent was given to do.
      *
-     * @param commentId the newest comment, whose answer tells what the user made of the work
-     * @param comments how many there are and by whom, such as "3 comments by kenji-mori"
+     * @param commentId the newest comment, or what stands for the chore, by which it is known what the user made of the work
+     * @param what it in words, such as "3 comments by kenji-mori" or "its failing checks"
      */
-    public record Given(TaskId task, long commentId, String comments)
+    public record Given(TaskId task, long commentId, String what)
     {
         public Given
         {
             requireNonNull(task, "task is null");
-            checkText(comments, "comments");
+            checkText(what, "what");
         }
     }
 
@@ -217,21 +242,50 @@ public class ReviewAnswers
         if (threads.isEmpty()) {
             return Start.not("Nobody who can push to the repository asked for it");
         }
+        return begin(workspaceId, pr, task -> {
+            List<ReviewThreadItem> asked = withUnfinished(task, pr, threads);
+            answers.prepare(task, pr, asked, rule);
+            return new Given(task.id(), threads.getFirst().latestCommentId(), comments(asked));
+        });
+    }
+
+    /**
+     * Has the pull request's own task mend what keeps it from merging, in the words of the rule that starts it. What it makes joins the
+     * answers that wait, so that one click sends both.
+     *
+     * @param seen when the chore was seen
+     * @param sends the rule, where the user handed it the push too; it then goes out by itself once its tests pass
+     */
+    public Start mend(String workspaceId, PullRequest pr, Chore chore, Instant seen, String rule, Optional<RuleAuthorization> sends)
+    {
+        return begin(workspaceId, pr, task -> {
+            DevelopmentPublicationRoute route = git.route(task.taskWorktree().orElseThrow());
+            String base = route.sourceRemote() + "/" + route.baseBranch();
+            String conflict = "it onto " + base + ", which is fetched already, and solve the conflicts so that what both sides changed stays";
+            String what = switch (chore) {
+                case FAILING_CHECKS -> "The checks failed on its last push. Find out why with read_pull_request_ci and fix the cause. Where a test fails, decide which of the "
+                        + "two is wrong, the code or the test, and fix that one. Run the tests that cover it."
+                        + (Boolean.FALSE.equals(pr.mergeable()) ? " It also conflicts with its base branch, so first rebase " + conflict + "." : "");
+                case CONFLICT -> "It conflicts with its base branch. Rebase " + conflict + ". Then run the tests that cover the files in conflict.";
+            };
+            answers.mend(task, pr, chore, seen, what, rule, sends.map(by -> new HeldAnswers.Sender(by.ruleId(), by.ruleVersion())));
+            return new Given(task.id(), seen.getEpochSecond(), chore == Chore.CONFLICT ? "its conflict with " + route.baseBranch() : "its failing checks");
+        });
+    }
+
+    /** Gives the pull request's own task work, once its checkout stands on the pull request's newest commit or on what already waits. */
+    private Start begin(String workspaceId, PullRequest pr, Function<AgentTask, Given> ask)
+    {
         AgentTask task = pullRequestTasks.assign(workspaceId, pr.repo(), pr.number());
         return withLock(operations.get(task.id()), () -> {
             if (waiting(task.id())) {
-                // What the last round finished is saved, or sent as the user approved, before these comments join it.
+                // What the last round finished is saved, or sent as the user approved, before the new work joins it.
                 checkOne(task.id());
             }
             String head = pullRequestTasks.fetchHead(workspaceId, pr.repo(), pr.number());
             AtomicReference<Optional<String>> kept = new AtomicReference<>(Optional.empty());
             turns.synchronizeWorktree(task.id(), tasks.require(task.id()).version(), found -> kept.set(takeOn(found, head)));
-            if (kept.get().isPresent()) {
-                return Start.not(kept.get().orElseThrow());
-            }
-            List<ReviewThreadItem> asked = withUnfinished(tasks.require(task.id()), pr, threads);
-            answers.prepare(tasks.require(task.id()), pr, asked, rule);
-            return new Start(Optional.of(new Given(task.id(), threads.getFirst().latestCommentId(), comments(asked))), Optional.empty());
+            return kept.get().map(Start::not).orElseGet(() -> new Start(Optional.of(ask.apply(tasks.require(task.id()))), Optional.empty()));
         });
     }
 
@@ -261,11 +315,9 @@ public class ReviewAnswers
     private Optional<String> takeOn(AgentTask task, String head)
     {
         TaskWorktree worktree = task.taskWorktree().orElseThrow();
-        return git.catchUp(worktree, head).or(() -> {
-            // Commits the user has not pushed stay theirs to push; those of answers that wait go out with them.
-            Set<String> known = Stream.concat(Stream.of(head), answers.waiting(task.id()).stream().flatMap(row -> row.head().stream())).collect(toImmutableSet());
-            return git.committedHead(worktree).filter(known::contains).isPresent() ? Optional.empty() : Optional.of("Its task has commits you have not pushed");
-        });
+        // Commits the user has not pushed stay theirs to push; those of held work go out with the next click.
+        return git.catchUp(worktree, head).or(() -> git.committedHead(worktree).filter(commit -> commit.equals(head) || answers.goesOn(task.id(), commit)).isPresent()
+                ? Optional.empty() : Optional.of("Its task has commits you have not pushed"));
     }
 
     /** What the user made of the round that answered a comment, which one click sends, or what settled it without them; empty while any of it waits. */
@@ -282,7 +334,7 @@ public class ReviewAnswers
 
     private boolean changed(TaskId taskId, ReviewFixReply row)
     {
-        return HeldAnswers.changed(row) || row.reply().filter(written(taskId, row.commentId())::contains).isEmpty();
+        return HeldAnswers.changed(row) || row.chore().isEmpty() && row.reply().filter(written(taskId, row.commentId())::contains).isEmpty();
     }
 
     /**
@@ -299,7 +351,7 @@ public class ReviewAnswers
         /** Whether the user read it and chose not to send it. */
         public boolean declined()
         {
-            return reason.filter(NOT_SENT::equals).isPresent();
+            return reason.filter(HeldAnswers.NOT_SENT::equals).isPresent();
         }
     }
 
@@ -330,32 +382,62 @@ public class ReviewAnswers
         return pr.headPushedAt() != null && pr.headPushedAt().isAfter(commented) || answers.settled(pr, commentId);
     }
 
-    /** What the answers of a task ask the user now. */
-    public record Asking(State state, int answers, int decisions, Instant since) {}
+    /**
+     * What waits for the user in a task.
+     *
+     * @param chore what was mended beside the answers
+     */
+    public record Asking(State state, int answers, int decisions, Optional<Chore> chore, Instant since)
+    {
+        public Asking
+        {
+            requireNonNull(state, "state is null");
+            requireNonNull(chore, "chore is null");
+            requireNonNull(since, "since is null");
+        }
+    }
 
-    /** By task, what its answers ask the user; nothing while the agent works on all of them, or once the user stopped it. */
+    /** By task, what waits for the user; nothing while the agent works on all of it, or once the user stopped it. */
     public Map<String, Asking> asking()
     {
         return rounds().filter(round -> !round.standing().quiet()).collect(toImmutableMap(round -> round.task().id().toString(), round -> {
             Standing standing = round.standing();
             List<ReviewFixReply> shown = standing.state() == State.READY ? ready(round.rows()) : round.rows();
             long decisions = replies(round.task().id(), shown).values().stream().filter(reply -> reply.decision().isPresent()).count();
-            return new Asking(standing.state(), shown.size(), (int) decisions, standing.since());
+            return new Asking(standing.state(), (int) shown.stream().filter(row -> row.chore().isEmpty()).count(), (int) decisions, chore(shown), standing.since());
         }));
     }
 
+    private static Optional<Chore> chore(List<ReviewFixReply> rows)
+    {
+        return rows.stream().flatMap(row -> row.chore().stream()).findFirst();
+    }
+
     /**
-     * An agent that answers a pull request's comments, or that the user stopped, before there is anything to ask them.
+     * An agent at work for a pull request, or that the user stopped, before there is anything to ask them.
      *
-     * @param comments how many comments by whom, such as "3 comments by kenji-mori"
+     * @param comments how many comments it answers and by whom, such as "3 comments by kenji-mori"
+     * @param chore what it mends
      * @param sending whether everything goes out once it is done, as the user approved
      */
-    public record Working(AgentTask task, PullRequest pr, String comments, boolean stopped, boolean sending, Instant since) {}
+    public record Working(AgentTask task, PullRequest pr, Optional<String> comments, Optional<Chore> chore, boolean stopped, boolean sending, Instant since)
+    {
+        public Working
+        {
+            requireNonNull(task, "task is null");
+            requireNonNull(pr, "pr is null");
+            requireNonNull(comments, "comments is null");
+            requireNonNull(chore, "chore is null");
+            requireNonNull(since, "since is null");
+        }
+    }
 
     public List<Working> working()
     {
         return rounds().filter(round -> round.standing().quiet()).flatMap(round -> pullRequest(round.task()).map(pr -> new Working(round.task(), pr,
-                        comments(ImmutableList.copyOf(answers.comments(pr, round.rows()).values())), round.standing().state() == State.STOPPED,
+                        Optional.of(round.rows()).filter(rows -> rows.stream().anyMatch(row -> row.chore().isEmpty()))
+                                .map(rows -> comments(ImmutableList.copyOf(answers.comments(pr, rows).values()))),
+                        chore(round.rows()), round.standing().state() == State.STOPPED,
                         round.rows().stream().anyMatch(row -> row.postAt().isPresent()), round.standing().since())).stream())
                 .sorted(Comparator.comparing(Working::since)).collect(toImmutableList());
     }
@@ -392,34 +474,66 @@ public class ReviewAnswers
                 .collect(toImmutableList()));
         return new AnswersView(task.id().toString(), task.workspaceId().orElseThrow(), pr.repo(), pr.number(), pr.htmlUrl(), standing.state(), standing.since(),
                 rows.stream().anyMatch(row -> row.postAt().isPresent()), head,
-                sending.commits(),
+                sending.commits(), sending.onto(),
                 files.stream().mapToInt(GitBrowseService.DiffFile::additions).sum(), files.stream().mapToInt(GitBrowseService.DiffFile::deletions).sum(),
                 tested.flatMap(DevelopmentResultReport::tests),
                 standing.problem().or(() -> tested.filter(report -> !passed(report)).flatMap(DevelopmentResultReport::message)),
                 Optional.ofNullable(pushed.get(task.id())).map(Pushed::moved),
-                rows.stream().map(row -> answer(row, Optional.ofNullable(comments.get(row.commentId())), Optional.ofNullable(written.get(row.commentId())),
-                        Optional.ofNullable(changes.byComment().get(row.commentId())))).collect(toImmutableList()),
+                rows.stream().flatMap(row -> row.chore().map(chore -> new AnswersView.Fix(row.commentId(), chore, row.head().isPresent(), row.reply())).stream()).findFirst(),
+                rows.stream().filter(row -> row.chore().isEmpty()).map(row -> answer(row, Optional.ofNullable(comments.get(row.commentId())),
+                        Optional.ofNullable(written.get(row.commentId())), Optional.ofNullable(changes.byComment().get(row.commentId())))).collect(toImmutableList()),
                 changes.others());
     }
 
-    /** What a click pushes, which two commits settle for good. */
-    private record Sending(int commits, List<GitBrowseService.DiffFile> files)
+    /**
+     * What a click pushes, which two commits settle for good.
+     *
+     * @param onto the base branch the commits were moved onto, so that they take the place of those on the pull request
+     */
+    private record Sending(int commits, Optional<String> onto, List<GitBrowseService.DiffFile> files)
     {
-        private static final Sending NOTHING = new Sending(0, ImmutableList.of());
+        private static final Sending NOTHING = new Sending(0, Optional.empty(), ImmutableList.of());
     }
 
     private Sending sending(TaskWorktree worktree, String on, String commit)
     {
         // What the pull request already has is not sent again, and a commit someone just pushed is not here before the next look.
-        if (on.equals(commit) || !git.branchHeld(worktree, on) || !git.isAncestor(worktree, on, commit)) {
+        if (on.equals(commit) || !git.branchHeld(worktree, on) || git.isAncestor(worktree, commit, on)) {
             return Sending.NOTHING;
         }
         String range = on + ".." + commit;
         return Optional.ofNullable(sendings.getIfPresent(range)).orElseGet(() -> {
-            Sending read = new Sending(git.commitsBetween(worktree, on, commit), browse.diff(worktree.canonicalWorktree(), on, commit));
+            Sending read = git.isAncestor(worktree, on, commit)
+                    ? new Sending(git.commitsBetween(worktree, on, commit), Optional.empty(), browse.diff(worktree.canonicalWorktree(), on, commit)) : moved(worktree, on, commit);
             sendings.put(range, read);
             return read;
         });
+    }
+
+    /**
+     * What a branch that was moved onto a newer base sends: all its commits, and the files the pull request changes in another way than
+     * before, which are the ones where a conflict was solved. What the base branch brought is not the pull request's.
+     */
+    private Sending moved(TaskWorktree worktree, String on, String commit)
+    {
+        DevelopmentPublicationRoute route = git.route(worktree);
+        String base = git.forkPoint(worktree, route, commit);
+        Map<String, String> before = browse.diff(worktree.canonicalWorktree(), git.forkPoint(worktree, route, on), on).stream()
+                .collect(toImmutableMap(GitBrowseService.DiffFile::path, ReviewAnswers::changedLines, (first, _) -> first));
+        List<GitBrowseService.DiffFile> after = browse.diff(worktree.canonicalWorktree(), base, commit);
+        Set<String> left = after.stream().map(GitBrowseService.DiffFile::path).collect(toImmutableSet());
+        return new Sending(git.commitsBetween(worktree, base, commit), Optional.of(route.baseBranch()), Stream.concat(
+                after.stream().filter(file -> !changedLines(file).equals(before.get(file.path()))),
+                // One the pull request no longer changes shows without lines.
+                before.keySet().stream().filter(not(left::contains)).map(path -> new GitBrowseService.DiffFile(path, "modified", 0, 0, Optional.empty())))
+                .collect(toImmutableList()));
+    }
+
+    /** What a file's patch adds and takes away, without where; the counts stand in for the lines of one too large to have a patch. */
+    private static String changedLines(GitBrowseService.DiffFile file)
+    {
+        return file.additions() + " " + file.deletions() + file.patch().orElse("").lines().filter(line -> line.startsWith("+") || line.startsWith("-"))
+                .collect(joining("\n", "\n", ""));
     }
 
     private static Answer answer(ReviewFixReply row, Optional<ReviewThreadItem> comment, Optional<ReviewThreadReply> written, Optional<AnswersView.Change> change)
@@ -496,15 +610,15 @@ public class ReviewAnswers
                 .collect(toImmutableMap(ReviewThreadReply::commentId, reply -> reply, (newest, _) -> newest));
     }
 
-    /** The report that says how the tests of the change ended: that of the round that failed, else of the newest answers with a change, since others ran none. */
+    /** The report that says how the tests of the change ended: that of the round that failed, else of the newest round with a change, since others ran none. */
     private Optional<DevelopmentResultReport> tested(TaskId taskId, List<ReviewFixReply> rows, State state)
     {
         if (state == State.FAILED) {
             return reports(taskId).findFirst();
         }
-        Set<Long> ids = rows.stream().map(ReviewFixReply::commentId).collect(toImmutableSet());
-        return reports(taskId).filter(report -> report.readyForDelivery() && report.tests().isPresent()
-                && report.reviewReplies().stream().anyMatch(reply -> ids.contains(reply.commentId()))).findFirst();
+        return rows.stream().map(ReviewFixReply::requestKey).distinct().flatMap(key -> turnStore.findByIdempotencyKey(taskId, key).stream())
+                .sorted(Comparator.comparing(AgentTurn::createdAt).reversed()).flatMap(turn -> turn.developmentResult().stream())
+                .filter(report -> report.readyForDelivery() && report.tests().isPresent()).findFirst();
     }
 
     private static boolean passed(DevelopmentResultReport report)
@@ -584,6 +698,9 @@ public class ReviewAnswers
     private Sent deliver(AgentTask task, PullRequest pr, String head, Map<Long, String> replies)
     {
         TaskWorktree worktree = task.taskWorktree().orElseThrow();
+        if (git.unfinished(worktree).isPresent()) {
+            throw new AgentConflictException("The agent is just moving the branch. Nothing was sent; try again once it is done");
+        }
         DevelopmentPublicationRoute route = git.route(worktree);
         Optional<String> remote = git.inspectPublication(worktree, route).remoteHeadSha();
         int commits = 0;
@@ -592,7 +709,7 @@ public class ReviewAnswers
             String on = remote.filter(found -> git.branchHeld(worktree, found))
                     .orElseThrow(() -> new AgentConflictException("Someone pushed to this branch a moment ago. Nothing was sent; look at it again in a minute"));
             if (!git.isAncestor(worktree, head, on)) {
-                commits = git.commitsBetween(worktree, on, head);
+                commits = sending(worktree, on, head).commits();
                 git.pushDevelopmentHead(worktree, route, head, remote);
                 checkState(git.inspectPublication(worktree, route).remoteHeadSha().filter(head::equals).isPresent(),
                         "GitHub did not confirm the push, so no reply was posted; look at the pull request");
@@ -638,7 +755,7 @@ public class ReviewAnswers
     /** Sends nothing; the commits stay in the task. */
     public void keep(AgentTask task)
     {
-        withLock(operations.get(task.id()), () -> leave(task.id(), NOT_SENT));
+        withLock(operations.get(task.id()), () -> leave(task.id(), HeldAnswers.NOT_SENT));
     }
 
     /** Stops the agent and keeps its comments, so the user can start it again. */
@@ -713,13 +830,13 @@ public class ReviewAnswers
         }
         answers.waiting(id).stream().filter(row -> row.head().isEmpty()).map(ReviewFixReply::requestKey).distinct()
                 .flatMap(key -> turnStore.findByIdempotencyKey(id, key).stream()).filter(turn -> turn.state().terminal())
-                .forEach(turn -> answers.ended(turn, git.committedHead(task.taskWorktree().orElseThrow())));
+                .forEach(turn -> answers.ended(turn, git.committedHead(task.taskWorktree().orElseThrow()), pullRequestHead(pr)));
         List<ReviewFixReply> ready = ready(answers.waiting(id));
         if (ready.stream().noneMatch(row -> row.postAt().isPresent())) {
             return;
         }
-        // They approved the replies they read, to go out once the tests of the change pass. With anything else in it, they look first.
-        if (!ready.stream().allMatch(row -> row.postAt().isPresent()) || tested(id, ready, State.READY).filter(ReviewAnswers::passed).isEmpty()) {
+        // They approved what they read, to go out once the tests of the change pass. With anything else in it, they look first.
+        if (!ready.stream().allMatch(this::approved) || tested(id, ready, State.READY).filter(ReviewAnswers::passed).isEmpty()) {
             answers.askUser(id);
             return;
         }
@@ -730,6 +847,12 @@ public class ReviewAnswers
             log.warn("The approved answers of task {} could not be sent, so the user is asked again", id, failure);
             answers.askUser(id);
         }
+    }
+
+    /** Whether it may go out by itself: the user approved it, or handed that to the rule that asked for it, which still stands as they left it. */
+    private boolean approved(ReviewFixReply row)
+    {
+        return row.postAt().isPresent() && HeldAnswers.sender(row).map(rule -> rules.authorization(rule.ruleId(), rule.version()).isPresent()).orElse(true);
     }
 
     /**
@@ -754,9 +877,10 @@ public class ReviewAnswers
             pushed.put(task.id(), new Pushed(now, new Moved(newer.own() || newer.onlyBase() ? Optional.empty() : Optional.of(newer.author()), newer.commits())));
             return false;
         }
-        // The user's own later work in the task may have replaced the commit the answers stand on.
-        Optional<String> stands = ready(answers.waiting(task.id())).stream().findFirst().flatMap(ReviewFixReply::head);
-        if (stands.filter(commit -> !git.holds(worktree, commit)).isPresent()) {
+        // The user's own later work in the task may have replaced the commit the answers stand on. So may a round that is not saved yet, whose
+        // new commit takes its place.
+        List<ReviewFixReply> rows = answers.waiting(task.id());
+        if (rows.stream().allMatch(row -> row.head().isPresent()) && rows.stream().findFirst().flatMap(ReviewFixReply::head).filter(on -> !git.holds(worktree, on)).isPresent()) {
             pushed.put(task.id(), new Pushed("", new Moved(Optional.empty(), 0)));
         }
         else {

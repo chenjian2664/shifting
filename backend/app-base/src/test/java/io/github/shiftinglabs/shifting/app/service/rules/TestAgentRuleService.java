@@ -60,7 +60,7 @@ class TestAgentRuleService
         AgentRuleService rules = service(SAVED);
         AgentRuleView draft = rules.add(NETWORK_PERMISSION).getFirst();
         assertThat(rules.authorization(draft.id(), draft.version())).isEmpty();
-        AgentRuleView on = rules.turnOn(draft.id(), draft.version()).getFirst();
+        AgentRuleView on = rules.turnOn(draft.id(), RuleAsk.Step.TURN_ON, draft.version()).getFirst();
         assertThat(on.acts()).isTrue();
         assertThat(on.version()).isEqualTo(draft.version() + 1);
         assertThat(service(LATER).authorization(on.id(), on.version())).hasValueSatisfying(authorization -> {
@@ -68,7 +68,7 @@ class TestAgentRuleService
             assertThat(authorization.ruleName()).isEqualTo(on.rule().name());
             assertThat(authorization.ruleVersion()).isEqualTo(on.version());
         });
-        assertThatThrownBy(() -> rules.turnOn(draft.id(), draft.version())).hasMessageContaining("rule changed");
+        assertThatThrownBy(() -> rules.turnOn(draft.id(), RuleAsk.Step.TURN_ON, draft.version())).hasMessageContaining("rule changed");
 
         // Removed it does nothing, and Undo gives it back as it was.
         rules.remove(on.id());
@@ -93,7 +93,7 @@ class TestAgentRuleService
         ProviderApprovalScope network = new ProviderApprovalScope(ProviderApprovalScope.Operation.NETWORK_ACCESS, ImmutableList.of("api.github.com"), Optional.empty());
         byHand(draft.id(), 0, 12, AGREED);
         assertThat(rules.authorizePermission(network, "acme/warehouse")).isEmpty();
-        rules.turnOn(draft.id(), draft.version());
+        rules.turnOn(draft.id(), RuleAsk.Step.TURN_ON, draft.version());
         assertThat(rules.authorizePermission(network, "acme/warehouse")).isPresent();
         assertThat(rules.authorizePermission(network, "acme/other")).isEmpty();
         assertThat(rules.authorizePermission(new ProviderApprovalScope(ProviderApprovalScope.Operation.NETWORK_ACCESS,
@@ -153,7 +153,7 @@ class TestAgentRuleService
         runs.save(RuleRun.observed(RERUN_CHECKS, "pr:7:" + AgentRuleService.failedPush(pr), "acme/warehouse#7", "Change", SAVED));
         assertThat(rules.rerun(pr)).isEmpty();
 
-        AgentRuleView on = view(rules.turnOn(RERUN_CHECKS, 0), RERUN_CHECKS);
+        AgentRuleView on = view(rules.turnOn(RERUN_CHECKS, RuleAsk.Step.TURN_ON, 0), RERUN_CHECKS);
         assertThat(rules.rerun(pr)).isEmpty();
         RuleRun taken = RuleRun.automatic(rules.authorization(on.id(), on.version()).orElseThrow(), AgentRuleService.rerunKey(pr, on.version()), "acme/warehouse#7",
                 "Change", SAVED);
@@ -177,7 +177,7 @@ class TestAgentRuleService
         rules.watch(ANSWER_REVIEWERS);
         AgentRuleView watching = view(service(LATER).list(), ANSWER_REVIEWERS);
         assertThat(watching.on()).isFalse();
-        AgentRuleView preparing = view(rules.turnOn(ANSWER_REVIEWERS, watching.version()), ANSWER_REVIEWERS);
+        AgentRuleView preparing = view(rules.turnOn(ANSWER_REVIEWERS, RuleAsk.Step.TURN_ON, watching.version()), ANSWER_REVIEWERS);
         assertThat(preparing.on()).isTrue();
         assertThat(preparing.acts()).isFalse();
     }
@@ -223,11 +223,31 @@ class TestAgentRuleService
     }
 
     @Test
+    void aFixRuleThatWasOnBeforeItCouldPushGoesOnWaitingForTheUsersClick()
+            throws Exception
+    {
+        String shipped = BuiltInRules.current(ImmutableList.of(), SAVED).stream().filter(rule -> rule.id().equals(HAND_OFF_CHORES)).findFirst().orElseThrow().text();
+        store.put("agent.rules", """
+                [{"id":"%s","text":%s,"mode":"AUTO","paused":false,"recordSince":"2026-11-03T08:00:00Z","keptObserving":null,"version":3}]
+                """.formatted(HAND_OFF_CHORES, mapper.writeValueAsString(shipped)));
+        AgentRuleService rules = service(LATER);
+        assertThat(view(rules.list(), HAND_OFF_CHORES).mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+        assertThat(rules.authorization(HAND_OFF_CHORES, 3)).isEmpty();
+
+        // Once the user hands it the push too, that stays, and an Undo brings it back as far as it went.
+        rules.turnOn(HAND_OFF_CHORES, RuleAsk.Step.PUSH, 3);
+        assertThat(service(LATER).authorization(HAND_OFF_CHORES, 4)).isPresent();
+        rules.watch(HAND_OFF_CHORES);
+        rules.turnOn(HAND_OFF_CHORES, RuleAsk.Step.PUSH, 5);
+        assertThat(service(LATER).authorization(HAND_OFF_CHORES, 6)).isPresent();
+    }
+
+    @Test
     void aChangedHeaderStartsANewRecordThatOnlyWatches()
     {
         AgentRuleService rules = service(SAVED);
         AgentRuleView rule = rules.add(STORAGE_REVIEW.replace("pull-request-updated", "review-requested")).getFirst();
-        assertThat(rules.turnOn(rule.id(), rule.version()).getFirst().mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+        assertThat(rules.turnOn(rule.id(), RuleAsk.Step.TURN_ON, rule.version()).getFirst().mode()).isEqualTo(AgentRule.Mode.SUGGEST);
 
         AgentRuleView narrowed = service(LATER).update(rule.id(), STORAGE_REVIEW.replace("pull-request-updated", "review-requested").replace(", docs/storage.md", "")).getFirst();
         assertThat(narrowed.on()).isFalse();
@@ -249,7 +269,8 @@ class TestAgentRuleService
                 """).getFirst();
 
         assertThat(backport.able()).isFalse();
-        assertThatThrownBy(() -> rules.turnOn(backport.id(), backport.version())).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cannot do this rule's job");
+        assertThatThrownBy(() -> rules.turnOn(backport.id(), RuleAsk.Step.TURN_ON, backport.version()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cannot do this rule's job");
         assertThatThrownBy(() -> rules.add(STORAGE_REVIEW.replace("does: review", "does: merge")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not merge");
         assertThatThrownBy(() -> rules.update(backport.id(), "not a rule")).isInstanceOf(IllegalArgumentException.class);
@@ -298,7 +319,7 @@ class TestAgentRuleService
         byHand(MERGE_WHEN_READY, 4, 1, AGREED);
         assertThat(rules.asks()).extracting(ask -> ask.rule().id()).containsExactly(MERGE_WHEN_READY, PREPARE_REVIEWS);
 
-        AgentRuleView merge = view(rules.turnOn(MERGE_WHEN_READY, rules.asks().getFirst().rule().version()), MERGE_WHEN_READY);
+        AgentRuleView merge = view(rules.turnOn(MERGE_WHEN_READY, RuleAsk.Step.TURN_ON, rules.asks().getFirst().rule().version()), MERGE_WHEN_READY);
         assertThat(merge.acts()).isTrue();
         assertThat(merge.inRow()).isZero();
         // One question a day, whichever rule the last one was about.
@@ -341,13 +362,62 @@ class TestAgentRuleService
     }
 
     @Test
+    void asksToPushFixesByItselfOnceTenInARowWentOutAsTheyWere()
+    {
+        // The rules began two days before what follows.
+        service(SAVED).list();
+        AgentRuleService rules = service(SAVED.plusSeconds(1));
+        AgentRuleView on = view(rules.turnOn(HAND_OFF_CHORES, RuleAsk.Step.TURN_ON, 0), HAND_OFF_CHORES);
+        assertThat(on.mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+
+        prepared(HAND_OFF_CHORES, 10, 1, DISAGREED);
+        prepared(HAND_OFF_CHORES, 11, 9, AGREED);
+        // What nobody could use, and what the user did by hand, say nothing about its fixes. Answers always wait for a click.
+        runs.save(RuleRun.suggested(HAND_OFF_CHORES, "pr:90:chore:conflict:0", "acme/warehouse#90", "Change 90", SAVED.plusSeconds(30)).skip("The branch changed since"));
+        byHand(HAND_OFF_CHORES, 40, 5, AGREED);
+        prepared(ANSWER_REVIEWERS, 10, 10, AGREED);
+        AgentRuleService later = service(LATER);
+        assertThat(view(later.list(), HAND_OFF_CHORES).inRow()).isEqualTo(9);
+        assertThat(later.asks()).isEmpty();
+
+        prepared(HAND_OFF_CHORES, 20, 1, AGREED);
+        assertThat(later.asks()).singleElement().satisfies(ask -> {
+            assertThat(ask.rule().id()).isEqualTo(HAND_OFF_CHORES);
+            assertThat(ask.step()).isEqualTo(RuleAsk.Step.PUSH);
+            assertThat(ask.cases()).hasSize(10);
+        });
+        AgentRuleView pushes = view(later.turnOn(HAND_OFF_CHORES, RuleAsk.Step.PUSH, on.version()), HAND_OFF_CHORES);
+        assertThat(pushes.acts()).isTrue();
+        assertThat(later.authorization(HAND_OFF_CHORES, pushes.version())).isPresent();
+        assertThatThrownBy(() -> later.turnOn(ANSWER_REVIEWERS, RuleAsk.Step.PUSH, 0)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("nothing to push");
+    }
+
+    @Test
+    void twoNotNowsLeaveARulePreparingFixesAndEndTheQuestions()
+    {
+        // The rules began two days before what follows.
+        service(SAVED).list();
+        service(SAVED.plusSeconds(1)).turnOn(HAND_OFF_CHORES, RuleAsk.Step.TURN_ON, 0);
+        prepared(HAND_OFF_CHORES, 10, 10, AGREED);
+        assertThat(view(service(SAVED.plusSeconds(60)).notNow(HAND_OFF_CHORES), HAND_OFF_CHORES).mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+        prepared(HAND_OFF_CHORES, 100, 10, AGREED);
+        assertThat(service(LATER).asks()).extracting(RuleAsk::step).containsExactly(RuleAsk.Step.PUSH);
+
+        AgentRuleView kept = view(service(LATER).notNow(HAND_OFF_CHORES), HAND_OFF_CHORES);
+        assertThat(kept.mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+        assertThat(kept.removed()).isFalse();
+        prepared(HAND_OFF_CHORES, (int) Duration.ofDays(3).toSeconds(), 10, AGREED);
+        assertThat(service(LATER.plus(Duration.ofDays(5))).asks()).isEmpty();
+    }
+
+    @Test
     void turningARuleOffCountsFromZeroAndItsWorkIsCountedByTheWeek()
     {
         // The rules began two days before what follows.
         service(SAVED).list();
         AgentRuleService rules = service(LATER);
         byHand(PREPARE_REVIEWS, 0, 10, AGREED);
-        rules.turnOn(PREPARE_REVIEWS, 0);
+        rules.turnOn(PREPARE_REVIEWS, RuleAsk.Step.TURN_ON, 0);
         runs.save(RuleRun.suggested(PREPARE_REVIEWS, "pr:30:requested:0", "acme/warehouse#30", "Change 30", LATER.plusSeconds(60)).started("review:review-1"));
         runs.save(RuleRun.suggested(PREPARE_REVIEWS, "pr:31:requested:0", "acme/warehouse#31", "Change 31", LATER.plusSeconds(120)).skip("Daily limit"));
         assertThat(view(service(LATER.plus(Duration.ofDays(1))).list(), PREPARE_REVIEWS).lately()).isEqualTo(1);
@@ -409,6 +479,15 @@ class TestAgentRuleService
     {
         for (int second = fromSecond + 1; second <= fromSecond + count; second++) {
             runs.save(RuleRun.observed(id, "pr:" + second + ":head:1", "acme/warehouse#" + second, "Change " + second, SAVED.plusSeconds(second)).decide(verdict));
+        }
+    }
+
+    /** Saves {@code count} times the user used or did not use what the rule prepared, a second apart, from {@code fromSecond} seconds after the rules began. */
+    private void prepared(String id, int fromSecond, int count, RuleRun.Verdict verdict)
+    {
+        for (int second = fromSecond; second < fromSecond + count; second++) {
+            runs.save(RuleRun.suggested(id, "pr:" + second + ":chore:failing:0", "acme/warehouse#" + second, "Change " + second, SAVED.plusSeconds(second))
+                    .started("fix:task:" + second).decide(verdict));
         }
     }
 

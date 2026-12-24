@@ -93,7 +93,7 @@ class TestFoundRules
         merges("acme/warehouse", AGREED, 2);
 
         AgentRuleView asked = rules.asks().getFirst().rule();
-        AgentRuleView on = view(rules.turnOn(asked.id(), asked.version()), asked.id());
+        AgentRuleView on = view(rules.turnOn(asked.id(), RuleAsk.Step.TURN_ON, asked.version()), asked.id());
         assertThat(on.acts()).isTrue();
         assertThat(on.found()).isTrue();
         assertThat(on.version()).isEqualTo(1);
@@ -158,9 +158,9 @@ class TestFoundRules
         merges("acme/tools", AGREED, 3);
         merges("acme/website", DISAGREED, 1);
         String tools = found(rules).stream().map(AgentRuleView::id).filter(id -> !id.equals(warehouse)).findFirst().orElseThrow();
-        assertThat(view(rules.turnOn(tools, 0), tools).on()).isTrue();
+        assertThat(view(rules.turnOn(tools, RuleAsk.Step.TURN_ON, 0), tools).on()).isTrue();
 
-        assertThat(found(rules.turnOn(MERGE_WHEN_READY, 0))).extracting(AgentRuleView::id).containsExactly(tools);
+        assertThat(found(rules.turnOn(MERGE_WHEN_READY, RuleAsk.Step.TURN_ON, 0))).extracting(AgentRuleView::id).containsExactly(tools);
         assertThat(rules.kept()).extracting(AgentRuleView::id).doesNotContain(warehouse);
         assertThat(found(rules.remove(MERGE_WHEN_READY))).extracting(AgentRuleView::id).containsExactly(tools);
         // Watching again, the wider rule has its closer ones back.

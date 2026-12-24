@@ -156,7 +156,7 @@ it('alerts answers to reviewers when they are ready, and again when they changed
   const ready = notice('answers:task-1:READY:1', 'APPROVAL');
   store.update([ready], now);
   expect(store.snapshot(false).popupIds).toEqual([ready.id]);
-  expect([noticeLabel(ready), noticeAction(ready), noticeLabel({ ...ready, id: 'answers:task-1:MOVED:2' })]).toEqual(['Answers ready', 'Review', 'Answers not ready']);
+  expect([noticeLabel(ready), noticeAction(ready), noticeLabel({ ...ready, id: 'answers:task-1:MOVED:2' })]).toEqual(['Ready to send', 'Review', 'Not ready']);
   store.update([{ ...ready, id: 'answers:task-1:MOVED:2' }], now + 5_000);
   expect(store.snapshot(false).popupIds).toEqual(['answers:task-1:MOVED:2']);
 });

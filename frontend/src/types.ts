@@ -1003,7 +1003,7 @@ export type HeldReviewReplyDto = {
   postAt: string;
 };
 
-/** The answers to a pull request's reviewers that an agent prepared on this Mac, as their card draws them. Nothing is sent before the user clicks. */
+/** What an agent prepared for a pull request on this Mac, as its card draws it: answers to its reviewers, a fix, or both. Nothing is sent before the user clicks. */
 export type ReviewAnswersDto = {
   taskId: string;
   workspaceId: string;
@@ -1016,6 +1016,8 @@ export type ReviewAnswersDto = {
   /** The commit a click sends with every ready answer; null while none is ready. */
   head: string | null;
   commits: number;
+  /** The base branch those commits were moved onto, so that they take the place of the pull request's own; null for commits on top of them. */
+  onto: string | null;
   additions: number;
   deletions: number;
   /** How the tests of the change ended, as the agent ran them here; null when it said nothing of them. */
@@ -1024,9 +1026,19 @@ export type ReviewAnswersDto = {
   problem: string | null;
   /** What someone else pushed meanwhile; `by` is null when it only brought the base branch in, or came from this Mac. */
   moved: { by: string | null; commits: number } | null;
+  fix: AnswerFixDto | null;
   answers: ReviewAnswerDto[];
   /** What a click sends besides the changes the answers show, such as their tests. */
   otherFiles: AnswerChangeDto[];
+};
+
+/** What keeps a pull request of the user's from merging, which an agent can mend. */
+export type PullChore = 'FAILING_CHECKS' | 'CONFLICT';
+/** What the agent mended, which no comment asked for; the code it changed is among the other files. Its id names it where a comment's id names an answer. */
+export type AnswerFixDto = {
+  id: number; chore: PullChore; /** A click pushes it; the agent still works on one that is not. */ ready: boolean;
+  /** What was wrong and what it changed, in the agent's own words. */
+  said: string | null;
 };
 
 export type ReviewAnswerDto = {
@@ -2049,8 +2061,10 @@ export type AgentRuleRunDto = {
   outcome: string | null;
 };
 
-/** What Shifting asks about a rule: whether to turn it on, with the times the user did its job by hand, newest first. */
-export type AgentRuleAskDto = { rule: AgentRuleDto; step: 'TURN_ON'; cases: AgentRuleRunDto[] };
+/** What a yes to a question about a rule does: Shifting does its job from now on, or also pushes the fixes it prepares. */
+export type AgentRuleStep = 'TURN_ON' | 'PUSH';
+/** What Shifting asks about a rule, with the times it asks on, newest first. */
+export type AgentRuleAskDto = { rule: AgentRuleDto; step: AgentRuleStep; cases: AgentRuleRunDto[] };
 
 
 export type AppThemeDto = 'SYSTEM' | 'LIGHT' | 'DARK';
@@ -2799,15 +2813,17 @@ export type AssistantDecisionRecordDto = {
 };
 /** What the Assistant handled in the last week, each list newest first, and what it is still at. */
 export type AssistantWeekDto = { did: AssistantDidDto[]; quiet: AssistantQuietDto[]; answering: AssistantAnsweringDto[] };
-/** The answers to a pull request's reviewers that an agent is still preparing, or the user stopped. */
+/** What an agent is still preparing for a pull request, or the user stopped: answers to its reviewers, a fix, or both. */
 export type AssistantAnsweringDto = {
   taskId: string; workspaceId: string; title: string;
   /** The pull request, as "owner/repo#number". */
   key: string;
   /** What it answers, such as "3 comments by kenji-mori". */
-  comments: string;
+  comments: string | null;
+  /** What it mends. */
+  chore: PullChore | null;
   stopped: boolean;
-  /** The user approved them already: it pushes and replies once the change they picked is ready. */
+  /** The user approved it already, by the change they picked or a rule that pushes: it goes out once its tests pass. */
   sending: boolean;
   at: string; target: AgendaTargetDto;
 };
@@ -3621,8 +3637,8 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   checkAgentRule: (text: string) => Promise<AgentRuleDefinitionDto>;
   addAgentRule: (text: string) => Promise<AgentRuleDto[]>;
   updateAgentRule: (id: string, text: string) => Promise<AgentRuleDto[]>;
-  /** Has a rule do its job from now on, as the version the user looked at says it. */
-  turnOnAgentRule: (id: string, version: number) => Promise<AgentRuleDto[]>;
+  /** Has a rule do its job from now on, or also push what it prepares, as the version the user looked at says it. */
+  turnOnAgentRule: (id: string, step: AgentRuleStep, version: number) => Promise<AgentRuleDto[]>;
   /** Turns a rule off, or brings a removed one back: it counts what the user does by hand from zero. */
   watchAgentRule: (id: string) => Promise<AgentRuleDto[]>;
   /** Not now, to a rule's question: it counts from zero and asks once more; the second one removes it. */

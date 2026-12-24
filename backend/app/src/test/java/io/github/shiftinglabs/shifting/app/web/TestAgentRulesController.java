@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.web;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
@@ -65,13 +66,14 @@ class TestAgentRulesController
             throws Exception
     {
         String id = service.add(RULE).getFirst().id();
-        mvc.perform(post(RULES + id + "/on").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isBadRequest());
-        mvc.perform(post(RULES + id + "/on").contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+        for (String incomplete : ImmutableList.of("{}", "{\"version\":0}", "{\"step\":\"TURN_ON\"}")) {
+            mvc.perform(post(RULES + id + "/on").contentType(MediaType.APPLICATION_JSON).content(incomplete)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(post(RULES + id + "/on").contentType(MediaType.APPLICATION_JSON).content("{\"step\":\"TURN_ON\",\"version\":0}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].mode").value("SUGGEST"))
                 .andExpect(jsonPath("$[0].version").value(1));
-        mvc.perform(post(RULES + id + "/on").contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+        mvc.perform(post(RULES + id + "/on").contentType(MediaType.APPLICATION_JSON).content("{\"step\":\"TURN_ON\",\"version\":0}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", containsString("rule changed")));
         mvc.perform(post(RULES + id + "/watch")).andExpect(status().isOk()).andExpect(jsonPath("$[0].mode").value("OBSERVE"));

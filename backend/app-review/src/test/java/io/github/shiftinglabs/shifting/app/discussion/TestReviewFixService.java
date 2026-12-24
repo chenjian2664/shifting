@@ -499,7 +499,7 @@ class TestReviewFixService
         // A post interrupted before its outcome was saved is given up on the next pass, not repeated.
         rows.replaceAll((id, reply) -> new ReviewFixReply(reply.taskId(), reply.repo(), reply.number(), reply.rootCommentId(), reply.commentId(), reply.requestKey(),
                 reply.requestedAt(), reply.reply(), reply.fixed(), reply.postAt(), Optional.of(NOW.minus(Duration.ofMinutes(6))), Optional.empty(), Optional.empty(),
-                Optional.empty(), Optional.empty()));
+                Optional.empty(), Optional.empty(), Optional.empty()));
         service.request(task);
         assertThat(rows.values()).singleElement().satisfies(reply -> assertThat(reply.failure().orElseThrow()).startsWith("The reply's outcome is unknown"));
     }

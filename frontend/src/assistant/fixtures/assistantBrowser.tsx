@@ -1861,7 +1861,7 @@ async function turnsARuleOnFromHome(): Promise<void> {
     now += HOLD_MS;
     assert(timers.tick() > 0, 'It turns on after its hold');
     await until(() => barNote(view.host) === 'From now on Shifting merges yours once they are approved and checks pass', `The bar says what is so from now on: ${barNote(view.host)}`);
-    assert(JSON.stringify(turned) === JSON.stringify([['builtin-merge-when-ready', 1]]), `It turned on the version the card showed: ${JSON.stringify(turned)}`);
+    assert(JSON.stringify(turned) === JSON.stringify([['builtin-merge-when-ready', 'TURN_ON', 1]]), `It turned on the version the card showed: ${JSON.stringify(turned)}`);
   }
   finally {
     view.dispose();
@@ -2376,9 +2376,8 @@ const quietPull = (number: number, title: string, minutes: number, fields: Parti
 /** What the Assistant handled: a failed check it sent to its task and a push Decide for me allowed, then what needed nothing from the user, today and earlier. */
 const HANDLED: AssistantWeekDto = {
   did: [
-    { id: 'builtin-hand-off-chores:chore:4031', title: 'Recover matches outside the filter', key: 'owner/repository#4031', why: 'Sent its failed check to the task. The fix is pushed, and checks pass.',
-      steps: [{ at: minutesAgo(44), text: 'A check failed on your last push' }, { at: minutesAgo(43), text: 'The Assistant asked the task to fix it' }, { at: minutesAgo(25), text: 'The fix is pushed, and checks pass' }],
-      at: minutesAgo(25), target: target('PULL', { repo: 'owner/repository', number: 4031 }), rule: 'Fix failing checks and conflicts', acts: 'builtin-hand-off-chores', decided: false,
+    { id: 'builtin-hand-off-chores:chore:4031', title: 'Recover matches outside the filter', key: 'owner/repository#4031', why: 'Fixed its failing checks. It pushed the fix.',
+      steps: [{ at: minutesAgo(25), text: 'Fixed its failing checks' }], at: minutesAgo(25), target: target('PULL', { repo: 'owner/repository', number: 4031 }), rule: 'Fix failing checks and conflicts', acts: 'builtin-hand-off-chores', decided: false,
       wrong: false, waitRemovedSeconds: null },
     { id: 'approval-push', title: 'Cache tag lookups per connection', key: 'owner/repository', why: 'Allowed the push. You asked to push once the tests pass.',
       steps: [{ at: minutesAgo(80), text: 'Allowed the push' }], at: minutesAgo(80), target: target('TASK', { id: 'task-tags' }), rule: 'Decide for me', acts: null, decided: true,
@@ -2408,7 +2407,8 @@ function handledHome({ waiting = true } = {}) {
   const said: StoredThread = { actor: 'riley', eventType: 'commented', timestamp: minutesAgo(64), body: 'Thanks for the careful look. The empty region was a real bug.', remoteId: 1, payload: EMPTY_TIMELINE_PAYLOAD };
   window.bridge = { ...base, ...STORED_ROWS, findStoredPullRequest: async (repo: string, number: number) => pr({ id: number, repo, number, author: 'riley' }), findStoredActivity: async () => [said],
     tellTask: async (...args: unknown[]) => { calls.push(['tell', ...args]); }, setPrMonitored: async (...args: unknown[]) => { calls.push(['monitor', ...args]); return pr({ id: 4795, repo: 'owner/repository', number: 4795 }); },
-    watchAgentRule: async (...args: unknown[]) => { calls.push(['watch', ...args]); return [{ id: 'builtin-hand-off-chores', version: 7 }]; },
+    getAgentRules: async () => [{ ...BUILT_IN.fix, mode: 'AUTO' }],
+    watchAgentRule: async (...args: unknown[]) => { calls.push(['watch', ...args]); return [{ ...BUILT_IN.fix, version: 7 }]; },
     turnOnAgentRule: async (...args: unknown[]) => { calls.push(['on', ...args]); return []; } } as unknown as Bridge;
   const view = upFrontFixture({ question: waiting, waiting: waiting ? [QUEUE_MERGE] : [], week: HANDLED, login: 'alex' });
   const line = () => element<HTMLElement>('section[aria-label="What the Assistant handled"]', view.host, 'The Assistant’s line is under the card');
@@ -2433,7 +2433,7 @@ async function listsWhatTheAssistantHandled(): Promise<void> {
   const last = () => JSON.stringify(view.calls.at(-1));
   try {
     await until(() => view.host.querySelector('.rv-line__first') !== null, 'The line shows folded while something waits');
-    assert(view.line().textContent === 'Assistant2done for you5needed nothing from youRecover matches outside the filter: Sent its failed check to the task. The fix is pushed, and checks pass.Show',
+    assert(view.line().textContent === 'Assistant2done for you5needed nothing from youRecover matches outside the filter: Fixed its failing checks. It pushed the fix.Show',
       `It counts the last day and names the newest with its reason: ${view.line().textContent}`);
     element<HTMLButtonElement>('.rv-line__first', view.line(), 'The line opens where it is clicked').click();
     await settle();
@@ -2443,15 +2443,14 @@ async function listsWhatTheAssistantHandled(): Promise<void> {
 
     await view.open('Recover matches outside the filter');
     const chore = () => view.row('Recover matches outside the filter');
-    assert([...chore().querySelectorAll('.handled__lines dd')].map(each => each.textContent).join('. ') === 'A check failed on your last push. The Assistant asked the task to fix it. The fix is pushed, and checks pass',
-      `It says what happened in order: ${chore().textContent}`);
+    assert([...chore().querySelectorAll('.handled__lines dd')].map(each => each.textContent).join('. ') === 'Fixed its failing checks', `It says what happened: ${chore().textContent}`);
     buttonIn(chore(), 'Stop doing this')?.click();
     await until(() => said('Recover matches outside the filter') !== null, 'It says what changes');
     assert(last() === '["watch","builtin-hand-off-chores"]' && said('Recover matches outside the filter')?.startsWith('The next failed check or conflict comes to you, with Fix on its card.') === true,
       `The rule is off and watches again: ${last()} ${said('Recover matches outside the filter')}`);
     buttonIn(chore(), 'Undo')?.click();
     await until(() => said('Recover matches outside the filter') === null, 'Undo takes it back');
-    assert(last() === '["on","builtin-hand-off-chores",7]', `Undo turns the rule on again as it was: ${last()}`);
+    assert(last() === '["on","builtin-hand-off-chores","PUSH",7]', `Undo turns the rule on again as it was, with its pushes: ${last()}`);
     await view.open('Recover matches outside the filter');
     assert(buttonIn(element('.handled__row', chore()), 'Stop doing this')?.title === 'Turn “Fix failing checks and conflicts” off', 'A closed row stops its rule too, and says which');
     buttonIn(element('.handled__row', chore()), 'Stop doing this')?.click();

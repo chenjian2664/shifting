@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.persistence.sqlite.entity;
 
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -78,6 +79,8 @@ public class ReviewFixReplyEntity
     @Column(name = "head_sha")
     private String head;
 
+    private String chore;
+
     protected ReviewFixReplyEntity() {}
 
     public ReviewFixReplyEntity(ReviewFixReply reply)
@@ -88,6 +91,7 @@ public class ReviewFixReplyEntity
         number = reply.number();
         rootCommentId = reply.rootCommentId();
         commentId = reply.commentId();
+        chore = reply.chore().map(Chore::name).orElse(null);
         update(reply);
     }
 
@@ -109,6 +113,6 @@ public class ReviewFixReplyEntity
     {
         return new ReviewFixReply(taskId, repo, number, rootCommentId, commentId, requestKey, requestedAt, Optional.ofNullable(reply), fixed,
                 Optional.ofNullable(postAt), Optional.ofNullable(postStartedAt), Optional.ofNullable(postedAt), Optional.ofNullable(resolvedAt), Optional.ofNullable(failure),
-                Optional.ofNullable(head));
+                Optional.ofNullable(head), Optional.ofNullable(chore).map(Chore::valueOf));
     }
 }

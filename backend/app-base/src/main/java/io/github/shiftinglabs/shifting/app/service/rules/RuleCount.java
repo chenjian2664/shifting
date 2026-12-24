@@ -22,19 +22,20 @@ import java.util.List;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 
-/** How often in a row the user did by hand what a rule would do, which is what Shifting asks on. */
+/** How often in a row the user did by hand what a rule would do, or used what it prepared as it was, which is what Shifting asks on. */
 final class RuleCount
 {
     private static final int NEEDED = 5;
-    // Reviews are asked for often and mostly left alone, so a short row of them says little about the next one.
-    private static final int NEEDED_REVIEWS = 10;
+    // Reviews are asked for often and mostly left alone, so a short row of them says little about the next one. Neither does a short row of
+    // work the user looked at, about what they would not look at any more.
+    private static final int NEEDED_LONG = 10;
 
     private RuleCount() {}
 
     /** How often in a row it takes before Shifting asks. */
-    static int needed(RuleDefinition rule)
+    static int needed(RuleDefinition rule, AgentRule.Mode mode)
     {
-        return rule.action() == RuleDefinition.Action.REVIEW ? NEEDED_REVIEWS : NEEDED;
+        return rule.action() == RuleDefinition.Action.REVIEW || mode != AgentRule.Mode.OBSERVE ? NEEDED_LONG : NEEDED;
     }
 
     /**

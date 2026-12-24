@@ -70,6 +70,7 @@ import static java.util.stream.Collectors.joining;
 @Component
 public class CheckReruns
 {
+    static final String REPAIRED = "Its task’s Auto-CI fix has them";
     // Names the rerun by when it was asked for, since the host gives it no name of its own.
     static final String RERUN = "rerun:";
     private static final Logger log = LoggerFactory.getLogger(CheckReruns.class);
@@ -179,7 +180,7 @@ public class CheckReruns
         }
         PullRequest pr = found.orElseThrow();
         if (repaired(pr)) {
-            return run.skip("Its task’s Auto-CI fix has them");
+            return run.skip(REPAIRED);
         }
         PullRequestRoute routing = reads.attentionRoutes(ImmutableList.of(pr)).get(pr.id());
         PullRequestRead route = reads.prepareRead(routing, pr.repo(), pr.number());
@@ -215,7 +216,7 @@ public class CheckReruns
     }
 
     /** Whether a task's Auto-CI fix works on the pull request, which reads the same logs and asks for its own reruns. */
-    private boolean repaired(PullRequest pr)
+    boolean repaired(PullRequest pr)
     {
         return ciRuns.listRecent(REPAIRS).stream().filter(run -> run.status() == CiAutofixRun.Status.ACTIVE).map(run -> run.scope().pullRequest())
                 .anyMatch(repair -> repair.number() == pr.number() && repair.repoFullName().equalsIgnoreCase(pr.repo()));

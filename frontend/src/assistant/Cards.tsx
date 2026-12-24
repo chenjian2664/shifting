@@ -1129,7 +1129,7 @@ export function NoticeCard(props: NoticeCardProps) {
   return <Settled notice={props.notice}><TaskNoticeCard {...props} /></Settled>;
 }
 
-/** The answers to a pull request's reviewers that an agent prepared on this Mac, which go out with one click. */
+/** What an agent prepared for a pull request on this Mac, answers to its reviewers or a fix, which goes out with one click. */
 function AnswersCard({ notice, onOpen, onClear }: NoticeCardProps) {
   const { said, people, threads, icon, question, since, body, actions } = useReviewAnswers(notice, { onOpen, onClear });
   const scope = useHoldScope();
@@ -1206,15 +1206,16 @@ function RepliesCard({ notice, onOpen, onClear }: NoticeCardProps) {
 export function RuleAsk({ notice, onClear, children }: Pick<NoticeCardProps, 'notice' | 'onClear'> & { children?: ReactNode }) {
   const scope = useHoldScope();
   const ask = notice.ruleAsk ?? null;
-  const words = ask === null ? null : ruleWords(ask.rule, ask.cases.length);
+  const words = ask === null ? null : ruleWords(ask);
   if (ask === null || words === null) return null;
-  const { id, version, needed } = ask.rule;
+  const { rule: { id, version, needed }, step } = ask;
   const yes: CardAction = lookFirst(ask.rule)
     ? { id: 'activate', label: 'Look at it in Settings', icon: ArrowUpRight, run: async () => { window.location.hash = `${settingsRoute('rules')}?on=${encodeURIComponent(id)}`; } }
-    : { id: 'turn-on', label: 'Yes, from now on', icon: Check, run: async () => { await window.bridge.turnOnAgentRule(id, version); onClear(); return words.yes; } };
+    : { id: 'turn-on', label: 'Yes, from now on', icon: Check, run: async () => { await window.bridge.turnOnAgentRule(id, step, version); onClear(); return words.yes; } };
   const no: CardAction = { id: 'not-now', label: 'Not now', run: async () => {
     const rules = await window.bridge.notNowAgentRule(id);
     onClear();
+    if (step === 'PUSH') return 'Nothing changed. You still push each fix yourself';
     return rules.find(rule => rule.id === id)?.removed === true ? `“${notice.title}” is removed. It won’t ask again`
       : `Nothing changed. It asks once more after ${needed} more in a row`;
   } };

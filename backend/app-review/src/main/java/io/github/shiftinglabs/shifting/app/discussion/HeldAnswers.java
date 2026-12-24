@@ -27,8 +27,10 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixStore;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -39,6 +41,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -49,9 +53,9 @@ import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
 /**
- * Answers to review comments that an agent prepares on this Mac and that wait until the user sends them: which comments it was asked
- * about, what it answered, and the commit each answer stands on. Only {@link #post} writes to the pull request, with the replies the
- * user approved.
+ * What an agent prepares on this Mac for the user's own pull request, which waits until the user sends it: the comments it was asked about
+ * with its answers, the chore it mends, and the commit each of them stands on. Only {@link #post} writes to the pull request, with the
+ * replies the user approved.
  */
 @Service
 public class HeldAnswers
@@ -59,7 +63,12 @@ public class HeldAnswers
     // The rounds the user's own words start; what they change says that the first answers were not what they wanted.
     private static final String CHANGE = AgentTurn.HELD_PREFIX + "change:";
     private static final String PREPARE = AgentTurn.HELD_PREFIX + "prepare:";
-    private static final String REPORT = "report again with reviewReplies for each of these comments: ";
+    // Followed by the rule that sends what it mends, where the user handed it that.
+    private static final String MEND = AgentTurn.HELD_PREFIX + "mend:";
+    private static final Pattern SENDS = Pattern.compile(Pattern.quote(MEND) + "([^:@]+)@(\\d+):.*");
+    private static final String UNFINISHED = "The agent did not finish it";
+    /** Why nothing was sent of what the user read and turned down. */
+    public static final String NOT_SENT = "You did not send it";
 
     private final AgentTurnService turns;
     private final ReviewCommentReader comments;
@@ -104,6 +113,19 @@ public class HeldAnswers
         return answer.requestKey().startsWith(CHANGE);
     }
 
+    /**
+     * The rule that sends what was mended as soon as it is ready.
+     *
+     * @param version the revision the user handed it that in, since a later one may not
+     */
+    public record Sender(String ruleId, long version) {}
+
+    /** The rule that asked for the fix and may send it; empty for one the user sends, also once they took it up themselves. */
+    public static Optional<Sender> sender(ReviewFixReply fix)
+    {
+        return Optional.of(SENDS.matcher(fix.requestKey())).filter(Matcher::matches).map(key -> new Sender(key.group(1), Long.parseLong(key.group(2))));
+    }
+
     /** The held answer to a comment, sent, given up or waiting. */
     public Optional<ReviewFixReply> find(TaskId taskId, long commentId)
     {
@@ -123,7 +145,14 @@ public class HeldAnswers
         return store.listByTask(taskId.toString()).stream().anyMatch(reply -> isHeld(reply) && reply.head().filter(commit::equals).isPresent());
     }
 
-    /** The comments of every task that an agent answers or whose answer waits for the user. */
+    /** Whether the next round goes on from the commit: it holds work that waits for the user, or that they never turned down. */
+    public boolean goesOn(TaskId taskId, String commit)
+    {
+        return store.listByTask(taskId.toString()).stream()
+                .anyMatch(reply -> isHeld(reply) && reply.head().filter(commit::equals).isPresent() && reply.failure().filter(NOT_SENT::equals).isEmpty());
+    }
+
+    /** What an agent is at or waits for the user with, in every task. */
     public List<ReviewFixReply> waiting()
     {
         return store.listWaiting(AgentTurn.HELD_PREFIX);
@@ -144,7 +173,7 @@ public class HeldAnswers
     /** The comments these answers are about, by id, as the reviewers wrote them, even where the thread went on since. */
     public Map<Long, ReviewThreadItem> comments(PullRequest pr, List<ReviewFixReply> answers)
     {
-        return comments.reviewComments(pr.repo(), pr.number(), answers.stream().map(ReviewFixReply::commentId).collect(toImmutableSet()));
+        return comments.reviewComments(pr.repo(), pr.number(), answers.stream().filter(row -> row.chore().isEmpty()).map(ReviewFixReply::commentId).collect(toImmutableSet()));
     }
 
     /** Those by people who can push to the repository, read from the host now, newest first, so what is over one round's limit has a newest one left to start by. */
@@ -157,35 +186,63 @@ public class HeldAnswers
     /** Asks the task's agent to answer the comments, by the rule that starts it. */
     public synchronized void prepare(AgentTask task, PullRequest pr, List<ReviewThreadItem> threads, String rule)
     {
-        // One they stopped, or that never finished, makes way for the new round.
-        waiting(task.id()).stream().filter(row -> row.head().isEmpty()).forEach(row -> store.update(row.failed("The agent did not finish its answer to this comment")));
+        makeWay(task.id());
         String key = key(PREPARE, task.id());
         send(task, key, untyped("# Answer reviewers\n\nReviewers left new comments on pull request #" + pr.number() + ". Answer every one of them, and hold your work here for "
                 + "the user: they send it.\n\n" + rule + "\n\n" + ReviewFixService.comments(threads, words.samples(task.workspaceId(), pr.repo(), pr.number()))));
         Instant now = clock.instant();
-        threads.forEach(thread -> {
-            ReviewFixReply asked = ReviewFixReply.requested(task.id().toString(), pr.repo(), pr.number(), thread.rootCommentId(), thread.latestCommentId(), key, now);
-            store.insertIfAbsent(asked);
-            store.update(asked);
-        });
+        threads.forEach(thread -> ask(ReviewFixReply.requested(task.id().toString(), pr.repo(), pr.number(), thread.rootCommentId(), thread.latestCommentId(), key, now)));
     }
 
-    /** Tells the agent what the user wants changed about one answer. */
+    /**
+     * Asks the task's agent to mend the pull request, by the rule that starts it.
+     *
+     * @param what what is wrong and what to do about it, in a sentence or two
+     * @param seen when the chore was seen
+     * @param sender the rule that sends the fix as soon as it is ready, where the user handed it that
+     */
+    public synchronized void mend(AgentTask task, PullRequest pr, Chore chore, Instant seen, String what, String rule, Optional<Sender> sender)
+    {
+        makeWay(task.id());
+        String key = key(sender.map(by -> MEND + by.ruleId() + "@" + by.version() + ":").orElse(MEND), task.id());
+        Instant now = clock.instant();
+        ReviewFixReply asked = ReviewFixReply.requested(task.id().toString(), pr.repo(), pr.number(), chore, seen, key, now);
+        send(task, key, untyped("# Fix pull request #" + pr.number() + "\n\n" + what + " Hold your work here for the user: they push it.\n\n" + rule + "\n\nThen "
+                + report(ImmutableList.of(asked)) + "."));
+        ask(sender.isPresent() ? asked.heldUntil(now) : asked);
+    }
+
+    /** What the user stopped, or never finished, makes way for a new round. */
+    private void makeWay(TaskId taskId)
+    {
+        waiting(taskId).stream().filter(row -> row.head().isEmpty()).forEach(row -> store.update(row.failed(UNFINISHED)));
+    }
+
+    private void ask(ReviewFixReply asked)
+    {
+        store.insertIfAbsent(asked);
+        store.update(asked);
+    }
+
+    /** Tells the agent what the user wants changed about one answer, or about what it mended. */
     public synchronized void change(AgentTask task, long commentId, String said)
     {
         List<ReviewFixReply> rows = waiting(task.id());
-        checkArgument(rows.stream().anyMatch(row -> row.commentId() == commentId), "That comment no longer waits for an answer");
-        askAgain(task, CHANGE, rows, new SentWords("The user read your answers before sending them. About comment " + commentId + " they say: ", said,
-                "\n\nChange it, run the tests that cover it, commit it, and " + REPORT + ids(rows) + "."));
+        ReviewFixReply about = rows.stream().filter(row -> row.commentId() == commentId).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("That no longer waits for you"));
+        askAgain(task, CHANGE, rows, new SentWords(about.chore().isPresent() ? "The user read your fix before pushing it. They say: "
+                : "The user read your answers before sending them. About comment " + commentId + " they say: ", said,
+                "\n\nChange it, run the tests that cover it, commit it, and " + report(rows) + "."));
     }
 
     /** Goes on with work that did not finish, or that no longer fits the pull request, as {@code why} says. */
     public synchronized void again(AgentTask task, PullRequest pr, String why)
     {
         List<ReviewFixReply> rows = waiting(task.id());
-        checkArgument(!rows.isEmpty(), "No comment waits for an answer any more");
-        askAgain(task, PREPARE, rows, untyped("# Answer reviewers\n\n" + why + " Then " + REPORT + ids(rows) + ".\n\n"
-                + ReviewFixService.comments(ImmutableList.copyOf(comments(pr, rows).values()), words.samples(task.workspaceId(), pr.repo(), pr.number()))));
+        checkArgument(!rows.isEmpty(), "Nothing waits to be done any more");
+        List<ReviewThreadItem> threads = ImmutableList.copyOf(comments(pr, rows).values());
+        askAgain(task, PREPARE, rows, untyped((threads.isEmpty() ? "# Fix pull request #" + pr.number() : "# Answer reviewers") + "\n\n" + why + " Then " + report(rows) + "."
+                + (threads.isEmpty() ? "" : "\n\n" + ReviewFixService.comments(threads, words.samples(task.workspaceId(), pr.repo(), pr.number())))));
     }
 
     /**
@@ -199,25 +256,27 @@ public class HeldAnswers
         Set<Long> changes = picked.stream().map(Picked::commentId).collect(toImmutableSet());
         askAgain(task, PREPARE, rows, new SentWords("The user decided and approved the replies. They picked: ",
                 picked.stream().map(pick -> "“" + pick.label() + "” for comment " + pick.commentId() + " (" + pick.question() + ")").collect(joining("; ")),
-                ".\n\nMake that change and nothing else, run the tests that cover it, commit it, and " + REPORT + ids(rows)
+                ".\n\nMake that change and nothing else, run the tests that cover it, commit it, and " + report(rows)
                         + ". Shifting sends everything as soon as you report it ready."));
         Instant now = clock.instant();
         waiting(task.id()).stream().filter(row -> seen.contains(row.commentId())).forEach(row -> store.update(
                 row.answered(approved.getOrDefault(row.commentId(), row.reply().orElseThrow()), row.fixed() || changes.contains(row.commentId())).heldUntil(now)));
     }
 
-    /** Has the answers wait for the user's click again, after what they approved could not go out by itself. */
+    /** Has what is ready wait for the user's click again, after what they approved could not go out by itself. */
     public synchronized void askUser(TaskId taskId)
     {
-        waiting(taskId).stream().filter(row -> row.postAt().isPresent()).forEach(row -> store.update(row.answered(row.reply().orElseThrow(), row.fixed())));
+        waiting(taskId).stream().filter(row -> row.postAt().isPresent() && row.head().isPresent())
+                .forEach(row -> store.update(row.answered(row.reply().orElseThrow(), row.fixed())));
     }
 
     /**
      * Keeps the answers of a round that ended, with the commit they stand on.
      *
      * @param head the task's newest commit; empty when the turn left its change uncommitted, which nobody can send
+     * @param published the pull request's newest commit
      */
-    public synchronized void ended(AgentTurn turn, Optional<String> head)
+    public synchronized void ended(AgentTurn turn, Optional<String> head, Optional<String> published)
     {
         List<ReviewFixReply> rows = waiting(turn.taskId());
         Optional<DevelopmentResultReport> report = turn.developmentResult()
@@ -225,13 +284,22 @@ public class HeldAnswers
         if (report.isEmpty()) {
             // Answers that were ready before still are, so only the comments this round was about stop waiting beside them.
             if (rows.stream().anyMatch(row -> row.head().isPresent())) {
-                rows.stream().filter(row -> row.head().isEmpty()).forEach(row -> store.update(row.failed("The agent did not finish its answer to this comment")));
+                makeWay(turn.taskId());
             }
             return;
         }
+        // Where the branch was before the round.
+        Optional<String> before = rows.stream().flatMap(row -> row.head().stream()).findFirst().or(() -> published);
         Map<Long, ReviewThreadReply> answers = report.orElseThrow().reviewReplies().stream()
                 .collect(toImmutableMap(ReviewThreadReply::commentId, Function.identity(), (first, _) -> first));
         for (ReviewFixReply row : rows) {
+            if (row.chore().isPresent()) {
+                // Only a round about the fix speaks of it; one that answers comments beside it leaves its words.
+                boolean own = row.requestKey().equals(turn.idempotencyKey());
+                String said = (own ? report.orElseThrow().message() : Optional.<String>empty()).or(row::reply).orElse("The agent did not say what it changed");
+                store.update(own && before.equals(head) ? row.failed("The agent found nothing to change") : row.answeredAt(head.orElseThrow(), said, true));
+                continue;
+            }
             Optional<ReviewThreadReply> answer = Optional.ofNullable(answers.get(row.commentId()));
             boolean fixed = answer.map(ReviewThreadReply::fixed).orElse(row.fixed());
             // What the user approved is what goes out, whatever the agent would write now, unless the change it speaks of was not made.
@@ -248,7 +316,10 @@ public class HeldAnswers
         return comments.settled(pr.repo(), pr.number(), pr.author()).containsKey(commentId);
     }
 
-    /** The comments that still wait: one whose thread was resolved, or that the user answered on the pull request, no longer does. */
+    /**
+     * What still waits. A comment whose thread was resolved, or that the user answered on the pull request, no longer does, and neither does
+     * a chore that is gone by itself, as after the checks ran again.
+     */
     public synchronized List<ReviewFixReply> settled(TaskId taskId, PullRequest pr)
     {
         Map<Long, String> settled = comments.settled(pr.repo(), pr.number(), pr.author());
@@ -258,7 +329,10 @@ public class HeldAnswers
                 // A post cut off before its outcome was saved may be on the pull request, so it is never sent again.
                 store.update(row.failed("The reply's outcome is unknown; check the thread before answering it again"));
             }
-            else if (settled.containsKey(row.commentId())) {
+            else if (row.chore().filter(chore -> !needs(pr, chore)).isPresent()) {
+                store.update(row.failed("The pull request no longer needs it"));
+            }
+            else if (row.chore().isEmpty() && settled.containsKey(row.commentId())) {
                 store.update(row.failed(settled.get(row.commentId())));
             }
             else {
@@ -268,7 +342,16 @@ public class HeldAnswers
         return left.build();
     }
 
-    /** Gives up every answer that still waits, so nothing of it is sent. */
+    /** Whether the chore may still be there: checks that run again, or a conflict the host still looks for, say nothing yet. */
+    private static boolean needs(PullRequest pr, Chore chore)
+    {
+        return switch (chore) {
+            case FAILING_CHECKS -> pr.ciStatus() != PullRequestDetail.CiStatus.PASSING;
+            case CONFLICT -> !Boolean.TRUE.equals(pr.mergeable());
+        };
+    }
+
+    /** Gives up everything that still waits, so nothing of it is sent. */
     public synchronized void drop(TaskId taskId, String reason)
     {
         waiting(taskId).forEach(row -> store.update(row.failed(reason)));
@@ -276,7 +359,7 @@ public class HeldAnswers
 
     /**
      * Posts the answers with the replies the user approved, once the change they describe is on the pull request, and resolves the threads
-     * the change settled. A comment written since keeps its thread open.
+     * the change settled. A comment written since keeps its thread open. What was mended is sent with that change, so nothing is posted for it.
      */
     public synchronized Sent post(TaskId taskId, PullRequest pr, Map<Long, String> approved)
     {
@@ -285,6 +368,10 @@ public class HeldAnswers
         int failed = 0;
         for (ReviewFixReply row : settled(taskId, pr)) {
             if (row.head().isEmpty()) {
+                continue;
+            }
+            if (row.chore().isPresent()) {
+                store.update(row.posted(clock.instant()));
                 continue;
             }
             String text = approved.getOrDefault(row.commentId(), row.reply().orElseThrow());
@@ -316,8 +403,12 @@ public class HeldAnswers
         return round + taskId + ":" + clock.instant().toEpochMilli();
     }
 
-    private static String ids(List<ReviewFixReply> rows)
+    /** How the agent reports on what it was asked: a reply to each comment, and what it mended in words for the user. */
+    private static String report(List<ReviewFixReply> rows)
     {
-        return rows.stream().map(row -> Long.toString(row.commentId())).collect(joining(", "));
+        String ids = rows.stream().filter(row -> row.chore().isEmpty()).map(row -> Long.toString(row.commentId())).collect(joining(", "));
+        String mended = rows.stream().anyMatch(row -> row.chore().isPresent())
+                ? " with message set to one short sentence for the user, in plain everyday words: what was wrong and what you changed" : "";
+        return "report" + mended + (ids.isEmpty() ? "" : (mended.isEmpty() ? " with" : ", and") + " reviewReplies for each of these comments: " + ids);
     }
 }

@@ -26,13 +26,16 @@ import static java.util.Objects.requireNonNull;
 /**
  * One reviewer comment that was handed to a task's agent, and what became of it. The agent's reply reaches the pull request only after
  * its fix is pushed and the user had time to check it, or, for held work, once the user sends it. A post is marked started before it is
- * sent, so a post whose outcome is unknown is reported instead of repeated.
+ * sent, so a post whose outcome is unknown is reported instead of repeated. Held work can also mend a chore that no comment asks for: its
+ * reply tells the user what the agent did and is never posted, and it is sent once its commits are pushed.
  *
  * @param requestKey the idempotency key of the input that asked the agent to fix this comment
  * @param rootCommentId the comment that opens the review thread, which replies and resolution address
+ * @param commentId the comment to answer; for a chore, the second it was seen, so that each has a row of its own
  * @param postAt when a held reply posts, unless the user posts it sooner or keeps it back; for held work, when the user approved the reply
  *     to go out as soon as the change they asked for is ready
  * @param head the newest commit on this Mac when a held answer was saved, which the user's click pushes with it; empty while an agent works on it
+ * @param chore what the agent mends, where no comment asked for it
  */
 @Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record ReviewFixReply(
@@ -50,8 +53,16 @@ public record ReviewFixReply(
         Optional<Instant> postedAt,
         Optional<Instant> resolvedAt,
         Optional<String> failure,
-        Optional<String> head)
+        Optional<String> head,
+        Optional<Chore> chore)
 {
+    /** What keeps the user's own pull request from merging, which a push of the fix ends. */
+    public enum Chore
+    {
+        FAILING_CHECKS,
+        CONFLICT
+    }
+
     public ReviewFixReply
     {
         checkText(taskId, "taskId");
@@ -66,12 +77,19 @@ public record ReviewFixReply(
         requireNonNull(resolvedAt, "resolvedAt is null");
         requireNonNull(failure, "failure is null");
         requireNonNull(head, "head is null");
+        requireNonNull(chore, "chore is null");
     }
 
     public static ReviewFixReply requested(String taskId, String repo, int number, long rootCommentId, long commentId, String requestKey, Instant now)
     {
         return new ReviewFixReply(taskId, repo, number, rootCommentId, commentId, requestKey, now, Optional.empty(), false,
-                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+    }
+
+    /** A chore handed to the agent, which was seen on the pull request at this time. */
+    public static ReviewFixReply requested(String taskId, String repo, int number, Chore chore, Instant seen, String requestKey, Instant now)
+    {
+        return requested(taskId, repo, number, seen.getEpochSecond(), seen.getEpochSecond(), requestKey, now).toBuilder().fixed(true).chore(Optional.of(chore)).build();
     }
 
     /** The same comment asked about anew under {@code key}. The reply so far stays, but it stands on no commit until the new round ended. */

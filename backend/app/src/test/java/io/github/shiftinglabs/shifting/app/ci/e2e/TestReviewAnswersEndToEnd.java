@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.agent.spi.ReviewDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.agent.spi.TestRun;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
+import io.github.shiftinglabs.shifting.app.answers.AnswersView;
 import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubPullRequestReadClient;
@@ -40,6 +41,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
@@ -51,6 +53,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
@@ -114,8 +117,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Answers to reviewers in the wired application, from their comments to the user's click: the rule, a real checkout and push, and the saved
- * rows, with a scripted agent and a host that only keeps what reaches it.
+ * Answers to reviewers, and a fix of what keeps the pull request from merging, in the wired application up to the user's click: the rules, a
+ * real checkout and push, and the saved rows, with a scripted agent and a host that only keeps what reaches it.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = "shifting.agent.desktop-session-token=" + TestReviewAnswersEndToEnd.SESSION)
 @AutoConfigureMockMvc
@@ -127,6 +130,7 @@ class TestReviewAnswersEndToEnd
 {
     static final String SESSION = "review-answers-session";
     private static final String RULE = "builtin-answer-reviewers";
+    private static final String FIXES = "builtin-hand-off-chores";
     private static final long RENAME = 501;
     private static final long WHY = 502;
 
@@ -195,6 +199,7 @@ class TestReviewAnswersEndToEnd
     private E2eGitRepository repository;
     private PullRequestRef pr;
     private Instant written;
+    private boolean conflicts;
     // What the host was sent, by the comment that opens each thread.
     private final Map<Long, String> replies = new ConcurrentHashMap<>();
     private final Map<Long, Boolean> resolved = new ConcurrentHashMap<>();
@@ -298,7 +303,7 @@ class TestReviewAnswersEndToEnd
         // The user changed one reply first, which the rule's record says.
         await(() -> {
             observer.check();
-            return verdict() == RuleRun.Verdict.EDITED;
+            return judged(RULE, RuleRun.Verdict.EDITED);
         });
     }
 
@@ -333,6 +338,61 @@ class TestReviewAnswersEndToEnd
         await(() -> resolved.keySet().equals(ImmutableSet.of(RENAME, WHY)));
     }
 
+    @Test
+    void mendsThePullRequestBesideTheAnswersAndSendsBothWithOneClick()
+            throws Exception
+    {
+        rules.turnOn(FIXES, RuleAsk.Step.TURN_ON, rules.list().stream().filter(rule -> rule.id().equals(FIXES)).collect(onlyElement()).version());
+        PullRequestEntity passing = pullRequests.findById(fixture.prId()).orElseThrow();
+        passing.setCiStatus(PullRequestDetail.CiStatus.PASSING);
+        pullRequests.saveAndFlush(passing);
+        agent.enqueueReported(pr, worktree -> commit(worktree, "their target\n", "Say whose target it is"), report(
+                new ReviewThreadReply(RENAME, "done", true), new ReviewThreadReply(WHY, "it is read at startup", false)));
+        prepared();
+
+        // The base branch changes the same line, and the checks fail.
+        String base = repository.commitOnBase("target.txt", "base target\n", "Name the base target");
+        conflicts = true;
+        PullRequestEntity row = pullRequests.findById(fixture.prId()).orElseThrow();
+        row.setCiStatus(PullRequestDetail.CiStatus.FAILING);
+        row.setCiStatusSince(clock.instant());
+        row.setMergeable(false);
+        row.setMergeableState("dirty");
+        pullRequests.saveAndFlush(row);
+        agent.enqueueReported(pr, worktree -> E2eGitRepository.git(worktree, "rebase", "-X", "theirs", "origin/" + E2eGitRepository.BASE_REF),
+                new DevelopmentResultReport(true, Optional.of("Main named the same target. I kept your name."), ImmutableList.of(), Optional.empty(),
+                        Optional.of(new TestRun(TestRun.Result.PASSED, Optional.empty()))));
+        await(() -> {
+            observer.check();
+            answers.check();
+            return answers.view(task().orElseThrow()).flatMap(AnswersView::fix).filter(AnswersView.Fix::ready).isPresent();
+        });
+
+        assertThat(agent.turns().getLast().message()).contains("The checks failed on its last push.", "first rebase it onto origin/" + E2eGitRepository.BASE_REF);
+        assertThat(repository.remoteHead()).isEqualTo(repository.initialHeadSha());
+        assertThat(notices()).singleElement().satisfies(notice -> assertThat(notice.get("message").asText())
+                .isEqualTo("A fix and 2 answers to reviewers are ready. Nothing is sent before you click."));
+        JsonNode card = card().orElseThrow();
+        assertThat(card.at("/fix/chore").asText()).isEqualTo("FAILING_CHECKS");
+        assertThat(card.at("/fix/said").asText()).isEqualTo("Main named the same target. I kept your name.");
+        assertThat(card.get("onto").asText()).isEqualTo(E2eGitRepository.BASE_REF);
+        // Only the file in conflict changed, and what the base branch brought is not the pull request's.
+        assertThat(card.at("/answers/0/change/patch").asText()).contains("-base target", "+their target");
+        assertThat(card.get("otherFiles")).isEmpty();
+
+        String head = card.get("head").asText();
+        assertThat(send(head, ImmutableMap.of(), ImmutableMap.of()).get("replies").asInt()).isEqualTo(2);
+        assertThat(repository.remoteHead()).isEqualTo(head);
+        assertThat(repository.mergeBaseWithHead(base)).isEqualTo(base);
+        assertThat(repository.commitSubjects()).endsWith("Say whose target it is");
+        assertThat(replies).containsOnlyKeys(RENAME, WHY);
+        assertThat(card()).isEmpty();
+        await(() -> {
+            observer.check();
+            return judged(FIXES, RuleRun.Verdict.AGREED) && judged(RULE, RuleRun.Verdict.AGREED);
+        });
+    }
+
     /** Lets the reviewer fall quiet, and the minutes pass until the agent's answers are the user's to send. */
     private void prepared()
     {
@@ -349,9 +409,9 @@ class TestReviewAnswersEndToEnd
         return pullRequestTasks.find(fixture.workspaceId(), pr.repoFullName(), pr.number());
     }
 
-    private RuleRun.Verdict verdict()
+    private boolean judged(String rule, RuleRun.Verdict verdict)
     {
-        return rules.record(RULE).stream().filter(run -> run.subject().equals(pr.repoFullName() + "#" + pr.number())).map(RuleRun::verdict).collect(onlyElement());
+        return rules.record(rule).stream().anyMatch(run -> run.subject().equals(pr.repoFullName() + "#" + pr.number()) && run.verdict() == verdict);
     }
 
     private static void await(BooleanSupplier done)
@@ -417,7 +477,8 @@ class TestReviewAnswersEndToEnd
     {
         StoredPrDetail detail = new StoredPrDetail(
                 new PrRawDetail("Add the target", "https://github.com/" + pr.repoFullName() + "/pull/" + pr.number(), "open", "author", null, null, clock.instant(), null, "body",
-                        ImmutableList.of(), null, ImmutableList.of(), null, false, true, "clean", 1, 1, 1, 0, ImmutableList.of(), head, E2eGitRepository.HEAD_REF,
+                        ImmutableList.of(), null, ImmutableList.of(), null, false,
+                        !conflicts, conflicts ? "dirty" : "clean", 1, 1, 1, 0, ImmutableList.of(), head, E2eGitRepository.HEAD_REF,
                         E2eGitRepository.BASE_REF),
                 ImmutableList.of(),
                 ImmutableList.of(comment(RENAME, "target.txt", "+target", "Say whose target it is."), comment(WHY, "last.txt", "+last", "Why does this file exist?")),

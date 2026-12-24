@@ -53,6 +53,7 @@ import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.Artifact;
 import io.github.shiftinglabs.shifting.core.domain.AssistantAssessment;
@@ -114,7 +115,7 @@ public class AppNoticeService
     private static final String REPLIES_NOTICE = "replies:";
     // A task's finished turn, as against a rule-created review's result.
     private static final String FINISHED_NOTICE = "finished:";
-    // Answers to reviewers that wait for the user's click, which only the Mac's card sends.
+    // Answers to reviewers and fixes that wait for the user's click, which only the Mac's card sends.
     public static final String ANSWERS_NOTICE = "answers:";
     private static final String DELIVERED = "The turn delivered its work: a pushed branch, a pull request or a review's verdict.";
     private static final String QUIET_FINISHES_OFF = "Quiet finishes is off, so every finished turn tells you.";
@@ -268,7 +269,10 @@ public class AppNoticeService
         String name = rule.rule().name() + (rule.found() ? " in " + rule.rule().repositories().getFirst() : "");
         return new AppNotice(RULE_NOTICE + rule.id() + ":" + rule.since().toEpochMilli(), AppNotice.Kind.QUESTION, RULE_NOTICE + rule.id(), RULES, Optional.empty(),
                 Optional.empty(), lineExcerpt(name, 160), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                "You did this yourself " + ask.cases().size() + " times in a row. Do it for you from now on?", "Rules", RULES, Optional.empty(),
+                switch (ask.step()) {
+                    case TURN_ON -> "You did this yourself " + ask.cases().size() + " times in a row. Do it for you from now on?";
+                    case PUSH -> "You pushed its last " + ask.cases().size() + " fixes as they were. Push them without asking from now on?";
+                }, "Rules", RULES, Optional.empty(),
                 ask.cases().getFirst().occurredAt(), Optional.empty())
                 .delivered(AssistantReport.Delivery.PASSIVE, "A question about a rule is optional; work is not blocked.").asking(ask);
     }
@@ -590,7 +594,7 @@ public class AppNoticeService
         if (hold.isPresent()) {
             return Optional.of(replies(task, review, overview, latest, hold.orElseThrow()));
         }
-        // So are the answers to reviewers that are ready while the agent works on a newer comment.
+        // So is held work that is ready while the agent works on a newer comment.
         if (answersAsk.isPresent()) {
             ReviewAnswers.Asking ask = answersAsk.orElseThrow();
             return Optional.of(notice(task, review, overview, latest, ANSWERS_NOTICE + task.id() + ":" + ask.state() + ":" + ask.since().toEpochMilli(),
@@ -722,10 +726,21 @@ public class AppNoticeService
 
     private static String answers(ReviewAnswers.Asking ask)
     {
+        if (ask.answers() == 0) {
+            return switch (ask.state()) {
+                case READY -> (ask.chore().filter(Chore.CONFLICT::equals).isPresent() ? "The conflict is solved. " : "The fix for the failing checks is ready. ")
+                        + "Nothing is pushed before you click.";
+                case MOVED -> "The branch changed, so the fix no longer fits. Nothing was pushed.";
+                case FAILED -> "The agent could not finish the fix. Nothing was pushed.";
+                case WORKING, STOPPED -> throw new IllegalArgumentException("Nothing is asked while it is " + ask.state());
+            };
+        }
+        String fix = ask.chore().isPresent() ? "A fix and " : "";
         return switch (ask.state()) {
             case READY -> ask.answers() == 1
-                    ? ask.decisions() == 1 ? "A reviewer asks something only you can decide." : "The answer to a reviewer is ready. Nothing is sent before you click."
-                    : ask.answers() + " answers to reviewers are ready. " + switch (ask.decisions()) {
+                    ? ask.decisions() == 1 ? "A reviewer asks something only you can decide."
+                            : (fix.isEmpty() ? "The answer to a reviewer is" : fix + "an answer to a reviewer are") + " ready. Nothing is sent before you click."
+                    : fix + ask.answers() + " answers to reviewers are ready. " + switch (ask.decisions()) {
                         case 0 -> "Nothing is sent before you click.";
                         case 1 -> "One needs your decision.";
                         default -> ask.decisions() + " need your decision.";

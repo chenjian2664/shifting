@@ -72,7 +72,7 @@ public final class FoundRules
     {
         this.wide = requireNonNull(wide, "wide is null");
         this.job = RuleText.parse(wide.text());
-        this.needed = RuleCount.needed(job);
+        this.needed = RuleCount.needed(job, AgentRule.Mode.OBSERVE);
         this.places = requireNonNull(places, "places is null");
         // A rule the user wrote and took away again says nothing about the ones found since.
         this.decided = saved.stream().filter(rule -> !rule.id().equals(wide.id()) && (!rule.removed() || is(rule.id()))).map(rule -> RuleText.parse(rule.text()))

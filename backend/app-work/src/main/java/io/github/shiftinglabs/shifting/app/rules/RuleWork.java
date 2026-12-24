@@ -24,8 +24,6 @@ import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
-import io.github.shiftinglabs.shifting.app.agenda.QueueFixes;
-import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.brief.BriefService;
@@ -38,6 +36,7 @@ import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleDefinition;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply.Chore;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
 import io.github.shiftinglabs.shifting.core.domain.ArtifactBrief;
 import io.github.shiftinglabs.shifting.core.domain.AssistantFollow;
@@ -78,7 +77,6 @@ import java.util.function.Supplier;
 
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
-import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR;
 import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
@@ -100,9 +98,9 @@ import static org.springframework.http.HttpStatus.TOO_MANY_REQUESTS;
 
 /**
  * Starts suggested work and explicitly authorized actions through their existing services. Reviews draft findings, tasks commit locally,
- * answers to reviewers wait on this Mac for the user's click, merge rules carry the user's reviewed scope to the merge boundary, fix rules
- * send a chore to the pull request's task as the queue's Fix does, check rules send a task back with the user's rules its work breaks, and
- * rerun rules run failed checks again. Suggestion verdicts remain separate from action receipts.
+ * answers to reviewers and fixes wait on this Mac for the user's click, merge rules carry the user's reviewed scope to the merge boundary,
+ * check rules send a task back with the user's rules its work breaks, and rerun rules run failed checks again. Suggestion verdicts remain
+ * separate from action receipts.
  */
 @Component
 public class RuleWork
@@ -110,7 +108,7 @@ public class RuleWork
     private static final Logger log = LoggerFactory.getLogger(RuleWork.class);
     static final String REVIEW = "review:";
     static final String TASK = "task:";
-    // The pull request's own task, which also carries the user's turns, so its results are not the rule's to claim.
+    // The pull request's own task and what stands for the chore its agent mends, by which the run is judged.
     static final String FIX = "fix:";
     // The task a check sent back, whose next turns are its own and the user's.
     static final String CHECK = "check:";
@@ -120,7 +118,7 @@ public class RuleWork
     static final int CHECK_ROUNDS = 2;
     private static final String NOT_WATCHED = "Not in a watched repository";
     private static final String GONE = "The pull request is gone";
-    private static final String ANSWERS_WAIT = "Answers to its reviewers wait for you";
+    private static final String HELD_WAITS = "What an agent prepared there waits for you";
 
     private final AgentReviewService reviewer;
     private final AgentReviewStore reviews;
@@ -137,7 +135,6 @@ public class RuleWork
     private final AutoMergeService merges;
     private final RuleLineOwnership lineOwnership;
     private final AssistantFollowStore follows;
-    private final PullRequestTaskService pullRequestTasks;
     private final AgentTurnService turnService;
     private final BriefService briefs;
     private final CheckReruns reruns;
@@ -148,7 +145,7 @@ public class RuleWork
     public RuleWork(AgentReviewService reviewer, AgentReviewStore reviews, PullRequestService reads, PullRequestStore pullRequests, WorkspaceStore workspaces,
             ItemTaskStarter starter, AgentTaskStore tasks, AgentTurnStore turns, TaskPullRequestOwnership ownership, RuleRunStore runs,
             @Qualifier(IO_EXECUTOR) ExecutorService executor, AgentRuleService rules, AutoMergeService merges, RuleLineOwnership lineOwnership, AssistantFollowStore follows,
-            PullRequestTaskService pullRequestTasks, AgentTurnService turnService, BriefService briefs, CheckReruns reruns, ReviewAnswers answers)
+            AgentTurnService turnService, BriefService briefs, CheckReruns reruns, ReviewAnswers answers)
     {
         this.reviewer = requireNonNull(reviewer, "reviewer is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
@@ -165,7 +162,6 @@ public class RuleWork
         this.merges = requireNonNull(merges, "merges is null");
         this.lineOwnership = requireNonNull(lineOwnership, "lineOwnership is null");
         this.follows = requireNonNull(follows, "follows is null");
-        this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
         this.turnService = requireNonNull(turnService, "turnService is null");
         this.briefs = requireNonNull(briefs, "briefs is null");
         this.reruns = requireNonNull(reruns, "reruns is null");
@@ -313,8 +309,8 @@ public class RuleWork
 
     /**
      * Why the run's work cannot start, as far as stored data tells before trying, so a run that cannot start never takes one of the day's
-     * suggestions: a review, a chore and answers need a pull request in a watched repository, a review one that has no review open yet, and
-     * answers one whose task the user did not take up. A merge only needs one to tell whose lines it changes.
+     * suggestions: a review, a fix and answers need a pull request in a watched repository, a review one that has no review open yet, and
+     * the other two one whose task the user did not take up. A merge only needs one to tell whose lines it changes.
      */
     public Optional<String> cannotStart(AgentRuleView rule, RuleRun run)
     {
@@ -334,7 +330,12 @@ public class RuleWork
         if (workspace.isEmpty()) {
             return anywhere(rule.rule()) ? Optional.empty() : Optional.of(NOT_WATCHED);
         }
-        return action == RuleDefinition.Action.ANSWER ? answers.cannotStart(workspace.orElseThrow().id(), pr.orElseThrow(), run.occurredAt()) : Optional.empty();
+        String workspaceId = workspace.orElseThrow().id();
+        return switch (action) {
+            case ANSWER -> answers.cannotStart(workspaceId, pr.orElseThrow(), run.occurredAt());
+            case FIX -> reruns.repaired(pr.orElseThrow()) ? Optional.of(CheckReruns.REPAIRED) : answers.cannotMend(workspaceId, pr.orElseThrow(), run.occurredAt());
+            default -> Optional.empty();
+        };
     }
 
     /**
@@ -360,7 +361,7 @@ public class RuleWork
         return starting.contains(run.ruleId() + ":" + run.key());
     }
 
-    /** The task whose finished turn is the work's result, for the card that asks the user about it. */
+    /** The task whose finished turn is the work's result, for the card that asks the user about it. Answers and fixes have a card of their own. */
     public Optional<String> resultTask(RuleRun run)
     {
         return run.work().flatMap(work -> work.startsWith(REVIEW) ? reviews.findReview(work.substring(REVIEW.length())).map(AgentReview::taskId)
@@ -449,9 +450,9 @@ public class RuleWork
     public RuleRun judge(RuleRun run)
     {
         String work = run.work().orElseThrow();
-        if (work.startsWith(ANSWERS)) {
-            String[] answered = work.substring(ANSWERS.length()).split(":");
-            return judgeAnswers(run, TaskId.valueOf(answered[0]), Long.parseLong(answered[1]));
+        if (work.startsWith(ANSWERS) || work.startsWith(FIX)) {
+            String[] held = work.split(":");
+            return judgeHeld(run, TaskId.valueOf(held[1]), Long.parseLong(held[2]));
         }
         return work.startsWith(REVIEW) ? judgeReview(run, work.substring(REVIEW.length())) : judgeTask(run, TaskId.valueOf(work.substring(TASK.length())));
     }
@@ -563,25 +564,18 @@ public class RuleWork
         return !pr.draft() && Boolean.FALSE.equals(pr.mergeable()) ? Optional.of(AgendaItem.Action.OPEN) : Optional.empty();
     }
 
+    /** Has the pull request's task mend it on this Mac. The user pushes the fix, or Shifting does once they handed the rule that too. */
     private RuleRun fix(AgentRuleView rule, RuleRun run)
     {
         // Checked again here, since the user may have pushed the fix themselves since the chore was seen.
-        Optional<PullRequest> request = pullRequests.findById(pullRequestId(run));
-        if (request.isEmpty()) {
-            return run.skip("The pull request is gone");
-        }
-        PullRequest pr = request.orElseThrow();
-        Optional<String> words = chore(pr).flatMap(QueueFixes::words);
-        if (words.isEmpty()) {
+        PullRequest pr = pullRequests.findById(pullRequestId(run)).orElseThrow(() -> new IllegalStateException(GONE));
+        Optional<Chore> chore = chore(pr).map(step -> step == AgendaItem.Action.OPEN ? Chore.CONFLICT : Chore.FAILING_CHECKS);
+        if (chore.isEmpty()) {
             return run.skip("Nothing to fix any more");
         }
-        if (answers.waiting(pr)) {
-            return run.skip(ANSWERS_WAIT);
-        }
         Workspace workspace = watched(pr).orElseThrow(() -> new IllegalStateException(NOT_WATCHED));
-        AgentTask task = QueueFixes.send(pullRequestTasks, turnService, workspace.id(), pr.repo(), pr.number(), typed(words.orElseThrow() + "\n\n" + rule.rule().body()),
-                "rule:" + rule.id() + ":" + run.key());
-        return run.started(FIX + task.id()).finished(STARTED);
+        RuleRun held = held(run, FIX, answers.mend(workspace.id(), pr, chore.orElseThrow(), run.occurredAt(), rule.rule().body(), run.authorization()));
+        return held.work().isPresent() && held.authorization().isPresent() ? held.finished(STARTED) : held;
     }
 
     /**
@@ -602,7 +596,7 @@ public class RuleWork
             return run.skip("The task moved on");
         }
         if (answers.waiting(taskId)) {
-            return run.skip(ANSWERS_WAIT);
+            return run.skip(HELD_WAITS);
         }
         String task = TASK + taskId + ":";
         if (runs.findByRule(rule.id()).stream().filter(each -> each.key().startsWith(task) && each.work().isPresent()).count() >= CHECK_ROUNDS) {
@@ -631,13 +625,18 @@ public class RuleWork
     {
         PullRequest pr = pullRequests.findById(pullRequestId(run)).orElseThrow(() -> new IllegalStateException(GONE));
         Workspace workspace = watched(pr).orElseThrow(() -> new IllegalStateException(NOT_WATCHED));
-        ReviewAnswers.Start start = answers.start(workspace.id(), pr, rule.rule().body());
-        return start.given().map(given -> run.started(ANSWERS + given.task() + ":" + given.commentId()).because(given.comments()))
+        return held(run, ANSWERS, answers.start(workspace.id(), pr, rule.rule().body()));
+    }
+
+    /** The run with the work an agent holds for the user, or why there is none. */
+    private static RuleRun held(RuleRun run, String kind, ReviewAnswers.Start start)
+    {
+        return start.given().map(given -> run.started(kind + given.task() + ":" + given.commentId()).because(given.what()))
                 .orElseGet(() -> run.skip(start.skipped().orElseThrow()));
     }
 
-    /** Agreed when the user sends the answers as the agent wrote them; edited when they change one first; disagreed when they do not send them. */
-    private RuleRun judgeAnswers(RuleRun run, TaskId taskId, long commentId)
+    /** Agreed when the user sends what the agent prepared as it is; edited when they change it first; disagreed when they do not send it. */
+    private RuleRun judgeHeld(RuleRun run, TaskId taskId, long commentId)
     {
         return answers.outcome(taskId, commentId).map(outcome -> outcome.sent() ? run.decide(outcome.changed() ? EDITED : AGREED)
                 : outcome.declined() ? run.decide(DISAGREED) : run.skip(outcome.reason().orElseThrow())).orElse(run);

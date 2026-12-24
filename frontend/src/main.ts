@@ -2138,8 +2138,8 @@ function registerIpc(): void {
     backendJson(`${backendBase()}/api/settings/agent-rules`, jsonInit('POST', ruleBody(text))).then(parseAgentRules));
   ipcMain.handle('settings:agent-rules:update', (_event, id: string, text: unknown) =>
     backendJson(`${backendBase()}/api/settings/agent-rules/${encodeURIComponent(id)}`, jsonInit('PUT', ruleBody(text))).then(parseAgentRules));
-  ipcMain.handle('settings:agent-rules:on', (_event, id: string, version: unknown) =>
-    backendJson(`${backendBase()}/api/settings/agent-rules/${encodeURIComponent(id)}/on`, jsonInit('POST', { version })).then(parseAgentRules));
+  ipcMain.handle('settings:agent-rules:on', (_event, id: string, step: unknown, version: unknown) =>
+    backendJson(`${backendBase()}/api/settings/agent-rules/${encodeURIComponent(id)}/on`, jsonInit('POST', { step, version })).then(parseAgentRules));
   ipcMain.handle('settings:agent-rules:remove', (_event, id: string) =>
     backendJson(`${backendBase()}/api/settings/agent-rules/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(parseAgentRules));
   ipcMain.handle('settings:agent-rules:runs', (_event, id: string) =>
