@@ -35,6 +35,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
 
 /** What a task's agent was asked, with what it answered. What Shifting sends on its own is left out, except for a task's first message. */
 @Component
@@ -73,6 +74,14 @@ public class TaskRequests
         public boolean typed()
         {
             return !message.words().isBlank();
+        }
+
+        /** The user's words, then what stood beside them as a quote. */
+        public String quoted()
+        {
+            String words = message.words().strip();
+            String beside = message.beside();
+            return words.isEmpty() || beside.isEmpty() ? words + beside : words + "\n\n" + beside.lines().map(line -> "> " + line).collect(joining("\n"));
         }
     }
 
