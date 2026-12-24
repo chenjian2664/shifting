@@ -17,7 +17,7 @@ import { Button } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from './availability';
 import { TaskShortcuts } from './TaskShortcuts';
 import { usePickedDraft } from './usePickedDraft';
-import { keepNewTaskInput, prepareNewTaskInput, usePreparedNewTaskInput, type NewTaskInput } from './preparedInput';
+import { endNextTask, keepNewTaskInput, nextTaskIn, prepareNewTaskInput, usePreparedNewTaskInput, type NewTaskInput } from './preparedInput';
 import PageChips from './PageChips';
 import { addToDraft, givenBlock, joinPages, savedPath, splitPages, startWords, type PageBlock } from './pageBlocks';
 import { useTaskSuggestions } from './useTaskSuggestions';
@@ -568,7 +568,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       void bridge().discardPageTextDrafts(flight.left.pageIds).catch(() => {});
     };
     const pageIds = draftFiles(said, pageDrafts.current);
-    const pull = pages.find(page => page.kind === 'pull');
+    const pull = nextTaskIn(pages);
     const sent = { ...request, typed: words, ...(pageIds.length === 0 ? {} : { draftPageIds: pageIds }),
       ...(pull === undefined ? {} : { cameFrom: { repo: pull.repo, number: pull.number } }) };
     // The create call blocks until the first turn is running; the backend names the step it is in meanwhile.
@@ -581,6 +581,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     }, STARTUP_POLL_MS);
     const acceptCreatedTask = async (task: AgentTaskDto) => {
       submissions.settled(request.taskId);
+      if (pull !== undefined) endNextTask(pull.source);
       if ((direct || itemLaunch) && task.id === request.taskId && task.workspaceId === workspaceId) {
         rememberTaskStart({ ...itemLaunch, workspaceId, laneId, ...selection, automation });
       }
@@ -975,6 +976,7 @@ export function TaskComposer({
   const removePage = (page: PageBlock): void => {
     const picture = page.kind === 'picture' ? images.find(image => image.name === page.name) : undefined;
     if (picture !== undefined) onRemoveImage?.(picture.id);
+    if (page.kind === 'pull') endNextTask(page.source);
     onDraftChange(joinPages(words, pages.filter(each => each !== page)));
   };
   const selected = onReferenceChange === undefined ? null : referenceDraft(words, reference);

@@ -16,7 +16,7 @@ import { Button } from '@shifting/ui/slate';
 import { CodeXml } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { joinPages, noteBlock, pullLine, splitPages } from '../agents/pageBlocks';
-import { openNewTask } from '../agents/preparedInput';
+import { openNextTask } from '../agents/preparedInput';
 import { errorMessage } from '../errorMessage';
 import type { MoreChoice } from '../home/MoreMenu';
 import Toast from '../Toast';
@@ -124,7 +124,7 @@ export function useNextTask({ pr, detail, workspaceId, mine, developerTask, leav
         developerTask === null ? null : bridge.findTaskAgentReview(developerTask.workspaceId, developerTask.taskId)]);
       // Another page came up meanwhile, which this must not take away.
       if (current !== generation.current) return;
-      openNewTask(workspaceId, { text: nextTaskText(pr, detail, ofTask === null ? ofPull : [...ofPull, ofTask]), images: [], pageIds: [] });
+      openNextTask(workspaceId, nextTaskText(pr, detail, ofTask === null ? ofPull : [...ofPull, ofTask]));
     }
     // Without the findings the box would look as if there were none.
     catch (failure) { if (current === generation.current) setError(errorMessage(failure)); }

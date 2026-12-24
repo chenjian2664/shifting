@@ -15,7 +15,7 @@ import { useEffect, useRef } from 'react';
 import type { About } from '../ContextChip';
 import type { AgentAttachmentDto, AgentDraftAttachmentDto } from '../types';
 import { withoutSecrets } from '../webPageRules';
-import { addToDraft, noteBlock } from './pageBlocks';
+import { addToDraft, noteBlock, splitPages, type PageBlock } from './pageBlocks';
 
 const pending = new Map<string, { text: string; attachments: AgentAttachmentDto[] }>();
 const CHANGED = 'shifting:prepared-agent-input';
@@ -76,6 +76,25 @@ export function openNewTask(workspaceId: string, input: NewTaskInput): void {
   prepareNewTaskInput(workspaceId, input);
   window.dispatchEvent(new CustomEvent<string>(OPEN_NEW_TASK, { detail: workspaceId }));
 }
+
+// The lines of the pull requests that the user goes on from with a button, until a task has taken them.
+const nextTasks = new Set<string>();
+
+/** Opens the box of the task that goes on from a pull request, with the line that names it. */
+export function openNextTask(workspaceId: string, text: string): void {
+  splitPages(text).pages.forEach(page => { if (page.kind === 'pull') nextTasks.add(page.source); });
+  openNewTask(workspaceId, { text, images: [], pageIds: [] });
+}
+
+/**
+ * The pull request that the user chose to go on from. Such a line can also stand in a comment that they paste, and going on opens what the
+ * pull request's tasks were given.
+ */
+export const nextTaskIn = (pages: PageBlock[]) =>
+  pages.find((page): page is Extract<PageBlock, { kind: 'pull' }> => page.kind === 'pull' && nextTasks.has(page.source));
+
+/** Once a task goes on from it, or the user left it out, the same line is no choice of theirs any more. */
+export const endNextTask = (line: string): void => { nextTasks.delete(line); };
 
 /**
  * A page Ask was about: the open page to read, or null when only its address goes, as a note of this title. Without a title nothing of the

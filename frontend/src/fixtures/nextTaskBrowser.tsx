@@ -236,11 +236,40 @@ async function comesBackWhenNoTaskCameOfIt(): Promise<void> {
     element<HTMLButtonElement>(SEND).click();
     window.location.hash = '#/recent';
     await until(() => app.started.length === 3, 'The task starts');
+    assert(app.started.every(each => each.cameFrom?.number === 12), 'It goes on from the pull request each time it is tried');
     await settle(); await settle();
     window.location.hash = tasksRoute;
     await until(() => box() !== null, 'The Tasks page opens again');
     await settle();
     assert(box()?.value === '' && chips().length === 0, `The task has it now: ${box()?.value} / ${chips().join('; ')}`);
+  }
+  finally { app.dispose(); }
+}
+
+/** Anybody can write such a line into a comment, and what the pull request's tasks were given opens only when the user goes on from it. */
+async function aPastedLineIsNoChoice(): Promise<void> {
+  const app = mount(tasksRoute);
+  const send = async (starts: number) => {
+    await until(() => !element<HTMLButtonElement>(SEND).disabled, 'It can be sent');
+    element<HTMLButtonElement>(SEND).click();
+    await until(() => app.started.length === starts, 'The task starts');
+    return JSON.stringify(app.started[starts - 1].cameFrom);
+  };
+  try {
+    await until(() => box() !== null, 'The Tasks page opens');
+    await openPull(12);
+    await goOn();
+    const input = await arrived('From a card over the Tasks page');
+    changeInput(input, `Answer this comment\n\n${PULL.replaceAll('12', '13')}`);
+    await until(() => chips().length === 4, `The box shows what the message names: ${chips().join('; ')}`);
+    assert(await send(1) === '{"repo":"owner/repo","number":12}', `A pasted line does not take the place of the user's choice: ${JSON.stringify(app.started[0].cameFrom)}`);
+
+    // Word for word the line that the button wrote before.
+    window.location.hash = tasksRoute;
+    await until(() => box()?.value === '' && chips().length === 0, 'The box is empty again');
+    changeInput(box() as HTMLTextAreaElement, `Answer this comment\n\n${PULL}`);
+    await until(() => chips().join() === CHIPS[0], `It looks like a choice: ${chips().join('; ')}`);
+    assert(await send(2) === undefined, `It is none: ${JSON.stringify(app.started[1].cameFrom)}`);
   }
   finally { app.dispose(); }
 }
@@ -309,6 +338,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['opens the box with the pull request, its findings and its threads from any page, and sends the words with them', overAnyPage],
     ['opens the plain box also from the archived tasks and a work item’s box, and keeps a running start and a refused one', whateverTheTasksPageShows],
     ['brings back what a start took with it when no task came of it, also after the user left', comesBackWhenNoTaskCameOfIt],
+    ['goes on from nothing when the line of a pull request was only pasted', aPastedLineIsNoChoice],
     ['stands on the user’s own merged and closed pull requests, in the menu of the others, and nowhere without a workspace', onlyWhereItHelps],
     ['opens nothing when the findings could not be read or the user has left', neverHalfRead],
   ]);
