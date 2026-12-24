@@ -61,6 +61,11 @@ public class ChatMessageEntity
     @Column(nullable = false, length = ChatFrame.MAX_TEXT)
     private String text;
 
+    /** What it says in a memo, where the text is empty: only its person's devices can open it. */
+    @Getter(AccessLevel.NONE)
+    @Column(length = ChatFrame.MAX_SEALED)
+    private String sealed;
+
     @Getter(AccessLevel.NONE)
     @Column(name = "reply_to")
     private String replyTo;
@@ -126,6 +131,16 @@ public class ChatMessageEntity
         return message;
     }
 
+    public Optional<String> getSealed()
+    {
+        return Optional.ofNullable(sealed);
+    }
+
+    public void seal(String sealed)
+    {
+        this.sealed = requireNonNull(sealed, "sealed is null");
+    }
+
     public Optional<Event> getEvent()
     {
         return Optional.ofNullable(event);
@@ -176,6 +191,7 @@ public class ChatMessageEntity
     public void delete()
     {
         this.text = "";
+        this.sealed = null;
         this.posted = null;
         this.deleted = true;
         unpin();

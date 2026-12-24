@@ -1,0 +1,17 @@
+{
+  "frame" : {
+    "conversation" : "3F2504E0-4F89-41D3-9A0C-0305E82C3330",
+    "files" : [
+      {
+        "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3371",
+        "name" : "sealed",
+        "size" : 18469
+      }
+    ],
+    "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3370",
+    "kind" : "send",
+    "sealed" : "AWMNzSlmxDNmoKGio6SlpqeoqaqrnToISD2/IIVAN+inZg6l/gTEPDDhwyML9WBBpgvEHmS8ViiRj288Uzv9fej55RJ0ZTdkLgu8fw1jZFAlhhnhko6etikCkNTUsdLSLMn29Zf5Ou+X6PjYSq1YDqmBrwisvccYmDSfrbe8tWc94KrXCkc5TNy7QelFAaOxw5Z50D6sa9Vd6XO4IwRr0qllJeOy+/uXEJyjju2PuZ/PjbNGUuYpP5GDWnNK7H5ZW0/glsFFFs26LkTCV+znBRtmsC5jSUsRtOQYhnzbrVLgdS1dge6A1+c=",
+    "text" : ""
+  },
+  "type" : "chat"
+}

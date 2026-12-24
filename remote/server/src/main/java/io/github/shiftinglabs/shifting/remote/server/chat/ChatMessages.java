@@ -134,6 +134,24 @@ class ChatMessages
         return them.notifications().showText() && !covered ? Optional.of(send.text().isEmpty() ? inShort(send.files()) : Chats.preview(send.text())) : Optional.empty();
     }
 
+    /** The conversation a frame is about, or that of the message it's about. */
+    Optional<String> conversationOf(ChatFrame frame)
+    {
+        Function<UUID, Optional<String>> ofMessage = id -> messages.findById(id.toString()).map(ChatMessageEntity::getConversationId);
+        return switch (frame) {
+            case Send send -> send.conversation().map(UUID::toString);
+            case ChatFrame.Edit edit -> ofMessage.apply(edit.id());
+            case ChatFrame.Delete delete -> ofMessage.apply(delete.id());
+            case React react -> ofMessage.apply(react.id());
+            case ChatFrame.Pin pin -> ofMessage.apply(pin.id());
+            case ChatFrame.Posted posted -> ofMessage.apply(posted.id());
+            case ChatFrame.Read read -> Optional.of(read.conversation().toString());
+            case ChatFrame.Hide hide -> Optional.of(hide.conversation().toString());
+            case ChatFrame.Older older -> Optional.of(older.conversation().toString());
+            default -> Optional.empty();
+        };
+    }
+
     /** Whether a message may offend by its words, or by its files' names or first lines. */
     private static boolean isOffensive(String text, List<File> files)
     {
@@ -290,7 +308,8 @@ class ChatMessages
     private static ChatFrame.Message with(ChatFrame.Message message, String text, List<Long> reaches, List<File> files)
     {
         return new ChatFrame.Message(message.id(), message.number(), message.change(), message.from(), text, message.offensive(), message.replyTo(), message.thread(),
-                message.replies(), reaches, message.posted(), message.event(), message.sentAt(), message.editedAt(), message.deleted(), message.reactions(), files);
+                message.replies(), reaches, message.posted(), message.event(), message.sentAt(), message.editedAt(), message.deleted(), message.reactions(), files,
+                message.sealed());
     }
 
     /** Messages in the order given, with who sent each, who reacted how, and what its thread holds. */
@@ -313,7 +332,7 @@ class ChatMessages
                             isOffensive(message.getText(), with), message.getReplyTo(), message.getThread().map(UUID::fromString),
                             replies(replied.getOrDefault(message.getId(), ImmutableList.of()), github),
                             ImmutableList.of(), message.getPosted(), message.getEvent(), message.getSentAt(), message.getEditedAt(), message.isDeleted(),
-                            reactions(reacted.getOrDefault(message.getId(), ImmutableList.of()), github), with);
+                            reactions(reacted.getOrDefault(message.getId(), ImmutableList.of()), github), with, message.getSealed());
                 })
                 .collect(toImmutableList());
     }

@@ -117,6 +117,8 @@ public sealed interface ChatFrame
     int MAX_START = 1000;
     /** Files in one {@link ListedFiles}. */
     int MAX_FILES_LISTED = 100;
+    /** Characters of what's sealed in one message of a memo: enough for the longest words and ten files, and a page of them fits in a frame. */
+    int MAX_SEALED = 64 * 1024;
     Pattern REPOSITORY = Pattern.compile("[a-z0-9_.-]{1,100}/[a-z0-9_.-]{1,100}");
     /** The start of a GitHub username. */
     Pattern QUERY = Pattern.compile("[A-Za-z0-9-]{1,39}");
@@ -130,6 +132,8 @@ public sealed interface ChatFrame
     Pattern CODE = Pattern.compile("[A-Za-z0-9_-]{22}");
     /** What lets a device send and get files. */
     Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
+    /** What a person's devices sealed for each other, in Base64. */
+    Pattern SEALED = Pattern.compile("[A-Za-z0-9+/]+={0,2}");
     /** A review comment on GitHub. */
     Pattern REVIEW_COMMENT = Pattern.compile("https://github\\.com/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/pull/[1-9][0-9]{0,9}#discussion_r[1-9][0-9]{0,18}");
 
@@ -351,12 +355,12 @@ public sealed interface ChatFrame
      * waiting for their answer, the ones they asked that weren't accepted yet, and who they blocked. A request they asked stays
      * waiting to them for a week however it was answered, unless accepted. Then the GitHub user IDs of this server's {@code admins},
      * who judge reports; where to email them; the messages this person {@code reported} that are still there; for an admin, the
-     * {@code reports}; and how much {@code room} their files have, where the server takes files.
+     * {@code reports}; how much {@code room} their files have, where the server takes files; and their {@code memo}.
      */
     record State(Privacy privacy, Notifications notifications, List<Person> friends, List<Request> incoming, List<Request> outgoing, List<Person> blocked,
             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Long> admins, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<String> contact,
             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Reported> reported, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Reports> reports,
-            @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Room> room)
+            @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Room> room, @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<Memo> memo)
             implements FromServer
     {
         public State
@@ -374,6 +378,20 @@ public sealed interface ChatFrame
             reported = reported == null ? ImmutableList.of() : ImmutableList.copyOf(reported);
             requireNonNull(reports, "reports is null");
             requireNonNull(room, "room is null");
+            requireNonNull(memo, "memo is null");
+        }
+    }
+
+    /**
+     * A person's memo: a conversation with themself, which their devices alone hear and no {@link Conversation} tells of. All its messages
+     * are {@code sealed}, with keys the server never has.
+     */
+    record Memo(UUID conversation, GitHubUser github)
+    {
+        public Memo
+        {
+            requireNonNull(conversation, "conversation is null");
+            requireNonNull(github, "github is null");
         }
     }
 
@@ -461,7 +479,7 @@ public sealed interface ChatFrame
             {
                 requireNonNull(from, "from is null");
                 files = checkFiles(files);
-                checkWords(text, files);
+                checkWords(text, files, Optional.empty());
             }
         }
 
@@ -515,10 +533,11 @@ public sealed interface ChatFrame
      * Device to server: a message, with the ID its app made, to a conversation, or to a GitHub user, which starts their direct
      * conversation. The same ID again is kept once. The device hears it back in {@link Messages}, with its number. In a group's topic it
      * may go in the {@code thread} under another message. Its {@code files} are on the server before it goes; with one, it needs no words.
+     * One to a {@link Memo} has its words, and what its files are, {@code sealed} instead.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
     record Send(UUID id, Optional<UUID> conversation, @JsonProperty("githubID") Optional<Long> githubId, String text, Optional<UUID> replyTo, Optional<UUID> thread,
-            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<File> files)
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<File> files, Optional<String> sealed)
             implements ChatFrame
     {
         public Send
@@ -528,7 +547,7 @@ public sealed interface ChatFrame
                     "A message goes to a conversation or to a GitHub user");
             checkArgument(githubId.orElse(1L) > 0, "Invalid GitHub user ID");
             files = checkFiles(files);
-            checkWords(text, files);
+            checkWords(text, files, sealed);
             requireNonNull(replyTo, "replyTo is null");
             requireNonNull(thread, "thread is null");
         }
@@ -662,14 +681,15 @@ public sealed interface ChatFrame
         }
     }
 
-    /** Device to server: new words for one of its person's messages. */
-    record Edit(UUID id, String text)
+    /** Device to server: new words for one of its person's messages, {@code sealed} for one in a {@link Memo}. */
+    @JsonInclude(JsonInclude.Include.NON_ABSENT)
+    record Edit(UUID id, String text, Optional<String> sealed)
             implements ChatFrame
     {
         public Edit
         {
             requireNonNull(id, "id is null");
-            checkText(text, MAX_TEXT);
+            checkWords(text, ImmutableList.of(), sealed);
         }
     }
 
@@ -934,12 +954,12 @@ public sealed interface ChatFrame
      * group's topic also the message whose {@code thread} it's in, the {@code replies} in its own, the GitHub user IDs of the people it
      * {@code reaches} by naming or answering them or in a thread they're in, the review comment its sender {@code posted} it as on GitHub,
      * and the {@code event} it tells of instead of words. One whose words may be {@code offensive} is covered by an app whose person wants
-     * that and isn't its sender's friend, and so are the pictures in it, whatever its words.
+     * that and isn't its sender's friend, and so are the pictures in it, whatever its words. One in a {@link Memo} is as it was {@code sealed}.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
     record Message(UUID id, long number, long change, GitHubUser from, String text, boolean offensive, Optional<UUID> replyTo, Optional<UUID> thread,
             Optional<Replies> replies, List<Long> reaches, Optional<String> posted, Optional<Event> event, long sentAt, Optional<Long> editedAt, boolean deleted,
-            List<Reaction> reactions, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<File> files)
+            List<Reaction> reactions, @JsonInclude(JsonInclude.Include.NON_EMPTY) List<File> files, Optional<String> sealed)
     {
         public Message
         {
@@ -948,11 +968,12 @@ public sealed interface ChatFrame
             requireNonNull(from, "from is null");
             requireNonNull(event, "event is null");
             files = checkFiles(files);
+            requireNonNull(sealed, "sealed is null");
             if (deleted) {
-                checkArgument("".equals(text) && files.isEmpty(), "A deleted message has nothing in it");
+                checkArgument("".equals(text) && files.isEmpty() && sealed.isEmpty(), "A deleted message has nothing in it");
             }
             else if (event.isEmpty() || !"".equals(text)) {
-                checkWords(text, files);
+                checkWords(text, files, sealed);
             }
             requireNonNull(replyTo, "replyTo is null");
             requireNonNull(thread, "thread is null");
@@ -1247,10 +1268,14 @@ public sealed interface ChatFrame
         return ImmutableList.copyOf(files);
     }
 
-    /** What a message says; one with files needs no words. */
-    private static void checkWords(String text, List<File> files)
+    /** What a message says; one with files needs no words, and one that's sealed has none to read. */
+    private static void checkWords(String text, List<File> files, Optional<String> sealed)
     {
-        if (files.isEmpty() || !"".equals(text)) {
+        requireNonNull(sealed, "sealed is null");
+        if (sealed.isPresent()) {
+            checkArgument("".equals(text) && sealed.get().length() <= MAX_SEALED && SEALED.matcher(sealed.get()).matches(), "Invalid sealed message");
+        }
+        else if (files.isEmpty() || !"".equals(text)) {
             checkText(text, MAX_TEXT);
         }
     }

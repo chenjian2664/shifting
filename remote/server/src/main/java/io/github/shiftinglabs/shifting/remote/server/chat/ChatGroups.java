@@ -60,7 +60,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -173,7 +172,7 @@ class ChatGroups
         if (frame instanceof ChatFrame.PinChat(UUID id, boolean pinned)) {
             return keep(accountId, id, member -> member.pin(pinned), now, out);
         }
-        Optional<ChatConversationEntity> found = conversationOf(frame).flatMap(conversations::findById).filter(conversation -> conversation.getGroupId().isPresent());
+        Optional<ChatConversationEntity> found = talk.conversationOf(frame).flatMap(conversations::findById).filter(conversation -> conversation.getGroupId().isPresent());
         if (found.isEmpty()) {
             return false;
         }
@@ -627,24 +626,6 @@ class ChatGroups
         return accounts.findAllById(accountIds).stream()
                 .filter(account -> account.getGitHub().isPresent())
                 .collect(toImmutableMap(account -> account.getId(), account -> account.getGitHub().orElseThrow()));
-    }
-
-    /** The conversation a frame is about, or that of the message it's about. */
-    private Optional<String> conversationOf(ChatFrame frame)
-    {
-        Function<UUID, Optional<String>> ofMessage = id -> messages.findById(id.toString()).map(ChatMessageEntity::getConversationId);
-        return switch (frame) {
-            case Send send -> send.conversation().map(UUID::toString);
-            case ChatFrame.Edit edit -> ofMessage.apply(edit.id());
-            case ChatFrame.Delete delete -> ofMessage.apply(delete.id());
-            case ChatFrame.React react -> ofMessage.apply(react.id());
-            case ChatFrame.Pin pin -> ofMessage.apply(pin.id());
-            case ChatFrame.Posted posted -> ofMessage.apply(posted.id());
-            case ChatFrame.Read read -> Optional.of(read.conversation().toString());
-            case ChatFrame.Hide hide -> Optional.of(hide.conversation().toString());
-            case ChatFrame.Older older -> Optional.of(older.conversation().toString());
-            default -> Optional.empty();
-        };
     }
 
     /** Someone's words, which can still change. */

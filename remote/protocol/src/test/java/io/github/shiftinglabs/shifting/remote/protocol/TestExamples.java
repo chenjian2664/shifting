@@ -77,10 +77,10 @@ class TestExamples
             throws IOException
     {
         List<Path> files;
-        try (Stream<Path> listed = Files.list(EXAMPLES.resolve("chat"))) {
+        try (Stream<Path> listed = Stream.concat(Files.list(EXAMPLES.resolve("chat")), Files.list(EXAMPLES.resolve("memo")))) {
             files = listed.collect(toImmutableList());
         }
-        assertThat(files).hasSize(51);
+        assertThat(files).hasSize(54);
         for (Path file : files) {
             ServerFrame frame = frame(file);
             JsonNode written = MAPPER.readTree(MAPPER.writerFor(ServerFrame.class).writeValueAsBytes(frame));
@@ -176,6 +176,18 @@ class TestExamples
         String search = Files.readString(EXAMPLES.resolve("chat/search.json"));
         assertThatThrownBy(() -> MAPPER.readValue(search.replace("ship 1.9", " "), ServerFrame.class)).isInstanceOf(IOException.class);
         assertThatThrownBy(() -> MAPPER.readValue(search.replace("ship 1.9", "x".repeat(ChatFrame.MAX_SEARCH + 1)), ServerFrame.class)).isInstanceOf(IOException.class);
+        // What's sealed is Base64, so many characters of it at most, with no words beside it that the server could read, and goes with a deleted message.
+        String sealed = Files.readString(EXAMPLES.resolve("memo/send.json"));
+        String longest = "x".repeat(ChatFrame.MAX_SEALED);
+        assertThat(MAPPER.readValue(sealed.replaceFirst("(\"sealed\" : \")[^\"]*", "$1" + longest), ServerFrame.class)).isInstanceOf(Chat.class);
+        for (String broken : List.of("", "a note", "bm90ZQ===", longest + "x")) {
+            assertThatThrownBy(() -> MAPPER.readValue(sealed.replaceFirst("(\"sealed\" : \")[^\"]*", "$1" + broken), ServerFrame.class)).isInstanceOf(IOException.class)
+                    .hasMessageContaining("Invalid sealed message");
+        }
+        assertThatThrownBy(() -> MAPPER.readValue(sealed.replace("\"text\" : \"\"", "\"text\" : \"Hi\""), ServerFrame.class)).isInstanceOf(IOException.class);
+        String notes = Files.readString(EXAMPLES.resolve("memo/messages.json"));
+        assertThatThrownBy(() -> MAPPER.readValue(notes.replace("\"deleted\" : false", "\"deleted\" : true").replaceFirst("\"files\" : \\[[^]]*],", ""), ServerFrame.class))
+                .isInstanceOf(IOException.class).hasMessageContaining("nothing in it");
         // A report is about a message or a person, not both, with its own words as a note at most.
         String report = Files.readString(EXAMPLES.resolve("chat/report.json"));
         assertThatThrownBy(() -> MAPPER.readValue(report.replace("\"message\" :", "\"githubID\" : 1005, \"message\" :"), ServerFrame.class)).isInstanceOf(IOException.class);

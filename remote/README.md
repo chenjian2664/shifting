@@ -35,7 +35,8 @@ Two parts, used together or apart:
   device it's for can open it. The server passes it on without reading it.
   People on the same server can also chat with each other in Shifting for Mac,
   once each turns chat on, one to one or in groups; the server keeps those
-  messages and can read them.
+  messages and can read them. The memo each person keeps there for themself is
+  sealed too.
 - **A task host.** The same Shifting backend that runs on your Mac, running on
   a server instead. It shows up as one more place a task can run: "Cloud host"
   beside "Studio Mac".
@@ -92,7 +93,7 @@ reported, or the server's admin removes your account.
 | --- | --- | --- | --- |
 | Nothing | your Mac | calls to GitHub and your model providers, and your private iCloud | you, and those services |
 | Messages through a server | your Mac | sealed messages, with device IDs, times and sizes, and which ones are status or notifications; when the Mac goes to sleep; your email, your account's number at Google or GitHub if you sign in with them, your GitHub username, and the Mac's name; your iPhone's push token, and a token for each Live Activity it shows, with that activity's phase, step count and start time | the server can't read messages; it sees who talks to whom, keeps a message, sealed, on its disk for up to a day until its device takes it, and keeps the push token a week after your iPhone last connects, and a Live Activity's token until it ends, 12 hours at most |
-| Chat with people on the server | your Mac | your chat messages, with the pictures and files in them, your reactions and read marks; the chats and messages you pin; the words you search messages for, which it doesn't keep; your friends, requests and the people you block; the messages and people you report, and why; your groups and their topics; the names of the public GitHub repositories you follow in Shifting, never of private ones, from which it counts how many you share with someone | whoever runs the server, which keeps them, not sealed; the people you write to, and everyone in a group, also who joins later; the server's admins, for a message someone reports and up to 5 before it, with their pictures made small; others on the server see your GitHub username and how many repositories you share, unless you turn that off |
+| Chat with people on the server | your Mac | your chat messages, with the pictures and files in them, your reactions and read marks; the chats and messages you pin; the words you search messages for, which it doesn't keep; your friends, requests and the people you block; the messages and people you report, and why; your groups and their topics; the names of the public GitHub repositories you follow in Shifting, never of private ones, from which it counts how many you share with someone; your memo, sealed, with when you added each note or file and how large it is | whoever runs the server, which keeps them, not sealed; the people you write to, and everyone in a group, also who joins later; the server's admins, for a message someone reports and up to 5 before it, with their pictures made small; others on the server see your GitHub username and how many repositories you share, unless you turn that off; only your own devices open your memo |
 | Tasks on a server | the server, for the repositories you pick | those repositories' code; the tasks' prompts, steps and results; agent sign-ins; a GitHub token | whoever runs the server |
 | Work on your Cloud host | the server, for everything | everything the app works on; the computer keeps only its keys and settings | whoever runs the server |
 
@@ -179,6 +180,15 @@ says who may write to you, what notifies you, and turns chat off.
   `SHIFTING_SERVER_MEGABYTES_PER_PERSON`, or 0 for no files at all; then run
   `docker compose up -d` again. The server takes no more once its disk has less
   than 1 GB left.
+- **Memo**, the first row in **Chats**, is for you alone: notes, pictures and
+  files, on every device of yours. Each is sealed on your device before it
+  leaves, with keys the server never gets. A new device gets the keys from one
+  of your others, the next time both are online and up to date. A Cloud host
+  never gets them, and a device you remove gets none made after that, but keeps
+  what it could open. The first time a device meets another, it goes by what
+  your server says about which one is a Cloud host. If you lose all your
+  devices, nobody can open the memo again. Its files are up to 20 MB each and
+  count toward your 300 MB.
 - **Block** is between two people: direct messages between them stop, and what
   the other writes in groups is hidden from the one who blocked them.
 - **Report**, in the menu of a message, a request or a chat, tells the server's
@@ -314,7 +324,7 @@ setup line and the address carry the key's fingerprint, as in
 - **Live Activities show only a state and counts, never your words.** Apple
   draws them from plain data in the push, so nothing private goes there.
 - **The server sees who talks to whom,** when, and how much, but never what's
-  said, except in chat.
+  said, except in chat with other people.
 - **Chat is only in Shifting for Mac.** The iPhone app has none.
 - **A server that runs tasks holds your code, prompts, agent sign-ins and a
   GitHub token,** readable by whoever runs it: you, or your company.

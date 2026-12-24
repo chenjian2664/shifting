@@ -541,7 +541,7 @@ class TestChatFiles
         chats.handle(sam.id, new ChatFrame.Settings(new ChatFrame.Privacy(ChatFrame.Privacy.Who.ANYONE, ChatFrame.Privacy.Who.ANYONE, true, true, true),
                 new ChatFrame.Notifications(true, true, true, true)));
         ChatFrame.Send first = new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(sam.github.id()), "Look", Optional.empty(), Optional.empty(),
-                ImmutableList.of(jane.sends("a.png", PNG)));
+                ImmutableList.of(jane.sends("a.png", PNG)), Optional.empty());
         Chats.Handled handled = chats.handle(jane.id, first);
         // Its sender sees it sent, as anything else someone doesn't take.
         assertThat(heard(handled, jane)).hasSize(1);
@@ -580,7 +580,8 @@ class TestChatFiles
         chats.handle(jane.id, start);
         clock.advance(Duration.ofSeconds(1));
         File reply = sam.sends("c.png", PNG);
-        chats.handle(sam.id, new ChatFrame.Send(UUID.randomUUID(), Optional.of(general), Optional.empty(), "", Optional.empty(), Optional.of(start.id()), ImmutableList.of(reply)));
+        chats.handle(sam.id, new ChatFrame.Send(UUID.randomUUID(), Optional.of(general), Optional.empty(), "", Optional.empty(), Optional.of(start.id()),
+                ImmutableList.of(reply), Optional.empty()));
         clock.advance(Duration.ofSeconds(1));
         File other = kim.sends("d.png", PNG);
         kim.says(topic, "", other);
@@ -709,6 +710,43 @@ class TestChatFiles
         assertThat(pins).hasSize(2).allSatisfy(each -> assertThat(each.pins().getFirst().message().files()).hasSize(6).allMatch(file -> file.words().isEmpty()));
     }
 
+    @Test
+    void aMemosFileIsItsPersonsAlone()
+            throws Exception
+    {
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        talk(jane, sam);
+        chats.meet(jane.id);
+        UUID memo = chats.state(jane.id).orElseThrow().memo().orElseThrow().conversation();
+        File log = new File(jane.sends("ci-retry.log", random(9)).id(), "sealed", 9, Optional.empty(), Optional.empty());
+        File heap = new File(jane.sends("heap.zip", random(9)).id(), "sealed", 9, Optional.empty(), Optional.empty());
+        ChatFrame.Send note = new ChatFrame.Send(UUID.randomUUID(), Optional.of(memo), Optional.empty(), "", Optional.empty(), Optional.empty(), ImmutableList.of(log, heap),
+                Optional.of("bm90ZQ=="));
+        assertThat(heard(chats.handle(jane.id, note), jane).getFirst().files()).containsExactly(log, heap);
+        assertThat(jane.get(log.id(), "").statusCode()).isEqualTo(200);
+        assertThat(sam.get(log.id(), "").statusCode()).isEqualTo(404);
+        assertThat(sam.lists(Which.OTHERS, Optional.of(memo))).isEmpty();
+        // It takes their room as any file they sent does, and says only that it's sealed.
+        assertThat(jane.lists(Which.MINE, Optional.empty())).extracting(Sent::file, Sent::to)
+                .containsExactlyInAnyOrder(tuple(log, Optional.empty()), tuple(heap, Optional.empty()));
+
+        // Without its files the note stays: only its person's devices know whether it says more.
+        chats.handle(jane.id, new ChatFrame.DropFile(heap.id()));
+        assertThat(heard(chats.handle(jane.id, new ChatFrame.DropFile(log.id())), jane)).singleElement().satisfies(left -> {
+            assertThat(left.files()).isEmpty();
+            assertThat(left.sealed()).isEqualTo(note.sealed());
+        });
+        assertThat(onDisk()).isEmpty();
+        File last = new File(jane.sends("last.zip", random(9)).id(), "sealed", 9, Optional.empty(), Optional.empty());
+        ChatFrame.Send another = new ChatFrame.Send(UUID.randomUUID(), Optional.of(memo), Optional.empty(), "", Optional.empty(), Optional.empty(), ImmutableList.of(last),
+                Optional.of("bm90ZQ=="));
+        chats.handle(jane.id, another);
+        chats.handle(jane.id, new ChatFrame.Delete(another.id()));
+        assertThat(onDisk()).isEmpty();
+        assertThat(jane.room().used()).isZero();
+    }
+
     /** So many pictures more that a report keeps. */
     private void copied(String report, int count)
     {
@@ -719,7 +757,8 @@ class TestChatFiles
 
     private static ChatFrame.Send send(UUID conversation, String text, File... files)
     {
-        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), text, Optional.empty(), Optional.empty(), ImmutableList.copyOf(files));
+        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), text, Optional.empty(), Optional.empty(), ImmutableList.copyOf(files),
+                Optional.empty());
     }
 
     /** The messages someone's devices heard. */
@@ -739,7 +778,8 @@ class TestChatFiles
     private UUID talk(Person one, Person other)
     {
         befriend(one, other);
-        ChatFrame.Send hi = new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(other.github.id()), "Hi", Optional.empty(), Optional.empty(), ImmutableList.of());
+        ChatFrame.Send hi = new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(other.github.id()), "Hi", Optional.empty(), Optional.empty(),
+                ImmutableList.of(), Optional.empty());
         return chats.handle(one.id, hi).tells().stream().map(Chats.Tell::frame).filter(ChatFrame.Conversation.class::isInstance)
                 .map(frame -> ((ChatFrame.Conversation) frame).id()).findFirst().orElseThrow();
     }

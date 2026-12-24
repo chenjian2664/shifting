@@ -39,6 +39,13 @@
       }
     ],
     "kind" : "state",
+    "memo" : {
+      "conversation" : "3F2504E0-4F89-41D3-9A0C-0305E82C3330",
+      "github" : {
+        "id" : 1002,
+        "login" : "jane-example"
+      }
+    },
     "notifications" : {
       "direct" : true,
       "groups" : false,

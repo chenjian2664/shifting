@@ -1,0 +1,34 @@
+{
+  "frame" : {
+    "conversation" : "3F2504E0-4F89-41D3-9A0C-0305E82C3330",
+    "gap" : true,
+    "kind" : "messages",
+    "messages" : [
+      {
+        "change" : 2,
+        "deleted" : false,
+        "editedAt" : 2000000060000,
+        "files" : [
+          {
+            "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3371",
+            "name" : "sealed",
+            "size" : 18469
+          }
+        ],
+        "from" : {
+          "id" : 1002,
+          "login" : "jane-example"
+        },
+        "id" : "3F2504E0-4F89-41D3-9A0C-0305E82C3370",
+        "number" : 1,
+        "offensive" : false,
+        "reaches" : [],
+        "reactions" : [],
+        "sealed" : "AWMNzSlmxDNmsLGys7S1tre4ubq74ncuzpS5mWVlqvjWrCnt4vBULPJmWu5SN6Dl0SjtmXNra0xUQ4rT3dY/wTMelaDTRAFytDkBGYtv4wgSPrkTuYDdDoBPjEvuX+Sbc6o3pgJrqYiC61VF7sXOPagZGjyMVJFcd+y5V3s7bCD+8bPt8mjCxe5dn6JdWivVqnd0SgBznJ+6MDy/DBU6f0JfPQtgoc4wsbkXYSeThVGkafDctMfi8qBREydI0Cljkn9025MecnzY8osynm8herX9/tQjDDFJYmQ6/dNLi3kX1oJrcA==",
+        "sentAt" : 2000000000000,
+        "text" : ""
+      }
+    ]
+  },
+  "type" : "chat"
+}

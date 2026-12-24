@@ -109,7 +109,8 @@ import static java.util.function.Function.identity;
 /**
  * Chat between the people on this server, by the GitHub users their admins named: friend requests, friends, blocks, each person's
  * settings, their direct conversations, their {@link ChatGroups groups}, and what they {@link ChatReports report}. The server reads and keeps
- * all of it, unlike envelopes. Someone without a GitHub user here has no chat.
+ * all of it, unlike envelopes, but for each person's {@link ChatMemos memo}, which it only keeps. Someone without a GitHub user here has no
+ * chat.
  *
  * <p>A first message to someone who isn't a friend opens a request: it waits under their Requests, and its sender can't write more
  * until they accept or write back. A message their privacy or a block keeps from them is withheld: its sender sees it sent, and they
@@ -150,6 +151,7 @@ public class Chats
     private final ChatReactionRepository reactions;
     private final ChatMessages talk;
     private final ChatGroups groups;
+    private final ChatMemos memos;
     private final ChatReports reports;
     private final ChatFiles files;
     private final RemoteServerProperties properties;
@@ -157,8 +159,8 @@ public class Chats
 
     public Chats(AccountRepository accounts, InviteCodeRepository inviteCodes, ChatPersonRepository people, ChatFriendRepository friends, ChatRequestRepository requests,
             ChatBlockRepository blocks, ChatConversationRepository conversations, ChatGroupMemberRepository groupMembers, ChatMemberRepository members,
-            ChatMessageRepository messages, ChatReactionRepository reactions, ChatMessages talk, ChatGroups groups, ChatReports reports, ChatFiles files,
-            RemoteServerProperties properties, Clock clock)
+            ChatMessageRepository messages, ChatReactionRepository reactions, ChatMessages talk, ChatGroups groups, ChatMemos memos, ChatReports reports,
+            ChatFiles files, RemoteServerProperties properties, Clock clock)
     {
         this.accounts = requireNonNull(accounts, "accounts is null");
         this.inviteCodes = requireNonNull(inviteCodes, "inviteCodes is null");
@@ -173,6 +175,7 @@ public class Chats
         this.reactions = requireNonNull(reactions, "reactions is null");
         this.talk = requireNonNull(talk, "talk is null");
         this.groups = requireNonNull(groups, "groups is null");
+        this.memos = requireNonNull(memos, "memos is null");
         this.reports = requireNonNull(reports, "reports is null");
         this.files = requireNonNull(files, "files is null");
         this.properties = requireNonNull(properties, "properties is null");
@@ -283,7 +286,8 @@ public class Chats
                 Optional.of(properties.contact()).filter(contact -> !contact.isEmpty()),
                 reports.reported(accountId),
                 account.filter(AccountEntity::isAdmin).map(admin -> reports.reports(accountId)),
-                files.room(accountId)));
+                files.room(accountId),
+                memos.of(accountId)));
     }
 
     /** Whether someone turned chat on here, so others may count on meeting them there. */
@@ -294,8 +298,8 @@ public class Chats
     }
 
     /**
-     * This person's chat is on: they're friends from now on with whoever made the invite code they came with, and with whoever came with
-     * one of theirs, once both have chat on. Their chat starts with a line that says so, a message like any other to whoever made the
+     * This person's chat is on, and their memo with it: they're friends from now on with whoever made the invite code they came with, and with
+     * whoever came with one of theirs, once both have chat on. Their chat starts with a line that says so, a message like any other to whoever made the
      * code. It happens once, so it doesn't undo what either does later, and not to someone who blocked the other before.
      */
     @Transactional
@@ -304,6 +308,7 @@ public class Chats
         Out out = new Out();
         chatting(accountId).ifPresent(account -> {
             kept(accountId);
+            memos.open(accountId, clock.millis(), out);
             for (InviteCodeEntity code : inviteCodes.notMet(accountId, account.getEmail())) {
                 Optional<AccountEntity> maker = code.getMadeBy().flatMap(accounts::findById).filter(this::isOn);
                 Optional<AccountEntity> guest = code.getUsedBy().flatMap(accounts::findByEmail).filter(this::isOn);
@@ -345,7 +350,8 @@ public class Chats
         if (frame instanceof Delete delete) {
             reports.deleted(delete.id(), out);
         }
-        if (frame instanceof Send send && (resent(accountId, send, out) || !files.here(accountId, send.files())) || groups.talk(accountId, frame, now, out)) {
+        if (frame instanceof Send send && (resent(accountId, send, out) || !files.here(accountId, send.files())) || memos.talk(accountId, frame, now, out) ||
+                groups.talk(accountId, frame, now, out)) {
             return out.handled();
         }
         switch (frame) {
@@ -773,30 +779,24 @@ public class Chats
         return messages.findById(id.toString()).filter(message -> message.getFromId().equals(accountId) && message.getEvent().isEmpty() && !message.isDeleted());
     }
 
-    /** Takes back a message, in a group's topic or a direct conversation. */
+    /** Takes back a message, wherever it is. */
     private void takeBack(ChatMessageEntity message, Out out)
     {
-        Runnable delete = () -> talk.delete(message, out);
-        if (!groups.change(message, delete, out)) {
-            change(message, delete, out);
-        }
+        changeAnywhere(message, () -> talk.delete(message, out), out);
     }
 
     /** Takes back a file, and with it a message that has nothing else in it. */
     private void drop(ChatFileEntity file, Out out)
     {
         Optional<ChatMessageEntity> message = file.getMessageId().map(id -> messages.findById(id).orElseThrow());
-        if (message.filter(in -> in.getText().isEmpty() && files.isOnlyOne(file)).isPresent()) {
+        // A memo's may say more, which only its person's devices know: they take back one left with nothing.
+        if (message.filter(in -> in.getText().isEmpty() && in.getSealed().isEmpty() && files.isOnlyOne(file)).isPresent()) {
             reports.deleted(UUID.fromString(message.get().getId()), out);
             takeBack(message.get(), out);
             return;
         }
         Runnable delete = () -> files.delete(ImmutableList.of(file));
-        message.ifPresentOrElse(in -> {
-            if (!groups.change(in, delete, out)) {
-                change(in, delete, out);
-            }
-        }, delete);
+        message.ifPresentOrElse(in -> changeAnywhere(in, delete, out), delete);
         out.changed.add(file.getAccountId());
     }
 
@@ -808,7 +808,15 @@ public class Chats
                 .isPresent();
     }
 
-    /** One change to a message: it takes the conversation's next change, and whoever sees it hears it as it stands. */
+    /** One change to a message, in a memo, a group's topic or a direct conversation. */
+    private void changeAnywhere(ChatMessageEntity message, Runnable apply, Out out)
+    {
+        if (!memos.change(message, apply, out) && !groups.change(message, apply, out)) {
+            change(message, apply, out);
+        }
+    }
+
+    /** One change to a message between two people: it takes the conversation's next change, and whoever sees it hears it as it stands. */
     private void change(ChatMessageEntity message, Runnable apply, Out out)
     {
         Seat fromSender = seat(message.getConversationId(), message.getFromId()).orElseThrow();
@@ -881,7 +889,7 @@ public class Chats
     public List<ChatFrame> catchUp(String accountId, UUID id, Optional<Long> seen)
     {
         Out out = new Out();
-        if (!groups.catchUp(accountId, id, seen, clock.millis(), out)) {
+        if (!memos.catchUp(accountId, id, seen, out) && !groups.catchUp(accountId, id, seen, clock.millis(), out)) {
             seat(id.toString(), accountId).filter(seat -> status(seat) != Status.HIDDEN).ifPresent(seat -> {
                 out.answers.add(view(seat));
                 talk.since(seat.conversation(), accountId, seen).ifPresent(out.answers::add);

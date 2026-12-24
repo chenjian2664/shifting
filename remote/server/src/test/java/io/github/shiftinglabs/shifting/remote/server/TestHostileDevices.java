@@ -491,7 +491,7 @@ class TestHostileDevices
         chats.handle(jane, new ChatFrame.Block(1003));
 
         // Words put into an old message, or into a reaction, reach her no more than new ones; taking his own back he still may.
-        assertThat(chats.handle(sam, new ChatFrame.Edit(first.id(), "Why did you do that?")).tells()).isEmpty();
+        assertThat(chats.handle(sam, new ChatFrame.Edit(first.id(), "Why did you do that?", Optional.empty())).tells()).isEmpty();
         assertThat(chats.handle(sam, new ChatFrame.React(first.id(), "answer-me", true)).tells()).isEmpty();
         assertThat(told(chats.handle(sam, new ChatFrame.Delete(first.id())), jane, ChatFrame.Messages.class)).isNotEmpty();
         for (int index = 0; index < Chats.MOST_WITHHELD + 5; index++) {
@@ -519,7 +519,7 @@ class TestHostileDevices
         chats.handle(jane, new ChatFrame.Settings(new Privacy(Privacy.Who.ANYONE, Privacy.Who.ANYONE, true, true, true), ChatFrame.Notifications.DEFAULT));
         ChatFrame.Send first = send(1002, "Hi Jane");
         assertThat(told(chats.handle(sam, first), jane, ChatFrame.Messages.class)).hasSize(1);
-        assertThat(chats.handle(sam, new ChatFrame.Edit(first.id(), "Answer me")).tells()).isEmpty();
+        assertThat(chats.handle(sam, new ChatFrame.Edit(first.id(), "Answer me", Optional.empty())).tells()).isEmpty();
         for (int index = 0; index < Chats.ASKS_PER_PERSON; index++) {
             chats.handle(sam, new ChatFrame.Ask(1002, Optional.of("Note " + index)));
             chats.handle(sam, new ChatFrame.Cancel(chats.state(sam).orElseThrow().outgoing().getFirst().id()));
@@ -611,7 +611,8 @@ class TestHostileDevices
         chats.handle(jane, new ChatFrame.NewTopic(topic, group, "Release 1.8"));
         ChatFrame.Send first = send(topic, "Shall we cut it?");
         chats.handle(jane, first);
-        chats.handle(sam, new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), "Yes", Optional.empty(), Optional.of(first.id()), ImmutableList.of()));
+        chats.handle(sam, new ChatFrame.Send(UUID.randomUUID(), Optional.of(topic), Optional.empty(), "Yes", Optional.empty(), Optional.of(first.id()),
+                ImmutableList.of(), Optional.empty()));
         fill(topic, sam, 4_000, "Nightly run");
         long seen = jdbc.queryForObject("SELECT changes FROM chat_conversation WHERE id = ?", Long.class, topic.toString());
         assertThat(statements(() -> devices.removePerson("sam-example@example.com"))).isLessThan(60);
@@ -673,12 +674,12 @@ class TestHostileDevices
 
     private static ChatFrame.Send send(long githubId, String text)
     {
-        return new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(githubId), text, Optional.empty(), Optional.empty(), ImmutableList.of());
+        return new ChatFrame.Send(UUID.randomUUID(), Optional.empty(), Optional.of(githubId), text, Optional.empty(), Optional.empty(), ImmutableList.of(), Optional.empty());
     }
 
     private static ChatFrame.Send send(UUID conversation, String text)
     {
-        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), text, Optional.empty(), Optional.empty(), ImmutableList.of());
+        return new ChatFrame.Send(UUID.randomUUID(), Optional.of(conversation), Optional.empty(), text, Optional.empty(), Optional.empty(), ImmutableList.of(), Optional.empty());
     }
 
     private static <T extends ChatFrame> List<T> told(Chats.Handled handled, String accountId, Class<T> kind)

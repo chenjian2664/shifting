@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.remote.server;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableListMultimap;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
@@ -464,7 +466,7 @@ class TestInviteCodes
         joined("google", SAM, "https://test.example/invite/" + made.get(1));
         String adminId = accountId(TestServerSocket.ADMIN);
         String janeId = accountId(JANE);
-        assertThat(chats.meet(janeId)).isEqualTo(Chats.Handled.nothing());
+        assertThat(chats.meet(janeId)).isEqualTo(onlyTheirMemo(janeId));
         assertThat(devices.account(janeId).orElseThrow().invitedBy()).isEmpty();
         // Nobody is on GitHub here before an admin or GitHub says who they are.
         assertThat(chats.meet(accountId(SAM))).isEqualTo(Chats.Handled.nothing());
@@ -513,9 +515,15 @@ class TestInviteCodes
         assertThat(chats.meet(accountId(JANE))).isEqualTo(Chats.Handled.nothing());
 
         assertThat(devices.suspend(SAM)).isTrue();
-        assertThat(chats.meet(accountId(SAM))).isEqualTo(Chats.Handled.nothing());
+        assertThat(chats.meet(accountId(SAM))).isEqualTo(onlyTheirMemo(accountId(SAM)));
         assertThat(devices.unsuspend(SAM)).isTrue();
         assertThat(chats.meet(accountId(SAM)).changed()).hasSize(2);
+    }
+
+    /** What turning chat on leads to with nobody to meet. */
+    private static Chats.Handled onlyTheirMemo(String accountId)
+    {
+        return new Chats.Handled(ImmutableList.of(), ImmutableList.of(), ImmutableListMultimap.of(), ImmutableList.of(), ImmutableSet.of(accountId));
     }
 
     @Test
