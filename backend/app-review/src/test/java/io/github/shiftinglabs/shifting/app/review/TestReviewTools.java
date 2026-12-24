@@ -1354,6 +1354,50 @@ class TestReviewTools
         assertThat(page.at("/checks/0/outcome").asText()).isEqualTo("REJECTED");
     }
 
+    @Test
+    void aFinalVerdictSaysWhyAndWhatTheUserCanMakeOfIt()
+    {
+        // Only a run that reads the new lines has no validation after its checker.
+        Map<String, Tool> beside = tools.checkerTools(REVIEW_ID, RUN_ID, objectMapper.createObjectNode(), ImmutableSet.of("1"), () -> true).stream()
+                .collect(toImmutableMap(Tool::name, tool -> tool));
+        assertThat(beside.get("review_check_candidate").description()).contains("validation checks it").doesNotContain("aside");
+        assertThat(beside.get("review_check_candidate").inputSchema().toString()).doesNotContain("aside").doesNotContain("reason");
+        store.insertRun(newLinesRun());
+        Map<String, Tool> checker = tools.checkerTools(REVIEW_ID, "new-lines", objectMapper.createObjectNode(), ImmutableSet.of("1", "2", "3", "4"), () -> true).stream()
+                .collect(toImmutableMap(Tool::name, tool -> tool));
+        assertThat(checker.get("review_check_candidate").description()).contains("No validation follows").doesNotContain("validation checks it").doesNotContain("REPEAT");
+        checkerCall(checker, "review_get_context", ImmutableMap.of("kind", "source", "path", DIFF_PATH, "startLine", 1, "endLine", 3));
+        Map<String, Object> aside = ImmutableMap.of("startAnchor", "A2", "comment", "why not reuse it", "why", "It costs little");
+
+        Map<String, Object> wrong = check("wrong", "1", "REJECTED", ImmutableList.of("E1"));
+        assertThat(checkerCall(checker, "review_check_candidate", wrong).at("/error/field").asText()).isEqualTo("reason");
+        assertThat(checkerCall(checker, "review_check_candidate", with(wrong, "wrong", "reason", "REPEAT")).at("/error/field").asText()).isEqualTo("reason");
+        Map<String, Object> disproved = with(wrong, "wrong", "reason", "WRONG");
+        assertThat(checkerCall(checker, "review_check_candidate", with(disproved, "wrong", "aside", aside)).at("/error/field").asText()).isEqualTo("aside");
+        assertThat(checkerCall(checker, "review_check_candidate", disproved).path("status").asText()).isEqualTo("accepted");
+        Map<String, Object> small = with(check("small", "2", "REJECTED", ImmutableList.of("E1")), "small", "reason", "SMALL_COST");
+        assertThat(checkerCall(checker, "review_check_candidate", small).at("/error/field").asText()).isEqualTo("aside");
+        assertThat(checkerCall(checker, "review_check_candidate", with(small, "small", "aside", aside)).path("status").asText()).isEqualTo("accepted");
+        Map<String, Object> left = check("left", "3", "LEFT", ImmutableList.of());
+        assertThat(checkerCall(checker, "review_check_candidate", left).at("/error/field").asText()).isEqualTo("aside");
+        assertThat(checkerCall(checker, "review_check_candidate", with(left, "left", "aside", aside)).path("status").asText()).isEqualTo("accepted");
+
+        JsonNode saved = checkerCall(checker, "review_save_finding", finding("first", "Missing null check", "A2", ImmutableList.of(evidence("E1"))));
+        Map<String, Object> holds = with(with(check("holds", "4", "SUPPORTED", ImmutableList.of("E1")), "holds", "findingId", saved.path("findingId").asText()),
+                "holds", "findingRevision", 1);
+        assertThat(checkerCall(checker, "review_check_candidate", with(holds, "holds", "aside", aside)).at("/error/field").asText()).isEqualTo("aside");
+        assertThat(checkerCall(checker, "review_check_candidate", holds).path("status").asText()).isEqualTo("accepted");
+
+        ReviewAside point = new ReviewAside(Optional.of(new ReviewAnchor(DIFF_PATH, "RIGHT", 2, 2, ImmutableList.of("beta"), ImmutableList.of(2))),
+                "why not reuse it", "It costs little");
+        assertThat(store.findRun("new-lines").orElseThrow().checks())
+                .extracting(ReviewCandidateCheck::candidate, ReviewCandidateCheck::reason, ReviewCandidateCheck::aside).containsExactly(
+                tuple("1", Optional.of(ReviewCandidateValidation.Reason.WRONG), Optional.empty()),
+                tuple("2", Optional.of(ReviewCandidateValidation.Reason.SMALL_COST), Optional.of(point)),
+                tuple("3", Optional.empty(), Optional.of(point)),
+                tuple("4", Optional.empty(), Optional.empty()));
+    }
+
     private JsonNode checkerCall(Map<String, Tool> checker, String tool, Map<String, Object> arguments)
     {
         try {
@@ -3234,32 +3278,6 @@ class TestReviewTools
                 .at("/error/field").asText()).isEqualTo("revision");
     }
 
-    @Test
-    void incrementalCoverageIncludesRevertedPathsAndPatchlessChanges()
-    {
-        ReviewRun previous = run()
-                .withCoverage(new ReviewCoverage(true, ImmutableList.of(), ImmutableList.of(), NOW), NOW).ended(ReviewRun.State.ACCEPTED, Optional.empty(), NOW);
-        store.updateRun(previous);
-        String nextHead = "4444444444444444444444444444444444444444";
-        ReviewRun next = new ReviewRun("incremental", REVIEW_ID, 2, ReviewRun.Scope.INCREMENTAL, "main", BASE_SHA, BASE_SHA, nextHead, Optional.empty(),
-                Optional.of(HEAD_SHA), previous.commits(), ImmutableList.of(new DiffFile("image.png", "modified", 0, 0, null)), ImmutableList.of(),
-                ReviewRun.State.RUNNING, Optional.empty(), Optional.empty(), ImmutableList.of(ReviewStep.initial()), false,
-                ImmutableMap.of(), ImmutableMap.of(), ImmutableList.of(), Optional.empty(), 0, NOW, NOW, Optional.empty());
-        store.insertRun(next);
-        when(git.run(repository, "show", nextHead + ":" + DIFF_PATH)).thenReturn(new GitCommandRunner.Result(0, "alpha\nbeta\ngamma\n", false));
-        when(git.run(repository, "diff", "--name-only", "--no-renames", "-z", HEAD_SHA, nextHead, "--"))
-                .thenReturn(new GitCommandRunner.Result(0, DIFF_PATH + "\0image.png\0", false));
-        assertThat(discoverAndSeal(investigation("partial", ImmutableList.of("image.png"), ImmutableList.of(), ImmutableList.of()))
-                .path("status").asText()).isEqualTo("accepted");
-        advance(VALIDATE);
-        assertThat(call("review_finish", finish("skipped-revert", ImmutableList.of())).at("/error/field").asText()).isEqualTo("reviewedFiles");
-        store.updateRun(next.withVersion(store.findRun(next.id()).orElseThrow().version()));
-        assertThat(discoverAndSeal(investigation("all", ImmutableList.of(DIFF_PATH, "image.png"), ImmutableList.of(), ImmutableList.of()))
-                .path("status").asText()).isEqualTo("accepted");
-        advance(VALIDATE);
-        assertThat(call("review_finish", finish("covered", ImmutableList.of())).path("status").asText()).isEqualTo("accepted");
-    }
-
     private static Map<String, Object> validated(Map<String, Object> finding)
     {
         return ImmutableMap.<String, Object>builder().putAll(finding).put("validation", "Source comparison confirms equivalent behavior and the proposed benefit")
@@ -3478,6 +3496,15 @@ class TestReviewTools
     private static ReviewRun run(String id, int ordinal, String patch, boolean validating)
     {
         return run(id, ordinal, ImmutableList.of(new DiffFile(DIFF_PATH, "modified", 1, 0, patch)), validating);
+    }
+
+    /** A run that reads only the new lines: it has no turn, and its candidates are the second reader's. */
+    private static ReviewRun newLinesRun()
+    {
+        return new ReviewRun("new-lines", REVIEW_ID, 2, ReviewRun.Scope.INCREMENTAL, "main", BASE_SHA, BASE_SHA, HEAD_SHA, Optional.empty(), Optional.of(COMMIT_SHA),
+                ImmutableList.of(), ImmutableList.of(new DiffFile(DIFF_PATH, "modified", 1, 0, PATCH)), ImmutableList.of(), ReviewRun.State.RUNNING, Optional.empty(),
+                Optional.of(ReviewNewLinesReport.read(ImmutableList.of(discoveryCandidate(1, CANDIDATE)))), ImmutableList.of(ReviewStep.initial()), false, ImmutableMap.of(),
+                ImmutableMap.of(), ImmutableList.of(), Optional.empty(), 0, NOW, NOW, Optional.empty());
     }
 
     private static ReviewRun run(String id, int ordinal, List<DiffFile> diff, boolean validating)

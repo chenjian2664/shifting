@@ -170,7 +170,7 @@ class TestSqliteAgentAttentionStore
         finished(pending, NOW.minusSeconds(20));
         AgentReview review = reviews.insertReview(review("reviewed", reviewed));
         ReviewRun run = reviews.insertRun(run("verdict", review.id(), latest));
-        reviews.acceptRun(review.withLatestCompletedRun(run.id(), NOW), run.ended(ReviewRun.State.ACCEPTED, Optional.empty(), NOW.minusSeconds(5)));
+        reviews.acceptRun(review.withLatestCompletedRun(run.id(), NOW), run.ended(ReviewRun.State.ACCEPTED, Optional.empty(), NOW.minusSeconds(5)), ImmutableList.of());
         reviews.insertRun(run("unfinished", reviews.insertReview(review("pending", pending)).id(), latest));
         entityManager.flush();
         entityManager.clear();

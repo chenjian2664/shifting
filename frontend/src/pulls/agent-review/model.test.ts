@@ -39,13 +39,15 @@ import {
   reviewRecoveryRequired,
   reviewRequests,
   reviewRunning,
+  reviewScope,
+  reviewSize,
   reviewStatus,
   reviewWithDraft,
   setAside,
   shortPath,
   workingCopyBehindNotice,
 } from './model';
-import { reviewDraftFixture, candidateFixture, explanationRunFixture, reviewFixture, runningReviewFixture } from './fixtures/review';
+import { reviewDraftFixture, candidateFixture, explanationRunFixture, newLinesReviewFixture, reviewFixture, runningReviewFixture } from './fixtures/review';
 import { parseAgentReview } from './contracts';
 import { shortSha } from '@shifting/ui/displayText';
 import type { AgentReviewDto, ReviewDraftDto, ReviewFindingDto, ReviewInvestigationDto, ReviewMessageDto, ReviewStepDto } from './contracts';
@@ -790,6 +792,41 @@ describe('a review on the Summary timeline', () => {
     // Validation asked for more evidence: it is no longer done.
     expect(reviewPasses({ ...run, steps: [step(1, 'INVESTIGATE'), step(2, 'VALIDATE'), step(3, 'COLLECT_EVIDENCE')] })).toEqual(['done', 'active', 'todo']);
     expect(reviewPasses(reviewFixture().runs[0])).toEqual(['done', 'done', 'done']);
+  });
+
+  it('says of a review that reads only the new lines what it does, and leaves the agent free to answer', () => {
+    const reading = newLinesReviewFixture();
+    expect(reviewStatus(reading)).toMatchObject({ status: 'running', label: 'Reviewing', detail: 'reviewing the new lines at 5e17b02' });
+    expect(reviewProgress(reading)).toEqual({ phase: 'Current pass: Reading the new lines', facts: [], gaps: [] });
+    expect(reviewPasses(reading.runs[1])).toEqual(['active', 'todo']);
+    expect(askLabel(reading)).toBe('Ask reviewer');
+    // A question's own turn is what makes the next one wait; the review goes on beside it.
+    const answering = { ...reading, activeTurn: runningReviewFixture().activeTurn, task: { ...reading.task, mutationClaim: 'TURN' } };
+    expect(reviewStatus(answering).label).toBe('Reviewing');
+    expect(askLabel(answering)).toBe('Queue question');
+
+    const investigation = { changeMap: '', reviewedFiles: [], contextEvidenceRefs: [], candidates: [candidateFixture('The cache keeps a closed session')], perspectives: [], validations: [], answers: [] };
+    const checking = parseAgentReview(JSON.parse(JSON.stringify(newLinesReviewFixture({ investigation }))));
+    expect(reviewProgress(checking)).toEqual({ phase: 'Current pass: Checking what it found', facts: ['1 candidate claim recorded'], gaps: [] });
+    expect(reviewPasses(checking.runs[1])).toEqual(['done', 'active']);
+
+    const done = newLinesReviewFixture({ state: 'ACCEPTED', coverage: reading.runs[0].coverage, endedAt: '2026-09-06T16:40:00Z' });
+    expect(reviewPasses(done.runs[1])).toEqual(['done', 'done']);
+    expect(reviewStatus(done).detail).toContain('complete coverage · ');
+    expect(reviewSize(done.runs[1])).toBe('new lines');
+    expect(reviewScope(done.runs[1])).toBe('New lines · d9a0c41 → 5e17b02');
+    // One that has a turn read the whole change.
+    expect(reviewScope({ ...done.runs[1], turnIds: ['turn-9'] })).toBe('Incremental review · d9a0c41 → 5e17b02');
+    expect(reviewSize({ ...done.runs[1], turnIds: ['turn-9'] })).toBe('30 files');
+  });
+
+  it('keeps a point whose check did not finish in the set-aside list, without a reason of its own', () => {
+    const run = reviewFixture().runs[0];
+    const validation = run.steps[0].validation;
+    const point = { candidate: 1, outcome: 'UNRESOLVED', conclusion: 'Its check did not finish', evidenceRefs: [], counterevidence: '', findingId: null, findingRevision: null,
+      request: null, reason: null, aside: { anchor: null, comment: 'The cache keeps a closed session', why: 'Its check did not finish' } };
+    const parsed = parseAgentReview(JSON.parse(JSON.stringify(reviewFixture({ runs: [{ ...run, steps: [{ ...run.steps[0], validation: { ...validation, candidates: [point] } }] }] as never }))));
+    expect(setAside(parsed)).toEqual([{ reason: null, path: null, startLine: null, comment: 'The cache keeps a closed session', why: 'Its check did not finish', runId: 'run-1', candidate: 1 }]);
   });
 
   it('groups evidence by the pull request, file or issue it was read from', () => {

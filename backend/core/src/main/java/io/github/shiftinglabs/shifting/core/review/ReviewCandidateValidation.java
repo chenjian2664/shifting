@@ -27,6 +27,7 @@ import static java.util.Objects.requireNonNull;
  *
  * @param reason why a candidate was rejected; empty when it was not, or when the review saved none
  * @param sameAs for {@link Reason#REPEAT}, the candidate that says the same
+ * @param aside the comment kept for the user when a rejected claim holds, or when nobody could settle it
  */
 public record ReviewCandidateValidation(
         int candidate,
@@ -55,7 +56,8 @@ public record ReviewCandidateValidation(
         reason = reason == null ? Optional.empty() : reason;
         sameAs = sameAs == null ? Optional.empty() : sameAs;
         aside = aside == null ? Optional.empty() : aside;
-        checkArgument(outcome == Outcome.REJECTED || (reason.isEmpty() && aside.isEmpty()), "only a rejected candidate has a reason or is set aside");
+        checkArgument(outcome == Outcome.REJECTED || reason.isEmpty(), "only a rejected candidate has a reason");
+        checkArgument(outcome == Outcome.REJECTED || outcome == UNRESOLVED || aside.isEmpty(), "only a rejected or unresolved candidate is set aside");
         checkArgument(sameAs.isPresent() == reason.equals(Optional.of(Reason.REPEAT)), "only a repeat names the candidate it repeats");
     }
 

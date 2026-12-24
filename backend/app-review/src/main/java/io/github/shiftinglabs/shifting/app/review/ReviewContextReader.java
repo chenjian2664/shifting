@@ -507,14 +507,7 @@ final class ReviewContextReader
 
     List<String> requiredFiles(ReviewToolCall call)
     {
-        Optional<ReviewRun> previous = call.run().priorHeadSha().flatMap(head -> store.listRuns(call.review().id()).stream()
-                .filter(run -> run.state() == ReviewRun.State.ACCEPTED && run.headSha().equals(head)
-                        && run.coverage().filter(coverage -> coverage.complete() && coverage.omissions().isEmpty()).isPresent())
-                .reduce((first, last) -> last));
-        if (call.run().scope() == ReviewRun.Scope.FULL || call.run().scope() == ReviewRun.Scope.INCREMENTAL && previous.isEmpty()) {
-            return call.run().diff().stream().map(DiffFile::filename).collect(toImmutableList());
-        }
-        return requiredScopeFiles(git, repositories.requireReadyRepository(call.review().workspaceId()).repository(), call.run(), previous);
+        return requiredScopeFiles(git, () -> repositories.requireReadyRepository(call.review().workspaceId()).repository(), call.run());
     }
 
     private JsonNode timeline(ReviewToolCall call, int number, int page)
@@ -1106,28 +1099,22 @@ final class ReviewContextReader
     private record CommitPullRequestEntry(String sha, Optional<Integer> pullRequestNumber, Optional<String> pullRequestTitle, Optional<String> pullRequestUrl,
             Optional<String> checkedAt, boolean lookupAttempted, boolean lookupFailed, boolean persisted, String status) {}
 
-    static List<String> requiredScopeFiles(GitCommandRunner git, Path repository, ReviewRun run, Optional<ReviewRun> previous)
+    static List<String> requiredScopeFiles(GitCommandRunner git, Supplier<Path> repository, ReviewRun run)
     {
-        if (run.scope() == ReviewRun.Scope.COMMITS) {
-            // A path a later commit took back out of the change has nothing left to review at the head.
-            Set<String> chosen = ImmutableSet.copyOf(scopeChanged(git, repository, run.commits().getFirst().sha() + "^", run.commits().getLast().sha()));
-            return run.diff().stream().map(DiffFile::filename).filter(chosen::contains).collect(toImmutableList());
+        List<String> changed = run.diff().stream().map(DiffFile::filename).collect(toImmutableList());
+        if (run.scope() != ReviewRun.Scope.COMMITS) {
+            return changed;
         }
-        if (run.scope() == ReviewRun.Scope.FULL || previous.isEmpty()) {
-            return run.diff().stream().map(DiffFile::filename).collect(toImmutableList());
-        }
-        return scopeChanged(git, repository, previous.orElseThrow().headSha(), run.headSha());
-    }
-
-    private static List<String> scopeChanged(GitCommandRunner git, Path repository, String base, String head)
-    {
-        // Reverted paths and binary changes cannot be reconstructed from the publication patch.
-        GitCommandRunner.Result changed = git.run(repository, "diff", "--name-only", "--no-renames", "-z", base, head, "--");
-        if (!changed.successful() || changed.truncated()) {
+        GitCommandRunner.Result names = git.run(repository.get(), "diff", "--name-only", "--no-renames", "-z",
+                run.commits().getFirst().sha() + "^", run.commits().getLast().sha(), "--");
+        if (!names.successful() || names.truncated()) {
             throw new ReviewInvalidRequestException("coverage: the frozen changed file list is unavailable; report incomplete coverage");
         }
-        return Arrays.stream(changed.output().split("\\x00")).filter(path -> !path.isEmpty()).collect(toImmutableList());
+        // A path a later commit took back out of the change has nothing left to review at the head.
+        Set<String> chosen = ImmutableSet.copyOf(names.output().split("\\x00"));
+        return changed.stream().filter(chosen::contains).collect(toImmutableList());
     }
+
     private Instant now()
     {
         return Instant.now(clock);

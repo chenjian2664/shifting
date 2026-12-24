@@ -111,6 +111,18 @@ class TestReviewDiffAnchors
     }
 
     @Test
+    void atFindsALineByItsNumberAfterTheChange()
+    {
+        ReviewDiffAnchors anchors = ReviewDiffAnchors.of(diff());
+
+        assertThat(anchors.at("src/Alpha.java", 2)).contains(anchors.range("A2", Optional.empty()));
+        // The deleted line 11 is the old side's.
+        assertThat(anchors.at("src/Alpha.java", 11)).contains(anchors.range("A4", Optional.empty()));
+        assertThat(anchors.at("src/Alpha.java", 400)).isEmpty();
+        assertThat(anchors.at("src/Other.java", 2)).isEmpty();
+    }
+
+    @Test
     void rangeRejectsAnchorsItCannotPublish()
     {
         ReviewDiffAnchors anchors = ReviewDiffAnchors.of(diff());

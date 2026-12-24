@@ -30,7 +30,7 @@ import type { PendingMessage } from '../../agents/model';
 import type { AgentPendingApprovalDto, AgentStreamConnectionState, AgentTurnDto, ModelOptionDto, ModelProviderDto } from '../../types';
 import type { AgentReviewDto, ReviewFindingDto, ReviewModelSelection } from './contracts';
 import type { LocalReviewThreads } from '../local-review/types';
-import { reviewConversationEvents, reviewRecoveryRequired, reviewRequests, reviewRunning } from './model';
+import { askQueues, reviewConversationEvents, reviewRecoveryRequired, reviewRequests } from './model';
 
 const EMPTY_HISTORY: ConversationHistory = { before: null, after: null, loading: false, onLoad: () => {}, onFollow: () => {} };
 
@@ -128,7 +128,8 @@ export default function ReviewActivity({
     conversationPanel?.onSelect('agents');
   };
   const toggleActivity = (id: string, open: boolean): void => setActivityChoice(choices => ({ ...choices, [id]: open }));
-  const running = reviewRunning(review);
+  // What the agent itself does: a review that needs no turn of it runs beside this conversation.
+  const running = askQueues(review);
   const recovery = reviewRecoveryRequired(review);
   const waiting = review.pendingApprovals > 0 || pendingApprovals.length > 0;
   const plan = review.state !== 'CLOSED' && history.after === null ? currentPlan(projected)?.steps ?? [] : [];

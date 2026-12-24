@@ -1013,6 +1013,18 @@ class TestAssistantFollowing
         assertThat(follows.jobs.values()).singleElement().extracting(AssistantAssessment::state).isEqualTo(AssistantAssessment.State.PUBLISHED);
     }
 
+    @Test
+    void aRuleReviewThatReadOnlyTheNewLinesNamesNoSourceTurn()
+    {
+        ruleReview();
+        ReviewRun run = reviews.findRun("review-run-1").orElseThrow();
+        when(run.turnIds()).thenReturn(ImmutableList.of());
+        following.poll(conversations::add);
+
+        // Asking about a card needs the turn that made its result, and the task's latest turn made an earlier one.
+        assertThat(follows.jobs.values()).singleElement().extracting(job -> job.report().sourceTurnId()).isEqualTo(Optional.empty());
+    }
+
     private void ruleReview()
     {
         follows.watching.clear();

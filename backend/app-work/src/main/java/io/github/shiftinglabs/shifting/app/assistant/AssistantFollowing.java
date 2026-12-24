@@ -516,8 +516,9 @@ class AssistantFollowing
         List<String> evidence = review.map(run -> ImmutableList.of("task:" + task.id(), "review-run:" + run.id())).orElse(ImmutableList.of("task:" + task.id()));
         AgendaTarget target = notice.flatMap(AppNotice::reviewId).map(id -> AgendaTarget.of(AgendaTarget.Kind.REVIEW, task.workspaceId().orElseThrow(), id))
                 .orElseGet(() -> target(task));
-        AssistantReport report = new AssistantReport(state, noticeId, target, review.flatMap(run -> run.turnIds().stream().reduce((first, last) -> last))
-                .or(() -> turn.map(value -> value.id().toString())), Optional.empty(), evidence, ruleActions, Optional.empty());
+        // A review that read only the new lines has no turn, and an earlier one is not its source.
+        Optional<String> source = review.isPresent() ? review.flatMap(run -> run.turnIds().stream().reduce((first, last) -> last)) : turn.map(value -> value.id().toString());
+        AssistantReport report = new AssistantReport(state, noticeId, target, source, Optional.empty(), evidence, ruleActions, Optional.empty());
         if (noticeId.startsWith("question:")) {
             report = askedOffer(task, notice).map(report::offering).orElse(report);
         }

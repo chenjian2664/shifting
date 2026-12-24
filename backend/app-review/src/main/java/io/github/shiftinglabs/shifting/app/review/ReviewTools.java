@@ -28,7 +28,9 @@ import io.github.shiftinglabs.shifting.core.memory.MemoryStore;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.LocalRunStore;
+import io.github.shiftinglabs.shifting.core.review.ReviewAside;
 import io.github.shiftinglabs.shifting.core.review.ReviewCandidateCheck;
+import io.github.shiftinglabs.shifting.core.review.ReviewCandidateValidation.Reason;
 import io.github.shiftinglabs.shifting.core.review.ReviewConflictException;
 import io.github.shiftinglabs.shifting.core.review.ReviewInvalidRequestException;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
@@ -48,6 +50,7 @@ import static io.github.shiftinglabs.shifting.app.review.ReviewToolArguments.cho
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolArguments.integer;
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolArguments.optionalText;
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolArguments.text;
+import static io.github.shiftinglabs.shifting.app.review.ReviewToolDefinitions.CHECK_REASONS;
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolDefinitions.MAX_CANDIDATES;
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolDefinitions.MAX_EVIDENCE;
 import static io.github.shiftinglabs.shifting.app.review.ReviewToolWrites.evidenceRefs;
@@ -121,12 +124,13 @@ public class ReviewTools
 
     /**
      * The checker's tools for one batch beside a running investigation: read its assignment and the run's frozen context, save a finding, and
-     * record a verdict on one of the {@code batch} candidates. Every call is refused once {@code active} is false, which the checker makes it
-     * when the batch is cancelled, and once the investigation has sealed.
+     * record a verdict on one of the {@code batch} candidates, which is final when the run reads only the new lines. Every call is refused once
+     * {@code active} is false, which the checker makes it when the batch is cancelled, and once the investigation has sealed.
      */
     List<Tool> checkerTools(String reviewId, String runId, JsonNode assignment, Set<String> batch, BooleanSupplier active)
     {
         Set<String> candidates = ImmutableSet.copyOf(batch);
+        boolean alone = store.findRun(runId).filter(ReviewRun::newLinesOnly).isPresent();
         BiFunction<AgentReview, ObjectNode, ReviewToolCall> bind = (review, arguments) -> {
             if (!active.getAsBoolean()) {
                 throw new ReviewConflictException("checker: this check was stopped; end now");
@@ -138,7 +142,7 @@ public class ReviewTools
         return ImmutableList.of(
                 ReviewToolDefinitions.getContext(arguments -> call("review_get_context", reviewId, arguments, bind, call -> checkerContext(call, assignment))),
                 ReviewToolDefinitions.saveFinding(arguments -> call("review_save_finding", reviewId, arguments, bind, writes.once(findings::save))),
-                ReviewToolDefinitions.checkCandidate(arguments -> call("review_check_candidate", reviewId, arguments, bind,
+                ReviewToolDefinitions.checkCandidate(alone, arguments -> call("review_check_candidate", reviewId, arguments, bind,
                         writes.once((call, operation) -> checkCandidate(call, operation, candidates)))));
     }
 
@@ -231,10 +235,32 @@ public class ReviewTools
                 case MISSING_EVIDENCE -> new ReviewInvalidRequestException("evidenceRefs: cite every evidence ref the finding cites");
             };
         }));
-        ReviewCandidateCheck check = new ReviewCandidateCheck(candidate, outcome, text(arguments, "conclusion", 2000), refs, findingId, findingRevision);
+        Optional<Reason> reason = Optional.empty();
+        Optional<ReviewAside> aside = Optional.empty();
+        if (call.run().newLinesOnly()) {
+            reason = outcome == ReviewCandidateCheck.Outcome.REJECTED ? Optional.of(checkReason(arguments)) : Optional.empty();
+            boolean users = outcome == ReviewCandidateCheck.Outcome.LEFT || reason.filter(Reason::holds).isPresent();
+            if (users != arguments.hasNonNull("aside")) {
+                throw new ReviewInvalidRequestException(users
+                        ? "aside: the user decides about a claim that holds or that you leave; give the comment it would be and why it was set aside"
+                        : "aside: only a claim that holds or that you leave is set aside; leave it out");
+            }
+            aside = users ? Optional.of(ReviewToolWrites.aside(call.run(), arguments.path("aside"))) : Optional.empty();
+        }
+        ReviewCandidateCheck check = new ReviewCandidateCheck(candidate, outcome, text(arguments, "conclusion", 2000), refs, findingId, findingRevision, reason, aside);
         ObjectNode result = objectMapper.createObjectNode().put("candidate", candidate).put("status", "accepted");
         store.updateRun(operation.recordedOn(call.run().withCheck(check, clock.instant()), result, clock.instant()));
         return result;
+    }
+
+    private static Reason checkReason(ObjectNode arguments)
+    {
+        String allowed = String.join(", ", CHECK_REASONS);
+        Reason reason = choice(arguments, "reason", Reason.class, allowed);
+        if (!CHECK_REASONS.contains(reason.name())) {
+            throw new ReviewInvalidRequestException("reason: use " + allowed);
+        }
+        return reason;
     }
 
     /** The most candidates a run may hold: the cap on new hypotheses plus room for every finding carried from an earlier run. */

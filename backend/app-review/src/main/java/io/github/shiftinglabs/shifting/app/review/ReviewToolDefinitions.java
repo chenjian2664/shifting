@@ -47,6 +47,15 @@ final class ReviewToolDefinitions
     /** How many of a run's selected findings may be questions; the others say what should change. */
     static final int MAX_SELECTED_QUESTIONS = 2;
     static final List<String> REJECTION_REASONS = Arrays.stream(Reason.values()).map(Reason::name).collect(toImmutableList());
+    /** A checker sees only the candidates of its own batch, so it never knows that one repeats another. */
+    static final List<String> CHECK_REASONS = REJECTION_REASONS.stream().filter(reason -> !reason.equals(Reason.REPEAT.name())).collect(toImmutableList());
+    private static final String FALLS = "The claim falls: WRONG when the evidence disproves it or it is no longer true at this head, "
+            + "NOT_THIS_CHANGE when the change neither causes nor touches it, ";
+    private static final String ALREADY_ASKED = "ALREADY_ASKED when someone asked for it on the pull request or the user does not want such comments. ";
+    private static final String HOLDS = "The claim holds: SMALL_COST when its cost looks small, STYLE when it is only style, TESTED when other tests may cover it, "
+            + "NOT_REACHABLE when nothing reaches it today, INTENDED when the author chose it. ";
+    private static final String ASIDE = "aside is what the user sees and can make a comment: the anchors of its lines, left out only when it is about no changed line, "
+            + "such as a commit message; comment, the review comment as it would be posted; and why, one plain sentence on why it was set aside. ";
 
     private ReviewToolDefinitions() {}
 
@@ -219,24 +228,34 @@ final class ReviewToolDefinitions
                 handler);
     }
 
-    static Tool checkCandidate(Function<String, String> handler)
+    /**
+     * The checker's verdict on one candidate.
+     *
+     * @param alone whether no validation follows, so the verdict is final and says all that a report's would
+     */
+    static Tool checkCandidate(boolean alone, Function<String, String> handler)
     {
+        ImmutableMap.Builder<String, Object> properties = ImmutableMap.<String, Object>builder()
+                .put("operationKey", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", MAX_KEY))
+                .put("candidate", ImmutableMap.of("type", "string", "pattern", "^L?[1-9][0-9]*$"))
+                .put("outcome", ImmutableMap.of("type", "string", "enum", ImmutableList.of("SUPPORTED", "REJECTED", "LEFT")))
+                .put("conclusion", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 2000))
+                .put("evidenceRefs", stringArray(MAX_EVIDENCE, MAX_EVIDENCE_REF))
+                .put("findingId", ImmutableMap.of("type", "string"))
+                .put("findingRevision", ImmutableMap.of("type", "integer", "minimum", 1));
+        if (alone) {
+            properties.put("reason", ImmutableMap.of("type", "string", "enum", CHECK_REASONS)).put("aside", asideSchema());
+        }
         return ReviewTool.of("review_check_candidate",
                 "Record your verdict on one candidate of your assignment, by its candidate id such as 7 or L3. "
                         + "SUPPORTED names the finding you saved or revised for it with review_save_finding, at its current revision, "
-                        + "and cites every evidence ref that finding cites. REJECTED says where the frozen source disproves it, or why it has no concrete cost. "
-                        + "LEFT says what only a run or more than the frozen source could settle; validation checks it. "
+                        + "and cites every evidence ref that finding cites. "
+                        + (alone ? "REJECTED gives one reason. " + FALLS + ALREADY_ASKED + HOLDS + "A claim that holds needs an aside, one that falls takes none. "
+                                + "LEFT says what only a run or more than the frozen source could settle, and needs an aside too. No validation follows. " + ASIDE
+                                : "REJECTED says where the frozen source disproves it, or why it has no concrete cost. "
+                                + "LEFT says what only a run or more than the frozen source could settle; validation checks it. ")
                         + "SUPPORTED and REJECTED cite the evidence refs you read in this run. A later verdict on the same candidate replaces the earlier one.",
-                object(ImmutableMap.<String, Object>builder()
-                        .put("operationKey", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", MAX_KEY))
-                        .put("candidate", ImmutableMap.of("type", "string", "pattern", "^L?[1-9][0-9]*$"))
-                        .put("outcome", ImmutableMap.of("type", "string", "enum", ImmutableList.of("SUPPORTED", "REJECTED", "LEFT")))
-                        .put("conclusion", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 2000))
-                        .put("evidenceRefs", stringArray(MAX_EVIDENCE, MAX_EVIDENCE_REF))
-                        .put("findingId", ImmutableMap.of("type", "string"))
-                        .put("findingRevision", ImmutableMap.of("type", "integer", "minimum", 1))
-                        .buildOrThrow(), "operationKey", "candidate", "outcome", "conclusion"),
-                handler);
+                object(properties.buildOrThrow(), "operationKey", "candidate", "outcome", "conclusion"), handler);
     }
 
     static Tool withdraw(Function<String, String> handler)
@@ -262,16 +281,11 @@ final class ReviewToolDefinitions
                         + "Once assignment evidenceRoundsRemaining is 0, NEEDS_EVIDENCE is refused: "
                         + "a candidate or new hypothesis the evidence at hand cannot settle is UNRESOLVED. "
                         + "SUPPORTED binds a saved findingId and findingRevision. "
-                        + "REJECTED gives one reason. The claim falls: WRONG when the evidence disproves it or it is no longer true at this head, "
-                        + "NOT_THIS_CHANGE when the change neither causes nor touches it, REPEAT when another candidate says the same, named in sameAs, "
-                        + "ALREADY_ASKED when someone asked for it on the pull request or the user does not want such comments. "
-                        + "The claim holds: SMALL_COST when its cost looks small, STYLE when it is only style, TESTED when other tests may cover it, "
-                        + "NOT_REACHABLE when nothing reaches it today, INTENDED when the author chose it. "
+                        + "REJECTED gives one reason. " + FALLS + "REPEAT when another candidate says the same, named in sameAs, " + ALREADY_ASKED + HOLDS
                         + "A claim that holds is not yours alone to drop. Count who said yes to it or to a repeat of it: your investigation recorded it, "
                         + "the second reader listed it, or a check is SUPPORTED. With two of these, save it as a Low defect or a nit and report it SUPPORTED. "
                         + "With only the second reader, give it an aside. Once " + ReviewValidation.MAX_SELECTED + " findings are selected, a claim with two gets an aside too. "
-                        + "aside is what the user sees and can make a comment: the anchors of its lines, left out only when it is about no changed line, "
-                        + "such as a commit message; comment, the review comment as it would be posted; and why, one plain sentence on why it was set aside. "
+                        + ASIDE
                         + "Each candidate's evidenceRefs allows at most " + MAX_EVIDENCE + " refs; SUPPORTED must include every ref cited by its saved finding. "
                         + "Use the same small decisive evidence set for the finding and its assessment. "
                         + "Every open finding, including carried findings, needs a current assessment or withdrawal. "
@@ -356,12 +370,17 @@ final class ReviewToolDefinitions
                         "resolvesWhen", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 2000)), "question", "check", "resolvesWhen"))
                 .put("reason", ImmutableMap.of("type", "string", "enum", REJECTION_REASONS))
                 .put("sameAs", ImmutableMap.of("type", "integer", "minimum", 1))
-                .put("aside", object(ImmutableMap.of(
-                        "startAnchor", ImmutableMap.of("type", "string"),
-                        "endAnchor", ImmutableMap.of("type", "string"),
-                        "comment", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 1000),
-                        "why", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 300)), "comment", "why"))
+                .put("aside", asideSchema())
                 .buildOrThrow(), "candidate", "outcome", "conclusion", "evidenceRefs", "counterevidence");
+    }
+
+    private static Map<String, Object> asideSchema()
+    {
+        return object(ImmutableMap.of(
+                "startAnchor", ImmutableMap.of("type", "string"),
+                "endAnchor", ImmutableMap.of("type", "string"),
+                "comment", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 1000),
+                "why", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 300)), "comment", "why");
     }
 
     private static Map<String, Object> stringArray(int maximum, int length)

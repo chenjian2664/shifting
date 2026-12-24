@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.review;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -35,6 +36,9 @@ import io.github.shiftinglabs.shifting.core.review.ReviewStep;
 import io.github.shiftinglabs.shifting.core.review.ReviewTokens;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -43,6 +47,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
@@ -53,6 +58,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TestReviewChecker
@@ -96,7 +102,7 @@ class TestReviewChecker
             return new Usage(700, 500, 40, Optional.empty());
         });
 
-        checker.nudge(REVIEW, store.findRun("run").orElseThrow(), TASK);
+        nudge(checker);
 
         // Candidate 3 carries an earlier finding, which validation reassesses; candidate 6 is not offered twice.
         assertThat(batches).containsExactly(ImmutableSet.of("1", "2", "4", "5"), ImmutableSet.of("6", "L1", "L2"));
@@ -112,7 +118,7 @@ class TestReviewChecker
         store.insertRun(run.replaceCurrentStep(sealed, NOW).withStep(sealed.next(ReviewStep.Kind.VALIDATE), NOW));
         ReviewChecker checker = checker((task, prompt, sessionTools, started) -> Usage.NONE);
 
-        checker.nudge(REVIEW, store.findRun("run").orElseThrow(), TASK);
+        nudge(checker);
 
         assertThat(batches).isEmpty();
     }
@@ -129,7 +135,7 @@ class TestReviewChecker
             return Usage.NONE;
         }));
 
-        holder.getFirst().nudge(REVIEW, store.findRun("run").orElseThrow(), TASK);
+        nudge(holder.getFirst());
 
         assertThat(batches).containsExactly(ImmutableSet.of("1", "2", "4", "5"));
     }
@@ -143,15 +149,73 @@ class TestReviewChecker
             if (batches.size() == 1) {
                 // The investigation records another candidate while this batch runs; its nudge waits for the batch to end.
                 store.updateRun(store.findRun("run").orElseThrow().withInvestigation(draft(1, 2), NOW));
-                holder.getFirst().nudge(REVIEW, store.findRun("run").orElseThrow(), TASK);
+                nudge(holder.getFirst());
                 assertThat(batches).hasSize(1);
             }
             return Usage.NONE;
         }));
 
-        holder.getFirst().nudge(REVIEW, store.findRun("run").orElseThrow(), TASK);
+        nudge(holder.getFirst());
 
         assertThat(batches).containsExactly(ImmutableSet.of("1"), ImmutableSet.of("2"));
+    }
+
+    @Test
+    void saysWhetherChecksAreStillUnderWay()
+    {
+        store.insertRun(investigating(1, 2, 3, 4, 5, 6));
+        List<Runnable> queued = new ArrayList<>();
+        ReviewChecker checker = new ReviewChecker(store, tools, sweeps, new ReviewHelperTokens(store, new ReviewLocks()), queued::add,
+                (task, prompt, sessionTools, started) -> Usage.NONE);
+        AtomicInteger ended = new AtomicInteger();
+        BooleanSupplier nudge = () -> checker.nudge(REVIEW, store.findRun("run").orElseThrow(), TASK, ended::incrementAndGet);
+
+        assertThat(nudge.getAsBoolean()).isTrue();
+        assertThat(nudge.getAsBoolean()).isTrue();
+        assertThat(queued).hasSize(1);
+        queued.getFirst().run();
+        assertThat(ended).hasValue(1);
+        // The last batch leaves its candidate without a verdict, and nothing is left to offer.
+        assertThat(nudge.getAsBoolean()).isTrue();
+        queued.getLast().run();
+        assertThat(ended).hasValue(2);
+        assertThat(nudge.getAsBoolean()).isFalse();
+
+        // What is left when the app quits is checked after the restart, so nothing may count as done.
+        checker.close();
+        assertThat(nudge.getAsBoolean()).isTrue();
+        assertThat(queued).hasSize(2);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ReviewRun.Scope.class, names = {"FULL", "INCREMENTAL"})
+    void onlyAFinalVerdictComesWithTheRulesForOne(ReviewRun.Scope scope)
+    {
+        store.insertRun(investigating(scope, 1));
+        when(sweeps.said(any(), any())).thenReturn("- src/App.java line 3, open. the user: why not throw here");
+        when(sweeps.rules(any(), any())).thenReturn("[m1] Comments\nKeep comments short.");
+
+        nudge(checker((task, prompt, sessionTools, started) -> Usage.NONE));
+
+        ArgumentCaptor<JsonNode> assignment = ArgumentCaptor.forClass(JsonNode.class);
+        verify(tools).checkerTools(eq("review"), eq("run"), assignment.capture(), any(), any());
+        JsonNode given = assignment.getValue();
+        assertThat(given.path("rules").asText()).startsWith(ReviewPrompts.CHECK);
+        if (scope == ReviewRun.Scope.FULL) {
+            assertThat(given.path("rules").asText()).isEqualTo(ReviewPrompts.CHECK);
+            assertThat(given.fieldNames()).toIterable().containsExactly("rules", "candidates", "next");
+        }
+        else {
+            assertThat(given.path("rules").asText()).endsWith(ReviewPrompts.CHECK_ALONE);
+            assertThat(given.path("earlierComments").asText()).contains("why not throw here");
+            assertThat(given.path("repositoryRules").asText()).contains("[m1] Comments");
+        }
+    }
+
+    /** As the review does: the end of a batch looks for the next one. */
+    private void nudge(ReviewChecker checker)
+    {
+        checker.nudge(REVIEW, store.findRun("run").orElseThrow(), TASK, () -> nudge(checker));
     }
 
     private ReviewChecker checker(ReviewChecker.Checker session)
@@ -173,7 +237,12 @@ class TestReviewChecker
     /** A run still in its investigation, whose draft holds the given candidates; candidate 3 reassesses a carried finding. */
     private static ReviewRun investigating(int... numbers)
     {
-        return new ReviewRun("run", "review", 1, ReviewRun.Scope.FULL, "main", HEAD, HEAD, HEAD, Optional.empty(), Optional.empty(), ImmutableList.of(),
+        return investigating(ReviewRun.Scope.FULL, numbers);
+    }
+
+    private static ReviewRun investigating(ReviewRun.Scope scope, int... numbers)
+    {
+        return new ReviewRun("run", "review", 1, scope, "main", HEAD, HEAD, HEAD, Optional.empty(), Optional.empty(), ImmutableList.of(),
                 ImmutableList.of(new DiffFile("src/App.java", "modified", 1, 0, "@@ -1 +1 @@\n-old\n+new")), ImmutableList.of(), ReviewRun.State.RUNNING, Optional.empty(),
                 Optional.of(draft(numbers)), ImmutableList.of(ReviewStep.initial()), false, ImmutableMap.of(), ImmutableMap.of(), ImmutableList.of(),
                 Optional.empty(), 0, NOW, NOW, Optional.empty());

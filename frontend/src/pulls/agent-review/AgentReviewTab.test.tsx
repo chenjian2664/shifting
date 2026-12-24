@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import AgentReviewTab, { type SummaryBrief } from './AgentReviewTab';
 import SetAsidePoint from './SetAsidePoint';
 import { setAside } from './model';
-import { candidateFixture, explanationRunFixture, reviewFixture, runningReviewFixture } from './fixtures/review';
+import { candidateFixture, explanationRunFixture, newLinesReviewFixture, reviewFixture, runningReviewFixture } from './fixtures/review';
 import type { AgentReviewDto, ReviewCandidateValidationDto, ReviewFindingDto, ReviewInvestigationDto, ReviewStepDto } from './contracts';
 import { parseAgentReview } from './contracts';
 import type { PullRequestDetailDto, UserProfileDto } from '../../types';
@@ -53,6 +53,7 @@ function tab(review: AgentReviewDto | null, workspaceId: string | typeof NO_WORK
 /** The head's state: its label, and the words beside it. */
 const state = (label: string, sub = '') => `<span class="sm-ell">${label}</span>${sub === '' ? '' : `<span class="sm-dim sm-small sm-ell">${sub}</span>`}`;
 const primary = (html: string) => html.match(/<button data-slot="button"[^>]*\bsm-btn"[^>]*>(?:<svg[^>]*>.*?<\/svg>)?([^<]*)<\/button>/)?.[1];
+const hint = (html: string) => html.match(/<button data-slot="button"[^>]*\bsm-btn"[^>]* title="([^"]*)"/)?.[1];
 const failedRun = (overrides: Partial<AgentReviewDto['runs'][number]> = {}) => ({ ...reviewFixture().runs[0], state: 'FAILED' as const, coverage: null, ...overrides });
 
 describe('starting a review', () => {
@@ -223,6 +224,20 @@ describe('the review head', () => {
     expect(html).toContain('title="Reviewed d9a0c41. The pull request is now at 5e17b02."');
     expect(primary(html)).toBe('Review latest');
     expect(html).toContain('>Add to review</button>');
+  });
+
+  it('says beforehand how much a review of new commits reads, and shows a small one as the new lines', () => {
+    const pushed = { observedHeadSha: '5e17b02a1b2c3d4e5f60718293a4b5c6d7e8f905' };
+    expect(hint(tab(reviewFixture(pushed)))).toBe('Reads only the new lines when there are 300 or fewer, else the whole change');
+    // Local work has no small pushes: its reviewer always reads the whole change.
+    expect(hint(tab(reviewFixture({ ...pushed, sourceTaskId: 'task-9' })))).toBe('Review the new commits as a new round');
+    expect(hint(tab(reviewFixture()))).toBe('Review the latest changes');
+
+    expect(tab(newLinesReviewFixture())).toContain(state('Reviewing', 'new lines'));
+    expect(tab({ ...newLinesReviewFixture({ state: 'STOPPED' }), followUpPaused: true })).toContain(state('Stopped', 'new lines'));
+    const done = tab(newLinesReviewFixture({ state: 'ACCEPTED', coverage: reviewFixture().runs[0].coverage, endedAt: '2026-09-06T16:40:00Z' }));
+    expect(primary(done)).toBe('Review again');
+    expect(hint(done)).toBe('Reviews the whole change, not only the new lines');
   });
 
   it.each([

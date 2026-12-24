@@ -125,9 +125,10 @@ class InMemoryReviewStore
     }
 
     @Override
-    public void acceptRun(AgentReview review, ReviewRun run)
+    public void acceptRun(AgentReview review, ReviewRun run, List<ReviewFinding> moved)
     {
         updateRun(run);
+        moved.forEach(this::updateFinding);
         updateReview(review);
     }
 

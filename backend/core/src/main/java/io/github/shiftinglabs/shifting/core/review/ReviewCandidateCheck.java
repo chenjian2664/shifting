@@ -25,10 +25,12 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * The checker's verdict on one candidate, given while the investigation still runs. Validation reads it beside the candidate
- * and may reuse it; a verdict alone never settles a candidate.
+ * and may reuse it; a verdict alone settles a candidate only in a run that reads just the new lines, which has no validation.
  *
  * @param candidate an investigation candidate's number, or {@code L<n>} for the second reader's n-th lead until the seal numbers it
  * @param findingId for {@code SUPPORTED}, the finding the checker saved or revised
+ * @param reason why a candidate was rejected; only a verdict that settles it says so
+ * @param aside the comment to keep for the user when the claim holds or could not be settled; only a verdict that settles it has one
  */
 public record ReviewCandidateCheck(
         String candidate,
@@ -36,7 +38,9 @@ public record ReviewCandidateCheck(
         String conclusion,
         List<String> evidenceRefs,
         Optional<String> findingId,
-        Optional<Integer> findingRevision)
+        Optional<Integer> findingRevision,
+        Optional<ReviewCandidateValidation.Reason> reason,
+        Optional<ReviewAside> aside)
 {
     private static final Pattern IDENTITY = Pattern.compile("L?[1-9][0-9]*");
 
@@ -50,6 +54,16 @@ public record ReviewCandidateCheck(
         requireNonNull(findingRevision, "findingRevision is null");
         checkArgument((outcome == Outcome.SUPPORTED) == findingId.isPresent() && findingId.isPresent() == findingRevision.isPresent(),
                 "only a supported verdict names its finding and revision");
+        reason = reason == null ? Optional.empty() : reason;
+        aside = aside == null ? Optional.empty() : aside;
+        checkArgument(outcome == Outcome.REJECTED || reason.isEmpty(), "only a rejected verdict has a reason");
+        checkArgument(outcome != Outcome.SUPPORTED || aside.isEmpty(), "a supported verdict is a finding, not a point set aside");
+    }
+
+    /** A verdict that validation reads before it settles the candidate. */
+    public ReviewCandidateCheck(String candidate, Outcome outcome, String conclusion, List<String> evidenceRefs, Optional<String> findingId, Optional<Integer> findingRevision)
+    {
+        this(candidate, outcome, conclusion, evidenceRefs, findingId, findingRevision, Optional.empty(), Optional.empty());
     }
 
     /** The lead identity of the second reader's n-th lead, one-based, before the seal gives it a number. */
@@ -68,7 +82,7 @@ public record ReviewCandidateCheck(
     public ReviewCandidateCheck numbered(int number)
     {
         checkArgument(number > 0, "number is not positive");
-        return new ReviewCandidateCheck(Integer.toString(number), outcome, conclusion, evidenceRefs, findingId, findingRevision);
+        return new ReviewCandidateCheck(Integer.toString(number), outcome, conclusion, evidenceRefs, findingId, findingRevision, reason, aside);
     }
 
     public enum Outcome

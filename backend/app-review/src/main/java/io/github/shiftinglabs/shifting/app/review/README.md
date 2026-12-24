@@ -76,10 +76,9 @@ incomplete without pausing the review. A question saved against such a run is
 answered against the latest findings run.
 
 Every findings review starts with fresh investigation and evidence, including after
-new commits or rewritten history, unless the new head carries the same change as
-described below. It updates the source-backed map and findings. Completion
-requires the current run's own coverage and validated report. Incremental scope
-follows the latest accepted coverage.
+new commits or rewritten history, unless the new head brings few new lines or carries
+the same change, both described below. It updates the source-backed map and findings.
+Completion requires the current run's own coverage and validated report.
 
 A question is about one finding or about the whole review. The whole review has
 one thread across its rounds: `review_reply` target `summary`.
@@ -129,8 +128,8 @@ the leads of a finished one, so a run that still investigates then starts anothe
 read, and validation waits for it. The checker's verdicts on the lost leads go
 with them. Stopping or ending the review cancels the read.
 Its provider usage is not added to the review task's totals. Every run starts a
-fresh reader with no conversation history, so a later round gets a new read of
-the whole change even though the review conversation carries earlier rounds.
+fresh reader with no conversation history, so a later round gets a new read even
+though the review conversation carries earlier rounds.
 
 ## Checker
 
@@ -172,6 +171,54 @@ while the investigation still runs. The checker is not durable: after a restart
 none is running, and Stop and End cancel it. Like the second reader's, its
 provider usage is not added to the review task's totals.
 
+## Reading only the new lines
+
+A pull request whose new head brings at most 300 new lines
+(`ReviewNewLines.LIMIT`) since its last accepted run gets a run that reads only
+those. A new line is one the current diff adds and the reviewed diff did not add
+to the same file. [ReviewNewLines](ReviewNewLines.java) compares lines by their
+text without the indentation, counts a repeated line as often as it appears,
+leaves out blank lines, and counts every added line of a file whose patch was not
+saved. A rebase brings none, nor does a line that only moved within its file. A
+local review, a replay, chosen commits, an update with focus words and a changed
+base branch get the full workflow, and so does the review's own button at a head
+where only the new lines were read.
+
+Such a run has the scope `INCREMENTAL` and no turn (`ReviewRun.newLinesOnly`).
+The second reader and the checker do all of it, so the review's conversation does
+not grow. A question asked meanwhile is answered at once, but its turn cannot save,
+revise or withdraw a finding until the run ends.
+
+1. The second reader's assignment adds
+   `agent-skills/shifting-review-sweep-alone.md`: nobody else looks for defects
+   here, so it does that first. Its scope page adds the places of the new lines,
+   and a page of its own lists what was said on the pull request: its review
+   threads, unresolved first, and this review's open drafts. The reader neither
+   repeats nor reverses one unless the new lines show it was wrong. A comment of
+   the user's own that the change still does not do is a lead.
+2. When the read ends, its leads become the run's candidates, and the checker
+   takes them in batches. Its assignment adds
+   `agent-skills/shifting-review-check-alone.md`, the same earlier comments and the
+   repository's rules, because its verdict is final. `review_check_candidate` then
+   asks for the `reason` of a rejection, and for an `aside` when the claim holds or
+   when reading cannot settle it, as described for `review_finish` below.
+3. When no candidate waits, [ReviewNewLinesReport](ReviewNewLinesReport.java)
+   writes the report a validation would and accepts the run. It selects every
+   finding the checker supported, the most severe first. A candidate whose check
+   broke off is set aside as not checked. A point set aside without lines gets the
+   line its lead named.
+
+The last run's points set aside and the open drafts of earlier runs come along. A
+draft whose lines map onto the new diff moves there and stays postable; one whose
+lines changed stays open and outdated. The reviewer's readiness judgment is the
+last full review's. No thread of the user's gets a verdict, so none counts in the
+merge verdict.
+
+A read that fails, and a check that settles nothing at all, end the run as failed,
+and Resume reads the new lines again. After a restart the run goes on with the
+candidates that have no verdict, or reads again when the read had not ended. Stop
+ends it at once. A later update compares with this run, as with any accepted one.
+
 ## Carrying a review to a head with the same change
 
 An update first asks whether the new head carries the change the last accepted,
@@ -185,17 +232,19 @@ read.
 When it does, and every open finding stands exactly as that review left it, no
 agent turn runs. A finding stands that way when it is validated at the reviewed
 head, supported there at its current revision, and its lines map onto the new
-diff. The working copy moves to the new head as for any update. Shifting stores a
-run for the new head that is already accepted and holds the reviewed run's report,
-coverage and evidence, and it moves each open finding to the new head and its
-mapped lines without changing its revision. The run's outcome names the head whose
-review it carries, and no second reader starts for it.
+diff, or when a run that read only the new lines left it outdated. The working
+copy moves to the new head as for any update. Shifting stores a run for the new
+head that is already accepted and holds the reviewed run's report, coverage and
+evidence, and it moves each open finding to the new head and its mapped lines
+without changing its revision. The run's outcome names the head whose review it
+carries, and no second reader starts for it.
 
-Anything else starts a normal findings review: a different change, an open finding
-revised or added in a discussion since acceptance, a finding awaiting reassessment,
-or lines that no longer map. Resolved and withdrawn findings stay as they are. A
-carried run records that the same change was already read. It is not a new
-reading, and the base branch's own new commits were not reviewed.
+Anything else starts a new read, of the new lines or of the whole change: a
+different change, an open finding revised or added in a discussion since
+acceptance, a finding awaiting reassessment, or lines that no longer map. Resolved
+and withdrawn findings stay as they are. A carried run records that the same
+change was already read. It is not a new reading, and the base branch's own new
+commits were not reviewed.
 
 ## Test check
 
@@ -261,8 +310,8 @@ temporary-file cleanup covers a review that never ends.
 
 ## Follow-up on the user's own threads
 
-A later round owes the user an answer on every comment they already made. For a
-review of a pull request, `review_get_context` kind `own_threads` lists the
+A later full review owes the user an answer on every comment they already made.
+For a review of a pull request, `review_get_context` kind `own_threads` lists the
 inline review threads whose first comment is the user's, read from the stored
 pull-request activity ([ReviewOwnThreads](ReviewOwnThreads.java)): place, opening
 words, resolved and outdated marks, who spoke last, and whether the author is
@@ -876,6 +925,7 @@ The implementation is concentrated in the current review service:
 | Supported pool, final selection and discussion origin | `ReviewValidation`, `ReviewFinding`, [ReviewSelection](ReviewSelection.java), publication checks |
 | Second reader and its leads | [ReviewSweep](ReviewSweep.java), [ReviewLead](ReviewLead.java), `agent-skills/shifting-review-sweep.md` |
 | Checker batches, their tools and verdicts | [ReviewChecker](ReviewChecker.java), `checkerTools` in [ReviewTools](ReviewTools.java), `core.review.ReviewCandidateCheck`, `agent-skills/shifting-review-check.md` |
+| The run that reads only the new lines, its count, its verdicts and its report | [ReviewNewLines](ReviewNewLines.java), [ReviewNewLinesReport](ReviewNewLinesReport.java), `fewNewLines` and `settleNewLines` in [AgentReviewService](AgentReviewService.java), `checkCandidate` in [ReviewTools](ReviewTools.java), `ReviewRun.newLinesOnly`, `agent-skills/shifting-review-sweep-alone.md`, `agent-skills/shifting-review-check-alone.md` |
 | Carrying an accepted review to a head with the same change | [ReviewHeadCheck](ReviewHeadCheck.java), `followHead` in [AgentReviewService](AgentReviewService.java), `ReviewFinding.carried` |
 | Test check gate, its outcomes and the comparison with recorded runs | `core.review.ReviewTestCheck`, [ReviewInvestigationWriter](ReviewInvestigationWriter.java), [ReviewTestPaths](ReviewTestPaths.java), `LocalRun` records |
 | Reasons for a rejection, the readers' votes and points set aside | `core.review.ReviewCandidateValidation`, `core.review.ReviewAside`, [ReviewValidationPolicy](ReviewValidationPolicy.java), `review_finish` in [ReviewReportWriter](ReviewReportWriter.java), `takeAside` in [ReviewFindingService](ReviewFindingService.java) |

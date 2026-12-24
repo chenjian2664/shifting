@@ -86,6 +86,8 @@ import io.github.shiftinglabs.shifting.core.store.TaskListDetailsStore.WorkflowP
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -451,6 +453,33 @@ class TestRunningTaskReader
         // Its follow-up turns keep the run's start.
         show(task, turn(task, NOW));
         assertThat(reader.current()).singleElement().extracting(RunningTask::startedAt).isEqualTo(NOW.minusSeconds(4));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TurnState.class, names = {"COMPLETED", "FAILED", "CANCELLED"})
+    void aReviewWithoutATurnShowsItsOwnTimesAndResult(TurnState earlierTurn)
+    {
+        AgentTask task = task(false);
+        Instant yesterday = NOW.minus(Duration.ofDays(1));
+        AgentTurn earlier = turn(task, yesterday).finish(earlierTurn, AgentMetrics.empty(),
+                earlierTurn == TurnState.COMPLETED ? Optional.empty() : Optional.of("Sign in required"), yesterday.plusSeconds(180));
+        AgentReview review = pullRequestReview("review", "workspace", "owner/repo", 42, task.id().toString(), yesterday);
+        when(reviews.findReviewByTask(task.id().toString())).thenReturn(Optional.of(review));
+        show(task, earlier);
+        for (ReviewRun.State state : ImmutableList.of(ReviewRun.State.ACCEPTED, ReviewRun.State.FAILED, ReviewRun.State.STOPPED)) {
+            showRun(new ReviewRun("read", review.id(), 2, ReviewRun.Scope.INCREMENTAL, "main", "base", "base", "head", Optional.empty(), Optional.empty(),
+                    ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), state, Optional.empty(), Optional.empty(), ImmutableList.of(ReviewStep.initial()), false,
+                    ImmutableMap.of(), ImmutableMap.of(), ImmutableList.of(), Optional.empty(), 0, NOW.minusSeconds(90), NOW, Optional.of(NOW)));
+            assertThat(reader.current()).singleElement().satisfies(item -> {
+                assertThat(item.status()).isEqualTo(switch (state) {
+                    case ACCEPTED -> Status.COMPLETED;
+                    case FAILED -> Status.FAILED;
+                    default -> Status.STOPPED;
+                });
+                assertThat(item.startedAt()).isEqualTo(NOW.minusSeconds(90));
+                assertThat(item.endedAt()).contains(NOW);
+            });
+        }
     }
 
     @Test

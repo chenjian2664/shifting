@@ -21,13 +21,19 @@ import { Chevron } from '../../Chevron';
 import { plural, shortSha } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import type { AgentReviewDto, ReviewRunDto } from './contracts';
-import { completeCoverage, evidenceGroups, provenanceFacts, reviewPasses, reviewProgress, reviewRunning, reviewScope, shortPath } from './model';
+import { completeCoverage, evidenceGroups, newLinesOnly, provenanceFacts, reviewPasses, reviewProgress, reviewRunning, reviewScope, shortPath } from './model';
 import { evidenceTarget } from './ReviewEvidenceLinks';
 
 export const PASSES = [
   ['Investigation', 'Map the change, record candidates'],
   ['Evidence collection', 'Gather context for each claim'],
   ['Validation', 'Accept or reject candidates'],
+] as const;
+
+/** The passes of a run that reads only the new lines. */
+const NEW_LINES_PASSES = [
+  ['Reading', 'List possible comments on the new lines'],
+  ['Checking', 'Check each one against the code'],
 ] as const;
 
 const VISIBLE_ACTIONS = 6;
@@ -114,6 +120,7 @@ export function ReviewActivityPanel({ review, run, now, activity, warnings, chil
   children?: ReactNode;
 }) {
   const running = reviewRunning(review);
+  const newLines = newLinesOnly(run);
   const passes = reviewPasses(run);
   const current = passes.indexOf('active');
   const commits = reviewProgress(review, true)?.facts[0] ?? '';
@@ -126,24 +133,24 @@ export function ReviewActivityPanel({ review, run, now, activity, warnings, chil
   return <div className="agr-activity" aria-label="Review activity">
     {warnings}
     <ol className="agr-run__passes">
-      {PASSES.map(([label, hint], index) => <li key={label} className={`is-${passes[index]}`} aria-current={index === current ? 'step' : undefined}>
+      {(newLines ? NEW_LINES_PASSES : PASSES).map(([label, hint], index) => <li key={label} className={`is-${passes[index]}`} aria-current={index === current ? 'step' : undefined}>
         <span className="agr-run__dot">{passes[index] === 'done' ? <Check size={12} aria-hidden="true" />
           : index === current && running ? <span className="agr-spinner" aria-hidden="true" /> : index + 1}</span>
         <strong>{label}</strong>
-        <span>{index === 0 && current === 0 ? `${plural(run.commits.length, 'commit')} · ${plural(run.changedFiles, 'file')}` : hint}</span>
+        <span>{index === 0 && current === 0 && !newLines ? `${plural(run.commits.length, 'commit')} · ${plural(run.changedFiles, 'file')}` : hint}</span>
       </li>)}
     </ol>
     {(!running || gaps.length > 0) && <p className="agr-run__facts">
       {!running && <>
         <span>Scope <strong>{reviewScope(run)}</strong></span>
-        <span>Commits <strong>{commits.replace(/ commits?$/, '')}</strong></span>
+        {!newLines && <span>Commits <strong>{commits.replace(/ commits?$/, '')}</strong></span>}
         <span>Coverage <strong className={complete ? 'is-complete' : 'is-open'}>{complete ? 'Complete' : 'Not recorded'}</strong></span>
       </>}
       {gaps.map(gap => <span key={gap} className="is-gap">{gap}</span>)}
       {!running && actions.length > 0 && <span>{activity.complete
         ? `${plural(actions.length, 'action')} · ${plural(turns.length, 'turn')} · ${formatDuration(worked)}` : `latest ${plural(actions.length, 'action')}`}</span>}
     </p>}
-    {actions.length === 0 ? running && <p className="agr-run__empty">No actions yet.</p> : <ol className="agr-run__actions">
+    {actions.length === 0 ? running && !newLines && <p className="agr-run__empty">No actions yet.</p> : <ol className="agr-run__actions">
       {(all ? actions : actions.slice(0, VISIBLE_ACTIONS)).map(({ member, at }, index) => {
         const live = running && index === 0 && member.kind !== 'file' && (member.state === 'STARTED' || member.state === 'PROGRESS');
         const label = memberLabel(member);

@@ -68,7 +68,7 @@ import SetAsidePoint from './SetAsidePoint';
 import { LocalNote, SEVERITIES, severityOf, Tile, type Severity, type TileTone } from './parts';
 import type { AgentReviewDto, ReviewFindingDto } from './contracts';
 import { findingLines } from './contracts';
-import { askQueues, completeCoverage, findingInResults, isExplanationRun, latestRun, messagesFor, newCommits, openFindings, provisional, queued, reviewConversationEvents, reviewElapsed, reviewPasses, reviewProgress, reviewRecoveryRequired, reviewRequests, reviewRunning, reviewStatus, reviewWorktreeNotice, setAside, ASIDE_DROPPED, type AsidePoint } from './model';
+import { askQueues, completeCoverage, findingInResults, isExplanationRun, latestRun, messagesFor, newCommits, newLinesOnly, openFindings, provisional, queued, reviewConversationEvents, reviewElapsed, reviewPasses, reviewProgress, reviewRecoveryRequired, reviewRequests, reviewRunning, reviewSize, reviewStatus, reviewWorktreeNotice, setAside, ASIDE_DROPPED, type AsidePoint } from './model';
 import { clock, plural, shortSha } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { recordReviewAttentionAction, useFindingActions } from './useFindingActions';
@@ -724,7 +724,7 @@ export default function AgentReviewTab({
   const elapsed = reviewElapsed(review, now);
   const progress = reviewProgress(review);
   const pass = run === null ? -1 : reviewPasses(run).indexOf('active');
-  const passes = pass < 0 ? '' : `pass ${pass + 1} of ${PASSES.length}`;
+  const passes = run === null || pass < 0 ? '' : newLinesOnly(run) ? reviewSize(run) : `pass ${pass + 1} of ${PASSES.length}`;
   const behind = (headSha !== undefined && currentRun !== null && headSha !== currentRun.headSha) || newCommits(review);
   const blocked = busy || recovery || localRun;
   const finishedAt = currentRun?.endedAt == null ? '' : clock(currentRun.endedAt);
@@ -733,7 +733,7 @@ export default function AgentReviewTab({
   const headState: ReviewHeadState = kind === 'running' || kind === 'queued'
     ? { tone: 'info', icon: null, label: status?.label ?? 'Reviewing', sub: kind === 'queued' ? status?.detail ?? '' : passes || elapsed || '', title: tip }
     : kind === 'approval' ? { tone: 'warn', icon: CircleHelp, label: 'Waiting for you', sub: '', title: tip }
-      : kind === 'stopped' ? { tone: 'neutral', icon: Pause, label: 'Stopped', sub: passes === '' ? '' : `at ${passes}`, title: tip }
+      : kind === 'stopped' ? { tone: 'neutral', icon: Pause, label: 'Stopped', sub: passes.startsWith('pass') ? `at ${passes}` : passes, title: tip }
         : kind === 'failed' ? { tone: 'bad', icon: CircleAlert, label: 'Review failed', sub: '', title: tip }
           : kind === 'recovery' ? { tone: 'bad', icon: CircleAlert, label: 'Recovery required', sub: '', title: tip }
             : kind === 'prepared' ? { tone: 'neutral', icon: Search, label: 'Not started', sub: 'working copy ready', title: tip }
@@ -742,6 +742,11 @@ export default function AgentReviewTab({
                   : behind ? { tone: 'info', icon: GitCommitHorizontal, label: 'New commits', sub: finishedAt === '' ? '' : `since ${finishedAt}`,
                     title: `Reviewed ${shortSha(currentRun?.headSha ?? '')}. ${review.number === null ? 'The working copy' : 'The pull request'} is now at ${shortSha(headSha ?? review.observedHeadSha ?? '')}.` }
                     : { tone: 'ok', icon: Check, label: 'Reviewed', sub: finishedAt, title: tip };
+  // Only a pull request's own review has a round for a small push, and only after one Review again still has a whole change to read.
+  const smallPushes = review.number !== null && review.sourceTaskId == null && review.replay == null;
+  const restUnread = currentRun !== null && newLinesOnly(currentRun) && !behind;
+  const againHint = behind ? smallPushes ? 'Reads only the new lines when there are 300 or fewer, else the whole change' : 'Review the new commits as a new round'
+    : restUnread ? 'Reviews the whole change, not only the new lines' : 'Review the latest changes';
   const again = () => { void (chosenCommits === undefined || startNumber === undefined ? update() : reviewChosen(chosenCommits, startNumber)); };
   const primary: ReviewHeadAction | null = review.state !== 'OPEN' || kind === 'waiting' ? null
     : kind === 'recovery' ? { label: busy ? 'Checking…' : 'Recover runtime', icon: RefreshCw, disabled: busy, onClick: requestRuntimeRecovery }
@@ -752,7 +757,7 @@ export default function AgentReviewTab({
             : kind === 'failed' ? { label: 'Try again', icon: RefreshCw, title: localRunReason ?? 'Starts another review attempt with your saved context',
               disabled: blocked, onClick: () => { void resume(); } }
               : { label: pendingAction === 'update' ? 'Checking…' : review.runs.length === 0 ? 'Start review' : behind ? 'Review latest' : 'Review again',
-                icon: review.runs.length === 0 ? Play : RefreshCw, title: localRunReason ?? (behind ? 'Review the new commits as a new round' : 'Review the latest changes'),
+                icon: review.runs.length === 0 ? Play : RefreshCw, title: localRunReason ?? againHint,
                 disabled: blocked, busy: pendingAction === 'update', onClick: again };
   const chooseCommit = review.state === 'OPEN' && pullRepo !== undefined && startNumber !== undefined && kind !== 'waiting';
   const endLabel = review.runs.length === 0 && review.sourceTaskId == null ? 'Remove worktree' : 'End review';
@@ -769,7 +774,7 @@ export default function AgentReviewTab({
       <div className="sm-menu__sep" />
     </>}
     {review.state === 'OPEN' && (kind === 'failed' || kind === 'stopped') && <button type="button" role="menuitem" className="sm-menu__i" disabled={blocked}
-      title={localRunReason ?? 'Leaves this attempt and reviews the latest changes again'} onClick={() => { closeMenu(); again(); }}>
+      title={localRunReason ?? `Leaves this attempt and reviews ${restUnread ? 'the whole change' : 'the latest changes again'}`} onClick={() => { closeMenu(); again(); }}>
       <RefreshCw size={14} aria-hidden="true" />Review again</button>}
     {onOpenWorkspace !== undefined && <button type="button" role="menuitem" className="sm-menu__i" onClick={() => { closeMenu(); onOpenWorkspace(); }}>
       <MessageSquare size={14} aria-hidden="true" />Reviewer’s conversation</button>}
@@ -1007,7 +1012,7 @@ export default function AgentReviewTab({
                   : <ReviewActivityPanel review={review} run={run} now={now} activity={activity} warnings={<>
                     {run.state !== 'RUNNING' && <div className="sm-coverage">
                       <Tile tone={covered ? 'ok' : 'warn'} size="sm">{covered ? <Check size={12} aria-hidden="true" /> : <CircleAlert size={12} aria-hidden="true" />}</Tile>
-                      <span>{covered ? 'Coverage complete' : 'Coverage incomplete'}</span><span className="sm-muted sm-small">{plural(run.changedFiles, 'file')}</span>
+                      <span>{covered ? 'Coverage complete' : 'Coverage incomplete'}</span><span className="sm-muted sm-small">{reviewSize(run)}</span>
                     </div>}
                     {warnings.map(warning => <div key={warning} className="sm-coverage" aria-label="Verification warning">
                       <Tile tone="warn" size="sm"><CircleAlert size={12} aria-hidden="true" /></Tile>
@@ -1050,7 +1055,7 @@ export default function AgentReviewTab({
               <div className="sm-none">
                 <Tile tone="ok" size="lg"><Check size={16} aria-hidden="true" /></Tile>
                 <span title="The reviewer recorded complete coverage of the review scope. Complete means the scope was reviewed, not that the pull request is guaranteed correct.">No findings</span>
-                {currentRun !== null && <span className="sm-muted sm-small">{plural(currentRun.changedFiles, 'file')}, round {Math.max(1, rounds.indexOf(currentRun) + 1)} · {shortSha(currentRun.headSha)}</span>}
+                {currentRun !== null && <span className="sm-muted sm-small">{reviewSize(currentRun)}, round {Math.max(1, rounds.indexOf(currentRun) + 1)} · {shortSha(currentRun.headSha)}</span>}
               </div>
             </>}
             {roundRun !== null && listed.length > 0 && !listed.some(inRound) && <p className="sm-muted sm-small">No findings in this round.</p>}

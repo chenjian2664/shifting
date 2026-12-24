@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
 import com.google.common.collect.ImmutableList;
 import com.google.common.hash.Hashing;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
+import io.github.shiftinglabs.shifting.core.review.ReviewAside;
 import io.github.shiftinglabs.shifting.core.review.ReviewCandidate;
 import io.github.shiftinglabs.shifting.core.review.ReviewConflictException;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
@@ -158,6 +159,17 @@ final class ReviewToolWrites
     static ReviewPerspectiveAssessment.Perspective perspective(JsonNode item)
     {
         return choice(item, "perspective", ReviewPerspectiveAssessment.Perspective.class, "BEHAVIOR, INTERACTIONS, or DESIGN");
+    }
+
+    /** A point the user decides about, whose lines are anchors of the run's frozen diff. */
+    static ReviewAside aside(ReviewRun run, JsonNode value)
+    {
+        Optional<String> startAnchor = optionalText(value, "startAnchor", 20);
+        Optional<String> endAnchor = optionalText(value, "endAnchor", 20);
+        if (startAnchor.isEmpty() && endAnchor.isPresent()) {
+            throw new ReviewInvalidRequestException("startAnchor: required with endAnchor");
+        }
+        return new ReviewAside(startAnchor.map(start -> ReviewDiffAnchors.of(run.diff()).range(start, endAnchor)), text(value, "comment", 1000), text(value, "why", 300));
     }
 
     int candidateLimit(ReviewRun run)

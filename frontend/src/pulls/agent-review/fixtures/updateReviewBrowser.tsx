@@ -18,7 +18,7 @@ import type { Bridge } from '../../../types';
 import { assert, changeInput, settle } from '../../../fixtures/harness';
 import AgentReviewTab from '../AgentReviewTab';
 import type { AgentReviewDto } from '../contracts';
-import { reviewFixture, runningReviewFixture } from './review';
+import { newLinesReviewFixture, reviewFixture, runningReviewFixture } from './review';
 import { errorMessage } from '../../../errorMessage';
 
 export async function run(): Promise<{ name: string; error?: string }[]> {
@@ -170,6 +170,26 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         && notice()?.textContent?.includes('code and commit messages are unchanged') === true, 'Explain why no new agent turn started');
       flushSync(() => show({ ...completed, id: 'another-review' }));
       assert(notice() === null, 'Do not carry feedback into a different review');
+    });
+    await scenario('A small push is read beside the conversation, and then the whole change is one click away', async () => {
+      const reading = newLinesReviewFixture();
+      const state = () => host.querySelector('.rh__state')?.textContent ?? '';
+      mount({ ...completed, observedHeadSha: reading.observedHeadSha }); await settle();
+      await click('Review latest'); finish(reading); await settle();
+      assert(state().includes('Reviewing') && state().includes('new lines') && buttons('Stop').length === 1 && notice() === null,
+        `The head must say that the new lines are read, not ${state()}`);
+      headButton('[aria-label="Ask the reviewer"]').click(); await settle();
+      const form = host.querySelector('section.sm-panel[aria-label="Ask the reviewer"]');
+      const input = form?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask the reviewer about the whole review"]');
+      assert(form != null && input != null, 'Asking must open a private composer');
+      changeInput(input, 'Why was this not a finding?'); await settle();
+      const before = questions.length;
+      [...form.querySelectorAll('button')].find(button => button.textContent === 'Ask')?.click(); await settle();
+      assert(questions.length === before + 1, 'The agent is free, so a question must be asked now and not wait in a queue');
+      assert(state().includes('Reviewing') && state().includes('new lines'), `An answer beside it must not hide that the new lines are read: ${state()}`);
+      flushSync(() => show(newLinesReviewFixture({ state: 'ACCEPTED', coverage: completed.runs[0].coverage, endedAt: '2026-09-06T16:40:00Z' }))); await settle();
+      assert(state().startsWith('Reviewed') && buttons('Review again')[0]?.title === 'Reviews the whole change, not only the new lines',
+        'After a read of the new lines the same button must offer the whole change');
     });
     const responses: [string, AgentReviewDto][] = [
       ['a running review', runningReviewFixture()],

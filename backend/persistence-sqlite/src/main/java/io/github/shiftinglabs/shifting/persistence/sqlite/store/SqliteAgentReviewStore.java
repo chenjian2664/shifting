@@ -141,9 +141,10 @@ public class SqliteAgentReviewStore
 
     @Override
     @Transactional
-    public void acceptRun(AgentReview review, ReviewRun run)
+    public void acceptRun(AgentReview review, ReviewRun run, List<ReviewFinding> findings)
     {
         updateRun(run);
+        findings.forEach(this::updateFinding);
         updateReview(review);
     }
 

@@ -16,6 +16,8 @@ package io.github.shiftinglabs.shifting.app.review;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.codej.TurnResult;
+import io.github.shiftinglabs.codej.Usage;
 import io.github.shiftinglabs.shifting.agent.core.AgentApprovalService;
 import io.github.shiftinglabs.shifting.agent.core.AgentCompletionService;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
@@ -58,11 +60,13 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.AgentTurnFailureKind;
+import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.discussion.TaskDiscussionService;
 import io.github.shiftinglabs.shifting.app.git.ReviewExperiments;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
+import io.github.shiftinglabs.shifting.app.memory.MemoryDelivery;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
@@ -128,6 +132,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -135,6 +141,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -142,6 +150,9 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
@@ -152,6 +163,7 @@ import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.withSour
 import static io.github.shiftinglabs.shifting.core.domain.Checks.abbreviate;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITHUB;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
+import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -1780,12 +1792,11 @@ class TestAgentReviewService
         }
         ReviewRun first = fixture.store.findRun(initial.id()).orElseThrow();
 
-        pushHead(fixture, NEW_HEAD);
-        when(fixture.git.run(REPOSITORY, "merge-base", "--is-ancestor", HEAD, NEW_HEAD)).thenReturn(ok(""));
-        when(fixture.worktrees.inspect(taskWorktree())).thenReturn(new WorktreeSnapshot(taskWorktree(), NEW_HEAD, false, false, false));
+        pushLines(fixture, NEW_HEAD, ReviewNewLines.LIMIT + 1);
         fixture.service.update(reviewId);
         ReviewRun second = fixture.store.listRuns(reviewId).getLast();
-        assertThat(second.scope()).isEqualTo(firstReviewAccepted ? ReviewRun.Scope.INCREMENTAL : ReviewRun.Scope.FULL);
+        assertThat(second.scope()).isEqualTo(ReviewRun.Scope.FULL);
+        assertThat(second.priorHeadSha()).isEqualTo(firstReviewAccepted ? Optional.of(HEAD) : Optional.empty());
         assertThat(second.investigation()).isEmpty();
         assertThat(second.commits()).extracting(ReviewCommit::sha).containsExactly(NEW_HEAD);
 
@@ -1808,13 +1819,11 @@ class TestAgentReviewService
         assertThat(fixture.store.findRun(initial.id())).contains(first);
 
         String thirdHead = "c".repeat(40);
-        pushHead(fixture, thirdHead);
-        when(fixture.git.run(REPOSITORY, "merge-base", "--is-ancestor", NEW_HEAD, thirdHead)).thenReturn(ok(""));
-        when(fixture.worktrees.inspect(taskWorktree())).thenReturn(new WorktreeSnapshot(taskWorktree(), thirdHead, false, false, false));
+        pushLines(fixture, thirdHead, ReviewNewLines.LIMIT + 1);
         fixture.service.update(reviewId);
 
         ReviewRun third = fixture.store.listRuns(reviewId).getLast();
-        assertThat(third.scope()).isEqualTo(ReviewRun.Scope.INCREMENTAL);
+        assertThat(third.scope()).isEqualTo(ReviewRun.Scope.FULL);
         assertThat(third.priorHeadSha()).contains(NEW_HEAD);
         assertThat(third.headSha()).isEqualTo(thirdHead);
         assertThat(third.investigation()).isEmpty();
@@ -2471,15 +2480,13 @@ class TestAgentReviewService
     }
 
     @Test
-    void partialCoveragePreservesTheLastSuccessfulIncrementalBaselineWithoutRepair()
+    void partialCoveragePreservesTheLastSuccessfulBaselineWithoutRepair()
     {
         String reviewId = fixture.service.start(WORKSPACE, REPO, NUMBER, ImmutableList.of(), Optional.empty()).review().id();
         ReviewRun baseline = beginValidation(fixture, fixture.store.listRuns(reviewId).getLast());
         completeCleanReview(fixture, baseline);
         fixture.service.reconcile(reviewId);
-        pushHead(fixture, NEW_HEAD);
-        when(fixture.git.run(REPOSITORY, "merge-base", "--is-ancestor", HEAD, NEW_HEAD)).thenReturn(ok(""));
-        when(fixture.worktrees.inspect(taskWorktree())).thenReturn(new WorktreeSnapshot(taskWorktree(), NEW_HEAD, false, false, false));
+        pushLines(fixture, NEW_HEAD, ReviewNewLines.LIMIT + 1);
         fixture.service.update(reviewId);
         ReviewRun validating = beginValidation(fixture, fixture.store.listRuns(reviewId).getLast());
         fixture.store.updateRun(validating.withCoverage(new ReviewCoverage(false, ImmutableList.of("The parser integration path was not reviewed"),
@@ -2500,7 +2507,7 @@ class TestAgentReviewService
         fixture.service.resume(reviewId);
 
         ReviewRun retry = fixture.store.listRuns(reviewId).getLast();
-        assertThat(retry.scope()).isEqualTo(ReviewRun.Scope.INCREMENTAL);
+        assertThat(retry.scope()).isEqualTo(ReviewRun.Scope.FULL);
         assertThat(retry.priorHeadSha()).contains(HEAD);
         assertThat(retry.headSha()).isEqualTo(NEW_HEAD);
     }
@@ -2607,8 +2614,7 @@ class TestAgentReviewService
         when(fixture.worktrees.inspect(taskWorktree())).thenReturn(new WorktreeSnapshot(taskWorktree(), NEW_HEAD, false, false, false));
         when(fixture.pullRequests.getValidatedPullRequestDiffFiles(fixture.route, NEW_HEAD))
                 .thenReturn(ImmutableList.of(new DiffFile("src/App.java", "modified", 1, 0, "@@ -1,2 +11,3 @@\n context\n+added\n")));
-        TurnId updateTurn = TurnId.valueOf("55555555-5555-4555-8555-555555555555");
-        when(fixture.turns.start(any(StartAgentTurnCommand.class))).thenReturn(AgentTurn.accepted(updateTurn, TASK_ID, "review-update", SETTINGS, NOW));
+        ReviewFinding settled = fixture.store.findFinding(originalFinding.id()).orElseThrow();
 
         fixture.service.update(reviewId);
 
@@ -2616,17 +2622,9 @@ class TestAgentReviewService
         assertThat(incremental.scope()).isEqualTo(ReviewRun.Scope.INCREMENTAL);
         assertThat(incremental.priorHeadSha()).contains(HEAD);
         assertThat(incremental.headSha()).isEqualTo(NEW_HEAD);
-        assertThat(fixture.store.listFindings(reviewId)).extracting(ReviewFinding::id).containsExactly(originalFinding.id());
-        ReviewFinding pending = fixture.store.findFinding(originalFinding.id()).orElseThrow();
-        assertThat(pending.outdated()).isTrue();
-        assertThat(pending.validatedHeadSha()).isEqualTo(HEAD);
-        assertThat(pending.anchor()).isEqualTo(originalFinding.anchor());
-        ReviewAnchor reassessedAnchor = new ReviewAnchor("src/App.java", "RIGHT", 12, 12, ImmutableList.of("added"), ImmutableList.of());
-        ReviewFinding reassessed = fixture.store.updateFinding(pending.revised(pending.title(), pending.body(), Optional.empty(), pending.severity(),
-                Optional.of(reassessedAnchor), pending.evidence(), incremental.headSha(), NOW));
-        assertThat(reassessed.validatedHeadSha()).isEqualTo(NEW_HEAD);
-        assertThat(reassessed.anchor()).contains(reassessedAnchor);
-        assertThat(reassessed.outdated()).isFalse();
+        // The finding stays as it was, and can still be posted, until the new lines are read.
+        assertThat(fixture.store.listFindings(reviewId)).containsExactly(settled);
+        assertThat(settled.outdated()).isFalse();
         verify(fixture.tasks, times(1)).create(any(CreateAgentTaskCommand.class));
         verify(fixture.completions, never()).complete(any(CompleteAgentTaskCommand.class));
     }
@@ -3352,7 +3350,7 @@ class TestAgentReviewService
         assertThat(fixture.store.listRuns(reviewId)).hasSize(2);
         assertThat(fixture.store.listRuns(reviewId).getFirst()).isEqualTo(assessed);
         assertThat(fixture.store.listRuns(reviewId).getLast().headSha()).isEqualTo(thirdHead);
-        verify(fixture.turns, times(3)).start(any(StartAgentTurnCommand.class));
+        verifyShortRead(fixture);
         verify(fixture.refresh).refreshAllDetail(fixture.route);
         verify(fixture.pullRequests, never()).prepareRead(anyString(), anyInt());
         verify(fixture.credentials, atLeastOnce()).gitAuthenticationEnvironment(WORKSPACE, ImmutableList.of(fixture.route.repository().httpCloneUrl().toString()));
@@ -3682,7 +3680,7 @@ class TestAgentReviewService
         assertThat(run.diff()).isEqualTo(fixture.store.listRuns(reviewId).getFirst().diff());
         verify(fixture.experiments).synchronize(eq(taskWorktree()), eq(HEAD), eq(NEW_HEAD), any(Runnable.class));
         verify(fixture.git).run(taskWorktree().canonicalWorktree(), fastForward(NEW_HEAD));
-        verify(fixture.turns, times(3)).start(any(StartAgentTurnCommand.class));
+        verifyShortRead(fixture);
     }
 
     @Test
@@ -3703,7 +3701,7 @@ class TestAgentReviewService
         assertThat(fixture.store.findReview(reviewId).orElseThrow().followUpPaused()).isFalse();
         assertThat(fixture.store.listRuns(reviewId)).hasSize(2);
         assertThat(fixture.store.listRuns(reviewId).getLast().headSha()).isEqualTo(NEW_HEAD);
-        verify(fixture.turns, times(3)).start(any(StartAgentTurnCommand.class));
+        verifyShortRead(fixture);
         verify(fixture.git).run(taskWorktree().canonicalWorktree(), realign(NEW_HEAD));
     }
 
@@ -3772,8 +3770,7 @@ class TestAgentReviewService
 
         assertThat(changed.store.listRuns(read.reviewId())).hasSize(2);
         assertThat(changed.store.listRuns(read.reviewId()).getLast().state()).isEqualTo(ReviewRun.State.RUNNING);
-        assertThat(changed.store.findFinding(read.id()).orElseThrow().outdated()).isTrue();
-        verify(changed.turns, times(3)).start(any(StartAgentTurnCommand.class));
+        verifyShortRead(changed);
 
         Fixture revised = new Fixture();
         ReviewFinding original = acceptReviewWithOneSupportedFinding(revised);
@@ -3785,7 +3782,384 @@ class TestAgentReviewService
 
         assertThat(revised.store.listRuns(original.reviewId()).getLast().state()).isEqualTo(ReviewRun.State.RUNNING);
         verify(revised.git, never()).runLocalBoundedStdout(eq(REPOSITORY), any(Duration.class), anyInt(), anyList());
-        verify(revised.turns, times(3)).start(any(StartAgentTurnCommand.class));
+        verifyShortRead(revised);
+    }
+
+    /** Beside the two turns of the first review, only the second reader started, for a run that reads only the new lines. */
+    private static void verifyShortRead(Fixture fixture)
+    {
+        ReviewRun run = fixture.store.listRuns(fixture.store.listOpenReviews().getFirst().id()).getLast();
+        assertThat(run.newLinesOnly()).isTrue();
+        verify(fixture.sweeps).start(any(AgentReview.class), eq(run), any(AgentTask.class), any(Runnable.class));
+        verify(fixture.turns, times(2)).start(any(StartAgentTurnCommand.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {ReviewNewLines.LIMIT, ReviewNewLines.LIMIT + 1})
+    void onlyASmallPushGetsAReadOfItsNewLines(int added)
+    {
+        String reviewId = acceptReviewWithOneSupportedFinding(fixture).reviewId();
+        pushLines(fixture, NEW_HEAD, added);
+
+        fixture.service.update(reviewId, Optional.empty());
+
+        ReviewRun run = fixture.store.listRuns(reviewId).getLast();
+        assertThat(run.scope()).isEqualTo(added > ReviewNewLines.LIMIT ? ReviewRun.Scope.FULL : ReviewRun.Scope.INCREMENTAL);
+        assertThat(run.priorHeadSha()).contains(HEAD);
+        verify(fixture.turns, times(added > ReviewNewLines.LIMIT ? 3 : 2)).start(any(StartAgentTurnCommand.class));
+    }
+
+    @Test
+    void theUsersOwnWordsAskForTheWholeChangeAfterASmallPush()
+    {
+        String reviewId = acceptReviewWithOneSupportedFinding(fixture).reviewId();
+        pushLines(fixture, NEW_HEAD, 1);
+
+        fixture.service.update(reviewId, Optional.of("Check the locks"));
+
+        assertThat(fixture.store.listRuns(reviewId).getLast().scope()).isEqualTo(ReviewRun.Scope.FULL);
+    }
+
+    @Test
+    void aSmallPushIsReadAndCheckedWithoutATurn()
+    {
+        ReviewFinding draft = acceptReviewWithOneSupportedFinding(fixture);
+        String reviewId = draft.reviewId();
+        ShortRead read = new ShortRead(fixture.store);
+        pushDiff(read.fixture, NEW_HEAD, "@@ -1,2 +11,5 @@\n context\n+added\n+first\n+second\n");
+        read.leads("first", "second", "third", "fourth", "fifth");
+        read.check = batch -> batch.forEach(candidate -> {
+            switch (candidate) {
+                case "1" -> read.support(reviewId, candidate, 13, "low");
+                case "2" -> read.reject(reviewId, candidate, ReviewCandidateValidation.Reason.SMALL_COST);
+                case "3" -> read.reject(reviewId, candidate, ReviewCandidateValidation.Reason.WRONG);
+                case "5" -> read.support(reviewId, candidate, 14, "high");
+                default -> {}
+            }
+        });
+
+        read.fixture.service.update(reviewId, Optional.empty());
+
+        ReviewRun run = read.fixture.store.listRuns(reviewId).getLast();
+        assertThat(run.newLinesOnly()).isTrue();
+        assertThat(run.active()).isTrue();
+        read.finish();
+
+        ReviewRun accepted = read.fixture.store.findRun(run.id()).orElseThrow();
+        assertThat(accepted.state()).isEqualTo(ReviewRun.State.ACCEPTED);
+        assertThat(accepted.outcome()).isEmpty();
+        assertThat(accepted.coverage().orElseThrow().complete()).isTrue();
+        assertThat(read.fixture.store.findReview(reviewId).orElseThrow().latestCompletedRunId()).contains(run.id());
+        ReviewValidation report = accepted.currentStep().orElseThrow().validation().orElseThrow();
+        // The most severe first; the draft of the first review stays selected by its own report.
+        assertThat(report.selectedFindingIds()).containsExactly("new-5", "new-1");
+        assertThat(report.candidates()).extracting(ReviewCandidateValidation::outcome, ReviewCandidateValidation::reason,
+                value -> value.aside().map(ReviewAside::comment)).containsExactly(
+                tuple(ReviewCandidateValidation.Outcome.SUPPORTED, Optional.empty(), Optional.empty()),
+                tuple(ReviewCandidateValidation.Outcome.REJECTED, Optional.of(ReviewCandidateValidation.Reason.SMALL_COST), Optional.of("why not 2")),
+                tuple(ReviewCandidateValidation.Outcome.REJECTED, Optional.of(ReviewCandidateValidation.Reason.WRONG), Optional.empty()),
+                tuple(ReviewCandidateValidation.Outcome.UNRESOLVED, Optional.empty(), Optional.of("Nit at src/App.java:13: fourth is unclear. The author should: Say it plainly.")),
+                tuple(ReviewCandidateValidation.Outcome.SUPPORTED, Optional.empty(), Optional.empty()),
+                tuple(ReviewCandidateValidation.Outcome.SUPPORTED, Optional.empty(), Optional.empty()));
+        ReviewFinding kept = read.fixture.store.findFinding(draft.id()).orElseThrow();
+        assertThat(kept.validatedHeadSha()).isEqualTo(NEW_HEAD);
+        assertThat(kept.outdated()).isFalse();
+        assertThat(kept.anchor()).contains(new ReviewAnchor("src/App.java", "RIGHT", 12, 12, ImmutableList.of("added"), ImmutableList.of(12)));
+        assertThat(ReviewSelection.selected(kept, read.fixture.store.listRuns(reviewId))).isTrue();
+        assertThat(read.fixture.service.get(reviewId).review().followUpPaused()).isFalse();
+        verify(read.fixture.turns, never()).start(any(StartAgentTurnCommand.class));
+    }
+
+    @Test
+    void aSmallPushWithNothingToSayEndsWithTheEarlierDraftsOnly()
+    {
+        ReviewFinding draft = acceptReviewWithOneSupportedFinding(fixture);
+        ShortRead read = new ShortRead(fixture.store);
+        // The only new thing is a line taken out, and the draft's own line was rewritten.
+        pushDiff(read.fixture, NEW_HEAD, "@@ -1,2 +1,2 @@\n context\n-old\n+rewritten\n");
+        read.leads();
+
+        read.fixture.service.update(draft.reviewId(), Optional.empty());
+        read.finish();
+
+        ReviewRun run = read.fixture.store.listRuns(draft.reviewId()).getLast();
+        assertThat(run.state()).isEqualTo(ReviewRun.State.ACCEPTED);
+        assertThat(run.currentStep().orElseThrow().validation().orElseThrow().candidates()).isEmpty();
+        ReviewFinding kept = read.fixture.store.findFinding(draft.id()).orElseThrow();
+        assertThat(kept.outdated()).isTrue();
+        assertThat(kept.state()).isEqualTo(ReviewFinding.State.OPEN);
+        assertThat(kept.validatedHeadSha()).isEqualTo(HEAD);
+        assertThat(read.checked).isEmpty();
+    }
+
+    @Test
+    void stoppingAReadOfTheNewLinesLeavesTheDraftsAsTheyWere()
+    {
+        ReviewFinding draft = acceptReviewWithOneSupportedFinding(fixture);
+        String reviewId = draft.reviewId();
+        ShortRead read = new ShortRead(fixture.store);
+        pushDiff(read.fixture, NEW_HEAD, "@@ -1,2 +1,2 @@\n context\n+rewritten\n");
+        read.leads("first");
+        read.check = batch -> batch.forEach(candidate -> read.reject(reviewId, candidate, ReviewCandidateValidation.Reason.STYLE));
+        read.fixture.service.update(reviewId, Optional.empty());
+
+        read.fixture.service.stop(reviewId);
+
+        ReviewRun stopped = read.fixture.store.listRuns(reviewId).getLast();
+        assertThat(stopped.state()).isEqualTo(ReviewRun.State.STOPPED);
+        assertThat(stopped.outcome()).contains("Stopped by the user");
+        read.finish();
+        assertThat(read.fixture.store.findRun(stopped.id())).contains(stopped);
+        assertThat(read.fixture.store.findFinding(draft.id())).contains(draft);
+        assertThat(read.checked).isEmpty();
+
+        read.fixture.service.resume(reviewId);
+        read.finish();
+
+        ReviewRun again = read.fixture.store.listRuns(reviewId).getLast();
+        assertThat(again.id()).isNotEqualTo(stopped.id());
+        assertThat(again.newLinesOnly()).isTrue();
+        assertThat(again.state()).isEqualTo(ReviewRun.State.ACCEPTED);
+        assertThat(read.checked).containsExactly(ImmutableSet.of("1"));
+    }
+
+    @Test
+    void aRestartGoesOnWithAReadOfTheNewLinesWhereItStopped()
+    {
+        String reviewId = acceptReviewWithOneSupportedFinding(fixture).reviewId();
+        ShortRead reading = new ShortRead(fixture.store);
+        pushDiff(reading.fixture, NEW_HEAD, "@@ -1,2 +1,4 @@\n context\n+added\n+first\n+second\n");
+        reading.fixture.service.update(reviewId, Optional.empty());
+        String runId = reading.fixture.store.listRuns(reviewId).getLast().id();
+
+        // The app quits while the new lines are read, and again while the second of two candidates is checked.
+        ShortRead checking = new ShortRead(fixture.store);
+        checking.leads("first", "second");
+        checking.fixture.service.reconcile(reviewId);
+        checking.jobs.remove().run();
+        assertThat(checking.fixture.store.findRun(runId).orElseThrow().investigation().orElseThrow().candidates()).hasSize(2);
+        assertThat(checking.jobs).hasSize(1);
+        checking.reject(reviewId, "1", ReviewCandidateValidation.Reason.WRONG);
+
+        ShortRead last = new ShortRead(fixture.store);
+        last.answer = () -> {
+            throw new AssertionError("The new lines were read already");
+        };
+        last.check = batch -> batch.forEach(candidate -> last.reject(reviewId, candidate, ReviewCandidateValidation.Reason.STYLE));
+        last.fixture.service.reconcile(reviewId);
+        last.finish();
+
+        assertThat(last.checked).containsExactly(ImmutableSet.of("2"));
+        assertThat(fixture.store.listRuns(reviewId)).hasSize(2);
+        ReviewRun accepted = fixture.store.findRun(runId).orElseThrow();
+        assertThat(accepted.state()).isEqualTo(ReviewRun.State.ACCEPTED);
+        assertThat(accepted.currentStep().orElseThrow().validation().orElseThrow().candidates()).extracting(ReviewCandidateValidation::reason).startsWith(
+                Optional.of(ReviewCandidateValidation.Reason.WRONG), Optional.of(ReviewCandidateValidation.Reason.STYLE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aReadOfTheNewLinesThatFailedIsNeverAResult(boolean read)
+    {
+        ReviewFinding draft = acceptReviewWithOneSupportedFinding(fixture);
+        String reviewId = draft.reviewId();
+        String baseline = fixture.store.findReview(reviewId).orElseThrow().latestCompletedRunId().orElseThrow();
+        ShortRead failing = new ShortRead(fixture.store);
+        pushDiff(failing.fixture, NEW_HEAD, "@@ -1,2 +1,2 @@\n context\n+rewritten\n");
+        if (read) {
+            failing.leads("first");
+            failing.check = _ -> {
+                throw new AgentUnavailableException("The checker could not start");
+            };
+        }
+        else {
+            failing.answer = () -> new LaneAgents.Answer(new TurnResult.Failed(TurnResult.Failure.USAGE_LIMIT, "You've hit your limit", false, Duration.ZERO),
+                    Optional.empty(), Usage.NONE);
+        }
+
+        failing.fixture.service.update(reviewId, Optional.empty());
+        failing.finish();
+
+        ReviewRun failed = failing.fixture.store.listRuns(reviewId).getLast();
+        assertThat(failed.state()).isEqualTo(ReviewRun.State.FAILED);
+        assertThat(failed.outcome()).contains(read ? "What the new lines brought up could not be checked" : "The new lines could not be read: You've hit your limit");
+        assertThat(failing.fixture.store.findReview(reviewId).orElseThrow().latestCompletedRunId()).contains(baseline);
+        assertThat(failing.fixture.store.findFinding(draft.id())).contains(draft);
+
+        failing.leads();
+        failing.fixture.service.resume(reviewId);
+        failing.finish();
+
+        assertThat(failing.fixture.store.listRuns(reviewId)).extracting(ReviewRun::newLinesOnly).containsExactly(false, true, true);
+        assertThat(failing.fixture.store.listRuns(reviewId).getLast().state()).isEqualTo(ReviewRun.State.ACCEPTED);
+    }
+
+    @Test
+    void afterAReadOfTheNewLinesOnlyTheUsersButtonAsksForTheWholeChange()
+    {
+        ReviewFinding draft = acceptReviewWithOneSupportedFinding(fixture);
+        String reviewId = draft.reviewId();
+        ShortRead read = new ShortRead(fixture.store);
+        // The draft becomes outdated, which must not ask for another review by itself.
+        pushDiff(read.fixture, NEW_HEAD, "@@ -1,2 +1,2 @@\n context\n+rewritten\n");
+        read.leads("first");
+        read.check = batch -> batch.forEach(candidate -> read.support(reviewId, candidate, 2, "low"));
+        read.fixture.service.update(reviewId, Optional.empty());
+        read.finish();
+        assertThat(read.fixture.store.findFinding(draft.id()).orElseThrow().outdated()).isTrue();
+
+        read.fixture.service.update(reviewId);
+        read.fixture.service.resume(reviewId);
+        assertThat(read.fixture.store.listRuns(reviewId)).hasSize(2);
+
+        read.fixture.service.update(reviewId, Optional.empty());
+
+        ReviewRun whole = read.fixture.store.listRuns(reviewId).getLast();
+        assertThat(whole.scope()).isEqualTo(ReviewRun.Scope.FULL);
+        assertThat(whole.headSha()).isEqualTo(NEW_HEAD);
+        verify(read.fixture.turns).start(any(StartAgentTurnCommand.class));
+
+        // Trying a full review again never turns into the short read.
+        TurnId turn = TurnId.valueOf(whole.turnIds().getLast());
+        AgentTurn failed = settledTurn(turn, TurnState.FAILED, Optional.of("The provider stopped"));
+        read.fixture.acceptedTurns.replaceAll((_, accepted) -> accepted.id().equals(turn) ? failed : accepted);
+        read.fixture.store.updateRun(whole.ended(ReviewRun.State.FAILED, Optional.of("The provider stopped"), NOW));
+        read.fixture.service.resume(reviewId);
+        assertThat(read.fixture.store.listRuns(reviewId)).extracting(ReviewRun::scope).containsExactly(
+                ReviewRun.Scope.FULL, ReviewRun.Scope.INCREMENTAL, ReviewRun.Scope.FULL, ReviewRun.Scope.FULL);
+    }
+
+    @Test
+    void aReadOfTheNewLinesDropsWhatAnUnfinishedReviewSaved()
+    {
+        ReviewFinding draft = acceptReviewWithOneSupportedFinding(fixture);
+        String reviewId = draft.reviewId();
+        pushLines(fixture, NEW_HEAD, ReviewNewLines.LIMIT + 1);
+        fixture.service.update(reviewId, Optional.empty());
+        ReviewRun unfinished = fixture.store.listRuns(reviewId).getLast();
+        fixture.store.insertFinding(finding("unsettled", reviewId, unfinished.id(), 1, ReviewFinding.State.OPEN));
+        fixture.store.updateRun(unfinished.ended(ReviewRun.State.FAILED, Optional.of("The provider stopped"), NOW));
+        assertThat(fixture.store.findFinding(draft.id()).orElseThrow().outdated()).isTrue();
+
+        ShortRead read = new ShortRead(fixture.store);
+        String thirdHead = "c".repeat(40);
+        pushDiff(read.fixture, thirdHead, "@@ -1,2 +1,3 @@\n context\n+added\n+first\n");
+        read.leads();
+        read.fixture.service.update(reviewId, Optional.empty());
+        read.finish();
+
+        ReviewFinding dropped = read.fixture.store.findFinding("unsettled").orElseThrow();
+        assertThat(dropped.state()).isEqualTo(ReviewFinding.State.WITHDRAWN);
+        // The accepted draft is good again: the lines it is about never changed.
+        ReviewFinding kept = read.fixture.store.findFinding(draft.id()).orElseThrow();
+        assertThat(kept.outdated()).isFalse();
+        assertThat(kept.validatedHeadSha()).isEqualTo(thirdHead);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aRebaseAfterAReadOfTheNewLinesKeepsItsResult(boolean reviewedAgain)
+    {
+        ReviewFinding draft = acceptReviewWithOneSupportedFinding(fixture);
+        String reviewId = draft.reviewId();
+        ShortRead read = new ShortRead(fixture.store);
+        pushDiff(read.fixture, NEW_HEAD, "@@ -1,2 +1,2 @@\n context\n+rewritten\n");
+        read.leads("first");
+        read.check = batch -> batch.forEach(candidate -> read.support(reviewId, candidate, 2, "low"));
+        read.fixture.service.update(reviewId, Optional.empty());
+        read.finish();
+        if (reviewedAgain) {
+            read.fixture.service.update(reviewId, Optional.empty());
+            read.fixture.store.updateRun(read.fixture.store.listRuns(reviewId).getLast().ended(ReviewRun.State.STOPPED, Optional.of("Stopped by the user"), NOW));
+            read.finish();
+        }
+
+        String rebased = "c".repeat(40);
+        pushDiff(read.fixture, rebased, "@@ -1,2 +11,2 @@\n context\n+rewritten\n");
+        when(read.fixture.git.patchId(eq(REPOSITORY), anyString())).thenReturn(ok("the same patch"));
+        when(read.fixture.git.runLocalBoundedStdout(eq(REPOSITORY), any(Duration.class), anyInt(), anyList())).thenReturn(ok("the same change"));
+        read.leads();
+        read.fixture.service.update(reviewId, Optional.empty());
+
+        // A full review that did not finish marked the drafts for another look, so what is new is read once more instead.
+        ReviewRun latest = read.fixture.store.listRuns(reviewId).getLast();
+        assertThat(latest.headSha()).isEqualTo(rebased);
+        assertThat(latest.newLinesOnly()).isTrue();
+        assertThat(latest.active()).isEqualTo(reviewedAgain);
+        assertThat(latest.outcome().isPresent()).isEqualTo(!reviewedAgain);
+        read.finish();
+
+        ReviewFinding found = read.fixture.store.findFinding("new-1").orElseThrow();
+        assertThat(found.outdated()).isFalse();
+        assertThat(found.validatedHeadSha()).isEqualTo(rebased);
+        assertThat(found.anchor().orElseThrow().startLine()).isEqualTo(12);
+        assertThat(read.fixture.store.findFinding(draft.id()).orElseThrow().outdated()).isTrue();
+        assertThat(read.fixture.store.findReview(reviewId).orElseThrow().latestCompletedRunId()).contains(latest.id());
+    }
+
+    /**
+     * The app after a restart, on a store with a review: the second reader answers and the checker decides as scripted, and each job
+     * waits in {@code jobs} until the test runs it, as it would on a thread of its own.
+     */
+    private static final class ShortRead
+    {
+        private final Queue<Runnable> jobs = new ArrayDeque<>();
+        private final List<Set<String>> checked = new ArrayList<>();
+        private final Fixture fixture;
+        private Supplier<LaneAgents.Answer> answer = () -> {
+            throw new AssertionError("No answer is scripted");
+        };
+        private Consumer<Set<String>> check = _ -> {};
+
+        private ShortRead(AgentReviewStore store)
+        {
+            ReviewHelperTokens tokens = mock(ReviewHelperTokens.class);
+            ReviewTools tools = mock(ReviewTools.class);
+            when(tools.checkerTools(anyString(), anyString(), any(), any(), any())).thenAnswer(invocation -> {
+                checked.add(ImmutableSet.copyOf(invocation.<Set<String>>getArgument(3)));
+                return ImmutableList.of();
+            });
+            ReviewSweep sweeps = new ReviewSweep(store, mock(PullRequestService.class), mock(MemoryDelivery.class), tokens, jobs::add, (_, _, _, _) -> answer.get());
+            fixture = new Fixture(false, store, sweeps, new ReviewChecker(store, tools, sweeps, tokens, jobs::add, (_, _, _, _) -> {
+                check.accept(checked.getLast());
+                return Usage.NONE;
+            }));
+        }
+
+        private void leads(String... claims)
+        {
+            String leads = Stream.of(claims).map("""
+                    {"path":"src/App.java","line":13,"lens":"words","kind":"nit","claim":"%s is unclear.","ask":"Say it plainly."}"""::formatted).collect(joining(","));
+            answer = () -> new LaneAgents.Answer(new TurnResult.Completed("{\"leads\":[" + leads + "]}", Usage.NONE, Duration.ZERO), Optional.empty(), Usage.NONE);
+        }
+
+        /** What the checker's tools save for a candidate that holds. */
+        private void support(String reviewId, String candidate, int line, String severity)
+        {
+            ReviewRun run = fixture.store.listRuns(reviewId).getLast();
+            ReviewFinding saved = finding("new-" + candidate, reviewId, run.id(), Integer.parseInt(candidate), ReviewFinding.State.OPEN);
+            ReviewDiffAnchors anchors = ReviewDiffAnchors.of(run.diff());
+            ReviewDiffAnchors.Line about = anchors.hunks("src/App.java").getFirst().lines().stream().filter(value -> value.side().equals("RIGHT") && value.line() == line)
+                    .findFirst().orElseThrow();
+            fixture.store.insertFinding(saved.revised(saved.title(), saved.body(), Optional.empty(), Optional.of(severity),
+                    Optional.of(anchors.range(about.id(), Optional.empty())), ImmutableList.of(), run.headSha(), NOW));
+            fixture.store.updateRun(run.withCheck(new ReviewCandidateCheck(candidate, ReviewCandidateCheck.Outcome.SUPPORTED, "The line says so", ImmutableList.of("E1"),
+                    Optional.of(saved.id()), Optional.of(saved.revision() + 1)), NOW));
+        }
+
+        private void reject(String reviewId, String candidate, ReviewCandidateValidation.Reason reason)
+        {
+            fixture.store.updateRun(fixture.store.listRuns(reviewId).getLast().withCheck(new ReviewCandidateCheck(candidate, ReviewCandidateCheck.Outcome.REJECTED,
+                    "Read at the head", ImmutableList.of("E1"), Optional.empty(), Optional.empty(), Optional.of(reason),
+                    reason.holds() ? Optional.of(new ReviewAside(Optional.empty(), "why not " + candidate, "It costs little")) : Optional.empty()), NOW));
+        }
+
+        private void finish()
+        {
+            while (!jobs.isEmpty()) {
+                jobs.remove().run();
+            }
+        }
     }
 
     /** An accepted, complete review at {@code HEAD} whose one open finding its validation supported and selected. */
@@ -3875,6 +4249,21 @@ class TestAgentReviewService
         when(fixture.git.run(REPOSITORY, "merge-base", head, BASE_SHA)).thenReturn(ok(MERGE_BASE));
         when(fixture.git.run(REPOSITORY, "log", "--reverse", "--format=%H%x1f%an%x1f%s", MERGE_BASE + ".." + head))
                 .thenReturn(ok(head + FIELD + "Alice" + FIELD + "Fix the parser\n"));
+    }
+
+    /** The given head adds this many lines that no other head has, and the working copy has caught up with it. */
+    private static void pushLines(Fixture fixture, String head, int count)
+    {
+        pushDiff(fixture, head, "@@ -1,1 +1," + (count + 1) + " @@\n context\n"
+                + IntStream.rangeClosed(1, count).mapToObj(line -> "+" + head.charAt(0) + line + "\n").collect(joining()));
+    }
+
+    private static void pushDiff(Fixture fixture, String head, String patch)
+    {
+        pushHead(fixture, head);
+        when(fixture.worktrees.inspect(taskWorktree())).thenReturn(new WorktreeSnapshot(taskWorktree(), head, false, false, false));
+        when(fixture.pullRequests.getValidatedPullRequestDiffFiles(fixture.route, head)).thenReturn(ImmutableList.of(
+                new DiffFile("src/App.java", "modified", (int) patch.lines().filter(line -> line.startsWith("+")).count(), 0, patch)));
     }
 
     private static AgentTask idleTask()
@@ -4143,7 +4532,7 @@ class TestAgentReviewService
 
     private static final class Fixture
     {
-        private final AgentReviewStore store = spy(new InMemoryReviewStore());
+        private final AgentReviewStore store;
         private final ReviewPublicationService publications = mock(ReviewPublicationService.class);
         private final AgentTaskService tasks = mock(AgentTaskService.class);
         private final AgentEventService events = mock(AgentEventService.class);
@@ -4167,8 +4556,8 @@ class TestAgentReviewService
         private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
         private final PullRequestRead route;
         private final ReviewTaskObserver observer = mock(ReviewTaskObserver.class);
-        private final ReviewSweep sweeps = mock(ReviewSweep.class);
-        private final ReviewChecker checker = mock(ReviewChecker.class);
+        private final ReviewSweep sweeps;
+        private final ReviewChecker checker;
         private final TaskDiscussionService discussions = mock(TaskDiscussionService.class);
         private final Map<String, AgentTurn> acceptedTurns = new LinkedHashMap<>();
         private final ReviewLocks locks = new ReviewLocks();
@@ -4182,6 +4571,14 @@ class TestAgentReviewService
 
         private Fixture(boolean gitLab)
         {
+            this(gitLab, spy(new InMemoryReviewStore()), mock(ReviewSweep.class), mock(ReviewChecker.class));
+        }
+
+        private Fixture(boolean gitLab, AgentReviewStore store, ReviewSweep sweeps, ReviewChecker checker)
+        {
+            this.store = store;
+            this.sweeps = sweeps;
+            this.checker = checker;
             String base = gitLab ? "https://gitlab.example.com/gitlab" : "https://github.com";
             HostingInstance instance = new HostingInstance(1, gitLab ? GITLAB : GITHUB, URI.create(base),
                     URI.create(gitLab ? base + "/api/v4" : "https://api.github.com"));

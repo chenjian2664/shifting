@@ -62,7 +62,7 @@ testBrowserScenarios([
   },
   {
     name: 'keeps findings and the open panel through review questions and reports update results in Chromium',
-    expected: 9, timeout: 120_000,
+    expected: 10, timeout: 120_000,
     fixture: {
       prefix: 'shifting-update-review-',
       entry: 'src/pulls/agent-review/fixtures/updateReviewBrowser.tsx',

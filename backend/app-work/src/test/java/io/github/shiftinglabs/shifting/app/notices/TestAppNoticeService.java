@@ -998,6 +998,66 @@ class TestAppNoticeService
     }
 
     @Test
+    void aReadOfTheNewLinesTellsItsOwnResultThoughItHasNoTurn()
+    {
+        AgentReview review = pullRequestReview("review", "workspace", "owner/repo", 42, task.id().toString(), NOW);
+        when(reviews.listOpenReviews()).thenReturn(ImmutableList.of(review));
+        when(reviews.listFindings(review.id())).thenReturn(ImmutableList.of());
+        AgentTurn reviewed = turn().finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), NOW.plusSeconds(10));
+        ReviewRun first = reviewRun(review, ReviewRun.State.ACCEPTED, ImmutableList.of(reviewed.id().toString()));
+        // A second full review failed before the author pushed the small change.
+        AgentTurn failed = turnAt(NOW.plusSeconds(20)).finish(TurnState.FAILED, AgentMetrics.empty(), Optional.of("Sign in required"), NOW.plusSeconds(30));
+        show(task, reviewed, failed);
+        showRuns(review, first, newLines(review, 2, ReviewRun.State.RUNNING, Optional.empty()));
+        assertThat(service.current()).isEmpty();
+
+        ReviewRun read = newLines(review, 2, ReviewRun.State.ACCEPTED, Optional.empty());
+        showRuns(review, first, read);
+        AppNotice result = service.current().getFirst();
+        assertThat(result.id()).isEqualTo("review-result:read-2");
+        assertThat(result.kind()).isEqualTo(AppNotice.Kind.TURN_FINISHED);
+        assertThat(result.message()).isEqualTo("No open findings.");
+        assertThat(result.delivery()).isEqualTo(AssistantReport.Delivery.ANNOUNCE);
+        assertThat(result.reviewId()).contains(review.id());
+        assertThat(result.turnId()).isEmpty();
+        assertThat(result.occurredAt()).isEqualTo(NOW.plusSeconds(50));
+
+        // Its card stays while a question about it is answered, and after; and when the author only rebases.
+        AgentTurn question = turnAt(NOW.plusSeconds(60));
+        show(task.claimWorktreeMutation(WorktreeMutationClaim.turn(question.id(), NOW.plusSeconds(60)), NOW.plusSeconds(60)), reviewed, failed, question);
+        assertThat(service.current()).containsExactly(result);
+        show(task, reviewed, failed, question.finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), NOW.plusSeconds(70)));
+        assertThat(service.current()).containsExactly(result);
+        showRuns(review, first, read, newLines(review, 3, ReviewRun.State.ACCEPTED, Optional.of("Carried to this head")));
+        assertThat(service.current()).singleElement().extracting(AppNotice::id).isEqualTo(result.id());
+
+        // A later turn that failed is newer than the result.
+        show(task, reviewed, turnAt(NOW.plusSeconds(80)).finish(TurnState.FAILED, AgentMetrics.empty(), Optional.of("Sign in required"), NOW.plusSeconds(90)));
+        assertThat(service.current()).singleElement().extracting(AppNotice::message).isEqualTo("Sign in required");
+    }
+
+    @Test
+    void aReadOfTheNewLinesThatEndedWithoutAResultIsToldOnlyWhenTheUserDidNotStopIt()
+    {
+        AgentReview review = pullRequestReview("review", "workspace", "owner/repo", 42, task.id().toString(), NOW);
+        when(reviews.listOpenReviews()).thenReturn(ImmutableList.of(review));
+        when(reviews.listFindings(review.id())).thenReturn(ImmutableList.of());
+        AgentTurn reviewed = turn().finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), NOW.plusSeconds(10));
+        ReviewRun first = reviewRun(review, ReviewRun.State.ACCEPTED, ImmutableList.of(reviewed.id().toString()));
+        show(task, reviewed);
+
+        showRuns(review, first, newLines(review, 2, ReviewRun.State.FAILED, Optional.of("The new lines could not be read: You've hit your limit")));
+        assertThat(service.current()).singleElement().satisfies(notice -> {
+            assertThat(notice.id()).isEqualTo("review-stopped:read-2");
+            assertThat(notice.kind()).isEqualTo(AppNotice.Kind.FAILURE);
+            assertThat(notice.message()).isEqualTo("The new lines could not be read: You've hit your limit");
+        });
+
+        showRuns(review, first, newLines(review, 2, ReviewRun.State.STOPPED, Optional.of("Stopped by the user")));
+        assertThat(service.current()).isEmpty();
+    }
+
+    @Test
     void aReviewResultSaysWhatItFound()
     {
         AgentReview review = automaticReview();
@@ -1455,6 +1515,7 @@ class TestAppNoticeService
         showRuns(review, run);
         show(task, investigation);
         assertThat(service.current()).isEmpty();
+        verify(reviews, never()).listRuns(any());
 
         run = run.withStep(ReviewStep.initial().next(ReviewStep.Kind.VALIDATE), NOW.plusSeconds(11));
         showRuns(review, run);
@@ -1568,6 +1629,15 @@ class TestAppNoticeService
                 ImmutableList.of(), ImmutableList.of(), turnIds, state, Optional.empty(), Optional.empty(), ImmutableList.of(), false,
                 ImmutableMap.of(), ImmutableMap.of(), ImmutableList.of(), Optional.empty(), 0, NOW, NOW.plusSeconds(10),
                 state.terminal() ? Optional.of(NOW.plusSeconds(10)) : Optional.empty());
+    }
+
+    /** A round that read only the new lines, from 40 to 50 seconds after the first review began; one with an outcome when it is accepted was only carried. */
+    private static ReviewRun newLines(AgentReview review, int ordinal, ReviewRun.State state, Optional<String> outcome)
+    {
+        return new ReviewRun("read-" + ordinal, review.id(), ordinal, ReviewRun.Scope.INCREMENTAL, "main", "base", "base", "head", Optional.empty(), Optional.of("old-head"),
+                ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), state, Optional.empty(), Optional.empty(), ImmutableList.of(), false,
+                ImmutableMap.of(), ImmutableMap.of(), ImmutableList.of(), outcome, 0, NOW.plusSeconds(40), NOW.plusSeconds(50),
+                state.terminal() ? Optional.of(NOW.plusSeconds(50)) : Optional.empty());
     }
 
     private static TaskWorktree worktree(TaskId owner)

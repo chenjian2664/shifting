@@ -381,8 +381,11 @@ public class RunningTaskReader
                 endedAt = Optional.empty();
             }
         }
+        // A round without a turn read only the new lines, or carried the last report, so how an earlier turn ended says nothing about it.
+        boolean turnless = run.filter(newest -> latest.flatMap(AgentTurn::endedAt).filter(end -> !newest.createdAt().isBefore(end)).isPresent()).isPresent();
+        boolean settled = status == Status.COMPLETED || turnless && task.state() == TaskState.OPEN && (status == Status.FAILED || status == Status.STOPPED);
         // A review can settle after its last turn; internal follow-up turns do not finish the row.
-        if (status == Status.COMPLETED && run.isPresent() && run.orElseThrow().endedAt().filter(at -> !at.isBefore(startedAt)).isPresent()) {
+        if (settled && run.isPresent() && run.orElseThrow().endedAt().filter(at -> !at.isBefore(startedAt)).isPresent()) {
             ReviewRunOverview finished = run.orElseThrow();
             endedAt = finished.endedAt();
             status = switch (finished.state()) {
@@ -396,7 +399,7 @@ public class RunningTaskReader
             return Optional.empty();
         }
         // A review's run spans several turns and starts a few seconds before its first one, so a running review counts from its run.
-        Instant shownStart = run.filter(newest -> !newest.state().terminal()).map(ReviewRunOverview::createdAt).orElse(startedAt);
+        Instant shownStart = run.filter(newest -> turnless || !newest.state().terminal()).map(ReviewRunOverview::createdAt).orElse(startedAt);
         return Optional.of(item(task, repository, kind, targetId, title, status, shownStart, endedAt, number, branch, ciWait));
     }
 

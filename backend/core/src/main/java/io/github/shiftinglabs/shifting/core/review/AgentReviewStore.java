@@ -49,8 +49,8 @@ public interface AgentReviewStore
 
     ReviewRun updateRun(ReviewRun run);
 
-    /** Commits a run's acceptance and the review's successful-head cursor together. */
-    void acceptRun(AgentReview review, ReviewRun run);
+    /** Commits a run's acceptance, the findings of earlier runs it moved to its head, and the review's successful-head cursor together. */
+    void acceptRun(AgentReview review, ReviewRun run, List<ReviewFinding> findings);
 
     /** Inserts an accepted run carried from an earlier head, with the findings it carries and the review's cursor, in one transaction. */
     void carryRun(AgentReview review, ReviewRun run, List<ReviewFinding> findings);

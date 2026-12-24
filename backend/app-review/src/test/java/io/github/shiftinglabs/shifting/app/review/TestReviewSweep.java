@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.codej.Turn;
+import io.github.shiftinglabs.codej.TurnResult;
 import io.github.shiftinglabs.codej.Usage;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
@@ -27,19 +28,25 @@ import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TitleSource;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.memory.MemoryDelivery;
 import io.github.shiftinglabs.shifting.app.memory.MemoryFixtures;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
+import io.github.shiftinglabs.shifting.core.review.ReviewAnchor;
 import io.github.shiftinglabs.shifting.core.review.ReviewCandidate;
+import io.github.shiftinglabs.shifting.core.review.ReviewCoverage;
+import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
 import io.github.shiftinglabs.shifting.core.review.ReviewPerspectiveAssessment.Perspective;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +56,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -83,6 +91,7 @@ class TestReviewSweep
             {"leads":[{"path":"src/App.java","line":7,"lens":"words","kind":"nit","claim":"The comment is stale.","ask":"Reword it."}]}
             """;
 
+    private final InMemoryReviewStore store = new InMemoryReviewStore();
     private final PullRequestService pullRequests = mock(PullRequestService.class);
     private final MemoryDelivery memories = mock(MemoryDelivery.class);
     private final ReviewHelperTokens helperTokens = mock(ReviewHelperTokens.class);
@@ -99,8 +108,8 @@ class TestReviewSweep
     void aReadKeepsWhatItsSessionUsedOnItsRunEvenWithoutAnAnswer()
     {
         Usage used = new Usage(5000, 4000, 300, Optional.empty());
-        ReviewSweep sweep = new ReviewSweep(pullRequests, memories, helperTokens, Runnable::run,
-                (task, prompt, context, started) -> new ReviewSweep.Read(Optional.empty(), used));
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, Runnable::run,
+                (task, prompt, context, started) -> failed(used));
 
         sweep.start(review(Optional.of(new AgentReview.Replay("replay", 7, false, NOW))), run(), task(), settled::incrementAndGet);
 
@@ -109,9 +118,14 @@ class TestReviewSweep
         assertThat(settled).hasValue(1);
     }
 
-    private static ReviewSweep.Read answered(String text)
+    private static LaneAgents.Answer answered(String text)
     {
-        return new ReviewSweep.Read(Optional.of(text), Usage.NONE);
+        return new LaneAgents.Answer(new TurnResult.Completed(text, Usage.NONE, Duration.ZERO), Optional.empty(), Usage.NONE);
+    }
+
+    private static LaneAgents.Answer failed(Usage used)
+    {
+        return new LaneAgents.Answer(new TurnResult.Failed(TurnResult.Failure.USAGE_LIMIT, "You've hit your limit", false, Duration.ZERO), Optional.empty(), used);
     }
 
     private static String call(Tool tool, String arguments)
@@ -145,7 +159,7 @@ class TestReviewSweep
         when(pullRequests.prepareRead("workspace", "owner/repo", 7)).thenReturn(route);
         when(pullRequests.getPullRequestDetail(route)).thenReturn(detail("Add the loader", "## Release notes\nNot needed\n"));
         List<String> prompts = new ArrayList<>();
-        ReviewSweep sweep = new ReviewSweep(pullRequests, memories, helperTokens, Runnable::run, (task, prompt, context, started) -> {
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, Runnable::run, (task, prompt, context, started) -> {
             assertThat(prompt).contains("review_get_context").hasSizeLessThan(600);
             prompts.add(read(context, "scope") + read(context, "pr") + read(context, "assignment"));
             return answered(ANSWER);
@@ -170,7 +184,7 @@ class TestReviewSweep
     void aReplayReadsWithoutThePullRequestItMustNotSee()
     {
         AtomicReference<String> prompt = new AtomicReference<>();
-        ReviewSweep sweep = new ReviewSweep(pullRequests, memories, helperTokens, Runnable::run, (task, request, context, started) -> {
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, Runnable::run, (task, request, context, started) -> {
             prompt.set(read(context, "scope") + read(context, "pr"));
             return answered("{\"leads\":[]}");
         });
@@ -189,7 +203,7 @@ class TestReviewSweep
         when(memories.rules(any(), any())).thenReturn(ImmutableList.of(MemoryFixtures.rule("m1", "workspace", "Comments", "Keep comments short.", ImmutableList.of(), 1, 2, 3),
                 MemoryFixtures.rule("m2", "workspace", "Loaders", "Loaders close their input.", ImmutableList.of(), 4)));
         AtomicReference<String> rules = new AtomicReference<>();
-        ReviewSweep sweep = new ReviewSweep(pullRequests, memories, helperTokens, Runnable::run, (task, prompt, context, started) -> {
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, Runnable::run, (task, prompt, context, started) -> {
             rules.set(read(context, "rules"));
             return answered("{\"leads\":[]}");
         });
@@ -203,26 +217,99 @@ class TestReviewSweep
     void aFailedOrUnreadableReadSettlesWithoutLeads()
     {
         when(pullRequests.getPullRequestDetail(route)).thenThrow(new IllegalStateException("offline"));
-        ReviewSweep failing = new ReviewSweep(pullRequests, memories, helperTokens, Runnable::run, (task, prompt, context, started) -> {
+        ReviewSweep failing = new ReviewSweep(store, pullRequests, memories, helperTokens, Runnable::run, (task, prompt, context, started) -> {
             throw new IllegalStateException("The model did not answer in time");
         });
-        ReviewSweep unreadable = new ReviewSweep(pullRequests, memories, helperTokens, Runnable::run, (task, prompt, context, started) -> answered("No leads, sorry."));
-        ReviewSweep silent = new ReviewSweep(pullRequests, memories, helperTokens, Runnable::run,
-                (task, prompt, context, started) -> new ReviewSweep.Read(Optional.empty(), Usage.NONE));
+        ReviewSweep unreadable = new ReviewSweep(store, pullRequests, memories, helperTokens, Runnable::run, (task, prompt, context, started) -> answered("No leads, sorry."));
+        ReviewSweep silent = new ReviewSweep(store, pullRequests, memories, helperTokens, Runnable::run,
+                (task, prompt, context, started) -> failed(Usage.NONE));
 
         for (ReviewSweep sweep : ImmutableList.of(failing, unreadable, silent)) {
             sweep.start(review(Optional.empty()), run(), task(), settled::incrementAndGet);
             assertThat(sweep.pending("review", "run")).isFalse();
-            assertThat(sweep.take("review", "run")).isEmpty();
+            assertThat(sweep.failure("review", "other-run")).isEmpty();
         }
         assertThat(settled).hasValue(3);
+        assertThat(failing.failure("review", "run")).contains("The model did not answer in time");
+        assertThat(unreadable.failure("review", "run")).contains("The second reader's answer is not one JSON object");
+        assertThat(silent.failure("review", "run")).contains("You've hit your limit");
+        assertThat(ImmutableList.of(failing, unreadable, silent)).allSatisfy(sweep -> assertThat(sweep.leads("review", "run")).isEmpty())
+                .allSatisfy(sweep -> assertThat(sweep.take("review", "run")).isEmpty());
+    }
+
+    @Test
+    void anAnswerWithoutLeadsIsNoFailure()
+    {
+        List<Runnable> queued = new ArrayList<>();
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, queued::add, (task, prompt, context, started) -> answered("{\"leads\":[]}"));
+
+        sweep.start(review(Optional.empty()), run(), task(), settled::incrementAndGet);
+        assertThat(sweep.failure("review", "run")).isEmpty();
+        queued.getFirst().run();
+
+        assertThat(sweep.failure("review", "run")).isEmpty();
+        assertThat(sweep.pending("review", "run")).isFalse();
+    }
+
+    @Test
+    void aReadOfTheNewLinesKnowsWhatIsNewAndWhatWasSaid()
+    {
+        String old = "c".repeat(40);
+        store.insertRun(run("reviewed", 1, ReviewRun.Scope.FULL, old, Optional.empty(), "@@ -1 +1,2 @@\n-old\n+new\n+kept")
+                .withCoverage(new ReviewCoverage(true, ImmutableList.of(), ImmutableList.of(), NOW), NOW).ended(ReviewRun.State.ACCEPTED, Optional.empty(), NOW));
+        ReviewRun run = store.insertRun(run("run", 2, ReviewRun.Scope.INCREMENTAL, HEAD, Optional.of(old), "@@ -1 +1,3 @@\n-old\n+new\n+kept\n+added"));
+        store.insertFinding(draft("earlier", "reviewed", ReviewFinding.State.OPEN, "drop the copy"));
+        store.insertFinding(draft("posted", "reviewed", ReviewFinding.State.RESOLVED, "posted already"));
+        store.insertFinding(draft("own", "run", ReviewFinding.State.OPEN, "found by this run"));
+        when(pullRequests.getPullRequestDetail(route)).thenReturn(detail("Add the loader", "", ImmutableList.of(
+                thread(true, 5, comment("ALICE", 1, "rename   this\nfield"), comment("author", 2, "done")),
+                thread(false, 5, comment("bob", 3, "x".repeat(500))),
+                thread(false, null, comment("alice", 4, "why not throw here")))));
+        AtomicReference<String> scope = new AtomicReference<>();
+        AtomicReference<String> said = new AtomicReference<>();
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, Runnable::run, (task, prompt, context, started) -> {
+            assertThat(prompt).contains("then pr and rules, and said;").hasSizeLessThan(600);
+            assertThat(read(context, "assignment")).contains(ReviewPrompts.SWEEP, ReviewPrompts.SWEEP_ALONE);
+            scope.set(read(context, "scope"));
+            said.set(read(context, "said"));
+            return answered(ANSWER);
+        });
+
+        sweep.start(review(Optional.empty()), run, task(), settled::incrementAndGet);
+
+        assertThat(scope.get()).contains("reviewed before, at head " + old + " on merge base " + BASE, "- src/App.java: 3\n",
+                "git range-diff " + BASE + ".." + old + " " + BASE + ".." + HEAD);
+        // Unresolved ones first, then the latest; what this run itself drafted was not said before it.
+        assertThat(said.get()).isEqualTo("""
+                - src/App.java before a later push, open. the user: why not throw here
+                - src/App.java line 5, open. bob: %s…
+                - src/App.java line 5, resolved. the user: rename this field / last reply by author: done
+                - src/App.java R1, drafted by this review: drop the copy""".formatted("x".repeat(397)));
+        assertThat(sweep.take("review", "run")).hasSize(1);
+    }
+
+    @Test
+    void onlyAReadOfTheNewLinesIsToldWhatWasSaid()
+    {
+        when(pullRequests.getPullRequestDetail(route)).thenReturn(detail("Add the loader", ""));
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, Runnable::run, (task, prompt, context, started) -> {
+            assertThat(prompt).contains("then pr and rules;");
+            assertThat(read(context, "assignment")).contains(ReviewPrompts.SWEEP).doesNotContain(ReviewPrompts.SWEEP_ALONE);
+            assertThat(read(context, "scope")).doesNotContain("What is new");
+            assertThat(call(context, "{\"kind\":\"said\"}")).contains("unavailable");
+            return answered(ANSWER);
+        });
+
+        sweep.start(review(Optional.empty()), run(), task(), settled::incrementAndGet);
+
+        assertThat(sweep.take("review", "run")).hasSize(1);
     }
 
     @Test
     void aRunHasLostItsReadOnlyWhenThisProcessStartedNone()
     {
         List<Runnable> queued = new ArrayList<>();
-        ReviewSweep sweep = new ReviewSweep(pullRequests, memories, helperTokens, queued::add, (task, prompt, context, started) -> {
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, queued::add, (task, prompt, context, started) -> {
             throw new IllegalStateException("Provider unavailable");
         });
         assertThat(sweep.lost("review", "run")).isTrue();
@@ -241,9 +328,9 @@ class TestReviewSweep
     {
         List<Runnable> queued = new ArrayList<>();
         Turn turn = mock(Turn.class);
-        ReviewSweep sweep = new ReviewSweep(pullRequests, memories, helperTokens, queued::add, (task, prompt, context, started) -> {
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, queued::add, (task, prompt, context, started) -> {
             started.accept(turn);
-            return new ReviewSweep.Read(Optional.empty(), Usage.NONE);
+            return failed(Usage.NONE);
         });
 
         sweep.start(review(Optional.empty()), run(), task(), settled::incrementAndGet);
@@ -269,7 +356,7 @@ class TestReviewSweep
         CountDownLatch entered = new CountDownLatch(1);
         Turn turn = mock(Turn.class);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            ReviewSweep sweep = new ReviewSweep(pullRequests, memories, helperTokens, executor, (task, prompt, context, started) -> {
+            ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, executor, (task, prompt, context, started) -> {
                 started.accept(turn);
                 entered.countDown();
                 try {
@@ -289,7 +376,9 @@ class TestReviewSweep
             }
             assertThat(executor.awaitTermination(5, SECONDS)).isTrue();
             verify(turn).interrupt();
-            assertThat(sweep.pending("review", "run")).isFalse();
+            // Nothing may go on without the read while the app quits; the restart starts another one.
+            assertThat(sweep.pending("review", "run")).isTrue();
+            assertThat(sweep.failure("review", "run")).isEmpty();
             assertThat(sweep.take("review", "run")).isEmpty();
             assertThat(settled).hasValue(0);
         }
@@ -298,7 +387,7 @@ class TestReviewSweep
     @Test
     void aRejectedReaderStillSettlesValidation()
     {
-        ReviewSweep sweep = new ReviewSweep(pullRequests, memories, helperTokens, command -> {
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, command -> {
             throw new RejectedExecutionException("closing");
         }, (task, prompt, context, started) -> answered(ANSWER));
 
@@ -314,7 +403,7 @@ class TestReviewSweep
         List<Runnable> queued = new ArrayList<>();
         List<Tool> captured = new ArrayList<>();
         AtomicReference<ReviewSweep> current = new AtomicReference<>();
-        ReviewSweep sweep = new ReviewSweep(pullRequests, memories, helperTokens, queued::add, (task, prompt, context, started) -> {
+        ReviewSweep sweep = new ReviewSweep(store, pullRequests, memories, helperTokens, queued::add, (task, prompt, context, started) -> {
             captured.add(context);
             assertThat(read(context, "scope")).contains(HEAD);
             if (captured.size() == 1) {
@@ -324,10 +413,10 @@ class TestReviewSweep
                 current.get().start(review(Optional.empty()), run(), task(), () -> {});
             }
             else {
-                return new ReviewSweep.Read(Optional.empty(), Usage.NONE);
+                return failed(Usage.NONE);
             }
             assertThat(call(context, "{\"kind\":\"scope\"}")).contains("stopped or been replaced");
-            return new ReviewSweep.Read(Optional.empty(), Usage.NONE);
+            return failed(Usage.NONE);
         });
         current.set(sweep);
         sweep.start(review(Optional.empty()), run(), task(), () -> {});
@@ -356,6 +445,11 @@ class TestReviewSweep
         assertThat(sibling.perspective()).isEqualTo(Perspective.INTERACTIONS);
         assertThat(sibling.hypothesis()).startsWith("Question at the commits or the description: ").hasSizeLessThanOrEqualTo(2000);
         assertThat(sibling.originStep()).isEqualTo(3);
+
+        ReviewDiffAnchors anchors = ReviewDiffAnchors.of(ImmutableList.of(new DiffFile("src/App.java", "modified", 1, 0, "@@ -7 +7,2 @@\n+// stale\n kept")));
+        assertThat(ReviewSweep.place(nit, anchors)).contains(anchors.range("A1", Optional.empty()));
+        assertThat(ReviewSweep.place(defect, anchors)).isEmpty();
+        assertThat(ReviewSweep.place(sibling, anchors)).isEmpty();
     }
 
     private static AgentReview review(Optional<AgentReview.Replay> replay)
@@ -364,10 +458,33 @@ class TestReviewSweep
                 TASK_ID.toString(), Optional.empty(), AgentReview.State.OPEN, false, Optional.empty(), Optional.empty(), Optional.empty(), 0, NOW, NOW, Optional.empty(), replay);
     }
 
+    private static ReviewFinding draft(String id, String runId, ReviewFinding.State state, String body)
+    {
+        return new ReviewFinding(id, "review", runId, 1, "Copies the list", body, Optional.empty(), Optional.empty(),
+                Optional.of(new ReviewAnchor("src/App.java", "RIGHT", 1, 1, ImmutableList.of("new"), ImmutableList.of(1))), ImmutableList.of(), 1, state,
+                Optional.empty(), HEAD, false, 0, NOW, NOW, ImmutableList.of(), ReviewFinding.Origin.AUTOMATIC, Optional.empty());
+    }
+
+    private static PullRequestDetail.ActivityItem thread(boolean resolved, Integer line, PrTimelineComment... comments)
+    {
+        return new PullRequestDetail.ActivityItem(comments[0].actor(), "review_thread", NOW, null, 1L, PrTimelinePayload.builder().path("src/App.java").side("RIGHT")
+                .line(line).outdated(line == null).resolved(resolved).comments(ImmutableList.copyOf(comments)).build());
+    }
+
+    private static PrTimelineComment comment(String actor, int seconds, String body)
+    {
+        return new PrTimelineComment((long) seconds, actor, null, false, NOW.plusSeconds(seconds), body, null, 7L, null, ImmutableList.of());
+    }
+
     private static ReviewRun run()
     {
-        return new ReviewRun("run", "review", 1, ReviewRun.Scope.FULL, "main", BASE, BASE, HEAD, Optional.empty(), Optional.empty(), ImmutableList.of(),
-                ImmutableList.of(new DiffFile("src/App.java", "modified", 1, 0, "@@ -1 +1 @@\n-old\n+new")), ImmutableList.of(), ReviewRun.State.RUNNING, Optional.empty(),
+        return run("run", 1, ReviewRun.Scope.FULL, HEAD, Optional.empty(), "@@ -1 +1 @@\n-old\n+new");
+    }
+
+    private static ReviewRun run(String id, int ordinal, ReviewRun.Scope scope, String head, Optional<String> priorHead, String patch)
+    {
+        return new ReviewRun(id, "review", ordinal, scope, "main", BASE, BASE, head, Optional.empty(), priorHead, ImmutableList.of(),
+                ImmutableList.of(new DiffFile("src/App.java", "modified", 1, 0, patch)), ImmutableList.of(), ReviewRun.State.RUNNING, Optional.empty(),
                 Optional.empty(), ImmutableList.of(), false, ImmutableMap.of(), ImmutableMap.of(), ImmutableList.of(), Optional.empty(), 0, NOW, NOW,
                 Optional.empty());
     }
@@ -381,9 +498,14 @@ class TestReviewSweep
 
     private static PullRequestDetail detail(String title, String body)
     {
+        return detail(title, body, ImmutableList.of());
+    }
+
+    private static PullRequestDetail detail(String title, String body, List<PullRequestDetail.ActivityItem> activity)
+    {
         return new PullRequestDetail(12L, "owner/repo", 7, title, "https://github.test/owner/repo/pull/7", "open", false, true, "clean", "alice", null, NOW, NOW, null,
                 "main", "feature", "head", body, ImmutableList.of(), ImmutableList.of(), null, ImmutableList.of(), 1, 0, 1, 0, PullRequestDetail.CiStatus.PASSING,
-                ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), true);
+                activity, ImmutableList.of(), ImmutableList.of(), true);
     }
 
     private static PullRequestRead route(HostingProvider provider)

@@ -254,3 +254,12 @@ export function runningReviewFixture(): AgentReviewDto & { number: number } {
     task: { ...review.task, mutationClaim: 'TURN' },
   };
 }
+
+/** The review after a small push: its second run reads only the new lines, so no turn runs. */
+export function newLinesReviewFixture(overrides: Partial<ReviewRunDto> = {}): AgentReviewDto & { number: number } {
+  const review = reviewFixture({ observedHeadSha: '5e17b02a1b2c3d4e5f60718293a4b5c6d7e8f905', messages: [] });
+  return { ...review, runs: [RUN, {
+    ...RUN, id: 'run-2', ordinal: 2, scope: 'INCREMENTAL', priorHeadSha: RUN.headSha, headSha: '5e17b02a1b2c3d4e5f60718293a4b5c6d7e8f905', turnIds: [],
+    state: 'RUNNING', endedAt: null, coverage: null, steps: [{ number: 1, kind: 'INVESTIGATE', repair: false, investigation: null, validation: null }], ...overrides,
+  }] };
+}

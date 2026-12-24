@@ -15,7 +15,7 @@ import { ListChecks, type LucideIcon } from 'lucide-react';
 import type { ReviewRequest, ReviewRequestTarget } from '../../agents/InstructionCard';
 import type { AgentEventEnvelope } from '../../agents/events';
 import { formatDuration } from '../../agents/transcript';
-import { clock, shortSha } from '@shifting/ui/displayText';
+import { clock, plural, shortSha } from '@shifting/ui/displayText';
 import type {
   AgentReviewDto,
   ReviewCandidateValidationDto,
@@ -101,6 +101,16 @@ export function reviewWithDraft(review: AgentReviewDto | null, draft: ReviewDraf
 
 export function isExplanationRun(run: ReviewRunDto): boolean {
   return run.steps[0]?.kind === 'EXPLAIN';
+}
+
+/** Whether the run read only the lines that are new since the last review: the second reader and the checker do all of it, so it has no turn. */
+export function newLinesOnly(run: ReviewRunDto): boolean {
+  return run.scope === 'INCREMENTAL' && run.turnIds.length === 0;
+}
+
+/** What the run read: its files, or only the new lines. */
+export function reviewSize(run: ReviewRunDto): string {
+  return newLinesOnly(run) ? 'new lines' : plural(run.changedFiles, 'file');
 }
 
 export function completeCoverage(run: ReviewRunDto): boolean {
@@ -236,10 +246,10 @@ export function reviewStatus(review: AgentReviewDto): ReviewStatusView {
       return { status: 'approval', label: 'Waiting for approval', tone: 'warn', detail: 'the run waits until you answer', chip: 'Needs approval', busy: false };
     }
     const queued = review.queuedInputIds.length;
-    const label = run?.state === 'RUNNING' && (review.activeTurn === null || run.turnIds.includes(review.activeTurn.id)) ? 'Reviewing' : 'Running';
+    const label = run?.state === 'RUNNING' && (review.activeTurn === null || newLinesOnly(run) || run.turnIds.includes(review.activeTurn.id)) ? 'Reviewing' : 'Running';
     const detail = run === null
       ? 'starting the review'
-      : `reviewing ${run.commits.length} ${run.commits.length === 1 ? 'commit' : 'commits'} at ${shortSha(run.headSha)}`;
+      : `reviewing ${newLinesOnly(run) ? 'the new lines' : plural(run.commits.length, 'commit')} at ${shortSha(run.headSha)}`;
     return queued > 0
       ? { status: 'queued', label, tone: 'running', detail: `${queued} ${queued === 1 ? 'question' : 'questions'} queued`, chip: `${label} · ${queued} queued`, busy: true }
       : { status: 'running', label, tone: 'running', detail, chip: label, busy: true };
@@ -267,7 +277,7 @@ export function reviewStatus(review: AgentReviewDto): ReviewStatusView {
     };
   }
   if (run !== null && run.state === 'ACCEPTED') {
-    const scope = `${run.commits.length} ${run.commits.length === 1 ? 'commit' : 'commits'} · ${run.changedFiles} ${run.changedFiles === 1 ? 'file' : 'files'}`;
+    const scope = newLinesOnly(run) ? reviewSize(run) : `${plural(run.commits.length, 'commit')} · ${reviewSize(run)}`;
     return findings.length === 0
       ? { status: 'nofindings', label: 'Finished', tone: 'ready', detail: review.findings.length > 0 ? 'complete coverage · no findings selected' : 'complete coverage · no inline findings', chip: review.findings.length > 0 ? 'None selected' : 'No findings', busy: false }
       : { status: 'ready', label: 'Finished', tone: 'ready', detail: `complete coverage · ${scope}`, chip: findingChip, busy: false };
@@ -280,16 +290,17 @@ export function reviewProgress(review: AgentReviewDto, compact = false): ReviewP
   const run = latestRun(review);
   if (run === null) return null;
   const step = run.steps.at(-1);
-  const phaseName = step === undefined ? 'Preparation' : {
+  const newLines = newLinesOnly(run);
+  const phaseName = newLines ? (run.investigation === null ? 'Reading the new lines' : 'Checking what it found') : step === undefined ? 'Preparation' : {
     INVESTIGATE: 'Investigation', COLLECT_EVIDENCE: 'Evidence collection', VALIDATE: 'Validation', EXPLAIN: 'Explanation',
   }[step.kind];
   const phase = step === undefined && run.state !== 'RUNNING' ? 'Review pass not recorded'
     : `${compact ? `${phaseName} pass` : `${run.state === 'RUNNING' ? 'Current pass' : 'Last pass'}: ${phaseName}`}${step?.repair ? ' · correcting report' : ''}`;
-  const facts = [`${run.commits.length} ${run.commits.length === 1 ? 'commit' : 'commits'}${compact ? '' : ' in this review'}`];
+  const facts = newLines ? [] : [`${plural(run.commits.length, 'commit')}${compact ? '' : ' in this review'}`];
   const investigationStep = run.steps.findLast(value => value.investigation !== null);
   const collecting = step !== undefined && step.kind !== 'VALIDATE' && step.investigation === null;
   const investigation = collecting ? run.investigation : investigationStep?.investigation ?? run.investigation;
-  if (investigation !== null) {
+  if (investigation !== null && !newLines) {
     facts.push(compact ? `${investigation.reviewedFiles.length} ${investigation.reviewedFiles.length === 1 ? 'file' : 'files'}`
       : `${investigation.reviewedFiles.length} changed ${investigation.reviewedFiles.length === 1 ? 'file' : 'files'} reported assessed in this run`);
   }
@@ -344,27 +355,29 @@ export function reviewElapsed(review: AgentReviewDto, now: number): string | nul
   return formatDuration(Math.max(0, now - started));
 }
 
-/** What a run covers, as "Full review · master → 6466c90", or "Chosen commits · 1a2b3c4 → 5d6e7f8" for a commit selection. */
+/** What a run covers, as "Full review · master → 6466c90", "New lines · 1a2b3c4 → 5d6e7f8", or "Chosen commits · 1a2b3c4 → 5d6e7f8" for a commit selection. */
 export function reviewScope(run: ReviewRunDto): string {
   if (run.scope === 'COMMITS') {
     const first = shortSha(run.commits[0]?.sha ?? '');
     const last = shortSha(run.commits.at(-1)?.sha ?? '');
     return `Chosen commits · ${first === last ? first : `${first} → ${last}`}`;
   }
-  return `${run.scope === 'FULL' ? 'Full review' : 'Incremental review'} · ${run.priorHeadSha === null ? run.baseRef : shortSha(run.priorHeadSha)} → ${shortSha(run.headSha)}`;
+  return `${newLinesOnly(run) ? 'New lines' : run.scope === 'FULL' ? 'Full review' : 'Incremental review'} · ${run.priorHeadSha === null ? run.baseRef : shortSha(run.priorHeadSha)} → ${shortSha(run.headSha)}`;
 }
 
 const PASS_ORDER = ['INVESTIGATE', 'COLLECT_EVIDENCE', 'VALIDATE'] as const;
 
 /**
- * Where a review run stands in its three passes. Validation can send a run back to collect more evidence,
- * so a pass after the current one is never shown as done.
+ * Where a review run stands in its three passes, or in the two of one that reads only the new lines. Validation can send a run back to
+ * collect more evidence, so a pass after the current one is never shown as done.
  */
 export function reviewPasses(run: ReviewRunDto): Array<'done' | 'active' | 'todo'> {
-  if (run.state === 'ACCEPTED' && completeCoverage(run)) return PASS_ORDER.map(() => 'done');
+  const newLines = newLinesOnly(run);
+  const passes = newLines ? ['READ', 'CHECK'] : PASS_ORDER;
+  if (run.state === 'ACCEPTED' && completeCoverage(run)) return passes.map(() => 'done');
   const kind = run.steps.at(-1)?.kind;
-  const current = Math.max(0, PASS_ORDER.findIndex(pass => pass === kind));
-  return PASS_ORDER.map((_, index) => index < current ? 'done' : index === current ? 'active' : 'todo');
+  const current = newLines ? Number(run.investigation !== null) : Math.max(0, PASS_ORDER.findIndex(pass => pass === kind));
+  return passes.map((_, index) => index < current ? 'done' : index === current ? 'active' : 'todo');
 }
 
 type ReviewEvidence = ReviewRunDto['evidence'][number];
@@ -418,7 +431,9 @@ export function provenanceFacts(provenance: string): { notes: string; facts: Arr
 
 /** Whether the agent can take a question right now, or the question has to queue behind a turn. */
 export function askQueues(review: AgentReviewDto): boolean {
-  return reviewRunning(review);
+  const run = latestRun(review);
+  // A run that reads only the new lines has no turn, so the agent is free to answer beside it.
+  return reviewRunning(review) && (review.activeTurn !== null || run === null || !newLinesOnly(run));
 }
 
 /** The composer's primary label: the same control queues when the agent is busy, and says so. */

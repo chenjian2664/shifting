@@ -278,13 +278,7 @@ final class ReviewReportWriter
         if (reason.filter(Reason::holds).isEmpty()) {
             throw new ReviewInvalidRequestException("aside: only a REJECTED candidate whose reason says that the claim holds is set aside");
         }
-        Optional<String> startAnchor = optionalText(value, "startAnchor", 20);
-        Optional<String> endAnchor = optionalText(value, "endAnchor", 20);
-        if (startAnchor.isEmpty() && endAnchor.isPresent()) {
-            throw new ReviewInvalidRequestException("startAnchor: required with endAnchor");
-        }
-        return new ReviewAside(startAnchor.map(start -> ReviewDiffAnchors.of(call.run().diff()).range(start, endAnchor)),
-                text(value, "comment", 1000), text(value, "why", 300));
+        return ReviewToolWrites.aside(call.run(), value);
     }
 
     /** The findings the report puts in front of the user first. */

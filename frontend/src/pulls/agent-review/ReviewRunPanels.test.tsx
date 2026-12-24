@@ -15,7 +15,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { AgentReviewDto, ReviewRunDto } from './contracts';
-import { reviewFixture, runningReviewFixture } from './fixtures/review';
+import { newLinesReviewFixture, reviewFixture, runningReviewFixture } from './fixtures/review';
 import { ReviewActivityPanel, ReviewEvidencePanel, reviewActivity, type ReviewRunActivity } from './ReviewRunPanels';
 import { evidenceTarget } from './ReviewEvidenceLinks';
 
@@ -59,6 +59,18 @@ describe('the Activity and Evidence tabs', () => {
     expect(html).toContain('Read PR #31198');
     expect(html).not.toContain('No actions yet.');
     expect(html).toContain('No context or validation evidence was recorded.');
+  });
+
+  it('shows the two passes of a review that reads only the new lines, and no count it did not read', () => {
+    const latest = (review: AgentReviewDto) => panels({ ...review, runs: review.runs.slice(1) });
+    const running = latest(newLinesReviewFixture());
+    expect(running.match(/<li class="is-/g)).toHaveLength(2);
+    expect(running).toMatch(/<li class="is-active" aria-current="step">.*<strong>Reading<\/strong><span>List possible comments on the new lines<\/span>/);
+    expect(running).not.toContain('No actions yet.');
+    const done = latest(newLinesReviewFixture({ state: 'ACCEPTED', coverage: reviewFixture().runs[0].coverage, endedAt: '2026-09-06T16:40:00Z' }));
+    expect(done.match(/<li class="is-done"/g)).toHaveLength(2);
+    expect(done).toContain('<span>Scope <strong>New lines · d9a0c41 → 5e17b02</strong></span>');
+    expect(done).not.toContain('Commits <strong>');
   });
 
   it('lists the actions of the given turns newest first, each once, with the time it started', () => {

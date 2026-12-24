@@ -23,6 +23,8 @@ import io.github.shiftinglabs.shifting.core.review.ReviewInvalidRequestException
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -61,25 +63,7 @@ class TestReviewScopeFiles
         String head = commit("Move source");
         ReviewRun run = run(ReviewRun.Scope.FULL, base, head, ImmutableList.of(new DiffFile("新/Table.java", "renamed", 0, 0, null)));
 
-        assertThat(ReviewContextReader.requiredScopeFiles(GIT, repository, run, Optional.empty())).containsExactly("新/Table.java");
-    }
-
-    @Test
-    void incrementalScopeIncludesARevertedPathAbsentFromThePublicationDiff()
-            throws IOException
-    {
-        initRepository(repository);
-        Files.writeString(repository.resolve("metadata.bin"), "base\u0000bytes");
-        String base = commit("Base source");
-        Files.writeString(repository.resolve("metadata.bin"), "changed\u0000bytes");
-        String priorHead = commit("Update source");
-        Files.writeString(repository.resolve("metadata.bin"), "base\u0000bytes");
-        String head = commit("Restore source");
-        ReviewRun run = run(ReviewRun.Scope.INCREMENTAL, base, head, ImmutableList.of());
-        ReviewRun previous = run(ReviewRun.Scope.FULL, base, priorHead, ImmutableList.of())
-                .ended(ReviewRun.State.ACCEPTED, Optional.empty(), Instant.EPOCH);
-
-        assertThat(ReviewContextReader.requiredScopeFiles(GIT, repository, run, Optional.of(previous))).containsExactly("metadata.bin");
+        assertThat(ReviewContextReader.requiredScopeFiles(GIT, () -> repository, run)).containsExactly("新/Table.java");
     }
 
     @Test
@@ -100,16 +84,17 @@ class TestReviewScopeFiles
         ReviewRun run = run(ReviewRun.Scope.COMMITS, base, head, ImmutableList.of(new DiffFile("a.txt", "modified", 1, 1, null), new DiffFile("b.txt", "modified", 1, 1, null)),
                 ImmutableList.of(new ReviewCommit(chosen, "Change b", "Developer")));
 
-        assertThat(ReviewContextReader.requiredScopeFiles(GIT, repository, run, Optional.empty())).containsExactly("b.txt");
+        assertThat(ReviewContextReader.requiredScopeFiles(GIT, () -> repository, run)).containsExactly("b.txt");
     }
 
-    @Test
-    void coverageFallbackDoesNotRequireGit()
+    @ParameterizedTest
+    @EnumSource(value = ReviewRun.Scope.class, names = {"FULL", "INCREMENTAL"})
+    void onlyChosenCommitsNeedGitForTheirFiles(ReviewRun.Scope scope)
     {
         GitCommandRunner git = mock(GitCommandRunner.class);
-        ReviewRun run = run(ReviewRun.Scope.INCREMENTAL, BASE, HEAD, ImmutableList.of(new DiffFile("current.txt", "modified", 1, 0, "patch")));
+        ReviewRun run = run(scope, BASE, HEAD, ImmutableList.of(new DiffFile("current.txt", "modified", 1, 0, "patch")));
 
-        assertThat(ReviewContextReader.requiredScopeFiles(git, repository, run, Optional.empty())).containsExactly("current.txt");
+        assertThat(ReviewContextReader.requiredScopeFiles(git, () -> repository, run)).containsExactly("current.txt");
         verifyNoInteractions(git);
     }
 
@@ -117,12 +102,11 @@ class TestReviewScopeFiles
     void failedOrTruncatedGitOutputCannotBecomeAnEmptyOrPartialScope()
     {
         GitCommandRunner git = mock(GitCommandRunner.class);
-        ReviewRun run = run(ReviewRun.Scope.INCREMENTAL, BASE, HEAD, ImmutableList.of());
-        ReviewRun previous = run(ReviewRun.Scope.FULL, BASE, BASE, ImmutableList.of());
+        ReviewRun run = run(ReviewRun.Scope.COMMITS, BASE, HEAD, ImmutableList.of(), ImmutableList.of(new ReviewCommit(HEAD, "Change", "Developer")));
         for (GitCommandRunner.Result result : ImmutableList.of(new GitCommandRunner.Result(0, "partial.txt\u0000", true), GitCommandRunner.Result.failed("Missing commit"))) {
-            when(git.run(repository, "diff", "--name-only", "--no-renames", "-z", BASE, HEAD, "--")).thenReturn(result);
+            when(git.run(repository, "diff", "--name-only", "--no-renames", "-z", HEAD + "^", HEAD, "--")).thenReturn(result);
 
-            assertThatThrownBy(() -> ReviewContextReader.requiredScopeFiles(git, repository, run, Optional.of(previous))).isInstanceOf(ReviewInvalidRequestException.class);
+            assertThatThrownBy(() -> ReviewContextReader.requiredScopeFiles(git, () -> repository, run)).isInstanceOf(ReviewInvalidRequestException.class);
         }
     }
 

@@ -143,6 +143,13 @@ public final class ReviewDiffAnchors
         return anchor(start.path(), start.side(), lines);
     }
 
+    /** One line of a file by its number after the change, when this diff shows it. */
+    public Optional<ReviewAnchor> at(String path, int number)
+    {
+        return hunks(path).stream().flatMap(hunk -> hunk.lines().stream()).filter(line -> line.side().equals("RIGHT") && line.line() == number)
+                .findFirst().map(line -> anchor(path, line.side(), ImmutableList.of(line)));
+    }
+
     private static ReviewAnchor anchor(String path, String side, List<Line> lines)
     {
         return new ReviewAnchor(path, side, lines.getFirst().line(), lines.getLast().line(),

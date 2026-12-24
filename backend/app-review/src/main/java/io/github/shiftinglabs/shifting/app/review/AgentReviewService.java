@@ -103,6 +103,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -380,7 +381,7 @@ public class AgentReviewService
                     }
                     checkArgument(expectedHead.orElseThrow().equalsIgnoreCase(runs.getLast().headSha()), "The open review is at another revision; refresh the pull request");
                     authorize.run();
-                    return resume(reviewId, commits, Optional.empty());
+                    return resume(reviewId, false, commits, Optional.empty());
                 }
                 return withLock(locks.lock(reviewId), () -> {
                     if (!startReview || !store.listRuns(reviewId).isEmpty()) {
@@ -388,7 +389,7 @@ public class AgentReviewService
                     }
                     configuration.ifPresent(value -> configure(reviewId, tasks.get(TaskId.valueOf(existing.orElseThrow().taskId())).version(),
                             value.laneId(), value.model(), value.effort(), value.serviceTier()));
-                    return resume(reviewId, commits, focus);
+                    return resume(reviewId, false, commits, focus);
                 });
             }
             ModelSelection selection = configuration.map(value -> {
@@ -467,7 +468,7 @@ public class AgentReviewService
                     pullRequestId, task.id().toString(), sourceTaskId, AgentReview.State.OPEN, paused, Optional.empty(), Optional.of(headSha),
                     Optional.of(headSha), 0, now, now, Optional.empty(), replay));
             observer.watch(review);
-            firstRun.ifPresent(snapshot -> startRun(review, snapshot, workspace, 1, Optional.empty(), ImmutableList.of(), selected, focus));
+            firstRun.ifPresent(snapshot -> startRun(review, snapshot, 1, Optional.empty(), ImmutableList.of(), selected, focus));
             return projection(review.id());
         });
     }
@@ -510,6 +511,9 @@ public class AgentReviewService
             active.ifPresent(turn -> turns.cancel(turn.id()));
             sweeps.cancel(reviewId);
             checker.cancel(reviewId);
+            // The end of a cancelled turn stops any other run; one that reads only the new lines has none.
+            latestRun(reviewId).filter(run -> run.active() && run.newLinesOnly())
+                    .ifPresent(run -> store.updateRun(run.ended(ReviewRun.State.STOPPED, Optional.of("Stopped by the user"), Instant.now(clock))));
             if (active.isEmpty()) {
                 // A cancelled turn still holds the working copy; its settling reconciles this review, which starts the developer then.
                 startDeveloperQueue(reviewId);
@@ -529,7 +533,7 @@ public class AgentReviewService
             checkArgument(expectedHead.equalsIgnoreCase(snapshot.headSha()), "The pull request changed; refresh it before starting a review");
             authorize.run();
             AgentReview resumed = store.updateReview(review.withFollowUpPaused(false, Instant.now(clock)));
-            followHead(resumed, true, commits, Optional.of(snapshot), Optional.empty());
+            followHead(resumed, true, false, commits, Optional.of(snapshot), Optional.empty());
             return projection(reviewId);
         });
     }
@@ -537,10 +541,10 @@ public class AgentReviewService
     /** Lifts the pause and starts a run for the newest observed head when nothing is running. */
     public AgentReviewProjection resume(String reviewId)
     {
-        return resume(reviewId, ImmutableList.of(), Optional.empty());
+        return resume(reviewId, false, ImmutableList.of(), Optional.empty());
     }
 
-    private AgentReviewProjection resume(String reviewId, List<String> commits, Optional<String> focus)
+    private AgentReviewProjection resume(String reviewId, boolean again, List<String> commits, Optional<String> focus)
     {
         return withLock(locks.lock(reviewId), () -> {
             AgentReview review = requireOpen(reviewId);
@@ -556,7 +560,7 @@ public class AgentReviewService
             }
             Optional<ReviewRun> latest = latestFindingsRun(store.listRuns(reviewId));
             boolean retry = latest.map(run -> run.state() != ReviewRun.State.ACCEPTED && !run.active()).orElse(true);
-            followHead(review, retry, commits, Optional.empty(), focus);
+            followHead(review, retry, again, commits, Optional.empty(), focus);
             return projection(reviewId);
         });
     }
@@ -564,15 +568,24 @@ public class AgentReviewService
     /** Refreshes the pull request now and follows its head; a replay keeps its head and only resumes. */
     public AgentReviewProjection update(String reviewId)
     {
-        return update(reviewId, Optional.empty());
+        return update(reviewId, false, Optional.empty());
     }
 
-    /** {@link #update(String)}, with the user's own words on what the run it starts should check. */
+    /**
+     * {@link #update(String)} for the review's own button: at a head where only the new lines were read, it asks for the whole change.
+     *
+     * @param focus the user's own words on what the run it starts should check
+     */
     public AgentReviewProjection update(String reviewId, Optional<String> focus)
+    {
+        return update(reviewId, true, focus);
+    }
+
+    private AgentReviewProjection update(String reviewId, boolean again, Optional<String> focus)
     {
         AgentReview review = requireOpen(reviewId);
         if (review.replay().isPresent()) {
-            return resume(reviewId, ImmutableList.of(), focus);
+            return resume(reviewId, again, ImmutableList.of(), focus);
         }
         requireNoLocalRun(tasks.get(TaskId.valueOf(review.taskId())));
         String head;
@@ -605,7 +618,7 @@ public class AgentReviewService
                 current = current.withPullRequest(number.getAsInt(), pullRequestId, Instant.now(clock));
             }
             store.updateReview(current.withObservedHead(head, Instant.now(clock)));
-            return resume(reviewId, ImmutableList.of(), focus);
+            return resume(reviewId, again, ImmutableList.of(), focus);
         });
     }
 
@@ -785,7 +798,20 @@ public class AgentReviewService
     public void checkCandidates(String reviewId)
     {
         store.findReview(reviewId).filter(review -> review.state() == AgentReview.State.OPEN).ifPresent(review -> latestRun(reviewId)
-                .ifPresent(run -> checker.nudge(review, run, tasks.get(TaskId.valueOf(review.taskId())))));
+                .ifPresent(run -> check(review, run, tasks.get(TaskId.valueOf(review.taskId())))));
+    }
+
+    /** Whether the checker is at work on the review. Its end looks for more to check, and a run that reads only the new lines goes on from there. */
+    private boolean check(AgentReview review, ReviewRun run, AgentTask task)
+    {
+        return checker.nudge(review, run, task, () -> {
+            if (run.newLinesOnly()) {
+                reconcile(review.id());
+            }
+            else {
+                checkCandidates(review.id());
+            }
+        });
     }
 
     /** Idempotent progression of the current run from durable task facts: acceptance, completion repair, and pause. */
@@ -896,6 +922,9 @@ public class AgentReviewService
     /** Settles the current assignment's turn. A run that goes on investigating after a restart ended its second reader gets another. */
     private AgentReview settle(AgentReview review, ReviewRun run, AgentTask task)
     {
+        if (run.newLinesOnly()) {
+            return review.followUpPaused() ? review : settleNewLines(review, run, task);
+        }
         AgentReview settled = settleTurn(review, run, task);
         if (!settled.followUpPaused()) {
             store.findRun(run.id()).filter(this::lostSecondReader).ifPresent(current -> {
@@ -905,6 +934,41 @@ public class AgentReviewService
             });
         }
         return settled;
+    }
+
+    /**
+     * Takes a run that reads only the new lines as far as it can go now: the second reader's leads become its candidates, the checker settles
+     * each one, and their verdicts are its report. What is done is saved in the run, so a restart goes on with the rest.
+     */
+    private AgentReview settleNewLines(AgentReview review, ReviewRun run, AgentTask task)
+    {
+        Instant now = Instant.now(clock);
+        ReviewRun read = run;
+        if (run.investigation().isEmpty()) {
+            if (sweeps.lost(review.id(), run.id())) {
+                startSecondReader(review, run, task);
+                return review;
+            }
+            if (sweeps.pending(review.id(), run.id())) {
+                return review;
+            }
+            Optional<String> failure = sweeps.failure(review.id(), run.id());
+            if (failure.isPresent()) {
+                return endRun(review, run, ReviewRun.State.FAILED, Optional.of("The new lines could not be read: " + failure.orElseThrow()), now);
+            }
+            List<ReviewLead> leads = sweeps.take(review.id(), run.id());
+            read = store.updateRun(run.withInvestigation(ReviewNewLinesReport.read(
+                    IntStream.range(0, leads.size()).mapToObj(index -> ReviewSweep.candidate(leads.get(index), index + 1, 1)).collect(toImmutableList())), now));
+        }
+        if (check(review, read, task)) {
+            return review;
+        }
+        if (!read.investigation().orElseThrow().candidates().isEmpty() && read.checks().isEmpty()) {
+            return endRun(review, read, ReviewRun.State.FAILED, Optional.of("What the new lines brought up could not be checked"), now);
+        }
+        ReviewNewLinesReport report = ReviewNewLinesReport.of(read, lastCompleteRun(store.listRuns(review.id())).orElseThrow(), store.listFindings(review.id()), now);
+        store.acceptRun(review.withLatestCompletedRun(run.id(), now), report.run(), report.drafts());
+        return store.requireReview(review.id());
     }
 
     private boolean lostSecondReader(ReviewRun run)
@@ -988,7 +1052,7 @@ public class AgentReviewService
             case ACCEPT -> {
                 AgentReview advanced = review.withLatestCompletedRun(run.id(), now);
                 ReviewRun completed = run.withCoverage(step.validation().orElseThrow().coverage(), now);
-                store.acceptRun(advanced, completed.ended(ReviewRun.State.ACCEPTED, Optional.empty(), now));
+                store.acceptRun(advanced, completed.ended(ReviewRun.State.ACCEPTED, Optional.empty(), now), ImmutableList.of());
                 yield store.findReview(review.id()).orElseThrow();
             }
             case INCOMPLETE_COVERAGE -> incomplete(review, run, step.validation().filter(ReviewValidation::needsEvidence).isPresent()
@@ -1183,10 +1247,15 @@ public class AgentReviewService
      */
     private void followHead(AgentReview review, boolean retry, List<String> commits)
     {
-        followHead(review, retry, commits, Optional.empty(), Optional.empty());
+        followHead(review, retry, false, commits, Optional.empty(), Optional.empty());
     }
 
-    private void followHead(AgentReview review, boolean retry, List<String> commits, Optional<Snapshot> authorizedSnapshot, Optional<String> focus)
+    /**
+     * Follows the head as {@link #followHead(AgentReview, boolean, List)} does.
+     *
+     * @param again the user asks for the whole change at a head where only the new lines were read
+     */
+    private void followHead(AgentReview review, boolean retry, boolean again, List<String> commits, Optional<Snapshot> authorizedSnapshot, Optional<String> focus)
     {
         List<ReviewRun> runs = store.listRuns(review.id());
         Optional<ReviewRun> latest = latestFindingsRun(runs);
@@ -1220,17 +1289,16 @@ public class AgentReviewService
         List<ReviewFinding> findings = store.listFindings(review.id());
         boolean needsReassessment = findings.stream().anyMatch(finding -> finding.state() == ReviewFinding.State.OPEN
                 && (finding.outdated() || !finding.validatedHeadSha().equals(snapshot.worktreeTreeSha().orElse(snapshot.headSha()))));
+        // A run that read only the new lines leaves outdated drafts as they are, so at its head they never start another one.
+        boolean newLinesRead = latest.filter(ReviewRun::newLinesOnly).isPresent();
         // Commits chosen at a reviewed head still need their own run.
-        if (!changed && !retry && !needsReassessment && commits.isEmpty()) {
+        if (!changed && !retry && !(newLinesRead ? again : needsReassessment) && commits.isEmpty()) {
             return;
         }
         if (!snapshot.headSha().equals(head)) {
             store.updateReview(review.withObservedHead(snapshot.headSha(), Instant.now(clock)));
         }
-        Optional<ReviewRun> previous = runs.stream()
-                .filter(run -> !run.explanationOnly() && run.scope() != ReviewRun.Scope.COMMITS && run.state() == ReviewRun.State.ACCEPTED
-                        && run.coverage().filter(coverage -> coverage.complete() && coverage.omissions().isEmpty()).isPresent())
-                .reduce((first, second) -> second);
+        Optional<ReviewRun> previous = lastCompleteRun(runs);
         // Decided before the worktree moves, while the reviewed head is still the one checked out.
         Optional<List<ReviewFinding>> carried = changed ? carriedFindings(review, workspace, snapshot, previous, findings) : Optional.empty();
         // Compared with the fetched head: a retry can find a newer head than the observed one, and every run must sit where the worktree does.
@@ -1248,7 +1316,35 @@ public class AgentReviewService
             carry(store.findReview(review.id()).orElseThrow(), snapshot, runs.size() + 1, previous.orElseThrow(), carried.orElseThrow());
             return;
         }
-        startRun(store.findReview(review.id()).orElseThrow(), snapshot, workspace, runs.size() + 1, previous, findings, selected, focus);
+        AgentReview following = store.findReview(review.id()).orElseThrow();
+        // At an unchanged head a run is repeated as it was, unless the user asks for the whole change.
+        if ((changed || (newLinesRead && !again)) && selected.isEmpty() && focus.isEmpty() && fewNewLines(review, snapshot, previous)) {
+            startNewLines(following, snapshot, runs.size() + 1, previous.orElseThrow(), runs, findings);
+            return;
+        }
+        startRun(following, snapshot, runs.size() + 1, previous, findings, selected, focus);
+    }
+
+    /** Whether so little of a pull request is new since its last review that only the new lines need a read. */
+    private static boolean fewNewLines(AgentReview review, Snapshot snapshot, Optional<ReviewRun> previous)
+    {
+        return review.sourceTaskId().isEmpty() && review.replay().isEmpty()
+                && previous.filter(run -> !run.headSha().equals(snapshot.headSha()) && run.baseRef().equals(snapshot.baseRef())
+                        && ReviewNewLines.between(run.diff(), snapshot.diff()).count() <= ReviewNewLines.LIMIT).isPresent();
+    }
+
+    /** Starts a run that reads only what is new since the reviewed one. The second reader and the checker do all of it, so no turn starts. */
+    private void startNewLines(AgentReview review, Snapshot snapshot, int ordinal, ReviewRun reviewed, List<ReviewRun> runs, List<ReviewFinding> findings)
+    {
+        Set<String> unfinished = runs.stream().filter(run -> run.ordinal() > reviewed.ordinal() && run.state() != ReviewRun.State.ACCEPTED).map(ReviewRun::id)
+                .collect(toImmutableSet());
+        // No validation will settle what an unfinished run saved, and left open it would keep this run from saving the same comment.
+        findings.stream()
+                .filter(finding -> finding.state() == ReviewFinding.State.OPEN && finding.origin() == ReviewFinding.Origin.AUTOMATIC && unfinished.contains(finding.runId()))
+                .map(finding -> finding.withState(ReviewFinding.State.WITHDRAWN, Optional.of("The review that saved this did not finish"), Instant.now(clock)))
+                .forEach(store::updateFinding);
+        ReviewRun run = insertRun(review, snapshot, ordinal, ReviewRun.Scope.INCREMENTAL, Optional.of(reviewed.sourceRevision()), ReviewStep.initial());
+        startSecondReader(review, run, tasks.get(TaskId.valueOf(review.taskId())));
     }
 
     /**
@@ -1268,7 +1364,9 @@ public class AgentReviewService
         Instant now = Instant.now(clock);
         ImmutableList.Builder<ReviewFinding> carried = ImmutableList.builder();
         for (ReviewFinding finding : findings) {
-            if (finding.state() != ReviewFinding.State.OPEN) {
+            // A run that read only the new lines left the drafts outdated whose lines had changed; they stay so.
+            if (finding.state() != ReviewFinding.State.OPEN
+                    || (reviewed.newLinesOnly() && finding.outdated() && !finding.validatedHeadSha().equals(reviewed.headSha()))) {
                 continue;
             }
             boolean settled = !finding.outdated() && finding.validatedHeadSha().equals(reviewed.headSha())
@@ -1293,7 +1391,8 @@ public class AgentReviewService
     {
         Instant now = Instant.now(clock);
         ReviewRun run = new ReviewRun(
-                UUID.randomUUID().toString(), review.id(), ordinal, ReviewRun.Scope.FULL, snapshot.baseRef(), snapshot.baseSha(), snapshot.mergeBaseSha(),
+                UUID.randomUUID().toString(), review.id(), ordinal, reviewed.newLinesOnly() ? ReviewRun.Scope.INCREMENTAL : ReviewRun.Scope.FULL,
+                snapshot.baseRef(), snapshot.baseSha(), snapshot.mergeBaseSha(),
                 snapshot.headSha(), snapshot.worktreeTreeSha(),
                 Optional.of(reviewed.headSha()), snapshot.commits(), snapshot.diff(), ImmutableList.of(), ReviewRun.State.RUNNING, reviewed.coverage(),
                 reviewed.investigation(), reviewed.steps(), false, ImmutableMap.of(), reviewed.evidence(), ImmutableList.of(), Optional.empty(), 0, now, now, Optional.empty());
@@ -1302,19 +1401,13 @@ public class AgentReviewService
                 + "the reviewed head `" + abbreviate(reviewed.headSha()) + "`, so that review was carried to this head without another pass."), now), findings);
     }
 
-    /** Starts a commits review when commits are chosen, else a full or incremental one. */
-    private void startRun(AgentReview review, Snapshot snapshot, WorkspaceRepositoryContext workspace, int ordinal, Optional<ReviewRun> previous, List<ReviewFinding> findings,
-            List<ReviewCommit> selected, Optional<String> focus)
+    /** Starts a commits review when commits are chosen, else one of the whole change. */
+    private void startRun(AgentReview review, Snapshot snapshot, int ordinal, Optional<ReviewRun> previous, List<ReviewFinding> findings, List<ReviewCommit> selected,
+            Optional<String> focus)
     {
         Instant now = Instant.now(clock);
-        boolean incremental = selected.isEmpty() && review.sourceTaskId().isEmpty() && previous.isPresent()
-                && !previous.orElseThrow().headSha().equals(snapshot.headSha())
-                && previous.orElseThrow().baseRef().equals(snapshot.baseRef())
-                && previous.orElseThrow().mergeBaseSha().equals(snapshot.mergeBaseSha())
-                && git.run(workspace.repository(), "merge-base", "--is-ancestor", previous.orElseThrow().headSha(), snapshot.headSha()).successful();
         ReviewRun run = insertRun(review, selected.isEmpty() ? snapshot : snapshot.withCommits(selected), ordinal,
-                !selected.isEmpty() ? ReviewRun.Scope.COMMITS : incremental ? ReviewRun.Scope.INCREMENTAL : ReviewRun.Scope.FULL,
-                previous.map(ReviewRun::sourceRevision), ReviewStep.initial());
+                selected.isEmpty() ? ReviewRun.Scope.FULL : ReviewRun.Scope.COMMITS, previous.map(ReviewRun::sourceRevision), ReviewStep.initial());
         AgentTurn turn;
         try {
             for (ReviewFinding finding : findings) {
@@ -1341,7 +1434,7 @@ public class AgentReviewService
         startSecondReader(review, run, tasks.get(TaskId.valueOf(review.taskId())));
     }
 
-    /** The second reader reads beside the investigation. Validation waits for it, and its end reconciles this review. */
+    /** The second reader reads beside the investigation, or alone when only the new lines are read. What follows waits for it, and its end reconciles this review. */
     private void startSecondReader(AgentReview review, ReviewRun run, AgentTask task)
     {
         sweeps.start(review, run, task, () -> {
@@ -1506,6 +1599,15 @@ public class AgentReviewService
     static Optional<ReviewRun> latestFindingsRun(List<ReviewRun> runs)
     {
         return runs.stream().filter(run -> !run.explanationOnly()).reduce((first, second) -> second);
+    }
+
+    /** The last run that left nothing of its change unread, which a later one starts from. A run of chosen commits read only a part. */
+    static Optional<ReviewRun> lastCompleteRun(List<ReviewRun> runs)
+    {
+        return runs.stream()
+                .filter(run -> !run.explanationOnly() && run.scope() != ReviewRun.Scope.COMMITS && run.state() == ReviewRun.State.ACCEPTED
+                        && run.coverage().filter(coverage -> coverage.complete() && coverage.omissions().isEmpty()).isPresent())
+                .reduce((first, second) -> second);
     }
 
     private AgentReview requireOpen(String reviewId)

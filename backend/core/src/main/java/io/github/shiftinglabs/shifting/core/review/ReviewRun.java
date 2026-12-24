@@ -132,6 +132,21 @@ public record ReviewRun(
         return !steps.isEmpty() && steps.getFirst().kind() == ReviewStep.Kind.EXPLAIN;
     }
 
+    /**
+     * Whether this run read only what the author pushed since the review before it. The second reader and the checker make such a run by
+     * themselves, so it has no turn. An incremental run with turns is a full review that a released version saved.
+     */
+    public boolean newLinesOnly()
+    {
+        return scope == Scope.INCREMENTAL && turnIds.isEmpty();
+    }
+
+    /** Whether this run is the review before it, kept for a head with the same change: nothing was read for it, and its outcome says so. */
+    public boolean carried()
+    {
+        return state == State.ACCEPTED && turnIds.isEmpty() && outcome.isPresent();
+    }
+
     public ReviewRun withVersion(long updatedVersion)
     {
         return toBuilder().version(updatedVersion).build();
@@ -223,6 +238,7 @@ public record ReviewRun(
     public enum Scope
     {
         FULL,
+        /** Only what is new since the reviewed prior head; see {@link #newLinesOnly()}. */
         INCREMENTAL,
         /** Only the consecutive commits the user chose, judged at the frozen head; they are the run's commits. */
         COMMITS

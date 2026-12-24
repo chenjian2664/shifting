@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.ReviewAnchor;
+import io.github.shiftinglabs.shifting.core.review.ReviewAside;
 import io.github.shiftinglabs.shifting.core.review.ReviewCandidate;
 import io.github.shiftinglabs.shifting.core.review.ReviewCandidateCheck;
 import io.github.shiftinglabs.shifting.core.review.ReviewCandidateValidation;
@@ -255,6 +256,9 @@ class TestSqliteReviewStores
                         Optional.of("finding-1"), Optional.of(1)), NOW.plusSeconds(5))
                 .withCheck(new ReviewCandidateCheck("1", ReviewCandidateCheck.Outcome.LEFT, "Only a run shows the order", ImmutableList.of(), Optional.empty(), Optional.empty()),
                         NOW.plusSeconds(5))
+                .withCheck(new ReviewCandidateCheck("2", ReviewCandidateCheck.Outcome.REJECTED, "The name is only unusual", ImmutableList.of("ev-1"), Optional.empty(),
+                        Optional.empty(), Optional.of(ReviewCandidateValidation.Reason.STYLE),
+                        Optional.of(new ReviewAside(Optional.empty(), "why not call it count?", "It is only a name"))), NOW.plusSeconds(5))
                 .withHelperTokensAdded(new ReviewTokens(5000, 4000, 300))
                 .withHelperTokensAdded(new ReviewTokens(700, 500, 40))
                 .withCompletionRepairUsed(NOW.plusSeconds(6))
@@ -772,15 +776,19 @@ class TestSqliteReviewStores
     }
 
     @Test
-    void acceptRunCommitsTheRunAndTheReviewCursorTogether()
+    void acceptRunCommitsTheRunItsDraftsAndTheReviewCursorTogether()
     {
         AgentReview review = store.insertReview(newReview("review-1", "workspace-a", "shifting/sample", 7, "task-1", NOW));
         ReviewRun run = store.insertRun(newRun("run-1", "review-1"));
+        ReviewFinding draft = store.insertFinding(newFinding("finding-1", "review-1", "run-0"));
 
         store.acceptRun(
                 review.withLatestCompletedRun("run-1", NOW.plusSeconds(2)),
-                run.withCoverage(COVERAGE, NOW.plusSeconds(2)).ended(ReviewRun.State.ACCEPTED, Optional.of("accepted"), NOW.plusSeconds(2)));
+                run.withCoverage(COVERAGE, NOW.plusSeconds(2)).ended(ReviewRun.State.ACCEPTED, Optional.of("accepted"), NOW.plusSeconds(2)),
+                ImmutableList.of(draft.pendingReassessment(NOW.plusSeconds(2))));
         entityManager.clear();
+
+        assertThat(store.findFinding("finding-1").orElseThrow().outdated()).isTrue();
 
         AgentReview storedReview = store.findReview("review-1").orElseThrow();
         ReviewRun storedRun = store.findRun("run-1").orElseThrow();

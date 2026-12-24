@@ -115,6 +115,7 @@ public class AppNoticeService
     private static final String REPLIES_NOTICE = "replies:";
     // A task's finished turn, as against a rule-created review's result.
     private static final String FINISHED_NOTICE = "finished:";
+    private static final String DELIVERED = "The turn delivered its work: a pushed branch, a pull request or a review's verdict.";
     private static final String QUIET_FINISHES_OFF = "Quiet finishes is off, so every finished turn tells you.";
     /** How much of an agent's own outcome report a finished card carries; the task holds all of it. */
     private static final int REPORTED = 400;
@@ -146,7 +147,7 @@ public class AppNoticeService
     private final AssistantSettings assistant;
     private final ToldTasks toldTasks;
     // Each review's is kept until that review's own runs or findings are written.
-    private final Map<String, HeldVerdict> verdicts = new ConcurrentHashMap<>();
+    private final Map<String, HeldRound> rounds = new ConcurrentHashMap<>();
 
     public AppNoticeService(
             AgentTaskStore tasks,
@@ -591,9 +592,15 @@ public class AppNoticeService
         // A question about a finished review is a turn of its task, maybe queued behind another, but the verdict stands while it is answered:
         // the review's card stays, and shows the answer.
         boolean verdictStands = overview.filter(ReviewRunOverview::active).isEmpty() && review.flatMap(this::verdict).isPresent();
-        if (!verdictStands && (task.worktreeMutationClaim().isPresent() || task.developmentContinuationUnfinished() || active.isPresent())) {
+        // A round that reads only the new lines has no turn, so an earlier turn's result must not show while it runs, nor once it has ended.
+        boolean readingNewLines = overview.filter(run -> run.active() && run.scope() == ReviewRun.Scope.INCREMENTAL).isPresent();
+        if (!verdictStands && (task.worktreeMutationClaim().isPresent() || task.developmentContinuationUnfinished() || active.isPresent() || readingNewLines)) {
             return Optional.empty();
         }
+        // Read only once the review has ended: until then every tool call writes it, and each read parses its whole evidence.
+        Optional<NewLinesRead> newLines = overview.filter(run -> !run.active()).flatMap(_ -> review).map(this::round).flatMap(Round::newLines);
+        boolean turnIsEarlier = newLines.isPresent()
+                && latest.flatMap(AgentTurn::endedAt).filter(ended -> ended.isAfter(newLines.orElseThrow().endedAt())).isEmpty();
         Optional<EpicNextWork.Pick> pick = next.find(task.id().toString());
         if (pick.isPresent()) {
             EpicNextWork.Pick work = pick.orElseThrow();
@@ -622,7 +629,7 @@ public class AppNoticeService
                 .filter(input -> !input.state().historical()).collect(ImmutableList.toImmutableList()) : ImmutableList.of();
         Optional<QueuedAgentInput> paused = queue.stream().findFirst()
                 .filter(input -> input.state() == QueuedAgentInput.State.PAUSED || input.state() == QueuedAgentInput.State.UNCERTAIN);
-        if (latest.filter(turn -> turn.state() == TurnState.FAILED || turn.state() == TurnState.INTERRUPTED).isPresent()) {
+        if (!turnIsEarlier && latest.filter(turn -> turn.state() == TurnState.FAILED || turn.state() == TurnState.INTERRUPTED).isPresent()) {
             AgentTurn failed = latest.orElseThrow();
             String message = failed.terminalReason().orElse("The turn stopped before it finished.");
             if (paused.isPresent()) {
@@ -647,6 +654,9 @@ public class AppNoticeService
         Optional<AssistantFollow> ruleFollow = follows.follow(task.id().toString());
         if (review.isPresent() && ruleFollow.isPresent()) {
             return ruleReviewResult(task, latest, review.orElseThrow(), overview, ruleFollow.orElseThrow().ruleRun().orElseThrow());
+        }
+        if (newLines.filter(read -> turnIsEarlier || read.state() == ReviewRun.State.ACCEPTED).isPresent()) {
+            return newLinesResult(task, review, overview, newLines.orElseThrow());
         }
         // Shifting's publication turn reports ready only once it verified the pushed branch and its pull request; a summary refinement can follow it.
         Optional<AgentTurn> published = report.filter(turn -> turn.state() == TurnState.COMPLETED && !task.developmentDeliveryPending() && origin(turn, CREATE_DRAFT_PR)
@@ -721,6 +731,17 @@ public class AppNoticeService
         return Optional.of(notice(task, Optional.of(review), overview, latest, id, AppNotice.Kind.TURN_FINISHED, found(review, run), run.endedAt().orElseThrow()));
     }
 
+    /** What a round that read only the new lines tells the user; nothing when they stopped it. */
+    private Optional<AppNotice> newLinesResult(AgentTask task, Optional<AgentReview> review, Optional<ReviewRunOverview> overview, NewLinesRead read)
+    {
+        return switch (read.state()) {
+            case ACCEPTED -> Optional.of(notice(task, review, overview, Optional.empty(), "review-result:" + read.runId(), AppNotice.Kind.TURN_FINISHED, read.message(),
+                    read.endedAt()).delivered(AssistantReport.Delivery.ANNOUNCE, DELIVERED));
+            case FAILED -> Optional.of(notice(task, review, overview, Optional.empty(), "review-stopped:" + read.runId(), AppNotice.Kind.FAILURE, read.message(), read.endedAt()));
+            case RUNNING, INCOMPLETE, STOPPED -> Optional.empty();
+        };
+    }
+
     /**
      * A finished turn says what the user decides from: a review what it found, and a development turn where its pull request stands, since
      * a draft or failing checks are not done, and what the agent reported. The Finished card then opens the pull request. A turn that
@@ -736,7 +757,7 @@ public class AppNoticeService
         AppNotice notice = notice(task, review, overview, Optional.of(turn), FINISHED_NOTICE + turn.id(), AppNotice.Kind.TURN_FINISHED, message,
                 turn.endedAt().orElseThrow(), Optional.empty(), delivered);
         if (published || verdict.filter(found -> found.turnIds().contains(turn.id().toString())).isPresent()) {
-            return notice.delivered(AssistantReport.Delivery.ANNOUNCE, "The turn delivered its work: a pushed branch, a pull request or a review's verdict.");
+            return notice.delivered(AssistantReport.Delivery.ANNOUNCE, DELIVERED);
         }
         // read() applies quiet finishes, so a read that finds the user needed can ask them whether it is on or off.
         return notice;
@@ -755,25 +776,45 @@ public class AppNoticeService
     /** The review's latest accepted report, when it has one: the turns that made it and what it found. */
     private Optional<Verdict> verdict(AgentReview review)
     {
+        return round(review).verdict();
+    }
+
+    private Round round(AgentReview review)
+    {
         // The version and the count are read before the rows, so a write landing in between makes the next rebuild read them again.
         String version = writes.current(VERDICT_TABLES);
-        HeldVerdict held = verdicts.get(review.id());
+        HeldRound held = rounds.get(review.id());
         if (held != null && held.version().equals(version)) {
-            return held.verdict();
+            return held.round();
         }
         // Every tool call of a running review writes these tables, so the count tells whether this review is the one that moved.
         long written = reviews.countWrites(review.id());
-        Optional<Verdict> verdict = held != null && held.written() == written ? held.verdict()
-                : reviews.listRuns(review.id()).stream().filter(run -> !run.explanationOnly()).reduce((first, last) -> last)
-                        .filter(run -> run.state() == ReviewRun.State.ACCEPTED)
-                        .map(run -> new Verdict(ImmutableSet.copyOf(run.turnIds()), found(review, run)));
-        verdicts.put(review.id(), new HeldVerdict(version, written, verdict));
-        return verdict;
+        Round round = held != null && held.written() == written ? held.round() : readRound(review);
+        rounds.put(review.id(), new HeldRound(version, written, round));
+        return round;
+    }
+
+    private Round readRound(AgentReview review)
+    {
+        List<ReviewRun> runs = reviews.listRuns(review.id()).stream().filter(run -> !run.explanationOnly()).toList();
+        Optional<Verdict> verdict = runs.stream().reduce((first, last) -> last).filter(run -> run.state() == ReviewRun.State.ACCEPTED)
+                .map(run -> new Verdict(ImmutableSet.copyOf(run.turnIds()), found(review, run)));
+        // Carrying a report to a head with the same change is no new result: the card of the run that made it stays.
+        Optional<NewLinesRead> newLines = runs.stream().filter(run -> !run.carried()).reduce((first, last) -> last)
+                .filter(run -> run.newLinesOnly() && run.endedAt().isPresent())
+                .map(run -> new NewLinesRead(run.id(), run.state(), verdict.map(Verdict::found).or(run::outcome).orElse(""), run.endedAt().orElseThrow()));
+        return new Round(verdict, newLines);
     }
 
     private record Verdict(Set<String> turnIds, String found) {}
 
-    private record HeldVerdict(String version, long written, Optional<Verdict> verdict) {}
+    /** How a round that read only the new lines ended. It has no turn, so its result goes by the run. */
+    private record NewLinesRead(String runId, ReviewRun.State state, String message, Instant endedAt) {}
+
+    /** What the review's latest round came to. */
+    private record Round(Optional<Verdict> verdict, Optional<NewLinesRead> newLines) {}
+
+    private record HeldRound(String version, long written, Round round) {}
 
     /** The open findings at the reviewed revision, by severity, and the most severe one with where it is; or that none are open. */
     private String found(AgentReview review, ReviewRun run)
