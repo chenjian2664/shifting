@@ -44,7 +44,7 @@ export default function CommentOfferCard({ item, answered, onAnswered }: {
   });
   const post = () => { if (text.trim() !== '') void answer(text.trim()); };
   return (
-    <OfferForm label="Offered comment" busy={busy} error={error} ready={text.trim() !== ''} save="Comment" saving="Commenting…"
+    <OfferForm label="Offered comment" busy={busy} error={error} ready={text.trim() !== ''} save="Comment"
       onSave={post} onNotNow={() => void answer(null)}
       head={<div className="assistant-draft__head">
         <SourceIcon source="pr" />

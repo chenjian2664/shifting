@@ -67,7 +67,7 @@ export function ResultDiscussion({ report, suggestions, scope, placeholder, onCl
         {suggestions.map(suggestion => <button key={suggestion} type="button" className="assistant-option" disabled={sending} onClick={() => void ask(suggestion)}>{suggestion}</button>)}
       </div>}
       <Composer variant="thin" autoFocus={suggestions.length === 0} aria-label={scope} placeholder={placeholder}
-        value={question} onChange={event => setQuestion(event.target.value)} disabled={sending} busy={sending}
+        value={question} onChange={event => setQuestion(event.target.value)} readOnly={sending} busy={sending}
         onSubmit={() => { void ask(question); }} submitShortcut="mod-enter" submitEnabled={!sending && !discussions.busy && question.trim() !== ''} submitLabel="Ask" submitContent="Ask"
         end={<span className="assistant-dim assistant-ask__scope"><LockKeyhole size={12} aria-hidden="true" />Reads the result and the code · private</span>} />
     </>}

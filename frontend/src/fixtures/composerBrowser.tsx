@@ -106,6 +106,12 @@ export function run(): { name: string; error?: string }[] {
       assert(move('paste', input, own) === '', 'The browser moves the user’s own words as they are');
       people = true;
       assert(move('paste', start(''), comment) === '', 'People get a paste as it is');
+      people = false;
+      const waits = start(own);
+      waits.readOnly = true;
+      const taken = move('paste', waits, log);
+      waits.readOnly = false;
+      assert(taken === '' && draft === own, 'A box whose words are on their way takes no more');
     });
     test('Keywords stay colored through edits, wrapping and scrolling', () => {
       let draft = '@backport, ask @ci and (@review-team)\nEmail user@example.com; bare @ stays plain.';

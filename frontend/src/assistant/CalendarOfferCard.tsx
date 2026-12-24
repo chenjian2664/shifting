@@ -161,8 +161,8 @@ export default function CalendarOfferCard({ item, answered, onAnswered }: { item
         </div>
         {editing ? (
           <div className="assistant-cal-note">
-            <input className="assistant-cal-input" aria-label="Subject" value={subject} maxLength={300} disabled={busy} onChange={event => setSubject(event.target.value)} />
-            <textarea className="assistant-cal-input" aria-label="Email" value={body} rows={5} maxLength={5000} disabled={busy} onChange={event => setBody(event.target.value)} />
+            <input className="assistant-cal-input" aria-label="Subject" value={subject} maxLength={300} readOnly={busy} onChange={event => setSubject(event.target.value)} />
+            <textarea className="assistant-cal-input" aria-label="Email" value={body} rows={5} maxLength={5000} readOnly={busy} onChange={event => setBody(event.target.value)} />
           </div>
         ) : (
           <div className="assistant-cal-note"><div className="assistant-cal-subject">{subject}</div><p className="assistant-cal-muted">{body}</p></div>

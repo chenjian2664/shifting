@@ -50,7 +50,7 @@ export default function RuleOfferCard({ item, answered, onAnswered }: {
         <Eye size={12} aria-hidden="true" />
         <span className="assistant-draft__note" title="It counts how often you do this by hand, and asks before it does it for you">Only watches at first</span>
       </>}>
-      <textarea className="assistant-draft__body assistant-rule__text" aria-label="Rule" value={text} spellCheck={false} disabled={busy}
+      <textarea className="assistant-draft__body assistant-rule__text" aria-label="Rule" value={text} spellCheck={false} readOnly={busy}
         onChange={event => setText(event.target.value)} />
     </OfferForm>
   );

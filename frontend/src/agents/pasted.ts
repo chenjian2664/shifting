@@ -60,7 +60,8 @@ export function putQuoted(event: Moved): void {
   const field = event.currentTarget;
   const text = textOf(event);
   const next = pasted(text);
-  if (event.defaultPrevented || text === own || next === text) return;
+  // A box is on while its words go, and takes no others.
+  if (event.defaultPrevented || field.readOnly || text === own || next === text) return;
   event.preventDefault();
   field.focus();
   if (next.split('\n').length <= LINES) {

@@ -306,6 +306,44 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { fixture.dispose(); window.bridge = previous; }
     }],
+    ['keeps a box on while its words go, with them and the caret once they could not', async () => {
+      const previous = window.bridge;
+      const sent: string[] = [];
+      let answer = Promise.withResolvers<void>();
+      const refuse = (why: string) => { answer.reject(new Error(why)); answer = Promise.withResolvers(); };
+      window.bridge = { ...previous,
+        answerAssistantPreference: async (_conversation: string, _item: string, words: string) => { sent.push(words); await answer.promise; },
+        sendWordsToTask: async (_task: string, words: string) => { sent.push(words); await answer.promise; return { queued: false }; },
+        getAssistantSuggestion: async () => null,
+      } as unknown as Bridge;
+      const asks: AppNotice = { ...RESULT, id: 'question:turn-1', reviewId: null, pullRequest: null, pullRequestTitle: null, message: 'Keep the old name?' };
+      try {
+        for (const [card, send] of [
+          [<PreferenceOfferCard key="offer" item={PREFERENCE} answered={false} onAnswered={() => {}} />, () => { button('Save preference').click(); }],
+          [<NoticeCard key="question" notice={asks} onOpen={() => {}} onClear={() => {}} />, (box: HTMLElement) => {
+            box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          }],
+        ] as const) {
+          const { host, root, dispose } = createFixtureRoot();
+          try {
+            sent.length = 0;
+            flushSync(() => root.render(card));
+            const box = element<HTMLTextAreaElement>('textarea', host);
+            box.focus();
+            changeInput(box, 'Only on main'); await settle();
+            send(box); await settle();
+            send(box); await settle();
+            assert(sent.join() === 'Only on main', `A second press sends nothing more: ${sent.join('|')}`);
+            assert(box.readOnly && !box.disabled && document.activeElement === box, 'The words stand still, and the caret stays');
+            refuse('The backend is busy');
+            await until(() => host.querySelector('[role="alert"]')?.textContent === 'The backend is busy', 'It says why they did not go');
+            assert(box.value === 'Only on main' && !box.readOnly && document.activeElement === box, 'With the words and the caret there to go on');
+          }
+          finally { dispose(); }
+        }
+      }
+      finally { window.bridge = previous; }
+    }],
     ['posts an offered comment as the user left it, says why a post failed, or posts nothing', async () => {
       const fixture = createFixtureRoot();
       const answers: unknown[][] = [];

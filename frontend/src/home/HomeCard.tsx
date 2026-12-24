@@ -315,12 +315,12 @@ export function AnswerField({ value, label, placeholder, disabled = false, maxLe
 }) {
   return (
     <div className="answer-field">
-      <textarea {...(toAgent ? TO_AGENT : {})} className={className} rows={1} aria-label={label} placeholder={placeholder} value={value} disabled={disabled} maxLength={maxLength}
+      <textarea {...(toAgent ? TO_AGENT : {})} className={className} rows={1} aria-label={label} placeholder={placeholder} value={value} readOnly={disabled} maxLength={maxLength}
         onChange={event => onChange(event.target.value)}
         onKeyDown={event => {
           if (onEnter === undefined || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
-          onEnter();
+          if (!disabled) onEnter();
         }} />
     </div>
   );

@@ -56,7 +56,7 @@ export default function DraftCard({ item, created, onCreated, onOpen }: {
   // Once the work is made, its words are kept: a lock says why they no longer change.
   const locked = made && !busy;
   return (
-    <OfferForm label="New issue as an Epic" busy={busy} error={error} ready={title.trim() !== ''} save="Create issue" saving="Creating…" onSave={() => void create()}
+    <OfferForm label="New issue as an Epic" busy={busy} error={error} ready={title.trim() !== ''} save="Create issue" onSave={() => void create()}
       head={<div className="assistant-draft__head">
         <SourceIcon source="issue" />
         <span>New issue as an Epic</span>
@@ -71,11 +71,11 @@ export default function DraftCard({ item, created, onCreated, onOpen }: {
       actions={made && error !== null && <Button variant="ghost" size="sm" type="button" className="sh-button sh-button--ghost assistant-draft__open"
         onClick={() => onOpen(work)}>Open work item</Button>}>
       <span className="assistant-draft__field">
-        <input className="assistant-draft__title" aria-label="Issue title" value={title} maxLength={200} disabled={busy || made} onChange={event => setTitle(event.target.value)} />
+        <input className="assistant-draft__title" aria-label="Issue title" value={title} maxLength={200} readOnly={busy} disabled={locked} onChange={event => setTitle(event.target.value)} />
         {locked && <Lock className="assistant-draft__lock" size={12} aria-hidden="true" />}
       </span>
       <span className="assistant-draft__field">
-        <textarea className="assistant-draft__body" aria-label="Issue description" value={body} rows={4} disabled={busy || made} onChange={event => setBody(event.target.value)} />
+        <textarea className="assistant-draft__body" aria-label="Issue description" value={body} rows={4} readOnly={busy} disabled={locked} onChange={event => setBody(event.target.value)} />
         {locked && <Lock className="assistant-draft__lock" size={12} aria-hidden="true" />}
       </span>
     </OfferForm>
@@ -100,7 +100,7 @@ export function TaskDraftCard({ item, started, onStarted }: { item: AssistantIte
     onStarted();
   });
   return (
-    <OfferForm label="New task" busy={busy} error={error} ready={words.trim() !== ''} save="Start task" saving="Starting…" onSave={() => void start()}
+    <OfferForm label="New task" busy={busy} error={error} ready={words.trim() !== ''} save="Start task" onSave={() => void start()}
       head={<div className="assistant-draft__head">
         <Play size={14} aria-hidden="true" />
         <span>New task</span>
@@ -110,13 +110,13 @@ export function TaskDraftCard({ item, started, onStarted }: { item: AssistantIte
       note={<span className="assistant-draft__note">Only your words can ask for a push; the notes are context</span>}>
       <label className="assistant-draft__field">
         <span className="assistant-draft__caption">Your words</span>
-        <textarea {...TO_AGENT} className="assistant-draft__body assistant-draft__words" aria-label="Your words" value={words} rows={1} disabled={busy}
+        <textarea {...TO_AGENT} className="assistant-draft__body assistant-draft__words" aria-label="Your words" value={words} rows={1} readOnly={busy}
           onChange={event => setWords(event.target.value)} />
       </label>
       <FileChips files={sentFiles(item.files)} />
       <label className="assistant-draft__field">
         <span className="assistant-draft__caption">Notes for the task</span>
-        <textarea className="assistant-draft__body" aria-label="Notes for the task" value={notes} rows={6} maxLength={NOTES} disabled={busy}
+        <textarea className="assistant-draft__body" aria-label="Notes for the task" value={notes} rows={6} maxLength={NOTES} readOnly={busy}
           onChange={event => setNotes(event.target.value)} />
       </label>
     </OfferForm>

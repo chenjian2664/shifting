@@ -111,7 +111,6 @@
 }
 .answer-field > textarea::placeholder { color: var(--muted-foreground); }
 :root .answer-field > textarea:focus-visible { border-color: var(--ring); outline: none; box-shadow: 0 0 0 var(--field-focus-halo) color-mix(in oklab, var(--ring) 50%, transparent); }
-.answer-field > textarea:disabled { opacity: 0.5; }
 .answer-field > .own-answer.is-picked { border-color: var(--foreground); }
 
 /* Asks about one line of a card. */

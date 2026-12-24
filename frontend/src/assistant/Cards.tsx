@@ -414,12 +414,14 @@ export const Age = ({ at }: { at: string }) => <time className="assistant-age" d
 
 /** The label on the cards that are not news, such as a drafted issue or an offered rule. */
 /** The form an offer or a draft is answered in: its head, its fields with the last failure, a note, and the buttons. */
-export function OfferForm({ className = 'assistant-draft', label, head, children, note, actions, busy, error, ready, save, saving = 'Saving…', onSave, onNotNow }: {
+export function OfferForm({ className = 'assistant-draft', label, head, children, note, actions, busy, error, ready, save, onSave, onNotNow }: {
   className?: string; label: string; head: ReactNode; children: ReactNode; note: ReactNode; actions?: ReactNode;
-  busy: boolean; error: string | null; ready: boolean; save: string; saving?: string; onSave: () => void; onNotNow?: () => void;
+  busy: boolean; error: string | null; ready: boolean; save: string; onSave: () => void; onNotNow?: () => void;
 }) {
+  // Which of the two answers is on its way.
+  const [leaving, setLeaving] = useState(false);
   return (
-    <form className={className} aria-label={label} onSubmit={event => { event.preventDefault(); onSave(); }}>
+    <form className={className} aria-label={label} onSubmit={event => { event.preventDefault(); setLeaving(false); onSave(); }}>
       <span className="assistant-card__state">Proposal</span>
       {head}
       <div className="assistant-draft__fields">
@@ -430,12 +432,10 @@ export function OfferForm({ className = 'assistant-draft', label, head, children
         {note}
         <span className="assistant-spacer" />
         {actions}
-        {onNotNow && <Button variant="outline" size="sm" type="button" className="assistant-button" disabled={busy} onClick={onNotNow}>Not now</Button>}
+        {onNotNow && <Button variant="outline" size="sm" type="button" className="assistant-button" pending={busy && leaving} disabled={busy && !leaving}
+          onClick={() => { setLeaving(true); onNotNow(); }}>Not now</Button>}
         {/* Secondary: a conversation stacks offers, and only one filled action may share a screen. is-primary stays: ⌘↵ finds it. */}
-        <Button variant="secondary" size="sm" type="submit" className="assistant-button is-primary" aria-busy={busy} disabled={busy || !ready}>
-          {busy && <Spinner />}
-          {busy ? saving : save}
-        </Button>
+        <Button variant="secondary" size="sm" type="submit" className="assistant-button is-primary" pending={busy && !leaving} disabled={!ready || busy && leaving}>{save}</Button>
       </div>
     </form>
   );
@@ -649,13 +649,13 @@ function ViewConversation({ onOpen }: { onOpen: () => void }) {
  * Sends the answer picked on a question card, or the user's own words when they typed some. On Home, the one answer an agent proposes
  * goes ahead with it.
  */
-function SendAnswer({ own, single = false, anyway = false, disabled, onSend }: {
-  own: boolean; single?: boolean; anyway?: boolean; disabled: boolean; onSend: () => void;
+function SendAnswer({ own, single = false, anyway = false, pending, onSend }: {
+  own: boolean; single?: boolean; anyway?: boolean; pending: boolean; onSend: () => void;
 }) {
   const home = useHoldScope() !== null;
   const ahead = home && single && !own && !anyway;
   return <Button size="sm" type="button" className="assistant-button is-primary" title={home ? `${ahead ? 'Go ahead as it proposes' : 'Send your answer'} (⌘↵)` : undefined}
-    disabled={disabled} onClick={onSend}>
+    pending={home ? undefined : pending} onClick={onSend}>
     {ahead ? <Check size={14} aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}{ahead ? 'Go ahead' : anyway ? 'Send anyway' : home ? 'Send answer' : own ? 'Send your answer' : 'Send choice'}
   </Button>;
 }
@@ -887,7 +887,7 @@ export function ReplyBox({ taskId, inputRef, onSend, onCancel }: {
       }
     }} />}
     notice={error !== null && <div className="assistant-card__fail" role="alert">{error}</div>}>
-    <Button size="sm" type="button" className="assistant-button is-primary" disabled={text.trim() === '' || busy} onClick={send}><Send size={14} aria-hidden="true" />Send</Button>
+    <Button size="sm" type="button" className="assistant-button is-primary" pending={busy} disabled={text.trim() === ''} onClick={send}><Send size={14} aria-hidden="true" />Send</Button>
     <Button variant="ghost" size="sm" type="button" className="assistant-button" onClick={onCancel}>Cancel</Button>
   </ThinComposer>;
 }
@@ -1054,7 +1054,7 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
           event: { icon: CircleQuestionMark, actor: who, action: small ? 'needs your decision' : single === null ? `asked ${plural(questions.length, 'question')}` : 'asked a question', at: notice.occurredAt } }}
         subject={<NoticeSubject notice={notice} />} state={<StatePill text="Question" />} expiresAt={expiresAt}
         actions={<ActionRow start={<ViewConversation onOpen={onOpen} />}
-          end={single !== null && allow !== undefined && reply !== undefined && <SendAnswer own={own !== ''} single={single.options.length === 1} disabled={answering}
+          end={single !== null && allow !== undefined && reply !== undefined && <SendAnswer own={own !== ''} single={single.options.length === 1} pending={answering}
             onSend={() => send(reply)} />} />}>
         {single !== null && allow !== undefined
           ? <Choices options={single.options.map(option => ({ label: option.label, title: option.description || undefined }))} label={single.question}
@@ -1445,7 +1445,7 @@ function TaskNoticeCard({ notice, digest, onOpen, onClear }: NoticeCardProps) {
             <EyeOff size={14} aria-hidden="true" />Dismiss</button>
             : <Button variant="ghost" size="sm" type="button" className="assistant-button" title="Hide it without acting"
               onClick={() => { setSent(null); void act(DISMISS_WORDS, async () => onClear()); }}><EyeOff size={14} aria-hidden="true" />Dismiss</Button>}
-          end={(own !== '' || picked >= 0) && <SendAnswer own={own !== ''} single={options.length === 1} anyway={anyway} disabled={answering.busy}
+          end={(own !== '' || picked >= 0) && <SendAnswer own={own !== ''} single={options.length === 1} anyway={anyway} pending={answering.busy}
             onSend={() => send(own !== '' ? own : options[picked])} />} />}>
         {scope === null && drawers}
         {notice.check?.running === true && <div role="status" title="Its pull request changed after this was asked"><StatePill text="Checking what changed" tone="muted" spinning /></div>}
