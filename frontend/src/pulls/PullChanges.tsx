@@ -924,8 +924,8 @@ export function ReviewLineComposer({
         disabled={preview || submitting}
         onError={failure => onError(failure === null ? null : errorMessage(failure))} />}>
       {canReview ? <>
-        <Button variant="ghost" type="button" disabled={submitting} onClick={onCancel}>Cancel</Button>
-        {askAgent && <Button variant="ghost" type="button" disabled={!body.trim() || submitting || Boolean(askAgent.disabledReason)}
+        <Button variant="outline" type="button" disabled={submitting} onClick={onCancel}>Cancel</Button>
+        {askAgent && <Button variant="outline" type="button" disabled={!body.trim() || submitting || Boolean(askAgent.disabledReason)}
           title={askAgent.disabledReason ?? 'Ask the agent privately'} onClick={askAgent.onSend}><Bot aria-hidden="true" />Send to agent</Button>}
         <Button variant="outline" type="button" disabled={!body.trim() || submitting || reviewDisabledReason !== null} title={reviewDisabledReason ?? undefined}
           onClick={() => { void staging.run(async () => { await onAddPending(); }); }}>Add to review</Button>
