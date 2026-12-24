@@ -24,7 +24,7 @@ it('omits the update row entirely when current', () => {
 it('names the new version and its size, and explains that only the restart waits for work', () => {
   const row = markup({ status: 'available', version: '0.6.0', total: 580_000_000 });
   expect(row).toContain('aria-label="Update to v0.6.0"'); expect(row).toContain('580 MB');
-  expect(row).toContain('data-tip="Update to v0.6.0\n580 MB. Download now. Shifting waits for tasks and terminals before restarting."');
+  expect(row).toContain('title="Update to v0.6.0\n580 MB. Download now. Shifting waits for tasks and terminals before restarting."');
   expect(row).not.toContain('aria-disabled');
 });
 it.each(['confirming', 'downloading', 'restarting'] as const)('ignores repeat clicks while %s but stays reachable', status => {
@@ -57,6 +57,6 @@ it('offers a restart when a checked update is waiting', () => {
 it('makes update failures readable and retryable, with the reason in the tip', () => {
   const row = markup({ status: 'error', version: '0.6.0', message: 'The download stopped. Shifting is still running.' });
   expect(row).toContain('role="alert"'); expect(row).toContain('Retry v0.6.0'); expect(row).toContain('is-failed');
-  expect(row).toContain('data-tip="Update failed. Click to retry.\nThe download stopped. Shifting is still running."');
+  expect(row).toContain('title="Update failed. Click to retry.\nThe download stopped. Shifting is still running."');
   expect(row).not.toContain('aria-disabled');
 });

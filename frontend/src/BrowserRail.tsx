@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, EyeOff, Pencil, Pin, Plus, TriangleAlert, Volume2, VolumeX, X } from 'lucide-react';
 import { useRenameDraft } from './renameDraft';
 import type { InAppBrowserState, InAppBrowserTab } from './types';
@@ -93,7 +93,7 @@ function PageRow({ tab, space, active, expanded, dropBefore, onSelect, onPageMen
         : <>
           <button type="button" className="browser-rail__page" onClick={() => onSelect(tab.id)} onKeyDown={onKeyMove}
             onContextMenu={event => { event.preventDefault(); onPageMenu(tab.id); }}
-            title={`${label}\n${[space, host(tab.url), tab.pinned ? 'pinned' : null, tab.asleep ? 'sleeping' : null].filter(Boolean).join(' · ')}\nDrag or press ⌥↑ ⌥↓ to move`}
+            data-tip={expanded ? undefined : label} title={`${label}\n${[space, host(tab.url), tab.pinned ? 'pinned' : null, tab.asleep ? 'sleeping' : null].filter(Boolean).join(' · ')}\nDrag or press ⌥↑ ⌥↓ to move`}
             aria-label={`${label}${tab.pinned ? ' (pinned)' : ''}${tab.asleep ? ', sleeping' : ''}`}
             aria-current={active ? 'page' : undefined}>
             <PageIcon tab={tab} />
@@ -120,7 +120,7 @@ function LastUsed({ thing, expanded, onOpen }: { thing: UsedThing; expanded: boo
   const name = thing.kind === 'work' ? thing.row.title : thing.tab.name ?? (thing.tab.title || thing.tab.url);
   return (
     <div className="browser-rail__last">
-      <button type="button" className="browser-rail__page" onClick={onOpen} data-tip={`${name}\nUsed last · ⌃Tab`} aria-label={`Switch to ${name}`}>
+      <button type="button" className="browser-rail__page" onClick={onOpen} title={`${name}\nUsed last · ⌃Tab`} aria-label={`Switch to ${name}`}>
         {thing.kind === 'work' ? <span className="browser-rail__icon"><WorkIcon row={thing.row} quiet={false} /></span> : <PageIcon tab={thing.tab} />}
         {expanded && <span className="browser-rail__label">{name}</span>}
         <span className="browser-rail__swap"><ArrowLeftRight size={9} strokeWidth={3} aria-hidden="true" /></span>
@@ -132,39 +132,9 @@ function LastUsed({ thing, expanded, onOpen }: { thing: UsedThing; expanded: boo
 export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside, onGroupError, peek, onPeek, error, last, onOpenLast, places, tools, onNewPage, onClosePrivate, onSelect, onPageMenu, onClose, onRename, onMove, onMoveToGroup, onMute }: Props) {
   const [dragging, setDragging] = useState<string | null>(null);
   const expanded = peek;
-  const rail = useRef<HTMLDivElement>(null);
   const peekButton = useRef<HTMLButtonElement>(null);
   const closing = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(closing.current), []);
-  // Each icon's name, shown at once beside it. Native title tips come late and would double this one,
-  // so the column takes a title over the first time it is pointed at. An item that sets data-tip itself may add a second line.
-  const [tip, setTip] = useState<{ text: string; top: number; opened?: boolean } | null>(null);
-  const showTip = useCallback((target: EventTarget | null, opened = false) => {
-    const item = target instanceof Element ? target.closest<HTMLElement>('[title], [data-tip]') : null;
-    const rect = item?.getBoundingClientRect();
-    if (peek || item === null || !rect?.width || !rail.current?.contains(item) || item.closest('[popover]') !== null) {
-      setTip(null);
-      return;
-    }
-    if (item.title) {
-      item.dataset.tip = item.title.split('\n')[0];
-      item.removeAttribute('title');
-    }
-    setTip({ text: item.dataset.tip ?? '', top: rect.top + rect.height / 2, opened });
-  }, [peek]);
-  // An item can open its own tip for a while, as the update button does when it fails; pointing anywhere takes it over.
-  useEffect(() => {
-    const node = rail.current;
-    if (!node) return;
-    let timer: number | undefined;
-    const open = (event: Event) => {
-      showTip(event.target, true);
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setTip(current => current?.opened ? null : current), (event as CustomEvent<number>).detail);
-    };
-    node.addEventListener('rail-tip', open);
-    return () => { node.removeEventListener('rail-tip', open); window.clearTimeout(timer); };
-  }, [showTip]);
   const [folded, setFolded] = useState(readFolded);
   const fold = (spaceId: string) => setFolded(current => {
     const next = current.includes(spaceId) ? current.filter(id => id !== spaceId) : [...current, spaceId];
@@ -207,7 +177,7 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
       <PageRow key={tab.id} tab={tab} space={tab.private ? 'Private' : state.spaces.length < 2 ? null : state.spaces.find(space => space.id === tab.spaceId)?.name ?? null}
         active={state.activeTabId === tab.id} expanded={expanded}
         dropBefore={dragging !== null && drop?.before === tab.id}
-        onSelect={onSelect} onPageMenu={id => { setTip(null); onPageMenu(id); }} onClose={onClose}
+        onSelect={onSelect} onPageMenu={onPageMenu} onClose={onClose}
         onRename={onRename} onMute={onMute} onKeyMove={keyMove}
         drag={{
           onDragStart: event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', tab.url); setDragging(tab.id); },
@@ -239,93 +209,75 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
       </div>}
     </>;
   };
-  return <>
-    <div id="browser-rail" ref={rail} className={`browser-rail${peek ? ' is-expanded is-peek' : ''}`}
-      // Only keyboard focus names an icon: focus that came back to a clicked row, as it does when a page closes,
-      // would leave the name up with no pointer here to take it down.
-      onPointerOver={event => showTip(event.target)} onScroll={() => setTip(null)}
-      onFocus={event => { if (event.target.matches(':focus-visible')) showTip(event.target); }}
-      onPointerEnter={() => window.clearTimeout(closing.current)}
-      onPointerLeave={() => {
-        setTip(null);
-        if (peek) closing.current = window.setTimeout(() => onPeek(false), 200);
-      }}
-      onBlur={event => {
-        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-        setTip(current => current?.opened ? current : null);
-        if (peek) onPeek(false);
-      }}
-      onKeyDown={event => {
-        if (event.key !== 'Escape' || !peek) return;
-        event.preventDefault();
-        onPeek(false);
-        peekButton.current?.focus();
-      }}
-      // Picking a place or a page while popped out goes there and puts the column back.
-      onClickCapture={event => {
-        if (peek && (event.target as Element).closest('.app-sidebar__item:not([aria-expanded]), .browser-rail__page:not(.group-row .browser-rail__page), .browser-rail__new')) onPeek(false);
-      }}>
-      {places}
-      {/* After the click it leads somewhere else, so the hover name it showed goes. */}
-      {last && <LastUsed thing={last} expanded={expanded} onOpen={() => { setTip(null); onOpenLast(last); }} />}
-      <nav className="browser-rail__pages" aria-label="Web pages">
-        {groups.length > 0 && <>
-          <div className="browser-rail__group" role="group" aria-label="Groups">
-            {groups.map(group => <GroupRow key={group.space.id} group={group} active={activeGroup === group.space.id} expanded={expanded}
-              onOpen={() => onOpenGroup(group.space.id)} onBeside={() => onGroupBeside(group.space.id)} onError={onGroupError}
-              onDropPage={dragged?.url && !dragged.private ? () => { onMoveToGroup(dragged.id, group.space.id); finish(); } : undefined} />)}
-          </div>
-          <hr />
-        </>}
-        {state.spaces.length < 2 ? pages(shared, state.spaces[0]?.id ?? '', '') : state.spaces.map(space => {
-          const own = shared.filter(tab => tab.spaceId === space.id);
-          const open = !folded.includes(space.id);
-          return (
-            <section key={space.id} className="browser-rail__space" aria-label={`${space.name} space`}>
-              <div className="browser-rail__space-head">
-                <button type="button" className="browser-rail__space-fold" aria-expanded={open} onClick={() => fold(space.id)}
-                  title={`${open ? 'Fold' : 'Show'} ${space.name}: its pages share its sign-ins`}>
-                  {expanded && (open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />)}
-                  <SpaceTile space={space} spaces={state.spaces} />
-                  {expanded && <span className="browser-rail__space-name">{space.name}</span>}
-                  {expanded && own.length > 0 && <span className="browser-rail__space-count">{own.length}</span>}
-                </button>
-                {expanded && <button type="button" className="browser-rail__tool browser-rail__space-new" onClick={() => onNewPage(space.id)}
-                  title={`Open a new page in ${space.name}`} aria-label={`New page in ${space.name}`}><Plus size={14} /></button>}
-              </div>
-              {/* A folded space still shows the page you are on. */}
-              {pages(open ? own : own.filter(tab => tab.id === state.activeTabId), space.id, `${space.name}: `)}
-            </section>
-          );
-        })}
-        {privately.length > 0 && <section className="browser-rail__space browser-rail__private" aria-label="Private pages">
-          <div className="browser-rail__space-head">
-            <span className="browser-rail__space-fold" title="Private pages: their sign-ins and site data go when the last one closes">
-              <EyeOff size={14} aria-hidden="true" />
-              {expanded && <span className="browser-rail__space-name">Private</span>}
-              {expanded && <span className="browser-rail__space-count">{privately.length}</span>}
-            </span>
-            {expanded && <button type="button" className="browser-rail__tool browser-rail__space-new" onClick={onClosePrivate}
-              title="Close all private pages" aria-label="Close all private pages"><X size={14} /></button>}
-          </div>
-          <div className="browser-rail__group" role="group" aria-label="Private pages">{privately.map(tab => row(tab, privately))}</div>
-        </section>}
-        {expanded && shared.length === 0 && privately.length === 0 && groups.length === 0 && <p className="browser-rail__empty">Open a page, then pin it here.</p>}
-      </nav>
-      <button type="button" ref={peekButton} className="browser-rail__action browser-rail__peek" aria-label={peek ? 'Hide names' : 'Show names'} aria-expanded={peek}
-        onPointerEnter={() => onPeek(true)} onClick={() => onPeek(!peek)}>
-        {peek ? <ChevronsLeft size={16} aria-hidden="true" /> : <ChevronsRight size={16} aria-hidden="true" />}
-      </button>
-      <button type="button" className="browser-rail__action browser-rail__new"
-        onClick={() => onNewPage()} title="Open a new web page (⌘T)" aria-label="Open a new web page">
-        <span className="browser-rail__icon"><Plus size={12} aria-hidden="true" /></span>{expanded && <span>New page</span>}
-      </button>
-      {error && <div className="browser-rail__error" role="alert" title={error}><TriangleAlert size={16} />{expanded && <span>{error}</span>}</div>}
-      {tools}
-    </div>
-    {/* Beside the column, not in it: the work list is raised as high as the column while a web page is open. */}
-    {tip && !peek && <div className="browser-rail__tip" aria-hidden="true" style={{ top: tip.top }}>
-      {tip.text.split('\n').map((line, index) => index === 0 ? line : <div key={index} className="browser-rail__tip-more">{line}</div>)}
-    </div>}
-  </>;
+  return <div id="browser-rail" data-tips="beside" className={`browser-rail${peek ? ' is-expanded is-peek' : ''}`}
+    onPointerEnter={() => window.clearTimeout(closing.current)}
+    onPointerLeave={() => { if (peek) closing.current = window.setTimeout(() => onPeek(false), 200); }}
+    onBlur={event => { if (peek && !event.currentTarget.contains(event.relatedTarget as Node | null)) onPeek(false); }}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || !peek) return;
+      event.preventDefault();
+      onPeek(false);
+      peekButton.current?.focus();
+    }}
+    // Picking a place or a page while popped out goes there and puts the column back.
+    onClickCapture={event => {
+      if (peek && (event.target as Element).closest('.app-sidebar__item:not([aria-expanded]), .browser-rail__page:not(.group-row .browser-rail__page), .browser-rail__new')) onPeek(false);
+    }}>
+    {places}
+    {last && <LastUsed thing={last} expanded={expanded} onOpen={() => onOpenLast(last)} />}
+    <nav className="browser-rail__pages" aria-label="Web pages">
+      {groups.length > 0 && <>
+        <div className="browser-rail__group" role="group" aria-label="Groups">
+          {groups.map(group => <GroupRow key={group.space.id} group={group} active={activeGroup === group.space.id} expanded={expanded}
+            onOpen={() => onOpenGroup(group.space.id)} onBeside={() => onGroupBeside(group.space.id)} onError={onGroupError}
+            onDropPage={dragged?.url && !dragged.private ? () => { onMoveToGroup(dragged.id, group.space.id); finish(); } : undefined} />)}
+        </div>
+        <hr />
+      </>}
+      {state.spaces.length < 2 ? pages(shared, state.spaces[0]?.id ?? '', '') : state.spaces.map(space => {
+        const own = shared.filter(tab => tab.spaceId === space.id);
+        const open = !folded.includes(space.id);
+        return (
+          <section key={space.id} className="browser-rail__space" aria-label={`${space.name} space`}>
+            <div className="browser-rail__space-head">
+              <button type="button" className="browser-rail__space-fold" aria-expanded={open} onClick={() => fold(space.id)}
+                title={`${open ? 'Fold' : 'Show'} ${space.name}: its pages share its sign-ins`}>
+                {expanded && (open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />)}
+                <SpaceTile space={space} spaces={state.spaces} />
+                {expanded && <span className="browser-rail__space-name">{space.name}</span>}
+                {expanded && own.length > 0 && <span className="browser-rail__space-count">{own.length}</span>}
+              </button>
+              {expanded && <button type="button" className="browser-rail__tool browser-rail__space-new" onClick={() => onNewPage(space.id)}
+                title={`Open a new page in ${space.name}`} aria-label={`New page in ${space.name}`}><Plus size={14} /></button>}
+            </div>
+            {/* A folded space still shows the page you are on. */}
+            {pages(open ? own : own.filter(tab => tab.id === state.activeTabId), space.id, `${space.name}: `)}
+          </section>
+        );
+      })}
+      {privately.length > 0 && <section className="browser-rail__space browser-rail__private" aria-label="Private pages">
+        <div className="browser-rail__space-head">
+          <span className="browser-rail__space-fold" title="Private pages: their sign-ins and site data go when the last one closes">
+            <EyeOff size={14} aria-hidden="true" />
+            {expanded && <span className="browser-rail__space-name">Private</span>}
+            {expanded && <span className="browser-rail__space-count">{privately.length}</span>}
+          </span>
+          {expanded && <button type="button" className="browser-rail__tool browser-rail__space-new" onClick={onClosePrivate}
+            title="Close all private pages" aria-label="Close all private pages"><X size={14} /></button>}
+        </div>
+        <div className="browser-rail__group" role="group" aria-label="Private pages">{privately.map(tab => row(tab, privately))}</div>
+      </section>}
+      {expanded && shared.length === 0 && privately.length === 0 && groups.length === 0 && <p className="browser-rail__empty">Open a page, then pin it here.</p>}
+    </nav>
+    <button type="button" ref={peekButton} className="browser-rail__action browser-rail__peek" aria-label={peek ? 'Hide names' : 'Show names'} aria-expanded={peek}
+      onPointerEnter={() => onPeek(true)} onClick={() => onPeek(!peek)}>
+      {peek ? <ChevronsLeft size={16} aria-hidden="true" /> : <ChevronsRight size={16} aria-hidden="true" />}
+    </button>
+    <button type="button" className="browser-rail__action browser-rail__new"
+      onClick={() => onNewPage()} title="Open a new web page (⌘T)" aria-label="Open a new web page">
+      <span className="browser-rail__icon"><Plus size={12} aria-hidden="true" /></span>{expanded && <span>New page</span>}
+    </button>
+    {error && <div className="browser-rail__error" role="alert" title={error}><TriangleAlert size={16} />{expanded && <span>{error}</span>}</div>}
+    {tools}
+  </div>;
 }

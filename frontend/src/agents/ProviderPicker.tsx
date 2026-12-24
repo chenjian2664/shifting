@@ -110,9 +110,7 @@ export function ProviderPicker({ providers, selectedId, onSelect, onOpenSettings
                 >
                   <ProviderIcon id={provider.id} size={16} />
                   <span>{provider.label || laneLabel(provider.id)}</span>
-                  <StatusIcon className={`agt-provider-picker__status${available ? ' is-ok' : ' is-danger'}`} size={16} role="img" aria-label={status.label}>
-                    <title>{status.label}</title>
-                  </StatusIcon>
+                  <StatusIcon className={`agt-provider-picker__status${available ? ' is-ok' : ' is-danger'}`} size={16} role="img" aria-label={status.label} data-tip={status.label} />
                 </button>
                 {!available && (
                   <div className="agt-provider-picker__remedy">

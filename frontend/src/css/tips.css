@@ -1,0 +1,27 @@
+/* The words behind an icon, beside it for as long as the pointer or the keyboard is on it. Dark in both themes. */
+.slate-tip {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  max-width: 280px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: light-dark(var(--stage), color-mix(in oklab, var(--popover) 86%, var(--foreground)));
+  color: light-dark(var(--background), var(--foreground));
+  box-shadow: var(--shadow-md);
+  font: var(--font-size-sm)/16px var(--font-sans);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  pointer-events: none;
+  animation: appear var(--motion-fast);
+}
+
+/* One right after another is there at once. */
+.slate-tip.is-next { animation: none; }
+/* Its keys, and the lines under the first. */
+.slate-tip > * { color: color-mix(in oklab, currentColor 65%, transparent); }
+.slate-tip > span { margin-left: var(--space-1-5); }
+.slate-tip > div { white-space: pre-line; }

@@ -94,7 +94,6 @@ export default function YearInCodeHeatmap({ login }: { login: string }) {
         weeks={weeks}
         tone="github"
         total={data.totalContributions}
-        suppressTip={selected !== null}
         status={loadError && (
           <div className="home-heatmap__status">
             <span>Contribution refresh failed. Showing the last successful graph.</span>

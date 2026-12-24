@@ -411,11 +411,6 @@
 /* Popped out from its foot, the column floats over the page in its own colour with every name, under the window row, and moves nothing. */
 .browser-workspace .browser-rail.is-peek { top: var(--window-row-height); width: 220px; padding-top: var(--space-1); z-index: 1102; box-shadow: var(--shadow-lg); }
 .browser-rail__peek { color: var(--muted-foreground); }
-/* An icon's name, beside the column the moment it is pointed at. */
-.browser-rail__tip { position: fixed; left: calc(var(--browser-rail-width) + var(--space-1-5)); z-index: 1103; transform: translateY(-50%); padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm); background: var(--foreground); color: var(--background); box-shadow: var(--shadow-md);
-  font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; pointer-events: none; }
-.browser-rail__tip-more { max-width: 240px; white-space: normal; color: color-mix(in oklab, var(--background) 70%, transparent); }
 .browser-workspace.is-banded .browser-rail::after { top: 0; }
 
 /* Only the first row shares space with the fixed window controls and Assistant.

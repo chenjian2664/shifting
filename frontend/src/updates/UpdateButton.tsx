@@ -13,6 +13,7 @@
  */
 import { RotateCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { openTip } from '../tips';
 import type { AppUpdateState } from './contracts';
 
 export default function UpdateButton() {
@@ -37,7 +38,7 @@ type View = { mark: Mark; percent: number; label: string; meta?: string; tip: st
 
 const mb = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
 
-/** What the row shows: a short label in the pop-out, the sentence in the rail's tip, and one line for screen readers per phase. */
+/** What the row shows: a short label in the pop-out, the sentence in its tip, and one line for screen readers per phase. */
 function view(state: Exclude<AppUpdateState, { status: 'idle' }>): View {
   const v = `v${state.version}`;
   const percent = state.progress !== undefined && state.progress < 1 ? Math.floor(state.progress * 100) : null;
@@ -72,14 +73,14 @@ export function UpdateAction({ state, onClick }: { state: AppUpdateState; onClic
   useEffect(() => {
     // Explain why the expected restart hasn't happened even if the pointer has left the rail.
     if (state.status === 'error' || state.status === 'downloaded') {
-      button.current?.dispatchEvent(new CustomEvent('rail-tip', { bubbles: true, detail: 8000 }));
+      if (button.current !== null) openTip(button.current, 8000);
     }
   }, [state.status]);
   if (state.status === 'idle') return null;
   const row = view(state);
   // aria-disabled keeps a busy button reachable with Tab, so its name can be read with the percent in it.
   return <div className={`app-sidebar__update${row.tone ? ` is-${row.tone}` : ''}`}>
-    <button ref={button} type="button" className="app-sidebar__item" aria-label={row.name} data-tip={row.tip}
+    <button ref={button} type="button" className="app-sidebar__item" aria-label={row.name} title={row.tip}
       aria-disabled={row.busy || undefined} aria-busy={row.busy || undefined} onClick={row.busy ? undefined : onClick}>
       <UpdateGlyph mark={row.mark} percent={row.percent} />
       <span className="app-sidebar__label">{row.label}</span>

@@ -18,6 +18,7 @@ const PRELOAD = `
   contextBridge.exposeInMainWorld('pressKey', (...key) => ipcRenderer.invoke('test:key', ...key));
   contextBridge.exposeInMainWorld('reduceMotion', on => ipcRenderer.invoke('test:motion', on));
   contextBridge.exposeInMainWorld('movePointer', (x, y) => ipcRenderer.invoke('test:pointer', x, y));
+  contextBridge.exposeInMainWorld('pressPointer', () => ipcRenderer.invoke('test:press'));
   contextBridge.exposeInMainWorld('resizePage', width => ipcRenderer.invoke('test:size', width));
 `;
 const SETUP = `
@@ -25,7 +26,9 @@ const SETUP = `
   window.webContents.debugger.attach();
   // A hidden window has no focus of its own, and its page hears of none.
   window.webContents.once('dom-ready', () => window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }));
-  ipcMain.handle('test:pointer', async (event, x, y) => { event.sender.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y) }); await drawn(); });
+  let at = { x: 0, y: 0 };
+  ipcMain.handle('test:pointer', async (event, x, y) => { at = { x: Math.round(x), y: Math.round(y) }; event.sender.sendInputEvent({ type: 'mouseMove', ...at }); await drawn(); });
+  ipcMain.handle('test:press', async event => { for (const type of ['mouseDown', 'mouseUp']) event.sender.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 }); await drawn(); });
   ipcMain.handle('test:size', async (_event, width) => { window.setContentSize(width, 700); await untilWidth(width); });
   ipcMain.handle('test:motion', (_event, on) => window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] }));
   ipcMain.handle('test:key', async (event, keyCode, modifiers = []) => {
@@ -46,4 +49,9 @@ testBrowserScenarios([{
   expected: 8,
   timeout: 90_000,
   fixture: { prefix: 'shifting-toasts-', entry: 'src/fixtures/toastsBrowser.tsx', global: 'Toasts', styles: true, width: 1000, height: 700, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
+}, {
+  name: 'names what the pointer or the keyboard is on and leaves its title as it was',
+  expected: 9,
+  timeout: 90_000,
+  fixture: { prefix: 'shifting-tips-', entry: 'src/fixtures/tipsBrowser.tsx', global: 'Tips', styles: true, width: 900, height: 700, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
 }]);

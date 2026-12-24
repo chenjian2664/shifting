@@ -19,6 +19,7 @@ import type { BrowserGroup } from '../BrowserGroup';
 import { RailPlaces } from '../RailPlaces';
 import { ClientHostContext } from '../clientWindow';
 import Said from '../said';
+import { watchTips } from '../tips';
 import { BrowserSpacesCard } from '../settings/BrowserSpacesCard';
 import SlackPagesSettings from '../settings/SlackPagesSettings';
 import { DefaultBrowserCard } from '../settings/DefaultBrowserCard';
@@ -610,20 +611,19 @@ async function peekAndTips() {
   const over = (target: Element, from: Element = document.body) => target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, relatedTarget: from }));
   const out = (target: Element, to: Element) => target.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: to }));
   const rail = () => element('.browser-rail');
+  const stop = watchTips();
   try {
     const home = button('Home');
     over(home);
-    await settle();
-    const tip = element('.browser-rail__tip');
+    await until(() => document.querySelector('.slate-tip') !== null, 'Resting on an icon names it');
+    const tip = element('.slate-tip');
     assert(tip.textContent?.startsWith('Home') === true && tip.getBoundingClientRect().left > rail().getBoundingClientRect().right,
-      `Pointing at an icon shows its name beside the column at once: ${tip.textContent}`);
-    assert(!home.hasAttribute('title'), 'The slow native tip does not show as well');
+      `The name stands beside the column: ${tip.textContent}`);
     const tipTop = tip.getBoundingClientRect();
     const homeRect = home.getBoundingClientRect();
     assert(Math.abs((tipTop.top + tipTop.bottom) / 2 - (homeRect.top + homeRect.bottom) / 2) <= 1, 'The name lines up with its icon');
     over(button('Page a'), home);
-    await settle();
-    assert(element('.browser-rail__tip').textContent === 'Page a', 'A web page shows its name, not its whole tooltip');
+    assert(element('.slate-tip').textContent === 'Page a', 'The next one is named at once, a web page by its name alone');
 
     const action = button('Page action').getBoundingClientRect();
     // A real pointer sends out then over; React reads entering from the element being left.
@@ -631,8 +631,10 @@ async function peekAndTips() {
     await until(() => document.querySelector('.browser-rail.is-peek') !== null, 'Pointing at the column\'s foot pops its names out');
     assert(rail().getBoundingClientRect().width === 220 && getComputedStyle(element('.app-sidebar__label', home)).display !== 'none',
       'Popped out, the column shows every name');
-    assert(button('Page action').getBoundingClientRect().left === action.left && document.querySelector('.browser-rail__tip') === null,
-      'It floats over the page and moves nothing');
+    assert(button('Page action').getBoundingClientRect().left === action.left, 'It floats over the page and moves nothing');
+    over(button('Page a'), button('Hide names'));
+    await until(() => document.querySelector('.slate-tip')?.textContent?.startsWith('Page a') === true, 'A name that shows has a tip too');
+    assert(element('.slate-tip > div').textContent?.includes('to move') === true, `with what the name doesn't say: ${element('.slate-tip').textContent}`);
     out(rail(), button('Page action'));
     await until(() => document.querySelector('.browser-rail.is-peek') === null, 'Leaving it puts the column back');
 
@@ -646,31 +648,16 @@ async function peekAndTips() {
     button('Home').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await until(() => document.querySelector('.browser-rail.is-peek') === null && document.activeElement === button('Show names'), 'Escape puts it back');
 
-    button('Home').focus();
-    await settle();
-    assert(element('.browser-rail__tip').textContent?.startsWith('Home') === true, 'Keyboard focus names an icon');
-    button('Page action').focus();
-    await settle();
-    assert(document.querySelector('.browser-rail__tip') === null, 'Focus leaving the column takes the name down');
-    // As when a page closes and focus comes back to the row that was clicked: no keyboard, so no name.
-    button('Page a').focus({ focusVisible: false } as FocusOptions);
-    await settle();
-    assert(!button('Page a').matches(':focus-visible') && document.querySelector('.browser-rail__tip') === null,
-      'Focus coming back to a clicked row names nothing');
-
     flushSync(() => fixture.root.render(<Host update={{ status: 'downloaded', version: '0.6.0' }} />));
-    await until(() => document.querySelector('.browser-rail__tip')?.textContent?.startsWith('Restart to install v0.6.0') === true,
+    await until(() => document.querySelector('.slate-tip')?.textContent?.startsWith('Restart to install v0.6.0') === true,
       'A downloaded update offers an early restart');
-    assert(element('.browser-rail__tip-more').textContent?.includes('when tasks finish') === true, 'The tip explains why Shifting is waiting');
+    assert(element('.slate-tip > div').textContent?.includes('when tasks finish') === true, 'The tip explains why Shifting is waiting');
     flushSync(() => fixture.root.render(<Host update={{ status: 'error', version: '0.6.0', message: 'The download stopped. Shifting is still running.' }} />));
-    await until(() => document.querySelector('.browser-rail__tip')?.textContent?.startsWith('Update failed') === true,
+    await until(() => document.querySelector('.slate-tip')?.textContent?.startsWith('Update failed') === true,
       'A failed update opens its tip without being pointed at');
-    assert(element('.browser-rail__tip-more').textContent === 'The download stopped. Shifting is still running.', 'The tip\'s second line says why');
-    flushSync(() => button('Home').dispatchEvent(new CustomEvent('rail-tip', { bubbles: true, detail: 400 })));
-    assert(element('.browser-rail__tip').textContent?.startsWith('Home') === true, 'An item can open its own tip');
-    await until(() => document.querySelector('.browser-rail__tip') === null, 'A tip that opened by itself closes after its time');
+    assert(element('.slate-tip > div').textContent === 'The download stopped. Shifting is still running.', 'The tip\'s second line says why');
   }
-  finally { fixture.dispose(); }
+  finally { stop(); fixture.dispose(); }
 }
 
 async function cloudHost() {

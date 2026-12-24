@@ -706,35 +706,6 @@
   white-space: nowrap;
 }
 
-/* Instant React-driven tooltip — pinned at the cursor via clientX/Y
-   + position:fixed so it doesn't fight the SVG viewBox / fluid
-   width. Native <title> stays in place for screen-readers but the
-   browser's 1–2s delay before showing it makes scanning the year
-   feel sluggish; this paints on the first frame the cursor enters
-   a cell. */
-.home-heatmap__tip {
-  position: fixed;
-  z-index: 60;
-  pointer-events: none;
-  background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-1) var(--space-2);
-  font-size: var(--font-size-sm);
-  color: var(--foreground);
-  box-shadow: var(--shadow-md);
-  white-space: nowrap;
-}
-.home-heatmap__tip-count {
-  font-weight: 700;
-}
-.home-heatmap__tip-date {
-  display: block;
-  margin-top: var(--space-0-5);
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-}
-
 .home-heatmap__footer {
   display: flex;
   align-items: center;

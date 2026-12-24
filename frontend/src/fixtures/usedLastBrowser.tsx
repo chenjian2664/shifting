@@ -78,13 +78,15 @@ export async function run(): Promise<{ name: string }[]> {
       switcher()?.click(); await shows(expected, why);
     };
     webPages.open('docs'); await shows('recent · page 7 · docs', 'The web page opens again');
-    switcher()?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); await settle();
-    const tip = element('.browser-rail__tip'), { left, top } = tip.getBoundingClientRect();
+    switcher()?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    await until(() => document.querySelector('.slate-tip') !== null, 'It says where it leads');
+    const tip = element('.slate-tip'), { left, top } = tip.getBoundingClientRect();
     assert(tip.innerText === `${titles[7]}\nUsed last · ⌃Tab`, `Pointing at it names it: ${tip.innerText}`);
     tip.style.pointerEvents = 'auto';
     assert(tip.contains(document.elementFromPoint(left + 8, top + 8)), 'and the open work list does not cover the name');
+    switcher()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    assert(document.querySelector('.slate-tip') === null, 'The name goes with the press');
     await switches(titles[7], 'recent · page 7', 'The switch button goes from the web page to the work under it');
-    assert(document.querySelector('.browser-rail__tip') === null, 'The name goes with the click');
     await switches('docs', 'recent · page 7 · docs', 'and the same button comes back');
     webPages.open('wiki'); await shows('recent · page 7 · wiki', 'Another web page opens');
     await switches('docs', 'recent · page 7 · docs', 'It goes from one web page to the other');

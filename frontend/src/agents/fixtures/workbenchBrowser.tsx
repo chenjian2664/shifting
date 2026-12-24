@@ -372,7 +372,7 @@ export async function relatedPullRequestRoutes(): Promise<string> {
       button('Close #42', host).click(); await settle();
     }
     await settle();
-    assert(button('#7', host).getAttribute('aria-selected') === 'true' && host.querySelector('.work-head__number')?.textContent === ' #7',
+    assert(element('[role="tab"][aria-label="#7"]', host).ariaSelected === 'true' && host.querySelector('.work-head__number')?.textContent === ' #7',
       'Closing the last page shows the task\'s own pull request');
     (await headerChoice('Refresh', host)).click(); await settle();
     assert(ownRefreshes === 1 && refreshes.length === 3, 'The task\'s own header refreshes its own pull request');

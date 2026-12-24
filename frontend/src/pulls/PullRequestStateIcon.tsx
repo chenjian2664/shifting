@@ -35,9 +35,7 @@ export function PullRequestStateIcon({ pullRequest, size, className }: {
   const Icon = state === 'merged' ? GitMerge : state === 'closed' ? GitPullRequestClosed : state === 'draft' ? GitPullRequestDraft : GitPullRequest;
   const label = state === null ? 'Pull request status unknown' : state === 'queued' ? 'In merge queue'
     : `${state[0].toUpperCase()}${state.slice(1)} pull request`;
-  return <Icon className={['agt-pr-icon', state === null ? null : `is-${state}`, className].filter(Boolean).join(' ')} size={size} role="img" aria-label={label}>
-    <title>{label}</title>
-  </Icon>;
+  return <Icon className={['agt-pr-icon', state === null ? null : `is-${state}`, className].filter(Boolean).join(' ')} size={size} role="img" aria-label={label} data-tip={label} />;
 }
 
 /** A pull request's stored row alone, kept current as syncs and attention updates land; it never asks GitHub. No number reads nothing. */
