@@ -13,9 +13,12 @@
  */
 package io.github.shiftinglabs.shifting.remote.protocol;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
 
 import java.security.interfaces.ECPublicKey;
+import java.util.Optional;
 import java.util.UUID;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -24,9 +27,10 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * A device let into an account, signed by the device that approved it: the account's first device, the device, its name and
- * pairing key, and when. Every device checks each entry's signature back to the account's first device, so the server keeps
- * the list but can't add to it.
+ * pairing key, and when; {@code kind} only for a task host, which others may run. Every device checks each entry's signature back to the
+ * account's first device, so the server keeps the list but can't add to it.
  */
+@JsonInclude(JsonInclude.Include.NON_ABSENT)
 public record AccountEntry(
         int version,
         @JsonProperty("rootID") UUID rootId,
@@ -34,7 +38,8 @@ public record AccountEntry(
         String name,
         byte[] publicKey,
         @JsonProperty("approvedBy") UUID approvedBy,
-        long approvedAt)
+        long approvedAt,
+        Optional<Account.Device.Kind> kind)
 {
     public static final String PURPOSE = "accountEntry";
 
@@ -48,6 +53,7 @@ public record AccountEntry(
         requireNonNull(approvedBy, "approvedBy is null");
         checkArgument(!approvedBy.equals(deviceId), "A device can't approve itself");
         checkArgument(approvedAt >= 0, "Invalid approval time");
+        checkArgument(kind.orElse(Account.Device.Kind.HOST) == Account.Device.Kind.HOST, "Only a task host's entry says what it is");
     }
 
     public static AccountEntry open(SignedPayload signed, ECPublicKey approverKey)

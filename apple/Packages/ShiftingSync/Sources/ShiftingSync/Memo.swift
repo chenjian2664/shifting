@@ -89,6 +89,8 @@ public struct MemoRing: Codable, Equatable, Sendable {
     let root: UUID
     /// When it was let in; nil for a phone paired with this computer, which alone answers for it.
     var since: Int64?
+    /// Which device let it in; nil for the account's first one, and where that isn't known.
+    var by: UUID?
     /// How many keys it said it has.
     var has = 0
     var isOut = false
@@ -120,12 +122,27 @@ public struct MemoRing: Codable, Equatable, Sendable {
     devices.filter { $0.root == root && $0.isOut }.map { Out(id: $0.id, since: $0.since ?? 0) }
   }
 
-  /// Follows an account's list: its computers, by when each was let in; the phones paired with this one, nil when that isn't known; and who
-  /// was taken off. The server names the Cloud hosts, and can't take that back later.
-  public mutating func follow(computers: [UUID: (since: Int64, isHost: Bool)], phones: Set<UUID>?, gone: Set<UUID>, in root: UUID, now: Int64) {
+  /// The account's computers that may have the keys, as this device knows them.
+  public func known(in root: UUID) -> [UUID] {
+    devices.filter { $0.root == root && !$0.isOut && $0.since != nil }.map(\.id)
+  }
+
+  /// What the device that let this one in told it, before it takes anyone else for one of the account.
+  public mutating func start(out: [UUID], known: [UUID], in root: UUID, now: Int64) {
+    for id in out {
+      addOut(id, since: now, in: root)
+    }
+    for id in known where index(of: id, in: root) == nil {
+      devices.append(Device(id: id, root: root, since: 0))
+    }
+  }
+
+  /// Follows an account's list: its computers, by when each was let in and by whom; the phones paired with this one, nil when that isn't
+  /// known; and who was taken off. The server names the Cloud hosts, and can't take that back later.
+  public mutating func follow(computers: [UUID: (since: Int64, isHost: Bool, by: UUID?)], phones: Set<UUID>?, gone: Set<UUID>, in root: UUID, now: Int64) {
     let before = readers(in: root)
     for (id, standing) in computers {
-      letIn(id, since: standing.since, isHost: standing.isHost, in: root)
+      letIn(id, since: standing.since, isHost: standing.isHost, by: standing.by, in: root)
     }
     for index in devices.indices where devices[index].root == root && devices[index].since != nil && computers[devices[index].id] == nil {
       devices[index].isOut = true
@@ -135,10 +152,9 @@ public struct MemoRing: Codable, Equatable, Sendable {
       devices += phones.subtracting(readers(in: root)).map { Device(id: $0, root: root) }
     }
     var lost = !before.isSubset(of: readers(in: root))
-    for id in gone where index(of: id, in: root) == nil {
+    for id in gone where addOut(id, since: now, in: root) {
       // Another computer's phone had the keys through that one.
       lost = lost || !before.isEmpty
-      devices.append(Device(id: id, root: root, since: now, isOut: true))
     }
     if lost {
       startRound()
@@ -146,15 +162,16 @@ public struct MemoRing: Codable, Equatable, Sendable {
   }
 
   /// A computer was let into the account then. One that was out may have the keys again, unless it was let in no later than what's known.
-  public mutating func letIn(_ id: UUID, since: Int64, isHost: Bool, in root: UUID) {
+  public mutating func letIn(_ id: UUID, since: Int64, isHost: Bool, by: UUID? = nil, in root: UUID) {
     guard let index = index(of: id, in: root) else {
-      devices.append(Device(id: id, root: root, since: since, isOut: isHost))
+      devices.append(Device(id: id, root: root, since: since, by: by, isOut: isHost))
       return
     }
     if since > devices[index].since ?? 0 {
-      devices[index] = Device(id: id, root: root, since: since, has: devices[index].isOut ? 0 : devices[index].has, isOut: isHost)
-    } else if isHost {
-      devices[index].isOut = true
+      devices[index] = Device(id: id, root: root, since: since, by: by, has: devices[index].isOut ? 0 : devices[index].has, isOut: isHost)
+    } else {
+      devices[index].by = devices[index].by ?? by
+      devices[index].isOut = devices[index].isOut || isHost
     }
   }
 
@@ -170,6 +187,7 @@ public struct MemoRing: Codable, Equatable, Sendable {
     // A round comes after the one before: one far ahead isn't any, and would leave none to come after it.
     guard word.keys.allSatisfy({ $0.round <= keys[0].round + Self.farAhead }) else { return }
     let before = readers(in: root)
+    let outBefore = Set(devices.filter { $0.root == root && $0.isOut }.map(\.id))
     let all = keys + word.keys.filter { given in !keys.contains { $0.key == given.key } }
     keys = all.enumerated().sorted { ($1.element.round, $0.offset) < ($0.element.round, $1.offset) }.map(\.element)
     for one in word.out where one.id != word.to {
@@ -180,7 +198,20 @@ public struct MemoRing: Codable, Equatable, Sendable {
           devices[index].isOut = true
         }
       } else {
-        devices.append(Device(id: one.id, root: root, since: since, isOut: true))
+        addOut(one.id, since: since, in: root)
+      }
+    }
+    // One that was taken off can still sign, for someone else too, and the server can show that: whom it let in counts only if the one that
+    // knew first that it's out knows them.
+    if let known = word.known.map(Set.init) {
+      var lost = Set(devices.filter { $0.root == root && $0.isOut }.map(\.id)).subtracting(outBefore)
+      while !lost.isEmpty {
+        let theirs = devices.indices.filter { index in
+          let one = devices[index]
+          return one.root == root && !one.isOut && one.id != word.from && one.by.map(lost.contains) == true && !known.contains(one.id)
+        }
+        theirs.forEach { devices[$0].isOut = true }
+        lost = Set(theirs.map { devices[$0].id })
       }
     }
     if let index = index(of: word.from, in: root) {
@@ -192,6 +223,15 @@ public struct MemoRing: Codable, Equatable, Sendable {
   }
 
   private static let farAhead = 1_000_000
+  /// Whoever has one of the devices could sign that so many were taken off that the ring no longer fits where it's kept.
+  static let mostOut = 128
+
+  /// False for one that's known already, and once there are so many.
+  @discardableResult private mutating func addOut(_ id: UUID, since: Int64, in root: UUID) -> Bool {
+    guard index(of: id, in: root) == nil, devices.count(where: \.isOut) < Self.mostOut else { return false }
+    devices.append(Device(id: id, root: root, since: since, isOut: true))
+    return true
+  }
 
   private mutating func startRound() {
     keys.insert(Key(key: Memo.newKey(), round: keys[0].round + 1), at: 0)
@@ -206,20 +246,22 @@ public struct MemoRing: Codable, Equatable, Sendable {
   }
 }
 
-/// What a device tells another of its person's about their memo: the keys it knows, and who may have none.
+/// What a device tells another of its person's about their memo: the keys it knows, who may have none, and then which computers may.
 public struct MemoKeys: Codable, Equatable, Sendable {
   public let version: Int
   public let from: UUID
   public let to: UUID
   public let keys: [MemoRing.Key]
   public let out: [MemoRing.Out]
+  public let known: [UUID]?
 
-  public init(from: UUID, to: UUID, keys: [MemoRing.Key], out: [MemoRing.Out] = []) {
+  public init(from: UUID, to: UUID, keys: [MemoRing.Key], out: [MemoRing.Out] = [], known: [UUID] = []) {
     version = 1
     self.from = from
     self.to = to
     self.keys = keys
     self.out = out
+    self.known = out.isEmpty ? nil : known
   }
 
   public func signed(by device: DeviceIdentity) throws -> SignedPayload {
@@ -262,7 +304,12 @@ public final class MemoKeeper: @unchecked Sendable {
 
   /// The ring in `stored`, or a new one, saved before anything is sealed with it. What doesn't read is an error, never a reason for a new one.
   static func load(_ stored: Data?, save: @escaping @Sendable (Data) throws -> Void) throws -> MemoKeeper {
-    let keep: @Sendable (MemoRing) throws -> Void = { try save(PairingCodec.encode($0)) }
+    let keep: @Sendable (MemoRing) throws -> Void = { ring in
+      let data = try PairingCodec.encode(ring)
+      // Nothing that couldn't be read back.
+      guard data.count <= SignedPayload.maximumPayloadBytes else { throw PairingError.invalidData }
+      try save(data)
+    }
     if let stored {
       let ring = try PairingCodec.decode(MemoRing.self, from: stored, maximumBytes: SignedPayload.maximumPayloadBytes)
       guard !ring.keys.isEmpty, ring.keys.allSatisfy({ $0.key.count == 32 }) else { throw PairingError.keychainUnavailable }

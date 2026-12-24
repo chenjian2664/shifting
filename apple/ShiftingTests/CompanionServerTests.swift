@@ -251,7 +251,7 @@ struct CompanionServerTests {
     // It names this phone as it paired, for the asking device to show beside the digits.
     try await eventually { starts() == 1 }
     // Until its digits are in and its own person says they match, nothing to approve.
-    #expect(companion.asking.first?.confirmed == false && companion.asking.first.map(companion.approve) == false)
+    #expect(companion.asking.first?.confirmed == false && companion.asking.first.map { companion.approve($0, digits: "000000") } == false)
     // Travel Mac was away and heard nothing of it, so the phone starts over, for as long as there are no digits.
     try await eventually { starts() == 2 }
     companion.stop()

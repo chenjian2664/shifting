@@ -405,9 +405,9 @@ final class CompanionServer {
     }
   }
 
-  /// Lets a device asking to join in, once its person said the digits match; false when it can't be now.
-  func approve(_ device: Asking) -> Bool {
-    links[device.server]?.approve(device.id) ?? false
+  /// Lets a device asking to join in, with the digits its screen shows; false for any others, and when it can't be now.
+  func approve(_ device: Asking, digits: String) -> Bool {
+    links[device.server]?.approve(device.id, digits: digits) ?? false
   }
 
   func decline(_ device: Asking) -> Bool {
@@ -417,11 +417,10 @@ final class CompanionServer {
   /// A host's grant, taken only when the host is in the account's list, checked back to the first device a paired Mac names, and
   /// the grant is this host's for this phone.
   private func granted(_ key: String, host: UUID, signed: SignedPayload) {
-    guard let link = links[key], let phone = started?.phone, let root = link.currentRoot, let account = link.currentAccount,
-          let address = addresses[key] else { return }
+    guard let link = links[key], let phone = started?.phone, let root = link.currentRoot, let address = addresses[key] else { return }
     let now = Int64(clock().timeIntervalSince1970 * 1000)
-    guard let member = AccountList.verify(rootID: root.id, rootKey: root.publicKey, entries: account.entries, now: now)[host],
-          member.kind == .mac, let hostIdentity = try? DevicePublicIdentity(id: host, publicKey: member.publicKey),
+    guard let member = link.currentMembers[host], member.kind != .phone,
+          let hostIdentity = try? DevicePublicIdentity(id: host, publicKey: member.publicKey),
           let grant = try? signed.verifiedGrant(mac: hostIdentity, phone: phone.publicIdentity, accountScope: PairingAccount.scope(hostID: host), now: now)
     else { return }
     onHostGrant?(grant, ServerAddress(macID: host, host: address.host, pin: address.pin, root: root, issuedAt: now, expiresAt: grant.expiresAt))

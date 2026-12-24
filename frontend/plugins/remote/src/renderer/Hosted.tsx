@@ -120,8 +120,8 @@ export function WaitingCard({ service, page, status, busy, onCancel, onConfirm, 
       ? <SettingsRow title={`Approve this Mac on ${devices === undefined || devices.length === 0 ? 'one of your devices' : listed(devices, 'disjunction')}`}
         subtitle={`On a Mac, open Settings → ${page}. On an iPhone, open Shifting. This page moves on by itself.`} />
       : comparisons.length > 1 ? <SeveralDigits comparisons={comparisons} busy={busy} onConfirm={onConfirm} />
-        : <SettingsRow title={one.confirmed ? `Now choose Approve on ${one.name}` : `Does ${one.name} show the same digits?`}
-          subtitle={one.confirmed ? 'This page moves on by itself.' : 'If it does, choose They match here, then Approve there.'}>
+        : <SettingsRow title={one.confirmed ? `Now type these digits on ${one.name}` : `Does ${one.name} show the same digits?`}
+          subtitle={one.confirmed ? 'This page moves on by itself.' : 'If it does, choose They match here, then type them there.'}>
           <output aria-label="Request code" className="remote-code">{spaced(one.digits)}</output>
           {!one.confirmed && <Primary disabled={busy} onClick={() => onConfirm(one.digits)}>They match</Primary>}
         </SettingsRow>}

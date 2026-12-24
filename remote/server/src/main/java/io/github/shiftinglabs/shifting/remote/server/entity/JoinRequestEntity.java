@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.remote.server.entity;
 
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Request;
+import io.github.shiftinglabs.shifting.remote.protocol.SignedPayload;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -86,6 +87,15 @@ public class JoinRequestEntity
     @Column(name = "declined_by")
     private String declinedBy;
 
+    /** What the device that removed it signed; null when an admin removed it, or a device that signs none. */
+    @Getter(AccessLevel.NONE)
+    @Column(name = "removal_payload")
+    private byte[] removalPayload;
+
+    @Getter(AccessLevel.NONE)
+    @Column(name = "removal_signature")
+    private byte[] removalSignature;
+
     protected JoinRequestEntity() {}
 
     private JoinRequestEntity(UUID deviceId, byte[] publicKey, String email, String name, Account.Device.Kind kind, long askedAt, long expiresAt, Request.State state,
@@ -110,15 +120,23 @@ public class JoinRequestEntity
     }
 
     /** What a removed Mac or host hears when it comes back. */
-    public static JoinRequestEntity removed(MacEntity mac, String email, long now)
+    public static JoinRequestEntity removed(MacEntity mac, String email, long now, Optional<SignedPayload> signed)
     {
-        return removed(UUID.fromString(mac.getId()), mac.getPublicKey(), email, mac.getName(), mac.getKind(), now);
+        return removed(UUID.fromString(mac.getId()), mac.getPublicKey(), email, mac.getName(), mac.getKind(), now, signed);
     }
 
     /** A device removed from the account with this email: a Mac or host hears so when it comes back, and a phone's Macs stop noting it. */
-    public static JoinRequestEntity removed(UUID deviceId, byte[] publicKey, String email, String name, Account.Device.Kind kind, long now)
+    public static JoinRequestEntity removed(UUID deviceId, byte[] publicKey, String email, String name, Account.Device.Kind kind, long now, Optional<SignedPayload> signed)
     {
-        return new JoinRequestEntity(deviceId, publicKey, email, name, kind, now, now, Request.State.REMOVED, Optional.empty(), Optional.empty());
+        JoinRequestEntity removed = new JoinRequestEntity(deviceId, publicKey, email, name, kind, now, now, Request.State.REMOVED, Optional.empty(), Optional.empty());
+        removed.removalPayload = signed.map(SignedPayload::payload).orElse(null);
+        removed.removalSignature = signed.map(SignedPayload::signature).orElse(null);
+        return removed;
+    }
+
+    public Optional<SignedPayload> getRemoval()
+    {
+        return Optional.ofNullable(removalPayload).map(payload -> new SignedPayload(payload, removalSignature));
     }
 
     /** Where it asked from, when the server sits behind its proxy. */

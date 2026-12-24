@@ -412,10 +412,16 @@ private func said(of phone: UUID, on socket: FakeSocket, by mac: DeviceIdentity)
   try await eventually { sockets.all.count == 1 }
   let socket = sockets.all[0]
   try socket.deliver(.challenge(nonce: nonce))
-  try socket.deliver(.welcome(protocolVersion: 1, features: [], run: UUID(), keys: [], peers: [], admin: false))
-  func account(removedAt: [Int64]?) -> ServerFrame {
-    .account(ServerAccount(email: "jane@example.com", admin: false, rootID: mac.id, waiting: [], devices: [], entries: [], removed: [stranger, phone.id],
-                           removedAt: removedAt))
+  try socket.deliver(.welcome(protocolVersion: 1, features: ["removals"], run: UUID(), keys: [], peers: [], admin: false))
+  let travel = DeviceIdentity()
+  let entry = try AccountEntry(rootID: mac.id, deviceID: travel.id, name: "Travel Mac", publicKey: travel.publicIdentity.publicKey, approvedBy: mac.id, approvedAt: 1)
+    .signed(by: mac)
+  func removal(by remover: DeviceIdentity, as id: UUID? = nil, of root: UUID? = nil, at: Int64) throws -> SignedPayload {
+    try AccountRemoval(rootID: root ?? mac.id, deviceID: phone.id, removedBy: id ?? remover.id, removedAt: at).signed(by: remover)
+  }
+  func account(removedAt: [Int64]?, _ removals: [SignedPayload] = []) -> ServerFrame {
+    .account(ServerAccount(email: "jane@example.com", admin: false, rootID: mac.id, waiting: [], devices: [], entries: [entry], removed: [stranger, phone.id],
+                           removedAt: removedAt, removals: removals))
   }
   // A server that doesn't say when can't tell an old removal from one before this pairing.
   try socket.deliver(account(removedAt: nil))
@@ -424,15 +430,90 @@ private func said(of phone: UUID, on socket: FakeSocket, by mac: DeviceIdentity)
   let before = turns.count
 
   try socket.deliver(account(removedAt: [5, 1000]))
-  try await eventually { link.removedPhones == [HelperRemovedPhone(phoneID: phone.id, removedAt: 1000)] }
+  try await eventually { link.removedPhones == [HelperRemovedPhone(phoneID: phone.id, removedAt: 1000, signed: false)] }
   #expect(turns.count > before)
+  // Whoever runs the server can make up a removal, but not one that a computer of the account signed.
+  let made = DeviceIdentity()
+  try socket.deliver(account(removedAt: [5, 1001], [removal(by: made, at: 1500), removal(by: made, as: travel.id, at: 1500), removal(by: travel, of: UUID(), at: 1500)]))
+  try await eventually { link.removedPhones == [HelperRemovedPhone(phoneID: phone.id, removedAt: 1001, signed: false)] }
+  try socket.deliver(account(removedAt: [5, 1000], [removal(by: travel, at: 900)]))
+  try await eventually { link.removedPhones == [HelperRemovedPhone(phoneID: phone.id, removedAt: 900, signed: true)] }
   #expect(!link.readmit(stranger))
   #expect(link.readmit(phone.id))
   try await eventually { (try? said(of: phone.id, on: socket, by: mac)) == ["member", "revoke", "member"] }
   #expect(link.removedPhones == [])
   // Taken off once more, it's said once more.
   try socket.deliver(account(removedAt: [5, 2000]))
-  try await eventually { link.removedPhones == [HelperRemovedPhone(phoneID: phone.id, removedAt: 2000)] }
+  try await eventually { link.removedPhones == [HelperRemovedPhone(phoneID: phone.id, removedAt: 2000, signed: false)] }
+  // One from a clock that's ahead counts from now, so pairing again still comes after it.
+  try socket.deliver(account(removedAt: [5, 2000], [removal(by: travel, at: .max)]))
+  try await eventually { link.removedPhones.first?.signed == true }
+  let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+  #expect(try abs(#require(link.removedPhones.first).removedAt - now) < 60000)
+}
+
+/// The Mac where a phone is taken off ends its own pairing with it right then, whatever the server says or keeps to itself, and signs that
+/// for the others.
+@Test func takingAPhoneOffCountsHereAtOnce() async throws {
+  let mac = DeviceIdentity(), phone = DeviceIdentity()
+  let sockets = Sockets()
+  let turns = Hints()
+  let link = try ServerLink(host: host, identity: mac, isMac: true, sealing: [SealingKeyPair(key: .init(), createdAt: .now)],
+                            root: .init(id: mac.id, publicKey: mac.publicIdentity.publicKey), socket: { sockets.make($0, $1) }, onInput: { turns.add() })
+  try link.trust([.init(id: phone.id, name: "iPhone", publicKey: phone.publicIdentity.publicKey, grants: [UUID()], expiresAt: Int64.max)])
+  link.start()
+  for (run, features) in [["removals"], []].enumerated() {
+    try await eventually { sockets.all.count == run + 1 }
+    let socket = sockets.all[run]
+    try socket.deliver(.challenge(nonce: nonce))
+    try socket.deliver(.welcome(protocolVersion: 1, features: features, run: UUID(), keys: [], peers: [], admin: false))
+    try await eventually { link.currentState == .connected(admin: false) }
+    let before = turns.count
+    #expect(link.decide(phone.id, .remove) && turns.count > before)
+    #expect(link.removedPhones.map(\.phoneID) == [phone.id] && link.removedPhones.first?.signed == true)
+    try await eventually { socket.sent.contains {
+      if case .decide = $0 {
+        true
+      } else {
+        false
+      }
+    } }
+    guard case let .decide(phone.id, .remove, signed)? = socket.sent.last(where: {
+      if case .decide = $0 {
+        true
+      } else {
+        false
+      }
+    }) else { throw PairingError.invalidData }
+    // A server that doesn't keep the signed word would refuse it.
+    #expect((signed != nil) == !features.isEmpty)
+    if let signed {
+      let key = try mac.publicIdentity.publicKey
+      let members = AccountList.verify(rootID: mac.id, rootKey: key, entries: [], now: 1)
+      #expect(AccountRemoval.open(signed, rootID: mac.id, members: members)?.deviceID == phone.id)
+    }
+    // Paired again, it's let back in once.
+    #expect(link.readmit(phone.id) && link.removedPhones.isEmpty)
+    socket.end(code: 1006)
+    link.retryNow()
+  }
+}
+
+/// A Mac that another device let in knows its account's first device, and the server can't make it take itself for that.
+@Test func theServerCantTellAMacThatItsTheFirstOne() async throws {
+  let studio = DeviceIdentity(), travel = DeviceIdentity()
+  let root = try ServerLink.Root(id: studio.id, publicKey: studio.publicIdentity.publicKey)
+  for (known, rootID, expected) in [(root, travel.id, root.id), (nil, studio.id, nil), (nil, travel.id, travel.id)] {
+    let sockets = Sockets()
+    let link = ServerLink(host: host, identity: travel, isMac: true, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], root: known, socket: { sockets.make($0, $1) })
+    link.start()
+    try await eventually { sockets.all.count == 1 }
+    try sockets.all[0].deliver(.challenge(nonce: nonce))
+    try sockets.all[0].deliver(.welcome(protocolVersion: 1, features: [], run: UUID(), keys: [], peers: [], admin: false))
+    try sockets.all[0].deliver(.account(ServerAccount(email: "jane@example.com", admin: false, rootID: rootID, waiting: [], devices: [], entries: [], removed: [])))
+    try await eventually { link.currentAccount != nil }
+    #expect(link.currentRoot?.id == expected)
+  }
 }
 
 @Test func aKeyNoteSignedByAnotherDeviceIsIgnoredAndARefusalIsFinal() async throws {
@@ -689,7 +770,7 @@ private func exchanges(_ socket: FakeSocket) -> [Data] {
   let travel = DeviceIdentity()
   let travelKey = try travel.publicIdentity.publicKey
   let travelSockets = Sockets()
-  let asker = ServerLink(host: host, identity: travel, isMac: true, sealing: [SealingKeyPair(key: .init(), createdAt: .now)],
+  let asker = ServerLink(host: host, kind: kind, identity: travel, isMac: true, sealing: [SealingKeyPair(key: .init(), createdAt: .now)],
                          join: .ask(email: "admin@example.com", name: "Travel Mac", again: true), socket: { travelSockets.make($0, $1) })
   asker.start()
   try await eventually { travelSockets.all.count == 1 }
@@ -704,7 +785,7 @@ private func exchanges(_ socket: FakeSocket) -> [Data] {
   try studioSocket.deliver(.account(account))
   try await eventually { approver.currentAccount == account }
   #expect(approver.currentRoot?.id == studio.id)
-  #expect(!approver.approve(travel.id) && approver.compare(travel.id))
+  #expect(!approver.approve(travel.id, digits: "000000") && approver.compare(travel.id))
 
   // The server's part: each step goes to the other side, named by who sent it.
   func pass(_ step: Int, from sender: FakeSocket, _ senderID: UUID, to receiver: FakeSocket) async throws {
@@ -725,7 +806,7 @@ private func exchanges(_ socket: FakeSocket) -> [Data] {
   #expect(shown.digits == approver.compared(travel.id)?.digits && shown.digits.count == 6 && shown.name == "Studio Mac" && !shown.confirmed)
 
   // Before the asker's person says the digits match, the approver can't approve, and the asker takes no account's word.
-  #expect(!approver.approve(travel.id))
+  #expect(!approver.approve(travel.id, digits: shown.digits))
   let early = try AccountRoot(rootID: studio.id, publicKey: studioKey, deviceID: travel.id).signed(by: studio)
   try travelSocket.deliver(.exchange(deviceID: studio.id, document: ApprovalStep.approved(early).document()))
   try await Task.sleep(for: .milliseconds(100))
@@ -735,7 +816,9 @@ private func exchanges(_ socket: FakeSocket) -> [Data] {
   try await pass(2, from: travelSocket, travel.id, to: studioSocket)
   try await eventually { approver.compared(travel.id)?.confirmed == true }
 
-  #expect(approver.approve(travel.id))
+  // The digits its person reads there let it in, and no others.
+  #expect(!approver.approve(travel.id, digits: shown.digits == "000000" ? "111111" : "000000"))
+  #expect(approver.approve(travel.id, digits: shown.digits))
   // Whatever the server calls it next, its person let in a Cloud host.
   #expect(memo.ring.isOut(travel.id, in: studio.id) == (kind == .host))
   try await eventually {
@@ -745,7 +828,7 @@ private func exchanges(_ socket: FakeSocket) -> [Data] {
   guard case let .decide(decided, .approve, entry?) = studioSocket.sent.last else { throw PairingError.invalidData }
   let approved = try AccountEntry.open(entry, approverKey: studioKey)
   #expect(decided == travel.id && approved.deviceID == travel.id && approved.publicKey == travelKey && approved.rootID == studio.id
-    && approved.approvedBy == studio.id && approved.name == "Travel Mac")
+    && approved.approvedBy == studio.id && approved.name == "Travel Mac" && approved.kind == (kind == .host ? .host : nil))
   try await pass(2, from: studioSocket, studio.id, to: travelSocket)
   try await eventually { asker.currentRoot == .init(id: studio.id, publicKey: studioKey) }
   try travelSocket.deliver(.welcome(protocolVersion: 1, features: [], run: UUID(), keys: [], peers: [], admin: true))
@@ -762,6 +845,62 @@ private func exchanges(_ socket: FakeSocket) -> [Data] {
   #expect(approver.change(.init(action: .make, count: 3)))
   try await eventually { studioSocket.sent.last == .inviteCodes(.init(action: .make, count: 3)) }
   #expect(try await !Connected().link.change(.init(action: .make, count: 3)))
+}
+
+/// Whoever runs the server waits until the two compared, then takes the Mac off the list, puts it back with a key of its own, and says for it
+/// that the digits match. The person has only the digits their Mac shows, and those let nobody else in. Nor is a task host taken for a Mac.
+@Test(arguments: [true, false]) func aDeviceTheServerPutsBetweenIsntLetIn(isHost: Bool) async throws {
+  let studio = DeviceIdentity(), travel = DeviceIdentity(), servers = DeviceIdentity()
+  let studioSockets = Sockets(), travelSockets = Sockets()
+  let approver = try ServerLink(host: host, name: "Studio Mac", identity: studio, isMac: true, sealing: [SealingKeyPair(key: .init(), createdAt: .now)],
+                                root: .init(id: studio.id, publicKey: studio.publicIdentity.publicKey), socket: { studioSockets.make($0, $1) })
+  let asker = ServerLink(host: host, kind: isHost ? .host : .mac, identity: travel, isMac: true, sealing: [SealingKeyPair(key: .init(), createdAt: .now)],
+                         join: .ask(email: "jane@example.com", name: "Travel Mac", again: true), socket: { travelSockets.make($0, $1) })
+  approver.start()
+  asker.start()
+  try await eventually { studioSockets.all.count == 1 && travelSockets.all.count == 1 }
+  let (here, there) = (studioSockets.all[0], travelSockets.all[0])
+  try here.deliver(.challenge(nonce: nonce))
+  try here.deliver(.welcome(protocolVersion: 1, features: [], run: UUID(), keys: [], peers: [], admin: false))
+  try there.deliver(.challenge(nonce: nonce))
+  try there.deliver(.request(.init(state: .waiting, expiresAt: 2_000_086_400_000)))
+  func waiting(_ key: Data?) throws -> ServerFrame {
+    try .account(ServerAccount(email: "jane@example.com", admin: false, rootID: studio.id, waiting: key.map {
+      [.init(deviceID: travel.id, name: "Travel Mac", kind: .mac, publicKey: $0, askedAt: 1, expiresAt: 2)]
+    } ?? [], devices: [], entries: [], removed: []))
+  }
+  try here.deliver(waiting(travel.publicIdentity.publicKey))
+  try await eventually { approver.compare(travel.id) }
+  for (step, fromAsker) in [(0, false), (0, true), (1, false), (1, true)] {
+    let sender = fromAsker ? there : here
+    try await eventually { exchanges(sender).count > step }
+    try (fromAsker ? here : there).deliver(.exchange(deviceID: fromAsker ? travel.id : studio.id, document: exchanges(sender)[step]))
+  }
+  try await eventually { approver.compared(travel.id) != nil && !asker.comparisons.isEmpty }
+  let read = try #require(asker.comparisons.first?.digits)
+  // They say what the other is, so a host that the server calls a Mac shows other digits than the Mac that would let it in.
+  #expect((approver.compared(travel.id)?.digits == read) == !isHost)
+  #expect(asker.confirm(digits: read))
+
+  // The server answers for a Mac of its own now.
+  let key = try servers.publicIdentity.publicKey, itsNonce = ApprovalStep.nonce()
+  try here.deliver(waiting(nil))
+  try here.deliver(waiting(key))
+  try await eventually { approver.compared(travel.id) == nil && approver.compare(travel.id) }
+  try await eventually { exchanges(here).count == 3 }
+  try here.deliver(.exchange(deviceID: travel.id, document: ApprovalStep.commit(ApprovalStep.commitment(askerNonce: itsNonce, askerKey: key,
+                                                                                                        approverKey: studio.publicIdentity.publicKey)).document()))
+  try here.deliver(.exchange(deviceID: travel.id, document: ApprovalStep.reveal(itsNonce).document()))
+  try here.deliver(.exchange(deviceID: travel.id, document: ApprovalStep.confirmed.document()))
+  try await eventually { approver.compared(travel.id)?.confirmed == true }
+  #expect(approver.compared(travel.id)?.digits != read && !approver.approve(travel.id, digits: read))
+  #expect(!here.sent.contains {
+    if case .decide = $0 {
+      true
+    } else {
+      false
+    }
+  })
 }
 
 /// One person's devices, and a server that passes what they send each other but keeps nothing for one that's away.
@@ -892,8 +1031,8 @@ private final class Household {
   #expect(try travel.link.confirm(digits: #require(phone.link.compared(travel.id)?.digits)))
   try await home.until { phone.link.compared(travel.id)?.confirmed == true }
   #expect(travel.link.comparisons.filter(\.confirmed).map(\.name) == ["Jane’s iPhone"])
-  #expect(studio.link.compared(travel.id)?.confirmed == false && !studio.link.approve(travel.id))
-  #expect(phone.link.approve(travel.id))
+  #expect(try studio.link.compared(travel.id)?.confirmed == false && !studio.link.approve(travel.id, digits: #require(studio.link.compared(travel.id)?.digits)))
+  #expect(try phone.link.approve(travel.id, digits: #require(phone.link.compared(travel.id)?.digits)))
   try await home.until { travel.link.currentRoot?.id == studio.id }
 }
 
@@ -1026,6 +1165,23 @@ private final class Household {
   #expect(members[studio.id]?.since == 0 && members[travel.id]?.since == 1)
   #expect(try AccountList.verify(rootID: studio.id, rootKey: studioKey, entries: [again(studioKey), entry], now: 50)[studio.id]?.since == 7)
   #expect(try AccountList.verify(rootID: studio.id, rootKey: studioKey, entries: [again(travelKey), entry], now: 50)[studio.id]?.since == 0)
+  // A task host lets nobody in. Its owner's Mac says it's one, whatever the server calls it.
+  let hosted = try AccountEntry(rootID: studio.id, deviceID: travel.id, name: "Cloud host", publicKey: travelKey, approvedBy: studio.id, approvedAt: 1, kind: .host)
+    .signed(by: studio)
+  let byHost = try AccountEntry(rootID: studio.id, deviceID: stranger.id, name: "Made up", publicKey: stranger.publicIdentity.publicKey, approvedBy: travel.id, approvedAt: 2)
+    .signed(by: travel)
+  #expect(AccountList.verify(rootID: studio.id, rootKey: studioKey, entries: [hosted, byHost, note], now: 50).mapValues(\.kind) == [studio.id: .mac, travel.id: .host])
+  #expect(AccountList.verify(rootID: studio.id, rootKey: studioKey, entries: [entry, byHost], now: 50).count == 3)
+
+  // Nor does one that was taken off, which the server can still show with what it signs since. Whom it let in before stays.
+  let old = DeviceIdentity()
+  let before = try AccountEntry(rootID: studio.id, deviceID: old.id, name: "Old Mac", publicKey: old.publicIdentity.publicKey, approvedBy: travel.id, approvedAt: 2)
+    .signed(by: travel)
+  var ring = MemoRing()
+  ring.follow(computers: [travel.id: (1, false, studio.id), old.id: (2, false, travel.id)], phones: nil, gone: [], in: studio.id, now: 10)
+  ring.takeOff(travel.id, in: studio.id)
+  #expect(Set(AccountList.verify(rootID: studio.id, rootKey: studioKey, entries: [entry, byHost, before, note], now: 50, ring: ring).keys)
+    == [studio.id, travel.id, old.id])
   // An expired note lets no phone in, and another first device none of them.
   #expect(AccountList.verify(rootID: studio.id, rootKey: studioKey, entries: [entry, note], now: 100).count == 2)
   #expect(AccountList.verify(rootID: travel.id, rootKey: travelKey, entries: [entry, note], now: 50).keys.sorted() == [travel.id, phone.id].sorted())
@@ -1849,6 +2005,9 @@ private final class MemoDevices {
   /// What the server says: whether the Cloud host is one, and when the Travel Mac was let in, nil once it's taken off.
   var cloudIsHost = true
   var travelSince: Int64? = 10
+  /// Who it says was taken off, and which of its devices signed that.
+  var removed: [UUID] = []
+  var removals: [SignedPayload] = []
   /// It took the word of these for what it was, but knows nothing of the memo, as an app from before there was one.
   var knowsNothing: Set<UUID> = []
   private(set) var envelopes: [ServerFrame.Envelope] = []
@@ -1903,7 +2062,7 @@ private final class MemoDevices {
     if travelSince != nil {
       devices.append(.init(deviceID: phone.identity.id, name: "Jane’s iPhone", kind: .phone, joinedAt: 1))
     }
-    return ServerAccount(email: "jane@example.com", admin: false, rootID: root.id, waiting: [], devices: devices, entries: entries, removed: [])
+    return ServerAccount(email: "jane@example.com", admin: false, rootID: root.id, waiting: [], devices: devices, entries: entries, removed: removed, removals: removals)
   }
 
   /// The device's newest connection, which hears the account as the server says it is.
@@ -2064,6 +2223,37 @@ private final class MemoDevices {
   try devices.tell(studio, travel)
   try await devices.until { devices.memo(travel)?.keys == [sealing, travel.key, studio.key] && devices.memo(studio)?.devices.map(\.hasKeys) == [true, true, nil] }
   #expect(devices.memo(studio)?.keys.count == 3)
+}
+
+/// Who was taken off counts once a device of the person's signed it. The server could make up so many that a real one is no longer among
+/// those a new computer hears of; and one that was taken off itself has no say any more.
+@Test func onlyTheWordOfADeviceTakesAnotherOff() async throws {
+  let devices = try MemoDevices()
+  let (studio, travel, phone) = (devices.studio, devices.travel, devices.phone)
+  try studio.link.trust([MemoDevices.peer(phone)])
+  try await devices.connect(studio)
+  try await devices.until { studio.memo.ring.lets(travel.identity.id, in: studio.identity.id) }
+  let ring = studio.memo.ring
+  devices.removed = (0 ..< 64).map { _ in UUID() }
+  try devices.tell(studio)
+  try await devices.until { studio.link.currentAccount?.removed == devices.removed }
+  #expect(studio.memo.ring == ring)
+
+  func removal(of device: UUID) throws -> SignedPayload {
+    try AccountRemoval(rootID: studio.identity.id, deviceID: device, removedBy: travel.identity.id, removedAt: 50).signed(by: travel.identity)
+  }
+  let other = UUID()
+  devices.removals = try [removal(of: other)]
+  try devices.tell(studio)
+  try await devices.until { studio.memo.ring.isOut(other, in: studio.identity.id) }
+  #expect(studio.memo.ring.keys.count == ring.keys.count + 1)
+
+  // The server goes on showing the Travel Mac, and what it signs.
+  #expect(studio.link.decide(travel.identity.id, .remove))
+  devices.removals = try [removal(of: phone.identity.id)]
+  try devices.tell(studio)
+  try await devices.until { studio.link.currentAccount?.removals == devices.removals }
+  #expect(studio.link.removedPhones == [] && studio.memo.ring.lets(phone.identity.id, in: studio.identity.id))
 }
 
 /// The server says it passed a message on, whatever became of it there.

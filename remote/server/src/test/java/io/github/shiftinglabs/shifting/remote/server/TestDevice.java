@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.remote.server;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.remote.protocol.AccountEntry;
+import io.github.shiftinglabs.shifting.remote.protocol.AccountRemoval;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.SealingKey;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame;
@@ -279,8 +280,17 @@ final class TestDevice
     Decide approve(TestDevice asking, String name, UUID root, long now)
             throws Exception
     {
-        AccountEntry entry = new AccountEntry(1, root, asking.id, name, asking.keys.getPublic().getEncoded(), id, now);
+        Optional<Account.Device.Kind> kind = Optional.of(asking.kind).filter(Account.Device.Kind.HOST::equals);
+        AccountEntry entry = new AccountEntry(1, root, asking.id, name, asking.keys.getPublic().getEncoded(), id, now, kind);
         return new Decide(asking.id, Decide.Choice.APPROVE, Optional.of(sign(AccountEntry.PURPOSE, MAPPER.writeValueAsBytes(entry))));
+    }
+
+    /** What this device signs as its person takes another off the account that began with {@code root}. */
+    Decide remove(UUID deviceId, UUID root, long now)
+            throws Exception
+    {
+        AccountRemoval removal = new AccountRemoval(1, root, deviceId, id, now);
+        return new Decide(deviceId, Decide.Choice.REMOVE, Optional.of(sign(AccountRemoval.PURPOSE, MAPPER.writeValueAsBytes(removal))));
     }
 
     Welcome greet(String server)

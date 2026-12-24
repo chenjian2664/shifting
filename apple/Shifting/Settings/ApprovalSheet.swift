@@ -17,8 +17,11 @@ import SwiftUI
 /// person said they match; or why it can't be let in. A phone is everyone's backup: it approves a new Mac when no other is at hand.
 struct ApprovalSheet: View {
   let device: CompanionServer.Asking
-  let approve: () -> Void
+  /// With the digits the other device shows; false when they aren't its.
+  let approve: (String) -> Bool
   let decline: () -> Void
+  @State private var typed = ""
+  @State private var isWrong = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -36,7 +39,18 @@ struct ApprovalSheet: View {
       }
       if device.full == nil {
         Group {
-          if let digits = device.digits {
+          if device.confirmed {
+            // Read from the other screen, never from this one: the server could have put a device of its own between the two.
+            TextField("000 000", text: $typed).keyboardType(.numberPad).multilineTextAlignment(.center)
+              .slateText(SlateText(size: 28, line: 36, weight: .semibold, tracking: 120, mono: true, relativeTo: .title))
+              .accessibilityLabel("The digits \(device.name) shows")
+              .onChange(of: typed) { _, now in
+                typed = String(now.filter { ("0" ... "9").contains($0) }.prefix(6))
+                if !now.isEmpty {
+                  isWrong = false
+                }
+              }
+          } else if let digits = device.digits {
             Text("\(digits.prefix(3)) \(digits.dropFirst(3))")
               .slateText(SlateText(size: 28, line: 36, weight: .semibold, tracking: 120, mono: true, relativeTo: .title))
               .foregroundStyle(Slate.foreground).accessibilityLabel(digits.map(String.init).joined(separator: " "))
@@ -49,7 +63,13 @@ struct ApprovalSheet: View {
         .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Slate.border, lineWidth: 1) }
       }
       Text(explanation).slateText(.muted).foregroundStyle(Slate.foreground).fixedSize(horizontal: false, vertical: true)
-      Button("Approve", action: approve).buttonStyle(SlateButtonStyle(wide: true)).disabled(device.full != nil || device.digits == nil || !device.confirmed)
+      Button("Approve") {
+        if !approve(typed) {
+          isWrong = true
+          typed = ""
+        }
+      }
+      .buttonStyle(SlateButtonStyle(wide: true)).disabled(device.full != nil || !device.confirmed || typed.count < 6)
       Button("Decline", action: decline).buttonStyle(SlateButtonStyle(kind: .outline, wide: true))
       Spacer(minLength: 0)
     }
@@ -64,8 +84,11 @@ struct ApprovalSheet: View {
     if let full = device.full {
       return "Your account has \(full) devices, the most it can have. Remove one in Shifting’s settings on a Mac to let this one in."
     }
+    if isWrong {
+      return "These aren’t the right digits. Look at \(device.name) again, and decline it if it really shows these."
+    }
     return (device.kind == .client ? "A client: it can do everything on your own server that your Macs can. " : "")
-      + "\(device.confirmed ? "\(device.name) says" : "Approve once \(device.name) says") these digits match. "
+      + (device.confirmed ? "Type the digits \(device.name) shows. " : "Choose They match on \(device.name) if it shows the same digits. ")
       + "Once in, it reaches every computer in your account."
   }
 
@@ -88,7 +111,7 @@ struct ApprovalSheets: ViewModifier {
           setAside.insert(shown.id)
         }
       })) { device in
-        ApprovalSheet(device: device, approve: { _ = sync.server.approve(device) }, decline: { _ = sync.server.decline(device) })
+        ApprovalSheet(device: device, approve: { sync.server.approve(device, digits: $0) }, decline: { _ = sync.server.decline(device) })
       }
       .onChange(of: sync.server.asking.map(\.id)) { _, asking in setAside.formIntersection(asking) }
   }

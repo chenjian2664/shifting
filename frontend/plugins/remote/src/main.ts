@@ -95,6 +95,7 @@ export type RemoteMainHost = {
 export type RemoteHostWindow = { deviceID: string; name: string; server: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DIGITS = /^[0-9]{6}$/;
 const invalid = () => new Error('Invalid Remote server request.');
 const text = (value: unknown, pattern: RegExp, most: number) => typeof value === 'string' && value.length <= most && pattern.test(value);
 const bytes = (value: unknown, most: number): value is Uint8Array<ArrayBuffer> => value instanceof Uint8Array && value.length > 0 && value.length <= most;
@@ -193,12 +194,12 @@ export function registerRemoteIpc({ ipc, invites, gitHub, helper, openHost, open
   ipc.handle('remote:check', async (_event, code: unknown) => ((await helper('checkServerCode', checkedCode(code))).serverInvitation ?? null) as RemoteInvitation | null);
   ipc.handle('remote:compare', (_event, deviceID: unknown) => status('serverCompare', { deviceID: checkedDevice(deviceID) }));
   ipc.handle('remote:confirm', (_event, digits: unknown) => {
-    if (!text(digits, /^[0-9]{6}$/, 6)) throw invalid();
+    if (!text(digits, DIGITS, 6)) throw invalid();
     return status('serverConfirm', { digits });
   });
-  ipc.handle('remote:decide', (_event, deviceID: unknown, choice: unknown) => {
-    if (!oneOf(choice, ['approve', 'decline', 'remove'])) throw invalid();
-    return status('serverDecide', { deviceID: checkedDevice(deviceID), choice });
+  ipc.handle('remote:decide', (_event, deviceID: unknown, choice: unknown, digits: unknown) => {
+    if (choice === 'approve' ? !text(digits, DIGITS, 6) : !oneOf(choice, ['decline', 'remove']) || digits !== undefined) throw invalid();
+    return status('serverDecide', { deviceID: checkedDevice(deviceID), choice, ...(digits === undefined ? {} : { digits }) });
   });
   ipc.handle('remote:manage', (_event, action: unknown, email: unknown, github: unknown) => {
     if (!oneOf(action, ['invite', 'uninvite', 'github', 'admin', 'member', 'remove']) || !text(email, EMAIL, 254)) throw invalid();

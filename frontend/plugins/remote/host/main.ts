@@ -32,10 +32,13 @@ function setting(name: string): string {
 
 type JoinStatus = { state?: string; comparisons?: { name: string; digits: string; confirmed: boolean }[] };
 
+/** 482913 as 482 913, as the owner's device asks for them. */
+const spaced = (digits: string): string => `${digits.slice(0, 3)} ${digits.slice(3)}`;
+
 /** The devices, any one of which can let this host in. */
 const anyOf = (devices: { name: string }[]): string => devices.map(device => device.name).join(' or ');
 
-/** What joining the server needs next, said once each time it changes. The digits are never printed: the owner types the ones their device shows. */
+/** What joining the server needs next, said once each time it changes. The digits aren't printed before the owner typed the ones their device shows. */
 function joinLine(status: JoinStatus | undefined, server: { host: string; email: string }): string {
   if (status?.state === 'connected') return `Connected to ${server.host}.`;
   if (status?.state !== 'waiting') return `Joining ${server.host}: ${status?.state ?? 'not set'}.`;
@@ -43,7 +46,7 @@ function joinLine(status: JoinStatus | undefined, server: { host: string; email:
   if (comparisons.length === 0) return `Asked to join ${server.host} as ${server.email}. Open Settings → Remote server on one of your devices.`;
   const matching = comparisons.filter(one => one.confirmed);
   if (matching.length === 0) return `${anyOf(comparisons)} shows six digits. Type them here: docker compose exec host shifting-host confirm <digits>`;
-  return `Now approve it on ${anyOf(matching)}.`;
+  return `Now type ${spaced(matching[0].digits)} on ${anyOf(matching)}.`;
 }
 
 /** The answer `shifting-host confirm` prints for the digits its owner typed. */
@@ -60,7 +63,7 @@ async function confirmDigits(helper: HelperClient, typed: unknown): Promise<{ li
   catch {
     return { line: `Those aren’t this host’s digits. Check them on ${anyOf(comparisons)} and try again.`, ok: false };
   }
-  return { line: `The digits match. Now approve it on ${anyOf(comparisons.filter(one => one.digits === digits))}.`, ok: true };
+  return { line: `The digits match. Now type ${spaced(digits)} on ${anyOf(comparisons.filter(one => one.digits === digits))}.`, ok: true };
 }
 
 async function serve(): Promise<void> {

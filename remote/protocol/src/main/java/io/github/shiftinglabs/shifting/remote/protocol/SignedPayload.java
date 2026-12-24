@@ -24,14 +24,17 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.support.DeviceSignatures.verifies;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** A payload and its DER ECDSA signature, as devices make them: base64 of each in JSON, the payload canonical JSON. */
+/**
+ * A payload and its DER ECDSA signature, as devices make them: base64 of each in JSON, the payload canonical JSON. What they sign for a server is
+ * a few hundred bytes, which it keeps and passes on to every device of the account.
+ */
 public record SignedPayload(byte[] payload, byte[] signature)
 {
     private static final ObjectMapper MAPPER = JsonContracts.mapper();
 
     public SignedPayload
     {
-        checkArgument(payload != null && payload.length > 0 && payload.length <= 256 * 1024, "Invalid signed payload");
+        checkArgument(payload != null && payload.length > 0 && payload.length <= 4 * 1024, "Invalid signed payload");
         checkArgument(signature != null && signature.length >= 8 && signature.length <= 80, "Invalid signature");
     }
 

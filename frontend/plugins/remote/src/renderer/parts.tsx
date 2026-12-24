@@ -121,8 +121,8 @@ export function SeveralDigits({ comparisons, busy, onConfirm }: { comparisons: R
   const matching = comparisons.filter(one => one.confirmed).map(one => one.name);
   return <>
     {matching.length === 0
-      ? <SettingsRow title="Which of these shows the same digits?" subtitle="Any one is enough. Choose They match beside it, then Approve there." />
-      : <SettingsRow title={`Now choose Approve on ${listed(matching, 'disjunction')}`} subtitle="This page moves on by itself." />}
+      ? <SettingsRow title="Which of these shows the same digits?" subtitle="Any one is enough. Choose They match beside it, then type them there." />
+      : <SettingsRow title={`Now type its digits on ${listed(matching, 'disjunction')}`} subtitle="This page moves on by itself." />}
     {comparisons.map(({ name, digits, confirmed }) => <SettingsRow key={`${name} ${digits}`} title={name}>
       <output aria-label={`Code for ${name}`} className="remote-code">{spaced(digits)}</output>
       {!confirmed && <Outline label={`They match on ${name}`} disabled={busy} onClick={() => onConfirm(digits)}>They match</Outline>}

@@ -45,6 +45,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.support.DeviceSignatures.pairingKey;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -88,7 +89,7 @@ class TestExamples
             assertThat(MAPPER.readTree(MAPPER.writerFor(ServerFrame.class).writeValueAsBytes(MAPPER.readValue(written.toString(), ServerFrame.class))))
                     .isEqualTo(written);
         }
-        assertThat(((Welcome) frame(EXAMPLES.resolve("welcome.json"))).features()).containsExactly(ChatFrame.FEATURE);
+        assertThat(((Welcome) frame(EXAMPLES.resolve("welcome.json"))).features()).containsExactly(ChatFrame.FEATURE, Decide.REMOVALS);
     }
 
     @Test
@@ -242,6 +243,12 @@ class TestExamples
         assertThat(entry.publicKey()).isEqualTo(travelKeyBytes);
         assertThatThrownBy(() -> AccountEntry.open(decide.entry().orElseThrow(), pairingKey(travelKeyBytes))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> AccountEntry.open(member, macKey)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(entry.kind()).isEmpty();
+        // Someone else signed the removal in the Studio Mac's name, which no key of the account's opens.
+        assertThat(account.removals()).singleElement().satisfies(removal -> {
+            assertThat(MAPPER.readValue(removal.payload(), AccountRemoval.class).deviceId()).isEqualTo(account.removed().getFirst());
+            assertThatThrownBy(() -> AccountRemoval.open(removal, macKey)).isInstanceOf(IllegalArgumentException.class);
+        });
         // A signature for one purpose never passes for another.
         assertThatThrownBy(() -> ServerHello.open(member, macKey)).isInstanceOf(IllegalArgumentException.class);
 
@@ -250,6 +257,26 @@ class TestExamples
         assertThat(welcome.keys()).hasSize(1);
         assertThat(SealingKey.open(welcome.keys().getFirst(), macKey).deviceId()).isEqualTo(macId);
         assertThat(welcome.peers()).containsExactly(new Presence(macId, Presence.State.CONNECTED, 2_000_000_000_000L));
+    }
+
+    @Test
+    void whatADeviceSignsIsShortAndSaysNoMoreThanItMust()
+            throws IOException
+    {
+        assertThat(new SignedPayload(new byte[4 * 1024], new byte[70]).payload()).hasSize(4 * 1024);
+        assertThatThrownBy(() -> new SignedPayload(new byte[4 * 1024 + 1], new byte[70])).isInstanceOf(IllegalArgumentException.class);
+
+        // Only a task host's entry says what it is: another reader takes any other for unknown.
+        Decide decide = (Decide) frame(EXAMPLES.resolve("decide.json"));
+        String entry = new String(decide.entry().orElseThrow().payload(), UTF_8);
+        String host = entry.replace("\"name\"", "\"kind\":\"host\",\"name\"");
+        assertThat(MAPPER.readValue(host, AccountEntry.class).kind()).contains(Account.Device.Kind.HOST);
+        assertThat(MAPPER.writeValueAsString(MAPPER.readValue(entry, AccountEntry.class))).doesNotContain("kind");
+        assertThatThrownBy(() -> MAPPER.readValue(host.replace("\"host\"", "\"mac\""), AccountEntry.class)).isInstanceOf(IOException.class);
+        // An approval always comes with its entry, and a removal may come with the word on it.
+        assertThatThrownBy(() -> new Decide(decide.deviceId(), Decide.Choice.APPROVE, Optional.empty())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Decide(decide.deviceId(), Decide.Choice.DECLINE, decide.entry())).isInstanceOf(IllegalArgumentException.class);
+        assertThat(new Decide(decide.deviceId(), Decide.Choice.REMOVE, decide.entry()).entry()).isPresent();
     }
 
     @Test

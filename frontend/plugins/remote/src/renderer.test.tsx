@@ -127,12 +127,12 @@ it('waits for a device of the account, or offers to start over without them', ()
   const phone = { name: 'Jane’s iPhone', digits: '560926', confirmed: false };
   const compared = (...comparisons: RemoteComparison[]) => words(signUp({ ...waiting, comparisons }));
   expect(compared()).toContain('Approve this Mac on Studio Mac or Jane’s iPhone');
-  expect(compared(studio)).toContain(`Does Studio Mac show the same digits? If it does, choose They match here, then Approve there. 482 913 They match ${over}`);
-  expect(compared({ ...studio, confirmed: true })).toContain(`Now choose Approve on Studio Mac This page moves on by itself. 482 913 ${over}`);
+  expect(compared(studio)).toContain(`Does Studio Mac show the same digits? If it does, choose They match here, then type them there. 482 913 They match ${over}`);
+  expect(compared({ ...studio, confirmed: true })).toContain(`Now type these digits on Studio Mac This page moves on by itself. 482 913 ${over}`);
   // With several open, each shows its own digits, and any one of them can let it in.
-  expect(compared(studio, phone)).toContain('Which of these shows the same digits? Any one is enough. Choose They match beside it, then Approve there. '
+  expect(compared(studio, phone)).toContain('Which of these shows the same digits? Any one is enough. Choose They match beside it, then type them there. '
     + `Studio Mac 482 913 They match Jane’s iPhone 560 926 They match ${over}`);
-  expect(compared(studio, { ...phone, confirmed: true })).toContain('Now choose Approve on Jane’s iPhone This page moves on by itself. '
+  expect(compared(studio, { ...phone, confirmed: true })).toContain('Now type its digits on Jane’s iPhone This page moves on by itself. '
     + `Studio Mac 482 913 They match Jane’s iPhone 560 926 ${over}`);
   // A server that names no devices doesn't let this Mac start over.
   const unnamed = words(signUp({ ...waiting, devices: undefined }));
@@ -170,13 +170,13 @@ it('has the rules of a server anyone may sign up to only on that server', () => 
     account: { email: 'jane@example.com', admin, mostDevices: 10, waiting, devices: devices(count) } });
   const nine = signUp(connected(9));
   expect(words(nine)).toContain('Shifting Cloud On · jane@example.com Sign out Waiting for you');
-  expect(words(nine)).toContain('482 913 Decline Approve');
+  expect(words(nine)).toContain('Type the six digits Travel Mac shows · asked just now Decline Approve');
   expect(words(nine)).toContain('Delete your account Shifting Cloud forgets you and all your devices. Delete');
-  expect(nine).not.toMatch(/disabled=""[^>]*>Approve/);
+  expect(nine).toContain('remote-digits');
   // With every device it may have, nothing more is approved, and the page says why.
   const full = signUp(connected(10));
   expect(words(full)).toContain('Travel Mac wants to join your account Your account has 10 devices, the most it can have. Remove one below to let it in. Decline Approve');
-  expect(full).toMatch(/disabled=""[^>]*>Approve/);
+  expect(full).not.toContain('remote-digits');
   // An admin's account runs the server, and a server of your own has neither rule.
   expect(words(signUp(connected(1, true)))).not.toContain('Delete your account');
   const own = connected(10);
@@ -220,14 +220,14 @@ it('waits for one of your devices, showing the digits once it compares, until yo
   const studio = { name: 'Studio Mac', digits: '482913', confirmed: false };
   const compared: RemoteServerStatus = { ...waiting, comparisons: [studio] };
   expect(page(compared)).toContain('Waiting for you to approve it on Studio Mac Cancel request '
-    + 'Your code Does Studio Mac show the same digits? Tap They match, then approve it there. 482 913 They match');
+    + 'Your code Does Studio Mac show the same digits? Tap They match, then type them there. 482 913 They match');
   expect(buttons(compared)).toEqual(['Cancel request', 'They match']);
   const matching: RemoteServerStatus = { ...waiting, comparisons: [{ ...studio, confirmed: true }] };
-  expect(page(matching)).toContain('Your code Now approve it on Studio Mac. 482 913');
+  expect(page(matching)).toContain('Your code Now type them on Studio Mac. 482 913');
   expect(buttons(matching)).toEqual(['Cancel request']);
   expect(page({ ...waiting, comparisons: [studio, { name: 'Jane’s iPhone', digits: '560926', confirmed: false }] })).toContain(
     'Waiting for you to approve it on Studio Mac or Jane’s iPhone Cancel request Which of these shows the same digits? '
-    + 'Any one is enough. Choose They match beside it, then Approve there. Studio Mac 482 913 They match Jane’s iPhone 560 926 They match');
+    + 'Any one is enough. Choose They match beside it, then type them there. Studio Mac 482 913 They match Jane’s iPhone 560 926 They match');
 });
 
 it('draws the states that stay as they were', () => {
@@ -244,7 +244,7 @@ it('draws the states that stay as they were', () => {
   expect(page({ ...base, state: 'refused', closeCode: 4429 })).toContain('Too many requests from here. Ask again in an hour. Ask again Remove');
 });
 
-it('lets you approve your own next devices, once the digits show and the device says they match', () => {
+it('lets you approve your own next devices, once the device says the digits match, by those it shows', () => {
   const account: RemoteAccount = {
     email: 'jane@example.com', admin: false,
     waiting: [{ deviceID: TRAVEL, name: 'Travel Mac', kind: 'mac', askedAt: now - 60_000, expiresAt: now + 86_000_000, digits: '482913', confirmed: true }],
@@ -256,24 +256,26 @@ it('lets you approve your own next devices, once the digits show and the device 
   const member: RemoteServerStatus = { ...base, joining: null, state: 'connected', admin: false, account };
   const connected = page(member);
   expect(connected).toContain('shifting.example.com Connected as jane@example.com Remove Waiting for you Travel Mac wants to join your account '
-    + 'Travel Mac says these digits match · asked 1 min ago 482 913 Decline Approve');
+    + 'Type the six digits Travel Mac shows · asked 1 min ago Decline Approve');
+  // Never the ones this Mac has then: they're to come from the other screen.
+  expect(connected).not.toContain('482 913');
   expect(connected).toContain('Your devices Studio Mac This Mac · first device Jane’s iPhone Approved by Studio Mac · joined Dec 9 Remove '
-    + 'Every device here reaches every computer in your account. Removing one cuts it off at once.');
+    + 'Every device here reaches every computer in your account, until you remove it.');
   expect(connected).not.toContain('People');
-  expect(buttons(member)).toEqual(['Remove', 'Decline', 'Approve', 'Remove']);
+  expect(buttons(member)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   // Until this Mac and Travel Mac have compared, there's nothing to check, so nothing to approve.
   expect(buttons({ ...member, account: { ...account, waiting: [{ ...account.waiting[0], digits: undefined, confirmed: false }] } }))
     .toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   // Until Travel Mac's person says the digits match, it can't be let in.
   const unconfirmed = { ...member, account: { ...account, waiting: [{ ...account.waiting[0], confirmed: false }] } };
-  expect(page(unconfirmed)).toContain('Approve once Travel Mac says these digits match · asked 1 min ago 482 913 Decline Approve');
+  expect(page(unconfirmed)).toContain('Choose They match on Travel Mac if it shows the same digits · asked 1 min ago 482 913 Decline Approve');
   expect(buttons(unconfirmed)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   // A host has nothing to tap, so its person types the digits into it.
   const host = { ...member, account: { ...account, waiting: [{ ...account.waiting[0], name: 'My server', kind: 'host' as const, digits: '731204', confirmed: false }] } };
   expect(page(host)).toContain('My server wants to join your account On the host, run docker compose exec host shifting-host confirm 731204 731 204 Decline Approve');
   expect(buttons(host)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   expect(page({ ...host, account: { ...host.account, waiting: [{ ...host.account.waiting[0], confirmed: true }] } }))
-    .toContain('My server says these digits match · asked 1 min ago 731 204 Decline Approve');
+    .toContain('Type the six digits My server shows · asked 1 min ago Decline Approve');
   const settled = page({ ...member, account: { ...account, waiting: [], devices: [{ ...account.devices[1], approvedBy: 'Jane’s iPhone' }, account.devices[0]] } });
   expect(settled).not.toContain('Waiting for you');
   expect(settled).toContain('Your devices Studio Mac This Mac · joined Dec 8');
@@ -387,9 +389,9 @@ it('says what a client can do when it asks, and names it a client among your dev
       { deviceID: 'C2C2C2C2-0000-4000-8000-000000000002', name: 'Linux desktop', kind: 'client', joinedAt: at(10), approvedBy: 'Studio Mac', thisDevice: false,
         online: true }] } };
   expect(page(status)).toContain('Work laptop wants to join your account A client: it can do everything on your own server that your Macs can. '
-    + 'Work laptop says these digits match · asked 1 min ago 482 913 Decline Approve');
+    + 'Type the six digits Work laptop shows · asked 1 min ago Decline Approve');
   expect(page(status)).toContain('Linux desktop Client · approved by Studio Mac · joined Dec 10 Remove');
-  expect(buttons(status)).toEqual(['Remove', 'Decline', 'Approve', 'Remove']);
+  expect(buttons(status)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
 });
 
 it('says this computer on a client, never this Mac or iCloud, and leaves its server to open by itself', () => {

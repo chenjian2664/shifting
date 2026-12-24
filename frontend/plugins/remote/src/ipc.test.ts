@@ -169,8 +169,8 @@ it('passes each server operation to the helper as it expects', async () => {
   expect(helper).toHaveBeenLastCalledWith('serverCompare', { deviceID: DEVICE });
   await bridge.confirmRemoteDigits('482913');
   expect(helper).toHaveBeenLastCalledWith('serverConfirm', { digits: '482913' });
-  await bridge.decideRemoteDevice(DEVICE, 'approve');
-  expect(helper).toHaveBeenLastCalledWith('serverDecide', { deviceID: DEVICE, choice: 'approve' });
+  await bridge.decideRemoteDevice(DEVICE, 'approve', '482913');
+  expect(helper).toHaveBeenLastCalledWith('serverDecide', { deviceID: DEVICE, choice: 'approve', digits: '482913' });
   await bridge.decideRemoteDevice(DEVICE.toLowerCase(), 'remove');
   expect(helper).toHaveBeenLastCalledWith('serverDecide', { deviceID: DEVICE.toLowerCase(), choice: 'remove' });
   for (const action of ['invite', 'uninvite', 'admin', 'member', 'remove'] as const) {
@@ -210,7 +210,10 @@ it('refuses anything else before it reaches the helper', async () => {
   }
   await refused(bridge.compareRemoteDevice('not-a-device'), 'compare');
   for (const digits of ['48291', '482 913', 'abcdef', 482913, undefined]) await refused(bridge.confirmRemoteDigits(digits as never), digits);
-  await refused(bridge.decideRemoteDevice('not-a-device', 'approve'), 'decide id');
+  await refused(bridge.decideRemoteDevice('not-a-device', 'approve', '482913'), 'decide id');
+  // An approval says the digits, and nothing else does.
+  for (const digits of [undefined, '48291', '482 913', 482913 as never]) await refused(bridge.decideRemoteDevice(DEVICE, 'approve', digits), digits);
+  await refused(bridge.decideRemoteDevice(DEVICE, 'remove', '482913'), 'remove with digits');
   for (const choice of ['ban', ['approve'], undefined]) await refused(bridge.decideRemoteDevice(DEVICE, choice as never), choice);
   for (const action of ['ban', ['invite'], undefined]) await refused(bridge.manageRemotePerson(action as never, 'jane@example.com'), action);
   for (const email of ['jane', '', ['jane@example.com']]) await refused(bridge.manageRemotePerson('invite', email as never), email);

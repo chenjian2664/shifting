@@ -150,7 +150,7 @@ Let's Encrypt and renews by itself.
 - **Your other computers** join from **Settings → Remote server**, under
   **Joined already**, with the server's address and your email. The new
   computer and one you have show the same six digits. Say they match on the
-  new one, then approve it under **Waiting for you** on your Mac or your
+  new one, then type them under **Waiting for you** on your Mac, or on your
   iPhone.
 - **Other people** need an invite: **Invite someone** under **People** on your
   Mac, with their email and GitHub username, or
@@ -219,9 +219,9 @@ says who may write to you, what notifies you, and turns chat off.
 docker compose --profile host up -d
 ```
 
-The task host asks to join your account, and your Mac shows its six digits
-under **Waiting for you**. Type them into the host, then approve it on your
-Mac:
+The task host asks to join your account, and your Mac shows six digits under
+**Waiting for you**. Type them into the host, then type the ones it prints on
+your Mac:
 
 ```bash
 docker compose exec host shifting-host confirm 482913

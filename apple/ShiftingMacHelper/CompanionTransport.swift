@@ -283,8 +283,8 @@ actor CompanionTransport {
       case let .serverConfirm(digits):
         guard server.confirm(digits: digits) else { throw HelperError.invalidRequest }
         response.server = server.status()
-      case let .serverDecide(deviceID, choice):
-        guard server.decide(deviceID, choice) else { throw HelperError.invalidRequest }
+      case let .serverDecide(deviceID, choice, digits):
+        guard server.decide(deviceID, choice, digits: digits) else { throw HelperError.invalidRequest }
         response.server = server.status()
       case let .serverManage(action, email, github):
         guard server.manage(action, email: email, github: github) else { throw HelperError.invalidRequest }

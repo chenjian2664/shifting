@@ -94,7 +94,7 @@ async function show(helper: Partial<Helper> = {}, macName: string | null = 'Stud
       status?.comparisons?.filter(one => one.digits === digits).forEach(one => { one.confirmed = true; });
       return answer();
     },
-    decideRemoteDevice: async (deviceID, choice) => { calls.push(`${choice} ${deviceID}`); helper.decide?.(deviceID, choice); return answer(); },
+    decideRemoteDevice: async (deviceID, choice, digits) => { calls.push(`${choice} ${deviceID}${digits === undefined ? '' : ` ${digits}`}`); helper.decide?.(deviceID, choice); return answer(); },
     manageRemotePerson: async (action, email, github) => { calls.push(`${action} ${email}`); helper.manage?.(action, email, github); return answer(); },
     changeRemoteInviteCodes: async change => { calls.push(JSON.stringify(change)); helper.inviteCodes?.(change); return answer(); },
     getGitHubUserProfile: async login => ({ login, name: null, bio: null, avatarUrl: '', htmlUrl: '', publicRepos: 0, followers: 0, following: 0, location: null, company: null, email: null }),
@@ -231,13 +231,13 @@ export async function run() {
       status = structuredClone(asking);
       await until(() => text().includes('Does Studio Mac show the same digits?') && text().includes('482 913'), 'The digits show once Studio Mac compares');
       button('They match').click();
-      await until(() => text().includes('Now choose Approve on Studio Mac') && !has('They match') && calls.includes('confirm 482913'), 'Saying they match leaves only the approval');
+      await until(() => text().includes('Now type these digits on Studio Mac') && !has('They match') && calls.includes('confirm 482913'), 'Saying they match leaves only the approval');
       // With the iPhone open too, each has its own digits, and either lets it in.
       status = { ...asking, comparisons: [studio, { name: 'Jane’s iPhone', digits: '560926', confirmed: false }] };
       await until(() => text().includes('Which of these shows the same digits?') && text().includes('Studio Mac 482 913') && text().includes('Jane’s iPhone 560 926'),
         'Each open device shows beside its digits');
       button('They match', row('Jane’s iPhone')).click();
-      await until(() => text().includes('Now choose Approve on Jane’s iPhone') && calls.includes('confirm 560926'), 'The one that matches is where to approve');
+      await until(() => text().includes('Now type its digits on Jane’s iPhone') && calls.includes('confirm 560926'), 'The one that matches is where to approve');
       assert(document.querySelectorAll('.remote-code').length === 2 && button('They match', row('Studio Mac')).disabled === false, 'The other can still be chosen');
       status = { ...server, name: 'Travel Mac', state: 'declined', declinedBy: 'Studio Mac' };
       await until(() => text().includes('Studio Mac declined this Mac.') && has('Sign in again'), 'A declined Mac can sign in again');
@@ -482,9 +482,9 @@ export async function run() {
       assert(calls.join() === `join ${JSON.stringify({ host: 'shifting.example.com', email: 'jane@example.com', name: 'Travel Mac' })}`, 'It asks once, by email, as this Mac');
       status = { ...server, name: 'Travel Mac', joining: 'ask', state: 'waiting', comparisons: [{ name: 'Studio Mac', digits: '482913', confirmed: false }] };
       await until(() => text().includes('482 913') && text().includes('Waiting for you to approve it on Studio Mac'), 'The digits show once Studio Mac compares');
-      assert(text().includes('Does Studio Mac show the same digits? Tap They match, then approve it there.'), 'It asks whether the digits match');
+      assert(text().includes('Does Studio Mac show the same digits? Tap They match, then type them there.'), 'It asks whether the digits match');
       button('They match').click();
-      await until(() => text().includes('Now approve it on Studio Mac.') && !text().includes('They match'), 'Saying they match leaves only the approval');
+      await until(() => text().includes('Now type them on Studio Mac.') && !text().includes('They match'), 'Saying they match leaves only the approval');
       assert(calls.includes('confirm 482913'), 'It confirms the digits it shows');
       status = connected({ email: 'jane@example.com', admin: false, waiting: [], devices: [
         { deviceID: TRAVEL, name: 'Travel Mac', kind: 'mac', joinedAt: Date.now(), approvedBy: 'Studio Mac', thisDevice: true, online: true },
@@ -513,17 +513,24 @@ export async function run() {
       const waiting = status?.account?.waiting[0];
       assert(waiting !== undefined, 'Travel Mac is waiting');
       waiting.digits = '731204';
-      await until(() => text().includes('731 204') && text().includes('Approve once Travel Mac says these digits match'), 'The digits show once compared');
-      assert(button('Approve').disabled, 'Approve waits until Travel Mac says the digits match');
+      await until(() => text().includes('731 204') && text().includes('Choose They match on Travel Mac if it shows the same digits'), 'The digits show once compared');
+      assert(button('Approve').disabled && document.querySelector('.remote-digits') === null, 'Approve waits until Travel Mac says the digits match');
       const compared = compares();
       waiting.confirmed = true;
-      await until(() => text().includes('Travel Mac says these digits match') && !button('Approve').disabled, 'Approve opens once Travel Mac says they match');
-      assert(compares() === compared, 'With the digits in, it asks no more');
-      button('Approve').click();
-      await until(() => calls.includes(`approve ${TRAVEL}`) && !text().includes('Waiting for you') && text().includes('Travel Mac Approved by Studio Mac'),
+      await until(() => text().includes('Type the six digits Travel Mac shows') && !text().includes('731 204'), 'Then only Travel Mac shows them, to type here');
+      const field = element<HTMLInputElement>('.remote-digits');
+      const typed = async (digits: string) => { changeInput(field, digits); await settle(); return field.value; };
+      assert(await typed('73120') === '731 20' && button('Approve').disabled, 'It takes all six');
+      assert(await typed('731 209x') === '731 209' && !button('Approve').disabled, 'As they’re shown or not');
+      button('Approve').click(); await settle();
+      assert(text().includes('These aren’t the right digits. Look at Travel Mac again, and decline it if it really shows these.') && field.getAttribute('aria-invalid') === 'true'
+        && !calls.some(call => call.startsWith('approve')), 'Others let nothing in');
+      assert(await typed('731204') === '731 204' && text().includes('Type the six digits Travel Mac shows') && compares() === compared, 'With the digits in, it asks no more');
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await until(() => calls.includes(`approve ${TRAVEL} 731204`) && !text().includes('Waiting for you') && text().includes('Travel Mac Approved by Studio Mac'),
         'Approving lets it in');
       button('Remove', row('Jane’s iPhone')).click(); await settle();
-      assert(text().includes('Remove Jane’s iPhone?') && text().includes('It’s cut off at once, and can’t use your Macs any more. If it’s lost, end its sign-ins')
+      assert(text().includes('Remove Jane’s iPhone?') && text().includes('It’s cut off at once, and can’t use this Mac any more. Your other Macs shut it out once they’re online. If it’s lost, end its sign-ins')
         && !calls.includes(`remove ${PHONE}`), 'Removing a device asks first');
       button('Remove device').click();
       await until(() => calls.includes(`remove ${PHONE}`) && dialog() === null && !text().includes('Jane’s iPhone'), 'Confirming removes it');

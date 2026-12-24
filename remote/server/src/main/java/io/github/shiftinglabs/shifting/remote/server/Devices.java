@@ -19,6 +19,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.remote.protocol.AccountEntry;
+import io.github.shiftinglabs.shifting.remote.protocol.AccountRemoval;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.protocol.SealingKey;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
@@ -181,8 +182,11 @@ public class Devices
         MAC, PHONE
     }
 
-    /** A device the server lets in now, the pairing key its hellos and notes must be signed with, its account, and whether that's an admin's. */
-    public record Admitted(UUID id, Role role, ECPublicKey key, String accountId, boolean admin)
+    /**
+     * A device the server lets in now, the pairing key its hellos and notes must be signed with, its account, and whether that's an admin's. A
+     * task host, which others may run, has no say about its person's account or the server.
+     */
+    public record Admitted(UUID id, Role role, ECPublicKey key, String accountId, boolean admin, boolean isHost)
     {
         public Admitted
         {
@@ -700,7 +704,8 @@ public class Devices
         }
         JoinRequestEntity join = waiting.get();
         if (!entry.deviceId().equals(deviceId) || !Arrays.equals(entry.publicKey(), join.getPublicKey()) || !entry.name().equals(join.getName())
-                || !entry.approvedBy().equals(approver.id()) || !entry.rootId().toString().equals(account.get().getRootId())) {
+                || !entry.approvedBy().equals(approver.id()) || !entry.rootId().toString().equals(account.get().getRootId())
+                || entry.kind().filter(kind -> kind != join.getKind()).isPresent()) {
             return false;
         }
         macs.save(new MacEntity(deviceId, join.getPublicKey(), join.getName(), join.getKind(), account.get().getId(), clock.millis()));
@@ -759,10 +764,10 @@ public class Devices
 
     /**
      * Takes a device off its account and the server: one of the remover's own account's, or anyone's for an admin, never the
-     * remover itself. False when there was none it may remove.
+     * remover itself. What the remover signed about it goes to the account's devices. False when there was none it may remove.
      */
     @Transactional
-    public boolean remove(Admitted remover, UUID deviceId)
+    public boolean remove(Admitted remover, UUID deviceId, Optional<SignedPayload> signed)
     {
         if (deviceId.equals(remover.id())) {
             return false;
@@ -771,7 +776,19 @@ public class Devices
         if (account.isEmpty() || (!account.get().equals(remover.accountId()) && !remover.admin())) {
             return false;
         }
-        return remove(deviceId);
+        return remove(deviceId, signed.filter(word -> accounts.findById(account.get()).filter(found -> isRemoval(word, remover, deviceId, found)).isPresent()));
+    }
+
+    private static boolean isRemoval(SignedPayload signed, Admitted remover, UUID deviceId, AccountEntity account)
+    {
+        try {
+            AccountRemoval removal = AccountRemoval.open(signed, remover.key());
+            return account.getId().equals(remover.accountId()) && removal.rootId().toString().equals(account.getRootId()) && removal.deviceId().equals(deviceId)
+                    && removal.removedBy().equals(remover.id());
+        }
+        catch (IllegalArgumentException invalid) {
+            return false;
+        }
     }
 
     /**
@@ -781,16 +798,21 @@ public class Devices
     @Transactional
     public boolean remove(UUID deviceId)
     {
+        return remove(deviceId, Optional.empty());
+    }
+
+    private boolean remove(UUID deviceId, Optional<SignedPayload> signed)
+    {
         long now = clock.millis();
         Optional<MacEntity> mac = macs.findById(deviceId.toString());
         if (mac.isPresent()) {
-            email(mac.get().getAccountId()).ifPresent(email -> keepRemoved(JoinRequestEntity.removed(mac.get(), email, now)));
+            email(mac.get().getAccountId()).ifPresent(email -> keepRemoved(JoinRequestEntity.removed(mac.get(), email, now, signed)));
             entries.deleteById(deviceId.toString());
         }
         else {
             latestNote(deviceId).ifPresent(note -> macs.findById(note.getMacId()).flatMap(noting -> email(noting.getAccountId()))
                     .ifPresent(email -> keepRemoved(JoinRequestEntity.removed(deviceId, note.getPhonePublicKey(), email, note.getPhoneName(),
-                            Account.Device.Kind.PHONE, now))));
+                            Account.Device.Kind.PHONE, now, signed))));
         }
         return forget(deviceId);
     }
@@ -839,6 +861,7 @@ public class Devices
                         .collect(toImmutableList()),
                 removed.stream().map(JoinRequestEntity::getDeviceId).map(UUID::fromString).collect(toImmutableList()),
                 removed.stream().map(JoinRequestEntity::getAskedAt).collect(toImmutableList()),
+                removed.stream().map(JoinRequestEntity::getRemoval).flatMap(Optional::stream).collect(toImmutableList()),
                 properties.peopleSignIn() ? OptionalInt.of(MOST_DEVICES) : OptionalInt.empty(),
                 inviteCodes.findFirstByUsedByOrderByUsedAtDesc(account.get().getEmail()).filter(code -> !code.isMet()).flatMap(this::inviter),
                 connectsGitHub(account.get())));
@@ -1029,11 +1052,14 @@ public class Devices
         Optional<MacEntity> mac = macs.findById(deviceId.toString());
         if (mac.isPresent()) {
             return accounts.findById(mac.get().getAccountId()).filter(account -> account.isSuspended() == suspended)
-                    .map(account -> new Admitted(deviceId, Role.MAC, pairingKey(mac.get().getPublicKey()), account.getId(), account.isAdmin()));
+                    .map(account -> {
+                        boolean isHost = mac.get().getKind() == Account.Device.Kind.HOST;
+                        return new Admitted(deviceId, Role.MAC, pairingKey(mac.get().getPublicKey()), account.getId(), account.isAdmin() && !isHost, isHost);
+                    });
         }
         return latestNote(deviceId).flatMap(note -> macs.findById(note.getMacId())
                 .flatMap(noting -> accounts.findById(noting.getAccountId())).filter(account -> account.isSuspended() == suspended)
-                .map(account -> new Admitted(deviceId, Role.PHONE, pairingKey(note.getPhonePublicKey()), account.getId(), account.isAdmin())));
+                .map(account -> new Admitted(deviceId, Role.PHONE, pairingKey(note.getPhonePublicKey()), account.getId(), account.isAdmin(), false)));
     }
 
     /**

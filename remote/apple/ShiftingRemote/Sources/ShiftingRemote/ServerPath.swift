@@ -132,13 +132,13 @@ public final class ServerPath {
     try await ServerLink.check(code: code, host: host, endpoint: endpoint, pin: fingerprint?.replacingOccurrences(of: "-", with: ""))
   }
 
-  /// Starts comparing digits with a device asking to join this computer's account, approves it once they matched, turns it down,
+  /// Starts comparing digits with a device asking to join this computer's account, approves it with the digits it shows, turns it down,
   /// removes a device, or lets a phone back in that was paired again since; false when that can't be done now.
-  public func decide(_ deviceID: UUID, _ choice: String) -> Bool {
+  public func decide(_ deviceID: UUID, _ choice: String, digits: String? = nil) -> Bool {
     guard let link else { return false }
     return switch choice {
     case "compare": link.compare(deviceID)
-    case "approve": link.approve(deviceID)
+    case "approve": digits.map { link.approve(deviceID, digits: $0) } ?? false
     case "readmit": link.readmit(deviceID)
     default: ServerFrame.Choice(rawValue: choice).map { link.decide(deviceID, $0) } ?? false
     }
@@ -236,7 +236,7 @@ public final class ServerPath {
       status.admin = admin
       status.hasChat = link?.hasChat
       if let link {
-        status.account = Self.account(link, now: Int64(Date.now.timeIntervalSince1970 * 1000))
+        status.account = Self.account(link)
         status.people = admin ? link.currentPeople : nil
         status.invited = link.currentInvited.map {
           let key = fingerprint.map { "&key=\($0)" } ?? ""
@@ -255,10 +255,10 @@ public final class ServerPath {
   }
 
   /// The account as the settings page shows it: each device with the one that let it in, as the signed list says.
-  private static func account(_ link: ServerLink, now: Int64) -> HelperServerAccount? {
+  private static func account(_ link: ServerLink) -> HelperServerAccount? {
     guard let account = link.currentAccount else { return nil }
     let names = Dictionary(account.devices.map { ($0.deviceID, $0.name) }, uniquingKeysWith: { first, _ in first })
-    let members = link.currentRoot.map { AccountList.verify(rootID: $0.id, rootKey: $0.publicKey, entries: account.entries, now: now) } ?? [:]
+    let members = link.currentMembers
     // Fellow computers by their presence; phones by their trusted peers'.
     let online = link.currentOnline.union(link.currentPresence.filter { $0.value.state == .connected }.keys)
     return HelperServerAccount(email: account.email, github: account.github, admin: account.admin,

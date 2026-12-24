@@ -78,6 +78,9 @@ private struct Devices: Decodable {
   #expect(approved.deviceID == decided && approved.publicKey == devices.travelMac.publicKey && approved.rootID == devices.mac.id)
   let members = AccountList.verify(rootID: devices.mac.id, rootKey: devices.mac.publicKey, entries: account.entries + [entry], now: 2_000_000_000_000)
   #expect(Set(members.keys) == [devices.mac.id, devices.phone.id, devices.travelMac.id])
+  // Someone else signed the removal in the Studio Mac's name, so the phone it names stays paired.
+  let removal = try #require(account.removals?.first)
+  #expect(account.removals?.count == 1 && AccountRemoval.open(removal, rootID: devices.mac.id, members: members) == nil)
   let note = try ServerMember.open(member, macPublicKey: devices.mac.publicKey)
   #expect(note.phoneID == devices.phone.id && note.phoneName == "iPhone" && note.phonePublicKey == devices.phone.publicKey)
   // A signature for one purpose never passes for another.

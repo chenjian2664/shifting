@@ -248,7 +248,7 @@ public class ServerSocket
         this.counts = requireNonNull(counts, "counts is null");
         this.limits = requireNonNull(limits, "limits is null");
         this.clock = requireNonNull(clock, "clock is null");
-        this.features = properties.anyoneMaySignUp() ? ImmutableList.of() : ImmutableList.of(ChatFrame.FEATURE);
+        this.features = properties.anyoneMaySignUp() ? ImmutableList.of(Decide.REMOVALS) : ImmutableList.of(ChatFrame.FEATURE, Decide.REMOVALS);
         this.startedAt = clock.millis();
     }
 
@@ -528,6 +528,8 @@ public class ServerSocket
             connection.askingFor = null;
         }
         connection.device = device;
+        // Others may run a task host: it never hears its person's chats.
+        connection.chat = connection.chat && !device.isHost();
         Set<UUID> peers = devices.peers(device.id());
         connection.peers = peers;
         Connection previous;
@@ -732,7 +734,7 @@ public class ServerSocket
         switch (frame) {
             case Member member when sender.role() == Role.MAC -> member(connection, sender, member);
             case Revoke revoke when sender.role() == Role.MAC -> revoke(connection, sender, revoke);
-            case Decide decide -> decide(sender, decide);
+            case Decide decide when !sender.isHost() -> decide(sender, decide);
             case Manage manage when sender.admin() -> manage(connection, sender, manage);
             case InviteCodes codes when sender.admin() -> inviteCodes(sender, codes);
             case Chat chat when connection.chat && !(chat.frame() instanceof ChatFrame.FromServer) -> {
@@ -747,11 +749,11 @@ public class ServerSocket
                 }
             }
             case Exchange exchange -> exchange(sender, exchange);
-            case ConnectGitHub connect when sender.role() == Role.MAC -> connectGitHub(connection, sender, connect);
+            case ConnectGitHub connect when sender.role() == Role.MAC && !sender.isHost() -> connectGitHub(connection, sender, connect);
             case Leave ignored when sender.role() == Role.MAC -> leave(connection, sender);
             // Another device let it in just before it could start over.
             case StartOver ignored -> {}
-            case DeleteAccount ignored when sender.role() == Role.MAC -> deleteAccount(connection, sender);
+            case DeleteAccount ignored when sender.role() == Role.MAC && !sender.isHost() -> deleteAccount(connection, sender);
             case Asleep ignored when sender.role() == Role.MAC -> asleep(connection, sender);
             case Key key -> key(sender, key);
             case PushToken token when sender.role() == Role.PHONE -> devices.savePushToken(sender.id(), token, connection.chat);
@@ -768,6 +770,10 @@ public class ServerSocket
 
     private void member(Connection connection, Admitted mac, Member member)
     {
+        // A phone is let in by its person's Macs. The host's own note could name a key of its own for it.
+        if (mac.isHost()) {
+            return;
+        }
         ServerMember note;
         try {
             note = ServerMember.open(member.signed(), mac.key());
@@ -800,7 +806,7 @@ public class ServerSocket
             case APPROVE -> devices.approve(sender, decide.deviceId(), decide.entry().orElseThrow());
             case DECLINE -> devices.decline(sender, decide.deviceId());
             case REMOVE -> {
-                devices.remove(sender, decide.deviceId());
+                devices.remove(sender, decide.deviceId(), decide.entry());
                 if (sender.admin()) {
                     // It may have been someone else's.
                     passedAt = 0;

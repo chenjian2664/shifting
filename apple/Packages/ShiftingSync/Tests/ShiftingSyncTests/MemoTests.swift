@@ -63,8 +63,8 @@ private struct Ring {
 
   /// The Studio Mac's ring after the account's list says this.
   mutating func follow(travel: Int64? = 10, cloudIsHost: Bool = true, phones: Bool? = true, gone: Set<UUID> = [], now: Int64 = 100) {
-    var computers = [cloud: (since: Int64(20), isHost: cloudIsHost)]
-    computers[self.travel] = travel.map { (since: $0, isHost: false) }
+    var computers: [UUID: (since: Int64, isHost: Bool, by: UUID?)] = [cloud: (20, cloudIsHost, nil)]
+    computers[self.travel] = travel.map { ($0, false, nil) }
     ring.follow(computers: computers, phones: phones.map { $0 ? [phone] : [] }, gone: gone, in: studio, now: now)
   }
 
@@ -130,7 +130,7 @@ private struct Ring {
 
   // The Travel Mac knows which is a Cloud host from when the server still said so. Its phones are this Mac's own business.
   var fooled = MemoRing()
-  fooled.follow(computers: [account.travel: (10, false), account.cloud: (20, false)], phones: [account.phone], gone: [], in: account.studio, now: 100)
+  fooled.follow(computers: [account.travel: (10, false, nil), account.cloud: (20, false, nil)], phones: [account.phone], gone: [], in: account.studio, now: 100)
   fooled.take(account.word(from: account.travel, [newer], out: [.init(id: account.cloud, since: 20), .init(id: account.phone, since: 500), .init(id: account.studio, since: 50)]),
               in: account.studio, now: 100)
   #expect(!fooled.lets(account.cloud, in: account.studio) && fooled.lets(account.phone, in: account.studio) && !fooled.isOut(account.studio, in: account.studio))
@@ -143,6 +143,50 @@ private struct Ring {
   #expect(account.ring.out(in: account.studio).contains(.init(id: account.travel, since: 100)))
 }
 
+/// A computer that was taken off can still sign, and whoever runs the server can show that to those who haven't heard yet: whom it let in
+/// meanwhile is out as well once they hear, with whom that one let in, unless the one that says so knows them.
+@Test func whomATakenOffComputerLetInGoesWithIt() {
+  let (studio, travel, home, old, made, more) = (UUID(), UUID(), UUID(), UUID(), UUID(), UUID())
+  func word(known: [UUID]) -> MemoKeys {
+    MemoKeys(from: home, to: UUID(), keys: [.init(key: Memo.newKey(), round: 1)], out: [.init(id: travel, since: 10)], known: known)
+  }
+  var ring = MemoRing()
+  ring.follow(computers: [home: (5, false, studio), travel: (10, false, studio), old: (20, false, travel), made: (30, false, travel), more: (31, false, made)],
+              phones: nil, gone: [], in: studio, now: 100)
+  ring.take(word(known: [old]), in: studio, now: 100)
+  #expect(Set(ring.known(in: studio)) == [home, old] && [travel, made, more].allSatisfy { ring.isOut($0, in: studio) })
+  // None of them gets what's sealed with from now on.
+  #expect(ring.keys.first?.round == 2)
+  // Said again, or by one that says nothing of whom it knows, it changes nothing.
+  let settled = ring
+  ring.take(MemoKeys(from: home, to: UUID(), keys: []), in: studio, now: 100)
+  #expect(ring.known(in: studio) == settled.known(in: studio))
+
+  // A new computer hears it from the one that lets it in, before it takes anyone for one of the account.
+  var new = MemoRing()
+  new.start(out: [travel], known: [home, old], in: studio, now: 100)
+  #expect(new.isOut(travel, in: studio) && Set(new.known(in: studio)) == [home, old])
+  new.follow(computers: [home: (5, false, studio), old: (20, false, travel), travel: (10, false, studio)], phones: nil, gone: [], in: studio, now: 100)
+  #expect(Set(new.known(in: studio)) == [home, old] && new.keys.count == 1)
+}
+
+/// Whoever has one of the devices can sign that thousands were taken off that never were.
+@Test func aRingStaysSmallEnoughToRead() async throws {
+  let place = FileManager.default.temporaryDirectory.appendingPathComponent("memo-\(UUID().uuidString)")
+  defer { try? FileManager.default.removeItem(at: place) }
+  let (root, phone) = (UUID(), UUID())
+  let memo = try await DeviceIdentityFileStore(role: .mac, folder: place).memo()
+  for _ in 0 ..< 40 {
+    memo.change { $0.follow(computers: [:], phones: [phone], gone: Set((0 ..< 64).map { _ in UUID() }), in: root, now: 100) }
+  }
+  #expect(memo.ring.out(in: root).count == MemoRing.mostOut && memo.ring.keys.count <= 40)
+  #expect(try await DeviceIdentityFileStore(role: .mac, folder: place).memo().ring == memo.ring)
+  // A real computer still finds its place.
+  let travel = UUID()
+  memo.change { $0.follow(computers: [travel: (10, false, root)], phones: [phone], gone: [], in: root, now: 100) }
+  #expect(memo.ring.lets(travel, in: root))
+}
+
 @Test func aFileStoreKeepsOneMemoRing() async throws {
   let place = FileManager.default.temporaryDirectory.appendingPathComponent("memo-\(UUID().uuidString)")
   defer { try? FileManager.default.removeItem(at: place) }
@@ -152,7 +196,7 @@ private struct Ring {
   // It saves on its own, whoever asked for it still there or not.
   let memo = try await DeviceIdentityFileStore(role: .mac, folder: place).memo()
   #expect(memo.ring == same.ring)
-  memo.change { $0.follow(computers: [UUID(): (10, true)], phones: [UUID()], gone: [UUID()], in: UUID(), now: 100) }
+  memo.change { $0.follow(computers: [UUID(): (10, true, nil)], phones: [UUID()], gone: [UUID()], in: UUID(), now: 100) }
   #expect(memo.ring != same.ring)
   #expect(try await DeviceIdentityFileStore(role: .mac, folder: place).memo().ring == memo.ring)
   // A key that can't be kept isn't used.

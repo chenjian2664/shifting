@@ -36,8 +36,8 @@ s.remote-invite-code { color: var(--muted-foreground); }
 /* A person's email opens their devices; it reads as the row's title. */
 .remote-person { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 
-/* Read aloud between the two Macs, so it reads large. */
-.remote-code {
+/* Read aloud between the two Macs, so it reads large, and typed at the other. */
+.remote-code, :root:root:root .remote-page .remote-digits {
   font-family: var(--font-mono);
   font-size: var(--font-size-h3);
   line-height: 32px;
@@ -46,6 +46,8 @@ s.remote-invite-code { color: var(--muted-foreground); }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.remote-page .setw-input.remote-digits { width: 168px; height: auto; text-align: center; }
 
 :root .setw-link.remote-link { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; padding: 0; font-size: var(--font-size-sm); }
 

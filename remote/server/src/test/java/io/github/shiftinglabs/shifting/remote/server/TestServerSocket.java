@@ -63,6 +63,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Request;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Revoke;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Taken;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Welcome;
+import io.github.shiftinglabs.shifting.remote.protocol.SignedPayload;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatBlockRepository;
 import io.github.shiftinglabs.shifting.remote.server.chat.repository.ChatConversationRepository;
@@ -149,6 +150,7 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -1018,9 +1020,17 @@ class TestServerSocket
         assertThat(host.poll(300)).isNull();
         assertThat(devices.admitted(host.id)).isEmpty();
 
+        // Nor does one that calls a Mac a task host, which its account's devices would trust less, or more, than what asks.
+        TestDevice mac = new TestDevice().connect(port);
+        mac.ask(ADMIN, true, HOST);
+        admin.send(admin.approve(mac.twin().asHost(), name, admin.id, now));
+        assertThat(mac.poll(300)).isNull();
+
         admin.send(admin.approve(host, name, admin.id, now));
-        assertThat(((Welcome) host.next()).admin()).isTrue();
-        Account approved = admin.account(account -> account.devices().size() == 2);
+        // Others may run it, so it's no admin's device.
+        assertThat(((Welcome) host.next()).admin()).isFalse();
+        admin.send(new Decide(mac.id, Decide.Choice.DECLINE, Optional.empty()));
+        Account approved = admin.account(account -> account.devices().size() == 2 && account.waiting().isEmpty());
         assertThat(approved.waiting()).isEmpty();
         assertThat(approved.devices()).extracting(Account.Device::kind).containsExactly(Account.Device.Kind.MAC, Account.Device.Kind.HOST);
         assertThat(approved.entries()).singleElement()
@@ -1029,6 +1039,88 @@ class TestServerSocket
 
         // Emails and names are kept for the account's devices, never logged.
         assertThat(output.getAll()).doesNotContain(ADMIN).doesNotContain(name);
+    }
+
+    @Test
+    void aTaskHostHasNoSayAboutItsPersonsAccount()
+            throws Exception
+    {
+        long now = System.currentTimeMillis();
+        TestDevice admin = admin();
+        TestDevice phone = notedPhone(admin, now);
+        TestDevice host = new TestDevice().asHost().connect(port);
+        host.ask(ADMIN, true, HOST);
+        admin.account(account -> !account.waiting().isEmpty());
+        admin.send(admin.approve(host, TestDevice.name(ADMIN), admin.id, now));
+        assertThat(host.next()).isInstanceOf(Welcome.class);
+
+        TestDevice asking = new TestDevice().connect(port);
+        asking.ask(ADMIN, true, HOST);
+        List<ServerFrame> refused = ImmutableList.of(
+                host.approve(asking, TestDevice.name(ADMIN), admin.id, now),
+                new Decide(asking.id, Decide.Choice.DECLINE, Optional.empty()),
+                host.remove(phone.id, admin.id, now),
+                new Manage(Manage.Action.INVITE, "sam@example.com", Optional.empty()),
+                new ConnectGitHub("ABCD-EFGH-JKLM-NPQR", "s".repeat(43)),
+                new DeleteAccount(),
+                new Chat(new ChatFrame.Repositories(ImmutableList.of("example/harbor"))));
+        for (ServerFrame frame : refused) {
+            TestDevice connected = host.twin().speaksChat().connect(port);
+            connected.greet(HOST);
+            connected.send(frame);
+            assertThat(connected.closeCode()).as(frame.toString()).isEqualTo(4400);
+        }
+        assertThat(devices.admitted(asking.id)).isEmpty();
+        assertThat(asking.poll(300)).isNull();
+
+        // A phone comes in by its Mac's word on its key, never by the host's.
+        TestDevice connected = host.twin().connect(port);
+        connected.greet(HOST);
+        TestDevice made = new TestDevice();
+        connected.send(connected.member(phone.impostor(), now + 60_000));
+        connected.send(connected.member(made, now));
+        connected.send(connected.sealingKey(now));
+        await(() -> sealingKeys.existsById(host.id.toString()));
+        assertThat(devices.admitted(made.id)).isEmpty();
+        assertThat(devices.admitted(phone.id).orElseThrow().key().getEncoded()).isEqualTo(phone.keys.getPublic().getEncoded());
+        assertThat(phone.connect(port).greet(HOST).admin()).isTrue();
+
+        // Nor does an account begin with one.
+        TestDevice first = new TestDevice().asHost().connect(port);
+        assertThatThrownBy(() -> first.joins(devices.setupCode(), HOST)).hasMessageContaining("a task host asks");
+    }
+
+    @Test
+    void aRemovalStaysWithTheWordOfTheDeviceThatSignedIt()
+            throws Exception
+    {
+        long now = System.currentTimeMillis();
+        TestDevice admin = admin();
+        TestDevice second = nextDevice(admin, ADMIN);
+        // Of another account or device, in another's name, or with another key: the phone goes all the same, only without a word that others could check.
+        for (int wrong = 0; wrong < 4; wrong++) {
+            TestDevice phone = notedPhone(admin, now);
+            Optional<SignedPayload> word = switch (wrong) {
+                case 0 -> second.remove(phone.id, UUID.randomUUID(), now).entry();
+                case 1 -> second.remove(UUID.randomUUID(), admin.id, now).entry();
+                case 2 -> admin.remove(phone.id, admin.id, now).entry();
+                default -> second.impostor().remove(phone.id, admin.id, now).entry();
+            };
+            second.send(new Decide(phone.id, Decide.Choice.REMOVE, word));
+            assertThat(admin.account(account -> account.removed().contains(phone.id)).removals()).isEmpty();
+            assertThat(devices.admitted(phone.id)).isEmpty();
+        }
+        TestDevice phone = notedPhone(admin, now);
+        Decide decide = second.remove(phone.id, admin.id, now);
+        second.send(decide);
+        assertThat(admin.account(account -> account.removed().contains(phone.id)).removals()).singleElement()
+                .satisfies(word -> assertThat(word.payload()).isEqualTo(decide.entry().orElseThrow().payload()));
+
+        // When an admin removes someone else's device, no device of that account said so.
+        TestDevice jane = member("jane@example.com");
+        TestDevice travel = nextDevice(jane, "jane@example.com");
+        admin.send(admin.remove(travel.id, jane.id, now));
+        assertThat(jane.account(account -> account.removed().contains(travel.id)).removals()).isEmpty();
     }
 
     @Test
@@ -1328,6 +1420,16 @@ class TestServerSocket
         TestDevice mac = new TestDevice().connect(port);
         assertThat(mac.join(devices.setupCode(), HOST).admin()).isTrue();
         return mac;
+    }
+
+    /** A phone its Mac's note lets in. */
+    private TestDevice notedPhone(TestDevice mac, long now)
+            throws Exception
+    {
+        TestDevice phone = new TestDevice();
+        mac.send(mac.member(phone, now));
+        await(() -> devices.admitted(phone.id).isPresent());
+        return phone;
     }
 
     /** Someone else's first Mac, joined with an admin's invite. */
@@ -2372,7 +2474,7 @@ class TestServerSocket
             throws Exception
     {
         TestDevice mac = new TestDevice().speaksChat().connect(port);
-        assertThat(mac.join(devices.invite(Optional.of(ADMIN), email, Optional.of(github)).orElseThrow().code(), HOST).features()).containsExactly(ChatFrame.FEATURE);
+        assertThat(mac.join(devices.invite(Optional.of(ADMIN), email, Optional.of(github)).orElseThrow().code(), HOST).features()).contains(ChatFrame.FEATURE);
         return mac;
     }
 

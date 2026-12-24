@@ -1276,14 +1276,17 @@ it('shows which phone is on the link or the server and when each last reached th
 });
 
 it.each([
-  ['loses this Mac too', 1_700_000_000_000, true], ['with no pairing time known loses it as well', null, true],
-  ['paired again since is let back in on the server', 1_700_000_000_002, false],
-])('a phone taken off the server account %s', async (_words, pairedAt, ends) => {
+  ['loses this Mac too', 1_700_000_000_000, true, { ends: true, letIn: false }], ['with no pairing time known loses it as well', null, true, { ends: true, letIn: false }],
+  ['paired again since is let back in on the server', 1_700_000_000_002, true, { ends: false, letIn: true }],
+  // Whoever runs the server could otherwise end every pairing for good.
+  ['on the server’s word alone stays paired', 1_700_000_000_000, false, { ends: false, letIn: false }],
+  ['on its word alone and paired again since is let back in too', 1_700_000_000_002, false, { ends: false, letIn: true }],
+])('a phone taken off the server account %s', async (_words, pairedAt, signed, { ends, letIn }) => {
   vi.useFakeTimers({ now: 1_800_000_000_000 });
   const { host, helper, backend, view } = commandFixture();
   const normal = backend.getMockImplementation();
   if (!normal) throw new Error('Missing backend fixture.');
-  let removed: object[] = [{ phoneID: phoneID.toUpperCase(), removedAt: 1_700_000_000_001 }];
+  let removed: object[] = [{ phoneID: phoneID.toUpperCase(), removedAt: 1_700_000_000_001, signed }];
   backend.mockImplementation(async (path, body) => {
     if (path === '/revoke') removed = [];
     return path === '/phones' ? [{ grantID, pairedAt, reachedAt: null }]
@@ -1296,7 +1299,7 @@ it.each([
   await host.start();
   await vi.advanceTimersByTimeAsync(20_000);
   expect(backend.mock.calls.filter(([path]) => path === '/revoke')).toEqual(ends ? [['/revoke', { grantID }]] : []);
-  expect(helper.request.mock.calls.filter(([operation]) => operation === 'serverDecide')).toEqual(ends ? [] : [['serverDecide', { deviceID: phoneID, choice: 'readmit' }]]);
+  expect(helper.request.mock.calls.filter(([operation]) => operation === 'serverDecide')).toEqual(letIn ? [['serverDecide', { deviceID: phoneID, choice: 'readmit' }]] : []);
   expect(view()?.phones).toHaveLength(ends ? 0 : 1);
 });
 

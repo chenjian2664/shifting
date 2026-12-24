@@ -17,7 +17,7 @@ import { Button } from '@shifting/ui/slate';
 import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, LoaderCircle, Mail, Server, TriangleAlert, User, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
-  EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, signInState, type RemoteChoice, type RemoteGitHubUser, type RemoteInvitation, type RemoteInviteCodes,
+  EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, signInState, type RemoteAccount, type RemoteChoice, type RemoteGitHubUser, type RemoteInvitation, type RemoteInviteCodes,
   type RemotePeople, type RemotePeopleAction, type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus,
 } from '../contracts';
 import {
@@ -38,7 +38,8 @@ export type RemoteActions = {
   compare: (deviceID: string) => Promise<boolean>;
   /** While this Mac asks to join: its person says the digits it shows match. */
   confirm: (digits: string) => Promise<boolean>;
-  decide: (deviceID: string, choice: RemoteChoice) => Promise<boolean>;
+  /** An approval takes the digits the asking device shows. */
+  decide: (deviceID: string, choice: RemoteChoice, digits?: string) => Promise<boolean>;
   manage: (action: RemotePeopleAction, email: string, github?: RemoteGitHubUser) => Promise<boolean>;
   /** Makes invite codes, says one was copied, or deletes one. */
   inviteCodes: (change: RemoteInviteCodes) => Promise<boolean>;
@@ -128,6 +129,33 @@ export function JoinReview({ review, macName, busy, onCancel, onJoin }: {
       : 'On this Mac. What the iPhone shows travels through the server sealed, as it travels through iCloud today.'} />
     <SettingsRow title="Stopping" subtitle={client ? 'Any time, with Remove.' : 'Any time, with Remove. iCloud keeps working.'} />
   </SettingsCard>;
+}
+
+/**
+ * A device asking to join: the digits to compare until its own person says they match, then a field for the ones it shows. Never this Mac's
+ * own then: a server that put a device of its own between the two would show other digits there.
+ */
+function AskingDevice({ device, most, now, busy, act }: {
+  device: RemoteAccount['waiting'][number]; most: number | undefined; now: number; busy: boolean; act: RemoteActions;
+}) {
+  const [typed, setTyped] = useState('');
+  const [wrong, setWrong] = useState(false);
+  const { name, kind, digits, confirmed } = device;
+  const types = most === undefined && digits !== undefined && confirmed;
+  const approve = () => { if (typed === digits) void act.decide(device.deviceID, 'approve', typed); else setWrong(true); };
+  return <TileRow tile={<DeviceTile kind={kind} />} title={`${name} wants to join your account`}
+    sub={most !== undefined ? `Your account has ${most} devices, the most it can have. Remove one below to let it in.`
+      : types && wrong ? <Note>These aren’t the right digits. Look at {name} again, and decline it if it really shows these.</Note>
+        : <>{kind === 'client' && <>{CLIENT_REACH}<br /></>}
+          {kind === 'host' && digits !== undefined && !confirmed ? <>On the host, run <code>docker compose exec host shifting-host confirm {digits}</code></>
+            : `${types ? `Type the six digits ${name} shows` : `Choose They match on ${name} if it shows the same digits`} · asked ${ago(device.askedAt, now)}`}</>}>
+    {types ? <input className="setw-input remote-digits" inputMode="numeric" autoComplete="off" placeholder="000 000" aria-label={`The digits ${name} shows`}
+      aria-invalid={wrong} value={typed.length > 3 ? spaced(typed) : typed} onChange={event => { setTyped(event.target.value.replace(/\D/g, '').slice(0, 6)); setWrong(false); }}
+      onKeyDown={event => { if (event.key === 'Enter' && !busy && typed.length === 6) approve(); }} />
+      : most === undefined && digits !== undefined && <output aria-label="Code" className="remote-code">{spaced(digits)}</output>}
+    <Outline disabled={busy} onClick={() => void act.decide(device.deviceID, 'decline')}>Decline</Outline>
+    <Primary disabled={busy || !types || typed.length < 6} onClick={approve}>Approve</Primary>
+  </TileRow>;
 }
 
 /** Everyone with an account here, a person's devices when opened, and the open invites, for an admin. */
@@ -489,7 +517,7 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
       </TileRow>
       {comparisons.length > 1 ? <SeveralDigits comparisons={comparisons} busy={busy} onConfirm={confirm} />
         : <SettingsRow title="Your code" subtitle={one === undefined ? `Open Settings → ${pageName(ours)} on one of your devices.`
-          : one.confirmed ? `Now approve it on ${one.name}.` : `Does ${one.name} show the same digits? Tap They match, then approve it there.`}>
+          : one.confirmed ? `Now type them on ${one.name}.` : `Does ${one.name} show the same digits? Tap They match, then type them there.`}>
           {one !== undefined && <output aria-label="Request code" className="remote-code">{spaced(one.digits)}</output>}
           {one?.confirmed === false && <Primary disabled={busy} onClick={() => confirm(one.digits)}>They match</Primary>}
         </SettingsRow>}
@@ -541,24 +569,14 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
       </SettingsCard>
       {waiting.length > 0 && <>
         <Section>Waiting for you</Section>
-        {/* A host has nothing to tap: its person types these digits into it. */}
-        <SettingsCard>{waiting.map(device => <TileRow key={device.deviceID} tile={<DeviceTile kind={device.kind} />} title={`${device.name} wants to join your account`}
-          sub={full ? `Your account has ${most} devices, the most it can have. Remove one below to let it in.`
-            : device.kind === 'host' && device.digits !== undefined && !device.confirmed
-              ? <>On the host, run <code>docker compose exec host shifting-host confirm {device.digits}</code></>
-              : <>{device.kind === 'client' && <>{CLIENT_REACH}<br /></>}
-                {`${device.confirmed ? `${device.name} says` : `Approve once ${device.name} says`} these digits match · asked ${ago(device.askedAt, now)}`}</>}>
-          {!full && device.digits !== undefined && <output aria-label="Code" className="remote-code">{spaced(device.digits)}</output>}
-          <Outline disabled={busy} onClick={() => void act.decide(device.deviceID, 'decline')}>Decline</Outline>
-          <Primary disabled={busy || full || device.digits === undefined || !device.confirmed} onClick={() => void act.decide(device.deviceID, 'approve')}>Approve</Primary>
-        </TileRow>)}</SettingsCard>
+        <SettingsCard>{waiting.map(device => <AskingDevice key={device.deviceID} device={device} most={full ? most : undefined} now={now} busy={busy} act={act} />)}</SettingsCard>
       </>}
       {admin && status.people?.codes !== undefined
         && <InviteCodes server={shown} host={status.host} codes={status.people.codes} people={status.people.people}
           chatsAs={status.chat === true && status.account?.github !== undefined ? you : undefined} now={now} busy={busy} change={act.inviteCodes} />}
       {account !== undefined && <>
         <Section>Your devices</Section>
-        <SettingsCard footer={<Foot><span>Every device here reaches every computer in your account. Removing one cuts it off at once.</span></Foot>}>
+        <SettingsCard footer={<Foot><span>Every device here reaches every computer in your account, until you remove it.</span></Foot>}>
           {devices.map(device =>
             <TileRow key={device.deviceID} tile={<DeviceTile kind={device.kind} />} title={device.name}
               sub={device.kind === 'host' ? `On your server · ${device.online ? 'online' : 'offline'} · runs tasks while your Macs sleep`
@@ -595,7 +613,8 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
     </Dialog>}
     {asking?.kind === 'device' && <Dialog title={`Remove ${asking.name}?`} confirmLabel="Remove device" danger confirmDisabled={busy} onCancel={close}
       onConfirm={() => void act.decide(asking.deviceID, 'remove').then(close)}>
-      <p className="remote-text">It’s cut off at once{asking.phone === true ? ', and can’t use your Macs any more' : ''}.</p>
+      <p className="remote-text">It’s cut off at once{asking.phone !== true || client ? '' : ', and can’t use this Mac any more'}.{asking.phone === true
+        && status?.account?.devices.some(device => device.kind === 'mac' && !device.thisDevice) === true && ` Your ${client ? '' : 'other '}Macs shut it out once they’re online.`}</p>
       {asking.phone === true && <LostPhone />}
     </Dialog>}
     {asking?.kind === 'admin' && <Dialog title={`Make ${asking.email} an admin?`} confirmLabel="Make admin" confirmDisabled={busy} onCancel={close}
@@ -692,7 +711,7 @@ export function useRemoteServer() {
     },
     compare: deviceID => bridge.compareRemoteDevice(deviceID).then(() => true, () => false),
     confirm: digits => run(() => bridge.confirmRemoteDigits(digits)),
-    decide: (deviceID, choice) => run(() => bridge.decideRemoteDevice(deviceID, choice)),
+    decide: (deviceID, choice, digits) => run(() => bridge.decideRemoteDevice(deviceID, choice, digits)),
     manage: (action, email, github) => run(() => bridge.manageRemotePerson(action, email, github)),
     // One copied is copied, whether or not the server hears it.
     inviteCodes: change => change.action === 'copied' ? bridge.changeRemoteInviteCodes(change).then(() => true, () => false) : run(() => bridge.changeRemoteInviteCodes(change)),

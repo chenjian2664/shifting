@@ -157,7 +157,7 @@ public sealed interface ServerFrame
         {
             checkCode(code);
             checkName(name);
-            checkArgument(requireNonNull(kind, "kind is null") != Account.Device.Kind.PHONE, "A phone joins by its Mac's note");
+            checkArgument(kind == Account.Device.Kind.MAC || kind == Account.Device.Kind.CLIENT, "A phone joins by its Mac's note, a task host asks");
             pairingKey(requireNonNull(publicKey, "publicKey is null"));
             requireNonNull(hello, "hello is null");
         }
@@ -266,10 +266,10 @@ public sealed interface ServerFrame
     /**
      * Server to each device of an account, on connecting and whenever it changes: the account's email, who its person is on GitHub, and
      * whether it's an admin's, its first device, the devices asking to join it, its devices, the signed entries that let them in,
-     * approvals and the notes that let phones in, the devices removed from it and when, in the same order, and where anyone may sign up,
-     * how many devices it can have at most. A Mac ends its pairing with a removed phone, unless that's newer. {@code invitedBy} is whose
-     * invite code made the account, until the two meet in chat. {@code connectsGitHub} for someone signed in with Google while nobody has
-     * said who they are on GitHub: GitHub can, on the server's page.
+     * approvals and the notes that let phones in, the devices removed from it and when, in the same order, those removals that one of its
+     * devices signed, and where anyone may sign up, how many devices it can have at most. A Mac ends its pairing with a phone one of them
+     * took off, unless that's newer. {@code invitedBy} is whose invite code made the account, until the two meet in chat.
+     * {@code connectsGitHub} for someone signed in with Google while nobody has said who they are on GitHub: GitHub can, on the server's page.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
     record Account(
@@ -282,6 +282,7 @@ public sealed interface ServerFrame
             List<SignedPayload> entries,
             List<UUID> removed,
             List<Long> removedAt,
+            List<SignedPayload> removals,
             OptionalInt mostDevices,
             Optional<GitHubUser> invitedBy,
             boolean connectsGitHub)
@@ -297,11 +298,12 @@ public sealed interface ServerFrame
             entries = ImmutableList.copyOf(entries);
             removed = ImmutableList.copyOf(removed);
             removedAt = ImmutableList.copyOf(removedAt);
+            removals = ImmutableList.copyOf(removals);
             requireNonNull(mostDevices, "mostDevices is null");
             requireNonNull(invitedBy, "invitedBy is null");
             checkArgument(github.isEmpty() || !connectsGitHub, "This person has a GitHub user already");
             checkArgument(waiting.size() <= 16 && devices.size() <= 64 && entries.size() <= 128 && removed.size() <= 64, "Too many devices");
-            checkArgument(removedAt.size() == removed.size(), "Each removed device has its time");
+            checkArgument(removedAt.size() == removed.size() && removals.size() <= removed.size(), "Each removed device has its time, and its removal at most once");
         }
 
         /** A device asking to join, the key it asked with, and the address it asked from. */
@@ -344,18 +346,23 @@ public sealed interface ServerFrame
 
     /**
      * Device to server: approve a device asking to join its account, with the {@link AccountEntry} that lets it in, or decline it;
-     * or remove one of its account's devices. An admin may remove anyone's.
+     * or remove one of its account's devices, with the {@link AccountRemoval} it signed, which only a server with {@link #REMOVALS} takes. An
+     * admin may remove anyone's.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
     record Decide(@JsonProperty("deviceID") UUID deviceId, Choice choice, Optional<SignedPayload> entry)
             implements ServerFrame
     {
+        /** The feature a welcome names once the server keeps what a device signed as it took another off. */
+        public static final String REMOVALS = "removals";
+
         public Decide
         {
             requireNonNull(deviceId, "deviceId is null");
             requireNonNull(choice, "choice is null");
             requireNonNull(entry, "entry is null");
-            checkArgument(entry.isPresent() == (choice == Choice.APPROVE), "Only an approval carries an entry");
+            checkArgument(entry.isPresent() || choice != Choice.APPROVE, "An approval carries an entry");
+            checkArgument(entry.isEmpty() || choice != Choice.DECLINE, "Declining carries no entry");
         }
 
         public enum Choice

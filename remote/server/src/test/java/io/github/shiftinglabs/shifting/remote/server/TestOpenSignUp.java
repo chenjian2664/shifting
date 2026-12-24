@@ -584,7 +584,7 @@ class TestOpenSignUp
             throws Exception
     {
         TestDevice mac = signedUp(JANE).twin().speaksChat().connect(port);
-        assertThat(mac.greet(TestServerSocket.HOST).features()).isEmpty();
+        assertThat(mac.greet(TestServerSocket.HOST).features()).containsExactly(Decide.REMOVALS);
         mac.send(new Chat(new ChatFrame.Repositories(ImmutableList.of("example/harbor"))));
         assertThat(mac.closeCode()).isEqualTo(4400);
     }

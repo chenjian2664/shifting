@@ -210,7 +210,7 @@ class TestHostileDevices
         // One that couldn't be told all the same is cut off, and the others hear what's theirs.
         byte[] key = sam.keys.getPublic().getEncoded();
         for (int index = 0; index < 2; index++) {
-            requests.save(JoinRequestEntity.removed(UUID.randomUUID(), key, SAM, "iPhone", Account.Device.Kind.PHONE, clock.millis()));
+            requests.save(JoinRequestEntity.removed(UUID.randomUUID(), key, SAM, "iPhone", Account.Device.Kind.PHONE, clock.millis(), Optional.empty()));
         }
         admin.send(new Manage(Manage.Action.REMOVE, JANE, Optional.empty()));
         assertThat(jane.closeCode()).isEqualTo(4403);

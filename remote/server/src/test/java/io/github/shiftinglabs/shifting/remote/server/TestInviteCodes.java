@@ -159,7 +159,7 @@ class TestInviteCodes
         TestDevice first = new TestDevice().speaksChat();
         Code signedIn = (Code) answer(first, "google:" + JANE, JANE);
         assertThat(signedIn.nextDevice()).isFalse();
-        assertThat(first.connect(port).join(signedIn.code(), TestServerSocket.HOST).features()).containsExactly(ChatFrame.FEATURE);
+        assertThat(first.connect(port).join(signedIn.code(), TestServerSocket.HOST).features()).containsExactly(ChatFrame.FEATURE, Decide.REMOVALS);
         assertThat(((Code) answer("github:9", JANE)).nextDevice()).isTrue();
         assertThat(accounts.findByEmail(JANE).orElseThrow().getRootId()).isEqualTo(first.id.toString());
 

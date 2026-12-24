@@ -119,8 +119,9 @@ private actor Answers {
     case .accountPhones = try operation("accountPhones"),
     case .serverCompare(device) = try operation("serverCompare", #"{"deviceID":"\#(device)"}"#),
     case .serverConfirm("482913") = try operation("serverConfirm", #"{"digits":"482913"}"#),
-    case .serverDecide(device, "remove") = try operation("serverDecide", #"{"deviceID":"\#(device)","choice":"remove"}"#),
-    case .serverDecide(device, "readmit") = try operation("serverDecide", #"{"deviceID":"\#(device)","choice":"readmit"}"#),
+    case .serverDecide(device, "approve", "482913") = try operation("serverDecide", #"{"deviceID":"\#(device)","choice":"approve","digits":"482913"}"#),
+    case .serverDecide(device, "remove", nil) = try operation("serverDecide", #"{"deviceID":"\#(device)","choice":"remove"}"#),
+    case .serverDecide(device, "readmit", nil) = try operation("serverDecide", #"{"deviceID":"\#(device)","choice":"readmit"}"#),
     case .serverChat(true) = try operation("serverChat", #"{"on":true}"#), case .chatInbox = try operation("chatInbox"),
     case .chatSend("{}") = try operation("chatSend", #"{"frame":"{}"}"#),
     case .serverManage("admin", "jane@example.com", nil) = try operation("serverManage", #"{"action":"admin","email":"jane@example.com"}"#),
@@ -131,7 +132,7 @@ private actor Answers {
     case .serverInviteCodes("make", 50, nil) = try operation("serverInviteCodes", #"{"action":"make","count":50}"#),
     case .serverInviteCodes("copied", nil, "K7PM-4XQ2-VRTN-9HBE") = try operation("serverInviteCodes", #"{"action":"copied","code":"K7PM-4XQ2-VRTN-9HBE"}"#)
   else { throw HelperError.invalidRequest }
-  #expect(try operation("serverRetry").isLink && operation("serverSignIn").isLink && operation("serverStartOver").isLink && operation("serverDeleteAccount").isLink && operation("serverDecide", #"{"deviceID":"\#(device)","choice":"approve"}"#).isLink)
+  #expect(try operation("serverRetry").isLink && operation("serverSignIn").isLink && operation("serverStartOver").isLink && operation("serverDeleteAccount").isLink && operation("serverDecide", #"{"deviceID":"\#(device)","choice":"decline"}"#).isLink)
   for payload in [#"{"host":"Shifting.Example.com","email":"a@b","name":"Mac"}"#, #"{"email":"a@b"}"#, #"{"host":"a.example","name":"Mac"}"#,
                   #"{"host":"a.example","email":"a.b","name":"Mac"}"#, #"{"host":"a.example","email":"a@b","name":" "}"#,
                   #"{"host":"a.example","name":"Mac","code":"ABCD-EFGH-JKLM-NPQ1"}"#,
@@ -145,8 +146,10 @@ private actor Answers {
   #expect(try operation("chatInbox").isLink && !operation("chatSend", #"{"frame":"{}"}"#).isControl)
   for (name, payload) in [("serverStatus", "{}"), ("chatInbox", "{}"), ("serverChat", "{}"), ("chatSend", #"{"frame":{}}"#),
                           ("serverRetry", "{}"), ("serverSignIn", "{}"), ("serverStartOver", "{}"), ("serverDeleteAccount", "{}"), ("accountPhones", "{}"), ("serverDecide", #"{"deviceID":"\#(device)","choice":"ban"}"#),
-                          ("serverDecide", #"{"deviceID":"\#(device)"}"#), ("serverDecide", #"{"deviceID":"\#(device)","choice":"approve","more":1}"#),
-                          ("serverDecide", #"{"macID":"\#(device)","choice":"approve"}"#), ("serverCompare", #"{"deviceID":"me"}"#), ("serverConfirm", #"{"digits":"48291"}"#), ("serverConfirm", #"{"digits":"482 913"}"#),
+                          ("serverDecide", #"{"deviceID":"\#(device)"}"#), ("serverDecide", #"{"deviceID":"\#(device)","choice":"approve","digits":"482913","more":1}"#),
+                          ("serverDecide", #"{"deviceID":"\#(device)","choice":"approve"}"#), ("serverDecide", #"{"deviceID":"\#(device)","choice":"approve","digits":"4829"}"#),
+                          ("serverDecide", #"{"deviceID":"\#(device)","choice":"remove","digits":"482913"}"#),
+                          ("serverDecide", #"{"macID":"\#(device)","choice":"decline"}"#), ("serverCompare", #"{"deviceID":"me"}"#), ("serverConfirm", #"{"digits":"48291"}"#), ("serverConfirm", #"{"digits":"482 913"}"#),
                           ("serverManage", #"{"action":"promote","email":"jane@example.com"}"#), ("serverManage", #"{"action":"admin","email":"jane"}"#),
                           ("serverManage", #"{"action":"github","email":"jane@example.com"}"#),
                           ("serverManage", #"{"action":"admin","email":"jane@example.com","github":{"id":1002,"login":"jane-example"}}"#),

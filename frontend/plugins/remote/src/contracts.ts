@@ -32,7 +32,7 @@ export type RemoteAccount = {
   admin: boolean;
   /** How many devices it can have at most, where people sign in. */
   mostDevices?: number;
-  /** `confirmed` once the asking device's person says the digits match; only then may this Mac approve it. */
+  /** `confirmed` once the asking device's person says the digits match; only then may this Mac approve it, with the ones that device shows. */
   waiting: { deviceID: string; name: string; kind: RemoteDeviceKind; askedAt: number; expiresAt: number; address?: string; digits?: string; confirmed: boolean }[];
   devices: { deviceID: string; name: string; kind: RemoteDeviceKind; joinedAt: number; approvedBy?: string; thisDevice: boolean; online: boolean }[];
 };
@@ -141,7 +141,8 @@ export type RemoteBridge = {
   compareRemoteDevice: (deviceID: string) => Promise<RemoteServerStatus | null>;
   /** While this Mac asks to join: its person says these digits match another device's. */
   confirmRemoteDigits: (digits: string) => Promise<RemoteServerStatus | null>;
-  decideRemoteDevice: (deviceID: string, choice: RemoteChoice) => Promise<RemoteServerStatus | null>;
+  /** An approval takes the six digits the asking device shows, and fails with any others. */
+  decideRemoteDevice: (deviceID: string, choice: RemoteChoice, digits?: string) => Promise<RemoteServerStatus | null>;
   /** An invite names who the person is on GitHub; `github` says it for someone with an account. */
   manageRemotePerson: (action: RemotePeopleAction, email: string, github?: RemoteGitHubUser) => Promise<RemoteServerStatus | null>;
   changeRemoteInviteCodes: (change: RemoteInviteCodes) => Promise<RemoteServerStatus | null>;
