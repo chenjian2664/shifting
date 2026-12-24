@@ -251,6 +251,7 @@ async function startsATask() {
     const only = await start();
     assert(only.includes(`|null: null ${front.url}, marked ${QUOTE}|`), `What was marked goes without its page, and says where it is from: ${only}`);
     button('Add page text').click();
+    await settle();
     button('Remove the selected text').click();
     button('Remove Jira context').click();
     await settle();
@@ -317,7 +318,7 @@ async function joinsTheNewTaskBox() {
   const stubs = {
     ...createPreviewBridge(workspace.id),
     hasPat: async () => true, listHostingAccounts: async () => [], getSetupPreferences: async () => ({ step: 'COMPLETE' as const, assistantEnabled: true }),
-    listWorkspaces: async () => [workspace], getWorkspace: async () => workspace, listJiraConnections: async () => [],
+    listWorkspaces: async () => [workspace], getWorkspace: async () => workspace, listJiraConnections: async () => [], getClosedRepositories: async () => [],
     getWindowState: async () => ({ fullScreen: false, focused: true }),
     getInAppBrowserState: async () => state(null), onInAppBrowserState: (listener: typeof browserChanged) => { browserChanged = listener; return () => {}; },
     hideInAppBrowser: async () => browserChanged(state(null)),

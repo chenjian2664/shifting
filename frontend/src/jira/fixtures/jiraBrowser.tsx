@@ -540,7 +540,7 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       reads(); over();
       await refresh(); await until(() => page().querySelector('.task-end time') !== null);
       const last = element<HTMLButtonElement>('section[aria-label="Work on it"] button:has(.task-end)', page(), 'The last task shows');
-      assert(last.textContent === 'Read the upload limit from the settings#40 merged yesterday' && last.querySelector('.agt-pr-icon.is-merged') !== null, `The page says how the last task ended: ${last.textContent}`);
+      assert(last.innerText.replace(/\s+/g, ' ') === 'Read the upload limit from the settings #40 merged yesterday' && last.querySelector('.agt-pr-icon.is-merged') !== null, `The page says how the last task ended: ${last.innerText}`);
       button('Start task', page()).click(); await until(() => document.querySelector('.start-item__edit:enabled') !== null);
       button('Start task', element('dialog[open]')).click(); await until(() => taskRequest !== null);
       assert((taskRequest as unknown as CreateAgentTaskRequest).jiraSource?.replaces === 'last-task', 'The next task names the one it follows');
