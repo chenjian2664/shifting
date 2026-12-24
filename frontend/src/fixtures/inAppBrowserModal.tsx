@@ -55,7 +55,7 @@ function mount() {
       pinned: false, name: null, favicon: null, error: null, audible: false, muted: false, spaceId: 'default', type: 'plain', history: false, zoom: 1,
     };
     flushSync(() => view.root.render(<>
-      <InAppBrowser tab={tab} tabs={[]} spaces={[{ id: 'default', name: 'Work' }]} railPeek={false} searching={searching} beside={false} besideFits onBeside={() => {}} error={null} onError={onError} onOpenWork={() => {}} onBack={onBack} assistantOn onStartTask={() => {}} />
+      <InAppBrowser tab={tab} tabs={[]} spaces={[{ id: 'default', name: 'Work' }]} railPeek={false} searching={searching} beside={false} besideFits onBeside={() => {}} error={null} onError={onError} onOpenWork={() => {}} onBack={onBack} assistantOn onStartTask={async () => true} />
       {breakShown && <FocusBreakScreen companion="chubby-cat" remainingSeconds={60} durationSeconds={60} exiting={false} onLocked={() => {}} onExited={() => {}} onDismiss={() => { breakShown = false; render(currentTab); }} />}
     </>));
   };

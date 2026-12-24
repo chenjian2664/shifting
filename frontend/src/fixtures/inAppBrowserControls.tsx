@@ -82,7 +82,7 @@ function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: B
     tab = next;
     flushSync(() => fixture.root.render(<InAppBrowser tab={tab} group={groupNow} tabs={[tab, ...otherTabs]} spaces={spaces} railPeek={false} beside={besideNow} besideFits
       onBeside={on => { actions.push(`beside ${on}`); }} error={null} onError={onError} onBack={onBack} backTo="Pull requests" groups={groupsNow} onOpenGroup={id => actions.push(`open group ${id}`)}
-      assistantOn onStartTask={draft => actions.push(`task ${draft}`)} onOpenWork={row => actions.push(`work ${row.title}`)} attachTo={attachTo} onAttach={async kind => { actions.push(`attach ${kind}`); }} />));
+      assistantOn onStartTask={async () => true} onOpenWork={row => actions.push(`work ${row.title}`)} attachTo={attachTo} onAttach={async kind => { actions.push(`attach ${kind}`); }} />));
   };
   const bridge = {
     mountInAppBrowser: async (_id, value) => { bounds = value; mounted = true; },

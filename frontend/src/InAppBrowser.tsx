@@ -28,6 +28,7 @@ import { settingsRoute } from './settings/routes';
 import WebBookmarksPage, { BookmarkBox } from './WebBookmarks';
 import { useAppOverPage } from './PageBeside';
 import { CertificateWarning, PasskeyPicker, SiteSignIn } from './PageDialogs';
+import type { AskedPage } from './agents/preparedInput';
 import AskColumn, { ASK_MIN_WIDTH, PAGE_MIN_WIDTH, clampAskWidth, readAskWidth } from './AskColumn';
 import { DownloadsButton, DownloadsPanel, useWebDownloads } from './WebDownloads';
 import { zoomLabel } from './zoomSteps';
@@ -63,8 +64,8 @@ type Props = {
   onOpenWork: (row: RecentRowDto) => void;
   /** Whether the Assistant is on, which answers Ask. */
   assistantOn: boolean;
-  /** Starts a task with this text drafted, from an answer in Ask. */
-  onStartTask: (draft: string) => void;
+  /** Starts a task with this text drafted and these pages attached, from Ask, and leaves the browser for it; false when there is nowhere to start one. */
+  onStartTask: (draft: string, pages: AskedPage[]) => Promise<boolean>;
   /** The task an attached page goes to, as the page menu names it; null, or left out, with nowhere to attach it. */
   attachTo?: string | null;
   /** Hands what the page attached, held in main, to that task's composer. */
@@ -415,7 +416,7 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
       </div>
       </div>
       {askShown && <AskColumn tab={tab} tabs={tabs} spaces={spaces} width={shownAskWidth} onWidth={setAskWidth} takeover={takeover} assistantOn={assistantOn}
-        quote={askQuote} onClose={() => setAskOpen(false)} onLeave={go => { onBack(); go(); }} onStartTask={draft => { onBack(); onStartTask(draft); }} />}
+        quote={askQuote} onClose={() => setAskOpen(false)} onLeave={go => { onBack(); go(); }} onStartTask={onStartTask} />}
       </div>
     </section>
     </div>

@@ -105,8 +105,6 @@ interface AgentTasksViewProps {
   /** A launch chosen before the composer opened; the person may change it until the first message creates a task. */
   launch?: TaskLaunch;
   mcpServerId?: string;
-  /** Words the composer opens with, such as a task a web page's Ask suggested. */
-  mcpDraft?: string;
   /** What the first message is about, from Google Workspace's "Ask about this", shown as a chip above the words. */
   mcpAbout?: About;
   onMcpLaunchTaken?: () => void;
@@ -773,7 +771,7 @@ export default function AgentTasksView({
   taskAttention = NO_TASK_ATTENTION,
   onOpenSettings,
   launch,
-  mcpServerId, mcpDraft, mcpAbout, onMcpLaunchTaken,
+  mcpServerId, mcpAbout, onMcpLaunchTaken,
   given,
   replaces,
   workItemId,
@@ -787,14 +785,13 @@ export default function AgentTasksView({
     workItemId, autoStart, onAutoStart, taskAttention, active });
   // A box for an item is about that item, and one whose task is starting shows the message it sent.
   usePreparedNewTaskInput(sourceIssueNumber === null && workItemId === undefined && creation.start === null ? workspaceId : null, creation.addInput);
-  const { onSelectMcpServers, onDraftChange, onAboutChange } = creation.composer;
+  const { onSelectMcpServers, onAboutChange } = creation.composer;
   useEffect(() => {
-    if (active === false || (!mcpServerId && !mcpDraft && !mcpAbout) || autoStart || sourceIssueNumber != null) return;
+    if (active === false || (!mcpServerId && !mcpAbout) || autoStart || sourceIssueNumber != null) return;
     if (mcpServerId) onSelectMcpServers(ids => ids.includes(mcpServerId) ? ids : [...ids, mcpServerId]);
-    if (mcpDraft) onDraftChange(mcpDraft);
     if (mcpAbout) onAboutChange(mcpAbout);
     onMcpLaunchTaken?.();
-  }, [active, autoStart, sourceIssueNumber, mcpServerId, mcpDraft, mcpAbout, onMcpLaunchTaken, onSelectMcpServers, onDraftChange, onAboutChange]);
+  }, [active, autoStart, sourceIssueNumber, mcpServerId, mcpAbout, onMcpLaunchTaken, onSelectMcpServers, onAboutChange]);
   const { tasks, setTasks } = creation;
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;

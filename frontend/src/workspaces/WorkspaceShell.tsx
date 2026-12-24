@@ -72,8 +72,6 @@ type Props = {
   /** Route-owned: which agent task is open, so a reload reopens the same one. */
   initialAgentTaskId: string | null;
   mcpServerId?: string;
-  /** Words the composer opens with, such as a task a web page's Ask suggested. */
-  mcpDraft?: string;
   /** What the first message is about, from Google Workspace's "Ask about this". */
   mcpAbout?: About;
   onMcpLaunchTaken?: () => void;
@@ -95,7 +93,7 @@ export default function WorkspaceShell(props: Props) {
   return <WorkspaceContent {...props} />;
 }
 
-function WorkspaceContent({ mcpServerId, mcpDraft, mcpAbout, onMcpLaunchTaken, workspace, taskAttention, tab, relatedWorkspaceId = null, onSelectTab, onWorkspaceChanged, initialIssueNumber, sourceIssueNumber = null, initialAgentTaskId, initialAgentReviewId = null, initialCherryPickId = null, browserOpen = false, onSelectAgentTask, onSelectIssue }: Props) {
+function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, taskAttention, tab, relatedWorkspaceId = null, onSelectTab, onWorkspaceChanged, initialIssueNumber, sourceIssueNumber = null, initialAgentTaskId, initialAgentReviewId = null, initialCherryPickId = null, browserOpen = false, onSelectAgentTask, onSelectIssue }: Props) {
   const [openCherryPick, setOpenCherryPick] = useState<string | null>(null);
   // The Epic whose view is open over Home, by the identity its work names it with.
   const [openEpic, setOpenEpic] = useState<string | null>(null);
@@ -305,7 +303,7 @@ function WorkspaceContent({ mcpServerId, mcpDraft, mcpAbout, onMcpLaunchTaken, w
             given={sourceIssueNumber === null ? startWork?.draft : startDraft}
             replaces={sourceIssueNumber === null ? undefined : startReplaces}
             workItemId={sourceIssueNumber === null ? startWork?.itemId : undefined}
-            mcpServerId={mcpServerId} mcpDraft={mcpDraft} mcpAbout={mcpAbout} onMcpLaunchTaken={onMcpLaunchTaken}
+            mcpServerId={mcpServerId} mcpAbout={mcpAbout} onMcpLaunchTaken={onMcpLaunchTaken}
             autoStart={startNow !== undefined && startNow === (sourceIssueNumber ?? startWork?.itemId)}
             onAutoStart={startTaken}
             onOpenCreatedTask={task => {

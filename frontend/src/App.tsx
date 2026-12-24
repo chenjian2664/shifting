@@ -99,7 +99,7 @@ import { AGENDA_CHANGED } from './home/useTodayAgenda';
 import type { AppNotice, NoticeSnapshot } from './notices/contracts';
 import type { About } from './ContextChip';
 import WorkItemsPage from './workitems/WorkItemsPage';
-import { OPEN_NEW_TASK, prepareAgentInput, prepareNewTaskInput } from './agents/preparedInput';
+import { askedInput, OPEN_NEW_TASK, prepareAgentInput, prepareNewTaskInput, type AskedPage } from './agents/preparedInput';
 import { holdAttentionPrs, readAttentionPrs } from './home/attentionPrs';
 import {
   workspaceIssueRoute,
@@ -309,7 +309,7 @@ function AppContent() {
   // A null workspace is every workspace's tasks, from a page outside one.
   const [taskSwitcher, setTaskSwitcher] = useState<{ workspaceId: string | null; activeTaskId: string | null } | null>(null);
   // A task composer opened from elsewhere: Google Workspace's "Ask about this" picks the account's MCP server and names an email or event.
-  const [mcpLaunch, setMcpLaunch] = useState<{ workspaceId: string; serverId: string | null; draft?: string; about?: About } | null>(null);
+  const [mcpLaunch, setMcpLaunch] = useState<{ workspaceId: string; serverId: string | null; about?: About } | null>(null);
   const [googleWorkspaceIds, setGoogleWorkspaceIds] = useState<string[] | null>(null);
   const takeMcpLaunch = useCallback(() => setMcpLaunch(null), []);
   const [composerFocus, setComposerFocus] = useState<{ route: string; workspaceId?: string } | null>(null);
@@ -833,19 +833,22 @@ function AppContent() {
     setComposerFocus({ route, workspaceId });
   }, [navigateTo]);
 
-  // Ask about a web page as a task: the composer opens in the last workspace used with the question drafted.
-  const startTaskWithDraft = useCallback(async (draft: string) => {
+  // Ask about a web page as a task: the question and its pages join what stands in the composer of the last workspace used.
+  const startTaskWithDraft = useCallback(async (draft: string, pages: AskedPage[]) => {
     const ids = await window.bridge.listWorkspaces().then(list => list.map(item => item.id)).catch((): string[] => []);
     const workspaceId = ids.find(id => id === lastWorkspace()) ?? ids[0];
     if (workspaceId === undefined) {
       setBrowserError('Add a workspace first to start a task.');
-      return;
+      return false;
     }
+    // Read before the browser steps aside: a busy Mac hardly runs a page that is out of view.
+    prepareNewTaskInput(workspaceId, await askedInput(draft, pages));
     const route = workspaceRoute(workspaceId, 'tasks');
-    setMcpLaunch({ workspaceId, serverId: null, draft });
     navigateTo(route, 'push');
     setComposerFocus({ route, workspaceId });
-  }, [navigateTo]);
+    backToApp();
+    return true;
+  }, [backToApp, navigateTo]);
 
   // A web page attaches to the task you can see: the top layer's, the page's, or the one the route opened; with none, to a new task in the
   // workspace used last. The page menu names it before anything is taken.
@@ -1274,7 +1277,6 @@ function AppContent() {
               initialAgentReviewId={initialAgentReviewId}
               initialCherryPickId={initialCherryPickId}
               mcpServerId={mcpLaunch?.workspaceId === workspace.id ? mcpLaunch.serverId ?? undefined : undefined}
-              mcpDraft={mcpLaunch?.workspaceId === workspace.id ? mcpLaunch.draft : undefined}
               mcpAbout={mcpLaunch?.workspaceId === workspace.id ? mcpLaunch.about : undefined}
               onMcpLaunchTaken={takeMcpLaunch}
               browserOpen={appCovered}
@@ -1354,7 +1356,7 @@ function AppContent() {
           error={browserError} onError={setBrowserError} onBack={backToApp}
           backTo={placeLabel(page, placeFlags)} searching={paletteOpen || usedShown} groups={browserGroups} onOpenGroup={openGroup}
           onOpenWork={row => { if (appCovered) backToApp(); openRecentRow(row); }}
-          assistantOn={assistantEnabled} onStartTask={draft => void startTaskWithDraft(draft)}
+          assistantOn={assistantEnabled} onStartTask={startTaskWithDraft}
           attachTo={attachTarget?.name ?? null} onAttach={attachPage} />
       </AskTicket>}
       {/* After the web page: Electron takes window drag areas in page order, not by what is drawn on top, so the page's toolbar, a drag

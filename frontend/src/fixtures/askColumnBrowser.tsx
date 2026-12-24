@@ -12,12 +12,17 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { splitPages } from '../agents/pageBlocks';
+import App from '../App';
+import { createPreviewBridge } from '../agents/fixtures/previewBridge';
+import { fenced, linksBlock, PAGE_NOTE, splitPages } from '../agents/pageBlocks';
+import type { AskedPage } from '../agents/preparedInput';
 import InAppBrowser from '../InAppBrowser';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../githubReference';
 import { AskTicket, askTicket } from '../jira/askTicket';
 import { jiraConnection, jiraIssue } from '../jira/fixtures/jira';
-import type { AssistantAskDto, AssistantItemDto, AssistantLogLineDto, AssistantSummaryDto, AssistantViewDto, Bridge, InAppBrowserTab, ModelSettingsDto, WebPageRead } from '../types';
+import type { AssistantAskDto, AssistantItemDto, AssistantLogLineDto, AssistantSummaryDto, AssistantViewDto, Bridge, InAppBrowserState, InAppBrowserTab, ModelSettingsDto, WebPageRead } from '../types';
+import { workspaceFixture } from '../workspaces/fixtures/workspace';
+import { workspaceRoute } from '../workspaces/model';
 import { assert, button, changeInput, element, runScenarios, settle, until } from './harness';
 import { createFixtureRoot } from './reactFixture';
 import '../index.css';
@@ -39,7 +44,7 @@ function item(kind: AssistantItemDto['kind'], text: string, extra: Partial<Assis
     report: null, ...extra };
 }
 
-function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] as AssistantSummaryDto[] } = {}) {
+function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] as AssistantSummaryDto[], started = async () => true } = {}) {
   const fixture = createFixtureRoot();
   let mounted = false;
   let bounds: { width: number } | undefined;
@@ -47,6 +52,7 @@ function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] 
   const reads: [string, boolean][] = [];
   const sent: { conversation: string; text: string; ask?: AssistantAskDto }[] = [];
   const actions: string[] = [];
+  const tasks: { draft: string; pages: AskedPage[] }[] = [];
   let view: AssistantViewDto = { id: '', model: null, running: false, waiting: [], items: [], rows: {}, assessing: 0, steps: [], readsPages: false };
   const tabs = [front, CI, SSO];
   const settings = {
@@ -89,14 +95,19 @@ function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] 
   } satisfies Partial<Bridge>;
   window.bridge = bridge as unknown as Bridge;
   window.localStorage.setItem('shifting.browser-display-mode', 'fullscreen');
-  const render = (page = front) => flushSync(() => fixture.root.render(<AskTicket value={askTicket(page, [jiraConnection])}>
-    <InAppBrowser tab={page} tabs={tabs} spaces={[{ id: 'default', name: 'Work' }]}
-      railPeek={false} beside={false} besideFits onBeside={() => {}} error={null} onError={message => { if (message !== null) throw new Error(message); }} onOpenWork={() => {}} onBack={() => actions.push('back')} assistantOn={assistantOn}
-      onStartTask={draft => actions.push(`task ${draft}`)} />
-  </AskTicket>));
+  const render = (page = front) => {
+    // A page that moves on does so in the list of open pages too.
+    const at = tabs.findIndex(each => each.id === page.id);
+    if (at >= 0) tabs[at] = page;
+    flushSync(() => fixture.root.render(<AskTicket value={askTicket(page, [jiraConnection])}>
+      <InAppBrowser tab={page} tabs={tabs} spaces={[{ id: 'default', name: 'Work' }]}
+        railPeek={false} beside={false} besideFits onBeside={() => {}} error={null} onError={message => { if (message !== null) throw new Error(message); }} onOpenWork={() => {}} onBack={() => actions.push('back')} assistantOn={assistantOn}
+        onStartTask={(draft, pages) => { tasks.push({ draft, pages }); return started(); }} />
+    </AskTicket>));
+  };
   render();
   return {
-    reads, sent, actions, render, dispose: fixture.dispose,
+    reads, sent, actions, tasks, tabs, render, dispose: fixture.dispose,
     mounted: () => mounted,
     width: () => bounds?.width ?? 0,
     ask: (ask: { tabId: string; quote: string; link: string | null; toggle?: boolean }) => askRequested(ask),
@@ -185,14 +196,170 @@ async function asksAboutPages() {
     browser.answer(item('REPLY', 'Yes, after [#123](pr:owner/repo#123) merges.', { targets: { 'pr:owner/repo#123': PR }, read: 'Read 2 pages · Checked owner/repo#123' }));
     await until(() => document.querySelector('.ask-read')?.textContent === 'Read 2 pages · Checked owner/repo#123', 'The answer says what it read');
     assert(button('Open owner/repo#123') !== null, 'An answer naming a pull request opens it');
-    button('Start a task with this').click();
-    const draft = browser.actions.find(action => action.startsWith('task ')) ?? '';
-    const { words, pages } = splitPages(draft.slice('task '.length));
+    const start = async () => {
+      button('Start a task with this').click();
+      await settle();
+      return browser.tasks.at(-1) ?? { draft: '', pages: [] };
+    };
+    const asked = (tabId: string | null, url: string) => ({ tabId, url, note: 'The page I asked about' });
+    const { draft, pages } = await start();
+    const { words, pages: notes } = splitPages(draft);
     assert(words === 'Can we tag today?', `Only the question is the user's own words: ${words}`);
-    assert(pages.map(page => page.kind === 'note' ? page.text : page.kind).join('|') === `Yes, after [#123](pr:owner/repo#123) merges.|${DOCS.url}|${CI.url}`,
-      `The answer and both pages go beside them: ${draft}`);
+    assert(notes.map(note => `${note.title}: ${note.kind === 'note' ? note.text : note.kind}`).join('|') === 'What Ask answered: Yes, after [#123](pr:owner/repo#123) merges.',
+      `The answer goes beside them: ${draft}`);
+    assert(JSON.stringify(pages) === JSON.stringify([asked(DOCS.id, DOCS.url), asked(CI.id, CI.url)]), `Both pages are read again for the task: ${JSON.stringify(pages)}`);
+    // The same address open in another space shows somebody else's page, and a private page is never read.
+    browser.tabs.unshift({ ...DOCS, id: 'personal', spaceId: 'personal' }, { ...CI, id: 'private', private: true });
+    browser.render();
+    const inFront = (await start()).pages;
+    assert(JSON.stringify(inFront) === JSON.stringify([asked(DOCS.id, DOCS.url), asked(CI.id, CI.url)]), `The page in front is the one asked about: ${JSON.stringify(inFront)}`);
+    browser.render({ ...DOCS, url: `${DOCS.url}?code=secret` });
+    const withCode = (await start()).pages;
+    assert(JSON.stringify(withCode) === JSON.stringify([asked(DOCS.id, `${DOCS.url}?code=secret`), asked(CI.id, CI.url)]), `A one-time code does not make it another page: ${JSON.stringify(withCode)}`);
+    browser.tabs.splice(browser.tabs.findIndex(each => each.id === CI.id), 1);
+    browser.tabs.splice(0, 1);
+    browser.render({ ...DOCS, url: 'https://docs.example.com/guides/rollback' });
+    const gone = (await start()).pages;
+    assert(JSON.stringify(gone) === JSON.stringify([asked(null, DOCS.url), asked(null, CI.url)]), `A page that moved on or closed goes by its address: ${JSON.stringify(gone)}`);
+    assert(browser.tasks.length === 4, 'Each click started one task');
   }
   finally { browser.dispose(); }
+}
+
+async function startsATask() {
+  window.localStorage.setItem('shifting.browser.askIntroduced', '1');
+  const front = tab('ticket', `${jiraIssue.url}?code=secret`, jiraIssue.title);
+  const browser = mount({ front });
+  const start = async () => {
+    button('Start a task').click();
+    await settle();
+    const { draft, pages } = browser.tasks.at(-1) ?? { draft: '', pages: [] };
+    const { words, pages: notes } = splitPages(draft);
+    return [words, ...notes.map(note => `${note.title}: ${note.kind === 'note' ? note.text : note.kind}`), ...pages.map(page => `${page.note}: ${page.tabId} ${page.url}`)].join('|');
+  };
+  try {
+    await openAsk();
+    await pickPage('Nightly build');
+    changeInput(question(), ' Fix what the ticket says ');
+    await settle();
+    const all = await start();
+    assert(all === `Fix what the ticket says|What I marked on the page: ${QUOTE}|The ticket I asked about: ${jiraIssue.key}|The page I was on: ticket ${front.url}|The page I added: ci ${CI.url}`,
+      `All that stands in the box goes with the words: ${all}`);
+    button('Remove the selected text').click();
+    button('Remove Jira context').click();
+    await settle();
+    const fewer = await start();
+    assert(fewer === `Fix what the ticket says|The page I was on: ticket ${front.url}|The page I added: ci ${CI.url}`, `What was taken off stays out: ${fewer}`);
+    button('Remove this page').click();
+    button('Remove Nightly build').click();
+    await settle();
+    const words = await start();
+    assert(words === 'Fix what the ticket says', `With every chip off only the words go: ${words}`);
+  }
+  finally { browser.dispose(); }
+  selection = '';
+  const slow = Promise.withResolvers<boolean>();
+  const waiting = mount({ started: () => slow.promise });
+  try {
+    await openAsk();
+    changeInput(question(), 'Fix the release');
+    await settle();
+    button('Start a task').click();
+    await settle();
+    assert(button('Start a task').disabled && button('Start a task').querySelector('.ask-spin') !== null, 'While the pages are read the button shows it');
+    button('Start a task').click();
+    slow.resolve(false);
+    await until(() => !button('Start a task').disabled, 'The button is back when nothing could start');
+    assert(waiting.tasks.length === 1, 'Another click meanwhile starts nothing');
+    await closeAsk();
+    await openAsk();
+    assert(question().value === 'Fix the release', 'Words that reached no task stay');
+    changeInput(question(), '');
+    await settle();
+  }
+  finally { waiting.dispose(); }
+  for (const page of [SSO, tab('pdf', 'https://docs.example.com/notes.pdf', 'notes.pdf'), { ...CI, error: 'Unable to load this page' }]) {
+    const other = mount({ front: page });
+    try {
+      other.tabs.push({ ...DOCS, id: 'private', title: 'Private notes', private: true });
+      other.render(page);
+      await openAsk();
+      await pickPage('Private notes');
+      changeInput(question(), 'Look at this');
+      await settle();
+      button('Start a task').click();
+      assert(JSON.stringify(other.tasks.at(-1)) === JSON.stringify({ draft: 'Look at this',
+        pages: [{ tabId: null, url: page.url, note: 'The page I was on' }, { tabId: null, url: DOCS.url, note: 'The page I added' }] }), `What Ask never reads goes by its address: ${JSON.stringify(other.tasks)}`);
+      changeInput(question(), '');
+      button('Remove Private notes').click();
+      await settle();
+    }
+    finally { other.dispose(); }
+  }
+  selection = QUOTE;
+}
+
+/** The whole app: from Ask on a page over another place to the new task's box of a workspace, then once more to the box as it stands. */
+async function joinsTheNewTaskBox() {
+  window.localStorage.setItem('shifting.browser.askIntroduced', '1');
+  selection = '';
+  const workspace = workspaceFixture();
+  const state = (activeTabId: string | null): InAppBrowserState => ({ tabs: [DOCS, CI], activeTabId, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null });
+  let browserChanged: (next: InAppBrowserState) => void = () => {};
+  const page = `Text of “${DOCS.title}” from ${DOCS.url}. ${PAGE_NOTE}\n${fenced('Tag it on Monday.')}\n\n${linksBlock({ ...DOCS, links: [{ url: jiraIssue.url, text: '' }] })}`;
+  const empty: AssistantViewDto = { id: '', model: null, running: false, waiting: [], items: [], rows: {}, assessing: 0, steps: [], readsPages: false };
+  const stubs = {
+    ...createPreviewBridge(workspace.id),
+    hasPat: async () => true, listHostingAccounts: async () => [], getSetupPreferences: async () => ({ step: 'COMPLETE' as const, assistantEnabled: true }),
+    listWorkspaces: async () => [workspace], getWorkspace: async () => workspace, listJiraConnections: async () => [],
+    getWindowState: async () => ({ fullScreen: false, focused: true }),
+    getInAppBrowserState: async () => state(null), onInAppBrowserState: (listener: typeof browserChanged) => { browserChanged = listener; return () => {}; },
+    hideInAppBrowser: async () => browserChanged(state(null)),
+    getPageSelection: async () => '', getAssistantConversation: async (id: string) => ({ ...empty, id }), listAssistantConversations: async () => [],
+    readInAppPageText: async (id: string) => {
+      if (id !== DOCS.id) throw new Error('This page could not be read.');
+      return { name: 'release-checklist.txt', characters: 17 };
+    },
+    attachPageTextDraft: async () => ({ text: page }),
+  };
+  // Anything else the app asks for on the way: listeners subscribe to nothing, reads fail as an offline backend's would.
+  window.bridge = new Proxy(stubs, {
+    get: (target, key) => key in target ? target[key as keyof typeof target]
+      : typeof key === 'string' && key.startsWith('on') ? () => () => {} : async () => { throw new Error(`No ${String(key)} in this fixture`); },
+  }) as unknown as Bridge;
+  window.location.hash = '#/recent';
+  const { root, dispose } = createFixtureRoot();
+  const box = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]');
+  try {
+    flushSync(() => root.render(<App />));
+    await until(() => document.querySelector('.rc-page h1') !== null, 'The app opens');
+    flushSync(() => browserChanged(state(DOCS.id)));
+    await openAsk();
+    await pickPage('Nightly build');
+    changeInput(question(), 'Fix the checklist');
+    await settle();
+    button('Start a task').click();
+    await until(() => document.querySelector('.inapp-browser') === null && document.querySelectorAll('.page-chips .ctx-chip').length === 2,
+      'The browser steps aside for the box with what Ask handed over');
+    assert(window.location.hash === workspaceRoute(workspace.id, 'tasks'), 'The box is the one of the workspace’s tasks');
+    assert(box()?.value === 'Fix the checklist', `The words stand in the box: ${JSON.stringify(box()?.value)}`);
+    assert([...document.querySelectorAll('.page-chips .ctx-chip')].map(chip => chip.textContent).join('|')
+      === `${DOCS.title}Page text · 17 characters · 1 link|The page I addedci.example.com`, `The page goes with its text and links, one that can't be read with its address: ${document.querySelector('.page-chips')?.textContent}`);
+    await until(() => document.activeElement === box(), 'The box has the caret');
+    // A second start adds to what stands there, and to the words typed since.
+    changeInput(box() as HTMLTextAreaElement, 'Fix the checklist today');
+    await settle();
+    flushSync(() => browserChanged(state(CI.id)));
+    await openAsk();
+    changeInput(question(), 'And the build');
+    await settle();
+    button('Remove this page').click();
+    await settle();
+    button('Start a task').click();
+    await until(() => box()?.value === 'Fix the checklist today\n\nAnd the build', 'The words join the ones in the box');
+    assert(document.querySelectorAll('.page-chips .ctx-chip').length === 2, 'What was attached stays');
+  }
+  finally { selection = QUOTE; dispose(); window.location.hash = ''; }
 }
 
 async function asksAboutJira() {
@@ -232,9 +399,10 @@ async function asksAboutJira() {
     assert(target.browserNotes?.questionId === 'u2' && target.browserNotes.replyId === 'reply'
       && target.browserNotes.conversationId === browser.sent[1].conversation, 'A later question and navigation cannot replace the answered question');
     button('Start a task with this').click();
-    const { pages } = splitPages((browser.actions.find(action => action.startsWith('task ')) ?? '').slice('task '.length));
-    assert(pages.map(page => page.kind === 'note' ? page.text : page.kind).join('|') === `It is the address of the wiki.|${jiraIssue.url}|${jiraIssue.key}`,
-      `A later answer still names the ticket the conversation was about: ${JSON.stringify(pages)}`);
+    const [{ draft, pages }] = browser.tasks;
+    assert(splitPages(draft).pages.map(page => page.kind === 'note' ? page.text : page.kind).join('|') === `It is the address of the wiki.|${jiraIssue.key}`
+      && JSON.stringify(pages) === JSON.stringify([{ tabId: null, url: jiraIssue.url, note: 'The page I asked about' }]),
+      `A later answer still names the ticket the conversation was about, and the page that moved on: ${draft} ${JSON.stringify(pages)}`);
   }
   finally { window.removeEventListener(ZOOM_REFERENCE, open); browser.dispose(); }
 }
@@ -251,6 +419,10 @@ async function leavesThePageOut() {
     press(question(), 'Enter');
     await until(() => browser.sent.length === 1, 'The question goes');
     assert(JSON.stringify(browser.reads) === JSON.stringify([[DOCS.id, false]]), `The page is not read: ${JSON.stringify(browser.reads)}`);
+    browser.answer(item('REPLY', 'Nothing.', { questionId: 'u1' }));
+    await until(() => document.querySelector('.ask-acts') !== null, 'The answer shows');
+    button('Start a task with this').click();
+    assert(browser.tasks[0].pages.map(page => page.tabId).join() === '' && browser.tasks[0].pages[0].url === DOCS.url, 'A page whose text was left out stays an address');
     button('Add page text').click();
     await until(() => document.querySelector('.ask-note') === null, 'Add page text brings This page back');
   }
@@ -461,6 +633,8 @@ async function listsEarlierConversations() {
 export const run = () => runScenarios([
   ['Ask opens beside the live page, quotes the selection, resizes, and ⇧⌘A toggles it', opensBesideTheLivePage],
   ['A question reads its pages when sent, adds pages with @, shows what it reads, and its answer acts', asksAboutPages],
+  ['Start a task takes the words with what stands beside them: the page, the marked text, the ticket and the added pages', startsATask],
+  ['What Ask hands over joins the new task’s box in the app, with the page’s text and links', joinsTheNewTaskBox],
   ['A connected Jira page can include its ticket and open a task from the answered question', asksAboutJira],
   ['Leaving This page out sends the address; pages that can\'t be read say so', leavesThePageOut],
   ['Too narrow for both, Ask takes the page area until Back to page', takesThePageAreaWhenNarrow],

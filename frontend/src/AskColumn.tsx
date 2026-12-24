@@ -22,12 +22,13 @@ import { stopwatch } from '@shifting/ui/displayText';
 import { AskTicket, ticketSite } from './jira/askTicket';
 import { zoomReference } from './githubReference';
 import { noteBlock } from './agents/pageBlocks';
+import type { AskedPage } from './agents/preparedInput';
 import { linkRefs, openAssistant, refFromHref } from './assistant/model';
 import { useAssistant } from './assistant/useAssistant';
 import { openTarget } from './home/TodayList';
 import { settingsRoute } from './settings/routes';
 import { host } from './webAddress';
-import { signInAddress } from './webPageRules';
+import { signInAddress, withoutSecrets } from './webPageRules';
 import RoleModel from './agents/RoleModel';
 import Composer, { StopButton } from './Composer';
 import { ContextChip } from './ContextChip';
@@ -81,6 +82,9 @@ function pageNote(tab: InAppBrowserTab, withText: boolean): string | null {
   return null;
 }
 
+/** A page for a task: read when Ask would read it, else only its address, as a note of this title. */
+const forTask = (tab: InAppBrowserTab, note: string): AskedPage => ({ tabId: tab.private || pageNote(tab, true) !== null ? null : tab.id, url: tab.url, note });
+
 function useBrowserModel(): { label: string; usable: boolean } | null {
   const [model, setModel] = useState<{ label: string; usable: boolean } | null>(null);
   useEffect(() => {
@@ -111,7 +115,8 @@ type Props = {
   onClose: () => void;
   /** Leaves the browser for the app, then goes on. */
   onLeave: (go: () => void) => void;
-  onStartTask: (draft: string) => void;
+  /** Hands the words and pages to a new task and leaves the browser for it; false when there is nowhere to start one. */
+  onStartTask: (draft: string, pages: AskedPage[]) => Promise<boolean>;
 };
 
 /** Ask about this page: the Assistant in a column beside the page, which stays live beside it. Nothing here draws over the page. */
@@ -246,6 +251,13 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
     }
   };
 
+  // Which button is starting a task: its pages are read first, and until then another click starts nothing.
+  const [starting, setStarting] = useState<string | null>(null);
+  const startTask = (from: string, words: string, pages: AskedPage[]) => {
+    setStarting(from);
+    return onStartTask(words, pages).finally(() => setStarting(null));
+  };
+
   const items = chat?.items ?? [];
   const running = chat?.running ?? false;
   const summary = conversations.find(each => each.id === conversation);
@@ -281,8 +293,9 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                   catch { /* it shows again next time */ }
                 }} />}
                 {items.length === 0 && !running && <Starters page={front !== null} quote={quote} onAsk={text => void submit(text)} />}
-                <Talk items={items} running={running} waiting={chat?.waiting ?? []} steps={chat?.steps ?? []} log={chat?.log ?? []} conversation={conversation} tabs={tabs} onLeave={onLeave}
-                  onStartTask={onStartTask} onRetry={retry} onSettings={() => settings('models')} />
+                {/* The page in front leads: the same address can be open in another space too, signed in as somebody else. */}
+                <Talk items={items} running={running} waiting={chat?.waiting ?? []} steps={chat?.steps ?? []} log={chat?.log ?? []} conversation={conversation} tabs={[tab, ...tabs]} onLeave={onLeave}
+                  starting={starting} onStartTask={startTask} onRetry={retry} onSettings={() => settings('models')} />
                 {error !== null && <p className="ask-error" role="alert">{error}</p>}
               </div>
             </div>
@@ -337,10 +350,12 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                     {!thisPage && <button type="button" className="ask-link" onClick={() => setThisPage(true)}>Add page text</button>}</div>}
                 </>}
                 end={<RoleModel type="BROWSER" />}>
-                {draft.trim() !== '' && <button type="button" className="agt-compose__chip" title="Starts a task on your words instead of asking" onClick={() => {
-                  onStartTask([draft.trim(), front !== null && thisPage ? noteBlock('The page I was on', front.url) : null].filter(Boolean).join('\n\n'));
-                  unsent = null;
-                }}><Play size={16} aria-hidden="true" />Start a task</button>}
+                {draft.trim() !== '' && <button type="button" className="agt-compose__chip" title="Starts a task on your words instead of asking" disabled={starting !== null} onClick={() => {
+                  const beside = [quote === null ? null : noteBlock('What I marked on the page', quote), ticket && !omitTicket ? noteBlock('The ticket I asked about', ticket.key) : null];
+                  const pages = [...(front !== null && thisPage ? [forTask(front, 'The page I was on')] : []), ...added.map(each => forTask(each, 'The page I added'))];
+                  // The words stay in this box until the task's has them.
+                  void startTask('words', [draft.trim(), ...beside].filter(Boolean).join('\n\n'), pages).then(started => { if (started) unsent = null; });
+                }}>{starting === 'words' ? <Loader size={16} className="ask-spin" aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}Start a task</button>}
               </Composer>
             </div>
           </>}
@@ -391,7 +406,7 @@ function Blocked({ kind, onSettings }: { kind: 'off' | 'provider'; onSettings: (
 }
 
 /** The questions and answers, then what the reply being written has read so far. */
-function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave, onStartTask, onRetry, onSettings }: {
+function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave, starting, onStartTask, onRetry, onSettings }: {
   items: AssistantItemDto[];
   running: boolean;
   /** The questions still in line behind the one being answered. */
@@ -401,7 +416,9 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
   conversation: string;
   tabs: InAppBrowserTab[];
   onLeave: (go: () => void) => void;
-  onStartTask: (draft: string) => void;
+  /** Which button is starting a task, an answer's by the answer's id; null when none is. */
+  starting: string | null;
+  onStartTask: (from: string, draft: string, pages: AskedPage[]) => void;
   onRetry: () => void;
   onSettings: () => void;
 }) {
@@ -429,11 +446,17 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
       // The answer goes beside the question as a chip, with every page and ticket the conversation was about so far, since it may hold
       // something of each. Only what the user typed in the question is their own words.
       const asks = items.slice(0, index).flatMap(each => each.kind === 'USER' && each.ask ? [each.ask] : []);
-      const about = [...new Set(asks.flatMap(ask => ask.pages.map(page => page.url)))].map(url => noteBlock('The page I asked about', url));
+      const about = asks.flatMap(ask => ask.pages);
+      // A page is read again while it is open where it was asked about; one whose text never went stays an address.
+      const pages = () => [...new Set(about.map(page => page.url))].map((url): AskedPage => {
+        const open = about.some(page => page.url === url && (page.read === 'WHOLE' || page.read === 'PART'))
+          ? tabs.find(each => webPage(each) && !each.private && withoutSecrets(each.url) === url) : undefined;
+        return open === undefined ? { tabId: null, url, note: 'The page I asked about' } : forTask(open, 'The page I asked about');
+      });
       const tickets = [...new Set(asks.flatMap(ask => ask.jira?.key ?? []))].map(key => noteBlock('The ticket I asked about', key));
       const draft = [typed == null ? question?.text : question?.text.slice(typed.from, typed.to),
         typed == null || question === undefined ? null : noteBlock('What I asked', question.text),
-        noteBlock('What Ask answered', item.text), ...about, ...tickets].filter(Boolean).join('\n\n');
+        noteBlock('What Ask answered', item.text), ...tickets].filter(Boolean).join('\n\n');
       return <div key={item.id} className="ask-answer">
         <BotFace who="assistant" /><div className="ask-who">Assistant</div>
         {item.read && <span className="ask-read"><Check size={12} aria-hidden="true" />{item.read}</span>}
@@ -446,7 +469,8 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
               kind: 'jira', connectionId: ticket.connectionId, cloudId: ticket.cloudId, issueId, start: true,
               browserNotes: { conversationId: conversation, questionId: original.id, replyId: item.id },
             }))}><Bot size={14} aria-hidden="true" />Start task for {ticket.key}</button>
-            : <button type="button" className="sh-button" onClick={() => onStartTask(draft)}><Bot size={14} aria-hidden="true" />Start a task with this</button>}
+            : <button type="button" className="sh-button" disabled={starting !== null} onClick={() => onStartTask(item.id, draft, pages())}>
+              {starting === item.id ? <Loader size={14} className="ask-spin" aria-hidden="true" /> : <Bot size={14} aria-hidden="true" />}Start a task with this</button>}
           <button type="button" className="sh-button sh-button--ghost" onClick={() => void navigator.clipboard.writeText(item.text).then(() => setCopied(item.id), () => {})}>
             {copied === item.id ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied === item.id ? 'Copied' : 'Copy'}</button>
         </div>
