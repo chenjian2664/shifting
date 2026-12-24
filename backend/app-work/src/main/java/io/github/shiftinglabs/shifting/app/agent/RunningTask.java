@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.agent;
 
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.app.service.pr.CheckProgress;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -24,18 +25,19 @@ import java.util.OptionalInt;
  * ({@code expiresAt}), which only the user's changes and the agents' runs move, and the last activity of any kind ({@code activeAt}),
  * an open or someone else's update included. {@code endedAt} always names the task's own last finish for its unread dot. What started it is its
  * issue, its Jira ticket, the Slack thread handed to it ({@code slack}, the Assistant's one line on what it does) or the user's words
- * in Home ({@code home}).
+ * in Home ({@code home}). {@code ciWait} is set while a running task only waits for CI and no agent works: how far the checks of the commit it
+ * pushed are, with none until one reports.
  */
 public record RunningTask(String id, String workspaceId, String title, String repository, Kind kind, String targetId,
         Status status, Instant startedAt, Optional<Instant> expiresAt, OptionalInt pullRequestNumber, Optional<String> branch, String agent,
         Optional<String> parentId, Optional<Instant> endedAt, Optional<String> model, OptionalInt issueNumber, Optional<String> jiraKey, Optional<String> slack,
-        Optional<String> home, boolean waiting, Optional<String> pullRequestTitle, Optional<Instant> activeAt)
+        Optional<String> home, boolean waiting, Optional<String> pullRequestTitle, Optional<Instant> activeAt, Optional<CheckProgress> ciWait)
 {
     RunningTask withFacts(Optional<String> parentId, Optional<Instant> expiresAt, Optional<String> model, OptionalInt issueNumber, Optional<String> jiraKey,
             Optional<String> slack, Optional<String> home, boolean waiting, Optional<String> pullRequestTitle, Instant activeAt)
     {
         return new RunningTask(id, workspaceId, title, repository, kind, targetId, status, startedAt, expiresAt, pullRequestNumber, branch, agent,
-                parentId, endedAt, model, issueNumber, jiraKey, slack, home, waiting, pullRequestTitle, Optional.of(activeAt));
+                parentId, endedAt, model, issueNumber, jiraKey, slack, home, waiting, pullRequestTitle, Optional.of(activeAt), ciWait);
     }
 
     public static String agent(AgentLaneId lane)

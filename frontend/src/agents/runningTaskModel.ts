@@ -42,6 +42,8 @@ export type RunningTask = {
   home?: string | null;
   /** Waits for a task split from it to merge. */
   waiting: boolean;
+  /** Set while it only waits for CI and no agent works: the checks that passed out of all it counts, none until one reports. */
+  ciWait?: { passed: number; total: number } | null;
 };
 
 export const RUNNING_TASK_LABELS: Record<RunningTask['status'], string> = {
@@ -91,18 +93,24 @@ export function parseRunningTasks(value: unknown): RunningTask[] {
       || !optionalText(item.parentId) || !optionalText(item.model) || !optionalText(item.jiraKey)
       || item.endedAt !== null && (typeof item.endedAt !== 'string' || !Number.isFinite(Date.parse(item.endedAt)))
       || item.issueNumber !== null && (!Number.isSafeInteger(item.issueNumber) || Number(item.issueNumber) < 1)
-      || typeof item.waiting !== 'boolean') {
+      || typeof item.waiting !== 'boolean' || !optionalChecks(item.ciWait)) {
       throw new Error('Invalid running task state');
     }
     const { id, workspaceId, title, repository, kind, targetId, status, startedAt, expiresAt, activeAt, pullRequestNumber, pullRequestTitle, branch, parentId, endedAt, model, issueNumber,
-      jiraKey, slack, home, waiting } = item;
+      jiraKey, slack, home, waiting, ciWait } = item;
     return { id, workspaceId, title, repository, kind, targetId, status, startedAt, expiresAt, activeAt, pullRequestNumber, pullRequestTitle, branch, parentId, endedAt, model, issueNumber,
-      jiraKey, slack, home, waiting } as RunningTask;
+      jiraKey, slack, home, waiting, ciWait } as RunningTask;
   });
 }
 
 function optionalText(value: unknown): boolean {
   return value === null || typeof value === 'string' && value.trim() !== '';
+}
+
+function optionalChecks(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  const { passed, total } = value as { passed?: unknown; total?: unknown };
+  return Number.isSafeInteger(passed) && Number.isSafeInteger(total) && Number(passed) >= 0 && Number(passed) <= Number(total);
 }
 
 /** Running, needing the user, or blocked: work that keeps its chain in Working. */

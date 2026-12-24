@@ -78,6 +78,11 @@ public class PullRequestRefreshService
         return refresh.full() ? PullRequestDetailRefresh.full(refresh.detail()) : PullRequestDetailRefresh.status(refresh.detail());
     }
 
+    public PullRequestDetailRefresh refreshChecks(String workspaceId, String repo, int number)
+    {
+        return refreshChecks(pullRequests.prepareRead(workspaceId, repo, number));
+    }
+
     public PullRequestDetailRefresh refreshChecks(PullRequestRead route)
     {
         PullRequestService.DetailRefresh refresh = pullRequests.refreshPullRequestChecksFromRemote(route);

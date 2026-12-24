@@ -196,7 +196,7 @@ export function taskMenuItems(node: TaskNode, { pin, pinned, removable, onRename
   const { task } = node;
   const under = descendants(node);
   const liveUnder = under.filter(isLive).length;
-  const working = isLive(task) ? 'It is still working' : undefined;
+  const working = !isLive(task) ? undefined : task.ciWait ? 'It is still waiting for CI' : 'It is still working';
   const archiveReason = working ?? (liveUnder > 0 ? `${liveUnder} ${liveUnder === 1 ? 'task' : 'tasks'} under it ${liveUnder === 1 ? 'is' : 'are'} still working` : undefined);
   const remove: RowMenuItem[] = removable && task.kind !== 'TASK' ? ['separator', { label: 'Remove from list', icon: <X aria-hidden="true" />,
     disabled: working, run: () => removeFromList(runningRowKey(task)) }] : [];

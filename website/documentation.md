@@ -1915,7 +1915,9 @@ task: its row is highlighted and its button turns green.
 
 An amber dot marks a task waiting for you. A blue dot marks a task that
 finished since you last opened it, and a red dot one that failed; either clears
-when you open it. A spinner marks a running task. A task started from another
+when you open it. A spinner marks a task whose agent is working. A ring that
+holds still marks one that only waits for CI: it fills as checks pass, with the
+count beside it, such as 5/15, where the row has room. A task started from another
 sits indented under the row it came from, at the same size: as itself until it
 opens a pull request, then as that pull request, with its own buttons. Finished
 tasks remain available in **Tasks**.

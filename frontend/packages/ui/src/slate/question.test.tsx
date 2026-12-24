@@ -50,9 +50,11 @@ it('groups work by what needs attention, counting a sub-task’s status', () => 
     { id: '1', kind: 'pr', title: 'Quiet', number: 1 },
     { id: '2', kind: 'pr', title: 'Asks', number: 2, tasks: [{ kind: 'code', title: 'Fix' }], children: [{ id: '2a', kind: 'task', title: 'Check', status: 'needs-you' }] },
     { id: '3', kind: 'task', title: 'Busy', status: 'running' },
+    { id: '4', kind: 'pr', title: 'Pushed', number: 4, tasks: [{ kind: 'code', title: 'Port', status: 'waiting', checks: { passed: 5, total: 15 } }] },
   ];
   const html = words(renderToStaticMarkup(<WorkNav items={items} mode="attention" />));
   expect(html.indexOf('Needs you 1')).toBeLessThan(html.indexOf('Running 1'));
-  expect(html.indexOf('Running 1')).toBeLessThan(html.indexOf('Everything else 1 Quiet'));
+  expect(html.indexOf('Running 1')).toBeLessThan(html.indexOf('Waiting for CI 1'));
+  expect(html.indexOf('Waiting for CI 1')).toBeLessThan(html.indexOf('Everything else 1 Quiet'));
   expect(words(renderToStaticMarkup(<WorkNav items={items} mode="attention" filter="nothing" />))).toContain('Quiet');
 });

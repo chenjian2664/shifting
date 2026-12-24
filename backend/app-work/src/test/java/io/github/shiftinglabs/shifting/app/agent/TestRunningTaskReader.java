@@ -44,6 +44,8 @@ import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.app.agent.RunningTask.Kind;
 import io.github.shiftinglabs.shifting.app.agent.RunningTask.Status;
+import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
+import io.github.shiftinglabs.shifting.app.service.pr.CheckProgress;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
@@ -56,6 +58,7 @@ import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.IssueTask;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
+import io.github.shiftinglabs.shifting.core.domain.PrCheckRunState;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
@@ -74,6 +77,7 @@ import io.github.shiftinglabs.shifting.core.review.ReviewStep;
 import io.github.shiftinglabs.shifting.core.store.HomeTaskStartStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
+import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.RecentStore;
 import io.github.shiftinglabs.shifting.core.store.SlackHandoffStore;
@@ -121,7 +125,9 @@ class TestRunningTaskReader
     private final QueuedInputStore queues = mock(QueuedInputStore.class);
     private final CherryPickExecutionStore cherryPicks = mock(CherryPickExecutionStore.class);
     private final CiAutofixStore ciFixes = mock(CiAutofixStore.class);
+    private final CiAutofixService ciAutofix = mock(CiAutofixService.class);
     private final PullRequestStore pullRequests = mock(PullRequestStore.class);
+    private final PrDetailStore pullDetails = mock(PrDetailStore.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final Clock clock = mock(Clock.class);
     private final RelatedWorkspaceWork related = mock(RelatedWorkspaceWork.class);
@@ -132,8 +138,8 @@ class TestRunningTaskReader
     private final RecentStore recent = mock(RecentStore.class);
     private final SlackHandoffStore handoffs = mock(SlackHandoffStore.class);
     private final HomeTaskStartStore homeStarts = mock(HomeTaskStartStore.class);
-    private final RunningTaskReader reader = new RunningTaskReader(workspaces, tasks, turns, approvals, queues, reviews, cherryPicks, ciFixes, pullRequests, ownership,
-            related, issues, jiraIssues, models, details, recent, handoffs, homeStarts, clock);
+    private final RunningTaskReader reader = new RunningTaskReader(workspaces, tasks, turns, approvals, queues, reviews, cherryPicks, ciFixes, ciAutofix, pullRequests, pullDetails,
+            ownership, related, issues, jiraIssues, models, details, recent, handoffs, homeStarts, clock);
 
     @BeforeEach
     void setup()
@@ -503,7 +509,9 @@ class TestRunningTaskReader
             assertThat(item.status()).isEqualTo(Status.RUNNING);
             assertThat(item.expiresAt()).isEmpty();
         });
-        when(ciFixes.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run.pause(CiAutofixRun.PauseReason.TURN_FAILED, "Paused", NOW)));
+        CiAutofixRun failed = run.pause(CiAutofixRun.PauseReason.TURN_FAILED, "Paused", NOW);
+        when(ciAutofix.canMessage(failed)).thenReturn(true);
+        when(ciFixes.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(failed));
         assertThat(reader.current()).singleElement().extracting(RunningTask::status).isEqualTo(Status.WAITING);
         when(ciFixes.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run.finish(CiAutofixRun.FinishReason.GREEN, "Passed", NOW)));
         assertThat(reader.current()).singleElement().satisfies(item -> {
@@ -522,7 +530,11 @@ class TestRunningTaskReader
         CiAutofixRun paused = run.pause(CiAutofixRun.PauseReason.RERUN_UNAVAILABLE, "Cannot rerun checks", NOW);
         when(ciFixes.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(paused));
         link(task, developmentPullRequest("open"));
-        assertThat(reader.current()).singleElement().extracting(RunningTask::status).isEqualTo(Status.WAITING);
+        // Nothing here is for the user to answer, so it waits for CI rather than for them.
+        assertThat(reader.current()).singleElement().satisfies(item -> {
+            assertThat(item.status()).isEqualTo(Status.RUNNING);
+            assertThat(item.ciWait()).contains(new CheckProgress(0, 0));
+        });
 
         link(task, developmentPullRequest("merged"));
         assertThat(reader.current()).singleElement().satisfies(item -> {
@@ -537,6 +549,44 @@ class TestRunningTaskReader
         CiAutofixRun rebase = run.linkBranchRebase("rebase", NOW).pause(CiAutofixRun.PauseReason.REBASE_PAUSED, "Resolve conflicts", NOW);
         when(ciFixes.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(rebase));
         assertThat(reader.current()).singleElement().extracting(RunningTask::status).isEqualTo(Status.WAITING);
+    }
+
+    @Test
+    void tellsWaitingForCiFromAnAgentAtWork()
+    {
+        AgentTask task = task(true);
+        AgentTurn done = finished(task, NOW.minusSeconds(60));
+        CiAutofixRun run = developmentCi(task);
+        PullRequest pr = developmentPullRequest("open");
+        show(task, done);
+        link(task, pr);
+        when(ciFixes.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run));
+        // Checks stored for the commit before this one say nothing about it.
+        when(pullDetails.findHeadShas(ImmutableSet.of(pr.id()))).thenReturn(ImmutableMap.of(pr.id(), "b".repeat(40)));
+        when(pullDetails.findCheckRuns(ImmutableSet.of(pr.id()))).thenReturn(ImmutableMap.of(pr.id(), ImmutableList.of(
+                check("build", "completed", "success"), check("test", "in_progress", null), check("lint", "completed", "failure"), check("docs", "completed", "skipped"))));
+        assertThat(reader.current()).singleElement().extracting(RunningTask::ciWait).isEqualTo(Optional.of(new CheckProgress(0, 0)));
+        when(pullDetails.findHeadShas(ImmutableSet.of(pr.id()))).thenReturn(ImmutableMap.of(pr.id(), run.expectedRemoteHead()));
+        assertThat(reader.current()).singleElement().satisfies(item -> {
+            assertThat(item.status()).isEqualTo(Status.RUNNING);
+            assertThat(item.ciWait()).contains(new CheckProgress(1, 3));
+        });
+
+        // The user's next message puts the agent to work while CI still runs.
+        show(task, turn(task, NOW));
+        assertThat(reader.current()).singleElement().extracting(RunningTask::ciWait).isEqualTo(Optional.empty());
+        // So does a repair, here its rebase.
+        show(task, done);
+        when(ciFixes.listByParentTaskId(task.id().toString())).thenReturn(ImmutableList.of(run.linkBranchRebase("rebase", NOW)));
+        assertThat(reader.current()).singleElement().satisfies(item -> {
+            assertThat(item.status()).isEqualTo(Status.RUNNING);
+            assertThat(item.ciWait()).isEmpty();
+        });
+    }
+
+    private static PrCheckRunState check(String name, String status, String conclusion)
+    {
+        return new PrCheckRunState(null, name, status, conclusion, null, "ci", null, null);
     }
 
     private static CiAutofixRun developmentCi(AgentTask task)

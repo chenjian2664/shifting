@@ -53,9 +53,9 @@ function saveView(key: string, value: string): void {
   catch { /* Storage is optional; the nav keeps the choice until it closes. */ }
 }
 
-/** Amber needs you, blue and red are a result you haven't opened, the spinner runs; a result you've seen shows nothing. */
+/** Amber needs you, blue and red are a result you haven't opened, the spinner runs, the ring waits for CI; a result you've seen shows nothing. */
 function statusOf(task: RunningTask, opened: ReadonlyMap<string, number>, now: number): WorkStatusValue | null {
-  if (task.status === 'RUNNING') return 'running';
+  if (task.status === 'RUNNING') return task.ciWait ? 'waiting' : 'running';
   if (task.status === 'WAITING' || task.status === 'BLOCKED') return 'needs-you';
   if (!unreadResult(task, opened, now)) return null;
   return task.status === 'FAILED' ? 'failed' : 'unseen';
@@ -178,6 +178,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     if (unreadResult(task, opened, Date.now())) markOpened(task);
     openFromWorkList(taskTarget(task));
   };
+  const mark = (task: RunningTask) => ({ status: statusOf(task, opened, now), checks: task.ciWait ?? undefined });
   const taskMenu = (node: TaskNode, removable: boolean, pin: PinnedItem | null, pull: Parameters<typeof taskMenuItems>[1]['pull'] = null) =>
     taskMenuItems(node, { pin, pinned: pin !== null && pinnedKeys.has(pin.key), removable,
       onRename: () => { if (menuRow.current !== null) setRenaming({ task: node.task, anchor: menuRow.current }); }, act,
@@ -191,7 +192,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     const name = task.kind === 'REVIEW' ? task.title.replace(/^Review:? /, '') : task.title;
     const title = task.kind === 'REVIEW' && name === task.pullRequestTitle ? ROLE.REVIEW : `${ROLE[task.kind]} · ${name}`;
     rows.set(id, { label: title, open: () => openTask(task), menu: taskMenu(node, removable, pinOf(task)) });
-    return { id, kind: TASK_KIND[task.kind], title, status: statusOf(task, opened, now), selected: onScreen(screenOf(task)) };
+    return { id, kind: TASK_KIND[task.kind], title, ...mark(task), selected: onScreen(screenOf(task)) };
   };
   /** A pull request's own tasks as chips, and the work they started under it. Only the first can be a sub-task; the rest head their own rows. */
   const onPull = (nodes: TaskNode[], section: string, removable: boolean) => ({ tasks: nodes.map((node, index) => chip(node, removable || index > 0)),
@@ -202,7 +203,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     const id = `task:${task.id}`;
     const title = task.kind === 'REVIEW' ? task.title.replace(/^Review:? /, '') : task.title;
     rows.set(id, { label: title, open: () => openTask(task), menu: taskMenu(node, removable, pinOf(task)) });
-    return { id, kind: 'task', taskKind: TASK_KIND[task.kind], title, repo: repoOf(task.repository), status: statusOf(task, opened, now), input: inputOf(task),
+    return { id, kind: 'task', taskKind: TASK_KIND[task.kind], title, repo: repoOf(task.repository), ...mark(task), input: inputOf(task),
       note: task.kind === 'TASK' && task.pullRequestNumber === null ? 'no PR yet' : undefined, selected: onScreen(screenOf(task)),
       children: node.children.map(child => childItem(child, task, section)), section };
   };
@@ -267,7 +268,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     });
     return { id, kind: target.kind === 'pull' ? 'pr' : target.kind === 'issue' || target.kind === 'jira' ? target.kind : 'task', title: name, state: stateOf(pr),
       repo: 'repo' in target ? repoOf(target.repo) : undefined, number: 'number' in target ? target.number : undefined, author: authorOf(pr),
-      status: task === undefined ? null : statusOf(task, opened, now), input: task === undefined ? undefined : inputOf(task),
+      ...task === undefined ? {} : mark(task), input: task === undefined ? undefined : inputOf(task),
       selected: target.kind === 'pull' ? pullShown(target.repo, target.number) : onScreen(task === undefined ? null : screenOf(task)),
       ...onPull(trees, 'pinned', true), section: 'pinned' };
   });
@@ -292,7 +293,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     if (task && (task.kind === 'REVIEW' || task.kind === 'CHERRY_PICK')) {
       rows.set(id, { label: task.title, open: () => openTask(task),
         menu: [...pinItems(pinOf(task), false), { label: 'Remove from list', icon: <X aria-hidden="true" />, run: () => removeFromList(row.itemKey) }] });
-      return { id, kind: 'task', title: task.title, repo: repoOf(task.repository), status: statusOf(task, opened, now), input: inputOf(task),
+      return { id, kind: 'task', title: task.title, repo: repoOf(task.repository), ...mark(task), input: inputOf(task),
         selected: onScreen(screenOf(task)), section: 'focus' };
     }
     const pull = row.type === 'PULL_REQUEST' && row.repo !== null && row.number !== null ? { repo: row.repo, number: row.number } : null;
@@ -313,7 +314,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     const trees = taskTree(linked);
     const own = onPull(trees, 'focus', true);
     return { id, kind: ROW_KIND[row.type], title, state: pull === null ? undefined : stateOf(row.pullRequest ?? pr), repo: row.repo === null ? undefined : repoOf(row.repo),
-      number: row.number ?? undefined, author: row.mine ? undefined : authorOf(pr), status: task === undefined ? null : statusOf(task, opened, now),
+      number: row.number ?? undefined, author: row.mine ? undefined : authorOf(pr), ...task === undefined ? {} : mark(task),
       // A task's Recent key is the screen key its page has.
       selected: pull === null ? onScreen(row.itemKey) : pullShown(pull.repo, pull.number),
       tasks: [...own.tasks, ...others], children: own.children, section: 'focus' };

@@ -23,15 +23,20 @@ import { Button } from './button';
 import './activity.css';
 import './work.css';
 
-/** Amber = needs your decision, blue = done and not looked at yet, red = failed and not looked at yet, spinner = running. */
-export type WorkStatusValue = 'needs-you' | 'unseen' | 'failed' | 'running';
+/**
+ * Amber = needs your decision, blue = done and not looked at yet, red = failed and not looked at yet, spinner = an agent at work, ring = only waiting for
+ * CI. Work in progress moves and nothing else does, so the ring holds still and fills as checks pass.
+ */
+export type WorkStatusValue = 'needs-you' | 'unseen' | 'failed' | 'running' | 'waiting';
+/** How many checks passed, out of how many: none out of none until one reports. */
+export interface WorkChecks { passed: number; total: number }
 type PullState = 'open' | 'draft' | 'merged' | 'closed';
 type Repo = string | { name: string; avatar?: string };
 
 export interface WorkInput { kind: 'issue' | 'jira' | 'slack' | 'assistant' | 'workitem' | 'pr'; label: string; title?: string; href?: string }
 
 /** One of a pull request's own tasks, drawn as a chip on its meta row: its kind's icon and its status. `title` names it in the chip's tooltip. */
-export interface WorkTask { id?: string; kind: 'code' | 'review' | 'fix' | 'reply' | 'investigate' | 'task'; title: string; status?: WorkStatusValue | null; selected?: boolean; href?: string }
+export interface WorkTask { id?: string; kind: 'code' | 'review' | 'fix' | 'reply' | 'investigate' | 'task'; title: string; status?: WorkStatusValue | null; /** What a waiting task's ring shows. */ checks?: WorkChecks; selected?: boolean; href?: string }
 
 /**
  * A pull request, or a task with no pull request yet, with its own tasks as chips and the work it started indented under it, drawn the same way: a
@@ -41,7 +46,7 @@ export interface WorkItemData {
   id: string; kind: 'pr' | 'task' | 'issue' | 'jira' | 'commit'; state?: PullState; title: string; repo?: Repo; number?: number; author?: string; input?: WorkInput;
   /** A task item's kind, for its icon. */ taskKind?: WorkTask['kind'];
   /** The meta row's last word: where a sub-task came from, or that the work has no pull request yet. */ note?: string;
-  status?: WorkStatusValue | null; selected?: boolean; href?: string; section?: string; tasks?: WorkTask[]; children?: WorkItemData[];
+  status?: WorkStatusValue | null; checks?: WorkChecks; selected?: boolean; href?: string; section?: string; tasks?: WorkTask[]; children?: WorkItemData[];
 }
 
 export interface WorkLineageNode {
@@ -50,8 +55,10 @@ export interface WorkLineageNode {
   state?: PullState; current?: boolean; initials?: string; preview?: { status?: string; title?: string; body?: string; meta?: string; opens?: string };
 }
 
-const RANK: Record<WorkStatusValue, number> = { 'needs-you': 4, failed: 3, unseen: 2, running: 1 };
-const STATUS_LABEL: Record<WorkStatusValue, string> = { 'needs-you': 'Needs your decision', failed: 'Failed, not looked at yet', unseen: 'Done, not looked at yet', running: 'Running' };
+const RANK: Record<WorkStatusValue, number> = { 'needs-you': 5, failed: 4, unseen: 3, running: 2, waiting: 1 };
+const STATUS_LABEL: Record<WorkStatusValue, string> = { 'needs-you': 'Needs your decision', failed: 'Failed, not looked at yet', unseen: 'Done, not looked at yet', running: 'Running', waiting: 'Waiting for CI' };
+const labelOf = (status: WorkStatusValue, checks?: WorkChecks) => status === 'waiting' && checks !== undefined && checks.total > 0
+  ? `${STATUS_LABEL.waiting}, ${checks.passed} of ${checks.total} passed` : STATUS_LABEL[status];
 type Status = WorkStatusValue | null | undefined;
 const rankOf = (status: Status) => status ? RANK[status] : 0;
 function topStatus(list: Status[]) {
@@ -69,11 +76,19 @@ function mostUrgent(item: WorkItemData): Urgent | null {
 }
 const attentionOf = (item: WorkItemData): WorkStatusValue | null => mostUrgent(item)?.status ?? null;
 
-export function WorkStatus({ status, label, className }: { status?: WorkStatusValue | null; label?: string; className?: string }) {
+/** A still ring, filled by the share of checks that passed. */
+export function ChecksRing({ passed, total }: WorkChecks) {
+  return <svg className="slate-ring" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+    <circle cx="8" cy="8" r="6" />
+    {passed > 0 && <circle className="slate-ring-passed" cx="8" cy="8" r="6" pathLength="100" strokeDasharray={`${Math.round(100 * passed / total)} 100`} transform="rotate(-90 8 8)" />}
+  </svg>;
+}
+
+export function WorkStatus({ status, checks, label, className }: { status?: WorkStatusValue | null; checks?: WorkChecks; label?: string; className?: string }) {
   if (!status) return <span className={cn('slate-wstatus', className)} aria-hidden="true" />;
-  const text = label ?? STATUS_LABEL[status];
+  const text = label ?? labelOf(status, checks);
   return <span className={cn('slate-wstatus', className)} data-status={status} role="img" aria-label={text} title={text}>
-    {status === 'running' ? <span className="slate-spin"><Loader /></span> : <i />}
+    {status === 'running' ? <span className="slate-spin"><Loader /></span> : status === 'waiting' ? <ChecksRing {...checks ?? { passed: 0, total: 0 }} /> : <i />}
   </span>;
 }
 
@@ -111,7 +126,7 @@ export const WORK_INPUT_ICONS: Partial<Record<WorkLineageNode['kind'], LucideIco
 };
 
 type RowLinkProps = { href?: string; onSelect?: () => void; className: string; title?: string; current?: boolean; children: ReactNode; 'aria-describedby'?: string; 'aria-label'?: string;
-  'data-id'?: string;
+  'data-id'?: string; 'data-count'?: string;
   'data-current'?: string; onFocus?: FocusEventHandler<HTMLElement>; onBlur?: FocusEventHandler<HTMLElement>; onKeyDown?: KeyboardEventHandler<HTMLElement> };
 
 // A row follows `href` when it has one; otherwise it is a button for `onSelect`, so the app can navigate without anchors.
@@ -121,20 +136,22 @@ function RowLink({ href, onSelect, current = false, ...props }: RowLinkProps) {
     : <a href={href} {...shared} onClick={onSelect === undefined ? undefined : event => { event.preventDefault(); onSelect(); }} />;
 }
 
-/** A task of the item's own: hover names it, a click opens it. */
-function TaskChip({ task, onSelect }: { task: WorkTask; onSelect?: (task: WorkTask) => void }) {
+/** A task of the item's own: hover names it, a click opens it. `count` is how many checks passed, beside the ring where the row has room. */
+function TaskChip({ task, count, onSelect }: { task: WorkTask; count?: string; onSelect?: (task: WorkTask) => void }) {
   const Icon = TASK[task.kind];
-  const label = [task.title, task.status ? STATUS_LABEL[task.status] : undefined].filter(part => part).join(' · ');
+  const label = [task.title, task.status ? labelOf(task.status, task.checks) : undefined].filter(part => part).join(' · ');
   return <RowLink data-id={task.id} href={task.href} onSelect={onSelect && (() => onSelect(task))} className="slate-wchip" current={task.selected} title={label}
-    aria-label={label}><Icon aria-hidden="true" />{task.status && <WorkStatus status={task.status} label={label} />}</RowLink>;
+    aria-label={label} data-count={count}><Icon aria-hidden="true" />{task.status && <WorkStatus status={task.status} checks={task.checks} label={label} />}
+    {count !== undefined && <span className="slate-wchip-count">{count}</span>}</RowLink>;
 }
 
 /** A compact row's status when it is a task's or a sub-task's: a click opens that one, where the row opens the item. */
 function UrgentDot({ urgent: { status, item, task }, onSelect, onSelectTask }: { urgent: Urgent; onSelect?: (item: WorkItemData) => void; onSelectTask?: (task: WorkTask) => void }) {
-  const { id, title, href } = task ?? item;
+  const { id, title, href, checks } = task ?? item;
   const open = task === undefined ? onSelect && (() => onSelect(item)) : onSelectTask && (() => onSelectTask(task));
-  const label = `${title} · ${STATUS_LABEL[status]}`;
-  return <RowLink data-id={id} href={href} onSelect={open} className="slate-wchip slate-witem-dot" title={label} aria-label={label}><WorkStatus status={status} label={label} /></RowLink>;
+  const label = `${title} · ${labelOf(status, checks)}`;
+  return <RowLink data-id={id} href={href} onSelect={open} className="slate-wchip slate-witem-dot" title={label} aria-label={label}><WorkStatus status={status} checks={checks}
+    label={label} /></RowLink>;
 }
 
 /** One pull request or task in the work nav: its own tasks as chips on the meta row, and the work it started indented under it. */
@@ -155,6 +172,9 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
   }
   if (item.note) meta.push(<span key="o">{item.note}</span>);
   const chips = compact ? [] : item.tasks ?? [];
+  // Two chips leave the row no room for a count.
+  const checks = chips.length === 1 && chips[0].status === 'waiting' ? chips[0].checks : undefined;
+  const count = checks !== undefined && checks.total > 0 ? `${checks.passed}/${checks.total}` : undefined;
   const children = compact ? [] : item.children ?? [];
   const urgent = compact ? mostUrgent(item) : null;
   const dot = urgent !== null && (urgent.task !== undefined || urgent.item !== item) ? urgent : null;
@@ -162,7 +182,7 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
   const marked = item.selected || item.tasks?.some(task => task.selected);
   const running = item.status === 'running' || item.tasks?.some(task => task.status === 'running');
   return <li className="slate-witem" data-id={item.id} data-density={compact ? 'compact' : 'detailed'} data-selected={marked ? '' : undefined}>
-    <div className="slate-witem-row" data-chips={chips.length > 0 ? '' : undefined} style={chips.length > 0 ? { '--chips': chips.length } as CSSProperties : undefined}>
+    <div className="slate-witem-row" data-chips={chips.length > 0 ? '' : undefined} style={chips.length > 0 ? { '--chips': chips.length, '--count': count?.length } as CSSProperties : undefined}>
       <RowLink href={item.href} onSelect={onSelect && (() => onSelect(item))} className="slate-witem-main" current={item.selected}>
         <span className="slate-witem-icon" data-tone={tone} role="img" aria-label={item.kind === 'pr' ? `${item.state ?? 'open'} pull request` : OTHER[item.kind][1]}><Icon /></span>
         <span className="slate-witem-body">
@@ -170,11 +190,11 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
             <span className={cn('slate-witem-text', running && 'slate-shimmer')}>{item.title}</span></span>
           {!compact && <span className="slate-witem-meta">{meta}</span>}
         </span>
-        <WorkStatus status={dot === null ? item.status : null} />
+        <WorkStatus status={dot === null ? item.status : null} checks={item.checks} />
       </RowLink>
       {dot !== null && <UrgentDot urgent={dot} onSelect={onSelect} onSelectTask={onSelectTask} />}
       {onMore && <button type="button" className="slate-witem-more" aria-label={`More actions for ${item.title}`} onClick={event => onMore(item, event)}><Ellipsis /></button>}
-      {chips.length > 0 && <span className="slate-wchips">{chips.map((task, index) => <TaskChip key={task.id ?? index} task={task} onSelect={onSelectTask} />)}</span>}
+      {chips.length > 0 && <span className="slate-wchips">{chips.map((task, index) => <TaskChip key={task.id ?? index} task={task} count={count} onSelect={onSelectTask} />)}</span>}
     </div>
     {children.length > 0 && <ul className="slate-witem-kids" aria-label="Sub-tasks">{children.map(child => <WorkItem key={child.id} item={child} density={density} nested
       onSelect={onSelect} onSelectTask={onSelectTask} onMore={onMore} />)}</ul>}
@@ -184,8 +204,8 @@ export function WorkItem({ item, density = 'detailed', showRepo = true, nested =
 type Mode = 'sections' | 'repo' | 'attention';
 type Density = 'detailed' | 'compact';
 const MODES: [Mode, string][] = [['sections', 'Sections'], ['repo', 'Repository'], ['attention', 'Attention']];
-const ATTENTION = [['needs-you', 'Needs you'], ['look', 'To look at'], ['running', 'Running'], ['rest', 'Everything else']];
-const bucket = (status: Status) => status === 'needs-you' ? 'needs-you' : status === 'unseen' || status === 'failed' ? 'look' : status === 'running' ? 'running' : 'rest';
+const ATTENTION = [['needs-you', 'Needs you'], ['look', 'To look at'], ['running', 'Running'], ['waiting', 'Waiting for CI'], ['rest', 'Everything else']];
+const bucket = (status: Status) => status === 'needs-you' ? 'needs-you' : status === 'unseen' || status === 'failed' ? 'look' : status === 'running' || status === 'waiting' ? status : 'rest';
 function matches(item: WorkItemData, query: string) {
   if (!query) return true;
   const hay = [item.title, item.number !== undefined ? `#${item.number}` : '', repoName(item.repo), item.author, item.input?.label,

@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
 import io.github.shiftinglabs.shifting.app.cherrypick.CherryPickExecutionService;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.rebase.BranchRebaseService;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution.FinishReason;
@@ -151,8 +152,8 @@ class TestCherryPickMonitoring
     private static WorkflowMonitorJob monitor(
             CherryPickExecutionStore store, AgentTaskStore taskStore, CherryPickExecutionService service, AgentServingGate gate, Clock clock)
     {
-        return new WorkflowMonitorJob(store, service, mock(CiAutofixStore.class), mock(CiAutofixService.class), mock(BranchRebaseStore.class),
-                mock(BranchRebaseService.class), mock(BackportChainStore.class), mock(BackportChainService.class), taskStore, gate, clock);
+        return new WorkflowMonitorJob(store, service, mock(CiAutofixStore.class), mock(CiAutofixService.class), mock(PullRequestRefreshService.class),
+                mock(BranchRebaseStore.class), mock(BranchRebaseService.class), mock(BackportChainStore.class), mock(BackportChainService.class), taskStore, gate, clock);
     }
 
     private static CherryPickExecution finishedExecution(CherryPickExecutionId executionId, TaskId taskId)

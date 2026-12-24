@@ -354,6 +354,21 @@ export async function run() {
   dots.render(<><TaskResultReader layer={{ kind: 'task', workspaceId: split.workspaceId, taskId: split.id }} /><RunningTasks /></>);
   await settle();
   assert(dotOf('task:elsewhere') === null, 'Opening the task in a card clears its dot');
+
+  // A task that only waits for CI holds still. Its count gives way before the pull request's number does.
+  snapshot = [{ ...task, pullRequestNumber: 812, ciWait: { passed: 12, total: 14 } }]; await refresh();
+  const waits = rowOf('task:one');
+  assert(waits?.querySelector('.slate-ring-passed') != null && host.querySelector('.slate-spin, .slate-shimmer') === null, 'Waiting for CI shows a still ring');
+  const count = element('.slate-wchip-count', waits ?? host);
+  const meta = element('.slate-witem-meta', host);
+  const number = [...meta.children].find(each => each.textContent === '#812');
+  host.style.transition = 'none';
+  for (const [width, counted] of [[360, true], [280, false]] as const) {
+    host.style.width = `${width}px`; await settle();
+    const end = number?.getBoundingClientRect();
+    assert(count.checkVisibility() === counted && end !== undefined && end.top < meta.getBoundingClientRect().bottom && end.right <= (waits?.getBoundingClientRect().left ?? 0),
+      `At ${width}px the number stays clear of the chip, ${counted ? 'with' : 'without'} the count`);
+  }
   dots.unmount();
   window.setTimeout = originalTimeout;
   window.clearTimeout = originalClear;

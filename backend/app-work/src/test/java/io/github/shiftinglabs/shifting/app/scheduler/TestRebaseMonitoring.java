@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.app.ci.DevelopmentCiOwnership;
 import io.github.shiftinglabs.shifting.app.git.RebaseSequencerDriver;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.rebase.BranchRebaseService;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
@@ -95,7 +96,7 @@ class TestRebaseMonitoring
     private static WorkflowMonitorJob monitor(BranchRebaseStore store, BranchRebaseService service, AgentServingGate gate)
     {
         return new WorkflowMonitorJob(mock(CherryPickExecutionStore.class), mock(CherryPickExecutionService.class), mock(CiAutofixStore.class),
-                mock(CiAutofixService.class), store, service, mock(BackportChainStore.class), mock(BackportChainService.class),
+                mock(CiAutofixService.class), mock(PullRequestRefreshService.class), store, service, mock(BackportChainStore.class), mock(BackportChainService.class),
                 mock(AgentTaskStore.class), gate, Clock.systemUTC());
     }
 

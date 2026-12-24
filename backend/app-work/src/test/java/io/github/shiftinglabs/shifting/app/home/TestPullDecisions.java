@@ -336,7 +336,7 @@ class TestPullDecisions
     {
         return new RunningTask(id, "ws1", "Task", "owner/repo", kind, id, RunningTask.Status.RUNNING, NOW, Optional.empty(), OptionalInt.of(41), Optional.empty(), "Codex",
                 Optional.empty(), Optional.empty(), Optional.empty(), OptionalInt.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(),
-                Optional.empty());
+                Optional.empty(), Optional.empty());
     }
 
     private static ResultDigest digest(List<String> options)

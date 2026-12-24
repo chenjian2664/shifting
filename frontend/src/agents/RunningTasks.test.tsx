@@ -122,6 +122,17 @@ describe('Working sidebar', () => {
     // The light runs through its title while any of its tasks does.
     expect(pull).toContain('<span class="slate-witem-text slate-shimmer">Retry stale snapshot reads</span>');
     expect(nav([{ ...opened, status: 'COMPLETED' }, review])).not.toContain('slate-shimmer');
+    // Only a working agent moves: a task that waits for CI holds still and says how far its checks are, unless a review takes the count's room.
+    const waiting = { ...opened, ciWait: { passed: 5, total: 15 } };
+    const still = nav([waiting]);
+    expect(still).not.toMatch(/slate-shimmer|slate-spin/);
+    expect(row(still, 'task:one')).toMatch(/^data-id="task:one" class="slate-wchip" title="Dev · Fix the connector · Waiting for CI, 5 of 15 passed"/);
+    expect(row(still, 'task:one')).toContain('stroke-dasharray="33 100"');
+    expect(row(still, 'task:one')).toContain('<span class="slate-wchip-count">5/15</span>');
+    expect(nav([waiting, { ...review, status: 'COMPLETED' }])).not.toContain('slate-wchip-count');
+    const pushed = row(nav([{ ...opened, ciWait: { passed: 0, total: 0 } }]), 'task:one');
+    expect(pushed).toContain('Waiting for CI"');
+    expect(pushed).not.toMatch(/slate-ring-passed|slate-wchip-count/);
     // Your own pull request names what started the work.
     expect(pull).toMatch(/repo<\/span><span>#812<\/span><span class="slate-witem-input" title="Started from #31">/);
     expect(row(html, 'task:one')).toMatch(/^data-id="task:one" class="slate-wchip" title="Dev · Fix the connector · Running"/);
@@ -239,9 +250,11 @@ describe('Working sidebar', () => {
     expect(parseRunningTasks([{ ...task, runtimePath: '/private/path' }])).toEqual([task]);
     expect(parseRunningTasks([{ ...task, slack: 'Looks into the failing export' }])[0].slack).toBe('Looks into the failing export');
     expect(parseRunningTasks([{ ...task, home: 'add a metadata table for snapshot ids' }])[0].home).toBe('add a metadata table for snapshot ids');
+    expect(parseRunningTasks([{ ...task, ciWait: { passed: 5, total: 15 } }])[0].ciWait).toEqual({ passed: 5, total: 15 });
     for (const input of [null, [{}], [{ ...task, status: 'IDLE' }], [{ ...task, startedAt: 'invalid' }], [{ ...task, expiresAt: 500 }],
       [{ ...task, kind: 'CI_FIX', targetId: 'invalid' }], [{ ...task, pullRequestNumber: 0 }], [{ ...task, branch: ' ' }], [{ ...task, branch: undefined }],
-      [{ ...task, parentId: ' ' }], [{ ...task, issueNumber: 0 }], [{ ...task, slack: ' ' }], [{ ...task, home: ' ' }], [{ ...task, endedAt: 'invalid' }], [{ ...task, waiting: undefined }]]) {
+      [{ ...task, parentId: ' ' }], [{ ...task, issueNumber: 0 }], [{ ...task, slack: ' ' }], [{ ...task, home: ' ' }], [{ ...task, endedAt: 'invalid' }], [{ ...task, waiting: undefined }],
+      [{ ...task, ciWait: { passed: 2, total: 1 } }], [{ ...task, ciWait: {} }]]) {
       expect(() => parseRunningTasks(input)).toThrow();
     }
   });

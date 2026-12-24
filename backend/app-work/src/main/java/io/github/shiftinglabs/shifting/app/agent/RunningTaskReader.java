@@ -32,7 +32,9 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.app.agent.RunningTask.Kind;
 import io.github.shiftinglabs.shifting.app.agent.RunningTask.Status;
+import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.DevelopmentCiOwnership;
+import io.github.shiftinglabs.shifting.app.service.pr.CheckProgress;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
@@ -51,6 +53,7 @@ import io.github.shiftinglabs.shifting.core.review.ReviewRunOverview;
 import io.github.shiftinglabs.shifting.core.store.HomeTaskStartStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
+import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.RecentStore;
 import io.github.shiftinglabs.shifting.core.store.SlackHandoffStore;
@@ -97,7 +100,9 @@ public class RunningTaskReader
     private final AgentReviewStore reviews;
     private final CherryPickExecutionStore cherryPicks;
     private final CiAutofixStore ciFixes;
+    private final CiAutofixService ciAutofix;
     private final PullRequestStore pullRequests;
+    private final PrDetailStore pullDetails;
     private final TaskPullRequestOwnership ownership;
     private final RelatedWorkspaceWork related;
     private final IssueDevelopmentStore issues;
@@ -110,9 +115,9 @@ public class RunningTaskReader
     private final Clock clock;
 
     public RunningTaskReader(WorkspaceStore workspaces, AgentTaskStore tasks, AgentTurnStore turns, AgentApprovalStore approvals, QueuedInputStore queues,
-            AgentReviewStore reviews, CherryPickExecutionStore cherryPicks, CiAutofixStore ciFixes, PullRequestStore pullRequests, TaskPullRequestOwnership ownership,
-            RelatedWorkspaceWork related, IssueDevelopmentStore issues, JiraIssueTaskStore jiraIssues, ModelSettingsService models,
-            TaskListDetailsStore details, RecentStore recent, SlackHandoffStore handoffs, HomeTaskStartStore homeStarts, Clock clock)
+            AgentReviewStore reviews, CherryPickExecutionStore cherryPicks, CiAutofixStore ciFixes, CiAutofixService ciAutofix, PullRequestStore pullRequests,
+            PrDetailStore pullDetails, TaskPullRequestOwnership ownership, RelatedWorkspaceWork related, IssueDevelopmentStore issues, JiraIssueTaskStore jiraIssues,
+            ModelSettingsService models, TaskListDetailsStore details, RecentStore recent, SlackHandoffStore handoffs, HomeTaskStartStore homeStarts, Clock clock)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
@@ -122,7 +127,9 @@ public class RunningTaskReader
         this.reviews = requireNonNull(reviews, "reviews is null");
         this.cherryPicks = requireNonNull(cherryPicks, "cherryPicks is null");
         this.ciFixes = requireNonNull(ciFixes, "ciFixes is null");
+        this.ciAutofix = requireNonNull(ciAutofix, "ciAutofix is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
+        this.pullDetails = requireNonNull(pullDetails, "pullDetails is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.related = requireNonNull(related, "related is null");
         this.issues = requireNonNull(issues, "issues is null");
@@ -340,11 +347,12 @@ public class RunningTaskReader
                     return Optional.of(cherryPick(task, repository, cherry.orElseThrow()));
                 }
                 var ci = ciFixes.findByAgentTaskId(task.id().toString()).filter(value -> value.scope().parentTaskId().isEmpty());
-                return ci.map(value -> ciFix(task, repository, value));
+                return ci.map(value -> ciFix(task, repository, value, linked));
             }
         }
         Instant startedAt = latest.map(AgentTurn::createdAt).orElse(task.createdAt());
         Optional<Instant> endedAt = latest.flatMap(AgentTurn::endedAt);
+        Optional<CheckProgress> ciWait = Optional.empty();
         Status status = latest.map(turn -> switch (turn.state()) {
             case ACCEPTED, RUNNING -> waitingTurns.contains(turn.id().toString()) ? Status.WAITING : Status.RUNNING;
             case COMPLETED -> Status.COMPLETED;
@@ -356,17 +364,19 @@ public class RunningTaskReader
             endedAt = task.terminalAt();
         }
         else if (task.state() == TaskState.OPEN) {
-            Optional<Status> ci = task.interactive() ? developmentCiStatus(task, linked) : Optional.empty();
+            Optional<CiAutofixRun> ci = task.interactive() ? developmentCi(task, linked) : Optional.empty();
             boolean queued = queues.listQueued(task.id()).stream()
                     .anyMatch(input -> !input.state().historical() && input.state() != QueuedAgentInput.State.PAUSED && input.state() != QueuedAgentInput.State.UNCERTAIN);
+            boolean working = status == Status.RUNNING || task.worktreeMutationClaim().filter(claim -> claim.kind() == WorktreeMutationClaim.Kind.TURN).isPresent()
+                    || task.developmentContinuationUnfinished() || run.filter(newest -> !newest.state().terminal()).isPresent() || queued;
             if (task.worktreeMutationClaim().filter(claim -> claim.kind() == WorktreeMutationClaim.Kind.RECOVERY).isPresent()) {
                 status = Status.BLOCKED;
                 endedAt = Optional.empty();
             }
-            else if (task.worktreeMutationClaim().filter(claim -> claim.kind() == WorktreeMutationClaim.Kind.TURN).isPresent()
-                    || task.developmentContinuationUnfinished() || run.filter(newest -> !newest.state().terminal()).isPresent() || queued || ci.isPresent()) {
+            else if (working || ci.isPresent()) {
                 if (status != Status.WAITING) {
-                    status = ci.orElse(Status.RUNNING);
+                    status = ci.map(this::ciStatus).orElse(Status.RUNNING);
+                    ciWait = working ? Optional.empty() : ci.flatMap(watch -> ciWait(watch, linked));
                 }
                 endedAt = Optional.empty();
             }
@@ -387,18 +397,16 @@ public class RunningTaskReader
         }
         // A review's run spans several turns and starts a few seconds before its first one, so a running review counts from its run.
         Instant shownStart = run.filter(newest -> !newest.state().terminal()).map(ReviewRunOverview::createdAt).orElse(startedAt);
-        return Optional.of(item(task, repository, kind, targetId, title, status, shownStart, endedAt, number, branch));
+        return Optional.of(item(task, repository, kind, targetId, title, status, shownStart, endedAt, number, branch, ciWait));
     }
 
-    private Optional<Status> developmentCiStatus(AgentTask task, Optional<PullRequest> linked)
+    private Optional<CiAutofixRun> developmentCi(AgentTask task, Optional<PullRequest> linked)
     {
         // A paused watch can outlive the merge if checks never pass. A repair still using the checkout needs to stay visible.
         Optional<PullRequest> merged = linked.filter(pr -> "merged".equalsIgnoreCase(pr.state()));
         return ciFixes.listByParentTaskId(task.id().toString()).stream().max(comparing(CiAutofixRun::createdAt))
                 .filter(run -> run.status() != CiAutofixRun.Status.FINISHED)
-                .filter(run -> DevelopmentCiOwnership.writing(run) || merged.filter(pr -> pr.number() == run.scope().pullRequest().number()
-                        && pr.repo().equalsIgnoreCase(run.scope().pullRequest().repoFullName())).isEmpty())
-                .map(RunningTaskReader::ciStatus);
+                .filter(run -> DevelopmentCiOwnership.writing(run) || merged.filter(pr -> watches(run, pr)).isEmpty());
     }
 
     private static RunningTask cherryPick(AgentTask task, String repository, CherryPickExecution execution)
@@ -411,22 +419,48 @@ public class RunningTaskReader
             case FINISHED -> execution.finishReason().orElseThrow() == CherryPickExecution.FinishReason.COMPLETED ? Status.COMPLETED : Status.STOPPED;
         };
         OptionalInt number = execution.delivery().flatMap(CherryPickExecution.Delivery::pullRequestNumber).map(OptionalInt::of).orElse(OptionalInt.empty());
-        return item(task, repository, Kind.CHERRY_PICK, execution.id().toString(), task.title(), status, execution.createdAt(), execution.terminalAt(), number, Optional.empty());
+        return item(task, repository, Kind.CHERRY_PICK, execution.id().toString(), task.title(), status, execution.createdAt(), execution.terminalAt(), number, Optional.empty(),
+                Optional.empty());
     }
 
-    private static RunningTask ciFix(AgentTask task, String repository, CiAutofixRun run)
+    private RunningTask ciFix(AgentTask task, String repository, CiAutofixRun run, Optional<PullRequest> linked)
     {
         Status status = ciStatus(run);
         int number = run.scope().pullRequest().number();
         return item(task, repository, Kind.CI_FIX, Integer.toString(number), "Get CI green on #" + number, status, run.createdAt(), run.terminalAt(),
-                OptionalInt.of(number), Optional.of(run.scope().headRef()));
+                OptionalInt.of(number), Optional.of(run.scope().headRef()), ciWait(run, linked));
     }
 
-    private static Status ciStatus(CiAutofixRun run)
+    /** A pause with nothing for the user to answer keeps watching and finishes when CI passes, as the task's own page says. */
+    private boolean waitsForCi(CiAutofixRun run)
+    {
+        return DevelopmentCiOwnership.watching(run)
+                || run.status() == CiAutofixRun.Status.PAUSED && !DevelopmentCiOwnership.writing(run) && !ciAutofix.canMessage(run);
+    }
+
+    /** The stored checks of the commit a waiting run watches; those stored for an earlier commit say nothing about it. */
+    private Optional<CheckProgress> ciWait(CiAutofixRun run, Optional<PullRequest> linked)
+    {
+        if (!waitsForCi(run)) {
+            return Optional.empty();
+        }
+        // ponytail: two lookups per waiting task on each read; batch them by pull request if the sidebar's read shows up in profiles.
+        return Optional.of(CheckProgress.of(linked.filter(pr -> watches(run, pr)).map(PullRequest::id)
+                .filter(id -> run.expectedRemoteHead().equals(pullDetails.findHeadShas(ImmutableSet.of(id)).get(id)))
+                .map(id -> pullDetails.findCheckRuns(ImmutableSet.of(id)).get(id))
+                .orElse(ImmutableList.of())));
+    }
+
+    private static boolean watches(CiAutofixRun run, PullRequest pr)
+    {
+        return pr.number() == run.scope().pullRequest().number() && pr.repo().equalsIgnoreCase(run.scope().pullRequest().repoFullName());
+    }
+
+    private Status ciStatus(CiAutofixRun run)
     {
         return switch (run.status()) {
             case ACTIVE -> Status.RUNNING;
-            case PAUSED -> Status.WAITING;
+            case PAUSED -> waitsForCi(run) ? Status.RUNNING : Status.WAITING;
             case FINISHED -> switch (run.finishReason().orElseThrow()) {
                 case GREEN -> Status.COMPLETED;
                 case ERROR, MAX_ATTEMPTS -> Status.FAILED;
@@ -436,10 +470,11 @@ public class RunningTaskReader
     }
 
     private static RunningTask item(AgentTask task, String repository, Kind kind, String targetId, String title, Status status, Instant startedAt,
-            Optional<Instant> endedAt, OptionalInt number, Optional<String> branch)
+            Optional<Instant> endedAt, OptionalInt number, Optional<String> branch, Optional<CheckProgress> ciWait)
     {
         return new RunningTask(task.id().toString(), task.workspaceId().orElseThrow(), title, repository, kind, targetId,
                 status, startedAt, Optional.empty(), number, branch, RunningTask.agent(task.laneId()),
-                Optional.empty(), endedAt, Optional.empty(), OptionalInt.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(), Optional.empty());
+                Optional.empty(), endedAt, Optional.empty(), OptionalInt.empty(), Optional.empty(), Optional.empty(), Optional.empty(), false, Optional.empty(), Optional.empty(),
+                ciWait);
     }
 }

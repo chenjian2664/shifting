@@ -949,7 +949,7 @@ class TestCompanionHomeReader
 
         RunningTask again = new RunningTask(TASK, "workspace", "Fix the review", "owner/repo", RunningTask.Kind.TASK, TASK, RunningTask.Status.RUNNING, NOW, Optional.empty(),
                 OptionalInt.of(41), Optional.empty(), "Codex", Optional.empty(), Optional.empty(), Optional.empty(), OptionalInt.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty(), false, Optional.empty(), Optional.empty());
+                Optional.empty(), false, Optional.empty(), Optional.empty(), Optional.empty());
         when(notices.alerts()).thenReturn(ImmutableList.of());
         when(running.current()).thenReturn(ImmutableList.of(again));
         assertThat(reader.home().cards()).isEmpty();
@@ -1290,7 +1290,7 @@ class TestCompanionHomeReader
         return new RunningTask(id, "workspace", "Add retry budget", "owner/repo", RunningTask.Kind.TASK, id, RunningTask.Status.RUNNING, startedAt, Optional.empty(),
                 OptionalInt.empty(), Optional.empty(), "Codex",
                 Optional.empty(), Optional.empty(), Optional.empty(), OptionalInt.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                false, Optional.empty(), Optional.empty());
+                false, Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     private static RunningTask review(RunningTask.Status status, Instant startedAt)
@@ -1298,7 +1298,7 @@ class TestCompanionHomeReader
         return new RunningTask(TASK, "workspace", "Review owner/repo#47", "owner/repo", RunningTask.Kind.REVIEW, "review", status, startedAt, Optional.empty(),
                 OptionalInt.of(47), Optional.empty(), "Codex",
                 Optional.empty(), Optional.empty(), Optional.empty(), OptionalInt.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                false, Optional.empty(), Optional.empty());
+                false, Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     private static ResultDigest.Pull pull(int number, boolean draft, List<ResultDigest.Check> checks)

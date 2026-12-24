@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
 import io.github.shiftinglabs.shifting.app.cherrypick.CherryPickExecutionService;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.rebase.BranchRebaseService;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionStore;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
@@ -66,6 +67,7 @@ class TestCiAutofixMonitoring
     private final AgentTaskStore taskStore = mock(AgentTaskStore.class);
     private final CiAutofixService service = mock(CiAutofixService.class);
     private final CiAutofixStore store = mock(CiAutofixStore.class);
+    private final PullRequestRefreshService pullRequests = mock(PullRequestRefreshService.class);
 
     @Test
     void advancesABoundedBatchAndContinuesAfterOneRunFails()
@@ -79,6 +81,24 @@ class TestCiAutofixMonitoring
 
         verify(service).advance(first.id());
         verify(service).advance(second.id());
+    }
+
+    @Test
+    void readsTheChecksOfOnlyTheRunsThatWaitForThem()
+    {
+        CiAutofixRun waiting = run();
+        CiAutofixRun repairing = run().linkBranchRebase("rebase", MONITOR_NOW);
+        CiAutofixRun paused = run().pause(CiAutofixRun.PauseReason.RERUN_UNAVAILABLE, "Cannot rerun checks", MONITOR_NOW);
+        for (CiAutofixRun each : ImmutableList.of(waiting, repairing, paused)) {
+            when(service.advance(each.id())).thenReturn(each);
+        }
+        when(store.listNonFinishedIds(Optional.empty(), 20)).thenReturn(ImmutableList.of(waiting.id(), repairing.id(), paused.id()));
+
+        monitor(store, taskStore, service, readyAgentServingGate(), CLOCK).monitorCiAutofix();
+
+        PullRequestRef pullRequest = waiting.scope().pullRequest();
+        verify(pullRequests).refreshChecks(waiting.scope().workspaceId(), pullRequest.repoFullName(), pullRequest.number());
+        verifyNoMoreInteractions(pullRequests);
     }
 
     @Test
@@ -222,9 +242,9 @@ class TestCiAutofixMonitoring
                 new RepositoryIdentity("shifting", "sample"), Path.of("/tmp/shifting-ci-monitor"), AgentPermissionPolicy.CI_AUTOFIX, MONITOR_NOW.minusSeconds(120));
     }
 
-    private static WorkflowMonitorJob monitor(CiAutofixStore store, AgentTaskStore taskStore, CiAutofixService service, AgentServingGate gate, Clock clock)
+    private WorkflowMonitorJob monitor(CiAutofixStore store, AgentTaskStore taskStore, CiAutofixService service, AgentServingGate gate, Clock clock)
     {
-        return new WorkflowMonitorJob(mock(CherryPickExecutionStore.class), mock(CherryPickExecutionService.class), store, service,
+        return new WorkflowMonitorJob(mock(CherryPickExecutionStore.class), mock(CherryPickExecutionService.class), store, service, pullRequests,
                 mock(BranchRebaseStore.class), mock(BranchRebaseService.class), mock(BackportChainStore.class), mock(BackportChainService.class), taskStore, gate, clock);
     }
 

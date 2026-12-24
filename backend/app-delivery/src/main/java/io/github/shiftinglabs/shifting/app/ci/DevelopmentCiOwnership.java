@@ -104,6 +104,12 @@ public final class DevelopmentCiOwnership
                 && (run.currentTurnId().isPresent() || run.currentRebaseId().isPresent() || run.pushJournal().isPresent());
     }
 
+    /** Whether a run only waits for CI, with no agent repairing and nothing being rebased or pushed. */
+    public static boolean watching(CiAutofixRun run)
+    {
+        return run.status() == CiAutofixRun.Status.ACTIVE && !writing(run);
+    }
+
     /**
      * Runs a step that starts writing the development task's branch only while the task is idle, or returns empty. Under the task's
      * lock the check and the step are one, so source work admitted afterwards sees what the step holds.

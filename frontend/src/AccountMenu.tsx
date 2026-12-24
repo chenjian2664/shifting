@@ -116,7 +116,7 @@ function AccountMenu({ profile, problems, openSection, onSettings, onGuide }: {
   const [limits, setLimits] = useState<Limit[] | null>(null);
   const [checked, setChecked] = useState<number | null>(null);
   const [version, setVersion] = useState<string | null>(null);
-  const running = useRunningTasks().filter(task => task.status === 'RUNNING').length;
+  const running = useRunningTasks().filter(task => task.status === 'RUNNING' && !task.ciWait).length;
   useEffect(() => {
     let current = true;
     void read(() => window.bridge.getAppVersion()).then(value => { if (current) setVersion(value.version); }, () => undefined);

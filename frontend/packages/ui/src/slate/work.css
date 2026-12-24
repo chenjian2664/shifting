@@ -50,7 +50,7 @@
 .slate-menu-sep { height: 1px; margin: var(--space-1) calc(-1 * var(--space-1)); background: var(--border); }
 
 .slate-witem { font-weight: var(--font-weight-regular); }
-.slate-witem-row { position: relative; }
+.slate-witem-row { position: relative; container-type: inline-size; }
 .slate-witem-main { display: grid; width: 100%; grid-template-columns: 16px minmax(0, 1fr) 16px; align-items: start; column-gap: var(--space-2-5); padding: var(--space-1-5) var(--space-2); border: 0;
   border-radius: var(--radius-md); outline: none; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .slate-witem[data-density='compact'] > .slate-witem-row > .slate-witem-main { padding-top: 5px; padding-bottom: 5px; }
@@ -82,6 +82,9 @@
 .slate-wstatus[data-status='unseen'] i { background: var(--label-blue); }
 .slate-wstatus[data-status='failed'] i { background: var(--destructive); }
 .slate-wstatus svg { width: 13px; height: 13px; color: var(--muted-foreground); }
+.slate-wstatus > .slate-ring { width: 14px; height: 14px; }
+.slate-ring { flex: none; fill: none; stroke: color-mix(in oklch, var(--muted-foreground) 38%, transparent); stroke-width: 2.25; }
+.slate-ring-passed { stroke: var(--success-text); }
 .slate-witem-more { position: absolute; top: 5px; right: var(--space-1); display: inline-flex; width: 24px; height: 22px; align-items: center; justify-content: center; padding: 0; border: 0;
   border-radius: var(--radius-sm); outline: none; background: none; color: var(--muted-foreground); cursor: pointer; opacity: 0; pointer-events: none; }
 :is(.slate-witem-more, .slate-witem-dot):hover { background: color-mix(in oklch, var(--sidebar-foreground) 8%, transparent); color: var(--sidebar-foreground); }
@@ -103,6 +106,14 @@
 .slate-wchip > svg { width: 16px; height: 16px; }
 .slate-wchip[aria-current] { background: var(--brand-subtle); color: var(--brand-text); }
 .slate-wchip:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+/* The count widens its chip by its own width, which the row's text gives up too; a narrower row keeps its number and shows the ring alone. */
+.slate-wchip-count { display: none; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+@container (min-width: 300px) {
+  .slate-wchip[data-count] { width: auto; gap: 5px; padding: 0 var(--space-2); }
+  .slate-wchip[data-count] > .slate-wstatus { width: 14px; }
+  .slate-wchip-count { display: inline; }
+  .slate-witem-row[data-chips] .slate-witem-meta { padding-right: calc(var(--chips) * 62px - 24px + var(--count, 0) * 1ch); }
+}
 /* A compact row's dot for one of its tasks is a chip of the dot alone, over the status column; it stays on hover, with the … button beside it. */
 .slate-witem-dot { position: absolute; top: var(--space-1); right: var(--space-1); width: 24px; height: 22px; border-radius: var(--radius-sm); }
 .slate-witem-dot ~ .slate-witem-more { right: 28px; }

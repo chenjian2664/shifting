@@ -20,7 +20,9 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
 import io.github.shiftinglabs.shifting.app.cherrypick.CherryPickExecutionService;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
+import io.github.shiftinglabs.shifting.app.ci.DevelopmentCiOwnership;
 import io.github.shiftinglabs.shifting.app.rebase.BranchRebaseService;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChain;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecution;
@@ -38,6 +40,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +64,7 @@ public class WorkflowMonitorJob
     private final CherryPickExecutionService cherryPickService;
     private final CiAutofixStore ciRuns;
     private final CiAutofixService ciAutofix;
+    private final PullRequestRefreshService pullRequests;
     private final BranchRebaseStore rebases;
     private final BranchRebaseService rebaseService;
     private final BackportChainStore chains;
@@ -75,7 +79,7 @@ public class WorkflowMonitorJob
 
     public WorkflowMonitorJob(
             CherryPickExecutionStore cherryPicks, CherryPickExecutionService cherryPickService,
-            CiAutofixStore ciRuns, CiAutofixService ciAutofix,
+            CiAutofixStore ciRuns, CiAutofixService ciAutofix, PullRequestRefreshService pullRequests,
             BranchRebaseStore rebases, BranchRebaseService rebaseService,
             BackportChainStore chains, BackportChainService chainService,
             AgentTaskStore tasks, AgentServingGate servingGate, Clock clock)
@@ -84,6 +88,7 @@ public class WorkflowMonitorJob
         this.cherryPickService = requireNonNull(cherryPickService, "cherryPickService is null");
         this.ciRuns = requireNonNull(ciRuns, "ciRuns is null");
         this.ciAutofix = requireNonNull(ciAutofix, "ciAutofix is null");
+        this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.rebases = requireNonNull(rebases, "rebases is null");
         this.rebaseService = requireNonNull(rebaseService, "rebaseService is null");
         this.chains = requireNonNull(chains, "chains is null");
@@ -123,7 +128,15 @@ public class WorkflowMonitorJob
             ids = ciRuns.listNonFinishedIds(Optional.empty(), BATCH_SIZE);
         }
         lastCiRunPolled = ids.size() == BATCH_SIZE ? Optional.of(ids.getLast()) : Optional.empty();
-        advanceEach("CI Autofix run", ids, ciAutofix::advance);
+        List<CiAutofixRun.Scope> waiting = new ArrayList<>();
+        advanceEach("CI Autofix run", ids, id -> {
+            CiAutofixRun run = ciAutofix.advance(id);
+            if (DevelopmentCiOwnership.watching(run)) {
+                waiting.add(run.scope());
+            }
+        });
+        // The work list counts the checks of a pull request that only waits for them; a warm pass alone would leave that count ten minutes old.
+        advanceEach("checks of", waiting, scope -> pullRequests.refreshChecks(scope.workspaceId(), scope.pullRequest().repoFullName(), scope.pullRequest().number()));
         retryFinished("CI Autofix run", AgentPermissionPolicy.CI_AUTOFIX,
                 taskId -> ciRuns.findByAgentTaskId(taskId).filter(run -> run.status() == CiAutofixRun.Status.FINISHED).map(CiAutofixRun::id), ciAutofix::advance);
     }
