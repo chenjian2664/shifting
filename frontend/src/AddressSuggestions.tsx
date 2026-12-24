@@ -14,55 +14,30 @@
 import { GitPullRequest, Search } from 'lucide-react';
 import { PageIcon } from './BrowserTiles';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import type { Bookmark, InAppBrowserTab, RecentWebPage } from './types';
-import { host, typedWebAddress } from './webAddress';
+import { WorkIcon, workState } from './recent/WorkIcon';
+import { findPages, goTo, pullShortcut, type GoMatch, type PageMatch, type WebPages, type WorkMatch } from './search/everything';
+import type { RecentRowDto } from './types';
+import { host } from './webAddress';
 
-export type Suggestion =
-  | { kind: 'pull'; repo: string; number: number; url: string }
-  | { kind: 'page'; tab: InAppBrowserTab }
-  | { kind: 'mark'; bookmark: Bookmark }
-  | { kind: 'visit'; page: RecentWebPage }
-  | { kind: 'go'; url: string; search: boolean };
+export type Suggestion = NonNullable<ReturnType<typeof pullShortcut>> | PageMatch | WorkMatch | GoMatch;
 
-const OPEN_PAGES = 4;
-const PULL_SHORTCUT = /^([\w.-]+)\/([\w.-]+)#([1-9]\d*)$/;
+const LIMITS = { open: 4, marks: 3, visits: 5 };
 
-/** `owner/repo#123`: a github.com pull request, shown on Shifting's own page. */
-export function pullShortcut(text: string): Extract<Suggestion, { kind: 'pull' }> | null {
-  const match = PULL_SHORTCUT.exec(text.trim());
-  if (!match) return null;
-  const repo = `${match[1]}/${match[2]}`;
-  return { kind: 'pull', repo, number: Number(match[3]), url: `https://github.com/${repo}/pull/${match[3]}` };
-}
-const MARKS = 3;
-const VISITS = 5;
-
-/** What the address bar offers for typed text: open pages first, then bookmarks, then history, then the search or address itself. */
-export function suggest(text: string, tabs: InAppBrowserTab[], history: RecentWebPage[], currentId: string, bookmarks: Bookmark[] = []): Suggestion[] {
-  const words = text.trim().toLowerCase();
-  if (!words) return [];
+/** What the address bar offers for typed text: open pages, bookmarks, history and stored work, then the search or address itself. */
+export function suggest(text: string, pages: WebPages, currentId: string, work: RecentRowDto[] = []): Suggestion[] {
+  if (!text.trim()) return [];
+  const go = goTo(text);
+  const rest = go ? [go] : [];
   const pull = pullShortcut(text);
-  if (pull) return [pull, { kind: 'go', url: `https://www.google.com/search?q=${encodeURIComponent(text.trim())}`, search: true }];
-  const matches = (title: string, url: string) => `${title} ${url}`.toLowerCase().includes(words);
-  const pages = tabs.filter(tab => tab.id !== currentId && tab.url && matches(tab.name ?? tab.title, tab.url)).slice(0, OPEN_PAGES);
-  const seen = new Set(pages.map(tab => tab.url));
-  const marks = bookmarks.filter(item => item.url !== undefined && !seen.has(item.url) && matches(item.title, item.url)).slice(0, MARKS);
-  for (const item of marks) seen.add(item.url ?? '');
-  const visits: RecentWebPage[] = [];
-  for (const page of history) {
-    if (visits.length === VISITS) break;
-    if (seen.has(page.url) || !matches(page.title, page.url)) continue;
-    seen.add(page.url);
-    visits.push(page);
-  }
-  let go: Suggestion[] = [];
-  try {
-    const url = typedWebAddress(text);
-    go = [{ kind: 'go', url, search: url.startsWith('https://www.google.com/search?') }];
-  }
-  catch { /* Text that is neither words nor an address offers only what it matches. */ }
-  return [...pages.map(tab => ({ kind: 'page' as const, tab })), ...marks.map(bookmark => ({ kind: 'mark' as const, bookmark })),
-    ...visits.map(page => ({ kind: 'visit' as const, page })), ...go];
+  if (pull) return [pull, ...rest];
+  return [...findPages(text, { ...pages, tabs: pages.tabs.filter(tab => tab.id !== currentId) }, LIMITS), ...work.map(row => ({ kind: 'work' as const, row })), ...rest];
+}
+
+const HEADINGS: Partial<Record<Suggestion['kind'], string>> = { pull: 'Pull request', page: 'Open pages', mark: 'Bookmarks', visit: 'History', work: 'Work' };
+
+function workPlace(row: RecentRowDto): string {
+  const place = row.type === 'JIRA' ? row.subtitle : row.number === null ? row.repo : `${row.repo}#${row.number}`;
+  return [place, workState(row)?.label].filter(Boolean).join(' · ');
 }
 
 /** The list under the address bar; the field keeps focus and drives it with the arrow keys. */
@@ -73,12 +48,9 @@ export function SuggestionList({ id, items, active, text, onPick }: {
   text: string;
   onPick: (item: Suggestion) => void;
 }) {
-  const firstVisit = items.findIndex(item => item.kind === 'visit');
-  const firstMark = items.findIndex(item => item.kind === 'mark');
   return <div className="address-suggest" id={id} role="listbox" aria-label="Suggestions">
     {items.map((item, index) => {
-      const heading = index === 0 && item.kind === 'pull' ? 'Pull request' : index === 0 && item.kind === 'page' ? 'Open pages'
-        : index === firstMark ? 'Bookmarks' : index === firstVisit ? 'History' : null;
+      const heading = items[index - 1]?.kind === item.kind ? undefined : HEADINGS[item.kind];
       const [icon, title, sub, note] = item.kind === 'pull'
         ? [<GitPullRequest key="icon" size={14} />, `#${item.number} in ${item.repo}`, 'Opens in Shifting', 'Open ↵']
         : item.kind === 'page'
@@ -87,6 +59,8 @@ export function SuggestionList({ id, items, active, text, onPick }: {
         ? [<PageIcon key="icon" tab={{ favicon: item.bookmark.favicon ?? null }} />, item.bookmark.title, item.bookmark.url ?? '', 'Bookmark']
         : item.kind === 'visit'
           ? [<PageIcon key="icon" tab={item.page} />, item.page.title || item.page.url, item.page.url, relativeTime(item.page.visitedAt, { suffix: true })]
+          : item.kind === 'work'
+          ? [<WorkIcon key="icon" row={item.row} />, item.row.title, workPlace(item.row), 'Opens in Shifting']
           : [<Search key="icon" size={14} />, item.search ? text.trim() : host(item.url, true), item.search ? null : item.url, item.search ? 'Search Google' : 'Go to address'];
       return <div key={`${item.kind} ${index}`}>
         {heading && <div className="address-suggest__heading" role="presentation">{heading}</div>}

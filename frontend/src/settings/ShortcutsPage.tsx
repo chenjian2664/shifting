@@ -17,7 +17,7 @@ import { SettingsCard, SettingsRow } from './primitives';
 
 const SCOPED_SHORTCUTS: { title: string; rows: { label: string; keys: string; detail?: string }[] }[] = [
   { title: 'App pages', rows: [
-    { label: 'Open Recent search', keys: '⌘K' },
+    { label: 'Search work and web pages', keys: '⌘K' },
     { label: 'Go back / forward', keys: '⌘[ / ⌘]', detail: 'Editors and terminals keep their own shortcuts.' },
     { label: 'Find on this page', keys: '⌘F', detail: 'Also works in web pages. On a PR list, focuses its search instead.' },
     { label: 'Next / previous match', keys: 'Enter / ⇧Enter', detail: 'While Find is open; Escape closes it.' },
@@ -34,7 +34,7 @@ const SCOPED_SHORTCUTS: { title: string; rows: { label: string; keys: string; de
     { label: 'New Assistant conversation', keys: '⌘N', detail: 'While the Assistant is open.' },
     { label: 'Previous / next Assistant card', keys: '← / →', detail: 'When a card or its group is focused; Tab switches expanded groups.' },
   ] },
-  { title: 'Recent search', rows: [
+  { title: 'Search', rows: [
     { label: 'Switch Items / Words', keys: '← / →', detail: 'Press Tab from the search field to focus the current mode.' },
     { label: 'Select a result', keys: '↑ / ↓', detail: 'Control-P and Control-N also move through results.' },
     { label: 'Open the selected result', keys: 'Enter' },

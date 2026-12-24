@@ -2401,7 +2401,7 @@ function registerIpc(): void {
     return backendJson(`${workspaceUrl(workspaceId, '/composer-suggestions')}?${new URLSearchParams({ search, page: String(page) })}`);
   });
   ipcMain.handle('composer:items', (_event, kind: unknown, search: unknown, workspaceId: unknown) => {
-    if (kind !== 'PR' && kind !== 'ISSUE' && kind !== 'JIRA' && kind !== 'WORK') throw new Error('Invalid composer item kind');
+    if (kind !== 'PR' && kind !== 'ISSUE' && kind !== 'JIRA' && kind !== 'WORK' && kind !== 'TASK') throw new Error('Invalid composer item kind');
     if (typeof search !== 'string' || search.length > 200) throw new Error('Invalid composer search');
     if (workspaceId !== undefined && typeof workspaceId !== 'string') throw new Error('Invalid composer workspace');
     const query = new URLSearchParams({ kind, search });

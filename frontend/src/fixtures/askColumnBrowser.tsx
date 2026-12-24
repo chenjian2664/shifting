@@ -90,7 +90,7 @@ function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] 
   window.localStorage.setItem('shifting.browser-display-mode', 'fullscreen');
   const render = (page = front) => flushSync(() => fixture.root.render(<AskTicket value={askTicket(page, [jiraConnection])}>
     <InAppBrowser tab={page} tabs={tabs} spaces={[{ id: 'default', name: 'Work' }]}
-      railPeek={false} beside={false} besideFits onBeside={() => {}} error={null} onError={message => { if (message !== null) throw new Error(message); }} onBack={() => actions.push('back')} assistantOn={assistantOn}
+      railPeek={false} beside={false} besideFits onBeside={() => {}} error={null} onError={message => { if (message !== null) throw new Error(message); }} onOpenWork={() => {}} onBack={() => actions.push('back')} assistantOn={assistantOn}
       onStartTask={draft => actions.push(`task ${draft}`)} />
   </AskTicket>));
   render();

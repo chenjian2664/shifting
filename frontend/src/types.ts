@@ -59,10 +59,20 @@ type CiStatus = 'PASSING' | 'FAILING' | 'PENDING' | 'NONE';
 /** A workspace id, or the connected account a request no workspace lists opens through. */
 export type PullRequestRoute = string | { accountId: number };
 
-export type ComposerItemKind = 'PR' | 'ISSUE' | 'JIRA' | 'WORK';
+export type ComposerItemKind = 'PR' | 'ISSUE' | 'JIRA' | 'WORK' | 'TASK';
 
-/** One item a composer's pr:, issue:, jira: or work: list offers: `number` is "#12", a Jira key, or null for a work item. */
-export type ComposerItemDto = { ref: string; title: string; number: string | null; where: string; at: string };
+/** One item a composer's pr:, issue:, jira: or work: list offers, or the app's search finds: `number` is "#12", a Jira key, or null for a work item or task. */
+export type ComposerItemDto = {
+  ref: string;
+  title: string;
+  number: string | null;
+  where: string;
+  at: string;
+  /** The rest is left out by a Cloud host on an older release: a pull request's state, the workspace it opens in, and its web address. */
+  state?: PullState | null;
+  workspaceId?: string | null;
+  link?: string | null;
+};
 
 export type ComposerSuggestionDto = {
   number: number;

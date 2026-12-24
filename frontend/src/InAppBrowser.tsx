@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppWindow, ArrowLeft, ArrowRight, Check, ChevronLeft, Columns2, Ellipsis, EyeOff, Globe, KeyRound, Link, Maximize2, Minimize2, Pin, RotateCw, Sparkle, Star, X } from 'lucide-react';
 import { readBrowserDisplayMode } from './browserPreferences';
-import type { BrowserSpace, InAppBrowserTab } from './types';
+import type { BrowserSpace, InAppBrowserTab, RecentRowDto } from './types';
 import { SpaceTile } from './BrowserTiles';
 import NewWebPage from './NewWebPage';
 import WebHistory from './WebHistory';
@@ -57,6 +57,8 @@ type Props = {
   /** Every group, for the web home, and how one opens. */
   groups?: BrowserGroup[];
   onOpenGroup?: (id: string) => void;
+  /** Opens a pull request, issue, ticket or task picked in the address bar on Shifting's own page. */
+  onOpenWork: (row: RecentRowDto) => void;
   /** Whether the Assistant is on, which answers Ask. */
   assistantOn: boolean;
   /** Starts a task with this text drafted, from an answer in Ask. */
@@ -86,7 +88,7 @@ function coveredByModal(slot: HTMLElement | null): boolean {
     .some(dialog => !dialog.contains(slot) && !browser?.contains(dialog) && dialog.checkVisibility());
 }
 
-export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek, beside, besideFits, onBeside, error, onError, onBack, backTo = 'Shifting', groups = [], onOpenGroup, assistantOn, onStartTask, attachTo = null, onAttach = async () => {} }: Props) {
+export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek, beside, besideFits, onBeside, error, onError, onBack, backTo = 'Shifting', groups = [], onOpenGroup, onOpenWork, assistantOn, onStartTask, attachTo = null, onAttach = async () => {} }: Props) {
   // One space needs no mark; with more, the page's own sign-ins are worth knowing.
   const space = spaces.length > 1 ? spaces.find(other => other.id === tab.spaceId) : undefined;
   useFocusBreakSurface(JSON.stringify([tab.id, tab.url, tab.loading]));
@@ -325,7 +327,7 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
         <WebAddressForm key={tab.id} url={tab.url} autoFocus={!tab.url && !tab.history && !tab.bookmarks}
           placeholder={tab.history ? 'History' : tab.bookmarks ? 'Bookmarks' : undefined}
           onNavigate={url => window.bridge.inAppNavigate(tab.id, url)} onSuggesting={setSuggesting}
-          pages={{ tabs, currentId: tab.id, onSelect: id => run(window.bridge.selectInAppBrowserTab(id)) }}
+          pages={{ tabs, currentId: tab.id, onSelect: id => run(window.bridge.selectInAppBrowserTab(id)), onOpenWork }}
           lead={tab.url ? <>
             <SiteButton tab={tab} open={siteOpen} onToggle={() => setSiteOpen(open => !open)} />
             {siteOpen && <SitePanel tab={tab} spaces={spaces} run={run} onClose={closeSite} onSettings={browserSettings} />}

@@ -13,7 +13,7 @@
  */
 import { flushSync } from 'react-dom';
 import InAppBrowser from '../InAppBrowser';
-import type { BookmarkList, Bridge, BrowserSpace, FindResult, InAppBrowserTab, RecentWebPage, WebDownload } from '../types';
+import type { BookmarkList, Bridge, BrowserSpace, ComposerItemDto, ComposerItemKind, FindResult, InAppBrowserTab, PullState, RecentWebPage, WebDownload } from '../types';
 import { LeaveGroup, type BrowserGroup } from '../BrowserGroup';
 import { assert, button, changeInput, element, runScenarios, settle, until } from './harness';
 import { createFixtureRoot } from './reactFixture';
@@ -42,6 +42,9 @@ let downloads: WebDownload[] = [];
 /** The group the page is in, for the scenarios about a group's toolbar. */
 let groupNow: BrowserGroup | null = null;
 let groupsNow: BrowserGroup[] = [];
+/** The work the address bar can find, and what its answer waits for. */
+let storedWork: [ComposerItemKind, ComposerItemDto][] = [];
+let workHeld: Promise<void> = Promise.resolve();
 
 function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: BrowserSpace[] = [{ id: 'default', name: 'Work' }], attachTo: string | null = null) {
   const fixture = createFixtureRoot();
@@ -79,7 +82,7 @@ function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: B
     tab = next;
     flushSync(() => fixture.root.render(<InAppBrowser tab={tab} group={groupNow} tabs={[tab, ...otherTabs]} spaces={spaces} railPeek={false} beside={besideNow} besideFits
       onBeside={on => { actions.push(`beside ${on}`); }} error={null} onError={onError} onBack={onBack} backTo="Pull requests" groups={groupsNow} onOpenGroup={id => actions.push(`open group ${id}`)}
-      assistantOn onStartTask={draft => actions.push(`task ${draft}`)} attachTo={attachTo} onAttach={async kind => { actions.push(`attach ${kind}`); }} />));
+      assistantOn onStartTask={draft => actions.push(`task ${draft}`)} onOpenWork={row => actions.push(`work ${row.title}`)} attachTo={attachTo} onAttach={async kind => { actions.push(`attach ${kind}`); }} />));
   };
   const bridge = {
     mountInAppBrowser: async (_id, value) => { bounds = value; mounted = true; },
@@ -151,6 +154,8 @@ function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: B
     stopFindInPage: async id => { stopped.push(id); },
     inAppNavigate: async (id, url) => { navigated.push([id, url]); render({ ...tab, url, title: 'Docs' }); },
     getRecentWebPages: async () => recent,
+    searchRecent: async () => [],
+    searchComposerItems: async (kind, text) => { await workHeld; return storedWork.filter(([of, item]) => of === kind && item.title.toLowerCase().includes(text)).map(([, item]) => item); },
     clearRecentWebPages: async ({ since, spaceId }) => { actions.push(`clear ${since === null ? 'all' : 'since'} ${spaceId ?? 'every'}`); },
     clearBrowsingData: async ({ since, spaceId, history, siteData, cache }) => {
       actions.push(`clear ${since === null ? 'all' : 'since'} ${spaceId ?? 'every'}${history ? ' history' : ''}${siteData ? ' data' : ''}${cache ? ' cache' : ''}`);
@@ -568,6 +573,47 @@ async function suggestions() {
     assert(browser.navigated[0][1] === 'https://www.google.com/search?q=release', `The search opens in this page: ${browser.navigated[0][1]}`);
   }
   finally { browser.dispose(); otherTabs = []; }
+}
+
+async function workInTheAddressBar() {
+  let release: () => void = () => {};
+  workHeld = new Promise(resolve => { release = resolve; });
+  const work = (ref: string, title: string, number: string | null, state?: PullState): ComposerItemDto => ({ ref, title, number, state, where: 'owner/repo', at: new Date().toISOString(), workspaceId: 'ws1' });
+  storedWork = [['PR', work('pr:owner/repo#4182', 'Build release notes', '#4182', 'merged')], ['TASK', work('task:1', 'Check the release build', null)]];
+  otherTabs = [{ ...page, id: 'chat', url: 'https://chat.example.com/team/release', title: 'Release chat' }];
+  const browser = mount(page);
+  try {
+    await until(() => browser.mounted(), 'The page shows');
+    const address = element<HTMLInputElement>('[aria-label="Web address"]');
+    const key = (value: string) => address.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }));
+    const titles = () => [...document.querySelectorAll('.address-suggest__title')].map(row => row.textContent).join();
+    address.focus();
+    changeInput(address, 'release');
+    await until(() => titles() === 'Release chat,Release checklist,release', `Pages show at once: ${titles()}`);
+    key('ArrowUp');
+    await settle();
+    release();
+    await until(() => titles() === 'Release chat,Release checklist,Build release notes,Check the release build,release', `Work follows the pages: ${titles()}`);
+    assert(document.querySelector('.address-suggest__row.is-active')?.textContent?.endsWith('Search Google') === true, 'The marked row stays marked when work arrives');
+    assert(document.querySelectorAll('.address-suggest__sub')[2]?.textContent === 'owner/repo#4182 · Merged', 'A pull request says where it is and its state');
+    key('ArrowUp');
+    await settle();
+    element<HTMLFormElement>('[aria-label="Open web page"]').requestSubmit();
+    await until(() => browser.actions.includes('work Check the release build'), 'Picking work hands it to the app');
+    assert(browser.navigated.length === 0 && document.querySelector('[role="listbox"]') === null, 'The page stays where it was');
+    address.focus();
+    changeInput(address, 'release build');
+    await until(() => titles().includes('Build release notes') || titles().includes('Check the release build'), 'Work shows again');
+    element<HTMLFormElement>('[aria-label="Open web page"]').requestSubmit();
+    await until(() => browser.navigated.length === 1, 'Return still searches');
+    assert(browser.navigated[0][1] === 'https://www.google.com/search?q=release%20build', `Return searches Google: ${browser.navigated[0][1]}`);
+  }
+  finally {
+    browser.dispose();
+    otherTabs = [];
+    storedWork = [];
+    workHeld = Promise.resolve();
+  }
 }
 
 async function downloadsPanel() {
@@ -1071,6 +1117,7 @@ export const run = () => runScenarios([
   ['A site\'s question is a bar that pushes the page down; the site button shows and changes its answers', sitePermissions],
   ['The downloads button shows progress; its panel opens, cancels, retries, shows and opens files over a picture of the page', downloadsPanel],
   ['The address bar suggests open pages, history and a search, with the page pictured beneath; a loading page offers Stop', suggestions],
+  ['The address bar finds work in Shifting under the pages, and Return still searches', workInTheAddressBar],
   ['The page menu freezes the page, closes on Escape, copies, prints, pops out and finds; the address resets zoom', pageMenu],
   ['History lists 30 days by day, searches, filters by space, opens visits in their space and clears a range', historyPage],
   ['With two spaces, a New page picks its space and the toolbar names it', spaces],

@@ -113,6 +113,13 @@ testBrowserScenarios([
     },
   },
   {
+    name: 'finds work and web pages in one search in Chromium',
+    expected: 4, timeout: 30_000,
+    fixture: {
+      prefix: 'shifting-search-', entry: 'src/recent/fixtures/searchBrowser.tsx', global: 'SearchTests', styles: true, width: 900, height: 800,
+    },
+  },
+  {
     name: 'manages private circles and inspects recorded activity in Chromium',
     expected: 14, timeout: 90_000,
     fixture: {

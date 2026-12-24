@@ -68,6 +68,7 @@ import { starKey } from './starred/model';
 import { useStarredPages } from './starred/useStarredPages';
 import { recentItemTarget } from './recent/routes';
 import { noteOpened, taskIdOf } from './recent/focus';
+import { isStored, type GoMatch, type PageMatch } from './search/everything';
 import SettingsWindow from './settings/SettingsWindow';
 import {
   isWorkspaceSection,
@@ -696,8 +697,15 @@ function AppContent() {
   };
   // Whatever opens from ⌘K or a list joins the work list's Focus at once; a row already there keeps its place.
   const openRecentRow = (row: RecentRowDto, fromWorkList = false) => {
-    noteOpened(row);
+    const now = new Date().toISOString();
+    noteOpened(isStored(row) ? { ...row, reasonLabel: 'Opened', touchedAt: now, actedAt: now } : row);
     void openRecentItem(row, row.textId, fromWorkList);
+  };
+  const openFoundPage = (item: PageMatch | GoMatch) => {
+    setPaletteOpen(false);
+    browserAction(item.kind === 'page' ? window.bridge.selectInAppBrowserTab(item.tab.id)
+      : item.kind === 'visit' ? window.bridge.openInAppBrowser(item.page.url, item.page.spaceId)
+      : window.bridge.openInAppBrowser(item.kind === 'mark' ? item.bookmark.url ?? '' : item.url));
   };
   const openRecentWordHit = (hit: RecentWordHitDto) => {
     noteOpened({ id: hit.id, type: hit.type, itemKey: hit.itemKey, number: hit.number, title: hit.title ?? hit.sentence, repo: hit.repo, workspaceId: hit.workspaceId,
@@ -1233,8 +1241,10 @@ function AppContent() {
       )}
       {paletteOpen && (
         <RecentPalette
+          tabs={browser.tabs}
           onClose={() => setPaletteOpen(false)}
           onOpenRow={row => openRecentRow(row)}
+          onOpenPage={openFoundPage}
           onOpenWordHit={openRecentWordHit}
         />
       )}
@@ -1262,6 +1272,7 @@ function AppContent() {
           besideFits={besideFits(room)} onBeside={on => { setBeside(on); saveBeside(on); }}
           error={browserError} onError={setBrowserError} onBack={backToApp}
           backTo={placeLabel(page, placeFlags)} groups={browserGroups} onOpenGroup={openGroup}
+          onOpenWork={row => { if (appCovered) backToApp(); openRecentRow(row); }}
           assistantOn={assistantEnabled} onStartTask={draft => void startTaskWithDraft(draft)}
           attachTo={attachTarget?.name ?? null} onAttach={attachPage} />
       </AskTicket>}

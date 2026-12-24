@@ -178,7 +178,7 @@ it('searches stored composer items in one repository or all of them', async () =
   expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:9527/api/composer-items?kind=JIRA&search=ice+%26+7&workspaceId=workspace%2Fone', expect.anything());
   await search?.({}, 'PR', '');
   expect(fetch).toHaveBeenLastCalledWith('http://127.0.0.1:9527/api/composer-items?kind=PR&search=', expect.anything());
-  expect(() => search?.({}, 'TASK', '')).toThrow('Invalid composer item kind');
+  expect(() => search?.({}, 'COMMIT', '')).toThrow('Invalid composer item kind');
   expect(() => search?.({}, 'PR', 'a'.repeat(201))).toThrow('Invalid composer search');
   expect(fetch).toHaveBeenCalledTimes(2);
 });

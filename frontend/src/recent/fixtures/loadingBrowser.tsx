@@ -29,6 +29,7 @@ declare function pressRecentKey(key: string, shift?: boolean): Promise<void>;
 type DayPage = Awaited<ReturnType<Window['bridge']['fetchRecent']>>;
 type Pending = { query: RecentFilterQuery; resolve: (page: DayPage) => void; reject: (error: Error) => void };
 
+const noPages = { getRecentWebPages: async () => [], listBookmarks: async () => ({ items: [], lastFolder: null }) } satisfies Partial<Window['bridge']>;
 const delay = (milliseconds: number) => new Promise<void>(resolve => window.setTimeout(resolve, milliseconds));
 
 
@@ -89,12 +90,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     page.rows[0].pullRequest = { state: 'open', draft: false, queued: true };
     page.rows[1].pullRequest = { state: 'merged', draft: false, queued: false };
     await view.resolve(0, page);
-    Object.defineProperty(window, 'bridge', { value: { ...window.bridge, searchRecent: async () => page.rows }, configurable: true });
+    Object.defineProperty(window, 'bridge', { value: { ...window.bridge, ...noPages, searchRecent: async () => page.rows }, configurable: true });
     const host = document.createElement('div');
     view.host.append(host);
     const root = createRoot(host);
     try {
-      flushSync(() => root.render(<RecentPalette onClose={() => {}} onOpenRow={() => {}} onOpenWordHit={() => {}} />));
+      flushSync(() => root.render(<RecentPalette tabs={[]} onClose={() => {}} onOpenRow={() => {}} onOpenPage={() => {}} onOpenWordHit={() => {}} />));
       await settle();
       for (const selector of ['.rc-row', '.rc-item']) {
         const queued = view.host.querySelector<SVGElement>(`${selector} [aria-label="In merge queue"]`);
@@ -109,7 +110,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   await check('tabs through search modes and scopes without opening a result', async view => {
     const page = dayPage(today, 1);
     await view.resolve(0, page);
-    Object.defineProperty(window, 'bridge', { value: { ...window.bridge, searchRecent: async () => page.rows, searchRecentWords: async () => [] }, configurable: true });
+    Object.defineProperty(window, 'bridge', { value: { ...window.bridge, ...noPages, searchRecent: async () => page.rows, searchRecentWords: async () => [] }, configurable: true });
     const opener = element<HTMLButtonElement>('.rc-range', view.host);
     opener.focus();
     const host = document.createElement('div');
@@ -117,7 +118,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const root = createRoot(host);
     let opened = false;
     try {
-      flushSync(() => root.render(<RecentPalette onClose={() => root.render(null)} onOpenRow={() => { opened = true; }} onOpenWordHit={() => { opened = true; }} />));
+      flushSync(() => root.render(<RecentPalette tabs={[]} onClose={() => root.render(null)} onOpenRow={() => { opened = true; }} onOpenPage={() => { opened = true; }} onOpenWordHit={() => { opened = true; }} />));
       const input = element<HTMLInputElement>('.rc-palette__input', host);
       const items = button('Items', host);
       const words = button('Words', host);

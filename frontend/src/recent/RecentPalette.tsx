@@ -12,19 +12,22 @@
  * limitations under the License.
  */
 import { History, MessageSquare, Search, SquareTerminal } from 'lucide-react';
+import { PageIcon } from '../BrowserTiles';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../css/recent.css';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { PullRequestStateIcon, pullRequestState } from '../pulls/PullRequestStateIcon';
+import { findPages, foundKey, foundRows, useWork, type Found, type FoundRow, type GoMatch, type PageMatch } from '../search/everything';
 import { moveTab } from '../tabNavigation';
-import type { RecentChangeDto, RecentRowDto, RecentWordHitDto } from '../types';
+import type { Bookmark, InAppBrowserTab, RecentChangeDto, RecentRowDto, RecentWebPage, RecentWordHitDto } from '../types';
 import { useModalDialog } from '../useModalDialog';
-import { groupForPalette, highlightParts, isoDay, rememberSearch, roleTone, rowMarkdown, TYPE_ICON, type PaletteGroup } from './model';
+import { host } from '../webAddress';
+import { groupForPalette, highlightParts, isoDay, rememberSearch, rowMarkdown } from './model';
+import { WorkIcon, workState } from './WorkIcon';
 
 type Mode = 'items' | 'words';
 type Scope = 'ALL' | RecentWordHitDto['kind'];
 
-const ITEM_LIMIT = 10;
+const PAGE_LIMIT = 5;
 // The backend's cap. Scope counts come from this one fetch, so they top out here.
 const WORD_LIMIT = 50;
 const SEARCHES_KEY = 'shifting.recent.searches';
@@ -36,8 +39,6 @@ const SCOPES: Array<[Scope, string]> = [
   ['TASK_PROMPT', 'Task prompts'],
   ['DRAFT', 'Drafts'],
 ];
-
-const STATE_LABEL = { open: 'Open', merged: 'Merged', closed: 'Closed', draft: 'Draft', queued: 'Queued' } as const;
 
 function readSearches(): string[] {
   try {
@@ -70,31 +71,34 @@ export function scrollToWrittenText(textId: string | null) {
   window.setTimeout(attempt, 150);
 }
 
-export default function RecentPalette({
-  onClose,
-  onOpenRow,
-  onOpenWordHit,
-}: {
+/** ⌘K: searches work, web pages and Google in one list, or what you wrote. */
+export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, onOpenWordHit }: {
+  tabs: InAppBrowserTab[];
   onClose: () => void;
   onOpenRow: (row: RecentRowDto) => void;
+  onOpenPage: (page: PageMatch | GoMatch) => void;
   onOpenWordHit: (hit: RecentWordHitDto) => void;
 }) {
   const panelId = useId();
   const [mode, setMode] = useState<Mode>('items');
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<Scope>('ALL');
-  const [rows, setRows] = useState<RecentRowDto[]>([]);
+  const [history, setHistory] = useState<RecentWebPage[]>([]);
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [hits, setHits] = useState<RecentWordHitDto[]>([]);
   const [changes, setChanges] = useState<Record<string, RecentChangeDto>>({});
   const [searches] = useState(readSearches);
   const [searchCounts, setSearchCounts] = useState<Record<string, number>>({});
-  const [active, setActive] = useState(0);
-  const [loaded, setLoaded] = useState(false);
+  // The row's own key, since results arrive one after another and move the rows below them; null is the first row.
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [wordsLoaded, setWordsLoaded] = useState(false);
   const request = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const searching = query.trim() !== '';
+  const text = query.trim();
+  const searching = text !== '';
   const idle = mode === 'words' && !searching;
+  const work = useWork(mode === 'items' ? text : null);
 
   useEffect(() => {
     window.bridge.fetchRecentChanges()
@@ -102,29 +106,22 @@ export default function RecentPalette({
       // The dots are the one signal that leans on a provider refresh having
       // happened. Losing them must never blank the stream.
       .catch(() => setChanges({}));
+    window.bridge.getRecentWebPages().then(setHistory).catch(() => {});
+    window.bridge.listBookmarks().then(list => setBookmarks(list.items)).catch(() => {});
   }, []);
 
   useEffect(() => {
+    if (mode !== 'words') return;
     const current = ++request.current;
-    const run = async (): Promise<void> => {
-      if (mode === 'items') {
-        const result = await window.bridge.searchRecent(query, ITEM_LIMIT);
-        if (request.current === current) setRows(result);
-        return;
-      }
-      const result = await window.bridge.searchRecentWords(query, WORD_LIMIT);
-      if (request.current === current) setHits(result);
-    };
-    void run()
+    void window.bridge.searchRecentWords(query, WORD_LIMIT)
+      .then(result => { if (request.current === current) setHits(result); })
       .catch(() => {
         // An unreachable backend leaves the last result on screen rather than
         // replacing it with an error the palette has no room to explain.
       })
-      .finally(() => {
-        if (request.current === current) setLoaded(true);
-      });
-    setActive(0);
+      .finally(() => { if (request.current === current) setWordsLoaded(true); });
   }, [mode, query]);
+  useEffect(() => setActiveKey(null), [mode, query, scope]);
 
   // Counts are re-run rather than stored, so a remembered search never shows a stale number.
   useEffect(() => {
@@ -138,7 +135,16 @@ export default function RecentPalette({
 
   const today = isoDay(new Date());
 
-  const itemEntries = useMemo(() => groupForPalette(rows, row => row.touchedAt, today), [rows, today]);
+  const itemRows = useMemo((): FoundRow[] => {
+    // A private page leaves no trace outside itself.
+    const open = tabs.filter(tab => tab.url && !tab.private);
+    if (searching) {
+      return foundRows(text, work.rows, findPages(text, { tabs: open, history, bookmarks }, { open: PAGE_LIMIT, marks: PAGE_LIMIT, visits: PAGE_LIMIT }).slice(0, PAGE_LIMIT));
+    }
+    return [...groupForPalette(work.rows, row => row.touchedAt, today).map(({ group, item }) => ({ group: group as string, item: { kind: 'work', row: item } as Found })),
+      ...open.map(tab => ({ group: 'Open pages', item: { kind: 'page', tab } as Found }))]
+      .map(({ group, item }, index, all) => ({ heading: all[index - 1]?.group === group ? null : group, item }));
+  }, [work.rows, tabs, history, bookmarks, searching, text, today]);
 
   // Before you type, a reply to the previous query may still be on its way; it must not be openable.
   const wordEntries = useMemo(
@@ -146,7 +152,10 @@ export default function RecentPalette({
     [hits, scope, searching, today],
   );
 
-  const count = mode === 'items' ? itemEntries.length : wordEntries.length;
+  const keys = mode === 'items' ? itemRows.map(({ item }) => foundKey(item)) : wordEntries.map(({ item }) => item.id);
+  const count = keys.length;
+  const active = Math.max(0, activeKey === null ? 0 : keys.indexOf(activeKey));
+  const loaded = mode === 'items' ? work.ready : wordsLoaded;
 
   useEffect(() => {
     listRef.current?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
@@ -173,16 +182,20 @@ export default function RecentPalette({
     copy(hit.body);
   };
 
+  const openFound = (item: Found) => item.kind === 'work' ? onOpenRow(item.row) : onOpenPage(item);
+
   const dialog = useModalDialog(inputRef);
   const handleKey = (event: React.KeyboardEvent) => {
+    // Return and the arrows pick a word while an input method is composing.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'ArrowDown' || (event.key === 'n' && event.ctrlKey)) {
       event.preventDefault();
-      setActive(index => (count === 0 ? 0 : (index + 1) % count));
+      setActiveKey(keys[(active + 1) % count] ?? null);
       return;
     }
     if (event.key === 'ArrowUp' || (event.key === 'p' && event.ctrlKey)) {
       event.preventDefault();
-      setActive(index => (count === 0 ? 0 : (index - 1 + count) % count));
+      setActiveKey(keys[(active - 1 + count) % count] ?? null);
       return;
     }
     const enter = event.key === 'Enter';
@@ -190,14 +203,20 @@ export default function RecentPalette({
     if (!enter && !copyKey) return;
 
     if (mode === 'items') {
-      const row = itemEntries[active]?.item;
-      if (!row) return;
-      event.preventDefault();
+      const item = itemRows[active]?.item;
+      if (!item) return;
+      if (enter) {
+        event.preventDefault();
+        // Until the work is in, the first row can be the Google search, and a fast Return would send it words meant for this Mac.
+        if (work.ready) openFound(item);
+        return;
+      }
       // The copy paths never navigate: the usual errand is getting the text
       // back without losing your place.
-      if (copyKey && event.shiftKey) return copy(row.snippet ?? rowMarkdown(row));
-      if (copyKey) return copy(row.htmlUrl ?? rowMarkdown(row));
-      onOpenRow(row);
+      const copied = item.kind !== 'work' ? pageUrl(item)
+        : event.shiftKey ? item.row.snippet ?? rowMarkdown(item.row) : item.row.htmlUrl ?? rowMarkdown(item.row);
+      event.preventDefault();
+      copy(copied);
       return;
     }
     const hit = wordEntries[active]?.item;
@@ -213,15 +232,15 @@ export default function RecentPalette({
   return (
     <dialog ref={dialog} className="rc-palette" onCancel={event => { event.preventDefault(); onClose(); }} onMouseDown={event => {
       if (event.target === event.currentTarget) onClose();
-    }} role="dialog" aria-label="Recent" aria-modal="true">
+    }} role="dialog" aria-label="Search" aria-modal="true">
         <div className="rc-palette__head">
           <Search size={16} aria-hidden="true" />
           <input
             ref={inputRef}
             className="rc-palette__input"
             value={query}
-            placeholder={mode === 'items' ? 'Search recent items…' : 'Search what you wrote…'}
-            aria-label={mode === 'items' ? 'Narrow recent items' : 'Search your own words'}
+            placeholder={mode === 'items' ? 'Search work and web pages…' : 'Search what you wrote…'}
+            aria-label={mode === 'items' ? 'Search work and web pages' : 'Search your own words'}
             onChange={event => setQuery(event.target.value)}
             onKeyDown={handleKey}
           />
@@ -238,7 +257,7 @@ export default function RecentPalette({
               const found = searching ? scopeCount(key) : 0;
               return (
                 <button key={key} type="button" className={`rc-scope${scope === key ? ' is-active' : ''}`} aria-pressed={scope === key}
-                  onClick={() => { setScope(key); setActive(0); }}>
+                  onClick={() => setScope(key)}>
                   {label}
                   {found > 0 && <span className="rc-scope__count">{found === WORD_LIMIT ? `${found}+` : found}</span>}
                 </button>
@@ -247,22 +266,21 @@ export default function RecentPalette({
           </div>
         )}
         <div className="rc-palette__list" ref={listRef} id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${mode}`}>
-          {mode === 'items' && itemEntries.map(({ group, item: row }, index) => (
-            <Fragment key={row.id}>
-              {startsGroup(itemEntries, index) && <GroupHeading group={group} />}
-              <ItemRow
-                row={row}
-                change={changes[row.itemKey]}
-                active={index === active}
-                onHover={() => setActive(index)}
-                onOpen={() => onOpenRow(row)}
-              />
-            </Fragment>
-          ))}
+          {mode === 'items' && itemRows.map(({ heading, item }, index) => {
+            const shared = { active: index === active, onHover: () => setActiveKey(keys[index]), onOpen: () => openFound(item) };
+            return (
+              <Fragment key={keys[index]}>
+                {heading && <div className="rc-group">{heading}</div>}
+                {item.kind === 'work' ? <ItemRow row={item.row} change={changes[item.row.itemKey]} {...shared} />
+                  : item.kind === 'go' ? <GoRow go={item} text={text} {...shared} />
+                  : <PageRow page={item} {...shared} />}
+              </Fragment>
+            );
+          })}
           {mode === 'words' && wordEntries.map(({ group, item: hit }, index) => (
             <Fragment key={hit.id}>
-              {startsGroup(wordEntries, index) && <GroupHeading group={group} />}
-              <WordRow hit={hit} active={index === active} onHover={() => setActive(index)} onOpen={() => openHit(hit)} />
+              {wordEntries[index - 1]?.group !== group && <div className="rc-group">{group}</div>}
+              <WordRow hit={hit} active={index === active} onHover={() => setActiveKey(hit.id)} onOpen={() => openHit(hit)} />
             </Fragment>
           ))}
           {idle && searches.length > 0 && (
@@ -281,8 +299,8 @@ export default function RecentPalette({
           {loaded && !idle && count === 0 && (
             <div className="rc-palette__empty">
               {mode === 'items'
-                ? (searching ? `No recent items match “${query.trim()}”` : 'Nothing touched in the last two weeks.')
-                : `Nothing you wrote matches “${query.trim()}”`}
+                ? (searching ? `Nothing matches “${text}”` : 'Nothing touched in the last two weeks.')
+                : `Nothing you wrote matches “${text}”`}
             </div>
           )}
         </div>
@@ -297,12 +315,8 @@ export default function RecentPalette({
   );
 }
 
-function startsGroup(entries: Array<{ group: PaletteGroup }>, index: number): boolean {
-  return index === 0 || entries[index - 1].group !== entries[index].group;
-}
-
-function GroupHeading({ group }: { group: PaletteGroup }) {
-  return <div className="rc-group">{group}</div>;
+function pageUrl(item: PageMatch | GoMatch): string {
+  return item.kind === 'page' ? item.tab.url : item.kind === 'mark' ? item.bookmark.url ?? '' : item.kind === 'visit' ? item.page.url : item.url;
 }
 
 function matchCount(found: number | undefined): string {
@@ -316,15 +330,10 @@ function withSeparators(parts: ReactNode[]): ReactNode[] {
   return parts.filter(Boolean).flatMap((part, index) => (index === 0 ? [part] : [<span key={`sep-${index}`} className="rc-row__sep">·</span>, part]));
 }
 
-function ItemRow({ row, change, active, onHover, onOpen }: {
-  row: RecentRowDto;
-  change: RecentChangeDto | undefined;
-  active: boolean;
-  onHover: () => void;
-  onOpen: () => void;
-}) {
-  const Icon = TYPE_ICON[row.type];
-  const state = row.type === 'PULL_REQUEST' ? pullRequestState(row.pullRequest) : null;
+type RowProps = { active: boolean; onHover: () => void; onOpen: () => void };
+
+function ItemRow({ row, change, active, onHover, onOpen }: RowProps & { row: RecentRowDto; change: RecentChangeDto | undefined }) {
+  const state = workState(row);
   const flagged = Boolean(change?.moved || change?.wantsYou);
   const activity = change?.moved && change.summary
     ? change.summary.replace(' since you read it', '')
@@ -333,17 +342,15 @@ function ItemRow({ row, change, active, onHover, onOpen }: {
   return (
     <button type="button" className={`rc-item${active ? ' is-active' : ''}`}
       onFocus={onHover} onMouseMove={onHover} onClick={onOpen}>
-      {row.type === 'PULL_REQUEST'
-        ? <PullRequestStateIcon pullRequest={row.pullRequest} size={16} className="rc-glyph" />
-        : <Icon className={`rc-glyph is-${roleTone(row)}`} size={16} aria-hidden="true" />}
+      <WorkIcon row={row} />
       <span className="rc-item__body">
         <span className="rc-item__title">{row.title}</span>
         <span className="rc-item__meta">
           {withSeparators([
             source && <span key="source" className="rc-item__source">{source}</span>,
             row.number !== null && <code key="number">#{row.number}</code>,
-            state && <span key="state" className={`agt-pr-icon is-${state}`}>{STATE_LABEL[state]}</span>,
-            <span key="activity" className={flagged ? 'rc-changed' : undefined}>{activity}</span>,
+            state && <span key="state" className={`agt-pr-icon is-${state.state}`}>{state.label}</span>,
+            activity && <span key="activity" className={flagged ? 'rc-changed' : undefined}>{activity}</span>,
           ])}
         </span>
       </span>
@@ -355,12 +362,41 @@ function ItemRow({ row, change, active, onHover, onOpen }: {
   );
 }
 
-function WordRow({ hit, active, onHover, onOpen }: {
-  hit: RecentWordHitDto;
-  active: boolean;
-  onHover: () => void;
-  onOpen: () => void;
-}) {
+function PageRow({ page, active, onHover, onOpen }: RowProps & { page: PageMatch }) {
+  const url = pageUrl(page);
+  const title = page.kind === 'page' ? page.tab.name ?? page.tab.title : page.kind === 'mark' ? page.bookmark.title : page.page.title;
+  const icon = page.kind === 'page' ? page.tab : page.kind === 'mark' ? { favicon: page.bookmark.favicon ?? null, url } : page.page;
+  return (
+    <button type="button" className={`rc-item${active ? ' is-active' : ''}`} title={url}
+      onFocus={onHover} onMouseMove={onHover} onClick={onOpen}>
+      <PageIcon tab={icon} />
+      <span className="rc-item__body">
+        <span className="rc-item__title">{title || url}</span>
+        <span className="rc-item__meta">
+          {withSeparators([
+            <span key="source" className="rc-item__source">{host(url, true)}</span>,
+            page.kind !== 'visit' && <span key="kind">{page.kind === 'page' ? 'Open page' : 'Bookmark'}</span>,
+          ])}
+        </span>
+      </span>
+      <span className="rc-item__end">
+        {page.kind === 'visit' && <span className="rc-item__time">{relativeTime(page.page.visitedAt, { suffix: false })}</span>}
+      </span>
+    </button>
+  );
+}
+
+function GoRow({ go, text, active, onHover, onOpen }: RowProps & { go: GoMatch; text: string }) {
+  return (
+    <button type="button" className={`rc-item is-search${active ? ' is-active' : ''}`} onFocus={onHover} onMouseMove={onHover} onClick={onOpen}>
+      <Search className="rc-glyph is-quiet" size={14} aria-hidden="true" />
+      <span className="rc-item__title">{go.search ? `Search Google for “${text}”` : `Go to ${host(go.url, true)}`}</span>
+      <span className="rc-item__end" />
+    </button>
+  );
+}
+
+function WordRow({ hit, active, onHover, onOpen }: RowProps & { hit: RecentWordHitDto }) {
   const Icon = hit.kind === 'TASK_PROMPT' ? SquareTerminal : MessageSquare;
   const where = hit.title ?? hit.repo;
   return (

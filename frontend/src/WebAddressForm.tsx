@@ -12,8 +12,9 @@
  * limitations under the License.
  */
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { pullShortcut, SuggestionList, suggest, type Suggestion } from './AddressSuggestions';
-import type { Bookmark, InAppBrowserTab, RecentWebPage } from './types';
+import { SuggestionList, suggest, type Suggestion } from './AddressSuggestions';
+import { foundKey, pullShortcut, useWork } from './search/everything';
+import type { Bookmark, InAppBrowserTab, RecentRowDto, RecentWebPage } from './types';
 import { typedWebAddress } from './webAddress';
 
 type Props = {
@@ -21,8 +22,8 @@ type Props = {
   autoFocus?: boolean;
   placeholder?: string;
   onNavigate: (url: string) => Promise<void>;
-  /** Offers open pages and history while typing; picking an open page shows it. */
-  pages?: { tabs: InAppBrowserTab[]; currentId: string; onSelect: (id: string) => void };
+  /** Offers open pages, history and stored work while typing; picking an open page shows it, and work opens in Shifting. */
+  pages?: { tabs: InAppBrowserTab[]; currentId: string; onSelect: (id: string) => void; onOpenWork: (row: RecentRowDto) => void };
   /** Says when suggestions cover what's under the field, so the browser can picture the page. */
   onSuggesting?: (open: boolean) => void;
   /** Small buttons at the end of the field, such as the zoom level; hidden while an address is typed. */
@@ -41,7 +42,8 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
   const [focused, setFocused] = useState(false);
   const [history, setHistory] = useState<RecentWebPage[] | null>(null);
   const [marks, setMarks] = useState<Bookmark[] | null>(null);
-  const [active, setActive] = useState(-1);
+  // The row's own key, since work arrives after the pages and moves the rows below it.
+  const [activeKey, setActiveKey] = useState<string | null>(null);
 
   // The tools beside the address change with the page (zoom, key, star, a blocked pop-up), so the text stops where they start.
   const extras = useRef<HTMLSpanElement>(null);
@@ -64,8 +66,12 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
   }, [url]);
 
   const typing = pages !== undefined && focused && draft !== null && draft.trim() !== '' && draft !== url;
-  const items = typing ? suggest(draft, pages.tabs, history ?? [], pages.currentId, marks ?? []) : [];
+  // owner/repo#12 names one pull request already.
+  const work = useWork(typing && !pullShortcut(draft) ? draft.trim() : null);
+  const items = typing ? suggest(draft, { tabs: pages.tabs, history: history ?? [], bookmarks: marks ?? [] }, pages.currentId, work.rows) : [];
   const showing = items.length > 0;
+  // -1 is the typed text itself.
+  const active = activeKey === null ? -1 : items.findIndex(item => suggestionKey(item) === activeKey);
   useEffect(() => {
     if (!typing || history !== null) return;
     let current = true;
@@ -80,7 +86,7 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
   }, [typing, marks]);
   useEffect(() => { onSuggesting?.(showing); }, [showing, onSuggesting]);
   useEffect(() => () => { onSuggesting?.(false); }, [onSuggesting]);
-  useEffect(() => setActive(-1), [draft]);
+  useEffect(() => setActiveKey(null), [draft]);
 
   async function open(target: string) {
     if (opening) return;
@@ -111,6 +117,11 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
       setDraft(null);
       input.current?.blur();
       void window.bridge.openInAppBrowser(item.url).catch(cause => setError(cause instanceof Error ? cause.message : 'Unable to open this pull request.'));
+    }
+    else if (item.kind === 'work') {
+      setDraft(null);
+      input.current?.blur();
+      pages?.onOpenWork(item.row);
     }
     else void open(item.kind === 'visit' ? item.page.url : item.kind === 'mark' ? item.bookmark.url ?? '' : item.url);
   }
@@ -153,10 +164,9 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
           onKeyDown={event => {
             if (showing && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
               event.preventDefault();
-              // -1 is the typed text itself; the arrows cycle through it and the suggestions.
-              setActive(current => event.key === 'ArrowDown'
-                ? (current + 1 >= items.length ? -1 : current + 1)
-                : (current - 1 < -1 ? items.length - 1 : current - 1));
+              // The arrows cycle through the typed text and the suggestions.
+              const next = event.key === 'ArrowDown' ? (active + 1 >= items.length ? -1 : active + 1) : (active - 1 < -1 ? items.length - 1 : active - 1);
+              setActiveKey(next < 0 ? null : suggestionKey(items[next]));
               return;
             }
             if (event.key !== 'Escape') return;
@@ -174,3 +184,5 @@ export default function WebAddressForm({ url = '', autoFocus = url === '', place
     </div>
   );
 }
+
+const suggestionKey = (item: Suggestion): string => item.kind === 'pull' ? 'pull' : foundKey(item);

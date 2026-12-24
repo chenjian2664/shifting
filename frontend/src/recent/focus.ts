@@ -60,7 +60,7 @@ export const pullKey = (repo: string, number: number, workspaceId?: string | nul
   `${workspaceId == null ? '' : `${workspaceId}:`}${repo.toLowerCase()}#${number}`;
 
 /** Until Recent records the pull request itself, Focus knows it by repository and number. */
-const pendingPullKey = (repo: string, number: number, workspaceId?: string | null) => `pr:${pullKey(repo, number, workspaceId)}`;
+export const pendingPullKey = (repo: string, number: number, workspaceId?: string | null) => `pr:${pullKey(repo, number, workspaceId)}`;
 
 /** Pinned rows and the tasks and pull requests in Working already show above Focus. */
 export function shownAbove(row: RecentRowDto, pinned: PinnedItem[], runningTaskIds: ReadonlySet<string>, runningPulls: ReadonlySet<string> = new Set()): boolean {
