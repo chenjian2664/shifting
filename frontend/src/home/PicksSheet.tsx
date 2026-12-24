@@ -12,13 +12,14 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, Compass, EyeOff, Plus, RotateCcw, SlidersHorizontal, Sparkle, Target, ThumbsDown, TriangleAlert, Undo2, X } from 'lucide-react';
 import { IconButton } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
 import { useModalDialog } from '../useModalDialog';
 import { areaFolder, shortKey } from './today';
 import type { PickReason, PicksDto } from '../types';
+import { LayerCovered } from '../Zoom';
 import { AimDialog, MAX_AIMS } from './Aims';
 import { REASONS, ReasonTile } from './PickParts';
 
@@ -45,13 +46,15 @@ const POINTS: [fact: string, points: string][] = [
  * change: mute an area, take back a "less like this", turn personal picks off, or forget what was learned. A sheet over the window.
  */
 export default function PicksSheet({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
+  const covered = useContext(LayerCovered);
   const panel = useRef<HTMLDivElement>(null);
-  const dialog = useModalDialog(panel);
   const [picks, setPicks] = useState<PicksDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reset, setReset] = useState<'idle' | 'asking' | 'done'>('idle');
   // The area whose aim is open; null for a new one.
   const [aiming, setAiming] = useState<{ area: string | null } | null>(null);
+  // Under the aim's own dialog it stays open: closed and opened again, it would come up over that.
+  const dialog = useModalDialog(panel, !covered || aiming !== null);
 
   useEffect(() => {
     let live = true;

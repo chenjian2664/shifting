@@ -350,9 +350,12 @@ async function sheetChangesThePicks(): Promise<void> {
     resetPicks: async () => { calls.push('reset'); return picks; } };
   const view = mount('global');
   try {
-    button(view.host, 'Why these').click();
+    const opener = button(view.host, 'Why these');
+    opener.focus();
+    opener.click();
     await settle();
     const sheet = element<HTMLDialogElement>('dialog[aria-label="Aims and picks"]:modal', view.host, 'Why these opens the sheet over the window');
+    assert(sheet.matches(':modal') && sheet.contains(document.activeElement), 'It holds the keyboard');
     assert(sheet.textContent?.includes('Yours, close to done') === true && !sheet.textContent.includes('Someone waits on you'),
       'The sheet says the three reasons in plain words; what asks something of the user waits in Decide');
     const points = element<HTMLDetailsElement>('.picks-sheet__points', sheet, 'The sheet has the points behind the reasons');
@@ -374,9 +377,9 @@ async function sheetChangesThePicks(): Promise<void> {
     assert(sheet.querySelectorAll('.picks-sheet__off').length === 2, 'With personal picks off, Focus and Explore say Off');
     assert(JSON.stringify(calls) === JSON.stringify(['save Know storage well|owner/repo:core/planner+owner/repo:docs|true', 'undo pr:owner/repo#590',
       'save Know storage well|owner/repo:docs+owner/repo:core/planner|false']), `The sheet's changes reach the backend: ${JSON.stringify(calls)}`);
-    sheet.dispatchEvent(new Event('cancel', { cancelable: true }));
+    sheet.requestClose();
     await settle();
-    assert(document.querySelector('.picks-sheet') === null, 'Esc closes the sheet');
+    assert(document.querySelector('.picks-sheet') === null && document.activeElement === opener, 'Esc closes the sheet and gives the keyboard back');
   }
   finally { view.dispose(); }
 }
