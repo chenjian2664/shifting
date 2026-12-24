@@ -19,6 +19,8 @@ import Security
 public actor DeviceIdentityStore {
   private let role: DeviceRole
   private var cached: DeviceIdentity?
+  /// It holds this store, which it saves through.
+  private weak var keeper: MemoKeeper?
 
   public init(role: DeviceRole) {
     self.role = role
@@ -103,40 +105,46 @@ public actor DeviceIdentityStore {
   /// longer, so envelopes still on their way open. Readable after first unlock; a phone's are in its app group, so its notification
   /// service opens pushed alerts with them.
   public func sealingKeys(now: Date = .now) throws -> [SealingKeyPair] {
-    let (keys, status) = try storedSealingKeys()
+    let keys = try currentSealingKeys()
     guard let rotated = SealingKeyPair.rotated(keys, now: now) else { return keys }
-    let data = try SealingKeyPair.encode(rotated)
-    if status == errSecSuccess {
-      guard SecItemUpdate(sealingQuery as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecSuccess else {
-        throw PairingError.keychainUnavailable
-      }
-    } else {
-      var addition = sealingQuery
-      addition[kSecValueData as String] = data
-      addition[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-      guard SecItemAdd(addition as CFDictionary, nil) == errSecSuccess else { throw PairingError.keychainUnavailable }
-    }
+    try write(SealingKeyPair.encode(rotated), to: sealingQuery)
     return rotated
   }
 
   /// The sealing keys as they are, never a new one: only the app makes keys, and tells its server.
   public func currentSealingKeys() throws -> [SealingKeyPair] {
-    try storedSealingKeys().keys
+    do {
+      return try read(sealingQuery).map(SealingKeyPair.decode) ?? []
+    } catch { throw PairingError.keychainUnavailable }
   }
 
-  private func storedSealingKeys() throws -> (keys: [SealingKeyPair], status: OSStatus) {
-    var query = sealingQuery
+  /// What this device knows of its person's memo. Readable after first unlock, as files go on their way while a phone is locked.
+  public func memo() throws -> MemoKeeper {
+    let memo = try keeper ?? MemoKeeper.load(read(memoQuery)) { try self.write($0, to: self.memoQuery) }
+    keeper = memo
+    return memo
+  }
+
+  private func read(_ item: [String: Any]) throws -> Data? {
+    var query = item
     query[kSecReturnData as String] = true
     query[kSecMatchLimit as String] = kSecMatchLimitOne
     var value: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &value)
-    guard status == errSecSuccess, let data = value as? Data else {
-      guard status == errSecItemNotFound else { throw PairingError.keychainUnavailable }
-      return ([], status)
+    if status == errSecItemNotFound {
+      return nil
     }
-    do {
-      return try (SealingKeyPair.decode(data), status)
-    } catch { throw PairingError.keychainUnavailable }
+    guard status == errSecSuccess, let data = value as? Data else { throw PairingError.keychainUnavailable }
+    return data
+  }
+
+  private nonisolated func write(_ data: Data, to item: [String: Any]) throws {
+    var status = SecItemUpdate(item as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+    if status == errSecItemNotFound {
+      let addition = item.merging([kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
+      status = SecItemAdd(addition as CFDictionary, nil)
+    }
+    guard status == errSecSuccess else { throw PairingError.keychainUnavailable }
   }
 
   private var sealingQuery: [String: Any] {
@@ -145,6 +153,12 @@ public actor DeviceIdentityStore {
     if role == .phone {
       query[kSecAttrAccessGroup as String] = AlertKeys.appGroup
     }
+    return query
+  }
+
+  private nonisolated var memoQuery: [String: Any] {
+    var query = keychainQuery
+    query[kSecAttrService as String] = "io.github.shifting-labs.shifting.companion.memo.v1"
     return query
   }
 
@@ -169,7 +183,7 @@ public actor DeviceIdentityStore {
     return nil
   }
 
-  private var keychainQuery: [String: Any] {
+  private nonisolated var keychainQuery: [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: "io.github.shifting-labs.shifting.companion.identity.v1",

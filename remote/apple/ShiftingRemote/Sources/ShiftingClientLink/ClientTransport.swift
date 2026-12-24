@@ -126,7 +126,7 @@ actor ClientTransport {
   private func serve() async throws {
     server.trust([], now: Int64(Date.now.timeIntervalSince1970 * 1000))
     guard server.settings != nil else { return }
-    try await server.serve(identity: identities.loadOrCreate(), keys: identities.sealingKeys())
+    try await server.serve(identity: identities.loadOrCreate(), keys: identities.sealingKeys(), memo: try? identities.memo())
   }
 
   private func serverChanged() {

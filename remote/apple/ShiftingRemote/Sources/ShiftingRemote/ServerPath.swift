@@ -99,8 +99,8 @@ public final class ServerPath {
   }
 
   /// Keeps a server that is set running, with or without phones, as chat and the account's other computers use it too; a weekly new
-  /// sealing key goes to the server too.
-  public func serve(identity: DeviceIdentity, keys: [SealingKeyPair]) {
+  /// sealing key goes to the server too. A computer that keeps its person's memo shares the memo's keys.
+  public func serve(identity: DeviceIdentity, keys: [SealingKeyPair], memo: MemoKeeper? = nil) {
     guard let settings else { return }
     if let link {
       if keys.first?.createdAt != sealingCreatedAt {
@@ -109,7 +109,7 @@ public final class ServerPath {
       sealingCreatedAt = keys.first?.createdAt
       peers.map(link.trust)
     } else {
-      start(settings, identity: identity, keys: keys)
+      start(settings, identity: identity, keys: keys, memo: memo)
     }
   }
 
@@ -161,9 +161,9 @@ public final class ServerPath {
     return link?.change(.init(action: action, count: count, code: code)) ?? false
   }
 
-  public func start(_ settings: Settings, identity: DeviceIdentity, keys: [SealingKeyPair]) {
+  public func start(_ settings: Settings, identity: DeviceIdentity, keys: [SealingKeyPair], memo: MemoKeeper? = nil) {
     let started = ServerLink(host: settings.host, name: settings.name, kind: kind, endpoint: endpoint, identity: identity, isMac: true, sealing: keys, join: settings.join,
-                             asked: settings.asked ?? [], pin: settings.pin, root: settings.root, chat: settings.chat == true,
+                             asked: settings.asked ?? [], pin: settings.pin, root: settings.root, chat: settings.chat == true, memo: memo,
                              onInput: onInput, onState: { [onChange] _ in onChange() },
                              // The owner learns a phone is on the server, and sends it each change while it is.
                              onReach: { [onInput] _ in onInput() },

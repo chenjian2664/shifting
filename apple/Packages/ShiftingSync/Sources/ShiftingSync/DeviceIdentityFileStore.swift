@@ -26,6 +26,8 @@ public actor DeviceIdentityFileStore {
   /// When set, each file is sealed with it: a client's are, with a key its system's key store keeps.
   private let seal: SymmetricKey?
   private var cached: DeviceIdentity?
+  /// It holds this store, which it saves through.
+  private weak var keeper: MemoKeeper?
 
   public init(role: DeviceRole, folder: URL, sealedWith seal: SymmetricKey? = nil) {
     self.role = role
@@ -59,6 +61,14 @@ public actor DeviceIdentityFileStore {
     try read("sealing-keys-\(role.rawValue).json").map(SealingKeyPair.decode) ?? []
   }
 
+  /// What this device knows of its person's memo.
+  public func memo() throws -> MemoKeeper {
+    let name = "memo-\(role.rawValue).json"
+    let memo = try keeper ?? MemoKeeper.load(read(name)) { try self.write($0, to: name) }
+    keeper = memo
+    return memo
+  }
+
   private func read(_ name: String) throws -> Data? {
     let file = folder.appendingPathComponent(name)
     guard FileManager.default.fileExists(atPath: file.path) else { return nil }
@@ -68,7 +78,7 @@ public actor DeviceIdentityFileStore {
     } catch { throw PairingError.keychainUnavailable }
   }
 
-  private func write(_ data: Data, to name: String) throws {
+  private nonisolated func write(_ data: Data, to name: String) throws {
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
       let file = folder.appendingPathComponent(name)

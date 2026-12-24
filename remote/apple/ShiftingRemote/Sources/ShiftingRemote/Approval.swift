@@ -100,6 +100,8 @@ public enum AccountList {
     public let kind: ServerAccount.Device.Kind
     /// The device that let it in; none for the first device.
     public let approvedBy: UUID?
+    /// When it was let in; 0 for the first device, unless it was taken off and let in again.
+    public fileprivate(set) var since: Int64 = 0
   }
 
   public static func verify(rootID: UUID, rootKey: Data, entries: [SignedPayload], now: Int64) -> [UUID: Member] {
@@ -110,16 +112,21 @@ public enum AccountList {
       grew = false
       left.removeAll { signed in
         if let claimed = try? PairingCodec.decode(AccountEntry.self, from: signed.payload), let approver = members[claimed.approvedBy] {
-          guard let entry = try? AccountEntry.open(signed, approverKey: approver.publicKey), entry.rootID == rootID,
-                members[entry.deviceID] == nil else { return true }
-          members[entry.deviceID] = Member(id: entry.deviceID, name: entry.name, publicKey: entry.publicKey, kind: .mac, approvedBy: entry.approvedBy)
+          guard let entry = try? AccountEntry.open(signed, approverKey: approver.publicKey), entry.rootID == rootID else { return true }
+          if let known = members[entry.deviceID] {
+            members[entry.deviceID]?.since = known.publicKey == entry.publicKey ? max(known.since, entry.approvedAt) : known.since
+            return true
+          }
+          members[entry.deviceID] = Member(id: entry.deviceID, name: entry.name, publicKey: entry.publicKey, kind: .mac, approvedBy: entry.approvedBy,
+                                           since: entry.approvedAt)
           grew = true
           return true
         }
         if let claimed = try? PairingCodec.decode(ServerMember.self, from: signed.payload), let mac = members[claimed.macID], mac.kind == .mac {
           guard let note = try? ServerMember.open(signed, macPublicKey: mac.publicKey), note.expiresAt > now,
                 members[note.phoneID] == nil else { return true }
-          members[note.phoneID] = Member(id: note.phoneID, name: note.phoneName, publicKey: note.phonePublicKey, kind: .phone, approvedBy: note.macID)
+          members[note.phoneID] = Member(id: note.phoneID, name: note.phoneName, publicKey: note.phonePublicKey, kind: .phone, approvedBy: note.macID,
+                                         since: note.issuedAt)
           grew = true
           return true
         }

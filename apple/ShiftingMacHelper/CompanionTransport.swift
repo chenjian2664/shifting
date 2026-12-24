@@ -574,7 +574,7 @@ actor CompanionTransport {
   private func serveServer(_ grants: [PairingGrant], identity: DeviceIdentity) async {
     server.trust(grants, now: milliseconds())
     guard server.settings != nil, let keys = try? await identities.sealingKeys() else { return }
-    server.serve(identity: identity, keys: keys)
+    await server.serve(identity: identity, keys: keys, memo: try? identities.memo())
   }
 
   /// Keeps the join and the pinned key as they stand, so a restart goes on from there.
@@ -593,9 +593,10 @@ actor CompanionTransport {
     guard server.link == nil, server.settings != nil else { return }
     let identity = try await identities.loadOrCreate()
     let keys = try await identities.sealingKeys()
+    let memo = try? await identities.memo()
     // Another request may have started it, or left it, by the time the Keychain answered.
     guard server.link == nil, let settings = server.settings else { return }
-    server.start(settings, identity: identity, keys: keys)
+    server.start(settings, identity: identity, keys: keys, memo: memo)
   }
 
   /// Tells this Mac's phones its server once the server has let it in, with the account's newest choice of flow, renewing the note

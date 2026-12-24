@@ -53,13 +53,16 @@ public final class ServerLink: @unchecked Sendable {
     public let publicKey: Data
     public let grants: Set<UUID>
     public let expiresAt: Int64
+    /// A Cloud host, which joined this phone's computers through the server.
+    public let isHost: Bool
 
-    public init(id: UUID, name: String, publicKey: Data, grants: Set<UUID>, expiresAt: Int64) {
+    public init(id: UUID, name: String, publicKey: Data, grants: Set<UUID>, expiresAt: Int64, isHost: Bool = false) {
       self.id = id
       self.name = name
       self.publicKey = publicKey
       self.grants = grants
       self.expiresAt = expiresAt
+      self.isHost = isHost
     }
   }
 
@@ -188,7 +191,9 @@ public final class ServerLink: @unchecked Sendable {
   private var endedActivities: Set<UUID> = []
   /// On a Mac: the Live Activities its phones started for its tasks, by activity, and as each phone signed it.
   private var follows: [UUID: (follow: ActivityFollow, signed: SignedPayload)] = [:]
-  /// On a computer: the account's other computers, Macs and task hosts, as its checked list says. They may send it backend calls
+  /// The account's devices as its checked list says.
+  private var members: [UUID: AccountList.Member] = [:]
+  /// On a computer: the account's other computers, Macs and task hosts, as that list says. They may send it backend calls
   /// and their answers, and nothing else this way.
   private var computers: [UUID: AccountList.Member] = [:]
   /// Pieces of backend calls that arrived, checked, until the host part takes them; and pieces of answers, until the computer that
@@ -211,8 +216,13 @@ public final class ServerLink: @unchecked Sendable {
   private var chatRun: UUID?
   /// The server speaks chat, as its welcome said.
   private var chatSpoken = false
-  /// Chat frames wait to be taken, or chat connected or dropped.
+  /// Chat frames wait to be taken, or chat connected or dropped, or the memo's keys changed.
   private let onChat: @Sendable () -> Void
+  /// What this device knows of its person's memo; nil on one with no memo, as a task host, which others may run.
+  private let memo: MemoKeeper?
+  /// What each of the person's other devices was last told about the memo, whether the server has that, and until when it waits there: for
+  /// ever once it has come.
+  private var memoTold: [UUID: (word: MemoKeys, envelope: UUID, isTaken: Bool, until: Int64)] = [:]
 
   /// One call's side of the server's mailbox: its pieces not delivered yet, and the pieces waiting for room behind them.
   private struct Flow {
@@ -235,7 +245,7 @@ public final class ServerLink: @unchecked Sendable {
   static let roomWait: TimeInterval = 20
 
   public init(host: String, name: String = "", kind: ServerAccount.Device.Kind = .mac, endpoint: URL? = nil, identity: DeviceIdentity, isMac: Bool, sealing: [SealingKeyPair], join: Join? = nil,
-              asked: [Comparing] = [], pin: String? = nil, root: Root? = nil, chat: Bool = false, pingInterval: TimeInterval = 25,
+              asked: [Comparing] = [], pin: String? = nil, root: Root? = nil, chat: Bool = false, memo: MemoKeeper? = nil, pingInterval: TimeInterval = 25,
               socket: @escaping @Sendable (URL, String?) -> any ServerSocket = { WebSocketTaskSocket(url: $0, pin: $1) },
               onInput: @escaping @Sendable () -> Void = {}, onState: @escaping @Sendable (State) -> Void = { _ in },
               onMessage: @escaping @Sendable (UUID, LinkMessage) -> Void = { _, _ in }, onReach: @escaping @Sendable (Set<UUID>) -> Void = { _ in },
@@ -258,6 +268,7 @@ public final class ServerLink: @unchecked Sendable {
     self.pin = pin
     self.root = root
     self.chat = chat
+    self.memo = memo
     self.pingInterval = pingInterval
     socketFor = socket
     self.onInput = onInput
@@ -595,12 +606,17 @@ public final class ServerLink: @unchecked Sendable {
       guard isConnected, let root, let compared = comparing[asking], compared.digits != nil, compared.confirmed,
             let waiting = account?.waiting.first(where: { $0.deviceID == asking }), waiting.publicKey == compared.otherKey,
             let word = try? AccountRoot(rootID: root.id, publicKey: root.publicKey, deviceID: asking).signed(by: identity),
-            let document = try? ApprovalStep.approved(word).document(),
-            let entry = try? AccountEntry(rootID: root.id, deviceID: asking, name: waiting.name, publicKey: waiting.publicKey,
-                                          approvedBy: identity.id, approvedAt: Self.milliseconds()).signed(by: identity) else { return false }
+            let document = try? ApprovalStep.approved(word).document() else { return false }
+      let approvedAt = Self.milliseconds()
+      guard let entry = try? AccountEntry(rootID: root.id, deviceID: asking, name: waiting.name, publicKey: waiting.publicKey,
+                                          approvedBy: identity.id, approvedAt: approvedAt).signed(by: identity) else { return false }
       // The word first, so it's there before the server welcomes the device.
       write(.exchange(deviceID: asking, document: document))
       write(.decide(deviceID: asking, choice: .approve, entry: entry))
+      // Its person was shown a Cloud host, so it's none of those that get the memo's keys, whatever the server calls it next.
+      if waiting.kind == .host {
+        memo?.change { $0.letIn(asking, since: approvedAt, isHost: true, in: root.id) }
+      }
       comparing[asking] = nil
       return true
     }
@@ -613,6 +629,10 @@ public final class ServerLink: @unchecked Sendable {
       guard isConnected, choice != .approve else { return false }
       write(.decide(deviceID: deviceID, choice: choice, entry: nil))
       comparing[deviceID] = nil
+      if choice == .remove, let root {
+        memo?.change { $0.takeOff(deviceID, in: root.id) }
+        shareMemo()
+      }
       return true
     }
   }
@@ -648,6 +668,7 @@ public final class ServerLink: @unchecked Sendable {
       }
       sendMembers()
       updateReach()
+      shareMemo()
     }
   }
 
@@ -703,7 +724,51 @@ public final class ServerLink: @unchecked Sendable {
       chatLines = Data(chatLines.dropFirst(taken.count))
       let chatState: HelperChat.State = !chat ? .off : isConnected ? chatSpoken ? .connected : .unsupported
         : state == .refused(ServerFrame.CloseCode.suspended.rawValue) ? .suspended : .connecting
-      return (HelperChat(state: chatState, run: chatRun, frames: taken), !chatLines.isEmpty)
+      return (HelperChat(state: chatState, run: chatRun, frames: taken, memo: chatMemo), !chatLines.isEmpty)
+    }
+  }
+
+  private var chatMemo: HelperChat.Memo? {
+    guard chat, let ring = memo?.ring else { return nil }
+    return .init(keys: ring.keys.map(\.key), devices: (account?.devices ?? []).compactMap { device in
+      guard device.deviceID != identity.id else { return .init(name: device.name, kind: device.kind, thisDevice: true, hasKeys: true) }
+      guard let root, device.kind != .host, device.kind == .phone || !ring.isOut(device.deviceID, in: root.id) else { return nil }
+      return .init(name: device.name, kind: device.kind, thisDevice: false,
+                   hasKeys: trustedKey(of: device.deviceID) == nil ? nil : ring.hasAll(device.deviceID, in: root.id))
+    })
+  }
+
+  /// Follows which devices of the account may have the memo's keys, and tells each what this one knows of the memo. Once is enough: a
+  /// connection that broke before the server had it says it again, and so does one that waited for its device for too long.
+  private func shareMemo() {
+    guard isConnected, let memo, let root, let account else { return }
+    let now = Self.milliseconds()
+    let kinds = Dictionary(account.devices.map { ($0.deviceID, $0.kind) }, uniquingKeysWith: { $1 })
+    let computers = members.filter { $0.value.kind == .mac && $0.key != identity.id }.compactMapValues { member in
+      kinds[member.id].map { (since: member.since, isHost: $0 == .host || peers[member.id]?.isHost == true) }
+    }
+    let phones = isMac && knowsPeers ? Set(peers.keys).subtracting(removedPeers().map(\.phoneID)) : nil
+    memo.change { $0.follow(computers: computers, phones: phones, gone: Set(account.removed), in: root.id, now: now) }
+    let ring = memo.ring
+    for id in peerKeys.keys where ring.lets(id, in: root.id) {
+      let word = MemoKeys(from: identity.id, to: id, keys: ring.keys, out: ring.out(in: root.id))
+      if let told = memoTold[id], told.word == word, told.until > now {
+        continue
+      }
+      guard let signed = try? word.signed(by: identity), let envelope = post(.memoKeys(signed), to: id) else { continue }
+      memoTold[id] = (word, envelope.id, false, envelope.expiresAt)
+    }
+  }
+
+  /// Another device's word about the memo counts when that device may have its keys, and signed it. The others hear what's new, and so does
+  /// the one it came from: this one has its keys now.
+  private func take(memoKeys signed: SignedPayload, from other: UUID) {
+    guard let memo, let root, memo.ring.lets(other, in: root.id), let publicKey = trustedKey(of: other),
+          let word = try? MemoKeys.open(signed, from: other, to: identity.id, publicKey: publicKey) else { return }
+    memo.change { $0.take(word, in: root.id, now: Self.milliseconds()) }
+    shareMemo()
+    if chat {
+      onChat()
     }
   }
 
@@ -788,17 +853,22 @@ public final class ServerLink: @unchecked Sendable {
   /// connection or no sealing key for it yet. `taken` hears whether the server took it.
   public func send(_ message: LinkMessage, to peer: UUID, taken: (@Sendable (Bool) -> Void)? = nil) -> Bool {
     queue.sync {
-      guard isConnected, let key = peerKeys[peer], let payload = try? message.encoded() else { return false }
-      let id = UUID()
-      guard let sealed = try? Sealing.seal(payload, to: key, info: Sealing.envelopeInfo(from: identity.id, to: peer, id: id)) else { return false }
-      let (lifetime, collapse) = Self.waiting(message)
-      let envelope = ServerFrame.Envelope(id: id, from: identity.id, to: peer, expiresAt: Self.milliseconds() + lifetime, wake: .none, sealed: sealed,
-                                          collapse: collapse)
-      keep(envelope)
-      write(.envelope(envelope))
-      outcomes[id] = taken
+      guard let envelope = post(message, to: peer) else { return false }
+      outcomes[envelope.id] = taken
       return true
     }
+  }
+
+  private func post(_ message: LinkMessage, to peer: UUID) -> ServerFrame.Envelope? {
+    guard isConnected, let key = peerKeys[peer], let payload = try? message.encoded() else { return nil }
+    let id = UUID()
+    guard let sealed = try? Sealing.seal(payload, to: key, info: Sealing.envelopeInfo(from: identity.id, to: peer, id: id)) else { return nil }
+    let (lifetime, collapse) = Self.waiting(message)
+    let envelope = ServerFrame.Envelope(id: id, from: identity.id, to: peer, expiresAt: Self.milliseconds() + lifetime, wake: .none, sealed: sealed,
+                                        collapse: collapse)
+    keep(envelope)
+    write(.envelope(envelope))
+    return envelope
   }
 
   /// Pushes one alert to a phone through Apple, by the server, which doesn't keep it for later: true once Apple took it; false when
@@ -830,6 +900,7 @@ public final class ServerLink: @unchecked Sendable {
     case .interest: (600_000, nil)
     case .watch, .unwatch: (120_000, nil)
     case .alertKinds: (86_400_000, "alertKinds")
+    case .memoKeys: (86_400_000, "memoKeys")
     case let .activityFollow(signed):
       (ActivityFollow.maximumLifetime, (try? PairingCodec.decode(ActivityFollow.self, from: signed.payload)).map { "activity:\($0.activityID.uuidString.lowercased())" })
     default: (86_400_000, nil)
@@ -1087,6 +1158,7 @@ public final class ServerLink: @unchecked Sendable {
       comparing = comparing.filter { pair in current.waiting.contains { $0.deviceID == pair.key } }
       countComputers()
       sendMembers()
+      shareMemo()
       if !removedPeers().isEmpty {
         onInput()
       }
@@ -1119,14 +1191,18 @@ public final class ServerLink: @unchecked Sendable {
       activityTokens.values.forEach { write(.activityToken($0)) }
       endedActivities.forEach { write(.activityEnded(activityID: $0)) }
       endedActivities.removeAll()
+      memoTold = memoTold.filter(\.value.isTaken)
+      shareMemo()
       startPing()
     case let .key(signed):
       take(note: signed)
+      shareMemo()
     case let .envelope(envelope):
       open(envelope)
     case let .presence(current):
       presence[current.deviceID] = current
       updateReach()
+      shareMemo()
     // What waited has come; after a restart nothing did: what this device sent goes again, and the app starts over from iCloud.
     case .caughtUp:
       if lostRun {
@@ -1138,14 +1214,21 @@ public final class ServerLink: @unchecked Sendable {
       lostRun = false
     case let .taken(id):
       outcomes.removeValue(forKey: id)?(true)
+      if let device = memoTold.first(where: { $0.value.envelope == id })?.key {
+        memoTold[device]?.isTaken = true
+      }
     // The sender uses iCloud.
     case let .full(id):
       kept.removeAll { $0.id == id }
+      memoTold = memoTold.filter { $0.value.envelope != id }
       outcomes.removeValue(forKey: id)?(false)
       settle(id, delivered: false)
     case let .delivered(id):
       kept.removeAll { $0.id == id }
       settle(id, delivered: true)
+      if let device = memoTold.first(where: { $0.value.envelope == id })?.key {
+        memoTold[device]?.until = .max
+      }
     case let .pushed(id):
       outcomes.removeValue(forKey: id)?(true)
     case let .pushFailed(id):
@@ -1216,15 +1299,17 @@ public final class ServerLink: @unchecked Sendable {
   private func learn(_ known: Root) {
     root = known
     countComputers()
+    shareMemo()
     onState(state)
   }
 
-  /// A computer's fellow computers, from its account's checked list, once it knows the list's first device; their notes are checked
-  /// again, since a key note that came first waited for them.
+  /// The account's checked list, once this device knows its first one, and, on a computer, its fellow computers from it; their notes are
+  /// checked again, since a key note that came first waited for them.
   private func countComputers() {
-    guard isMac, let root, let account else { return }
-    computers = AccountList.verify(rootID: root.id, rootKey: root.publicKey, entries: account.entries, now: Self.milliseconds())
-      .filter { $0.value.kind == .mac && $0.key != identity.id }
+    guard let root, let account else { return }
+    members = AccountList.verify(rootID: root.id, rootKey: root.publicKey, entries: account.entries, now: Self.milliseconds())
+    guard isMac else { return }
+    computers = members.filter { $0.value.kind == .mac && $0.key != identity.id }
     notes.keys.forEach(verifyNote(of:))
   }
 
@@ -1240,11 +1325,12 @@ public final class ServerLink: @unchecked Sendable {
     guard let payload = sealing.lazy.compactMap({ try? Sealing.open(envelope.sealed, with: $0.key, info: info) }).first,
           let message = try? LinkMessage.decode(payload) else { return }
     write(.received(id: envelope.id))
-    // A fellow computer sends backend calls and their answers, and nothing else this way.
+    // A fellow computer sends backend calls and their answers, and its memo keys, and nothing else this way.
     if let computer {
       switch message {
       case let .call(signed): take(call: signed, from: computer)
       case let .answer(signed): take(answer: signed, from: computer)
+      case let .memoKeys(signed): take(memoKeys: signed, from: computer.id)
       default: break
       }
       return
@@ -1270,6 +1356,7 @@ public final class ServerLink: @unchecked Sendable {
       if take(follow: signed, from: peer.id) {
         onFollows(follows.values.map(\.signed))
       }
+    case let .memoKeys(signed): take(memoKeys: signed, from: peer.id)
     default: break
     }
   }

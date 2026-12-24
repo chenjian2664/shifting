@@ -77,6 +77,8 @@ public enum LinkMessage: Equatable, Sendable {
   case call(SignedPayload)
   /// Computer → computer, through a Remote server: a signed `BackendAnswer` piece, its backend's answer to a call.
   case answer(SignedPayload)
+  /// Device → another of its person's, through a Remote server: the signed `MemoKeys` it knows.
+  case memoKeys(SignedPayload)
   /// A newer peer's frame, skipped so both sides can add frames without breaking the other.
   case unknown
 
@@ -103,6 +105,7 @@ public enum LinkMessage: Equatable, Sendable {
     case let .activityFollow(signed): Wire(type: "activityFollow", signed: signed)
     case let .call(signed): Wire(type: "call", signed: signed)
     case let .answer(signed): Wire(type: "answer", signed: signed)
+    case let .memoKeys(signed): Wire(type: "memoKeys", signed: signed)
     case .unknown: throw LinkError.invalidFrame
     }
     return try PairingCodec.encode(wire)
@@ -119,7 +122,7 @@ public enum LinkMessage: Equatable, Sendable {
                                                            "projection": { .projection($0) }, "snapshot": { .snapshot($0) },
                                                            "watch": { .watch($0) }, "unwatch": { .unwatch($0) }, "alert": { .alert($0) },
                                                            "alertKinds": { .alertKinds($0) }, "activityFollow": { .activityFollow($0) },
-                                                           "call": { .call($0) }, "answer": { .answer($0) }]
+                                                           "call": { .call($0) }, "answer": { .answer($0) }, "memoKeys": { .memoKeys($0) }]
     guard let make = known[wire.type] else { return .unknown }
     guard let signed = wire.signed else { throw LinkError.invalidFrame }
     return make(signed)

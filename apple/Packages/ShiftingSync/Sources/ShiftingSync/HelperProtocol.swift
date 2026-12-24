@@ -544,20 +544,49 @@ public struct HelperResponse: Encodable, Sendable {
 /// Where chat with the Remote server stands: `off`, `connecting`, `connected`, `unsupported` by a server without it, or `suspended`
 /// while an admin keeps this account off it; and the frames that arrived, one a line, of which a long one may go on in the next
 /// answer. A new `run` means some may be missing, as after each connect: a line cut short before it never ends, and the window asks
-/// the server for what it missed.
+/// the server for what it missed. And `memo`, on a device that keeps its person's.
 public struct HelperChat: Encodable, Equatable, Sendable {
   public enum State: String, Encodable, Sendable {
     case off, connecting, connected, unsupported, suspended
   }
 
+  /// The keys the memo is sealed with, of which the first one seals now, and the devices that read it, while the server says which there are.
+  public struct Memo: Encodable, Equatable, Sendable {
+    public struct Device: Encodable, Equatable, Sendable {
+      public let name: String
+      public let kind: ServerAccount.Device.Kind
+      public let thisDevice: Bool
+      /// It's known to have all of these keys. Nil for one this device doesn't talk to, as a phone that's paired with another computer: it gets
+      /// them from another of its person's devices, and this one never hears that it did.
+      public let hasKeys: Bool?
+
+      public init(name: String, kind: ServerAccount.Device.Kind, thisDevice: Bool, hasKeys: Bool?) {
+        self.name = name
+        self.kind = kind
+        self.thisDevice = thisDevice
+        self.hasKeys = hasKeys
+      }
+    }
+
+    public let keys: [Data]
+    public let devices: [Device]
+
+    public init(keys: [Data], devices: [Device]) {
+      self.keys = keys
+      self.devices = devices
+    }
+  }
+
   public let state: State
   public let run: UUID?
   public let frames: Data
+  public let memo: Memo?
 
-  public init(state: State, run: UUID? = nil, frames: Data = Data()) {
+  public init(state: State, run: UUID? = nil, frames: Data = Data(), memo: Memo? = nil) {
     self.state = state
     self.run = run
     self.frames = frames
+    self.memo = memo
   }
 }
 
