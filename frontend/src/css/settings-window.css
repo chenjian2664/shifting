@@ -177,7 +177,9 @@
 /* What became of a row's change (@shifting/ui/settings). Before controls at a row's end the mark takes no room, so nothing beside it moves. */
 .setw-save { display: inline-grid; width: var(--space-5); height: var(--space-5); vertical-align: middle; place-items: center; color: var(--muted-foreground); animation: appear var(--fade-in); }
 .setw-row-controls > .setw-save { position: absolute; right: calc(100% - var(--space-2)); }
-.setw-save.is-kept { animation: leave var(--fade-out) 1.4s both; }
+.setw-save.is-kept { animation: leave var(--fade-out) var(--kept-for) both; }
+/* With a word it takes its room, or it would lie over the row's own words in a narrow window. */
+.setw-row-controls > .setw-save.has-word { display: inline-flex; position: static; width: auto; gap: var(--space-1); font-size: var(--font-size-sm); white-space: nowrap; }
 .setw-save.is-kept .lucide-check > path { animation: tick-in 180ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .setw-save.is-kept .lucide-check > path { animation: none; } }
 .setw-unsaved { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1-5); margin-top: var(--space-0-5); color: var(--destructive-text); font-size: var(--font-size-sm);
@@ -906,6 +908,7 @@
 }
 
 :root .setw-link:hover:not(:disabled) { text-decoration: underline; }
+.setw-link:disabled { opacity: 0.5; cursor: default; }
 
 /* ── Badge, status and keys ───────────────────────────────────────────────── */
 

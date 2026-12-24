@@ -14,13 +14,13 @@
 import { flushSync } from 'react-dom';
 import { FocusBreakProvider } from '../../focus/FocusBreakProvider';
 import { PasswordsPage } from '../PasswordsPages';
-import { SettingsRow } from '../primitives';
+import { SaveButton, SettingsRow, Toggle } from '../primitives';
 import { useKept } from '../saves';
 import SettingsWindow from '../SettingsWindow';
 import { SitePermissionsCard } from '../SitePermissionsCard';
 import type { AgentSkillInput, AppPreferencesDto, DevelopmentAutomationDto, ModelSettingsDto, QuietHoursDto, WorkspaceSettingsDto } from '../../types';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, element, press, runScenarios, settle, until } from '../../fixtures/harness';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import '../../index.css';
 
@@ -190,7 +190,7 @@ export async function run() {
           'between its words and its control, which stay where they are');
         saving.resolve();
         await until(() => row(RUNTIME).querySelector('.setw-save [aria-label="Saved"]') !== null, 'Then it says that it was');
-        await until(() => getComputedStyle(element('.setw-save', row(RUNTIME))).opacity === '0', 'and is quiet again after a while');
+        await until(() => document.querySelector('.setw-save') === null, 'and is quiet again after a while');
       }
       finally { dispose(); }
     }],
@@ -224,6 +224,25 @@ export async function run() {
       }
       finally { dispose(); }
     }],
+    ['Leave a newer change of a row alone when the older one is tried again', async () => {
+      const { now, row, shown, pick, dispose } = await openGeneral();
+      const alert = () => row(RUNTIME).querySelector('[role="alert"]');
+      try {
+        now.answer = Promise.reject(new Error('The disk is full'));
+        await pick(RUNTIME, '3 days');
+        await until(() => alert() !== null, 'One pick is refused');
+        const newer = Promise.withResolvers<void>();
+        now.answer = newer.promise;
+        await pick(RUNTIME, '90 days');
+        const again = button('Try again', row(RUNTIME));
+        press(again); await settle();
+        assert(again.disabled && shown() === '90 days', 'While another one is on its way, the old one can’t take its place');
+        newer.resolve();
+        await until(() => alert() === null, 'Saved, the row says nothing of the old one');
+        assert(shown() === '90 days' && now.writes.map(write => write.taskRetentionDays).join() === '3,90', `and what was picked last holds: ${shown()}`);
+      }
+      finally { dispose(); }
+    }],
     ['Say why the history was not cleared, and offer it anew once it was', async () => {
       const { now, dispose } = await openGeneral();
       const history = () => [...document.querySelectorAll('.setw-row')].find(each => each.textContent?.startsWith('Clear history'));
@@ -243,13 +262,18 @@ export async function run() {
       const view = createFixtureRoot();
       try {
         flushSync(() => view.root.render(<SettingsRow title="Save files to">
-          {save => <button type="button" onClick={() => save(() => { presses++; return chosen.promise; })}>Change…</button>}
+          <Toggle on label="Ask first" onChange={() => {}} /><SaveButton onClick={() => { presses++; return chosen.promise; }}>Change…</SaveButton>
         </SettingsRow>));
-        button('Change…').click(); await until(() => document.querySelector('.setw-save') !== null, 'It waits for the answer');
-        button('Change…').click(); await settle();
-        assert(presses === 1, 'and takes no second press meanwhile');
+        const change = button('Change…'), beside = button('Ask first'), wide = change.offsetWidth;
+        press(change); await settle();
+        assert(change.dataset.shows === 'label' && beside.disabled, 'At first only what stands beside it goes off');
+        press(change); await until(() => change.dataset.shows === 'spinner', 'Then it waits in its own place');
+        press(change); await settle();
+        assert(presses === 1 && !change.disabled && document.activeElement === change && change.offsetWidth === wide && document.querySelector('.setw-save') === null,
+          'and takes no second press, but keeps its size and the keyboard');
         chosen.resolve(null);
-        await until(() => document.querySelector('.setw-save') === null, 'Nothing was chosen, so nothing was saved');
+        await until(() => change.dataset.shows === 'label' && !beside.disabled, 'Answered, the row is as before');
+        assert(document.querySelector('.setw-save, [role="alert"]') === null, 'and as nothing was chosen, it says nothing of it');
       }
       finally { view.dispose(); }
     }],

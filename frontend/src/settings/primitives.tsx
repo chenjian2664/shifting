@@ -13,7 +13,7 @@
  */
 import { Button, SegmentedControl } from '@shifting/ui/slate';
 import { Check, ChevronDown, Plus, X } from 'lucide-react';
-import { type CSSProperties, Fragment, type ReactNode, useId, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useId, useRef, useState } from 'react';
 import { useConfirm, useModalDialog } from '../useModalDialog';
 import { useSetting } from '@shifting/ui/settings';
 import { useMenu } from '@shifting/ui/useMenu';
@@ -22,7 +22,7 @@ import '../css/confirm-dialog.css';
 
 const TIME_OPTIONS = MINUTE_OPTIONS.map(minute => ({ value: String(minute), label: formatMinuteOfDay(minute) }));
 
-export { SaveState, SettingsCard, SettingsRow, Badge, StatusDot, dotTone, Toggle, useSetting } from '@shifting/ui/settings';
+export { SaveState, SaveButton, KeptMark, SettingsCard, SettingsRow, Badge, StatusDot, dotTone, NameField, Toggle, useSetting } from '@shifting/ui/settings';
 export type { Save } from '@shifting/ui/settings';
 
 export type SegmentedOption<T extends string> = { value: T; label: string; disabled?: boolean };
@@ -150,26 +150,6 @@ export function TimePill({ minute, ariaLabel, disabled, onSelect }: {
     options={TIME_OPTIONS} onSelect={value => onSelect(Number(value))} />;
 }
 
-/** A name to type over, saved on blur or Enter. An emptied one goes back to the saved one. */
-export function NameField({ name, onSave, className = 'setw-input', ...field }: {
-  'aria-label': string;
-  name: string;
-  onSave: (name: string) => unknown;
-  className?: string;
-  maxLength?: number;
-  style?: CSSProperties;
-}) {
-  const [shown, change] = useSetting(name, onSave);
-  const [typed, setTyped] = useState<string | null>(null);
-  const save = () => {
-    const next = typed?.trim();
-    setTyped(null);
-    if (next && next !== shown) change(next);
-  };
-  return <input {...field} className={className} value={typed ?? shown} onChange={event => setTyped(event.target.value)} onBlur={save}
-    onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) save(); }} />;
-}
-
 /** The card-footer add action shared by Models, Skills and Remotes. */
 export function AddAction({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -189,7 +169,7 @@ export function Dialog({ title, children, confirmLabel, confirmDisabled = false,
   children: ReactNode;
   confirmLabel: string;
   confirmDisabled?: boolean;
-  /** What was confirmed is under way. The dialog stays until it is closed, so a failure is told where it was asked. */
+  /** What was confirmed is under way, or its second action. The dialog stays until it is closed, so a failure is told where it was asked. */
   pending?: boolean;
   /** Why it didn't work. */
   error?: string | null;
@@ -197,7 +177,7 @@ export function Dialog({ title, children, confirmLabel, confirmDisabled = false,
   cancelLabel?: string | null;
   /** The confirm button removes something, as Remove server does. */
   danger?: boolean;
-  /** A destructive action for the thing being edited, kept left of Cancel and away from the primary. */
+  /** A second action, such as removing the thing being edited, kept left of Cancel and away from the primary: a WaitButton where it takes a while. */
   destructive?: ReactNode;
   /** Room for a form with several fields side by side. */
   wide?: boolean;
@@ -208,7 +188,10 @@ export function Dialog({ title, children, confirmLabel, confirmDisabled = false,
 
   const cancel = useRef<HTMLButtonElement>(null);
   const dialog = useModalDialog(cancel);
-  const confirm = useConfirm({ pending, disabled: confirmDisabled, error, onConfirm });
+  // Of its two actions the one pressed last waits, and the other is only off.
+  const [second, setSecond] = useState(false);
+  const press = () => { setSecond(false); onConfirm(); };
+  const confirm = useConfirm({ pending, disabled: confirmDisabled, error, onConfirm: press });
 
   return (
     <dialog ref={dialog} data-soft="dialog" className={`setw-dialog${wide === true ? ' is-wide' : ''}`} role="dialog" aria-modal="true" aria-busy={pending} aria-labelledby={titleId}
@@ -222,10 +205,10 @@ export function Dialog({ title, children, confirmLabel, confirmDisabled = false,
         <div className="setw-dialog-body">{children}</div>
         {error !== null && <p className="dialog-error" role="alert">{error}</p>}
         <div className="setw-dialog-foot">
-          {destructive !== undefined && <div className="setw-dialog-foot-start">{destructive}</div>}
+          {destructive !== undefined && <div className="setw-dialog-foot-start" onClickCapture={() => { if (!pending) setSecond(true); }}>{destructive}</div>}
           {cancelLabel !== null && <Button variant="outline" ref={cancel} type="button" className="setw-btn" disabled={pending} onClick={onCancel}>{cancelLabel}</Button>}
           <Button variant={danger === true ? 'destructive' : 'default'} ref={confirm.button} type="button" className={danger === true ? 'setw-btn is-danger' : 'setw-btn-primary'}
-            pending={pending} disabled={confirmDisabled && !pending} onClick={onConfirm}>
+            pending={pending && !second} disabled={pending ? second : confirmDisabled} onClick={press}>
             {confirmLabel}
           </Button>
         </div>
