@@ -118,12 +118,19 @@ public actor HelperOutput {
   }
 
   public func reply(_ response: HelperResponse) throws {
+    try FileHandle.standardOutput.write(contentsOf: Self.line(response))
+  }
+
+  /// One that's too long says so in its place: unanswered, whoever asked would wait, and so would all that's asked after it.
+  static func line(_ response: HelperResponse) throws -> Data {
     let encoder = JSONEncoder()
     encoder.dateEncodingStrategy = .millisecondsSince1970
     encoder.outputFormatting = .sortedKeys
     var data = try encoder.encode(response)
-    guard data.count <= HelperInput.maximumFrameBytes else { throw HelperError.invalidRequest }
+    if data.count > HelperInput.maximumFrameBytes {
+      data = try encoder.encode(HelperResponse(id: response.id, status: .requestTooLarge))
+    }
     data.append(10)
-    try FileHandle.standardOutput.write(contentsOf: data)
+    return data
   }
 }

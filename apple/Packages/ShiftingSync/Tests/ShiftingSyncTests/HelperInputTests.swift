@@ -81,6 +81,13 @@ import Testing
   #expect(await answered.ids == [publish, nil])
 }
 
+@Test func anAnswerThatIsTooLongSaysSo() throws {
+  let id = UUID()
+  let long = try HelperOutput.line(HelperResponse(id: id, status: .ok, message: String(repeating: "a", count: HelperInput.maximumFrameBytes)))
+  #expect(String(decoding: long, as: UTF8.self) == #"{"id":"\#(id)","status":"requestTooLarge"}"# + "\n")
+  #expect(try HelperOutput.line(HelperResponse(id: id, status: .ok, message: "a")).count < 100)
+}
+
 private actor Answers {
   private(set) var ids: [UUID?] = []
 

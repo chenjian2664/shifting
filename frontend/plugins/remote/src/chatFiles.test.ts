@@ -188,6 +188,16 @@ it('says what files are in a few words, as the server does', () => {
     .toEqual(['Picture', 'ci-retry.log', '2 pictures', '2 files', 'Picture and a file', '2 pictures and a file', '2 pictures and 2 files']);
 });
 
+it('reads no more than any file, however long the server goes on', async () => {
+  const chunk = bytesOf(1024 * 1024);
+  let sent = 0;
+  const endless = () => new Response(new ReadableStream({ pull: to => { sent++; to.enqueue(chunk); } }));
+  const { files, setTrouble } = server();
+  setTrouble(() => endless());
+  expect((await files.read(id(1), 1024)).length).toBeLessThanOrEqual(1024);
+  expect(sent).toBeLessThan(25);
+});
+
 it('goes on from what came of a piece when a slow line took longer than one request may', async () => {
   const { files, held, asked, setCut } = server();
   held.set(id(1), { size: 900_000, bytes: [...bytesOf(900_000)] });

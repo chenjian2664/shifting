@@ -16,7 +16,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { pictureType, SEAL_BYTES, type ChatFile, type ChatRefusal } from './chat';
+import { MOST_FILE, pictureType, SEAL_BYTES, type ChatFile, type ChatRefusal } from './chat';
 import type { MemoFile } from './memo';
 
 /** The server this Mac is on; a private one also with the key it must have, as the start of its hash in hex. */
@@ -59,13 +59,22 @@ export const refusal = (error: unknown): ChatRefusal | undefined =>
 /** Anything but the server's clear no may go through next time. */
 const mayPass = (error: unknown): boolean => !(error instanceof Refused) || error.soon || error.status >= 500 && error.status !== 507;
 
-/** What a reply holds; of a piece of a file also what came before its time was up, as the next one goes on from there. */
+/**
+ * What a reply holds, but no more than any file: a server could go on forever. Of a piece of a file also what came before its time was up,
+ * as the next one goes on from there.
+ */
 async function bytesIn(reply: Response, piece: boolean): Promise<Bytes> {
-  if (!piece || reply.body === null) return new Uint8Array(await reply.arrayBuffer());
   const parts: Uint8Array[] = [];
-  const reader = reply.body.getReader();
-  try { for (let part = await reader.read(); !part.done; part = await reader.read()) parts.push(part.value); }
-  catch (error) { if (parts.length === 0) throw error; }
+  const reader = reply.body?.getReader();
+  let room = MOST_FILE + SEAL_BYTES;
+  try {
+    for (let part = await reader?.read(); part?.done === false && room > 0; part = await reader?.read()) {
+      parts.push(part.value.subarray(0, room));
+      room -= part.value.length;
+    }
+  }
+  catch (error) { if (!piece || parts.length === 0) throw error; }
+  void reader?.cancel().catch(() => undefined);
   return new Uint8Array(Buffer.concat(parts));
 }
 
