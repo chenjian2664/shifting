@@ -69,7 +69,7 @@ export function GoesAndStays({ tasks, pulls }: { tasks: AgentTaskDto[]; pulls: W
       <section>
         <h3>Goes for good</h3>
         <ul>
-          <li><MessagesSquare size={16} aria-hidden="true" /><span>{one ? 'The conversation, its approvals and waiting messages' : 'The conversations, their approvals and waiting messages'}</span></li>
+          <li><MessagesSquare size={16} aria-hidden="true" /><span>{one ? 'The conversation with its private talks, approvals and waiting messages' : 'The conversations with their private talks, approvals and waiting messages'}</span></li>
           <li><Image size={16} aria-hidden="true" /><span>Pictures and logs</span></li>
           {branches.length > 0 && <li><GitBranch size={16} aria-hidden="true" /><span>
             {branches.length === 1 ? <><code>{branches[0]}</code> and its folder on {keptOn()}</> : `${branches.length} branches and their folders on ${keptOn()}`}
