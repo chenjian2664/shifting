@@ -105,6 +105,11 @@ jobs:
       - name: Generate verified macOS update manifest
         run: node scripts/macos-update-manifest.mjs
 
+      # A second name without the version, so one link always leads to the newest: releases/latest/download/Shifting-arm64.dmg.
+      - name: Name the disk image for the download link
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cp frontend/out/make/Shifting-*-arm64.dmg frontend/out/make/Shifting-arm64.dmg
+
       # Surface what was produced before the upload step in case we
       # need to debug a missing asset.
       - name: List built artefacts

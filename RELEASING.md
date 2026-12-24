@@ -92,7 +92,9 @@ any tag matching `v*`:
 6. Writes `update-darwin-<arch>.json` beside the ZIP, naming each
    part's zip with its size and SHA-256.
 7. Uploads the DMG, ZIP, update manifest, and the parts' zips to the
-   matching GitHub Release.
+   matching GitHub Release. The DMG also goes up as
+   `Shifting-arm64.dmg`, so `releases/latest/download/Shifting-arm64.dmg`
+   always leads to the newest one.
 8. Marks the release as a pre-release if the tag contains a `-`
    (e.g. `v0.2.0-rc1`).
 9. Then, on an Ubuntu runner, packages Linux's app and uploads its
