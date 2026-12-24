@@ -19,7 +19,7 @@ const SCOPED_SHORTCUTS: { title: string; rows: { label: string; keys: string; de
   { title: 'App pages', rows: [
     { label: 'Search work and web pages', keys: '⌘K', detail: 'Over a web page too, unless the site uses ⌘K itself.' },
     { label: 'What you used last', keys: '⌃Tab', detail: 'Pull requests, issues, tickets, tasks and web pages. Hold ⌃ to see the list, press Tab or ⇧Tab to move, and let go to open.' },
-    { label: 'Go back / forward', keys: '⌘[ / ⌘]', detail: 'Editors and terminals keep their own shortcuts.' },
+    { label: 'Go back / forward', keys: '⌥⌘← / ⌥⌘→', detail: 'Through everything you opened. ⌘[ and ⌘] do the same, except in editors and terminals. The code editor keeps its own shortcuts.' },
     { label: 'Find on this page', keys: '⌘F', detail: 'Also works in web pages. On a PR list, focuses its search instead.' },
     { label: 'Next / previous match', keys: 'Enter / ⇧Enter', detail: 'While Find is open; Escape closes it.' },
   ] },
@@ -45,7 +45,7 @@ const SCOPED_SHORTCUTS: { title: string; rows: { label: string; keys: string; de
   { title: 'Web pages', rows: [
     { label: 'Close page', keys: '⌘W', detail: 'Closes the web page in front and keeps Shifting open.' },
     { label: 'Reload / reload without the cache', keys: '⌘R / ⇧⌘R', detail: 'While a page is in front; Shifting itself does not reload.' },
-    { label: 'Back / forward', keys: '⌘[ / ⌘]', detail: 'Through the links you followed, then to what you had open before. A three-finger swipe works too, when macOS swipes between pages with three fingers.' },
+    { label: 'Back / forward', keys: '⌥⌘← / ⌥⌘→', detail: 'Or ⌘[ and ⌘]. Through the links you followed, then to what you had open before. A three-finger swipe works too, when macOS swipes between pages with three fingers.' },
     { label: 'Page by place', keys: '⌥⌘1–⌥⌘9', detail: '⌥⌘9 is the last page.' },
     { label: 'Zoom in / out / reset', keys: '⌘+ / ⌘− / ⌘0', detail: 'Each site keeps its zoom.' },
     { label: 'Copy the page link', keys: '⇧⌘C' },

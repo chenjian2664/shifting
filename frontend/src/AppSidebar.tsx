@@ -110,8 +110,8 @@ export function WindowBar({ fullScreen, settings = false, folded, onToggleWorkLi
       {!fullScreen && <WindowControls />}
       <WorkListToggle hidden={folded} settings={settings} onToggle={onToggleWorkList} />
       <div className="app-sidebar__history" role="group" aria-label="View history">
-        <button type="button" aria-label="Back" title="Back (⌘[)" disabled={!canGoBack} onClick={onBack}><ChevronLeft aria-hidden="true" /></button>
-        <button type="button" aria-label="Forward" title="Forward (⌘])" disabled={!canGoForward} onClick={onForward}><ChevronRight aria-hidden="true" /></button>
+        <button type="button" aria-label="Back" title="Back (⌥⌘← or ⌘[)" disabled={!canGoBack} onClick={onBack}><ChevronLeft aria-hidden="true" /></button>
+        <button type="button" aria-label="Forward" title="Forward (⌥⌘→ or ⌘])" disabled={!canGoForward} onClick={onForward}><ChevronRight aria-hidden="true" /></button>
       </div>
     </div>
   );

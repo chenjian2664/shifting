@@ -85,7 +85,7 @@ export function pageKey(input: Pick<Electron.Input, 'type' | 'code' | 'meta' | '
   if (!meta || control) return null;
   // ⌘1–⌘9 belong to the column's places, so pages take ⌥⌘1–⌥⌘9.
   const digit = /^Digit([1-9])$/.exec(code)?.[1];
-  if (alt) return shift ? null : code === 'KeyI' ? 'inspect' : code === 'Backslash' ? 'fill' : digit ? `page-${Number(digit)}` : null;
+  if (alt) return shift ? null : code === 'ArrowLeft' ? 'back' : code === 'ArrowRight' ? 'forward' : code === 'KeyI' ? 'inspect' : code === 'Backslash' ? 'fill' : digit ? `page-${Number(digit)}` : null;
   if (shift) return code === 'KeyC' ? 'copy-link' : code === 'KeyR' ? 'hard-reload' : code === 'Equal' ? 'zoom-in' : code === 'KeyA' ? 'ask' : null;
   const keys: Record<string, PageKey> = {
     KeyT: 'new', KeyW: 'close', KeyR: 'reload', BracketLeft: 'back', BracketRight: 'forward',
@@ -1839,6 +1839,11 @@ export class BrowserTabs {
    */
   appKey(input: Electron.Input): boolean {
     const key = pageKey(input);
+    // ⌥⌘← and ⌥⌘→ go through here from everywhere in the app, or a tab strip or list with the focus would take the arrow as well.
+    if (input.alt && (key === 'back' || key === 'forward')) {
+      if (!input.isAutoRepeat) this.stepApp(key === 'back' ? -1 : 1);
+      return true;
+    }
     // Beside the app with focus in it, the app keeps the keys it uses itself; ⌘W or ⌘R would otherwise close or reload Shifting.
     if (this.appFocused && (key === 'back' || key === 'forward')) return false;
     const tab = this.activeTabId === null ? undefined : this.tabs.get(this.activeTabId);

@@ -177,7 +177,7 @@ describe('app sidebar', () => {
     expect(bar(true)).not.toContain('work-toggle__dot');
     for (const markup of [bar(false), bar(true)]) {
       expect(markup).toContain('aria-label="Window controls"');
-      expect(markup).toContain('aria-label="Back" title="Back (⌘[)" disabled=""');
+      expect(markup).toContain('aria-label="Back" title="Back (⌥⌘← or ⌘[)" disabled=""');
     }
     expect(bar(true, true)).not.toContain('aria-label="Window controls"');
     expect(bar(true, true)).toContain('aria-label="Show your work"');

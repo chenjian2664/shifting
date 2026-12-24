@@ -1660,7 +1660,10 @@ it('reads page keys by the physical key', () => {
     pageKey(key('Digit3', { meta: true, alt: true })), pageKey(key('Digit0')),
     pageKey(key('Equal', { meta: true, shift: true })), pageKey(key('KeyI', { meta: true, alt: true })), pageKey(key('KeyC', { meta: true, shift: true })),
     pageKey(key('Backslash', { meta: true, alt: true })), pageKey(key('KeyD')),
-  ]).toEqual(['close', 'hard-reload', 'back', 'page-3', 'zoom-reset', 'zoom-in', 'inspect', 'copy-link', 'fill', 'bookmark']);
+    pageKey(key('ArrowLeft', { meta: true, alt: true })), pageKey(key('ArrowRight', { meta: true, alt: true })),
+  ]).toEqual(['close', 'hard-reload', 'back', 'page-3', 'zoom-reset', 'zoom-in', 'inspect', 'copy-link', 'fill', 'bookmark', 'back', 'forward']);
+  // ⌘← and ⌥← move the caret, and with ⇧ they select.
+  expect([{ meta: true }, { alt: true }, { meta: true, shift: true }, { meta: true, alt: true, shift: true }].map(modifiers => pageKey(key('ArrowLeft', modifiers)))).toEqual([null, null, null, null]);
   // ⌘L opens the starred pages, from a web page too.
   expect([pageKey(key('KeyL')), pageKey(key('KeyL', {})), pageKey(key('KeyJ')), pageKey(key('KeyT', { meta: true, shift: true })), pageKey({ ...key('KeyW'), type: 'keyUp' })])
     .toEqual([null, null, null, null, null]);
@@ -1709,6 +1712,17 @@ it('runs page keys from the page and from the app, never closing or reloading Sh
   tabs.setAppFocused(false);
   expect(sender.send.mock.calls.filter(([channel]) => channel === 'inapp:step')).toEqual([
     ['inapp:step', { direction: -1, inPage: true }], ['inapp:step', { direction: 1, inPage: true }], ['inapp:step', { direction: -1, inPage: false }]]);
+  // ⌥⌘← and ⌥⌘→ do the same from a page, from the app beside it, and with no page open; a held key goes one step.
+  sender.send.mockClear();
+  const arrow = (code: string, isAutoRepeat = false) => tabs.appKey({ ...key(code, { meta: true, alt: true }), key: code, isAutoRepeat } as Electron.Input);
+  press('ArrowLeft', { meta: true, alt: true }, view(0).webContents);
+  tabs.setAppFocused(true);
+  expect([arrow('ArrowRight'), arrow('ArrowRight', true)]).toEqual([true, true]);
+  tabs.setAppFocused(false);
+  tabs.hide();
+  expect(arrow('ArrowLeft')).toBe(true);
+  expect(sender.send.mock.calls.filter(([channel]) => channel === 'inapp:step')).toEqual([
+    ['inapp:step', { direction: -1, inPage: true }], ['inapp:step', { direction: 1, inPage: false }], ['inapp:step', { direction: -1, inPage: false }]]);
   expect(() => tabs.setAppFocused('yes')).toThrow('Invalid choice.');
   tabs.hide();
   expect(tabs.appKey({ ...key('KeyW'), key: 'w', isAutoRepeat: false } as Electron.Input)).toBe(false);

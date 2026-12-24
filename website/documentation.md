@@ -104,11 +104,11 @@ on you.
 uses **⌘K** itself. **⌥⌘1–6** selects PR list filters; **⌥⌘1–4** selects Circle
 tabs.
 
-**⌘[** and **⌘]** go back and forward through everything you open: pull
-requests, issues, tickets, tasks, places such as Home, and web pages. In a web
-page, Back first undoes the links you followed since you came to it. The last
-three pages you had open from the work list come back as you left them, with
-their tab, scroll and unsent text.
+**⌥⌘←** and **⌥⌘→**, or **⌘[** and **⌘]**, go back and forward through
+everything you open: pull requests, issues, tickets, tasks, places such as Home,
+and web pages. In a web page, Back first undoes the links you followed since you
+came to it. The last three pages you had open from the work list come back as
+you left them, with their tab, scroll and unsent text.
 
 **⌃Tab** goes to what you used last, and once more brings you back. Hold **⌃**
 to see the list: pull requests, issues, tickets, tasks and web pages, the last
@@ -1608,7 +1608,7 @@ Ask as notes** to leave out that exchange. The task can still read the ticket.
 While a page is in front, **⌘T** opens another page in the same sign-in space.
 If the page is private, the new one is private too. Use **⌘W** to close the
 page, **⌘R** to reload it,
-**⌘[** and **⌘]** to go back and forward, and
+**⌥⌘←** and **⌥⌘→** to go back and forward, and
 **⌥⌘1**–**⌥⌘9** for a page by its place. **Help → Keyboard shortcuts** lists them
 all. Swiping back and forward works when macOS is set to swipe between pages
 with three fingers; Shifting can't follow the two-finger swipe. A video played
