@@ -64,6 +64,18 @@
 
     <build>
         <finalName>shifting-server</finalName>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <!-- The pages people register and sign in on look like the service's website. -->
+                <directory>../../website/cloud</directory>
+                <includes>
+                    <include>cloud.css</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

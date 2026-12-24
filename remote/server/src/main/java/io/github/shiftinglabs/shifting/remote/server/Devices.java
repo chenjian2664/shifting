@@ -193,8 +193,8 @@ public class Devices
         }
     }
 
-    /** Who signed in, for the device whose key has this hash, with which invite code, until when. */
-    private record SignIn(SignedIn person, String keyHash, Optional<String> inviteCode, long expiresAt)
+    /** Who signed in, for the device whose key has this hash, until when. */
+    private record SignIn(SignedIn person, String keyHash, long expiresAt)
     {
         boolean isFor(byte[] publicKey)
         {
@@ -209,22 +209,40 @@ public class Devices
     public sealed interface SignInAnswer
             permits Code, NoCode {}
 
-    public record Code(String code)
+    /** {@code who} is what its person goes by here; {@code nextDevice} when they have devices already, so one of those lets this one in. */
+    public record Code(String code, String who, boolean nextDevice)
             implements SignInAnswer
     {
         public Code
         {
             requireNonNull(code, "code is null");
+            requireNonNull(who, "who is null");
+        }
+    }
+
+    /** What registering leads to: an account, or why there's none. */
+    public sealed interface Registration
+            permits Registered, NoCode {}
+
+    /** Someone's account, whether it was made just now, and whether nobody knows yet who they are on GitHub, where GitHub can say so. */
+    public record Registered(String accountId, boolean made, boolean connectsGitHub)
+            implements Registration
+    {
+        public Registered
+        {
+            requireNonNull(accountId, "accountId is null");
         }
     }
 
     public enum NoCode
-            implements SignInAnswer
+            implements SignInAnswer, Registration
     {
         /** There's no room for another account. */
         SIGN_UP_FULL,
-        /** A new account takes an invite code here, one that hasn't made an account yet. */
+        /** A new account takes an invite code here, and this is none. */
         NO_INVITE_CODE,
+        /** The invite code made someone else's account. */
+        CODE_USED,
         SUSPENDED
     }
 
@@ -273,18 +291,73 @@ public class Devices
     }
 
     /**
-     * A code for someone who just signed in on this server's page, for the device whose key hash opened it: it works once, within
-     * {@link #SIGN_IN_LIFETIME}, and only with that key, so another app that catches it can't use it. With it the device makes the
-     * person's account, or asks to join it once it has devices. No code for a suspended account, or for a new one once sign-up is full
-     * or, where it takes one, without an invite code. When their email changed at Google or GitHub, or their name on GitHub, their
-     * account's does here.
+     * Makes the account of someone who just signed in on this server's page to register, before any device of theirs is here, and uses up the
+     * invite code in the same step, so two people never share one. Whoever has an account keeps it, and their code. Nobody new when sign-up is
+     * full, or, where it takes one, without an invite code that's left.
      */
     @Transactional
-    public SignInAnswer signIn(SignedIn person, String keyHash, Optional<String> inviteCode)
+    public Registration register(SignedIn person, Optional<String> inviteCode)
+    {
+        Optional<AccountEntity> known = findAccount(person);
+        if (known.isPresent()) {
+            return known.get().isSuspended() ? NoCode.SUSPENDED : new Registered(known.get().getId(), false, connectsGitHub(known.get()));
+        }
+        Optional<NoCode> refused = mayRegister(inviteCode);
+        if (refused.isPresent()) {
+            return refused.get();
+        }
+        long now = clock.millis();
+        String email = normalized(person.email());
+        // Its first device takes the place of the one named here, as when an account starts again.
+        AccountEntity account = new AccountEntity(UUID.randomUUID(), email, false, UUID.randomUUID(), now);
+        person.github().filter(user -> !taken(user, email)).ifPresent(account::github);
+        accounts.save(account);
+        open(person.id(), account);
+        if (properties.signup() == Signup.CODE) {
+            inviteCode.flatMap(this::unused).orElseThrow().use(email, now);
+        }
+        return new Registered(account.getId(), true, connectsGitHub(account));
+    }
+
+    /** Why someone new may not make an account now, with this invite code or none; empty when they may. */
+    @Transactional(readOnly = true)
+    public Optional<NoCode> mayRegister(Optional<String> inviteCode)
+    {
+        if (accounts.count() >= properties.maxAccounts()) {
+            return Optional.of(NoCode.SIGN_UP_FULL);
+        }
+        if (properties.signup() != Signup.CODE) {
+            return Optional.empty();
+        }
+        Optional<InviteCodeEntity> code = inviteCode.flatMap(inviteCodes::findById);
+        return code.isEmpty() ? Optional.of(NoCode.NO_INVITE_CODE) : code.filter(found -> found.getUsedAt().isPresent()).map(used -> NoCode.CODE_USED);
+    }
+
+    /** What someone goes by here: their name on GitHub, or else their email. */
+    @Transactional(readOnly = true)
+    public Optional<String> goesBy(String accountId)
+    {
+        return accounts.findById(accountId).map(Devices::goesBy);
+    }
+
+    private static String goesBy(AccountEntity account)
+    {
+        return account.getGitHub().map(GitHubUser::login).orElse(account.getEmail());
+    }
+
+    /**
+     * A code for someone who just signed in on this server's page, for the device whose key hash opened it: it works once, within
+     * {@link #SIGN_IN_LIFETIME}, and only with that key, so another app that catches it can't use it. With it the device is the first of the
+     * person's account, or asks to join it once it has some. No code for a suspended account, or without an account; where anyone may sign up,
+     * the device makes it, unless sign-up is full. When their email changed at Google or GitHub, or their name on GitHub, their account's
+     * does here.
+     */
+    @Transactional
+    public SignInAnswer signIn(SignedIn person, String keyHash)
     {
         Optional<AccountEntity> account = findAccount(person);
         if (account.isEmpty()) {
-            Optional<NoCode> refused = refused(inviteCode);
+            Optional<NoCode> refused = mayRegister(Optional.empty());
             if (refused.isPresent()) {
                 return refused.get();
             }
@@ -298,8 +371,8 @@ public class Devices
             changeEmail(found, normalized(person.email()));
         });
         String code = code();
-        signIns.put(hash(code), new SignIn(person, keyHash, inviteCode, clock.millis() + SIGN_IN_LIFETIME));
-        return new Code(code);
+        signIns.put(hash(code), new SignIn(person, keyHash, clock.millis() + SIGN_IN_LIFETIME));
+        return new Code(code, account.map(Devices::goesBy).orElseGet(() -> normalized(person.email())), account.filter(this::hasDevices).isPresent());
     }
 
     /**
@@ -328,15 +401,25 @@ public class Devices
             return new GitHubConnected(Optional.empty(), false);
         }
         named.invalidate(hash);
-        GitHubUser github = code.get().github();
+        return new GitHubConnected(Optional.of(code.get().github()), !connect(account.get(), code.get().github()));
+    }
+
+    /** The same for someone who just made their account on this server's page, and has no device here yet; false when someone here has that GitHub user. */
+    @Transactional
+    public boolean connect(String accountId, GitHubUser github)
+    {
+        return accounts.findById(accountId).filter(account -> account.getGitHub().isPresent() || connect(account, github)).isPresent();
+    }
+
+    private boolean connect(AccountEntity account, GitHubUser github)
+    {
         String providerAccount = "github:" + github.id();
-        if (taken(github, account.get().getEmail()) ||
-                providerAccounts.findById(providerAccount).filter(known -> !known.getAccountId().equals(mac.accountId())).isPresent()) {
-            return new GitHubConnected(Optional.of(github), true);
+        if (taken(github, account.getEmail()) || providerAccounts.findById(providerAccount).filter(known -> !known.getAccountId().equals(account.getId())).isPresent()) {
+            return false;
         }
-        account.get().github(github);
-        open(providerAccount, account.get());
-        return new GitHubConnected(Optional.of(github), false);
+        account.github(github);
+        open(providerAccount, account);
+        return true;
     }
 
     /** Whether someone here has this GitHub user already. */
@@ -382,21 +465,12 @@ public class Devices
     }
 
     /**
-     * From now on this account at Google or GitHub opens the account here, whatever its email is. Only for one a device just came in
-     * with: signing in alone proves no more than the email.
+     * From now on this account at Google or GitHub opens the account here, whatever its email is. Only for one that made it, or a device
+     * just came in with: signing in alone proves no more than the email.
      */
     private void open(String providerAccount, AccountEntity account)
     {
         providerAccounts.save(new ProviderAccountEntity(providerAccount, account.getId()));
-    }
-
-    /** Why someone new who signed in may not have an account now; empty when they may. */
-    private Optional<NoCode> refused(Optional<String> inviteCode)
-    {
-        if (accounts.count() >= properties.maxAccounts()) {
-            return Optional.of(NoCode.SIGN_UP_FULL);
-        }
-        return properties.signup() == Signup.CODE && inviteCode.flatMap(this::unused).isEmpty() ? Optional.of(NoCode.NO_INVITE_CODE) : Optional.empty();
     }
 
     private Optional<InviteCodeEntity> unused(String inviteCode)
@@ -429,15 +503,8 @@ public class Devices
         unused(code).ifPresent(inviteCodes::delete);
     }
 
-    @Transactional(readOnly = true)
-    public Optional<InviteCodeEntity> inviteCode(String code)
-    {
-        return inviteCodes.findById(code);
-    }
-
     /** Whom someone chats with once they come with this code: the admin who made it, unless they don't chat themselves. */
-    @Transactional(readOnly = true)
-    public Optional<GitHubUser> inviter(InviteCodeEntity code)
+    private Optional<GitHubUser> inviter(InviteCodeEntity code)
     {
         return code.getMadeBy().flatMap(accounts::findById).filter(chats::isOn).flatMap(AccountEntity::getGitHub);
     }
@@ -462,7 +529,7 @@ public class Devices
         Optional<SignIn> signIn = signIn(hash, now);
         if (signIn.isPresent()) {
             String email = accountEmail(signIn.get().person());
-            boolean nextDevice = accounts.findByEmail(email).filter(account -> !macs.findByAccountIdOrderByJoinedAt(account.getId()).isEmpty()).isPresent();
+            boolean nextDevice = accounts.findByEmail(email).filter(this::hasDevices).isPresent();
             return Optional.of(new Invitation(email, false, Optional.empty(), OptionalLong.of(signIn.get().expiresAt()),
                     signIn.get().person().github().filter(user -> !taken(user, email)), nextDevice));
         }
@@ -473,9 +540,9 @@ public class Devices
 
     /**
      * Lets a device in with a code, which it uses up, as its account's first device, a Mac or a client. The setup line's makes the
-     * admin's account, or starts it again; an invite's makes the invited person's, as the GitHub user it names, and a sign-in's the
-     * person's who signed in, only for the key it was made for and never as an admin; either starts it again once it has no devices
-     * left. A device already in gets in again with its own key. Empty otherwise.
+     * admin's account, or starts it again; an invite's makes the invited person's, as the GitHub user it names. A sign-in's works only for
+     * the key it was made for and never for an admin: with it the account its person registered begins, or where anyone may sign up it's
+     * made. An account with no devices left starts again. A device already in gets in again with its own key. Empty otherwise.
      */
     @Transactional
     public Optional<Admitted> join(UUID deviceId, byte[] publicKey, String code, String name, Account.Device.Kind kind)
@@ -498,21 +565,26 @@ public class Devices
         }
         String email = setup.map(SetupCodeEntity::getEmail).or(() -> invite.map(InviteEntity::getEmail)).orElseGet(() -> accountEmail(signIn.orElseThrow().person()));
         Optional<AccountEntity> account = accounts.findByEmail(email);
-        if (setup.isEmpty() && account.isPresent() && !macs.findByAccountIdOrderByJoinedAt(account.get().getId()).isEmpty()) {
+        if (setup.isEmpty() && account.filter(this::hasDevices).isPresent()) {
             return Optional.empty();
         }
         if (account.filter(AccountEntity::isSuspended).isPresent()) {
             return Optional.empty();
         }
-        // Sign-up may have filled up, or someone else used the invite code, since the code was made.
-        if (signIn.isPresent() && account.isEmpty() && refused(signIn.get().inviteCode()).isPresent()) {
+        // The account may be gone, or sign-up have filled up, since the code was made.
+        if (signIn.isPresent() && account.isEmpty() && mayRegister(Optional.empty()).isPresent()) {
             return Optional.empty();
         }
         pairingKey(publicKey);
         signIn.ifPresent(used -> signIns.invalidate(hash));
         AccountEntity joined = account.orElseGet(() -> new AccountEntity(UUID.randomUUID(), email, false, deviceId, now));
         if (account.isPresent()) {
+            // Whoever registered with one sign-in and said who they are by the other comes in by both. Known by the email alone, only by this one.
+            boolean opensIt = signIn.flatMap(found -> providerAccounts.findById(found.person().id())).filter(found -> found.getAccountId().equals(joined.getId())).isPresent();
             clear(joined);
+            if (!opensIt) {
+                providerAccounts.deleteByAccount(joined.getId());
+            }
             joined.restart(deviceId);
         }
         if (setup.isPresent()) {
@@ -523,9 +595,6 @@ public class Devices
             // Whoever has an admin's email would be an admin here.
             joined.admin(false);
             signIn.get().person().github().filter(user -> !taken(user, email)).ifPresent(joined::github);
-            if (account.isEmpty()) {
-                signIn.get().inviteCode().flatMap(this::unused).ifPresent(used -> used.use(email, now));
-            }
         }
         invite.ifPresent(used -> used.use(now));
         invite.flatMap(InviteEntity::getGitHub).ifPresent(joined::github);
@@ -650,6 +719,7 @@ public class Devices
         }
         JoinRequestEntity join = waiting.get();
         clear(account.get());
+        providerAccounts.deleteByAccount(account.get().getId());
         account.get().restart(deviceId);
         accounts.save(account.get());
         open(join.getProviderAccount().orElseThrow(), account.get());
@@ -803,8 +873,7 @@ public class Devices
     {
         String person = normalized(email);
         Optional<AccountEntity> account = accounts.findByEmail(person);
-        if (account.isPresent() && !macs.findByAccountIdOrderByJoinedAt(account.get().getId()).isEmpty() ||
-                github.map(user -> taken(user, person)).orElse(false)) {
+        if (account.filter(this::hasDevices).isPresent() || github.map(user -> taken(user, person)).orElse(false)) {
             return Optional.empty();
         }
         uninvite(person);
@@ -1191,8 +1260,8 @@ public class Devices
     }
 
     /**
-     * Takes every device off an account, each Mac hearing it was removed, and with them the account's entries and what its person signed in
-     * with. A phone may come back with another Mac's note.
+     * Takes every device off an account, each Mac hearing it was removed, and with them the account's entries. A phone may come back with
+     * another Mac's note.
      */
     private void clear(AccountEntity account)
     {
@@ -1201,7 +1270,11 @@ public class Devices
             remove(UUID.fromString(mac.getId()));
         }
         entries.deleteByAccount(account.getId());
-        providerAccounts.deleteByAccount(account.getId());
+    }
+
+    private boolean hasDevices(AccountEntity account)
+    {
+        return !macs.findByAccountIdOrderByJoinedAt(account.getId()).isEmpty();
     }
 
     private boolean forget(UUID deviceId)

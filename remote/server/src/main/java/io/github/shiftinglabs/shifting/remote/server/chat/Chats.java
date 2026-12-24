@@ -133,7 +133,7 @@ public class Chats
     /** A push shows at most this many characters of a message, as does what's pinned. */
     static final int PUSHED_TEXT = 500;
     /** What a push says of someone who came with an invite code. It's nobody's words, so it's there for those who hide a message's text too. */
-    static final String JOINED = "Joined with your invite";
+    static final String JOINED = "Joined with your code";
     private static final long DAY = 24 * 3_600_000L;
     /** What its sender sees as waiting: anything but accepted or cancelled. */
     private static final Set<ChatRequestEntity.State> PENDING = ImmutableSet.of(WAITING, DECLINED, DROPPED);

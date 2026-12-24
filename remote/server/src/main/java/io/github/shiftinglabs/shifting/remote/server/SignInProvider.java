@@ -87,6 +87,12 @@ abstract class SignInProvider
         return !clientId.isBlank();
     }
 
+    /** The site a person picks their account on, as in {@code https://github.com}. */
+    public String site()
+    {
+        return page.getScheme() + "://" + page.getAuthority();
+    }
+
     /** Where the browser picks an account to sign in with: this sign-in's state, its PKCE challenge, and where the provider sends the answer. */
     public URI page(String state, String challenge, String returnAddress)
     {

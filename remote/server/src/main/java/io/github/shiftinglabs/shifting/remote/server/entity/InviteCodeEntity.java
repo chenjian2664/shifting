@@ -29,8 +29,8 @@ import static com.google.common.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 
 /**
- * An invite code: it makes one new account, once, for whoever has it and signs in. It's kept as it is, so an admin can send its link
- * again, and once used it says whose account it made. Whoever made it and whoever used it become friends in chat, once.
+ * An invite code: it makes one new account, once, for whoever has it and registers. It's kept as it is, so an admin can send it again,
+ * and once used it says whose account it made. Whoever made it and whoever used it become friends in chat, once.
  */
 @Entity
 @Table(name = "invite_code", indexes = {

@@ -686,6 +686,9 @@ class TestOpenSignUp
         HttpResponse<String> full = callBack(start(new TestDevice(), "google"));
         assertThat(full.statusCode()).isEqualTo(200);
         assertThat(full.body()).contains("Sign-up is full for now").doesNotContain("shifting://");
+        HttpRequest register = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/register")).header("Sec-Fetch-Site", "same-origin")
+                .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString("with=google")).build();
+        assertThat(TestDevice.CLIENT.send(register, HttpResponse.BodyHandlers.ofString()).body()).contains("Sign-up is full for now").doesNotContain("Continue with");
 
         // Jane's next Mac still gets a code, to ask her devices with.
         assertThat(signIn(new TestDevice(), JANE)).isNotEmpty();
@@ -696,8 +699,8 @@ class TestOpenSignUp
             throws Exception
     {
         assertThat(get(page(new TestDevice())).headers().map())
-                .containsEntry("content-security-policy", ImmutableList.of("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "
-                        + "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"))
+                .containsEntry("content-security-policy", ImmutableList.of("default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; form-action 'self'; "
+                        + "base-uri 'none'; frame-ancestors 'none'"))
                 .containsEntry("x-content-type-options", ImmutableList.of("nosniff"));
 
         // A server that reads files would stumble over this one, which has no parts; this one only finds no such page.
@@ -735,20 +738,23 @@ class TestOpenSignUp
             throws Exception
     {
         // A link that was cut, and one that's over.
-        for (String path : ImmutableList.of("/sign-in", "/sign-in?key=short", "/sign-in/google", "/sign-in/google?state=unknown&code=4/0Ab")) {
+        for (String path : ImmutableList.of("/sign-in?key=short", "/sign-in/google", "/sign-in/google?state=unknown&code=4/0Ab")) {
             HttpResponse<String> ended = get(path);
             assertThat(ended.statusCode()).isEqualTo(400);
-            assertThat(ended.body()).contains("<title>This sign-in has ended</title>", "Go back to Shifting and choose Sign in again.");
+            assertThat(ended.body()).contains("<title>This sign-in has ended</title>", "Start again in Shifting, or here.");
         }
 
         TestDevice mac = new TestDevice();
         HttpResponse<String> choice = get(page(mac));
         assertThat(choice.statusCode()).isEqualTo(200);
-        assertThat(choice.body()).contains("<title>Sign in to test.example</title>", "New here? Either one makes your account.")
-                .doesNotContain("class=\"tile", "What we keep about you");
+        // Without a name the service has no website, so there's no menu and none of its fonts.
+        assertThat(choice.body()).contains("<title>Sign in to test.example</title>", "Continue with GitHub", "<span class=\"brand\">")
+                .doesNotContain("class=\"big", "What we keep about you", "Overview", "@font-face");
         assertThat(get(page(mac) + "&with=elsewhere").body()).isEqualTo(choice.body());
         assertThat(get("/sign-in/elsewhere?state=unknown&code=4/0Ab").statusCode()).isEqualTo(404);
-        assertThat(get("/invite/ABCD-EFGH-JKLM-NPQR").statusCode()).isEqualTo(404);
+        // Where anyone may sign up, registering takes no code, and there's no chat to say anything about.
+        assertThat(get("/register").body()).contains("<title>Create your test.example account</title>", "Continue with Google")
+                .doesNotContain("Invite code", "comes with Chats", "first chat");
 
         String again = "href=\"" + page(mac) + "\">Try again</a>";
         Map<String, String> cancelled = start(mac, "google");
@@ -766,7 +772,7 @@ class TestOpenSignUp
 
         // An email can hold what HTML can't.
         google.picked.set("jane&o'hara@example.com");
-        assertThat(callBack(start(mac, "google")).body()).contains("As jane&amp;o&#39;hara@example.com. Shifting opens by itself").doesNotContain("jane&o'hara");
+        assertThat(callBack(start(mac, "google")).body()).contains("test.example is on, jane&amp;o&#39;hara@example.com").doesNotContain("jane&o'hara");
     }
 
     /** Moves the clock to the next minute or hour, so a test's counts all land in one. */
@@ -808,7 +814,7 @@ class TestOpenSignUp
     private String code(TestDevice device, String email)
     {
         SignedIn person = new SignedIn("google:" + email, email, Optional.empty());
-        return ((Devices.Code) devices.signIn(person, Devices.keyHash(device.keys.getPublic().getEncoded()), Optional.empty())).code();
+        return ((Devices.Code) devices.signIn(person, Devices.keyHash(device.keys.getPublic().getEncoded()))).code();
     }
 
     private String run(int status, String... arguments)

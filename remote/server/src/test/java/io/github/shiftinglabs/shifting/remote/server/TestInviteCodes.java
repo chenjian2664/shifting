@@ -70,9 +70,10 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Signing up with an invite code: whoever has one that still works gets in, and people there chat. */
+/** Registering with an invite code: whoever has one that still works gets an account, and people there chat. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "shifting.server.host=" + TestServerSocket.HOST,
+        "shifting.server.name=Shifting Harbor",
         "shifting.server.admin=" + TestServerSocket.ADMIN,
         "shifting.server.behind-proxy=true",
         "shifting.server.signup=code",
@@ -94,6 +95,9 @@ class TestInviteCodes
     private static final GitHubUser JANE_GITHUB = new GitHubUser(1002, "jane-example");
     private static final GitHubUser SAM_GITHUB = new GitHubUser(1003, "sam-example");
     private static final Pattern LINK = Pattern.compile("shifting://join\\?server=test\\.example&amp;invite=([A-Z2-9-]{19})");
+    /** What a browser says of a form one of this server's own pages sends. */
+    private static final ImmutableList<String> OURS = ImmutableList.of("Sec-Fetch-Site", "same-origin");
+    private static final String MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
     private static final Path DATA = folder();
 
     @LocalServerPort
@@ -132,57 +136,351 @@ class TestInviteCodes
     void aCodeMakesOneAccount()
             throws Exception
     {
-        List<String> links = links(2);
-        Optional<String> invited = Optional.of(open(links.getFirst()));
+        List<String> codes = codes(2);
+        // Two go off to sign in with the same code: it's whoever comes back first who has the account.
+        Browser jane = new Browser(JANE);
+        Browser sam = new Browser(SAM);
+        String janes = jane.leaves("google", codes.getFirst());
+        String sams = sam.leaves("google", codes.getFirst());
+        assertThat(jane.back("google", janes).headers().firstValue("Location")).hasValue("/register/github");
+        assertThat(sam.back("google", sams).body()).contains("This code was used already. Each code makes one account.", "Was it you? <a href=\"/sign-in\">Sign in</a>")
+                .doesNotContain(JANE);
+        assertThat(accounts.findAll()).extracting(AccountEntity::getEmail).containsExactly(JANE);
+        assertThat(run("codes")).contains(codes.getFirst() + "  used by jane@example.com ").contains(codes.getLast() + "  open");
 
-        // Someone new gets no further without a code, or with one nobody made.
-        assertThat(signIn(new TestDevice(), "google", JANE, Optional.empty())).isEmpty();
-        assertThat(signIn(new TestDevice(), "google", JANE, Optional.of("invite=ABCD-EFGH-JKLM-NPQR"))).isEmpty();
-        assertThat(signIn(new TestDevice(), "google", JANE, Optional.of("invite=nonsense"))).isEmpty();
+        // It's there before any device of hers, and then needs no code: the first one gets in, the next one asks it.
+        assertThat(devices.people().people()).singleElement().satisfies(person -> assertThat(person.devices()).isEmpty());
+        TestDevice first = new TestDevice().speaksChat();
+        Code signedIn = (Code) answer(first, "google:" + JANE, JANE);
+        assertThat(signedIn.nextDevice()).isFalse();
+        assertThat(first.connect(port).join(signedIn.code(), TestServerSocket.HOST).features()).containsExactly(ChatFrame.FEATURE);
+        assertThat(((Code) answer("github:9", JANE)).nextDevice()).isTrue();
+        assertThat(accounts.findByEmail(JANE).orElseThrow().getRootId()).isEqualTo(first.id.toString());
 
-        // Two sign in with the same code: it's whoever finishes first who has the account.
-        TestDevice jane = new TestDevice();
-        TestDevice sam = new TestDevice();
-        String janes = signIn(jane, "google", JANE, invited).orElseThrow();
-        String sams = signIn(sam, "google", SAM, invited).orElseThrow();
-        assertThat(jane.speaksChat().connect(port).join(janes, TestServerSocket.HOST).features()).containsExactly(ChatFrame.FEATURE);
-        sam.connect(port).joins(sams, TestServerSocket.HOST);
-        assertThat(sam.closeCode()).isEqualTo(4403);
-        assertThat(signIn(new TestDevice(), "google", SAM, invited)).isEmpty();
-        assertThat(run("codes")).contains(links.getFirst() + "  used by jane@example.com ").contains(links.getLast() + "  open");
-
-        // Whoever has an account needs no code, for their next Mac either.
-        assertThat(signIn(new TestDevice(), "github", JANE, Optional.empty())).isPresent();
+        // Whoever has no account gets no device in, by signing in alone.
+        assertThat(answer("google:" + SAM, SAM)).isEqualTo(NoCode.NO_INVITE_CODE);
+        HttpResponse<String> unknown = signedIn(new TestDevice(), "google", SAM);
+        assertThat(unknown.body()).contains("<title>No account yet</title>", "There’s none for sam@example.com. Did you register with the other one?")
+                .doesNotContain("shifting://");
 
         // The code says who used it, so it goes with their account.
         assertThat(run("remove", JANE)).startsWith("Removed");
-        assertThat(run("codes").lines()).containsExactly(links.getLast() + "  open");
+        assertThat(run("codes").lines()).containsExactly(codes.getLast() + "  open");
+        // A Mac that signed in just before that is too late.
+        Code late = (Code) registers(SAM, codes.getLast());
+        assertThat(run("remove", SAM)).startsWith("Removed");
+        TestDevice mac = new TestDevice().connect(port);
+        mac.joins(late.code(), TestServerSocket.HOST);
+        assertThat(mac.closeCode()).isEqualTo(4403);
+        assertThat(accounts.findAll()).isEmpty();
+    }
+
+    /** Someone registers and signs in at once on a Mac that never joins. */
+    private SignInAnswer registers(String email, String code)
+            throws Exception
+    {
+        Browser browser = new Browser(email);
+        browser.back("google", browser.leaves("google", code));
+        return answer("google:" + email, email);
+    }
+
+    @Test
+    void thePageToRegisterOnSaysWhatsWrongAtTheCode()
+            throws Exception
+    {
+        HttpResponse<String> page = get("/register");
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.body()).contains("<title>Create your Shifting Harbor account</title>", "Shifting <small>Harbor</small>", "<a href=\"/docs.html\">Docs</a>",
+                "<form class=\"form\" method=\"post\" action=\"/register\">", "From someone who’s here. Each code works once.", "href=\"https://example.com/Shifting.dmg\"",
+                "<a href=\"https://example.com/privacy.html\" target=\"_blank\">What we keep about you</a>", "Have an account?");
+        assertThat(page.body().indexOf("Continue with GitHub")).isLessThan(page.body().indexOf("Continue with Google"));
+        // It has no script, and its form leads here and to the two people sign in with, nowhere else.
+        assertThat(page.headers().map()).containsEntry("content-security-policy", ImmutableList.of("default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; "
+                        + "form-action 'self' https://github.com https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'"))
+                .containsEntry("cache-control", ImmutableList.of("no-store, no-transform")).doesNotContainKey("set-cookie");
+        // A code in the address shows nowhere: no link brings one.
+        assertThat(get("/register?code=ABCD-EFGH-JKLM-NPQR").body()).doesNotContain("ABCD-EFGH");
+
+        List<String> codes = codes(2);
+        Browser jane = new Browser(JANE);
+        assertThat(jane.sends("github", " ").body()).contains("No code yet?", "Ask someone who’s here already.", "Continue with GitHub").doesNotContain("aria-invalid=");
+        for (String wrong : ImmutableList.of("ABCD-EFGH-JKLM-NPQR", "ABCD", "\"><b>ABCD-EFGH-JKLM-NPQR")) {
+            HttpResponse<String> unknown = jane.sends("github", wrong);
+            assertThat(unknown.statusCode()).isEqualTo(200);
+            // What was typed stays to correct, as text whatever it holds.
+            assertThat(unknown.body()).contains("This code doesn’t work. Check it for typos, or ask for a new one.", "aria-invalid=\"true\"",
+                    "value=\"" + wrong.replace("\"", "&quot;").replace(">", "&gt;").replace("<", "&lt;") + "\"").doesNotContain("<b>ABCD");
+            assertThat(unknown.headers().firstValue("Set-Cookie")).isEmpty();
+        }
+
+        // People type it as they like.
+        jane.back("google", jane.leaves("google", " " + codes.getFirst().toLowerCase(Locale.ROOT).replace("-", " ") + " "));
+        assertThat(run("codes")).contains(codes.getFirst() + "  used by jane@example.com ");
+        // A used one is said before anyone signs in, and nobody learns whose account it made.
+        assertThat(new Browser(SAM).sends("google", codes.getFirst()).body()).contains("This code was used already.").doesNotContain(JANE, "doesn’t work");
+        assertThat(get("/invite/" + codes.getLast()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void onlyTheServersOwnPageRegistersSomeone()
+            throws Exception
+    {
+        String code = codes(1).getFirst();
+        // Another site fills in a code of its own, so the first friend of whoever goes on would be a stranger. Nothing of it shows, and nobody leaves for Google.
+        for (List<String> from : ImmutableList.of(ImmutableList.of("Sec-Fetch-Site", "cross-site"), ImmutableList.of("Sec-Fetch-Site", "same-site"),
+                ImmutableList.of("Sec-Fetch-Site", "none"), ImmutableList.of("Origin", "https://elsewhere.example"), ImmutableList.of("Origin", "null"),
+                ImmutableList.of("Referer", "https://test.example/register"))) {
+            HttpResponse<String> refused = post("/register", "with=google&code=" + code, from, Optional.empty());
+            assertThat(refused.statusCode()).isEqualTo(403);
+            assertThat(refused.body()).contains("That didn’t come from this page. Type your code here.").doesNotContain(code);
+            assertThat(refused.headers().map()).doesNotContainKeys("set-cookie", "location");
+        }
+        // A browser that doesn't say so names the site the form is from.
+        assertThat(post("/register", "with=google&code=" + code, ImmutableList.of("Origin", "https://test.example"), Optional.empty()).statusCode()).isEqualTo(303);
+        assertThat(post("/register", "with=elsewhere&code=" + code, OURS, Optional.empty()).statusCode()).isEqualTo(403);
+        // Nor does another site start a sign-in in the background of someone's browser, which would use up their network's.
+        for (String path : ImmutableList.of("/sign-in?with=google", "/sign-in/name?for=" + "k".repeat(43))) {
+            HttpRequest started = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Sec-Fetch-Site", "cross-site").build();
+            assertThat(TestDevice.CLIENT.send(started, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(400);
+        }
+        assertThat(post("/register", "with=google&key=short&code=" + code, OURS, Optional.empty()).statusCode()).isEqualTo(403);
+        assertThat(get("/register?key=short").statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void whoeverBeganToRegisterFinishesInTheirBrowser()
+            throws Exception
+    {
+        String code = codes(1).getFirst();
+        Browser stranger = new Browser(SAM);
+        HttpResponse<String> away = stranger.sends("github", code);
+        assertThat(away.headers().firstValue("Set-Cookie").orElseThrow().split("; ")).contains("Path=/", "Max-Age=600", "Secure", "HttpOnly", "SameSite=Lax")
+                .anySatisfy(part -> assertThat(part).matches("__Host-register=[A-Za-z0-9_-]{43}"));
+        assertThat(away.headers().firstValue("Location").orElseThrow()).startsWith("https://github.com/login/oauth/authorize?").doesNotContain(code);
+
+        // They send someone the way back, who would sit in their account then: neither without the cookie, nor with one of their own.
+        google.picked.set(SAM);
+        assertThat(get("/sign-in/github?code=4/0Ab&state=" + state(away)).body()).contains("This sign-in has ended");
+        String again = stranger.leaves("github", code);
+        Browser other = new Browser(JANE);
+        other.leaves("github", code);
+        assertThat(other.back("github", again).statusCode()).isEqualTo(400);
+        assertThat(accounts.findAll()).isEmpty();
+        // Each way back works once, and it's over after a try in the wrong browser.
+        assertThat(stranger.back("github", again).statusCode()).isEqualTo(400);
+
+        String mine = stranger.leaves("github", code);
+        assertThat(stranger.cancels("github", mine).body()).contains("<title>No account was made</title>", "href=\"/register\">Try again</a>");
+        assertThat(stranger.back("github", stranger.leaves("github", code)).headers().firstValue("Location")).hasValue("/register/done");
+        assertThat(stranger.page("/register/done").body()).contains("<title>Your account is ready, sam@example.com</title>");
+        // Elsewhere the page says nothing about whose account it was.
+        assertThat(get("/register/done").body()).contains("<title>Get Shifting, the app for your Mac</title>").doesNotContain("sam@example.com");
+        assertThat(get("/register/github").headers().firstValue("Location")).hasValue("/register/done");
+    }
+
+    @Test
+    void theWayGoesOnToTheAppAndToAMac()
+            throws Exception
+    {
+        List<String> codes = codes(3);
+        google.onGitHub.set(JANE_GITHUB);
+        Browser jane = new Browser(JANE);
+        assertThat(jane.back("github", jane.leaves("github", codes.get(0))).headers().firstValue("Location")).hasValue("/register/done");
+        assertThat(jane.page("/register/done").body()).contains("<title>Your account is ready, jane-example</title>", "Now get Shifting, the app for your Mac.",
+                "href=\"https://example.com/Shifting.dmg\"", "<strong>Turn on Shifting Harbor?</strong>", "href=\"shifting://sign-in?server=test.example\"", "You’re jane-example.");
+        // An iPhone can't run Shifting for Mac, so there it's about getting to one.
+        HttpResponse<String> phone = open("/register/done", "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)", Optional.of(jane.cookie));
+        assertThat(phone.body()).contains("Your account is ready, jane-example", "Shifting runs on a Mac. Open this address there", "value=\"test.example\"", "Send it to your Mac")
+                .doesNotContain("Shifting.dmg", "shifting://");
+        assertThat(phone.headers().firstValue("Content-Security-Policy").orElseThrow()).contains("; script-src 'sha256-").doesNotContain("script-src 'unsafe-inline'");
+
+        // Whoever has an account keeps it, and their code.
+        assertThat(jane.back("github", jane.leaves("github", codes.get(1))).headers().firstValue("Location")).hasValue("/register/done");
+        assertThat(jane.page("/register/done").body()).contains("<title>You have an account already, jane-example</title>",
+                "Your code wasn’t used. Get Shifting and turn on Shifting Harbor.");
+        assertThat(run("codes")).contains(codes.get(1) + "  open");
+        // So does whoever only signs in on the website.
+        assertThat(jane.page("/sign-in").body()).contains("<title>Sign in to Shifting Harbor</title>", "href=\"/sign-in?with=github\"", "href=\"/register\">Create account</a>");
+        assertThat(jane.back("github", state(get("/sign-in?with=github"))).body())
+                .contains("You have an account already, jane-example", "Get Shifting and turn on Shifting Harbor.").doesNotContain("Your code", "shifting://join");
+        assertThat(run("suspend", JANE)).isNotBlank();
+        assertThat(jane.back("github", jane.leaves("github", codes.get(1))).body()).contains("This account is blocked");
+    }
+
+    @Test
+    void whoCameFromShiftingIsBackInIt()
+            throws Exception
+    {
+        String code = codes(1).getFirst();
+        google.onGitHub.set(JANE_GITHUB);
+        TestDevice mac = new TestDevice().speaksChat();
+        String key = Devices.keyHash(mac.keys.getPublic().getEncoded());
+        assertThat(get("/sign-in?key=" + key).body()).contains("href=\"/register?key=" + key + "\">Create account</a>");
+        assertThat(get("/register?key=" + key).body()).contains("<input type=\"hidden\" name=\"key\" value=\"" + key + "\">", "You have it already.")
+                .doesNotContain("Shifting.dmg");
+
+        Browser jane = new Browser(JANE);
+        jane.back("github", state(jane.sends("github", code, key)));
+        HttpResponse<String> done = jane.page("/register/done");
+        assertThat(done.body()).contains("<title>Shifting Harbor is on, jane-example</title>", "Shifting opens by itself.", "Then you can close this tab.")
+                // Its link is for this Mac alone, so there's nothing to copy and hand on.
+                .doesNotContain("href=\"shifting:");
+        Matcher link = LINK.matcher(done.body());
+        assertThat(link.find()).isTrue();
+        TestDevice thief = new TestDevice().connect(port);
+        thief.joins(link.group(1), TestServerSocket.HOST);
+        assertThat(thief.closeCode()).isEqualTo(4403);
+        mac.connect(port).join(link.group(1), TestServerSocket.HOST);
+        // The page makes another code each time, so it opens as often as anyone may sign in.
+        HttpRequest again = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/register/done")).header("Cookie", jane.cookie)
+                .header("X-Forwarded-For", "203.0.113.9").build();
+        for (int index = 0; index < Limits.SIGN_INS_AN_HOUR; index++) {
+            assertThat(TestDevice.CLIENT.send(again, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
+        }
+        assertThat(TestDevice.CLIENT.send(again, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(429);
+        // The next one has to be let in by this one.
+        assertThat(signedIn(new TestDevice(), "github", JANE).body()).contains("<title>You’re signed in, jane-example</title>", "Shifting opens by itself to finish.");
+    }
+
+    @Test
+    void whoRegistersMeetsWhoeverGaveThemTheCodeAtOnce()
+            throws Exception
+    {
+        TestDevice admin = admin();
+        turnsChatOn(admin);
+        String code = made(admin, 1).getFirst();
+        google.onGitHub.set(JANE_GITHUB);
+        Browser jane = new Browser(JANE);
+        jane.back("github", jane.leaves("github", code));
+
+        // No Mac of hers has been here yet, and they're friends.
+        ChatFrame.Conversation told = admin.talk(ChatFrame.Conversation.class, heard -> heard.unread() == 1);
+        assertThat(told.status()).isEqualTo(ChatFrame.Conversation.Status.OPEN);
+        assertThat(admin.talk(ChatFrame.Messages.class, heard -> heard.conversation().equals(told.id())).messages()).singleElement().satisfies(message -> {
+            assertThat(message.event()).hasValue(ChatFrame.Message.Event.JOINED);
+            assertThat(message.from()).isEqualTo(JANE_GITHUB);
+            assertThat(message.text()).isEqualTo("admin-example");
+        });
+        People people = admin.people(heard -> heard.codes().orElseThrow().used() == 1);
+        assertThat(people.codes().orElseThrow().newest()).singleElement().satisfies(used -> {
+            assertThat(used.usedBy()).hasValue(JANE);
+            assertThat(used.friend()).hasValue(JANE_GITHUB);
+        });
+        assertThat(people.people()).filteredOn(person -> person.email().equals(JANE)).singleElement().satisfies(person -> {
+            assertThat(person.github()).hasValue(JANE_GITHUB);
+            assertThat(person.devices()).isEmpty();
+        });
+
+        // Her first Mac finds the chat there.
+        TestDevice mac = new TestDevice().speaksChat();
+        mac.connect(port).join(((Code) answer(mac, "github:1002", JANE)).code(), TestServerSocket.HOST);
+        assertThat(mac.chat(heard -> true).friends()).singleElement().satisfies(friend -> assertThat(friend.github()).isEqualTo(ADMIN_GITHUB));
+        // It's once: whoever ends it isn't brought back by turning chat on again.
+        mac.send(new Chat(new ChatFrame.Unfriend(ADMIN_GITHUB.id())));
+        mac.chat(state -> state.friends().isEmpty());
+        turnsChatOn(mac);
+        turnsChatOn(admin);
+        assertThat(chats.state(accountId(JANE)).orElseThrow().friends()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM chat_message", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void whoRegistersWithGoogleSaysWhoTheyAreOnGitHub()
+            throws Exception
+    {
+        TestDevice admin = admin();
+        turnsChatOn(admin);
+        List<String> made = made(admin, 2);
+        Browser sam = new Browser(SAM);
+        assertThat(sam.back("google", sam.leaves("google", made.get(0))).headers().firstValue("Location")).hasValue("/register/github");
+        HttpResponse<String> asks = sam.page("/register/github");
+        assertThat(asks.body()).contains("Who are you on GitHub?", "action=\"/register/github\"", "<a href=\"/register/done\">Not now</a>");
+        // A browser follows the form to GitHub only where the page says so.
+        assertThat(asks.headers().firstValue("Content-Security-Policy").orElseThrow()).contains("form-action 'self' https://github.com;");
+
+        // Somebody here has that name already, so it can't be Sam's.
+        google.onGitHub.set(ADMIN_GITHUB);
+        HttpResponse<String> away = sam.sends("/register/github");
+        assertThat(away.headers().firstValue("Location").orElseThrow()).startsWith("https://github.com/login/oauth/authorize?client_id=github-client&").contains("scope=&");
+        assertThat(sam.back("github", state(away)).body()).contains("admin-example has an account here already.", "Try another GitHub account");
+        // Nor does another browser say it for them, or another site.
+        google.onGitHub.set(SAM_GITHUB);
+        assertThat(new Browser(SAM).back("github", state(sam.sends("/register/github"))).statusCode()).isEqualTo(400);
+        assertThat(post("/register/github", "", ImmutableList.of("Sec-Fetch-Site", "cross-site"), Optional.of(sam.cookie)).headers().firstValue("Location"))
+                .hasValue("/register/done");
+        assertThat(accounts.findByEmail(SAM).orElseThrow().getGitHub()).isEmpty();
+
+        assertThat(sam.back("github", state(sam.sends("/register/github"))).headers().firstValue("Location")).hasValue("/register/done");
+        assertThat(sam.page("/register/done").body()).contains("Your account is ready, sam-example");
+        admin.chat(state -> state.friends().stream().anyMatch(friend -> friend.github().equals(SAM_GITHUB)));
+
+        // Both sign-ins open the account from now on, whichever the first Mac came with.
+        TestDevice mac = new TestDevice();
+        mac.connect(port).join(((Code) answer(mac, "github:1003", "sam@new.example")).code(), TestServerSocket.HOST);
+        assertThat(((Code) answer("google:" + SAM, SAM)).who()).isEqualTo("sam-example");
+        assertThat(accounts.findAll()).hasSize(2);
+
+        // Whoever has had an account for a while says it on their Mac: signing in alone names nobody.
+        joined("google", JANE, made.get(1));
+        Browser jane = new Browser(JANE);
+        assertThat(jane.back("google", jane.leaves("google", codes(1).getFirst())).headers().firstValue("Location")).hasValue("/register/done");
+        assertThat(jane.back("github", state(jane.sends("/register/github"))).statusCode()).isEqualTo(400);
+        assertThat(accounts.findByEmail(JANE).orElseThrow().getGitHub()).isEmpty();
+    }
+
+    @Test
+    void anAccountKnownByItsEmailAloneOpensOnlyWithWhatItsFirstMacCameWith()
+            throws Exception
+    {
+        google.onGitHub.set(JANE_GITHUB);
+        Browser jane = new Browser(JANE);
+        jane.back("github", jane.leaves("github", codes(1).getFirst()));
+        TestDevice mac = new TestDevice();
+        mac.connect(port).join(((Code) answer(mac, "google:7", JANE)).code(), TestServerSocket.HOST);
+        assertThat(answer("google:7", SAM)).isInstanceOf(Code.class);
+        assertThat(answer("github:1002", "jane@new.example")).isEqualTo(NoCode.NO_INVITE_CODE);
+    }
+
+    @Test
+    void codesArentGuessed()
+            throws Exception
+    {
+        ImmutableList<String> from = ImmutableList.<String>builder().addAll(OURS).add("X-Forwarded-For", "10.0.0.1, 203.0.113.7").build();
+        for (int index = 0; index < Limits.SIGN_INS_AN_HOUR; index++) {
+            assertThat(post("/register", "with=google&code=ABCD-EFGH-JKLM-NPQR", from, Optional.empty()).statusCode()).isEqualTo(200);
+        }
+        // Not even one that works gets anyone in then.
+        HttpResponse<String> refused = post("/register", "with=google&code=" + codes(1).getFirst(), from, Optional.empty());
+        assertThat(refused.statusCode()).isEqualTo(429);
+        assertThat(refused.body()).contains("Too many tries from your network", "Try again in an hour.").doesNotContain("name=\"code\"");
+        clock.advance(Duration.ofHours(1));
+        assertThat(post("/register", "with=google&code=" + codes(1).getFirst(), from, Optional.empty()).statusCode()).isEqualTo(303);
     }
 
     @Test
     void whoSignsInWithGitHubChatsByTheirNameThere()
             throws Exception
     {
-        List<String> links = links(3);
+        List<String> codes = codes(3);
         GitHubUser user = new GitHubUser(1002, "jane-example");
         google.onGitHub.set(user);
-        TestDevice jane = joined("github", JANE, links.get(0));
+        TestDevice jane = joined("github", JANE, codes.get(0));
         assertThat(accounts.findByEmail(JANE).orElseThrow().getGitHub()).hasValue(user);
         assertThat(jane.chat(state -> true).friends()).isEmpty();
         // Before anything connects, Shifting shows who the person will be.
         TestDevice next = new TestDevice();
-        Invitation invitation = (Invitation) next.connect(port).check(signIn(next, "github", JANE, Optional.empty()).orElseThrow());
+        Invitation invitation = (Invitation) next.connect(port).check(signIn(next, "github", JANE));
         assertThat(invitation.github()).hasValue(user);
 
         // Google doesn't say who someone is on GitHub; an admin may.
-        TestDevice sam = joined("google", SAM, links.get(1));
+        TestDevice sam = joined("google", SAM, codes.get(1));
         assertThat(sam.pollChat(300)).isNull();
         GitHubUser named = new GitHubUser(1003, "sam-example");
         assertThat(devices.setGitHub(SAM, named)).isTrue();
 
         // An admin may be wrong, so that doesn't let the GitHub user into the account: they're new here, and nameless, as one person has each.
         google.onGitHub.set(named);
-        joined("github", "other@example.com", links.get(2));
+        joined("github", "other@example.com", codes.get(2));
         assertThat(accounts.findByEmail("other@example.com").orElseThrow().getGitHub()).isEmpty();
         assertThat(jane.pollChat(300)).isNull();
     }
@@ -192,14 +490,14 @@ class TestInviteCodes
             throws Exception
     {
         google.onGitHub.set(new GitHubUser(1002, "jane-example"));
-        TestDevice jane = joined("github", JANE, links(1).getFirst());
+        TestDevice jane = joined("github", JANE, codes(1).getFirst());
         String accountId = accounts.findByEmail(JANE).orElseThrow().getId();
 
-        // Their next Mac takes no invite code, and asks the first one. Their old name on GitHub may be someone else's by now.
+        // Their next Mac asks the first one. Their old name on GitHub may be someone else's by now.
         GitHubUser renamed = new GitHubUser(1002, "jane-renamed");
         google.onGitHub.set(renamed);
         TestDevice next = new TestDevice();
-        String code = signIn(next, "github", "Jane@New.example", Optional.empty()).orElseThrow();
+        String code = signIn(next, "github", "Jane@New.example");
         Invitation invitation = (Invitation) new TestDevice().connect(port).check(code);
         assertThat(invitation.email()).isEqualTo("jane@new.example");
         assertThat(invitation.nextDevice()).isTrue();
@@ -210,7 +508,7 @@ class TestInviteCodes
         assertThat(accounts.findById(accountId).orElseThrow().getGitHub()).hasValue(renamed);
 
         // A Mac that still waits goes along when the email changes once more, and so does the invite code they used.
-        assertThat(signIn(new TestDevice(), "github", "jane@newer.example", Optional.empty())).isPresent();
+        assertThat(answer("github:1002", "jane@newer.example")).isInstanceOf(Code.class);
         assertThat(run("codes")).contains("  used by jane@newer.example ");
         jane.send(jane.approve(next, TestDevice.name("jane@new.example"), jane.id, System.currentTimeMillis()));
         assertThat(next.next()).isInstanceOf(Welcome.class);
@@ -228,7 +526,7 @@ class TestInviteCodes
             throws Exception
     {
         google.onGitHub.set(new GitHubUser(1002, "jane-example"));
-        TestDevice jane = joined("github", JANE, links(1).getFirst());
+        TestDevice jane = joined("github", JANE, codes(1).getFirst());
 
         // Whoever signs in with the email alone is no one yet, once theirs is another.
         TestDevice other = asking("google:7", JANE);
@@ -269,85 +567,12 @@ class TestInviteCodes
         asks.asks(TestServerSocket.ADMIN, code, TestServerSocket.HOST);
         assertThat(((Request) asks.next()).state()).isEqualTo(Request.State.WAITING);
 
-        List<String> links = links(2);
+        List<String> codes = codes(2);
         google.onGitHub.set(new GitHubUser(1002, "jane-example"));
-        joined("github", JANE, links.getFirst());
-        joined("google", SAM, links.getLast());
+        joined("github", JANE, codes.getFirst());
+        joined("google", SAM, codes.getLast());
         assertThat(answer("github:1002", SAM)).isInstanceOf(Code.class);
         assertThat(accounts.findAll()).extracting(AccountEntity::getEmail).containsExactlyInAnyOrder(TestServerSocket.ADMIN, JANE, SAM);
-    }
-
-    @Test
-    void aLinkLeavesItsCodeInTheBrowser()
-            throws Exception
-    {
-        String path = URI.create(links(1).getFirst()).getPath();
-        String code = path.substring("/invite/".length());
-        HttpResponse<String> link = get(path, Optional.empty());
-        assertThat(link.statusCode()).isEqualTo(200);
-        assertThat(link.headers().firstValue("Set-Cookie").orElseThrow().split("; "))
-                .contains("invite=" + code, "Path=/sign-in", "Secure", "HttpOnly", "SameSite=Lax");
-        assertThat(link.headers().firstValue("Cache-Control")).hasValue("no-store, no-transform");
-        assertThat(link.body()).contains("<title>You’re invited to test.example</title>", "href=\"https://example.com/Shifting.dmg\"",
-                "Open your invite in it", "href=\"shifting://sign-in?server=test.example\"", "This browser keeps your code", ">" + code + "<").doesNotContain("Send the link to your Mac");
-        // An iPhone can't run Shifting for Mac, so there it's about getting the invite to one.
-        HttpResponse<String> phone = open(path, "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15");
-        assertThat(phone.body()).contains("Send the link to your Mac", ">" + code + "<").doesNotContain("Shifting.dmg", "shifting://");
-
-        // The sign-in page then says the code is ready, for as long as it makes an account.
-        String choose = "/sign-in?key=" + Devices.keyHash(new TestDevice().keys.getPublic().getEncoded());
-        Optional<String> kept = Optional.of("invite=" + code);
-        assertThat(get(choose, kept).body()).contains("Your invite code is ready:", ">" + code + "<", "<p>Either one makes your account.</p>", "by your GitHub username in Chat",
-                "<a href=\"https://example.com/privacy.html\" target=\"_blank\">What we keep about you</a>");
-        assertThat(get(choose, Optional.empty()).body()).contains("New here? Either one makes your account, with an invite code.").doesNotContain("is ready");
-        // One pasted into Shifting comes with the page's address, and stays in the browser from there.
-        HttpResponse<String> pasted = get(choose + "&invite=" + code, Optional.empty());
-        assertThat(pasted.body()).contains("Your invite code is ready:", ">" + code + "<");
-        assertThat(pasted.headers().firstValue("Set-Cookie").orElseThrow()).startsWith("invite=" + code + ";");
-        joined("google", JANE, "https://test.example" + path);
-        assertThat(get(choose, kept).body()).doesNotContain("is ready");
-        HttpResponse<String> used = get(path, Optional.empty());
-        assertThat(used.body()).contains("This invite was used already", "href=\"shifting://sign-in?server=test.example\"");
-        assertThat(used.headers().firstValue("Set-Cookie")).isEmpty();
-
-        // One nobody made, one cut short, and one that would write a header of its own.
-        for (String wrong : ImmutableList.of("/invite/ABCD-EFGH-JKLM-NPQR", "/invite/ABCD")) {
-            HttpResponse<String> unknown = get(wrong, Optional.empty());
-            assertThat(unknown.statusCode()).isEqualTo(404);
-            assertThat(unknown.body()).contains("This invite doesn’t work");
-            assertThat(unknown.headers().firstValue("Set-Cookie")).isEmpty();
-        }
-        assertThat(get("/invite/ABCD-EFGH-JKLM-NPQR%0d%0aX:y", Optional.empty()).statusCode()).isGreaterThanOrEqualTo(400);
-    }
-
-    @Test
-    void whoeverComesWithoutALinkTypesTheCode()
-            throws Exception
-    {
-        String link = links(1).getFirst();
-        String code = link.substring(link.lastIndexOf('/') + 1);
-        TestDevice jane = new TestDevice();
-        google.picked.set(JANE);
-        HttpResponse<String> asked = signedIn(jane, "google", Optional.empty());
-        assertThat(asked.body()).contains("<title>Enter your invite code</title>", "jane@example.com is new here.").doesNotContain("doesn’t work", "shifting://");
-        Matcher state = Pattern.compile("name=\"state\" value=\"([A-Za-z0-9_-]{43})\"").matcher(asked.body());
-        assertThat(state.find()).isTrue();
-
-        // What was typed stays to correct, as text whatever it holds, and the person needn't sign in again.
-        HttpResponse<String> wrong = type(state.group(1), "\"><b>ABCD-EFGH-JKLM-NPQR");
-        assertThat(wrong.body()).contains("This code doesn’t work.", "aria-invalid=\"true\"", "value=\"&quot;&gt;&lt;b&gt;ABCD-EFGH-JKLM-NPQR\"", state.group(1))
-                .doesNotContain("<b>ABCD");
-        assertThat(type("unknown", code).statusCode()).isEqualTo(400);
-
-        // People type it as they like.
-        HttpResponse<String> right = type(state.group(1), " " + code.toLowerCase(Locale.ROOT).replace("-", " ") + " ");
-        assertThat(right.body()).contains("As jane@example.com.");
-        Matcher made = LINK.matcher(right.body());
-        assertThat(made.find()).isTrue();
-        assertThat(type(state.group(1), code).body()).contains("This sign-in has ended");
-        jane.speaksChat().connect(port).join(made.group(1), TestServerSocket.HOST);
-        assertThat(run("codes")).contains(link + "  used by jane@example.com ");
-        assertThat(get("/sign-in/code", Optional.empty()).body()).contains("This sign-in has ended");
     }
 
     @Test
@@ -366,10 +591,10 @@ class TestInviteCodes
         assertThat(copied.newest()).extracting(People.Code::code).containsExactlyElementsOf(made.stream().map(People.Code::code).collect(toImmutableList()));
         admin.send(new InviteCodes(InviteCodes.Action.DELETE, OptionalInt.empty(), Optional.of(made.getFirst().code())));
         codes(admin, codes -> codes.left() == 2);
-        assertThat(get("/invite/" + made.getFirst().code(), Optional.empty()).statusCode()).isEqualTo(404);
+        assertThat(new Browser(JANE).sends("google", made.getFirst().code()).body()).contains("This code doesn’t work.");
 
         // Who used one shows after those left, and it can't be deleted any more.
-        TestDevice jane = joined("google", JANE, "https://test.example/invite/" + made.get(1).code());
+        TestDevice jane = joined("google", JANE, made.get(1).code());
         People.Codes used = codes(admin, codes -> codes.used() == 1);
         assertThat(used.newest()).extracting(People.Code::code).containsExactly(made.get(2).code(), made.get(1).code());
         assertThat(used.newest().getLast()).satisfies(code -> {
@@ -386,87 +611,18 @@ class TestInviteCodes
     }
 
     @Test
-    void aLinkNamesItsAdminWhileItsCodeWorks()
-            throws Exception
-    {
-        TestDevice admin = admin();
-        List<String> made = made(admin, 3);
-        String link = "/invite/" + made.getFirst();
-        // They have no chat yet, so there's nobody to meet.
-        assertThat(get(link, Optional.empty()).body()).contains("<title>You’re invited to test.example</title>").doesNotContain("admin-example");
-        turnsChatOn(admin);
-        assertThat(get(link, Optional.empty()).body())
-                .contains("<title>admin-example invited you to chat</title>", "<span class=\"face\">AE</span>", "Shifting is a Mac app", "This browser keeps your code")
-                .doesNotContain("You’re invited to", "href=\"http://", "src=");
-        assertThat(open(link, "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)").body())
-                .contains("<title>admin-example invited you to chat</title>", "Send the link to your Mac", ">" + made.getFirst() + "<");
-
-        // Nobody learns who runs this from a code that makes no account, nor from one nobody in chat made.
-        joined("google", JANE, "https://test.example" + link);
-        admin.send(new InviteCodes(InviteCodes.Action.DELETE, OptionalInt.empty(), Optional.of(made.getLast())));
-        codes(admin, codes -> codes.left() == 1);
-        for (String nobodys : ImmutableList.of(link, "/invite/" + made.getLast(), "/invite/ABCD-EFGH-JKLM-NPQR", "/invite/ABCD", URI.create(links(1).getFirst()).getPath())) {
-            assertThat(get(nobodys, Optional.empty()).body()).doesNotContain("admin-example", "invited you to chat");
-        }
-
-        // Gone, their codes still work, without a name.
-        assertThat(devices.setAdmin(JANE, true)).isTrue();
-        assertThat(run("remove", TestServerSocket.ADMIN)).startsWith("Removed");
-        assertThat(get("/invite/" + made.get(1), Optional.empty()).body()).contains("<title>You’re invited to test.example</title>", ">" + made.get(1) + "<");
-    }
-
-    @Test
-    void whoeverComesWithACodeMeetsItsAdminInChat()
-            throws Exception
-    {
-        TestDevice admin = admin();
-        turnsChatOn(admin);
-        String code = made(admin, 1).getFirst();
-        google.onGitHub.set(JANE_GITHUB);
-        TestDevice jane = joined("github", JANE, "https://test.example/invite/" + code);
-        assertThat(jane.account(heard -> true).invitedBy()).hasValue(ADMIN_GITHUB);
-        assertThat(codes(admin, codes -> codes.used() == 1).newest()).singleElement().satisfies(used -> {
-            assertThat(used.madeBy()).hasValue(TestServerSocket.ADMIN);
-            assertThat(used.friend()).isEmpty();
-        });
-
-        jane.send(new Chat(new ChatFrame.CatchUp(ImmutableList.of())));
-        ChatFrame.Conversation told = admin.talk(ChatFrame.Conversation.class, heard -> heard.unread() == 1);
-        assertThat(told.status()).isEqualTo(ChatFrame.Conversation.Status.OPEN);
-        ChatFrame.Messages line = admin.talk(ChatFrame.Messages.class, heard -> heard.conversation().equals(told.id()));
-        assertThat(line.messages()).singleElement().satisfies(message -> {
-            assertThat(message.event()).hasValue(ChatFrame.Message.Event.JOINED);
-            assertThat(message.from()).isEqualTo(JANE_GITHUB);
-            assertThat(message.text()).isEqualTo("admin-example");
-        });
-        assertThat(jane.talk(ChatFrame.Conversation.class, heard -> heard.id().equals(told.id())).unread()).isZero();
-        admin.chat(state -> state.friends().stream().anyMatch(friend -> friend.github().equals(JANE_GITHUB)));
-        jane.chat(state -> state.friends().stream().anyMatch(friend -> friend.github().equals(ADMIN_GITHUB)));
-        assertThat(codes(admin, codes -> codes.newest().getFirst().friend().isPresent()).newest().getFirst().friend()).hasValue(JANE_GITHUB);
-        assertThat(jane.account(heard -> heard.invitedBy().isEmpty()).email()).isEqualTo(JANE);
-
-        // It's once: whoever ends it isn't brought back by turning chat on again.
-        jane.send(new Chat(new ChatFrame.Unfriend(ADMIN_GITHUB.id())));
-        jane.chat(state -> state.friends().isEmpty());
-        turnsChatOn(jane);
-        turnsChatOn(admin);
-        assertThat(chats.state(accountId(JANE)).orElseThrow().friends()).isEmpty();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM chat_message", Integer.class)).isEqualTo(1);
-    }
-
-    @Test
     void theyMeetWhoeverTurnsChatOnLast()
             throws Exception
     {
         TestDevice admin = admin();
         List<String> made = made(admin, 3);
         google.onGitHub.set(JANE_GITHUB);
-        joined("github", JANE, "https://test.example/invite/" + made.get(0));
+        joined("github", JANE, made.get(0));
         google.onGitHub.set(null);
-        joined("google", SAM, "https://test.example/invite/" + made.get(1));
+        joined("google", SAM, made.get(1));
         String adminId = accountId(TestServerSocket.ADMIN);
         String janeId = accountId(JANE);
-        assertThat(chats.meet(janeId)).isEqualTo(onlyTheirMemo(janeId));
+        assertThat(chats.state(janeId).orElseThrow().friends()).isEmpty();
         assertThat(devices.account(janeId).orElseThrow().invitedBy()).isEmpty();
         // Nobody is on GitHub here before an admin or GitHub says who they are.
         assertThat(chats.meet(accountId(SAM))).isEqualTo(Chats.Handled.nothing());
@@ -476,7 +632,7 @@ class TestInviteCodes
         assertThat(met.alerts()).singleElement().satisfies(alert -> {
             assertThat(alert.accountId()).isEqualTo(adminId);
             assertThat(alert.from()).isEqualTo("jane-example");
-            assertThat(alert.text()).hasValue("Joined with your invite");
+            assertThat(alert.text()).hasValue("Joined with your code");
         });
         assertThat(chats.meet(adminId)).isEqualTo(Chats.Handled.nothing());
 
@@ -494,28 +650,23 @@ class TestInviteCodes
     void nobodyMeetsWhoTheyBlockedNorWhoIsSuspended()
             throws Exception
     {
-        TestDevice admin = admin();
-        turnsChatOn(admin);
-        List<String> made = made(admin, 2);
+        List<String> made = made(admin(), 2);
         String adminId = accountId(TestServerSocket.ADMIN);
         google.onGitHub.set(JANE_GITHUB);
-        joined("github", JANE, "https://test.example/invite/" + made.get(0));
+        joined("github", JANE, made.get(0));
         google.onGitHub.set(SAM_GITHUB);
-        joined("github", SAM, "https://test.example/invite/" + made.get(1));
+        joined("github", SAM, made.get(1));
 
-        // Someone found before they turned chat on, and blocked.
-        chats.handle(accountId(JANE), new ChatFrame.Settings(chats.state(accountId(JANE)).orElseThrow().privacy(), chats.state(accountId(JANE)).orElseThrow().notifications()));
+        // An admin who has no chat yet finds someone, and blocks them.
         chats.handle(adminId, new ChatFrame.Find("jane-example"));
         chats.handle(adminId, new ChatFrame.Block(JANE_GITHUB.id()));
         assertThat(chats.state(adminId).orElseThrow().blocked()).hasSize(1);
-        assertThat(chats.meet(accountId(JANE)).tells()).isEmpty();
+        assertThat(devices.suspend(SAM)).isTrue();
+        assertThat(chats.meet(adminId)).isEqualTo(onlyTheirMemo(adminId));
         assertThat(chats.state(accountId(JANE)).orElseThrow().friends()).isEmpty();
         // Taken off the blocked, they're still two people who never met.
         chats.handle(adminId, new ChatFrame.Unblock(JANE_GITHUB.id()));
         assertThat(chats.meet(accountId(JANE))).isEqualTo(Chats.Handled.nothing());
-
-        assertThat(devices.suspend(SAM)).isTrue();
-        assertThat(chats.meet(accountId(SAM))).isEqualTo(onlyTheirMemo(accountId(SAM)));
         assertThat(devices.unsuspend(SAM)).isTrue();
         assertThat(chats.meet(accountId(SAM)).changed()).hasSize(2);
     }
@@ -532,20 +683,20 @@ class TestInviteCodes
     {
         TestDevice admin = admin();
         turnsChatOn(admin);
-        TestDevice sam = joined("google", SAM, "https://test.example/invite/" + made(admin, 1).getFirst());
+        TestDevice sam = joined("google", SAM, made(admin, 1).getFirst());
         assertThat(sam.account(heard -> true)).satisfies(account -> {
             assertThat(account.connectsGitHub()).isTrue();
             assertThat(account.invitedBy()).hasValue(ADMIN_GITHUB);
         });
 
         // GitHub is asked for nothing but what anyone can see there.
-        HttpResponse<String> away = get("/sign-in/name?for=" + Devices.keyHash(SECRET.getBytes(UTF_8)), Optional.empty());
+        HttpResponse<String> away = get("/sign-in/name?for=" + Devices.keyHash(SECRET.getBytes(UTF_8)));
         assertThat(away.statusCode()).isEqualTo(302);
         assertThat(away.headers().firstValue("Location").orElseThrow()).startsWith("https://github.com/login/oauth/authorize?client_id=github-client&")
                 .contains("scope=&", "code_challenge=", "redirect_uri=https://test.example/sign-in/github&");
         google.onGitHub.set(SAM_GITHUB);
         HttpResponse<String> named = named(SECRET);
-        assertThat(named.body()).contains("<title>GitHub is connected</title>", "You’re sam-example in Chat. Shifting opens by itself and turns it on.")
+        assertThat(named.body()).contains("<title>GitHub is connected</title>", "You’re sam-example in Chats. Shifting opens by itself.")
                 // Its link is for this Mac alone, so there's nothing to copy and hand on.
                 .doesNotContain("href=\"shifting:");
 
@@ -568,11 +719,11 @@ class TestInviteCodes
     void nobodyGetsAGitHubNameThatIsntTheirs()
             throws Exception
     {
-        List<String> links = links(3);
+        List<String> codes = codes(3);
         google.onGitHub.set(JANE_GITHUB);
-        TestDevice jane = joined("github", JANE, links.get(0));
-        TestDevice sam = joined("google", SAM, links.get(1));
-        TestDevice other = joined("google", "other@example.com", links.get(2));
+        TestDevice jane = joined("github", JANE, codes.get(0));
+        TestDevice sam = joined("google", SAM, codes.get(1));
+        TestDevice other = joined("google", "other@example.com", codes.get(2));
 
         // Jane has a name here already, so it can't be Sam's.
         HttpResponse<String> hers = named(SECRET);
@@ -589,7 +740,7 @@ class TestInviteCodes
         }
         // Nor does it sign anyone in, and a sign-in's code names nobody.
         assertThat(new TestDevice().connect(port).check(code)).isNull();
-        assertThat(connects(sam, signIn(new TestDevice(), "google", SAM, Optional.empty()).orElseThrow(), SECRET)).isEqualTo(new GitHubConnected(Optional.empty(), false));
+        assertThat(connects(sam, signIn(new TestDevice(), "google", SAM), SECRET)).isEqualTo(new GitHubConnected(Optional.empty(), false));
         // It still works for Sam, and then for nobody.
         assertThat(connects(sam, code, SECRET)).isEqualTo(new GitHubConnected(Optional.of(SAM_GITHUB), false));
         assertThat(connects(other, code, SECRET)).isEqualTo(new GitHubConnected(Optional.empty(), false));
@@ -603,8 +754,8 @@ class TestInviteCodes
         String late = code(named(SECRET));
         clock.advance(Duration.ofMinutes(5));
         assertThat(devices.connect(devices.admitted(other.id).orElseThrow(), new ConnectGitHub(late, SECRET))).isEqualTo(new GitHubConnected(Optional.empty(), false));
-        assertThat(get("/sign-in/name", Optional.empty()).statusCode()).isEqualTo(400);
-        assertThat(get("/sign-in/name?for=short", Optional.empty()).statusCode()).isEqualTo(400);
+        assertThat(get("/sign-in/name").statusCode()).isEqualTo(400);
+        assertThat(get("/sign-in/name?for=short").statusCode()).isEqualTo(400);
     }
 
     @Test
@@ -612,23 +763,23 @@ class TestInviteCodes
             throws Exception
     {
         String address = "/sign-in/name?for=" + Devices.keyHash(SECRET.getBytes(UTF_8));
-        assertThat(get("/sign-in/github?error=access_denied&state=" + state(address), Optional.empty()).body())
+        assertThat(get("/sign-in/github?error=access_denied&state=" + state(get(address))).body())
                 .contains("<title>GitHub isn’t connected</title>", "href=\"" + address + "\"");
         // Nor does GitHub name everyone: some names chat can't show.
         google.onGitHub.set(null);
-        HttpResponse<String> unnamed = get("/sign-in/github?code=4/0Ab&state=" + state(address), Optional.empty());
+        HttpResponse<String> unnamed = get("/sign-in/github?code=4/0Ab&state=" + state(get(address)));
         assertThat(unnamed.statusCode()).isEqualTo(502);
         assertThat(unnamed.body()).contains("<title>GitHub didn’t confirm your username</title>", "href=\"" + address + "\"");
         // Google's answer never passes for GitHub's, and each comes back once.
-        String state = state(address);
-        assertThat(get("/sign-in/google?code=4/0Ab&state=" + state, Optional.empty()).body()).contains("This sign-in has ended");
-        assertThat(get("/sign-in/github?code=4/0Ab&state=" + state, Optional.empty()).body()).contains("This sign-in has ended");
+        String state = state(get(address));
+        assertThat(get("/sign-in/google?code=4/0Ab&state=" + state).body()).contains("This sign-in has ended");
+        assertThat(get("/sign-in/github?code=4/0Ab&state=" + state).body()).contains("This sign-in has ended");
     }
 
     @Test
     void theCommandMakesFiftyCodesAtMost()
     {
-        assertThat(links(50)).doesNotHaveDuplicates().hasSize(50);
+        assertThat(run("codes", "50").lines()).filteredOn(line -> line.matches("[A-Z2-9]{4}(-[A-Z2-9]{4}){3}")).doesNotHaveDuplicates().hasSize(50);
         for (String count : ImmutableList.of("0", "51", "some")) {
             assertThat(run(2, "codes", count)).startsWith("Usage: shifting-server codes");
         }
@@ -638,16 +789,15 @@ class TestInviteCodes
     private HttpResponse<String> named(String secret)
             throws Exception
     {
-        HttpResponse<String> back = get("/sign-in/github?code=4/0Ab&state=" + state("/sign-in/name?for=" + Devices.keyHash(secret.getBytes(UTF_8))), Optional.empty());
+        HttpResponse<String> back = get("/sign-in/github?code=4/0Ab&state=" + state(get("/sign-in/name?for=" + Devices.keyHash(secret.getBytes(UTF_8)))));
         assertThat(back.statusCode()).isEqualTo(200);
         return back;
     }
 
-    /** The state a browser takes along from this page to Google or GitHub. */
-    private String state(String page)
-            throws Exception
+    /** The state a browser takes along from this answer to Google or GitHub. */
+    private static String state(HttpResponse<String> away)
     {
-        Matcher state = Pattern.compile("state=([A-Za-z0-9_-]{43})").matcher(get(page, Optional.empty()).headers().firstValue("Location").orElseThrow());
+        Matcher state = Pattern.compile("state=([A-Za-z0-9_-]{43})").matcher(away.headers().firstValue("Location").orElseThrow());
         assertThat(state.find()).isTrue();
         return state.group(1);
     }
@@ -703,10 +853,10 @@ class TestInviteCodes
         return accounts.findByEmail(email).orElseThrow().getId();
     }
 
-    /** New invite codes' links, as the command prints them. */
-    private List<String> links(int count)
+    /** New invite codes of the server's own, which nobody gave out. */
+    private List<String> codes(int count)
     {
-        return run("codes", "" + count).lines().filter(line -> line.startsWith("https://test.example/invite/")).collect(toImmutableList());
+        return devices.makeInviteCodes(count, Optional.empty());
     }
 
     private static People.Codes codes(TestDevice admin, Predicate<People.Codes> matches)
@@ -715,14 +865,7 @@ class TestInviteCodes
         return admin.people(heard -> matches.test(heard.codes().orElseThrow())).codes().orElseThrow();
     }
 
-    /** What the browser keeps once it opened an invite code's link. */
-    private String open(String link)
-            throws Exception
-    {
-        return get(URI.create(link).getPath(), Optional.empty()).headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
-    }
-
-    /** What signing in leads to with this account at Google or GitHub, as its email is now, without an invite code. */
+    /** What signing in leads to with this account at Google or GitHub, as its email is now. */
     private SignInAnswer answer(String id, String email)
             throws Exception
     {
@@ -731,7 +874,7 @@ class TestInviteCodes
 
     private SignInAnswer answer(TestDevice device, String id, String email)
     {
-        return devices.signIn(new SignedIn(id, email, Optional.empty()), Devices.keyHash(device.keys.getPublic().getEncoded()), Optional.empty());
+        return devices.signIn(new SignedIn(id, email, Optional.empty()), Devices.keyHash(device.keys.getPublic().getEncoded()));
     }
 
     /** A Mac whose person signed in with this account there, waiting for a device of the account with this email. */
@@ -744,58 +887,118 @@ class TestInviteCodes
         return mac;
     }
 
-    /** Someone new on a Mac with chat, signed in with a code's link and joined. */
-    private TestDevice joined(String with, String email, String link)
+    /** Someone who registered with a code, on their first Mac, which has chat. */
+    private TestDevice joined(String with, String email, String code)
             throws Exception
     {
+        Browser browser = new Browser(email);
+        assertThat(browser.back(with, browser.leaves(with, code)).statusCode()).isEqualTo(303);
         TestDevice mac = new TestDevice().speaksChat();
-        mac.connect(port).join(signIn(mac, with, email, Optional.of(open(link))).orElseThrow(), TestServerSocket.HOST);
+        mac.connect(port).join(signIn(mac, with, email), TestServerSocket.HOST);
         return mac;
     }
 
-    /** Signs in as this person in a browser that keeps this cookie: the code the page hands Shifting, when they get that far. */
-    private Optional<String> signIn(TestDevice device, String with, String email, Optional<String> cookie)
+    /** Signs in as this person for this device: the code the page hands Shifting. */
+    private String signIn(TestDevice device, String with, String email)
+            throws Exception
+    {
+        Matcher link = LINK.matcher(signedIn(device, with, email).body());
+        assertThat(link.find()).isTrue();
+        return link.group(1);
+    }
+
+    /** The page this person sees once they come back from Google or GitHub. */
+    private HttpResponse<String> signedIn(TestDevice device, String with, String email)
             throws Exception
     {
         google.picked.set(email);
-        Matcher link = LINK.matcher(signedIn(device, with, cookie).body());
-        return link.find() ? Optional.of(link.group(1)) : Optional.empty();
-    }
-
-    /** The page someone sees once they come back from Google or GitHub. */
-    private HttpResponse<String> signedIn(TestDevice device, String with, Optional<String> cookie)
-            throws Exception
-    {
-        String key = Devices.keyHash(device.keys.getPublic().getEncoded());
-        URI there = URI.create(get("/sign-in?key=" + key + "&with=" + with, cookie).headers().firstValue("Location").orElseThrow());
-        Matcher state = Pattern.compile("state=([A-Za-z0-9_-]+)").matcher(there.getQuery());
-        assertThat(state.find()).isTrue();
-        HttpResponse<String> back = get("/sign-in/" + with + "?state=" + state.group(1) + "&code=4/0Ab", cookie);
+        HttpResponse<String> away = get("/sign-in?key=" + Devices.keyHash(device.keys.getPublic().getEncoded()) + "&with=" + with);
+        HttpResponse<String> back = get("/sign-in/" + with + "?state=" + state(away) + "&code=4/0Ab");
         assertThat(back.statusCode()).isEqualTo(200);
         return back;
     }
 
-    private HttpResponse<String> type(String state, String code)
-            throws Exception
+    /** Someone's browser, where they pick the account with this email at Google and GitHub, and the cookie it keeps. */
+    private final class Browser
     {
-        return TestDevice.CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/sign-in/code"))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString("state=" + state + "&code=" + URLEncoder.encode(code, UTF_8))).build(), HttpResponse.BodyHandlers.ofString());
+        private final String email;
+        private String cookie = "other=1";
+
+        private Browser(String email)
+        {
+            this.email = email;
+        }
+
+        /** Types a code and continues with Google or GitHub, for the Shifting with this key, if one led here. */
+        private HttpResponse<String> sends(String with, String code, String... key)
+                throws Exception
+        {
+            return kept(post("/register", "with=" + with + "&code=" + URLEncoder.encode(code, UTF_8) + (key.length == 0 ? "" : "&key=" + key[0]), OURS, Optional.of(cookie)));
+        }
+
+        /** Presses the button of this page. */
+        private HttpResponse<String> sends(String page)
+                throws Exception
+        {
+            return kept(post(page, "", OURS, Optional.of(cookie)));
+        }
+
+        /** Goes off to Google or GitHub with a code that works: the state it takes along. */
+        private String leaves(String with, String code)
+                throws Exception
+        {
+            HttpResponse<String> away = sends(with, code);
+            assertThat(away.statusCode()).isEqualTo(303);
+            return state(away);
+        }
+
+        private HttpResponse<String> back(String with, String state)
+                throws Exception
+        {
+            google.picked.set(email);
+            return page("/sign-in/" + with + "?state=" + state + "&code=4/0Ab");
+        }
+
+        private HttpResponse<String> cancels(String with, String state)
+                throws Exception
+        {
+            return page("/sign-in/" + with + "?state=" + state + "&error=access_denied");
+        }
+
+        private HttpResponse<String> page(String path)
+                throws Exception
+        {
+            return open(path, MAC, Optional.of(cookie));
+        }
+
+        private HttpResponse<String> kept(HttpResponse<String> answer)
+        {
+            answer.headers().firstValue("Set-Cookie").ifPresent(kept -> cookie = kept.split(";")[0]);
+            return answer;
+        }
     }
 
-    private HttpResponse<String> get(String path, Optional<String> cookie)
+    private HttpResponse<String> post(String path, String form, List<String> headers, Optional<String> cookie)
             throws Exception
     {
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("User-Agent", MAC)
+                .headers(headers.toArray(String[]::new)).header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(form));
         cookie.ifPresent(kept -> request.header("Cookie", kept));
         return TestDevice.CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> open(String path, String browser)
+    private HttpResponse<String> get(String path)
             throws Exception
     {
-        return TestDevice.CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("User-Agent", browser).build(),
-                HttpResponse.BodyHandlers.ofString());
+        return open(path, MAC, Optional.empty());
+    }
+
+    private HttpResponse<String> open(String path, String browser, Optional<String> cookie)
+            throws Exception
+    {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("User-Agent", browser);
+        cookie.ifPresent(kept -> request.header("Cookie", kept));
+        return TestDevice.CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private String run(String... arguments)

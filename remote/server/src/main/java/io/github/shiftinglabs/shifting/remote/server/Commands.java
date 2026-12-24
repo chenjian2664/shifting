@@ -98,7 +98,7 @@ public class Commands
             case "codes" -> {
                 if (arguments.length == 1) {
                     for (InviteCodeEntity code : devices.inviteCodes()) {
-                        out.println(setupLine.inviteCode(code.getCode()) + "  " + code.getUsedBy()
+                        out.println(code.getCode() + "  " + code.getUsedBy()
                                 .map(user -> "used by " + user + " " + Instant.ofEpochMilli(code.getUsedAt().orElseThrow())).orElse("open"));
                     }
                     return 0;
@@ -108,8 +108,8 @@ public class Commands
                     out.println("Usage: shifting-server codes [how many new ones, " + InviteCodes.MOST + " at most]");
                     return 2;
                 }
-                devices.makeInviteCodes(count.get(), Optional.empty()).forEach(code -> out.println(setupLine.inviteCode(code)));
-                out.println("Each makes one new account, once, while SHIFTING_SERVER_SIGNUP is code.");
+                devices.makeInviteCodes(count.get(), Optional.empty()).forEach(out::println);
+                out.println("Each makes one new account, once, at " + setupLine.registering() + " while SHIFTING_SERVER_SIGNUP is code.");
                 return 0;
             }
             case "people" -> {

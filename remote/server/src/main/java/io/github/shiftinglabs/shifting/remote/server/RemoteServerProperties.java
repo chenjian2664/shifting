@@ -24,17 +24,19 @@ import static io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.EMAIL;
 import static java.util.Objects.requireNonNull;
 
 /**
- * How the server runs: the name devices sign into their hellos, the admin's email, whether it sits behind its proxy, how long
- * a new connection has to say hello, how often it pings, how long a silent connection lasts, Apple's push key, if this server
- * holds it, and who may make an account: the people admins invite, whoever signs in with Google or GitHub and has an invite code, or
- * anyone who signs in, up to a number of accounts, whose devices may each send so many messages and megabytes a minute. An invite
- * code's page has Shifting for Mac at the download address, and the page people sign in on links to the privacy address, where there
- * is one: a page that says what this server keeps about them. Chat's settings offer to email the contact address, where there is one.
- * The pictures and files people send in chat are in a folder of their own, so many megabytes a person; with none, chat is words alone.
+ * How the server runs: the host devices sign into their hellos, what the service goes by where it has a website, at the server's own
+ * address, the admin's email, whether it sits behind its proxy, how long a new connection has to say hello, how often it pings, how long a
+ * silent connection lasts, Apple's push key, if this server holds it, and who may make an account: the people admins invite, whoever signs
+ * in with Google or GitHub and has an invite code, or anyone who signs in, up to a number of accounts, whose devices may each send so many
+ * messages and megabytes a minute. The page people register on has Shifting for Mac at the download address, and links to the privacy
+ * address, where there is one: a page that says what this server keeps about them. Chat's settings offer to email the contact address,
+ * where there is one. The pictures and files people send in chat are in a folder of their own, so many megabytes a person; with none, chat
+ * is words alone.
  */
 @ConfigurationProperties("shifting.server")
 public record RemoteServerProperties(
         String host,
+        @DefaultValue("") String name,
         String admin,
         @DefaultValue("false") boolean behindProxy,
         @DefaultValue("5s") Duration helloTimeout,
@@ -69,6 +71,7 @@ public record RemoteServerProperties(
     {
         requireNonNull(host, "host is null");
         checkArgument(!host.isBlank(), "The server needs its host name");
+        requireNonNull(name, "name is null");
         checkArgument(admin != null && EMAIL.matcher(admin).matches(), "Set SHIFTING_SERVER_ADMIN to the admin's email");
         requireNonNull(helloTimeout, "helloTimeout is null");
         requireNonNull(pingInterval, "pingInterval is null");

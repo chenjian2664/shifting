@@ -60,7 +60,7 @@ class TestFullDisk
         Duration second = Duration.ofSeconds(1);
         return new ChatFiles(kept, copies, mock(ChatReportRepository.class), mock(ChatMessageRepository.class),
                 mock(ChatMemberRepository.class), mock(ChatConversationRepository.class), mock(ChatGroupRepository.class), mock(AccountRepository.class),
-                new RemoteServerProperties("test.example", "admin@example.com", false, second, second, second, "", "", "", RemoteServerProperties.Signup.INVITE,
+                new RemoteServerProperties("test.example", "", "admin@example.com", false, second, second, second, "", "", "", RemoteServerProperties.Signup.INVITE,
                         "https://example.com/", "", "", 500, 3000, 120, folder.toString(), 300, "", "", "", ""), Clock.systemUTC())
         {
             @Override

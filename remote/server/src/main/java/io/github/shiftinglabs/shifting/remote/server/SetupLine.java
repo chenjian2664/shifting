@@ -58,10 +58,10 @@ public class SetupLine
         return host + fingerprint.map(key -> " · " + key).orElse("") + "/" + setupCode;
     }
 
-    /** The page an invite code's link opens. */
-    public String inviteCode(String code)
+    /** Where someone makes an account with an invite code. */
+    public String registering()
     {
-        return "https://" + host + "/invite/" + code;
+        return "https://" + host + "/register";
     }
 
     public String invite(String code)

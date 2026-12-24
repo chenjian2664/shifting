@@ -109,6 +109,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -871,7 +872,22 @@ public class ServerSocket
     {
         String accountId = sender.accountId();
         limits.toldInChat(Limits.share(accountId, frame), answered + tell(accountId, handled));
-        handled.alerts().stream().filter(alert -> limits.mayRing(accountId, alert.accountId())).forEach(alert -> chatPush(sender, alert));
+        handled.alerts().stream().filter(alert -> limits.mayRing(accountId, alert.accountId())).forEach(alert -> chatPush(accountId, alert, () -> limits.mayPush(sender)));
+    }
+
+    /**
+     * Someone made an account on the server's page, or said there who they are on GitHub: their chat is on, so whoever's code they came with
+     * hears it now, on their phones too, and admins see who used it. Each account comes with a code, so nothing limits how often.
+     */
+    public void registered(String accountId)
+    {
+        Chats.Handled handled;
+        synchronized (chatLock) {
+            handled = chats.meet(accountId);
+        }
+        tell(accountId, handled);
+        handled.alerts().forEach(alert -> chatPush(accountId, alert, () -> true));
+        changed.add(accountId);
     }
 
     /** Every connected chat device of the people concerned hears what this person did; returns how many characters that sends, but for the chats it brings them. */
@@ -944,12 +960,12 @@ public class ServerSocket
     }
 
     /** A plain push, which the phone shows as it comes; one the phone's chat is connected for would only repeat what it heard. */
-    private void chatPush(Admitted sender, Chats.Alert alert)
+    private void chatPush(String accountId, Chats.Alert alert, BooleanSupplier mayPush)
     {
         devices.chatPushTokens(alert.accountId()).forEach((phoneId, token) -> {
             Connection phone = admitted.get(phoneId);
-            if ((phone == null || !phone.chat) && limits.mayPush(sender)) {
-                counts.push(sender.accountId());
+            if ((phone == null || !phone.chat) && mayPush.getAsBoolean()) {
+                counts.push(accountId);
                 pushes.chat(phoneId, token, alert).exceptionally(failed -> false);
             }
         });
