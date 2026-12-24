@@ -550,6 +550,16 @@ belongs exclusively to that enclosing API contract. Reuse the module's shared
 validation helper for repeated non-blank and bounded-text checks instead of
 duplicating local methods.
 
+Some work has one shared home; use it instead of writing your own:
+
+- `DevelopmentModel` asks the user's development model for text, and
+  `TextOnlyHelper.readJson` reads an answer that is JSON.
+- `BackgroundWorker` runs a class's jobs one after another, logs the ones that
+  fail, and stops with its owner.
+- `StableIds.stableId` turns text into an id that is the same every time.
+- A record that is copied with changes gets a Lombok `toBuilder()`, so each copy
+  names only what changes.
+
 State guards use Guava `Preconditions.checkState` rather than a hand-written
 `if (...) { throw new IllegalStateException(...); }`, the same way argument
 checks already use `checkArgument`. Keep the plain `throw` where `checkState`
