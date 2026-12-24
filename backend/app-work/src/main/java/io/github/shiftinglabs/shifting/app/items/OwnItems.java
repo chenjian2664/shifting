@@ -49,11 +49,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.day;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.time;
@@ -250,8 +252,10 @@ class OwnItems
             item.epicId().ifPresent(epic -> found.add(new Item.Link("Epic", AgendaRefs.epic(epic))));
         });
         splits.started(task).forEach(other -> found.add(new Item.Link("Started", AgendaRefs.task(other.id().toString()))));
+        // A start list cuts a longer text, which would hide the answer behind a long request.
+        Optional<String> inText = answer.filter(_ -> asked.map(String::length).orElse(0) < StartText.OWN_TEXT / 2);
         return new Item(key, ref(viewer, name, task.title(), state(task)), "read now", viewer.gate().holds(task), ImmutableSet.of(), Optional.of(viewer.repository()),
-                ImmutableList.of(), text, comments(said, answer), found.build(), ImmutableList.of());
+                ImmutableList.of(), text, comments(said, inText), found.build(), ImmutableList.of());
     }
 
     /** What the task's agent answered last. */
@@ -280,6 +284,8 @@ class OwnItems
     /**
      * What was said, newest first. A task's text holds its first request and its last answer, so one exchange alone has nothing to add, and the
      * answer is not told twice.
+     *
+     * @param last the last answer, when the text is sure to tell at least how it begins
      */
     private static List<String> comments(List<TaskRequests.Request> said, Optional<String> last)
     {
@@ -304,7 +310,8 @@ class OwnItems
         item.contextLinks().forEach(link -> found.add(new Item.Link("Links to", name(viewer, link))));
         // One that everyone may read leads nowhere, though the user may have tied private work to it.
         boolean restricted = (own(viewer, item.id()) || isPrivate(viewer, name)) && !byAgent(item.id());
-        return new Item(WorkLink.work(item.id()), ref(viewer, name, item.title(), state(item)), "read now", restricted, ImmutableSet.of(), Optional.of(viewer.repository()),
+        Set<String> attempts = item.links().stream().flatMap(link -> WorkLink.taskId(link.identity()).stream()).collect(toImmutableSet());
+        return new Item(WorkLink.work(item.id()), ref(viewer, name, item.title(), state(item)), "read now", restricted, attempts, Optional.of(viewer.repository()),
                 ImmutableList.of(), item.acceptanceCriteria(), ImmutableList.of(), found.build(), ImmutableList.of());
     }
 

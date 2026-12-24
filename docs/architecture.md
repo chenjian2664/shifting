@@ -214,15 +214,15 @@ takes another's place is saved for every task of that one. And something *came f
 something else: a task from a Slack message, a web page that was attached, an ended
 task or the merged or closed pull request it goes on from, a ticket from an agent's
 answer, a pull request from the one it replaced or brings over as a backport. A task
-*read* what its agent opened, and each earlier task whose last answer its start list
-told. The user *named* what their words bring to it, and what could *not* be *read*
-stays with the reason until it opens, by its key or by its address. And a task was
-*told* something of a Jira site or a website, of which the link holds only the site;
-no screen shows it, and only the user's limits below ask for it. A start from an
-issue, a ticket, a work item, a pull request or a task that split it off stays in its
-own table. A pull request is named by its hosting repository's own row and its number,
-so a renamed repository keeps its history, and a workspace that switches between a
-fork and its upstream does not mix theirs.
+*read* what its agent opened, and each earlier task whose request or last answer its
+start list told. The user *named* what their words bring to it, and what could *not*
+be *read* stays with the reason until it opens, by its key or by its address. And a
+task was *told* something of a Jira site or a website, of which the link holds only
+the site; no screen shows it, and only the user's limits below ask for it. A start
+from an issue, a ticket, a work item, a pull request or a task that split it off stays
+in its own table. A pull request is named by its hosting repository's own row and its
+number, so a renamed repository keeps its history, and a workspace that switches
+between a fork and its upstream does not mix theirs.
 
 Deleting a task removes its conversation, what Home and the Assistant saved of it, the
 private talks about it and its links. What only the user can end refuses that before
@@ -277,10 +277,14 @@ the work stands. What the message itself names always stands there, up to ten th
 and what was named before gives way to it. Of what could not be read the agent hears
 of two things and how many more there are; the task's page has all of it. Then come
 the texts of what it started from and what the user named, at most 8,000 characters in
-all, between marks that no text can imitate. The readers and rules of `look_up` decide
-what stands there. The first turn reads side by side for at most five seconds in all;
-what is late, and every later turn, is told as it is saved. A start that makes a new
-task from a ticket first reads what was said on it, for at most five seconds and
+all, between marks that no text can imitate. What was asked and answered in the newest
+task that worked on what this one came from follows, at least its first 2,000
+characters: it is what the next round goes on from, and a public pull request does not
+say why it was made so. Any other earlier task is a line with the beginning of its
+last answer, and so is this one for a repair. The readers and rules of `look_up`
+decide what stands there. The first turn reads side by side for at most five seconds
+in all; what is late, and every later turn, is told as it is saved. A start that makes
+a new task from a ticket first reads what was said on it, for at most five seconds and
 before it holds the ticket; what is late is saved after the start. The list then takes
 the saved copy. The list never fails a turn. What was told is saved on the turn as
 `TurnStart`, which is how the next turn knows that the conversation still has it.
@@ -302,26 +306,26 @@ read, so a changed limit holds from the next read, and a closed thing keeps only
 name that a text already has. A start on a ticket, an attached page and a picked item
 are refused with the reason, whichever way the message comes, and one that waits in
 line pauses. What a task wrote is as closed as what it came from, what the user named
-in it or sent along, what its agent opened, and what it was told in others' words: the
-answer of an earlier task or one it asked, a request from another repository, a
-memory, a work item that an agent wrote, the tasks whose change it reviews, the
-reviewers of its own change, the Assistant's notes, or what Ask answered with all that
-its conversation had read. `HeldSources` tells that from saved links. Whenever such
-words reach a task, the sites they may retell are saved with that task, whoever may
-use them then, so a later limit finds them and deleting the other task opens nothing.
-A title in a list does not count. A memory is as closed as the task that wrote its
-words last, and the reason of a report on it as the task that gave it. A work item is
-as closed as the task that wrote it, deleted or not, until the user changes it. What
-the Assistant writes is as closed as everything its conversation was handed, asked
-about or heard from. The Assistant's notes and questions then stay out of the task it
-starts, and a CI repair gets only the words of the development task that are surely
-the user's. Work that a task hands to such a repository waits on its card until the
-user has read the request and sent it, which makes it their own text. A list of limits
-that cannot be read closes every source. Settings can then only read it again or, once
-confirmed, delete it unread; no single line can be changed. A task host that does not
-know limits yet answers 404 and has none; after any other failure a page stays out.
-Settings name the open tasks that have something of a source already, because that
-stays in their conversations.
+in it or sent along, what its agent opened, and what it was told in others' words:
+what was asked and answered in an earlier task, the answer of one it asked, a request
+from another repository, a memory, a work item that an agent wrote, the tasks whose
+change it reviews, the reviewers of its own change, the Assistant's notes, or what Ask
+answered with all that its conversation had read. `HeldSources` tells that from saved
+links. Whenever such words reach a task, the sites they may retell are saved with that
+task, whoever may use them then, so a later limit finds them and deleting the other
+task opens nothing. A title in a list does not count. A memory is as closed as the
+task that wrote its words last, and the reason of a report on it as the task that gave
+it. A work item is as closed as the task that wrote it, deleted or not, until the user
+changes it. What the Assistant writes is as closed as everything its conversation was
+handed, asked about or heard from. The Assistant's notes and questions then stay out
+of the task it starts, and a CI repair gets only the words of the development task
+that are surely the user's. Work that a task hands to such a repository waits on its
+card until the user has read the request and sent it, which makes it their own text. A
+list of limits that cannot be read closes every source. Settings can then only read it
+again or, once confirmed, delete it unread; no single line can be changed. A task host
+that does not know limits yet answers 404 and has none; after any other failure a page
+stays out. Settings name the open tasks that have something of a source already,
+because that stays in their conversations.
 
 Answering a root agent's question retires its provisional question in the
 same transaction while preserving the delivery hold. Home and the task

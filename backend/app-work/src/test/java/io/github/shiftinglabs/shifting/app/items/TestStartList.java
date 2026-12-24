@@ -45,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -114,7 +115,7 @@ class TestStartList
                 - DEMO-3 “Raise the limit” · ticket, In progress · 1 comment
 
                 Earlier work on it
-                - task:%s “Why do uploads fail?” · task, open · last answer: “The proxy closes idle connections.”
+                - task:%1$s “Why do uploads fail?” · task, open
 
                 DEMO-7, its text:
                 [mark begins]
@@ -126,11 +127,20 @@ class TestStartList
 
                 DEMO-7, its comments, newest first:
                 [mark begins]
-                Ana · %s
+                Ana · %2$s
                   Also on the phone
 
-                Ana · %s
+                Ana · %3$s
                   Same here
+                [mark ends]
+
+                task:%1$s, its text:
+                [mark begins]
+                The user asked:
+                  Why?
+
+                The agent's last answer:
+                  The proxy closes idle connections.
                 [mark ends]
 
                 Open any of these with look_up. The request follows.""".formatted(earlier.id(), ItemText.time(NOW.minus(Duration.ofDays(21)).plusSeconds(3600)),
@@ -257,7 +267,9 @@ class TestStartList
     {
         AgentTask developer = items.saved(task("workspace", "Raise the limit"));
         when(items.requests.read(developer.id())).thenReturn(ImmutableList.of(new Request("1", NOW, SentWords.typed("Raise it to 20 MB"), Optional.of("Done"))));
-        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "At most 10 MB");
+        AgentTask before = items.saved(task("workspace", "Why do uploads fail?"));
+        when(items.requests.read(before.id())).thenReturn(ImmutableList.of(new Request("1", NOW, SentWords.typed("Tell me why"), Optional.of("The proxy closes them."))));
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "At most 10 MB").startedIn(before, developer);
         task = items.saved(repair());
         cameFrom(WorkLink.task(developer.id().toString()), "task “Raise the limit”");
         items.kept.add(link(WorkLink.task(developer.id().toString()), CAME_FROM, ticket.key(), "DEMO-7 Uploads fail over 10 MB"));
@@ -265,7 +277,9 @@ class TestStartList
 
         Reference start = sent(SentWords.untyped("Verified current CI context: one check failed"));
         assertThat(read(start)).contains("- task:" + developer.id() + " “Raise the limit”", "- DEMO-7 “Uploads fail over 10 MB”", "At most 10 MB")
-                .doesNotContain("Raise it to 20 MB");
+                // Nobody waits at a repair, and it needs no more of the earlier work than a line.
+                .contains("Earlier work on it\n- task:" + before.id() + " “Why do uploads fail?” · task, open · last answer: “The proxy closes them.”")
+                .doesNotContain("Raise it to 20 MB", "Tell me why");
         answered(start, false);
         assertThat(sent(SentWords.untyped("It failed again"))).isEqualTo(Reference.NONE);
     }
@@ -310,7 +324,7 @@ class TestStartList
 
         Reference start = sent(SentWords.typed("Fix DEMO-7"));
 
-        assertThat(read(start)).contains("Could not be read\n- DEMO-7 · not allowed in this repository\n").doesNotContain("Uploads fail");
+        assertThat(read(start)).endsWith("Could not be read\n- DEMO-7 · not allowed in this repository\n\nThe user's message follows.").doesNotContain("Uploads fail");
         assertThat(start.start().orElseThrow().unread()).extracting(WorkRef::name, WorkRef::facts).containsExactly(tuple("DEMO-7", "not allowed in this repository"));
         assertThat(items.kept).extracting(WorkLink::kind, WorkLink::title).containsExactly(tuple(NOT_READ, "DEMO-7 not allowed in this repository"));
     }
@@ -459,6 +473,190 @@ class TestStartList
 
         assertThat(read(sent(SentWords.typed("Go on")))).contains("- work:w2 “Raise the limit”", "- task:" + asked.id() + " “Why do uploads fail?”");
         assertThat(items.kept).filteredOn(link -> link.kind() == TOLD).extracting(WorkLink::from, WorkLink::to).containsExactly(tuple(key, WorkLink.site(CLOUD)));
+    }
+
+    @Test
+    void whatATaskAnsweredComesOnceWithWhatItNames()
+    {
+        AgentTask asked = items.saved(task("workspace", "Why do uploads fail?"));
+        String key = WorkLink.task(asked.id().toString());
+        when(items.requests.read(asked.id())).thenReturn(ImmutableList.of(
+                new Request("turn", NOW, SentWords.typed("Why do uploads fail?"), Optional.of("The proxy closes them. #12 changes that, #14 does not."))));
+        items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", "");
+        items.pull(8, "owner/repo", 14, "Raise the limit", "limit", "");
+        items.ticket("9", "DEMO-9", "Only looked at", "");
+        items.kept.add(link(key, READ, WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk"));
+        items.kept.add(link(key, READ, WorkLink.jira(CLOUD, "9"), "DEMO-9 Only looked at"));
+        cameFrom(key, "task “Why do uploads fail?”");
+
+        assertThat(read(sent(SentWords.typed("Fix it"))))
+                .contains("Links to\n- owner/repo#12 “Stream uploads to disk” · pull request, open\n- owner/repo#14 “Raise the limit” · pull request, open\n\n")
+                .containsOnlyOnce("The proxy closes them.").doesNotContain("DEMO-9");
+    }
+
+    @Test
+    void aLongDiscussionNeverTakesTheWholeListAway()
+    {
+        items.ticket("9", "DEMO-9", "Raise the limit", "Raise it to 20 MB.");
+        // Some of these fill the room so far that the lines between the comments no longer fit.
+        for (int length = 940; length < 990; length++) {
+            String[] comments = new String[8];
+            Arrays.fill(comments, "x".repeat(length));
+            String key = "DEMO-" + length;
+            ItemsFixture.Ticket ticket = items.ticket(Integer.toString(length), key, "Uploads fail over 10 MB", "").comments(comments);
+            items.kept.clear();
+            cameFrom(ticket.key(), key + " Uploads fail over 10 MB");
+
+            assertThat(read(sent(SentWords.typed("Like DEMO-9")))).contains("Started from\n- " + key, "The user named\n- DEMO-9", " comments, newest first:");
+        }
+    }
+
+    @Test
+    void anAnswerBehindALongRequestIsStillQuoted()
+    {
+        AgentTask asked = items.saved(task("workspace", "Why do uploads fail?"));
+        when(items.requests.read(asked.id())).thenReturn(ImmutableList.of(
+                new Request("turn", NOW, SentWords.typed("Look at this log. " + "line ".repeat(3000)), Optional.of("The proxy closes them."))));
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").startedIn(asked, items.task);
+        cameFrom(ticket.key(), "DEMO-7 Uploads fail over 10 MB");
+
+        assertThat(read(sent(SentWords.typed("Fix it")))).contains(" · last answer: “The proxy closes them.”", "task:" + asked.id() + ", its text, characters 1–");
+    }
+
+    @Test
+    void theNewestRoundOfThePullRequestIsToldWithWhatWasSaidOnTheWay()
+    {
+        AgentTask before = saved("The first try", -60, "Try it", "An older one.");
+        AgentTask maker = saved("Stream uploads", 0, "Stream them", "They stream now.", "No temporary files, the disk is slow", "They go through memory.", "Rename the setting",
+                "Renamed, as DEMO-3 asks.");
+        items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
+        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(before.id().toString(), maker.id().toString()));
+        cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
+
+        assertThat(read(sent(SentWords.typed("Now limit it by plan")))).contains("""
+
+                Earlier work on it
+                - task:%s “Stream uploads” · task, open · owner/repo#12 open · 3 comments
+                - task:%s “The first try” · task, open · last answer: “An older one.”
+
+                """.formatted(maker.id(), before.id()),
+                "The user asked:\n  Stream them\n\nThe agent's last answer:\n  Renamed, as DEMO-3 asks.\n", "task:" + maker.id() + ", its comments, newest first:\n",
+                "The user:\n  No temporary files, the disk is slow\nThe agent:\n  They go through memory.").doesNotContain("Try it");
+    }
+
+    @Test
+    void anotherNextTaskIsNoLastRoundHoweverNewItIs()
+    {
+        AgentTask maker = saved("Stream uploads", 0, "Stream them", "They stream now.");
+        items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
+        String pull = WorkLink.pullRequest(8, 12);
+        AgentTask other = saved("Another next task", 60, "Something else", "That is done.");
+        items.kept.add(link(WorkLink.task(other.id().toString()), CAME_FROM, pull, "owner/repo#12 Stream uploads to disk"));
+        cameFrom(pull, "owner/repo#12 Stream uploads to disk");
+
+        assertThat(read(sent(SentWords.typed("Now limit it by plan"))))
+                .contains("- task:" + maker.id() + " “Stream uploads” · task, open · owner/repo#12 open\n- task:" + other.id()
+                        + " “Another next task” · task, open · last answer: “That is done.”\n", "The user asked:\n  Stream them\n")
+                .doesNotContain("Something else");
+    }
+
+    @Test
+    void theLastRoundIsToldAlsoBehindALongStart()
+    {
+        AgentTask maker = saved("Stream uploads", 0, "Stream them", "They stream now, as DEMO-3 asks.");
+        PullRequest pull = items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", "");
+        items.read(pull, "Text ".repeat(4000));
+        items.made(maker, pull);
+        cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
+
+        assertThat(read(sent(SentWords.typed("Now limit it by plan")))).contains("owner/repo#12, its text, characters 1–",
+                "The user asked:\n  Stream them\n\nThe agent's last answer:\n  They stream now, as DEMO-3 asks.\n");
+    }
+
+    @Test
+    void aLongLastAnswerLeavesRoomForWhatWasSaidOnTheWay()
+    {
+        AgentTask maker = saved("Stream uploads", 0, "Stream them", "They stream now.", "No temporary files, the disk is slow", "They go through memory.", "Rename the setting",
+                "Renamed. " + "line ".repeat(1200));
+        items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
+        cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
+
+        assertThat(read(sent(SentWords.typed("Now limit it by plan")))).contains("task:" + maker.id() + ", its text, characters 1–", "No temporary files, the disk is slow");
+    }
+
+    @Test
+    void namingAnOlderRoundLeavesTheNewestOneInFull()
+    {
+        AgentTask before = saved("The first try", -60, "Try it", "An older one.");
+        AgentTask maker = saved("Stream uploads", 0, "Stream them", "They stream now.");
+        items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
+        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(before.id().toString(), maker.id().toString()));
+        cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
+
+        assertThat(read(sent(SentWords.typed("Keep what task:" + before.id() + " did")))).contains("The user named\n- task:" + before.id(), "The user asked:\n  Try it\n",
+                "The user asked:\n  Stream them\n");
+    }
+
+    @Test
+    void whoWorkedOnWhatTheUserOnlyNamesIsNotTheLastRound()
+    {
+        AgentTask maker = saved("Stream uploads", 0, "Stream them", "They stream now.");
+        items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
+        AgentTask newer = saved("Retry uploads", 60, "Retry them three times", "They are retried.");
+        items.made(newer, items.pull(8, "owner/repo", 30, "Retry a slow upload", "retry", ""));
+        cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
+
+        assertThat(read(sent(SentWords.typed("Limit it by plan, like #30"))))
+                .contains("Earlier work on it\n- task:" + maker.id() + " “Stream uploads” · task, open · owner/repo#12 open\n- task:" + newer.id(),
+                        "last answer: “They are retried.”", "The user asked:\n  Stream them\n")
+                .doesNotContain("Retry them three times");
+    }
+
+    @Test
+    void workThatWentOnFromATaskIsToldNoOlderRoundInFull()
+    {
+        AgentTask first = saved("The first try", -60, "Try it", "An older one.");
+        AgentTask second = saved("Raise the limit", 0, "Raise it", "It is 20 MB now.");
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").startedIn(first, second, items.task);
+        cameFrom(WorkLink.task(second.id().toString()), "task “Raise the limit”");
+        items.kept.add(link(WorkLink.task(second.id().toString()), CAME_FROM, ticket.key(), "DEMO-7 Uploads fail over 10 MB"));
+        when(items.origins.of(any(), any())).thenReturn(ImmutableList.copyOf(items.kept));
+
+        assertThat(read(sent(SentWords.typed("Go on")))).contains("Started from\n- task:" + second.id(), "The user asked:\n  Raise it\n",
+                "Earlier work on it\n- task:" + first.id() + " “The first try” · task, open · last answer: “An older one.”").doesNotContain("Try it");
+    }
+
+    @Test
+    void inAPublicRepositoryAPrivateLastRoundWaitsForATurnThatCannotPublish()
+    {
+        AgentTask maker = items.saved(task("workspace", "Stream uploads"));
+        items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
+        when(items.requests.read(maker.id())).thenReturn(ImmutableList.of(new Request("1", NOW, SentWords.typed("Stream them"), Optional.of("They stream now, as DEMO-3 asks."))));
+        cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
+        items.publicWith("owner/repo#12", "task:" + maker.id(), WorkLink.task(maker.id().toString()));
+        when(items.gate.holds(maker)).thenReturn(true);
+
+        when(items.gate.closed(any())).thenReturn(false);
+        assertThat(read(sent(SentWords.typed("Now limit it by plan")))).doesNotContain("They stream now").doesNotContain("Stream them");
+        when(items.gate.closed(any())).thenReturn(true);
+        assertThat(read(sent(SentWords.typed("Now limit it by plan")))).contains("They stream now, as DEMO-3 asks.");
+        // The user brought nothing but the pull request.
+        items.publicWith("owner/repo#12");
+        assertThat(read(sent(SentWords.typed("Now limit it by plan")))).doesNotContain("They stream now").doesNotContain("Stream them");
+    }
+
+    @Test
+    void theRequestOfAnEarlierTaskCountsAsReadBeforeThatHasAnswered()
+    {
+        AgentTask running = items.saved(task("workspace", "Raise the proxy's limit"));
+        AgentTask empty = saved("Nothing was said there", 60);
+        when(items.requests.read(running.id())).thenReturn(ImmutableList.of(new Request("turn", NOW, SentWords.untyped("The customer's proxy closes at 10 MB"), Optional.empty())));
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").startedIn(running, empty, items.task);
+        cameFrom(ticket.key(), "DEMO-7 Uploads fail over 10 MB");
+
+        assertThat(read(sent(SentWords.typed("Go on")))).contains("It was started with:\n  The customer's proxy closes at 10 MB\n");
+        assertThat(items.shown()).extracting(WorkLink::kind, WorkLink::to).contains(tuple(READ, WorkLink.task(running.id().toString())))
+                .doesNotContain(tuple(READ, WorkLink.task(empty.id().toString())));
     }
 
     @Test
@@ -654,6 +852,19 @@ class TestStartList
                 SentWords.typed("Fix DEMO-7"));
 
         assertThat(sent(SentWords.typed("Go on")).before()).contains("DEMO-7 “Uploads fail over 10 MB”").doesNotContain("Could not be read");
+    }
+
+    /** An earlier task, made this many seconds after the one that asks, with what was asked and answered there in turn. */
+    private AgentTask saved(String title, int seconds, String... said)
+    {
+        AgentTask other = items.saved(created(TaskId.random(), Optional.of("workspace"), true, title, task.laneId(), RepositoryIdentity.valueOf("owner/repo"),
+                Path.of("/tmp/other"), AgentPermissionPolicy.AUTO, NOW.plusSeconds(seconds)));
+        ImmutableList.Builder<Request> exchanges = ImmutableList.builder();
+        for (int i = 0; i < said.length; i += 2) {
+            exchanges.add(new Request("turn-" + i, NOW, SentWords.typed(said[i]), Optional.of(said[i + 1])));
+        }
+        when(items.requests.read(other.id())).thenReturn(exchanges.build());
+        return other;
     }
 
     private AgentTask repair()

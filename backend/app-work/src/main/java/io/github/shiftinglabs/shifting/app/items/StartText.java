@@ -37,12 +37,16 @@ final class StartText
     /** So many characters of text go along in all. */
     private static final int TEXT = 8000;
     /** With comments, so many of them are the item's own text. */
-    private static final int OWN_TEXT = 5000;
+    static final int OWN_TEXT = 5000;
+    /** So many of what was asked and answered last go along in any case. */
+    private static final int LAST_ROUND = 2000;
+    private static final String BETWEEN = "\n\n";
 
     private final StringBuilder lines = new StringBuilder(NOTICE);
     private final StringBuilder texts = new StringBuilder();
     private final Optional<SentWords> message;
     private int left = TEXT;
+    private boolean opens;
 
     StartText(Optional<SentWords> message)
     {
@@ -61,11 +65,18 @@ final class StartText
 
     StartText section(String title, Stream<String> entries)
     {
-        List<String> all = entries.collect(toImmutableList());
-        if (!all.isEmpty()) {
-            lines.append("\n\n").append(title).append("\n").append(all.stream().map(entry -> "- " + entry).collect(joining("\n")));
-        }
+        opens |= add(title, entries);
         return this;
+    }
+
+    private boolean add(String title, Stream<String> entries)
+    {
+        List<String> all = entries.collect(toImmutableList());
+        if (all.isEmpty()) {
+            return false;
+        }
+        lines.append("\n\n").append(title).append("\n").append(all.stream().map(entry -> "- " + entry).collect(joining("\n")));
+        return true;
     }
 
     StartText started(String title, Stream<StartList.Entry> entries)
@@ -78,25 +89,41 @@ final class StartText
         return section("Links to", Stream.concat(shown.stream().map(StartText::line), more == 0 ? Stream.of() : Stream.of(count(more, "other link") + " with part=links")));
     }
 
-    StartText earlier(List<StartList.Earlier> tasks)
+    /** The earlier tasks, each with how much was said there and the beginning of its last answer, unless that is told in full. */
+    StartText earlier(List<StartList.Earlier> tasks, Optional<StartList.Earlier> told)
     {
-        return section("Earlier work on it", tasks.stream().map(task -> line(task.ref())
-                + task.answer().map(answer -> " · last answer: " + quoted(clip(answer, ANSWER))).orElse("")));
+        return section("Earlier work on it", tasks.stream().map(task -> Stream.of(line(task.ref()),
+                        task.item().map(item -> count(item.comments().size(), "comment")).orElse(""),
+                        task.answer().filter(_ -> !told.equals(Optional.of(task))).map(answer -> "last answer: " + quoted(clip(answer, ANSWER))).orElse(""))
+                .filter(part -> !part.isEmpty()).collect(joining(" · "))));
     }
 
     StartText unread(List<WorkRef> all, int shown)
     {
-        return section("Could not be read", Stream.concat(all.stream().limit(shown).map(ItemText::line),
+        add("Could not be read", Stream.concat(all.stream().limit(shown).map(ItemText::line),
                 all.size() <= shown ? Stream.of() : Stream.of(all.size() - shown + " more could not be read")));
+        return this;
     }
 
-    /** The beginning of its text and its newest comments, as long as there is room. */
-    void text(Item item)
+    /** What was asked of an earlier task and answered there, as text() tells it. However much stands before it, its beginning is told. */
+    boolean asked(Item task)
     {
-        String text = cut(item.text().strip(), item.comments().isEmpty() ? left : Math.min(left, OWN_TEXT));
+        left = Math.max(left, LAST_ROUND);
+        return text(task);
+    }
+
+    /**
+     * The beginning of its text and its newest comments, as long as there is room.
+     *
+     * @return whether its whole text was told; a task's ends with its last answer
+     */
+    boolean text(Item item)
+    {
+        String all = item.text().strip();
+        String text = cut(all, item.comments().isEmpty() ? left : Math.min(left, OWN_TEXT));
+        boolean whole = text.length() == all.length();
         if (!text.isEmpty()) {
-            part(item.name() + ", its text" + (text.length() == item.text().strip().length() ? "" : ", characters 1–" + text.length() + " of " + item.text().strip().length()
-                    + ", more with offset=" + text.length()), text);
+            part(item.name() + ", its text" + (whole ? "" : ", characters 1–" + text.length() + " of " + all.length() + ", more with offset=" + text.length()), text);
         }
         ImmutableList.Builder<String> newest = ImmutableList.builder();
         int count = 0;
@@ -106,25 +133,26 @@ final class StartText
                 break;
             }
             newest.add(comment);
-            room -= comment.length();
+            room -= comment.length() + BETWEEN.length();
             count++;
         }
         if (count > 0) {
             part(item.name() + ", " + (count == item.comments().size() ? "its comments" : count + " of its " + item.comments().size() + " comments") + ", newest first",
-                    String.join("\n\n", newest.build()));
+                    String.join(BETWEEN, newest.build()));
         }
+        return whole;
     }
 
     private void part(String title, String text)
     {
         texts.append("\n\n").append(title).append(":\n").append(fenced(text));
-        left -= text.length();
+        left = Math.max(0, left - text.length());
     }
 
     @Override
     public String toString()
     {
-        return lines + texts.toString() + "\n\nOpen any of these with look_up. " + follows(message);
+        return lines + texts.toString() + "\n\n" + (opens ? "Open any of these with look_up. " : "") + follows(message);
     }
 
     /** What a message brings between two lists. */

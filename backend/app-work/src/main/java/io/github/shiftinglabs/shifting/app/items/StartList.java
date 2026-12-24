@@ -223,21 +223,30 @@ public class StartList
         List<Item.Link> linksTo = around.stream().filter(link -> AgendaRefs.kind(link.name()) != AgendaRefs.Kind.TASK).collect(toImmutableList());
         List<WorkRef> shown = linksTo.stream().filter(link -> items.called(asking, link.name()).isPresent()).limit(LINKS).map(link -> counted(asking, link))
                 .collect(toImmutableList());
-        List<Earlier> earlier = around.stream().filter(link -> AgendaRefs.kind(link.name()) == AgendaRefs.Kind.TASK)
-                .flatMap(link -> tasks.find(TaskId.valueOf(AgendaRefs.id(link.name()))).stream()).sorted(Comparator.comparing(AgentTask::createdAt).reversed()).limit(EARLIER)
-                .map(task -> earlier(asking, task)).collect(toImmutableList());
+        List<Item.Link> others = around.stream().filter(link -> AgendaRefs.kind(link.name()) == AgendaRefs.Kind.TASK).collect(toImmutableList());
+        // Who worked on what this work came from is told before anything else that went on from it, such as a split, and before what the user only named.
+        Set<String> workers = from.stream().flatMap(entry -> entry.opened().stream()).flatMap(opened -> opened.links().stream())
+                .filter(link -> link.how().equals(LookUp.WORKED)).map(Item.Link::name).collect(toImmutableSet());
+        List<Earlier> earlier = others.stream().flatMap(link -> tasks.find(TaskId.valueOf(AgendaRefs.id(link.name()))).stream())
+                .sorted(Comparator.comparing((AgentTask task) -> !workers.contains(AgendaRefs.task(task.id().toString())))
+                        .thenComparing(Comparator.comparing(AgentTask::createdAt).reversed()))
+                .limit(EARLIER).map(task -> earlier(asking, task)).collect(toImmutableList());
+        // The next round goes on from what was asked and answered last, and a public pull request does not say why it was made so. A repair has its
+        // brief, and work that came from one of these tasks has its words already.
+        Optional<Earlier> last = !viewer.task().interactive() || from.stream().anyMatch(entry -> workers.contains(entry.ref().name())) ? Optional.empty()
+                : earlier.stream().filter(task -> workers.contains(task.ref().name()) && task.item().filter(item -> !item.text().isBlank()).isPresent()).findFirst();
         TurnStart start = new TurnStart(told.stream().map(Entry::ref).collect(toImmutableList()), shown.stream().map(StartList::shownToTheUser).collect(toImmutableList()),
                 linksTo.size() - shown.size(), earlier.stream().map(Earlier::ref).map(StartList::shownToTheUser).collect(toImmutableList()), unread, again);
         StartText text = new StartText(message)
                 .started("Started from", told.stream().filter(from::contains))
                 .started("The user named", told.stream().filter(named::contains))
-                .links(shown, start.more())
-                .earlier(earlier)
-                .unread(unread, UNREAD)
-                .section("Where the work stands", mine.stream());
+                .links(shown, start.more());
         told.stream().filter(entry -> !first || !beside(viewer, entry, pages, message)).flatMap(entry -> entry.item().stream()).forEach(text::text);
-        // An answer may retell what that task read, so what this one writes from now on goes no further than that.
-        earlier.stream().filter(task -> task.answer().isPresent()).flatMap(task -> task.item().stream()).forEach(item -> items.save(asking, READ, item));
+        boolean whole = last.flatMap(Earlier::item).filter(text::asked).isPresent();
+        text.earlier(earlier, whole ? last : Optional.empty()).unread(unread, UNREAD).section("Where the work stands", mine.stream());
+        // An answer, and a request that an agent wrote, may retell what that task read, so what this one writes from now on goes no further than that.
+        earlier.stream().filter(task -> task.answer().isPresent() || last.equals(Optional.of(task))).flatMap(task -> task.item().stream())
+                .forEach(item -> items.save(asking, READ, item));
         // So may what the tasks before this one left, and they may be deleted.
         told.stream().filter(from::contains).flatMap(entry -> entry.item().stream()).forEach(item -> items.tell(asking, item));
         held.tell(asking.task(), held.sources(asking.task()));

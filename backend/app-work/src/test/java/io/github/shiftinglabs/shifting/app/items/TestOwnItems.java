@@ -150,6 +150,15 @@ class TestOwnItems
     }
 
     @Test
+    void anAnswerBehindALongRequestStaysInTheComments()
+    {
+        AgentTask other = items.saved(task("workspace", "Why do uploads fail?"));
+        said(other, request(SentWords.typed("Look at this log. " + "line ".repeat(1000)), "I look into it."), request(SentWords.typed("And now?"), "The proxy closes them."));
+
+        assertThat(items.open("task:" + other.id(), COMMENTS, 0)).contains("The user:\n  And now?\nThe agent:\n  The proxy closes them.");
+    }
+
+    @Test
     void aWorkItemTellsItsTextItsEpicAndWhatItWaitsFor()
     {
         items.ticket("10003", "DEMO-3", "Uploads epic", "");
@@ -170,7 +179,8 @@ class TestOwnItems
         assertThat(items.open("work:w1")).startsWith("work:w1 “Raise the limit” · work item, planned · read now\n").contains(
                 "Epic: epic:" + EPIC + " “DEMO-3 Uploads epic” · Epic\n",
                 "Waits on: work:w2 “Measure the limit” · work item, planned\n",
-                "Belongs to it: task:" + delivering.id() + " “Raise the limit” · task, open; owner/repo#12\n",
+                "Worked on in: task:" + delivering.id() + " “Raise the limit” · task, open\n",
+                "Belongs to it: owner/repo#12\n",
                 "Links to: “An item that is gone”; DEMO-9 “Blank error” · ticket, In progress; owner/repo#31\n",
                 " begins]\nDone when 20 MB go through\n[");
     }
