@@ -96,6 +96,8 @@ public class ChatFiles
     public static final int MOST_OF_PERSON = 5_000;
     /** So many pictures in all that reports keep while they wait, each up to {@link #MOST_SMALL}. */
     public static final int MOST_COPIED = 2_000;
+    /** And so many of them in what one person reported. */
+    public static final int MOST_COPIED_FOR_ONE = 200;
     /** So many characters of first words with the files of one message at most: a page of messages has to fit in a frame. */
     static final int MOST_WORDS = 4 * ChatFrame.MAX_START;
     /** Left free on the disk, which the database needs too. */
@@ -352,14 +354,18 @@ public class ChatFiles
     }
 
     /**
-     * Copies what came with the messages a report quotes, for it to keep: of a picture the small one, while there's room for more of those,
-     * and of any other file its name.
+     * Copies what came with the messages a report quotes, for it to keep: of a picture the small one, the reported message's own first and
+     * while there's room for more of those, in all and from the same reporter, and of any other file its name.
      */
-    void copy(ChatReportEntity report)
+    void copy(ChatReportEntity report, List<ChatReportEntity> others)
     {
-        List<String> quoted = report.getLines().stream().flatMap(line -> Stream.ofNullable(line.messageId())).collect(toImmutableList());
-        int room = free() < LEFT_FREE ? 0 : MOST_COPIED - copies.countByWidthNotNull();
-        for (ChatFileEntity file : files.findByMessageIdInOrderByPlace(quoted)) {
+        List<ChatFileEntity> quoted = report.getLines().reversed().stream()
+                .flatMap(line -> Stream.ofNullable(line.messageId()))
+                .flatMap(id -> files.findByMessageIdInOrderByPlace(ImmutableList.of(id)).stream())
+                .collect(toImmutableList());
+        int room = free() < LEFT_FREE ? 0 : Math.min(MOST_COPIED - copies.countByWidthNotNull(),
+                MOST_COPIED_FOR_ONE - copies.countByWidthNotNullAndReportIdIn(others.stream().map(ChatReportEntity::getId).collect(toImmutableList())));
+        for (ChatFileEntity file : quoted) {
             boolean picture = file.getWidth() != null && room-- > 0;
             ChatReportFileEntity copy = copies.save(new ChatReportFileEntity(report.getId(), file.getMessageId().orElseThrow(), file, picture));
             if (picture) {

@@ -80,7 +80,8 @@ class TestFullDisk
         when(kept.findByMessageIdInOrderByPlace(any())).thenReturn(ImmutableList.of(picture));
         when(copies.save(any())).then(returnsFirstArg());
         free.set(ChatFiles.LEFT_FREE - 1);
-        files(folder).copy(new ChatReportEntity("sam", Optional.of(message.getId()), Optional.empty(), ImmutableList.of(new Line("sam", "", 0, message.getId())), 0));
+        files(folder).copy(new ChatReportEntity("sam", Optional.of(message.getId()), Optional.empty(), ImmutableList.of(new Line("sam", "", 0, message.getId())), 0),
+                ImmutableList.of());
         verify(copies).save(argThat(copy -> copy.getName().equals("rude.png") && copy.getWidth() == null));
         assertThat(folder).isEmptyDirectory();
     }

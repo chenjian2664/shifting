@@ -28,6 +28,8 @@ public interface ChatReportFileRepository
 
     int countByWidthNotNull();
 
+    int countByWidthNotNullAndReportIdIn(Collection<String> reportIds);
+
     List<ChatReportFileEntity> findByReportIdInOrderByPlace(Collection<String> reportIds);
 
     List<ChatReportFileEntity> findByFromId(String fromId);

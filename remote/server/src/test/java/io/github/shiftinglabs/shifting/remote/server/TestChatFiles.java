@@ -666,10 +666,24 @@ class TestChatFiles
         assertThat(onDisk()).hasSize(2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_report_file", Integer.class)).isZero();
 
+        // One person's reports have a share of the room, which goes to the reported message's own pictures first.
+        Person dana = new Person("dana-example", 1005, false);
+        UUID talk = talk(dana, sam);
+        sam.says(talk, "", sam.sends("before.png", PNG));
+        ChatFrame.Send first = send(talk, "", sam.sends("first.png", PNG));
+        ChatFrame.Send second = send(talk, "", sam.sends("second.png", PNG));
+        chats.handle(sam.id, first);
+        chats.handle(sam.id, second);
+        chats.handle(dana.id, new ChatFrame.Report(Optional.of(first.id()), Optional.empty(), ChatFrame.Report.Reason.SEXUAL, Optional.empty(), false));
+        String waiting = jdbc.queryForObject("SELECT DISTINCT report_id FROM chat_report_file", String.class);
+        copied(waiting, ChatFiles.MOST_COPIED_FOR_ONE - 3);
+        chats.handle(dana.id, new ChatFrame.Report(Optional.of(second.id()), Optional.empty(), ChatFrame.Report.Reason.SEXUAL, Optional.empty(), false));
+        assertThat(jdbc.queryForList("SELECT name FROM chat_report_file WHERE report_id <> ? AND width IS NOT NULL", String.class, waiting)).containsExactly("second.png");
+        devices.removePerson("dana-example@example.com");
+        jdbc.update("DELETE FROM chat_report_file");
+
         // Once the waiting ones keep as many pictures as they may, one more keeps their names.
-        jdbc.batchUpdate("INSERT INTO chat_report_file (id, report_id, message_id, from_id, place, name, size, width, height) " +
-                        "VALUES (?, 'other', 'other', 'other', 0, 'a.png', 9, 640, 480)",
-                IntStream.range(0, ChatFiles.MOST_COPIED).mapToObj(index -> new Object[] {UUID.randomUUID().toString()}).toList());
+        copied("other", ChatFiles.MOST_COPIED);
         chats.handle(kim.id, new ChatFrame.Report(Optional.of(ruder.id()), Optional.empty(), ChatFrame.Report.Reason.SEXUAL, Optional.empty(), false));
         assertThat(chats.state(admin.id).orElseThrow().reports().orElseThrow().waiting().getFirst().said().getLast().files())
                 .extracting(File::name, File::picture).containsExactly(tuple("ruder.png", Optional.empty()));
@@ -693,6 +707,14 @@ class TestChatFiles
         List<ChatFrame.Pins> pins = chats.handle(jane.id, new ChatFrame.Pin(send.id(), true)).tells().stream().map(Chats.Tell::frame).filter(ChatFrame.Pins.class::isInstance)
                 .map(ChatFrame.Pins.class::cast).toList();
         assertThat(pins).hasSize(2).allSatisfy(each -> assertThat(each.pins().getFirst().message().files()).hasSize(6).allMatch(file -> file.words().isEmpty()));
+    }
+
+    /** So many pictures more that a report keeps. */
+    private void copied(String report, int count)
+    {
+        jdbc.batchUpdate("INSERT INTO chat_report_file (id, report_id, message_id, from_id, place, name, size, width, height) " +
+                        "VALUES (?, ?, 'other', 'other', 0, 'a.png', 9, 640, 480)",
+                IntStream.range(0, count).mapToObj(index -> new Object[] {UUID.randomUUID().toString(), report}).toList());
     }
 
     private static ChatFrame.Send send(UUID conversation, String text, File... files)

@@ -110,15 +110,16 @@ class ChatReports
     {
         Optional<String> messageId = message.map(ChatMessageEntity::getId);
         List<AccountEntity> admins = admins();
+        List<ChatReportEntity> theirs = reports.reportedBy(accountId);
         if (admins.stream().allMatch(admin -> admin.getId().equals(aboutId)) || reports.countReportedBy(accountId, now - DAY) >= REPORTS_PER_DAY ||
-                messageId.isPresent() && reports.reportedBy(accountId).stream().anyMatch(known -> known.getMessageId().equals(messageId))) {
+                messageId.isPresent() && theirs.stream().anyMatch(known -> known.getMessageId().equals(messageId))) {
             return;
         }
         messageId.map(reports::findByMessageIdAndVerdictNull).orElseGet(() -> reports.findByAboutIdAndMessageIdNullAndVerdictNull(aboutId))
                 .orElseGet(() -> {
                     ChatReportEntity first = reports.save(new ChatReportEntity(aboutId, messageId, message.flatMap(this::where),
                             message.map(reported -> lines(accountId, reported)).orElseGet(() -> note(aboutId, accountId, now)), now));
-                    files.copy(first);
+                    files.copy(first, theirs);
                     return first;
                 })
                 .add(new By(accountId, report.reason(), report.note().orElse(null), now));
