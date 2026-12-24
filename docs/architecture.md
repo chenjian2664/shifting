@@ -1399,7 +1399,7 @@ A brief tells one piece of work to someone who has not followed it: what it
 wants, where it stands, and whether it is good by the user's own rules. The
 work is a pull request, or a development task's changes before they have one.
 Only a click in the Summary of the pull request or of the task writes one, or
-an activated rule that checks a task's work. A
+a rule that is on and checks a task's work. A
 pull request's facts are the pull request as stored: the description, the
 timeline with its comments, review threads and reviews, the checks, the stored
 patches within a bound, and the open findings of the user's private agent
@@ -1990,7 +1990,7 @@ what is on screen and what a search of stored items finds, `assistant_act`, and
 `assistant_show`, which changes no data. A conversation in which the user typed
 `@rules` also carries `assistant_rules`: it offers a rule file the rule parser
 accepts as a card, from the user's own words or their stored work of the last
-30 days, and only the user's Save stores the rule, at Watch. Each message also
+30 days, and only the user's Save stores the rule, which then watches. Each message also
 carries the user's enabled Global skills. When the user states a standing
 choice, such as "never push on Fridays", `assistant_show` offers it as a
 preference card; only the user's Save stores it, as an enabled Global skill
@@ -2186,30 +2186,57 @@ Assistant action counts as the user's direct action only within
 the bounds above: the user's own words, in the message that asked for it. Preview and execution must remain bound to the accepted target;
 uncertain remote outcomes are reconciled instead of blindly repeated.
 
-Activated Rules use the existing approval, private-review, and checked-merge
-services. A rule revision is explicit prior authority; observation history never
-grants it. A review rule in Suggest whose suggestions since its last move or Not
-now reach 5 answered, 80% used as written, raises a passive question. A rule
-that only acts has no Suggest, so what it watched counts the same way; a merge
-cannot be taken back, so its last 10 runs must all agree. The question's card
-only opens the rule's Activate dialog in Settings, where the user's click
-authorizes the revision shown. The Rules page sets every level from one drop-down
-per rule, offering only the levels its action reaches: Off pauses the rule where it
-stands, Watch and Suggest resume it, and Act opens the Activate dialog, so a paused
-active rule asks again. While a rule watches, Suggest opens only once its record
-earns it, or at once for answers to reviewers, which start there and all wait for
-the user's click; the rule's view reports that and the answered runs counting
-toward it. The approval boundary matches typed operations and exact hosts before
-publishing a pending request, and persists the resolution and rule attribution
-together. Generic shell text is insufficient to authorize a permission.
+A rule the user turned on, as the revision they looked at says it, is explicit
+prior authority; a record never grants it. A rule watches, prepares work for the
+user's click, or does its whole job. Which of the last two a yes gives follows
+from the job. A review, answers to reviewers, a fix and a task for an issue are
+prepared, since a click still follows. A merge, a rerun, a permission and the
+check of a finished task have nothing to prepare, so a yes lets them act; a
+review that follows every push does too, since its findings stay drafts either
+way. Only a fix can go one step further, to a push without the click: what
+speaks in the user's name always waits for it. Rules use the existing approval,
+private-review and checked-merge services. The approval boundary matches typed
+operations and exact hosts before publishing a pending request, and persists the
+resolution and rule attribution together. Generic shell text is insufficient to
+authorize a permission.
 
-Built-in rule files live in the same setting under fixed ids, at the text the
-app ships. A read saves any that are missing, at Watch from that moment, and
-replaces an older shipped text as an edit would, which withdraws an activation.
-They do not count toward the 50-rule limit and cannot be edited or removed, only
-paused. The Assistant's own built-in rules are switches in its settings beside
-Decide for me: Today's picks, Read what people ask and Quiet finishes, each read
-as on when saved settings predate it.
+A rule that watches counts how often in a row the user did its job by hand. A
+case agrees when they did so before the rule's days were over: a yes is known at
+once and a no only then, so the first case still open ends the count. At 5 in a
+row, or 10 for reviews, the count becomes a question, as it does for a fix rule
+whose last 10 fixes the user pushed as they were. Every answer starts the count
+from zero. A yes turns the rule on, and a second Not now removes it. Once the
+user decided about any rule, no other question comes for a day. Home, the pull
+request's page and the Assistant read the same list of questions, so an answer
+in one place settles it in all.
+
+A rule that is on stops once the last two things it prepared since the user's
+last decision went unused. Work that waits for a click counts only by the click
+that turns it down, however long it waits; a review or a task also counts once
+its days are over. A stopped rule has no authorization, starts nothing and
+records nothing. Its question, whether it goes on, comes before every other and
+on any day, and once it goes on it takes up what came meanwhile.
+
+Shifting finds rules by itself in the cases of the built-in ones that watch.
+Each case is kept with the places it was in: its person, its labels and its
+files' folders, two deep. A place where the user does the job more steadily than
+elsewhere shows as a rule of its own, for one repository and at most one such
+place in it, from half the number it takes to ask. It is read from the wider
+rule's record each time, and saved with its cases once the user decides about
+it. Where a wider rule does the job already, or the user decided about the place
+before, nothing is found.
+
+Built-in rules live in the same setting under fixed ids, at the text the app
+ships. A read saves any that are missing, watching from that moment, and
+replaces an older shipped text as an edit would. They do not count toward the
+50-rule limit. The user can turn one on or off and remove it, but not edit it. A
+removed rule is kept, so that it comes back as it was and is neither found nor
+asked about meanwhile. Three of them, which answer reviewers, fix failing checks
+and conflicts, and rerun checks, are switched on in the setup, or offered on one
+card to a user who never decided about them; none is on before that click. The
+Assistant's own built-in rules are switches in its settings beside Decide for
+me: Today's picks, Read what people ask and Quiet finishes, each read as on when
+saved settings predate it.
 
 Built-in instructions and a brief's built-in rules are the app's words as well,
 each on until the user switches it off, and neither can be edited or removed.
@@ -2238,64 +2265,62 @@ so the two join. A failed result is told while its pull request is open and has
 no newer one.
 
 Where the user is growing, a rule that would prepare a review or start a task
-only observes, whatever its level. The event's work is placed in its main area
-as Today places it, by a pull request's changed paths, else by labels or the
-title's tag; when that is a growing area whose note the user has not called
-wrong, the run is saved observing, under the key its level would use, with the
-area and how the user grows there as its reason. This is decided once per
-event, before the daily limits, and the run is judged by the rule's agreement
-like any observation, so the record still counts. Merges, permissions, reruns
-and chore hand-offs are not held back.
+only observes, on or not. The event's work is placed in its main area as Today
+places it, by a pull request's changed paths, else by labels or the title's tag;
+when that is a growing area whose note the user has not called wrong, the run is
+saved observing, under the key the rule's work would have, with the area and how
+the user grows there as its reason. This is decided once per event, before the
+daily limits, and the run is judged by the rule's agreement like any
+observation, so the record still counts. Merges, permissions, reruns and fixes
+are not held back.
 
-Rerun failed checks reads the user's own open pull requests whose checks fail,
+The rerun rule reads the user's own open pull requests whose checks fail,
 wherever their stored detail says the user can write, watched or not, and once
 per push. One with a conflict is left out, since resolving it runs every check
 again. The event has the stored time at which the checks came to fail, so a
 failure from while the app was closed counts too. Watching, a run agrees when
-the checks of the same push come to another result. It moves only by the
-user's Activate click. Activated, it reads each failed job's log with the
-change in a text-only model turn, as soon as the job fails, and asks whether
-the same code may pass. One check that would fail again settles it: nothing is
-rerun, and the run keeps the reason, which the queue's card shows with the fix
-as its first step. Otherwise it waits for the push's other jobs, looking again
-every five minutes for up to six hours, and asks the host once to rerun the
-failed ones. A push already rerun, a task whose Auto-CI fix is at work, a
-refusal by the host, or an answer that leaves out a check ends the run with a
-reason, and the card stays as it is without the rule. While a run has not
-settled its push, the queue leaves the pull request out and Hand off chores
-does not take it; checks that fail again go to both. Reruns start no agent
-task, so they have a limit of their own, ten a day for each rule.
+the checks of the same push come to another result. Once on, it reads each
+failed job's log with the change in a text-only model turn, as soon as the job
+fails, and asks whether the same code may pass. One check that would fail again
+settles it: nothing is rerun, and the run keeps the reason, which the queue's
+card shows with the fix as its first step. Otherwise it waits for the push's
+other jobs, looking again every five minutes for up to six hours, and asks the
+host once to rerun the failed ones. A push already rerun, a task whose Auto-CI
+fix is at work, a refusal by the host, or an answer that leaves out a check ends
+the run with a reason, and the card stays as it is without the rule. While a run
+has not settled its push, the queue leaves the pull request out and the fix rule
+does not take it; checks that fail again go to both. Reruns start no agent task,
+so they have a limit of their own, ten a day for each rule.
 
-Hand off chores reads the queue's chores on the user's own open pull requests
-in a watched repository: red checks, else a conflict with the base, once per
-head and chore, and none while a review asks for changes. Watching, a run
-agrees when the branch gets a new push. Like a merge rule, it moves only by
-the user's Activate click, since the queue's Fix is already one click. Activated,
-it rechecks the chore and sends Fix's words to the pull request's development
-task under the rule's key; the task's push still goes through its approval or
-Decide for me. The run names that task without claiming its results, which
-also come from the user's own turns.
+The fix rule reads the queue's chores on the user's own open pull requests in a
+watched repository: red checks, else a conflict with the base, once per head and
+chore, and none while a review asks for changes. Watching, a run agrees when the
+branch gets a new push. Once on, it has the pull request's development task make
+the fix in a held turn, as answers to reviewers are made, and the fix waits in
+the same card. A task whose agent is at work, or with work the user has not
+pushed, is left alone. A run is used when the user pushes the fix, and unused
+when they choose not to. Handed the push too, the rule sends a fix whose tests
+pass by itself, and leaves any other to the user's click.
 
-Check finished tasks reads the user's open development tasks whose latest
-result says their agent called the work ready, once for each such turn.
-Watching, a run agrees when the user's own words reach the task afterwards;
-a rule's, an automation's or Decide for me's do not count. It too moves only
-by the user's Activate click. Activated, it rechecks that the task is open,
-idle and still at that turn, writes the task's brief by the user's pull
-request rules in the rule's own thread, and, when the brief says Not good,
-sends the rules it breaks, each with its evidence, to the task under the
-rule's key. One rule sends a task back twice at most, so a rule the work
+The rule that checks finished work reads the user's open development tasks whose
+latest result says their agent called the work ready, once for each such turn.
+Watching, a run agrees when the user's own words reach the task afterwards; a
+rule's, an automation's or Decide for me's do not count. Once on, it rechecks
+that the task is open, idle and still at that turn, writes the task's brief by
+the user's pull request rules in the rule's own thread, and, when the brief says
+Not good, sends the rules it breaks, each with its evidence, to the task under
+the rule's key. One rule sends a task back twice at most, so a rule the work
 cannot meet does not loop; work the brief calls Good, or with no rule on, is
 left as it is.
 
-Answer reviewers reads the user's own open pull requests in a watched GitHub
-repository for comments people left on the code, once the newest is five minutes
-old and nothing runs in the pull request's task, once per newest comment.
-Watching, a run agrees when the branch gets a new push or the user answers the
-comment. It has no Act. In Suggest, `ReviewAnswers` moves the task's clean
-checkout on to the pull request's newest commit and starts a held turn with the
-comments of people who can push. A task with changes or commits the user has not
-pushed is left alone.
+The rule that answers reviewers reads the user's own open pull requests in a
+watched GitHub repository for comments people left on the code, once the newest
+is five minutes old and nothing runs in the pull request's task, once per newest
+comment. Watching, a run agrees when the branch gets a new push or the user
+answers the comment. Once on, `ReviewAnswers` moves the task's clean checkout on
+to the pull request's newest commit and starts a held turn with the comments of
+people who can push. A task with changes or commits the user has not pushed is
+left alone.
 
 A held turn is known by its key. Its session has no host command line, push,
 saved sign-in, connected server or question card, and publication, pull request

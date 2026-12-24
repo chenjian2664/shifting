@@ -253,11 +253,14 @@
               </li>
               <li>
                 <strong>Auto-Review fix:</strong> answers review comments and
-                pushes fixes, at most three rounds per thread. Its replies wait
-                25 minutes before they post: one alert says they are ready to
-                check, and a second counts down the last five minutes. Choose
-                <strong>Post now</strong> or <strong>Don’t post</strong> on the
-                card to end the wait.
+                pushes fixes, at most three rounds per thread. Replies are short
+                and worded like the comments you type yourself, often just
+                “done”. They wait 25 minutes before they post: one alert says
+                they are ready to check, and a second counts down the last five
+                minutes. Choose <strong>Post now</strong> or <strong>Don’t
+                post</strong> on the card to end the wait. To read each change
+                before it is pushed, see
+                <a href="#answer-reviewers">Answer your reviewers</a>.
               </li>
               <li>
                 <strong>Auto-merge:</strong> merges after the delay in
@@ -367,18 +370,223 @@
             </p>
           </section>
           <section id="rules">
-            <h2>Let rules watch and act on your work</h2>
+            <h2>Let Shifting do the work you repeat</h2>
             <p>
-              <strong>Settings → Agents → Rules</strong> keeps three kinds of
-              rule. <strong>Add a rule</strong> under each section says what
-              that kind does and offers suggestions to start from:
+              Some jobs come back every day: a check fails, a reviewer asks for
+              a change, an approved pull request waits to be merged. Shifting
+              can take them over, and you don’t have to write a rule for it. The
+              safe ones are offered when you set Shifting up. For the others it
+              counts what you do by hand, and asks once you have done the same
+              thing often enough in a row.
+            </p>
+            <p>
+              <strong>Settings → Agents → Rules</strong> lists them.
+              <strong>On</strong> has what Shifting does for you,
+              <strong>Watching</strong> what it only counts. Each one has a
+              switch and a button to remove it. Click a name to read what the
+              rule does and see each time it counted in the last 30 days.
+            </p>
+            <h3>What it can do for you</h3>
+            <ul>
+              <li>
+                <strong>Answer your reviewers</strong>: an agent makes the
+                changes and writes the replies. You send them with one click.
+                See <a href="#answer-reviewers">Answer your reviewers</a>.
+              </li>
+              <li>
+                <strong>Fix failing checks and conflicts</strong>: an agent
+                makes the fix on your Mac. You push it with one click. See
+                <a href="#fix-failing-checks">Fix failing checks and
+                conflicts</a>.
+              </li>
+              <li>
+                <strong>Rerun checks that failed by chance</strong>: an agent
+                reads the failed logs. If your change did not cause the failure,
+                as with a timeout or a failed download, Shifting reruns the
+                failed checks when the others finish, once for each push. If
+                your change did, it reruns nothing, and the card says which
+                check failed and why.
+              </li>
+              <li>
+                <strong>Merge approved pull requests</strong>: Shifting merges
+                your own pull request once it is approved and its checks pass.
+                It checks both again right before.
+              </li>
+              <li>
+                <strong>Prepare reviews</strong>: an agent reads a change before
+                you do. What it finds waits for you as drafts that only you see.
+                It counts a request that names you, not one that asks only your
+                team.
+              </li>
+              <li>
+                <strong>Send back work that breaks your rules</strong>: when a
+                task says its work is ready, Shifting checks it against your
+                <a href="#pull-request-rules">pull request rules</a> and sends
+                the ones it breaks back to the task, twice at most. The task
+                still asks before it pushes, unless Decide for me allows pushes.
+              </li>
+              <li>
+                <strong>Start on issues assigned to you</strong>: an agent makes
+                a first version on your Mac. Nothing is pushed.
+              </li>
+            </ul>
+            <p>
+              The setup offers the first three. If you skipped it, one card on
+              Home does. Rerunning and merging work wherever you have write
+              access, the others in the repositories you watch.
+            </p>
+            <p>
+              Where you’re growing, as <strong>Memory → Outcomes</strong> lists,
+              a rule that would prepare a review or start a task only watches,
+              and its record says why. <strong>That’s wrong</strong> on that
+              area’s note lets it act there again.
+            </p>
+            <h3>When it asks</h3>
+            <p>
+              Shifting asks after 5 times in a row, or 10 for reviews. The
+              question comes right under what you just did on Home, on that pull
+              request’s page, or as the last card in <strong>Decide</strong>. It
+              says what would change and shows each time it counted. There is
+              one such question a day at most.
             </p>
             <ul>
               <li>
-                <strong>What the Assistant does</strong>: something happens,
-                such as a review requested from you, and the work Shifting could
-                do then.
+                <strong>Yes, from now on</strong> turns the rule on. You have
+                five seconds to undo it.
               </li>
+              <li>
+                <strong>Not now</strong> counts from zero again. The second one
+                removes the rule.
+              </li>
+            </ul>
+            <p>
+              It never asks to approve or to request changes, to post in your
+              name, or to close or delete anything.
+            </p>
+            <p>
+              Some things you do only in one place: for one repository, person,
+              label or folder. Shifting finds these too. Such a rule shows under
+              <strong>Watching</strong> from halfway on, marked <strong>Found in
+              your work</strong>, and asks for that place alone.
+            </p>
+            <h3>See what it did, and stop it</h3>
+            <p>
+              The <strong>Assistant</strong> line on
+              <a href="guide-get-started.html#workspaces">Home</a> lists what
+              the rules did or prepared, and the cards Decide for me answered.
+              Open a row to see what happened. <strong>Stop doing this</strong>
+              turns that rule off, so the next one comes to you. Choose
+              <strong>Wrong</strong> on an answer Decide for me gave so it asks
+              you about that kind next time.
+            </p>
+            <ul>
+              <li>
+                When you don’t use what a rule prepared twice in a row, it stops
+                by itself and asks whether to go on, such as “You didn’t push
+                its last 2 fixes. Keep making them?”
+              </li>
+              <li>
+                A rule you switch off goes back to <strong>Watching</strong> and
+                counts from zero.
+              </li>
+              <li>
+                A rule you remove does nothing and never asks again.
+                <strong>Undo</strong> stands in its place; later, <strong>Bring
+                back</strong> at the end of the list has it count again.
+              </li>
+            </ul>
+            <p>
+              Each rule starts an agent 3 times a day at most, and all of them
+              together 10 times. Reruns have a limit of their own, 10 a day, and
+              merges have none. A start that was left out shows in the rule’s
+              record with the reason.
+            </p>
+            <h3 id="answer-reviewers">Answer your reviewers</h3>
+            <p>
+              When people comment on the code of your own pull request, an agent
+              does the work before you look at it, at most 3 times a day.
+            </p>
+            <p>
+              Five minutes after the last comment, the agent starts in the pull
+              request’s task. It makes the change each comment asks for, runs
+              the tests that cover it and writes short replies, worded like the
+              comments you type yourself. It can’t push or post anything. The
+              <strong>Assistant</strong> line on Home shows it at work, with
+              <strong>Stop</strong>.
+            </p>
+            <p>
+              One card then waits for you, in <strong>Decide</strong> on Home
+              and at the top of the pull request:
+            </p>
+            <ul>
+              <li>
+                It lists each comment with your reply and the size of the
+                change. Click one to see the code and to edit the reply. A line
+                at the end lists the files the commits change besides.
+              </li>
+              <li>
+                <strong>Push and reply</strong> pushes the commits, posts the
+                replies and resolves the threads they settle. It waits five
+                seconds, with <strong>Undo</strong>.
+              </li>
+              <li>
+                When a comment asks for something only you can decide, it comes
+                first, with two answers to pick from. If your pick needs a
+                change, the agent makes it, and everything goes out once the
+                tests pass. If they don’t, the card comes back.
+              </li>
+              <li>
+                <strong>Ask for a change</strong> under a comment tells the
+                agent what to do differently.
+              </li>
+              <li>
+                <strong>Don’t send</strong> sends nothing. The commits stay in
+                the task.
+              </li>
+            </ul>
+            <p>
+              When a test still fails, or someone else pushes to the branch, the
+              card says so and sends nothing. Its button has the agent go on
+              from there.
+            </p>
+            <p>
+              The agent answers comments on lines of code by people who can push
+              to the repository, ten at a time, in the GitHub repositories you
+              watch. Comments in the conversation, the summary of a review and
+              comments by bots stay yours to answer. It leaves a task alone that
+              has work you haven’t pushed, and one with <strong>Auto-Review
+              fix</strong> on, which answers by itself. While answers wait, no
+              rule merges the pull request.
+            </p>
+            <h3 id="fix-failing-checks">Fix failing checks and conflicts</h3>
+            <p>
+              When checks fail on your own pull request, or it conflicts with
+              its base branch, an agent makes the fix in the pull request’s task
+              and runs the tests. It can’t push. If Shifting also reruns checks
+              that failed by chance, the agent takes only the failures a rerun
+              did not or could not solve.
+            </p>
+            <p>
+              The card that waits for you is the one for answers to reviewers,
+              so both go out together. It says what the agent did and whether
+              the tests pass; open the line to see the code.
+              <strong>Push</strong> pushes the commits after five seconds, with
+              <strong>Undo</strong>. <strong>Don’t push</strong> leaves them in
+              the task.
+            </p>
+            <p>
+              Once you have pushed 10 fixes in a row as they were, Shifting asks
+              whether to push them without asking. It then asks you only when
+              the tests don’t pass, or when replies to reviewers go out with the
+              fix.
+            </p>
+            <h3 id="pull-request-rules">Say what a good pull request is, and how you work</h3>
+            <p>
+              The same page keeps two more kinds of rule. <strong>Add a
+              rule</strong> under each says what that kind does and offers
+              suggestions to start from:
+            </p>
+            <ul>
               <li>
                 <strong>What makes a pull request good</strong>: what a brief
                 checks before it says <strong>Good</strong> or <strong>Not
@@ -387,16 +595,15 @@
               <li>
                 <strong>How you work</strong>: instructions in your own words,
                 such as “Ask before adding a dependency”, for every agent and
-                the Assistant, for development tasks, or for reviews. They
-                apply from the next turn.
+                the Assistant, for development tasks, or for reviews. They apply
+                from the next turn.
               </li>
             </ul>
             <p>
-              There are two ways to add one. In <strong>Add a rule</strong>,
-              start from a suggestion or write your own. For what makes a pull
-              request good, pick as many suggestions as you like, or type a rule
-              and press <strong>Enter</strong>: each becomes its own item,
-              <strong>×</strong> takes one out, and one save adds them all.
+              For what makes a pull request good, pick as many suggestions as
+              you like, or type a rule and press <strong>Enter</strong>: each
+              becomes its own item, <strong>×</strong> takes one out, and one
+              save adds them all.
             </p>
             <figure class="app-stage">
               <a
@@ -418,10 +625,9 @@
               </a>
             </figure>
             <p>
-              Or tell the Assistant in your own words, such as “a pull request is
-              good only if someone approved it and the changelog is updated”, or
-              type <strong>@rules</strong> and the rule you want. It offers the
-              rules on a card for you to save.
+              Or tell the Assistant in your own words, such as “a pull request
+              is good only if someone approved it and the changelog is updated”.
+              It offers the rules on a card for you to save.
             </p>
             <figure class="app-stage">
               <a
@@ -440,11 +646,9 @@
               </a>
             </figure>
             <p>
-              <strong>What makes a pull request good</strong> and
-              <strong>How you work</strong> start with rules marked
-              <strong>Built in</strong>, all on. A switch on each row turns one
-              off. Their words are Shifting’s: to change one, switch it off and
-              add your own.
+              Both start with rules marked <strong>Built in</strong>, all on. A
+              switch on each row turns one off. Their words are Shifting’s: to
+              change one, switch it off and add your own.
             </p>
             <ul>
               <li>
@@ -465,20 +669,14 @@
                 the words each one gives the task.
               </li>
             </ul>
+            <h3>Choose what the Assistant does</h3>
             <p>
-              A rule for the Assistant only watches at first: it records what it
-              would have done, and whether you then did that work yourself.
-            </p>
-            <p>
-              Shifting comes with nine of them, listed first under
-              <strong>What the Assistant does</strong>, each marked
-              <strong>Built in</strong>. A drop-down on each row turns it
-              <strong>On</strong> or <strong>Off</strong>, or, for a rule file,
-              picks its level:
+              Under <strong>Assistant</strong>, the same page has a switch for
+              each:
             </p>
             <ul>
               <li>
-                <strong>Today's picks</strong> picks a few things to do first
+                <strong>Today’s picks</strong> picks a few things to do first
                 each morning. Off, Today lists only what waits on you.
               </li>
               <li>
@@ -487,7 +685,7 @@
                 the reply.
               </li>
               <li>
-                <strong>Decide for me</strong> answers a task's cards as you
+                <strong>Decide for me</strong> answers a task’s cards as you
                 would, as far as each kind goes.
               </li>
               <li>
@@ -495,213 +693,94 @@
                 it delivered nothing and asks nothing. Off, every finished turn
                 tells you, and one that needs you still asks you.
               </li>
-              <li>
-                <strong>Prepare reviews</strong>, <strong>Start on assigned
-                issues</strong> and <strong>Merge when ready</strong> start at
-                <strong>Watch</strong>, so they only record what they would
-                have done until their record earns a move up, as your own rules
-                do.
-              </li>
-              <li>
-                <strong>Rerun failed checks</strong> also starts at
-                <strong>Watch</strong>: when checks fail on your own pull
-                request, it records whether you reran them. Once you choose
-                <strong>Act</strong> and confirm, the Assistant reads the failed
-                logs. If your change did not cause the failure, as with a
-                timeout or a failed download, it reruns the failed checks when
-                the others finish, once for each push. If your change did, it
-                reruns nothing, and the card says which check failed and why. It
-                works where you have write access, also in repositories you
-                don't watch.
-              </li>
-              <li>
-                <strong>Hand off chores</strong> also starts at
-                <strong>Watch</strong>: when checks fail or a conflict waits on
-                your own pull request, it records whether you pushed the fix.
-                Once you choose <strong>Act</strong> and confirm, it sends the chore to
-                the pull request's task as <strong>Fix</strong> does; the task
-                still asks before it pushes, unless Decide for me allows pushes.
-                With <strong>Rerun failed checks</strong> at
-                <strong>Act</strong> too, it takes only the failures a rerun did
-                not or could not solve.
-              </li>
-              <li>
-                <strong>Check finished tasks</strong> also starts at
-                <strong>Watch</strong>: when a development task's agent says its
-                work is ready, it records whether you then asked the task for
-                changes. Once you choose <strong>Act</strong> and confirm, it
-                writes the task's brief by your pull request rules and sends the
-                rules the work breaks back to the task, twice at most for each
-                task. Work that is Good stays as it is.
-              </li>
             </ul>
             <p>
-              Where you're growing, as <strong>Memory → Outcomes</strong>
-              lists, a rule that would prepare a review or start a task only
-              watches, whatever its level, and its record says why.
-              <strong>That's wrong</strong> on that area's note lets it act
-              there again.
+              A card one of these shaped names it in small text, such as
+              <strong>Today’s picks</strong> on a pick. Click the name to see
+              what happened, why, what it did and your answer so far, with a
+              link to <strong>Rules</strong>. On a request in
+              <strong>Decide</strong>, choose <strong>⋯ → Why you see
+              this</strong> to see the same. A card that nothing touched, such
+              as your own pull request there, names none.
             </p>
+            <h3>Write your own rule</h3>
             <p>
-              <strong>View</strong> shows a built-in rule's text and what it
-              says. Its text can't be edited and the rule can't be removed; to
-              change what one does, write your own.
-            </p>
-            <p>
-              A card a rule shaped names it and its level in small text, such as
-              <strong>Today's picks · Suggest</strong> on a pick. Click the name
-              to see what happened, why, what the rule did and your answer so
-              far, with a link to <strong>Rules</strong>. On a request in
-              <strong>Decide</strong>, choose
-              <strong>⋯ → Why you see this</strong> to see the same. A card no
-              rule touched, such as your own pull request there, names none.
-            </p>
-            <p>
-              The <strong>Assistant</strong> line on
-              <a href="guide-get-started.html#workspaces">Home</a> lists what the
-              Assistant did on its own: the cards Decide for me answered, and the
-              work rules did or prepared. Open a row to see what happened and
-              which rule it acted on. Choose <strong>Wrong</strong> on an answer
-              Decide for me gave so it asks you about that kind next time, or
-              <strong>Ask me next time</strong> on what a rule did to put the rule
-              back on <strong>Watch</strong>.
+              For a job that is not listed:
             </p>
             <ol>
               <li>
-                Choose <strong>Rules</strong> in the Assistant's composer or in
-                the options of Home's, or open
-                <strong>Settings → Agents → Rules</strong>. Choose
-                <strong>Add a rule</strong> under <strong>What the Assistant
-                does</strong>.
+                Choose <strong>Write your own rule</strong> at the end of the
+                list.
               </li>
               <li>
                 Pick a suggestion to fill the form, or choose
-                <strong>When</strong> and then <strong>Do</strong>, which offers
-                only the work that fits. Limit it to repositories, folders, or
-                labels if you like, and say how in your own words.
+                <strong>When</strong>; the form says what Shifting does then.
+                Limit it to repositories, folders or labels if you like, and say
+                how in your own words.
               </li>
               <li>
-                Choose <strong>Save rule</strong>. It starts at
-                <strong>Watch</strong>.
+                Choose <strong>Save rule</strong>. It only watches until you
+                turn it on, or say yes when it asks.
               </li>
             </ol>
+            <p>
+              Or tell the Assistant in your own words. Type <code>@rules</code>
+              alone, with what to look at, such as <code>@rules my
+              reviews</code>, or with the rule you want, such as <code>@rules
+              review pull requests that touch src/storage</code>. It writes the
+              rule you describe, or reads the last 30 days of your work that
+              Shifting keeps on this Mac: reviews, tasks you started, and merged
+              pull requests with their backports. It offers up to three rules,
+              each on a card with the reason behind it. Change the rule on its
+              card if you want, then choose <strong>Save rule</strong> or
+              <strong>Not now</strong>.
+            </p>
             <p>
               To write the rule file yourself, choose <strong>Paste a rule
-              file</strong> in the same dialog. Between two <code>---</code>
-              lines, name the event (<code>when</code>), the work
-              (<code>does</code>), and what you do when you agree
-              (<code>agrees-when</code>), with the instructions below them.
-              <strong>Check rule</strong> shows what it reads.
+              file</strong> in the form. Between two <code>---</code> lines,
+              name the event (<code>when</code>), the job (<code>does</code>),
+              and what you do when you do it by hand (<code>agrees-when</code>),
+              with the instructions below them. <strong>Check rule</strong>
+              shows what it reads.
             </p>
             <p>
-              To have the Assistant write rules for you, type
-              <strong>@rules</strong> in the Assistant, alone, with what to look
-              at, such as <code>@rules my reviews</code>, or with the rule you
-              want, such as <code>@rules review pull requests that touch
-              src/storage</code>. It writes the rule you describe, or reads the
-              last 30 days of your work that Shifting keeps on this Mac: reviews,
-              tasks you started, and merged pull requests with their backports.
-              It offers up to three rules, each on a card with the reason behind
-              it. Change the rule on its card if you want, then choose
-              <strong>Save rule</strong> or <strong>Not now</strong>. A saved rule
-              starts at <strong>Watch</strong>. Say what makes a pull request good
-              and it offers those rules instead, as items on one card.
+              Before a rule of yours acts without a click, as one that merges
+              does, <strong>Turn on this rule</strong> shows when, where and
+              what it does. Only the event and the places shown there decide
+              when it acts; conditions written in its notes are not enforced.
+              When you change such a rule, it goes off until you look at it and
+              turn it on again. A change of its header starts its count anew.
             </p>
-            <p>
-              A rule’s row shows its record, such as <strong>12 runs · 83%
-              agree</strong>, and <strong>Edit</strong> lists each run. A run
-              agrees when you review the pull request, start a task, update the
-              branch, or open the backport in time. Records keep 30 days, and
-              changing the header starts a new one. Its drop-down sets its
-              level: <strong>Off</strong> pauses it, <strong>Watch</strong> only
-              records, <strong>Suggest</strong> prepares the work for you to
-              check, and <strong>Act</strong> does it on its own once you confirm.
-              Each choice says what it means, and a rule offers only the levels it
-              can reach.
-            </p>
-            <p>
-              When a rule’s record shows you agree with it (at least 5 answered
-              runs, 80% agreeing), the Assistant asks whether it should start
-              preparing that work, and <strong>Suggest</strong> opens in its
-              drop-down. Until then Suggest is greyed out and says how far the
-              record is, such as <strong>3 of 5 so far</strong>. The card shows
-              what the rule does now and what it would do. Choose
-              <strong>Let it start</strong> to move it to Suggest, or
-              <strong>Keep watching</strong>; nothing moves up by itself. Choosing
-              <strong>Watch</strong> moves it back.
-            </p>
-            <p>
-              In Suggest, a review rule reviews the pull request with its
-              instructions as the focus and keeps the findings as drafts, and an
-              issue rule starts a task that only commits on your Mac. The result
-              waits in <strong>Decide</strong> on Home:
-              <strong>Open</strong> it to publish, push, or continue it, or
-              <strong>Dismiss</strong> it. A finding published as written agrees;
-              changing the work first counts as edited. Suggestions and automatic
-              private reviews share a limit of 3 starts per rule and
-              10 total per local day. Merges and permission resolutions are outside
-              that budget, and reruns have their own: 10 per rule and day. Skips and
-              their reasons appear in the rule’s history.
-            </p>
-            <h3>Activate a rule</h3>
-            <p>
-              A rule acts only once you activate it, and its row then shows
-              <strong>Act</strong>. A good observational record never grants
-              permission on its own.
-            </p>
-            <p>
-              When a review rule in Suggest has 5 answered suggestions and you
-              used at least 4 in 5 as written, the Assistant asks whether to
-              activate it. A rule that has no Suggest, such as <strong>Hand off
-              chores</strong>, earns the same question from
-              <strong>Watch</strong>, once you did what it would have done in 4 of
-              5 runs. A merge can’t be undone, so <strong>Merge when
-              ready</strong> asks only after 10 in a row. <strong>Activate in
-              Settings</strong> opens the rule’s Activate dialog; nothing changes
-              until you choose <strong>Activate rule</strong> there.
-              <strong>Keep watching</strong>, or <strong>Keep asking me</strong>
-              for a rule in Suggest, asks again after as many more.
-            </p>
-            <ol>
-              <li>Save and check a rule, then choose <strong>Act</strong> in its drop-down.</li>
+            <ul>
               <li>
-                Review its event, repositories and other scope, instructions,
-                and the action it authorizes. For merge and permission rules,
-                prose notes add no enforced conditions. Choose
-                <strong>Activate rule</strong> to authorize that saved revision.
+                A review rule keeps its findings as drafts.
               </li>
               <li>
-                Matching actions run without another approval card. Their
-                results name the rule; expand its receipt to inspect each
-                action. <strong>Allowed 3 requests under Build access</strong>
-                records permission, not whether the work succeeded.
+                A <code>pull-request-ready</code> rule with <code>does:
+                merge</code> merges your own approved pull request once its
+                checks pass, wherever you have write access. Shifting checks the
+                newest commit again first.
               </li>
               <li>
-                Choose <strong>Off</strong> to pause a rule; choosing
-                <strong>Act</strong> again asks again. Editing an active rule
-                returns it to <strong>Watch</strong>; review and activate the saved
-                revision again.
+                A <code>permission-requested</code> rule with <code>does:
+                allow</code> needs exact <code>hosts</code> and explicit
+                <code>operations</code> (<code>network-access</code> or
+                <code>github-read</code>). Requests outside that scope still ask
+                you. A summary such as <strong>Allowed 3 requests under Build
+                access</strong> records permission, not whether the work
+                succeeded.
               </li>
-            </ol>
+              <li>
+                With <code>owned-lines: true</code>, a rule works only in
+                repositories you watch, and checks the last author at the
+                fetched merge base, using your configured Git email or GitHub
+                noreply identity. Only deleted or replaced existing lines
+                establish ownership; additions-only files and renames do not.
+              </li>
+            </ul>
             <p>
-              Active review rules prepare findings without posting them. A
-              <code>pull-request-ready</code> rule with <code>does: merge</code>
-              can merge your own approved PR once its checks pass; Shifting
-              rechecks the current head before acting. It works where you have
-              write access, also in repositories you don't watch. A
-              <code>permission-requested</code> rule with <code>does: allow</code>
-              needs exact <code>hosts</code> and explicit <code>operations</code>
-              (<code>network-access</code> or <code>github-read</code>). Requests
-              outside that scope still ask you. When an action’s outcome is
-              unknown, an Assistant card says so; inspect the work before
-              retrying.
-            </p>
-            <p>
-              With <code>owned-lines: true</code>, a rule works only in
-              repositories you watch, and checks the last author at the fetched
-              merge base, using your configured Git email or GitHub noreply
-              identity. Only deleted or replaced existing lines establish
-              ownership; additions-only files and renames do not.
+              When an action’s outcome is unknown, an Assistant card says so;
+              inspect the work before retrying.
             </p>
           </section>
           <div class="doc-next">

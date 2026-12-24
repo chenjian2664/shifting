@@ -337,28 +337,35 @@ or a work item is complete. The seven card families are Approval required, Answe
 required, Proposal, Result ready, Completed, Attention, and Progress. A permission
 approval is a receipt for that operation, never proof that the whole task succeeded.
 
-Rules share that same execution and reporting path. Observation and suggestions
-do not grant automatic authority. Activating a displayed rule revision grants
-its explicit scope; edits require activation again, and pause revokes future
-actions. Routine local completion can continue once per original user turn, within
-the task’s accepted scope and frozen settings. New input, Stop, uncertain delivery,
-or a missing readiness report prevents automatic continuation. Supported exact permissions can then proceed without another approval
-card. The result retains the rule's name and revision so the user can understand
-what was done on their behalf. Actions whose remote outcome is uncertain remain
-visible and are not silently retried.
+Rules share that same execution and reporting path. A record never grants
+authority. Only the user's yes does, for the rule as they saw it: an edit takes
+it back, and turning the rule off ends it. Routine local completion can continue
+once per original user turn, within the task’s accepted scope and frozen
+settings. New input, Stop, uncertain delivery, or a missing readiness report
+prevents automatic continuation. Supported exact permissions can then proceed
+without another approval card. The result names the rule, so the user can
+understand what was done on their behalf. Actions whose remote outcome is
+uncertain remain visible and are not silently retried.
 
-Built-in rules make the concept visible from the first day rather than after a
-month of history. They cover what Shifting already does unasked, Today's picks,
-reading what people ask, Decide for me and quiet finishes, and rule files that
-start by only watching: preparing reviews, starting on assigned issues,
-merging when ready and handing chores to a pull request's task. Each can be
-turned off. Shifting owns their text, so a user
-changes what one does by writing their own rule.
+The user never has to find or write a rule. The ones whose work waits for a
+click, or that can break nothing, are switched on in the setup. For the rest
+Shifting counts what the user does by hand, and asks once they did the same
+thing often enough in a row: for all of their work, or for the one repository,
+person, label or folder where they do it. The question comes where they just did
+it, says what would change, and takes one click. Shifting asks one such question
+a day at most, and about one rule twice at most. A rule whose work goes unused
+stops by itself and asks whether to go on. What speaks in the user's name always
+waits for their click.
+
+Built-in rules also cover what the Assistant does unasked: Today's picks,
+reading what people ask, Decide for me and quiet finishes. Every rule can be
+turned off, and one that acts on the user's work also removed and brought back.
+Shifting owns the text of its own rules, so a user changes what one does by
+writing their own.
 
 Rules leave the user's growth to them. Where the user is growing, a rule that
-would prepare a review or start a task only watches, whatever its level, and
-its record says why; calling that area's growth note wrong lets it act there
-again.
+would prepare a review or start a task only watches, on or not, and its record
+says why; calling that area's growth note wrong lets it act there again.
 
 ### Reward finished work
 
