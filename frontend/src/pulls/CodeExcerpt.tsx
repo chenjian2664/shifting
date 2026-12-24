@@ -51,10 +51,10 @@ function highlightedHtml(text: string, language: string): string {
 
 /**
  * One source line in its file's keyword colors. Lines are colored one at a time, so a line inside a block comment or
- * text block reads as code; very long lines, usually minified, stay plain. hljs escapes the source it highlights.
+ * text block reads as code; long lines, usually minified, stay plain, as a file full of them would hold the window up. hljs escapes the source it highlights.
  */
 export function SourceCode({ text, language }: { text: string; language: string | null }) {
-  return language === null || text.length > 10_000
+  return language === null || text.length > 500
     ? <code>{text || ' '}</code>
     : <code className="hljs" dangerouslySetInnerHTML={{ __html: highlightedHtml(text || ' ', language) }} />;
 }

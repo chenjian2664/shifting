@@ -534,7 +534,9 @@ const kept = (value: unknown, holds: boolean): unknown => {
 };
 const pattern = (expression: RegExp): Check => value => kept(value, typeof value === 'string' && expression.test(value));
 const oneOf = (...values: string[]): Check => value => kept(value, typeof value === 'string' && values.includes(value));
-const whole = (least: number): Check => value => kept(value, Number.isSafeInteger(value) && (value as number) >= least);
+/** The last moment a Date holds, and more than anything counted here: one that's later would break the page that shows it. */
+const LAST = 8.64e15;
+const whole = (least: number): Check => value => kept(value, Number.isInteger(value) && (value as number) >= least && (value as number) <= LAST);
 const atMost = (most: number): Check => value => kept(whole(1)(value), (value as number) <= most);
 const flag: Check = value => kept(value, typeof value === 'boolean');
 const uuid: Check = value => (pattern(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)(value) as string).toLowerCase();

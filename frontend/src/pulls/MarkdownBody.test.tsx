@@ -500,6 +500,16 @@ describe('MarkdownBody', () => {
     expect(html).toContain('>path\\</td>');
   });
 
+  it('makes one cell for all that a short row leaves out', () => {
+    const html = renderToStaticMarkup(<MarkdownBody body={'| A | B | C |\n| --- | --- | --- |\n| one |\n| one | two | three | four |'} />);
+    expect(html).toContain('<tr><td style="text-align:left">one</td><td colSpan="2"></td></tr>'
+      + '<tr><td style="text-align:left">one</td><td style="text-align:left">two</td><td style="text-align:left">three</td></tr>');
+
+    // 8,000 characters that would make 1.3 million cells, and hold the window up for as long as the message is there.
+    const wide = '|'.repeat(1_001) + '\n' + '|-'.repeat(1_000) + '|\n' + 'a|\n'.repeat(1_600);
+    expect(renderToStaticMarkup(<MarkdownBody body={wide} typed />).match(/<t[dh]\b/g)?.length).toBeLessThan(5_000);
+  });
+
   it.each([1, 2, 3])('preserves %s code backslashes before an escaped table pipe', count => {
     const source = 'left' + '\\'.repeat(count) + '|right';
     const body = '| Code |\n| --- |\n| `' + source.replace('|', '\\|') + '` |';

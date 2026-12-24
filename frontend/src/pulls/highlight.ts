@@ -29,4 +29,39 @@ hljs.registerLanguage('java', api => {
   };
 });
 
+/**
+ * How much is colored at once. The time it takes grows with the square of that, or its cube, and nothing else in the window moves meanwhile: a
+ * message of 8,000 characters somebody made for it took nine seconds in one piece, and a longer one an hour.
+ */
+const PIECE = 1_000;
+
+/**
+ * Code in its language's colors, as HTML that hljs escaped; without a language it's plain, or `guess` finds one. A long text is colored a piece
+ * after the other, each up to an empty line if there is one, so a comment or string that goes on past it reads as code. A line longer than a
+ * piece stays plain.
+ */
+export function coloredCode(text: string, language: string, guess = false): string {
+  let known = language !== '' && hljs.getLanguage(language) !== undefined ? language : undefined;
+  if (known === undefined && guess) {
+    const guessed = hljs.highlightAuto(text.slice(0, PIECE));
+    if (text.length <= PIECE) return guessed.value;
+    known = guessed.language;
+  }
+  const color = (piece: string, as = 'plaintext') => hljs.highlight(piece, { language: as, ignoreIllegals: true }).value;
+  let html = '';
+  for (let at = 0; at < text.length;) {
+    let end = at + PIECE;
+    let as = known;
+    if (end < text.length) {
+      const line = text.lastIndexOf('\n', end - 1);
+      const empty = text.lastIndexOf('\n\n', end - 2);
+      if (line < at) as = undefined;
+      end = empty >= at ? empty + 2 : line >= at ? line + 1 : text.indexOf('\n', end) + 1 || text.length;
+    }
+    html += color(text.slice(at, end), as);
+    at = end;
+  }
+  return html;
+}
+
 export default hljs;

@@ -83,6 +83,12 @@ it('leaves out what it can’t read, and nothing that came with it', () => {
   const [first, ...rest] = state.reports.waiting;
   const odd = { id: 'one' } as never;
   expect(receivedChat({ ...state, reports: { waiting: [odd, { ...first, by: [odd] }, { ...first, by: [odd, ...first.by] }, ...rest], done: [odd, ...state.reports.done] } })).toEqual(receivedChat(state));
+  // Nor does a time no clock shows cost more than the message that has it.
+  for (const sentAt of [8.64e15 + 1, Number.MAX_SAFE_INTEGER, 1e300, 1.5, -1]) {
+    expect(receivedChat({ kind: 'messages', conversation: TALK, gap: false, messages: [message(1, 1, { sentAt }), message(2, 2)] })).toMatchObject({ messages: [{ number: 2 }], skipped: 1 });
+  }
+  expect(receivedChat({ kind: 'messages', conversation: TALK, gap: false, messages: [message(1, 1, { sentAt: 8.64e15 })] })).toMatchObject({ messages: [{ sentAt: 8.64e15 }] });
+  expect(new Date(8.64e15).toISOString()).toMatch(/^\+275760/);
   // A no-break space isn't blank to every server.
   const request = (note: string) => ({ id: id(1), person: { github: SAM, shared: 0 }, note, askedAt: 1 });
   const { frame } = JSON.parse(readFileSync(path.join(folder, 'state.json'), 'utf8')) as { frame: object };

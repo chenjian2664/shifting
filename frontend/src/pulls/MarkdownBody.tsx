@@ -13,7 +13,7 @@
  */
 import { useHostingPresentation } from './PullRequestWorkspace';
 import { shortSha } from '@shifting/ui/displayText';
-import hljs from './highlight';
+import { coloredCode } from './highlight';
 import { ArrowUpRight, CircleDot, GitPullRequest, Info, Lightbulb, MessageSquareWarning, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useState, type ChangeEvent, type MouseEvent, type ReactNode } from 'react';
 import { Mention } from '@shifting/ui/slate';
@@ -516,7 +516,7 @@ export function markdownBlocks(markdown: string, repository?: string): Block[] {
       for (; cursor < lines.length; cursor++) {
         const cells = tableCells(lines[cursor]);
         if (!cells) break;
-        rows.push(headers.map((_header, cellIndex) => cells[cellIndex] ?? ''));
+        rows.push(cells.slice(0, headers.length));
       }
       blocks.push({ kind: 'table', headers, rows, aligns });
       index = cursor - 1;
@@ -796,7 +796,7 @@ export function CodeReferenceCard({ reference, snippet }: {
               <pre key={line.number}>
                 <span>{line.number}</span>
                 {highlightJava
-                  ? <code className="hljs" dangerouslySetInnerHTML={{ __html: highlightedCode(line.content || ' ', 'java') }} />
+                  ? <code className="hljs" dangerouslySetInnerHTML={{ __html: coloredCode(line.content || ' ', 'java') }} />
                   : <code>{line.content || ' '}</code>}
               </pre>
             ))}
@@ -987,13 +987,6 @@ function ReferenceIcon({ pull }: { pull: boolean }) {
     : <CircleDot size={14} aria-hidden="true" />;
 }
 
-function highlightedCode(text: string, language: string) {
-  const normalizedLanguage = language.toLowerCase();
-  return normalizedLanguage && hljs.getLanguage(normalizedLanguage)
-    ? hljs.highlight(text, { language: normalizedLanguage, ignoreIllegals: true }).value
-    : hljs.highlightAuto(text).value;
-}
-
 /** Common prefix and suffix lengths around the differing middle of two lines; null when they share neither. */
 export function changedSpan(before: string, after: string): { prefix: number; suffix: number } | null {
   if (before === after) return null;
@@ -1168,7 +1161,7 @@ function MarkdownBlocks({ markdown, definitions, repository, resolveWebLink, sug
             <div className="md-code-block" key={key}>
               {!isMarkdown && <span>{block.language || 'Plain text'}</span>}
               <pre><code className="hljs" data-language={block.language}
-                dangerouslySetInnerHTML={{ __html: highlightedCode(block.text, block.language) }} /></pre>
+                dangerouslySetInnerHTML={{ __html: coloredCode(block.text, block.language.toLowerCase(), !inChat) }} /></pre>
             </div>
           );
         }
@@ -1202,7 +1195,8 @@ function MarkdownBlocks({ markdown, definitions, repository, resolveWebLink, sug
               <tbody>{block.rows.map((row, rowIndex) => (
                 <tr key={`${key}-row-${rowIndex}`}>{row.map((cell, cellIndex) => (
                   <td key={`${key}-row-${rowIndex}-${cellIndex}`} style={{ textAlign: block.aligns[cellIndex] }}>{inline(cell, `${key}-row-${rowIndex}-${cellIndex}`, definitions, repository, false, resolveWebLink)}</td>
-                ))}</tr>
+                ))}{/* One for all it leaves out: a row of one cell under a thousand headers would make a thousand. */
+                  row.length < block.headers.length && <td colSpan={block.headers.length - row.length} />}</tr>
               ))}</tbody>
             </table>
           </div>
