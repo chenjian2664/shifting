@@ -206,7 +206,7 @@ function ReactionButton({ value, action }: { value: PullReactionDto; action: Rea
   const label = REACTION_CHOICES.find(([content]) => content === value.content)?.[2] ?? value.content;
   const active = value.viewerHasReacted === true;
   return (
-    <button type="button" className={`pr-reaction${active ? ' is-active' : ''}`} disabled={action.saving}
+    <button type="button" className={`pr-reaction${active ? ' is-active' : ''}`} aria-disabled={action.saving || undefined}
       aria-pressed={active}
       aria-label={`Add or remove ${label} reaction`} title={`Add or remove ${label} reaction`}
       onClick={() => { void action.submit(value.content); }}>{reactionEmoji(value.content)} {value.count}</button>
@@ -231,8 +231,8 @@ export function ReactionPicker({ action, compact = false }: { action: ReactionAc
     <div className={`pr-reaction-picker${compact ? ' is-compact' : ''}${open ? ' is-open' : ''}`}
       data-reaction-target={action.target} data-reaction-comment-id={action.commentId ?? undefined}>
       <button type="button" className="pr-reaction-picker__trigger" aria-label="Add reaction" title="Add reaction"
-        aria-expanded={open} aria-haspopup="menu" aria-controls={opened ? menuId : undefined} disabled={action.saving}
-        onClick={() => setOpen(value => !value)}><SmilePlus size={16} aria-hidden="true" /></button>
+        aria-expanded={open} aria-haspopup="menu" aria-controls={opened ? menuId : undefined} aria-disabled={action.saving || undefined}
+        onClick={() => { if (!action.saving) setOpen(value => !value); }}><SmilePlus size={16} aria-hidden="true" /></button>
       {opened && <div ref={open ? menu : undefined} className="pr-reaction-picker__menu slate-menu" data-soft="menu" id={menuId} role="menu" aria-orientation="horizontal"
         aria-label="Choose a reaction" aria-busy={action.saving} hidden={!open}>
         {REACTION_CHOICES.map(([content, emoji, label]) => {

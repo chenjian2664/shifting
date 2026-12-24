@@ -24,6 +24,7 @@ import AgentReviewTab from '../../agent-review/AgentReviewTab';
 import ReviewFindingCard from '../../agent-review/ReviewFindingCard';
 import ReviewComposer from '../../agent-review/ReviewComposer';
 import '../../../css/base.css';
+import '../../../css/tailwind.css';
 import '../../../css/markdown-editor.css';
 import '../../../css/pulls.css';
 import '../../../css/agent-review.css';
@@ -182,9 +183,10 @@ async function savedRetry(): Promise<void> {
     assert(host.textContent?.includes('Not sent') === true && host.querySelector('[role="alert"]')?.textContent === 'The agent is unavailable',
       'A saved unsent message must expose its delivery failure');
     const retry = textButton('Retry', host);
+    const { width } = retry.getBoundingClientRect();
     retry.click(); retry.click();
     await settle();
-    assert(retries === 1 && textButton('Retrying…', host).disabled, 'A retry in flight must not dispatch twice');
+    assert(retries === 1 && retry.getAttribute('aria-busy') === 'true' && retry.getBoundingClientRect().width === width, 'A retry in flight must wait where it was pressed and not dispatch twice');
     finish();
     await settle();
     assert(host.querySelectorAll('.lrc-message').length === 1 && host.textContent?.includes('queued') === true
@@ -650,13 +652,14 @@ async function pendingReviewerQuestion(): Promise<void> {
         changeInput(input, draft); await settle();
         const submit = textButton('Ask', panel);
         submit.click(); await settle();
-        assert(requests.length === 1 && submit.disabled && input.value === draft, 'A slow send must keep the question and block sending it again');
+        submit.click(); await settle();
+        assert(requests.length === 1 && submit.getAttribute('aria-busy') === 'true' && input.value === draft, 'A slow send must keep the question and block sending it again');
 
         requests[0].reject(new Error('Could not send the question')); await settle();
         assert(input.value === draft && !input.disabled && !submit.disabled && host.querySelector('[role="alert"]')?.textContent === 'Could not send the question',
           'Failure must keep the editable draft and show the error');
         submitByKeyboard(input); await settle();
-        assert(Number(requests.length) === 2 && requests[1].key === requests[0].key && submit.disabled && host.querySelector('[role="alert"]') === null,
+        assert(Number(requests.length) === 2 && requests[1].key === requests[0].key && submit.getAttribute('aria-busy') === 'true' && host.querySelector('[role="alert"]') === null,
           'Keyboard retry must use the same sending state and keep the question’s key');
         publish(); await settle();
         requests[1].resolve(); await settle();
@@ -721,8 +724,8 @@ async function pendingFindingResponse(): Promise<void> {
         await settle();
         assert(card.querySelector('textarea') === null && writes === 0,
           'Blocked controls must not open an editor or perform a mutation');
-        assert(getComputedStyle(textButton('Add to review', card)).color === getComputedStyle(textButton('Resolve', card)).color,
-          'The primary publish action must also look disabled');
+        const look = (label: string) => { const { color, opacity } = getComputedStyle(textButton(label, card)); return `${color} ${opacity}`; };
+        assert(look('Add to review') === look('Resolve'), `The primary publish action must also look disabled: ${look('Add to review')} beside ${look('Resolve')}`);
         assert(responding(card) === (state !== 'QUEUED') && !responding(unrelated),
           'The responding note must follow this finding’s active turn, not queued questions or unrelated review work');
       }
@@ -791,12 +794,13 @@ async function editFindingInPlace(): Promise<void> {
         commitId: finding.validatedHeadSha, body: 'My saved comment', included: true, published: false, publication: null }] }) };
     const { host, root, dispose } = createFixtureRoot();
     let saves = 0;
+    const answer = Promise.withResolvers<void>();
     const render = () => flushSync(() => root.render(<ReviewFindingCard review={review} finding={finding} place={place}
       viewerLogin="me" viewerAvatarUrl={null} actions={{ onAsk: async () => {}, onResolve: async () => {}, onReopen: async () => {},
         onAddToReview: async () => {}, onPostNow: async () => {}, onRemoveFromReview: async () => {},
         onEditDraft: async (target, body) => {
           assert(target === finding && review.draft !== null, 'Save must retain the original finding');
-          if (++saves === 1) throw new Error('Could not save the edit');
+          if (++saves === 1) await answer.promise;
           review = { ...review, draft: { ...review.draft, items: [{ ...review.draft.items[0], body }] } };
           render();
         } }} />));
@@ -819,7 +823,11 @@ async function editFindingInPlace(): Promise<void> {
       const reopened = host.querySelector('textarea');
       assert(reopened?.value === 'My saved comment', 'Reopening must discard canceled changes');
       changeInput(reopened, 'My edited comment'); await settle();
-      textButton('Save', host).click(); await settle();
+      const save = textButton('Save', host);
+      save.focus(); save.click(); await settle();
+      assert(save.getAttribute('aria-busy') === 'true' && document.activeElement === save, 'Save waits in its place, with the keyboard');
+      reopened.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+      answer.reject(new Error('Could not save the edit')); await settle();
       assert(host.querySelector('textarea')?.value === 'My edited comment' && host.querySelector('.fc__compose [role="alert"]')?.textContent === 'Could not save the edit',
         'Failed saves must retain the inline editor and show its error beside it');
       textButton('Save', host).click(); await settle();

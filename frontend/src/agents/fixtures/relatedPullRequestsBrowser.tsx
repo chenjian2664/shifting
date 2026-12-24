@@ -46,11 +46,13 @@ export async function run() {
   Object.assign(window, { bridge: { ...originalBridge, fetchPrs: async () => ({ pullRequests: stored, page: 0, pageSize: 100, totalPullRequests: stored.length }) } });
   const picked: RelatedPullRequestDto[] = [];
   const linked: string[] = [];
+  const refusal = Promise.withResolvers<void>();
+  let asked = 0;
   const unlinked: number[] = [];
   try {
     flushSync(() => root.render(<RelatedPrList items={items} current={{ repo: 'acme/query-engine-internal', number: 912 }}
       ownRepo="acme/query-engine-internal" onPick={item => picked.push(item)}
-      onLink={async (repo, number) => { linked.push(`${repo}#${number}`); }} onUnlink={item => unlinked.push(item.pullRequest?.number ?? 0)} />));
+      onLink={async (repo, number) => { if (number === 7) { asked++; await refusal.promise; } linked.push(`${repo}#${number}`); }} onUnlink={item => unlinked.push(item.pullRequest?.number ?? 0)} />));
     await settle();
     const heads = [...host.querySelectorAll('.rel-group__head')].map(head => head.textContent);
     assert(heads.join(',') === 'Pull requests,Started from here,Mentioned,Linked by you', `Grouped by how each relates, empty groups hidden (${heads.join(',')})`);
@@ -76,6 +78,12 @@ export async function run() {
     [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Link pull request')?.click(); await settle();
     const again = host.querySelector<HTMLInputElement>('[aria-label="Pull request to link"]');
     assert(again !== null, 'Link pull request opens the search box again');
+    changeInput(again, 'owner/repo#7'); await settle();
+    again.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
+    for (const key of ['Enter', 'Escape']) { again.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); await settle(); }
+    refusal.reject(new Error('GitHub did not answer')); await settle();
+    assert(asked === 1 && host.querySelector('[role="alert"]')?.textContent === 'GitHub did not answer' && again.value === 'owner/repo#7' && document.activeElement === again,
+      'A link that failed says why, and leaves the words and the keyboard where they were');
     changeInput(again, 'https://github.com/query-engine/query-engine/pull/47801/files'); await settle();
     again.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
     assert(linked.at(-1) === 'query-engine/query-engine#47801' && host.querySelector('[aria-label="Pull request to link"]') === null, 'A URL links the pull request');

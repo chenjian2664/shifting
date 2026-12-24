@@ -179,9 +179,7 @@ function NoReview({ detail, workspaceId, bridge, onReviewChange, onOpenEnded }: 
         Uses additional memory, CPU, and disk space; indexing takes time. No AI agent starts or tokens are used.
       </p>
       <div className="agr-empty__actions">
-        <Button variant="outline" size="sm" type="button" className="agr-action" disabled={starting} onClick={start}>
-          {starting ? 'Creating worktree…' : 'Create worktree to explore'}
-        </Button>
+        <Button variant="outline" size="sm" type="button" className="agr-action" pending={starting} onClick={start}>Create worktree to explore</Button>
       </div>
       {error !== null && <div className="agr-error" role="alert">{error}</div>}
       {ended.length > 0 && (

@@ -136,7 +136,10 @@ export const run = () => runScenarios([
     const asked: string[] = [];
     await expandAll(files.map((file, index) => index === plain || index === discussed ? { ...file, patch: null } : file), async asks => {
       asked.push(asks);
-      if (asked.length === 1) throw new Error('GitHub did not answer');
+      if (asked.length === 1) {
+        await new Promise(resolve => setTimeout(resolve, 400));
+        throw new Error('GitHub did not answer');
+      }
       return { oldContent: null, newContent: null, patch: files.find(file => file.filename === asks)?.patch };
     });
     const show = async (file: number, label: string) => {
@@ -145,7 +148,9 @@ export const run = () => runScenarios([
       button(label, card(file)).click();
     };
     await show(plain, 'Show diff');
-    assert(button('Loading diff…', card(plain)).disabled, 'A diff on its way must not be asked for twice');
+    await settle();
+    button('Show diff', card(plain)).click();
+    assert(button('Show diff', card(plain)).getAttribute('aria-busy') === 'true' && asked.length === 1, 'A diff on its way must not be asked for twice');
     await until(() => card(plain).textContent?.includes('GitHub did not answer') === true, 'A failure must say why');
     await show(plain, 'Try again');
     await until(() => drawn(plain) && card(plain).querySelectorAll('[data-diff-row]').length === 22, 'The diff must be drawn in full');
@@ -156,7 +161,7 @@ export const run = () => runScenarios([
     await scrollTo(scroller().scrollHeight);
     await until(() => !drawn(plain), 'Far from the view it must be taken off the page');
     window.dispatchEvent(new CustomEvent(FIND_TEXT, { detail: `value${plain}of7` }));
-    assert(drawn(plain) && asked.length === 3, `Find must see it without asking again: ${asked}`);
+    assert(drawn(plain) && Number(asked.length) === 3, `Find must see it without asking again: ${asked}`);
   }],
   ['A file opens and folds under your hand', async () => {
     await expandAll();

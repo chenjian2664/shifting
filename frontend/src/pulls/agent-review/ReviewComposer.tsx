@@ -46,7 +46,8 @@ export default function ReviewComposer({
   placeholder: string;
   ariaLabel: string;
   primaryLabel: string;
-  sendingLabel?: string;
+  /** Stands in the box's place while its words are on their way; null keeps the box, and its button waits. */
+  sendingLabel?: string | null;
   /** Where the text will be posted, when it leaves Shifting; private when absent, and empty when the page already says where. */
   outgoing?: string | null;
   suggestion?: SuggestionBase;
@@ -85,10 +86,10 @@ export default function ReviewComposer({
     finally { inFlight.current = false; setSubmitting(false); }
   };
 
-  if (submitting) return <p className="pr-local-review__note" role="status">{sendingLabel}</p>;
+  if (submitting && sendingLabel !== null) return <p className="pr-local-review__note" role="status">{sendingLabel}</p>;
 
   const size = outgoing === null ? 'sm' : 'default';
-  const primary = <Button size={size} type="button" disabled={!ready} title={disabledReason ?? waitingReason ?? undefined} onClick={() => { void submit(); }}>{primaryLabel}</Button>;
+  const primary = <Button size={size} type="button" pending={submitting} disabled={!ready && !submitting} title={disabledReason ?? waitingReason ?? undefined} onClick={() => { void submit(); }}>{primaryLabel}</Button>;
   const cancel = secondary ?? <Button variant="ghost" size={size} type="button" disabled={busy} onClick={onCancel}>Cancel</Button>;
 
   return (

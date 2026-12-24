@@ -143,10 +143,8 @@ export function TaskReviewColumn({ task, options, viewer, brief, pending, state:
         </div>
         {error !== null && <div className="sm-error" role="alert">{error} <button type="button" className="sm-tl" onClick={state.retry}>Retry</button></div>}
       </div>
-      <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" disabled={loading || starting || unavailable !== null || error !== null}
-        title={unavailable ?? 'A reviewer inspects all changes in this task’s working copy'} onClick={() => { void state.start(); }}>
-        {starting ? 'Starting reviewer…' : 'Review changes'}
-      </Button>
+      <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" pending={starting} disabled={loading || unavailable !== null || error !== null}
+        title={unavailable ?? 'A reviewer inspects all changes in this task’s working copy'} onClick={() => { void state.start(); }}>Review changes</Button>
     </div>
   </ReviewStartFrame>;
 }

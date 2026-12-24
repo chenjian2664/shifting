@@ -64,8 +64,8 @@ describe('the finding card', () => {
     expect(html).toContain('<span class="fc__line1 is-folded">Resolved by you.</span>');
     expect(html).toContain('class="sm-chip is-posted is-open"');
     expect(html).toContain('class="sm-chip is-resolved is-folded"');
-    expect(html).toContain('>Reopen</button>');
-    expect(html).toContain('<a class="fc-act is-main" href="https://github.com/owner/repository/pull/30304#discussion_r2">View on GitHub</a>');
+    expect(html).toContain('>Reopen</span>');
+    expect(html).toContain('<a class="fc-act" href="https://github.com/owner/repository/pull/30304#discussion_r2">View on GitHub</a>');
     expect(html).not.toContain('>Add to review<');
     // A posted finding is no longer only local.
     expect(html).toContain('title="Posted on GitHub"');
@@ -162,7 +162,7 @@ describe('the finding card', () => {
     expect(developer).toContain('Resolved by the developer.');
     expect(developer).not.toContain('Resolved by you');
     for (const html of [mine, developer]) {
-      expect(html).toContain('>Reopen</button>');
+      expect(html).toContain('>Reopen</span>');
       expect(html).toContain('class="fc can-fold"');
     }
   });
@@ -194,7 +194,7 @@ describe('the finding card', () => {
     const html = render({ ...finding, outdated: true }, undefined, 'summary', [], { runs: [run, { ...run, id: 'run-2', ordinal: 2, headSha: 'e'.repeat(40) }] });
     expect(html).toContain('Outdated</span>');
     expect(html).toContain('md-suggestion__row is-del');
-    expect(html).toContain('>Add to review</button>');
+    expect(html).toContain('>Add to review</span>');
     expect(html).toContain('>Resolve</button>');
   });
 
@@ -231,7 +231,7 @@ describe('the finding card', () => {
     const review = reviewFixture();
     const html = render(finding, undefined, 'summary', [], { runs: [{ ...review.runs[0], state: 'RUNNING', endedAt: null, coverage: null }] });
     expect(html).toContain('Provisional</span>');
-    expect(html).toContain('<button type="button" class="fc-act is-main" disabled="" title="Wait for the review to finish. Provisional findings can change.">Add to review</button>');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]* title="Wait for the review to finish\. Provisional findings can change\."[^>]*><span class="slate-wait__label">Add to review</);
     expect(html).toContain('>Ask</button>');
     expect(html).toMatch(/<input type="checkbox" class="fc__pick" disabled=""[^>]*title="Critical severity · Wait for the review to finish\. Provisional findings can change\."/);
   });
@@ -287,7 +287,7 @@ describe('the finding card', () => {
     const html = render(whole);
     expect(html).toContain('Whole change');
     expect(html).not.toContain('is-excerpt');
-    expect(html).toContain('title="Adds this text to your review summary, which you can edit before submitting">Add to review</button>');
+    expect(html).toContain('title="Adds this text to your review summary, which you can edit before submitting"><span class="slate-wait__label">Add to review</span>');
     expect(html).not.toContain('View in Changes');
     // A finding with no severity is drawn as the lowest.
     expect(html).toContain('title="Low severity · Tick to add it to your draft review.');
@@ -295,7 +295,7 @@ describe('the finding card', () => {
     const inSummary = renderToStaticMarkup(<ReviewFindingCard viewerLogin="reviewer" viewerAvatarUrl={null} finding={whole}
       review={reviewFixture({ findings: [whole], draft: reviewDraftFixture({ body: `Thanks.\n\n${whole.body}`, version: 2, updatedAt: whole.updatedAt }) })} actions={actions} />);
     expect(inSummary).toContain('In my review</span>');
-    expect(inSummary).toContain('title="Remove this finding’s text from your review summary">Remove</button>');
+    expect(inSummary).toContain('title="Remove this finding’s text from your review summary"><span class="slate-wait__label">Remove</span>');
     expect(inSummary).toContain('<p>Thanks.</p>');
     expect(inSummary).not.toContain('>Add to review<');
   });

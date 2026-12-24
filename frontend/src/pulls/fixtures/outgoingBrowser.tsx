@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { arrived, assert, button, changeInput, headerChoice, runScenarios, settle, textButton, until } from '../../fixtures/harness';
+import { arrived, assert, button, changeInput, headerChoice, press, runScenarios, settle, textButton, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { Bridge, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, PullRequestDetailDto, WorkspaceIssueTimelineEventDto } from '../../types';
 import { IssueOverview } from '../../workspaces/WorkspaceIssuesScreen';
@@ -92,6 +92,7 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}): 
     editPrComment: (_repo, _number, target, id, body) => write(`edit ${target} ${body}`, () => { github.activity = github.activity.map(each => each.remoteId === id ? { ...each, body } : each); }),
     setReviewThreadResolved: async () => { await write('resolve', () => {}); },
     closePr: async () => { await write('close', () => {}); },
+    setPrReaction: async (_repo, _number, _target, _id, content, wanted) => { await write(`react ${content}`, () => {}); return { viewerHasReacted: wanted ?? true }; },
   } satisfies Partial<Bridge>;
   Object.defineProperty(window, 'bridge', { configurable: true, value: bridge });
   page = createFixtureRoot();
@@ -361,6 +362,17 @@ export const run = () => runScenarios([
     github.refuses = null; answer = hold(); answer.resolve(); github.calls = [];
     button('Comment now', need('.is-review-composer')).click(); await waits(20);
     assert(wrote().join() === 'line 12 And why not eleven?', `It must go out for its line as it is now: ${wrote().join()}`);
+  }],
+  ['A reaction counts at once, and its button neither goes pale nor loses the keyboard', async () => {
+    await open([timelineActivity({ actor: 'dana-park', eventType: 'commented', timestamp: AT, body: 'Done', remoteId: 1 }, { reactions: [{ content: '+1', count: 2, viewerHasReacted: false }] })]);
+    const answer = hold(), chip = need<HTMLButtonElement>('.pr-reaction'), more = need<HTMLButtonElement>('.pr-comment-card .pr-card__menu .pr-reaction-picker__trigger');
+    press(chip, 'keys'); await settle();
+    assert(says(chip) === '👍 3' && document.activeElement === chip && [chip, more].every(each => getComputedStyle(each).opacity === '1'), `It must look as before while it goes: ${says(chip)}, ${getComputedStyle(chip).opacity}`);
+    press(chip, 'keys'); press(more, 'keys'); await settle();
+    assert(wrote().join() === 'react +1' && shown('.pr-reaction-picker.is-open') === undefined, `And take no second press: ${wrote().join()}`);
+    answer.resolve(); await waits(20);
+    press(chip, 'keys'); await waits(20);
+    assert(says(chip) === '👍 2' && wrote().join() === 'react +1,react +1', `Until it is there: ${says(chip)}, ${wrote().join()}`);
   }],
   ['A thread GitHub does not resolve comes back and says why', async () => {
     await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);

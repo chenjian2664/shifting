@@ -318,7 +318,7 @@ async function neverHalfRead(): Promise<void> {
     const late = Promise.withResolvers<AgentReviewDto[]>();
     app.held.reviews = () => late.promise;
     await goOn();
-    await until(() => nextButton()?.disabled === true, 'It asks once');
+    await until(() => nextButton()?.ariaBusy === 'true', 'It asks once');
     button('Back', element('.window-bar')).click();
     await until(() => cards().length === 0, 'Back leaves the page');
     late.resolve([review]);

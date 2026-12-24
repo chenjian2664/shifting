@@ -54,3 +54,8 @@ it('does nothing at all while the box cannot be ticked', async () => {
   const waiting = await press([[0, 0], [13, 0]], true);
   expect(waiting.every(each => each.open && !each.ticked && each.ticks === 0)).toBe(true);
 }, deadline(30_000));
+
+it('leaves the keyboard on a box that is ticked, and ticks it once', async () => {
+  const results = await fixture.run({ body: `const results = await window.webContents.executeJavaScript('TickFindingTests.byKeyboard()');` });
+  expect(results).toEqual({ meanwhile: true, after: true, ticks: 1, ticked: true });
+}, deadline(30_000));

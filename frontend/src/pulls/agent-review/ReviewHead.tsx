@@ -19,7 +19,7 @@ import { LocalNote, MenuButton, SEVERITIES, SeverityTile, Tile, type Severity, t
 /** What the review is doing, as a tile and two words; a null icon is a spinner. */
 export type ReviewHeadState = { tone: TileTone; icon: LucideIcon | null; label: string; sub: string; title: string };
 
-/** The one action that fits the state; `busy` marks it while its own request is awaited. */
+/** The one action that fits the state; `busy` while its own request is awaited. */
 export type ReviewHeadAction = { label: string; icon: LucideIcon; title?: string; disabled?: boolean; busy?: boolean; onClick: () => void };
 
 /** A review round in the picker, oldest first. */
@@ -99,7 +99,7 @@ export default function ReviewHead({ state, primary, rounds, round, onRound, tot
       </MenuButton>}
       <span className="sm-gap" />
       <LocalNote />
-      {primary !== null && <Button variant="outline" size="sm" type="button" className="sm-btn" title={primary.title} disabled={primary.disabled} aria-busy={primary.busy} onClick={primary.onClick}>
+      {primary !== null && <Button variant="outline" size="sm" type="button" className="sm-btn" title={primary.title} pending={primary.busy === true} disabled={primary.disabled && !primary.busy} onClick={primary.onClick}>
         <primary.icon size={12} aria-hidden="true" />{primary.label}
       </Button>}
       {menu !== null && <MenuButton width={280} label="More review actions" title="More" onOpen={onMenuOpen}

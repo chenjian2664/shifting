@@ -918,8 +918,8 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       assert(reply.value === 'keep my draft' && !button('Better words', form).disabled, 'A failed rewrite keeps the draft available');
       let finish: (value: string) => void = () => { throw new Error('No pending rewrite'); };
       window.bridge.betterWords = () => new Promise(resolve => { finish = resolve; });
-      button('Better words', form).click(); await settle(); assert(button('Improving…', form).disabled, 'Pending rewrites cannot be repeated');
-      changeInput(reply, 'newer draft'); await settle(); finish('outdated rewrite'); await until(() => form.querySelector('.pr-better-words')?.textContent === 'Better words');
+      button('Better words', form).click(); await settle(); assert(button('Better words', form).ariaDisabled === 'true' && !button('Better words', form).disabled, 'Pending rewrites cannot be repeated, and their button stays as it is');
+      changeInput(reply, 'newer draft'); await settle(); finish('outdated rewrite'); await until(() => form.querySelector('.pr-better-words')?.ariaBusy === 'false');
       assert(String(reply.value) === 'newer draft', 'Late rewrite cannot overwrite typing');
       button('Better words', form).click(); await settle(); button('Cancel', form).click(); await until(() => document.querySelector('.jira-said__replies form') === null);
       button('Reply to Sam Rivera').click(); await settle();

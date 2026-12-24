@@ -52,8 +52,8 @@ function tab(review: AgentReviewDto | null, workspaceId: string | typeof NO_WORK
 
 /** The head's state: its label, and the words beside it. */
 const state = (label: string, sub = '') => `<span class="sm-ell">${label}</span>${sub === '' ? '' : `<span class="sm-dim sm-small sm-ell">${sub}</span>`}`;
-const primary = (html: string) => html.match(/<button data-slot="button"[^>]*\bsm-btn"[^>]*>(?:<svg[^>]*>.*?<\/svg>)?([^<]*)<\/button>/)?.[1];
-const hint = (html: string) => html.match(/<button data-slot="button"[^>]*\bsm-btn"[^>]* title="([^"]*)"/)?.[1];
+const primary = (html: string) => html.match(/<button data-slot="button"[^>]*\bsm-btn slate-wait"[^>]*><span class="slate-wait__label">(?:<svg[^>]*>.*?<\/svg>)?([^<]*)</)?.[1];
+const hint = (html: string) => html.match(/<button data-slot="button"[^>]*\bsm-btn slate-wait"[^>]* title="([^"]*)"/)?.[1];
 const failedRun = (overrides: Partial<AgentReviewDto['runs'][number]> = {}) => ({ ...reviewFixture().runs[0], state: 'FAILED' as const, coverage: null, ...overrides });
 
 describe('starting a review', () => {
@@ -77,7 +77,7 @@ describe('starting a review', () => {
   it('offers to watch the repository in one line, before any brief or review', () => {
     const html = tab(null, NO_WORKSPACE);
     expect(html).toContain('<span>Watch owner/repository to write briefs and run reviews here.</span>');
-    expect(html).toContain('Watch repository</button>');
+    expect(html).toContain('Watch repository</span>');
     expect(html).not.toContain('Start review');
   });
 });
@@ -160,7 +160,7 @@ describe('the review head', () => {
     const running = runningReviewFixture();
     const between = tab({ ...running, activeTurn: null, followUpPaused: true, task: { ...running.task, mutationClaim: null } });
     expect(between).toContain(state('Stopped', 'at pass 3 of 3'));
-    expect(between).toMatch(/<button [^>]*\bsm-btn"[^>]* title="Goes on from the saved state"[^>]*>/);
+    expect(hint(between)).toBe('Goes on from the saved state');
     expect(primary(between)).toBe('Resume');
   });
 
@@ -186,10 +186,10 @@ describe('the review head', () => {
   it('blocks trying again while a local run holds the working copy, and offers nothing to a running or closed review', () => {
     const review = reviewFixture();
     const html = tab({ ...review, task: { ...review.task, mutationClaim: 'LOCAL_RUN' }, runs: [failedRun()] });
-    const controls = html.match(/<button[^>]*>(?:<svg[^>]*>.*?<\/svg>)?Try again<\/button>/g);
+    const controls = html.match(/<button[^>]*>(?:<span[^>]*>)?(?:<svg[^>]*>.*?<\/svg>)?Try again</g);
     expect(controls).toHaveLength(2);
     expect(controls?.every(button => button.includes('disabled=""') && button.includes('A run is using this working copy'))).toBe(true);
-    for (const value of [runningReviewFixture(), { ...review, state: 'CLOSED' as const, runs: [failedRun()] }]) expect(tab(value)).not.toMatch(/<button [^>]*\bsm-btn"[^>]*>(?:<svg[^>]*>.*?<\/svg>)?Try again/);
+    for (const value of [runningReviewFixture(), { ...review, state: 'CLOSED' as const, runs: [failedRun()] }]) expect(tab(value)).not.toMatch(/<button [^>]*\bsm-btn\b[^>]*>(?:<span[^>]*>)?(?:<svg[^>]*>.*?<\/svg>)?Try again/);
     expect(tab({ ...review, state: 'CLOSED' })).toMatch(new RegExp(state('Ended', '[^<]+')));
   });
 
@@ -206,7 +206,7 @@ describe('the review head', () => {
     expect(html).toContain(state('Recovery required'));
     expect(html).toContain('Provider shutdown could not be verified');
     expect(primary(html)).toBe('Recover runtime');
-    expect(html).not.toMatch(/disabled=""[^>]*>(?:<svg[^>]*>.*?<\/svg>)?Recover runtime<\/button>/);
+    expect(html).not.toMatch(/disabled=""[^>]*>(?:<span[^>]*>)?(?:<svg[^>]*>.*?<\/svg>)?Recover runtime</);
     expect(html).toContain('<button type="button" class="fc-act" disabled="">Ask</button>');
     expect(html).not.toContain('preparing the review');
   });
@@ -223,7 +223,7 @@ describe('the review head', () => {
     expect(html).toMatch(new RegExp(state('New commits', 'since [^<]+')));
     expect(html).toContain('title="Reviewed d9a0c41. The pull request is now at 5e17b02."');
     expect(primary(html)).toBe('Review latest');
-    expect(html).toContain('>Add to review</button>');
+    expect(html).toContain('>Add to review</span>');
   });
 
   it('says beforehand how much a review of new commits reads, and shows a small one as the new lines', () => {
@@ -351,13 +351,13 @@ describe('the review body', () => {
     expect(tab(review)).toMatch(/class="sm-fold"[^>]*>.*?<\/svg>2 set aside<\/button>/);
     const [first, second] = setAside(review);
     expect(first).toMatchObject({ runId: source.id, candidate: 4, reason: 'STYLE', startLine: 2405 });
-    const row = renderToStaticMarkup(<SetAsidePoint point={first} busy={false} onTake={() => {}} />);
+    const row = renderToStaticMarkup(<SetAsidePoint point={first} busy={false} onTake={async () => {}} />);
     expect(row).toContain('<span class="sa__point">Name the 3 in the nesting check, as MAX_SORT_DEPTH.</span>');
     expect(row).toContain('IcebergMetadata.java:2405</span> · Only style</span>');
     expect(row).toContain('Why it was set aside: The number appears once.');
-    expect(renderToStaticMarkup(<SetAsidePoint point={second} busy={false} onTake={() => {}} />)).toContain('>Whole change · Meant that way</span>');
-    expect(row).toContain('>Drop</button>');
-    expect(row).toContain('>Make it a comment</button>');
+    expect(renderToStaticMarkup(<SetAsidePoint point={second} busy={false} onTake={async () => {}} />)).toContain('>Whole change · Meant that way</span>');
+    expect(row).toContain('>Drop</span>');
+    expect(row).toContain('>Make it a comment</span>');
   });
 
   it('shows a running review’s saved finding as provisional, and never its working notes', () => {

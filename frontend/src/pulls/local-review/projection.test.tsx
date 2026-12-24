@@ -104,7 +104,7 @@ it('folds local review replies around the specific saved user message', () => {
   expect(html).toContain(reply.body);
   expect(html).toContain('<article class="agt-instruction">');
   expect(html).toContain('>Reply</button>');
-  expect(html).toContain('>Resolve</button>');
+  expect(html).toContain('>Resolve</span>');
   expect(html).toContain('<pre>PRIVATE INTERNAL CONTEXT PROMPT</pre>');
 });
 

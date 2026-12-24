@@ -88,7 +88,7 @@ function Unasked({ review }: { review: Review }) {
         : <>{who} asked your team, not you.</>}</span>
       {error !== null && <span role="alert">{error}</span>}
       {review.again && pr !== null && (told ? <span className="rv-banner__told" role="status"><BellRing size={16} aria-hidden="true" />You will be told</span>
-        : <Button variant="outline" size="sm" type="button" disabled={busy} title="Its next commits count as asking you, and you hear about its updates" onClick={() => void run(async () => {
+        : <Button variant="outline" size="sm" type="button" pending={busy} title="Its next commits count as asking you, and you hear about its updates" onClick={() => void run(async () => {
           await bridge.setPrMonitored(pr.id, true);
           setTold(true);
           window.dispatchEvent(new CustomEvent('shifting:pr-monitor-changed'));
@@ -151,7 +151,7 @@ function YourCommentRow({ comment, page }: { comment: YourComment; page: RunPage
         <span>{text === '' ? 'Your comment' : text}</span><small>{outcome(comment)}</small>
       </button>
       {!settled && <span className="rv-yours__do">
-        {state !== 'waiting' && start !== null && <Button variant="outline" size="sm" type="button" disabled={busy} onClick={() => void resolve()}><Check size={16} aria-hidden="true" />Resolve</Button>}
+        {state !== 'waiting' && start !== null && <Button variant="outline" size="sm" type="button" pending={busy} onClick={() => void resolve()}><Check size={16} aria-hidden="true" />Resolve</Button>}
         <Button variant="ghost" size="sm" type="button" onClick={() => setOpen('reply')}><MessageSquareReply size={16} aria-hidden="true" />Reply</Button>
       </span>}
       {error !== null && <p className="rv-note" role="alert">{error}</p>}

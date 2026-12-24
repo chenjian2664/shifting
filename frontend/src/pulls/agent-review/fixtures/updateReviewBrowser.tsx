@@ -31,6 +31,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   let fail: (error: Error) => void = () => {};
   let show: (review: AgentReviewDto) => void = () => {};
   let resumes = 0;
+  let updates = 0;
   const questions: Parameters<Bridge['askAgentReview']>[] = [];
   const bridge = {
     getAgentReview: async () => saved,
@@ -42,6 +43,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     },
     updateAgentReview: (id: string) => {
       assert(id === saved.id, 'Update the selected review');
+      updates++;
       return new Promise<AgentReviewDto>((resolve, reject) => {
         finish = value => { saved = value; resolve(value); };
         fail = reject;
@@ -79,9 +81,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const button = buttons(label)[0];
     assert(button !== undefined && !button.disabled, `${label} must be available`);
     button.click(); await settle();
-    const checking = buttons('Checking…');
-    assert(checking.length > 0 && checking.every(item => item.disabled), 'Show checking and prevent duplicate updates until the response arrives');
-    assert(checking.every(item => item.getAttribute('aria-busy') === 'true'), 'Mark the checking action busy while the response is awaited');
+    assert(buttons(label)[0] === button && button.getAttribute('aria-busy') === 'true', 'The pressed button must wait in its place until the response arrives');
+    const before = updates;
+    button.click(); await settle();
+    assert(updates === before, 'It must not ask twice');
     assert(notice() === null, 'Clear the previous result while checking');
   };
   const scenario = async (name: string, test: () => Promise<void>) => {
@@ -133,7 +136,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(failure?.textContent?.includes('Provider rate limit') === true && rowButton?.textContent === 'Try again' && !rowButton.disabled,
         'Put the reason and the retry action beside the failure');
       rowButton.click(); await settle();
-      assert(resumes === 1 && buttons('Try again').length === 0, 'Start one review attempt and prevent duplicate submissions');
+      const [waiting, ...others] = buttons('Try again');
+      assert(others.length === 0 && waiting?.getAttribute('aria-busy') === 'true', 'The attempt is on its way: only the head still names it, and waits');
+      waiting.click(); await settle();
+      assert(resumes === 1, 'Start one review attempt and prevent duplicate submissions');
       fail(new Error('Provider is still rate limited')); await settle();
       assert(host.querySelector('[role="alert"]')?.textContent === 'Provider is still rate limited', 'Keep the retry error visible');
       const headRetry = headButton('.sm-btn');

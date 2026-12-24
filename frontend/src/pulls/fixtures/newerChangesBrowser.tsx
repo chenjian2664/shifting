@@ -343,10 +343,10 @@ export const run = () => runScenarios([
     await opened({ text: () => new Promise(done => { arrive = text => done({ oldContent: text, newContent: text }); }) });
     const file = () => element('[data-file-card="src/Middle.ts"]', page.host), gap = () => button('↕ 159 unmodified lines', file());
     gap().click(); await settle();
-    assert(gap().disabled, 'The lines are on their way');
+    assert(gap().ariaBusy === 'true', 'The lines are on their way');
     await push([top, parts('src/Middle.ts', added('middle', 1, 40), added('tail', 1, 41)), last]);
     await show(); await settle();
-    assert(!gap().disabled, 'Nobody asked for the newer file’s');
+    assert(gap().ariaBusy !== 'true', 'Nobody asked for the newer file’s');
     arrive(Array.from({ length: 300 }, (_, line) => `before ${line + 1}`).join('\n')); await settle();
     assert(!page.host.textContent?.includes('before 41') && gap() !== undefined, 'What comes late must stay away');
     gap().click(); await settle();

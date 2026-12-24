@@ -153,7 +153,7 @@ function EvidenceRange({ source, head, selectedLine, draftKey, onAsk, onGuideDra
       {failure && <span role="alert">{failure}</span>}
       <div className="guide-evidence__actions">
         <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setEditing(false)}>Back</Button>
-        <Button type="button" size="sm" disabled={!comment || saving} onClick={() => { void save(); }}>{saving ? 'Saving…' : 'Save private draft'}</Button>
+        <Button type="button" size="sm" pending={saving} disabled={!comment} onClick={() => { void save(); }}>Save private draft</Button>
       </div>
     </> : <>
       <div className="guide-evidence__actions">

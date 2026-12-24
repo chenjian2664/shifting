@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 
-import { Loading } from '@shifting/ui/slate';
 import React, { type ComponentProps } from 'react';
+import { Button, Loading } from '@shifting/ui/slate';
 import type { LocalReviewThreads } from '../pulls/local-review/types';
 import PullChanges, { pullReviewThreads, type AgentReviewProjection, type CommitRange, type DiffAgentComment } from '../pulls/PullChanges';
 import type { PendingReviewCommentChange } from '../pulls/ReviewDrafts';
@@ -205,15 +205,8 @@ export function NoPullRequestView({ branch, onCheck, checking = false }: {
     <div className="agt-nopr">
       <div className="agt-nopr__title">No pull request yet</div>
       {branch !== null && <span className="agt-nopr__branch" title={branch}>{branch}</span>}
-      <button
-        type="button"
-        className="agt-nopr__check"
-        disabled={onCheck === undefined || checking}
-        title="Reads this branch's pull requests again. Shifting also reads them when the task opens and after every turn."
-        onClick={onCheck}
-      >
-        {checking ? 'Checking…' : 'Check again'}
-      </button>
+      <Button variant="outline" size="sm" type="button" className="font-normal" pending={checking} disabled={onCheck === undefined}
+        title="Reads this branch's pull requests again. Shifting also reads them when the task opens and after every turn." onClick={onCheck}>Check again</Button>
     </div>
   );
 }

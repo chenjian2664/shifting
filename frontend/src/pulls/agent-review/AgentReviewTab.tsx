@@ -84,7 +84,7 @@ export type ReviewNavigationTarget = {
   token: number;
 };
 
-type PendingAction = 'resume' | 'update' | 'refresh' | 'other';
+type PendingAction = 'resume' | 'update' | 'stop' | 'recover' | 'ask' | 'refresh' | 'other';
 
 // The More menu offers the newest commits to review alone; an older one is reached from Changes.
 const MENU_COMMITS = 8;
@@ -352,7 +352,7 @@ export default function AgentReviewTab({
         if (impact.taskId !== taskId) throw new Error('The recovery response belongs to a different task. Refresh this review and try again.');
         setRecoveryConfirmation({ reviewId, impact });
       }
-    }).finally(() => { recoveryPending.current = false; });
+    }, 'recover').finally(() => { recoveryPending.current = false; });
   };
 
   const confirmRuntimeRecovery = (): void => {
@@ -568,14 +568,12 @@ export default function AgentReviewTab({
           <div className="sm-unwatched">
             <Tile tone="neutral" size="lg"><Eye size={16} aria-hidden="true" /></Tile>
             <span>Watch {repository ?? 'this repository'} to write briefs and run reviews here.</span>
-            {repository && <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" disabled={busy} onClick={() => { void run_(async () => {
+            {repository && <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" pending={busy} onClick={() => { void run_(async () => {
               const repositories = await window.bridge.searchRepositories(repository, 30);
               const match = repositories.find(candidate => candidate.fullName.toLowerCase() === repository.toLowerCase());
               if (!match) throw new Error(`Could not find ${repository}. Check your access and try again.`);
               setWatchRepositoryId(match.id);
-            }); }}>
-              {busy ? 'Loading repository…' : 'Watch repository'}
-            </Button>}
+            }); }}>Watch repository</Button>}
             {error !== null && <div className="sm-error" role="alert">{error}</div>}
           </div>
         </div>
@@ -605,7 +603,7 @@ export default function AgentReviewTab({
   }, pending);
 
   const resume = () => applyReview(() => window.bridge.resumeAgentReview(review.id), 'prompt', 'resume');
-  const stop = () => applyReview(() => window.bridge.stopAgentReview(review.id), 'update');
+  const stop = () => applyReview(() => window.bridge.stopAgentReview(review.id), 'update', 'stop');
 
   const update = () => run_(async () => {
     const updated = await window.bridge.updateAgentReview(review.id);
@@ -691,9 +689,8 @@ export default function AgentReviewTab({
     {recovery && (
       <div className="agr-banner is-danger" role="status">
         Provider shutdown could not be verified. New turns and worktree changes are blocked until recovery finishes.
-        <Button variant="outline" size="sm" type="button" className="agr-action" disabled={busy} onClick={requestRuntimeRecovery}>
-          {busy ? 'Checking runtime…' : 'Recover runtime'}
-        </Button>
+        <Button variant="outline" size="sm" type="button" className="agr-action" pending={pendingAction === 'recover'} disabled={busy && pendingAction !== 'recover'}
+          onClick={requestRuntimeRecovery}>Recover runtime</Button>
       </div>
     )}
   </>;
@@ -708,7 +705,7 @@ export default function AgentReviewTab({
     askKeys.current.delete(identity);
     setAskText('');
     recordReviewAttentionAction(review, 'prompt');
-  });
+  }, 'ask');
 
   const takeAside = (point: AsidePoint, keep: boolean) => run_(async () => {
     onReviewChange(await window.bridge.takeAgentReviewAside(review.id, point.runId, point.candidate, keep));
@@ -747,17 +744,17 @@ export default function AgentReviewTab({
   const againHint = behind ? smallPushes ? 'Reads only the new lines when there are 300 or fewer, else the whole change' : 'Review the new commits as a new round'
     : restUnread ? 'Reviews the whole change, not only the new lines' : 'Review the latest changes';
   const again = () => { void (chosenCommits === undefined || startNumber === undefined ? update() : reviewChosen(chosenCommits, startNumber)); };
+  // A resume shows as Reviewing at once; until the reviewer answers, the button that asked for it waits where it was pressed.
+  const from = resuming ? reviewStatus(review).status : kind;
   const primary: ReviewHeadAction | null = review.state !== 'OPEN' || kind === 'waiting' ? null
-    : kind === 'recovery' ? { label: busy ? 'Checking…' : 'Recover runtime', icon: RefreshCw, disabled: busy, onClick: requestRuntimeRecovery }
-      : running ? { label: 'Stop', icon: Square, title: 'Stop the review. Findings so far stay.', disabled: busy, onClick: () => { void stop(); } }
-        // A resume shows as Reviewing at once; until the reviewer answers, its button says so instead of offering another start.
-        : resuming ? { label: 'Starting…', icon: Play, disabled: true, busy: true, onClick: () => {} }
-          : kind === 'stopped' ? { label: 'Resume', icon: Play, title: localRunReason ?? 'Goes on from the saved state', disabled: blocked, onClick: () => { void resume(); } }
-            : kind === 'failed' ? { label: 'Try again', icon: RefreshCw, title: localRunReason ?? 'Starts another review attempt with your saved context',
-              disabled: blocked, onClick: () => { void resume(); } }
-              : { label: pendingAction === 'update' ? 'Checking…' : review.runs.length === 0 ? 'Start review' : behind ? 'Review latest' : 'Review again',
-                icon: review.runs.length === 0 ? Play : RefreshCw, title: localRunReason ?? againHint,
-                disabled: blocked, busy: pendingAction === 'update', onClick: again };
+    : kind === 'recovery' ? { label: 'Recover runtime', icon: RefreshCw, disabled: busy, busy: pendingAction === 'recover', onClick: requestRuntimeRecovery }
+      : running ? { label: 'Stop', icon: Square, title: 'Stop the review. Findings so far stay.', disabled: busy, busy: pendingAction === 'stop', onClick: () => { void stop(); } }
+        : from === 'stopped' ? { label: 'Resume', icon: Play, title: localRunReason ?? 'Goes on from the saved state', disabled: blocked, busy: resuming, onClick: () => { void resume(); } }
+          : from === 'failed' ? { label: 'Try again', icon: RefreshCw, title: localRunReason ?? 'Starts another review attempt with your saved context',
+            disabled: blocked, busy: resuming, onClick: () => { void resume(); } }
+            : { label: review.runs.length === 0 ? 'Start review' : behind ? 'Review latest' : 'Review again',
+              icon: review.runs.length === 0 ? Play : RefreshCw, title: localRunReason ?? againHint,
+              disabled: blocked, busy: pendingAction === 'update', onClick: again };
   const chooseCommit = review.state === 'OPEN' && pullRepo !== undefined && startNumber !== undefined && kind !== 'waiting';
   const endLabel = review.runs.length === 0 && review.sourceTaskId == null ? 'Remove worktree' : 'End review';
   const menu = !chooseCommit && onOpenWorkspace === undefined && (review.state !== 'OPEN' || running) ? null : (closeMenu: () => void) => <>
@@ -826,7 +823,7 @@ export default function AgentReviewTab({
       ...out.left.map(finding => place(finding, !outOpen)),
       ...out.aside.length === 0 || !outOpen ? [] : [<div key="aside" className="sm-group"><span className="sm-label">Set aside</span>
         <span className="sm-dim sm-small">found, then judged not worth posting</span></div>,
-      ...out.aside.map(point => <SetAsidePoint key={`aside:${point.runId}:${point.candidate}`} point={point} busy={cardBusy} onTake={keep => { void takeAside(point, keep); }} />)],
+      ...out.aside.map(point => <SetAsidePoint key={`aside:${point.runId}:${point.candidate}`} point={point} busy={cardBusy} onTake={keep => takeAside(point, keep)} />)],
     ],
   ];
   cards.push(...review.findings.filter(finding => !placed.has(finding.id)).map(finding => place(finding, true)));
@@ -994,7 +991,7 @@ export default function AgentReviewTab({
                   }} />}
                   end={onOpenWorkspace !== undefined && <button type="button" className="agt-compose__chip" onClick={onOpenWorkspace}>Reviewer’s conversation
                     <ArrowUpRight size={16} aria-hidden="true" /></button>}>
-                  <Button size="sm" type="button" disabled={!canAsk || busy || askText.trim() === ''}
+                  <Button size="sm" type="button" pending={pendingAction === 'ask'} disabled={pendingAction !== 'ask' && (!canAsk || busy || askText.trim() === '')}
                     title={review.state === 'CLOSED' ? 'This review has ended' : askQueues(review) ? 'The reviewer is busy. Your question queues.' : undefined}
                     onClick={() => { void askWhole(); }}><MessageSquare aria-hidden="true" />{askQueues(review) ? 'Queue question' : 'Ask'}</Button>
                 </ThinComposer>

@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { CircleAlert, CircleMinus, Lock, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { Button } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
 
 export type TileTone = 'info' | 'ok' | 'bad' | 'warn' | 'orange' | 'neutral';
@@ -40,6 +41,11 @@ export function severityOf(value: string | null): Severity {
 export function SeverityTile({ severity, quiet = false, title }: { severity: Severity; quiet?: boolean; title?: string }) {
   const { tone, icon: Icon } = SEVERITY_LOOK[severity];
   return <Tile tone={quiet ? 'neutral' : tone} size="sm" title={title ?? `${severity} severity`}><Icon size={12} aria-hidden="true" /></Tile>;
+}
+
+/** A finding card's action that waits for an answer, where it was pressed. */
+export function CardAction(props: ComponentProps<typeof Button>) {
+  return <Button variant="ghost" size="sm" type="button" className="px-2 @max-[440px]/finding:px-1.5" {...props} />;
 }
 
 /** Nothing in a review reaches GitHub without a click; every review surface says so. */

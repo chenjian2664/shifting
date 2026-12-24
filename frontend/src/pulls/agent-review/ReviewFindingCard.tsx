@@ -30,7 +30,7 @@ import { findingLines, findingSuggestion } from './contracts';
 import type { AgentReviewDto, ReviewFindingDto } from './contracts';
 import { askLabel, codeChangedSince, draftItemFor, findingPublication, findingReviewText, firstLine, messagesFor, queued } from './model';
 import { plural, shortSha } from '@shifting/ui/displayText';
-import { MenuButton, SeverityTile, severityOf } from './parts';
+import { CardAction, MenuButton, SeverityTile, severityOf } from './parts';
 import { usePointTarget } from '../../assistant/pointTargets';
 
 export type FindingActions = {
@@ -101,6 +101,8 @@ export default function ReviewFindingCard({
   const [text, setText] = useReviewDraft(`finding:${finding.id}:text`, '');
   const [editVersion, setEditVersion] = useReviewDraft<number | null>(`finding:${finding.id}:version`, null);
   const [error, setError] = useState<string | null>(null);
+  /** What was pressed, for the button that waits. */
+  const [doing, setDoing] = useState<'add' | 'remove' | 'reopen' | null>(null);
   const provider = useProviderName();
   const publication = findingPublication(review, finding);
   const awaitingConfirmation = publication.kind === 'sending' || publication.kind === 'uncertain';
@@ -161,13 +163,19 @@ export default function ReviewFindingCard({
       if (composer === 'draft') await actions.onEditDraft(finding, body, editVersion ?? review.draft?.version ?? 0);
     }, 'Could not send your message.')) close();
   };
+  const press = async (what: NonNullable<typeof doing>, action: () => Promise<void>, failure: string) => {
+    setDoing(what);
+    const done = await attempt(action, failure);
+    setDoing(null);
+    return done;
+  };
   const add = (body?: string) => {
     if (actionsDisabled) return;
-    void attempt(() => actions.onAddToReview(finding, body), 'Could not add this finding to your review.').then(done => { if (done && body !== undefined) close(); });
+    void press('add', () => actions.onAddToReview(finding, body), 'Could not add this finding to your review.').then(done => { if (done && body !== undefined) close(); });
   };
   const remove = () => {
     if (actionsDisabled || awaitingConfirmation) return;
-    void attempt(() => actions.onRemoveFromReview(finding), 'Could not remove this comment.');
+    void press('remove', () => actions.onRemoveFromReview(finding), 'Could not remove this comment.');
   };
   const postNow = () => {
     if (actionsDisabled || awaitingConfirmation) return;
@@ -229,7 +237,7 @@ export default function ReviewFindingCard({
       allowEmpty={(composer === 'resolve' && !remember) || (composer === 'draft' && reviewText !== null)}
       extra={composer === 'resolve' && lines !== null ? <label className="sm-check" title={`Saves your reason as a rule agents get for ${lines.path}`}>
         <input type="checkbox" checked={remember} disabled={busy} onChange={event => setRemember(event.target.checked)} />Remember this as a rule</label>
-        : composer === 'post' ? <Button variant="outline" type="button" disabled={actionsDisabled || text.trim() === ''}
+        : composer === 'post' ? <Button variant="outline" type="button" pending={doing === 'add'} disabled={doing !== 'add' && (actionsDisabled || text.trim() === '')}
           title="Add to your draft review on GitHub. Nothing posts until you submit it." onClick={() => add(text.trim())}>Add to my review</Button>
           : composer === 'ask' && <span className="sm-local"><Lock size={12} aria-hidden="true" />Stays local</span>}
       placeholder={composer === 'fix' ? 'Tell the developer what to fix…' : composer === 'resolve' ? 'Why is it resolved? (optional)'
@@ -238,7 +246,8 @@ export default function ReviewFindingCard({
       primaryLabel={composer === 'fix' ? 'Send to developer' : composer === 'resolve' ? 'Resolve' : composer === 'ask' ? askLabel(review) : composer === 'post' ? 'Post now' : 'Save'}
       outgoing={composer === 'ask' || composer === 'resolve' || composer === 'fix' ? null : ''}
       onChange={setText}
-      onSubmit={composer === 'ask' ? submit : () => { void submit(); }}
+      sendingLabel={composer === 'ask' ? undefined : null}
+      onSubmit={submit}
       onCancel={close} />
   );
 
@@ -270,7 +279,8 @@ export default function ReviewFindingCard({
         <summary className="fc__head">
           {/* A comment that can join the user's review is ticked in or out of it here; one that can't shows its severity. */}
           {mine || publication.kind === 'publishable' || provisional
-            ? <input type="checkbox" className="fc__pick" checked={mine} disabled={actionsDisabled || awaitingConfirmation || provisional}
+            // Switched off by its own press, the box would lose the keyboard. Until the draft has answered, another press does nothing.
+            ? <input type="checkbox" className="fc__pick" checked={mine} disabled={(actionsDisabled && doing === null) || awaitingConfirmation || provisional}
               aria-label={`${finding.label} in my review`}
               title={`${severity} severity · ${disabledReason ?? (provisional ? 'Wait for the review to finish. Provisional findings can change.'
                 : mine ? 'In your draft review. Untick to take it out.' : 'Tick to add it to your draft review. Nothing posts until you submit it.')}`}
@@ -356,18 +366,18 @@ export default function ReviewFindingCard({
           <span className="sm-gap" />
           <button type="button" className="fc-act" disabled={actionsDisabled || review.state === 'CLOSED'} title={disabledReason}
             onClick={() => openComposer('ask', '')}>{withdrawn ? 'Ask why' : 'Ask'}</button>
-          {resolved && <button type="button" className="fc-act is-main" disabled={actionsDisabled} title={disabledReason}
-            onClick={() => { void actions.onReopen(finding); }}>Reopen</button>}
+          {resolved && <CardAction pending={doing === 'reopen'} disabled={doing !== 'reopen' && actionsDisabled} title={disabledReason}
+            onClick={() => { void press('reopen', () => actions.onReopen(finding), 'Could not reopen this finding.'); }}>Reopen</CardAction>}
           {finding.state === 'OPEN' && <button type="button" className="fc-act is-wide-only" disabled={actionsDisabled} title={disabledReason}
             onClick={() => openComposer('resolve', '')}>Resolve</button>}
-          {posted && item?.publication?.url != null && <a className="fc-act is-main" href={item.publication.url}>View on GitHub</a>}
-          {mine && <button type="button" className="fc-act" disabled={actionsDisabled || awaitingConfirmation}
-            title={disabledReason ?? (reviewText !== null ? 'Remove this finding’s text from your review summary' : 'Remove from your draft review')} onClick={remove}>Remove</button>}
-          {(publication.kind === 'publishable' || provisional) && <button type="button" className="fc-act is-main" disabled={actionsDisabled || provisional}
+          {posted && item?.publication?.url != null && <a className="fc-act" href={item.publication.url}>View on GitHub</a>}
+          {mine && <CardAction pending={doing === 'remove'} disabled={doing !== 'remove' && (actionsDisabled || awaitingConfirmation)}
+            title={disabledReason ?? (reviewText !== null ? 'Remove this finding’s text from your review summary' : 'Remove from your draft review')} onClick={remove}>Remove</CardAction>}
+          {(publication.kind === 'publishable' || provisional) && <CardAction pending={doing === 'add'} disabled={doing !== 'add' && (actionsDisabled || provisional)}
             title={disabledReason ?? (provisional ? 'Wait for the review to finish. Provisional findings can change.'
               : lines === null ? 'Adds this text to your review summary, which you can edit before submitting'
                 : 'Add to your draft review on GitHub. Nothing posts until you submit it.')}
-            onClick={() => add()}>Add to review</button>}
+            onClick={() => add()}>Add to review</CardAction>}
           <MenuButton up label="More actions" title="More" button={{ className: 'sm-ib', content: <MoreHorizontal size={14} aria-hidden="true" /> }}>
             {closeMenu => {
               const pick = (action: () => void) => () => { closeMenu(); action(); };

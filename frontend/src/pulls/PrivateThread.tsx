@@ -233,11 +233,11 @@ export function FixWithAgent({ fix, comment, workspaceId, disabledReason }: {
   workspaceId?: string;
   disabledReason: string | null;
 }) {
-  const [state, setState] = useState<'idle' | 'choosing' | 'sending' | 'starting' | 'sent'>('idle');
+  const [state, setState] = useState<'idle' | 'choosing' | 'sending' | 'sent'>('idle');
   const [task, setTask] = useState<PullRequestTaskLink | null>(null);
   const [error, setError] = useState<string | null>(null);
   const send = async (launch?: TaskLaunch): Promise<void> => {
-    setState(launch === undefined ? 'sending' : 'starting');
+    setState('sending');
     setError(null);
     try {
       const result = await fix(comment, launch);
@@ -255,11 +255,11 @@ export function FixWithAgent({ fix, comment, workspaceId, disabledReason }: {
   }
   return <>
     {error !== null && <span className="pr-thread-reply__error" role="alert">{error}</span>}
-    <button type="button" className="pr-ask-agent" disabled={state !== 'idle' || disabledReason !== null}
+    <Button variant="ghost" type="button" className="px-2 font-normal text-foreground" pending={state === 'sending'} disabled={state === 'choosing' || state === 'sent' || disabledReason !== null}
       title={disabledReason ?? (state === 'sent' ? 'Sent to this task’s agent' : 'The development task’s agent checks the comment and fixes it in a new turn.')}
       onClick={() => { void send(); }}>
-      <CodeXml size={16} aria-hidden="true" />{state === 'sending' ? 'Sending…' : state === 'starting' ? 'Starting task…' : state === 'sent' ? 'Sent to agent' : 'Fix'}
-    </button>
+      <CodeXml aria-hidden="true" />{state === 'sent' ? 'Sent to agent' : 'Fix'}
+    </Button>
     {state === 'choosing' && workspaceId !== undefined && <StartFixDialog workspaceId={workspaceId} author={comment.author}
       onConfirm={launch => { void send(launch); }} onCancel={() => setState('idle')} />}
   </>;
@@ -378,7 +378,8 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
   const [sharing, setSharing] = useState(false);
   const draft = threads.drafts.get(threadKey) ?? '';
   const setDraft = (value: string): void => threads.setDraft(threadKey, value);
-  const [sending, setSending] = useState(false);
+  /** What was pressed, for the button that waits. */
+  const [sending, setSending] = useState<'ask' | 'settle' | 'retry' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const talk = talkOf(threads, threadKey);
   const started = talk.some(each => each.messages.length > 0);
@@ -394,8 +395,8 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
     for (const each of talk) if (each.resolved !== next) await threads.resolve(each, next);
   };
 
-  const run = async (action: () => Promise<void>): Promise<boolean> => {
-    setSending(true);
+  const run = async (pressed: NonNullable<typeof sending>, action: () => Promise<void>): Promise<boolean> => {
+    setSending(pressed);
     setError(null);
     try {
       await action();
@@ -406,14 +407,14 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
       return false;
     }
     finally {
-      setSending(false);
+      setSending(null);
     }
   };
   const send = async (): Promise<void> => {
-    if (!available.any || sending || threads.busy || threads.sendDisabledReason || (started && draft.trim() === '')) return;
+    if (!available.any || sending !== null || threads.busy || threads.sendDisabledReason || (started && draft.trim() === '')) return;
     const shared = alone ? [] : sharedIds(offer);
     setSharing(false);
-    if (await run(() => to === undefined ? threads.ask(threadKey, draft.trim()) : threads.ask(threadKey, draft.trim(), to, shared))) {
+    if (await run('ask', () => to === undefined ? threads.ask(threadKey, draft.trim()) : threads.ask(threadKey, draft.trim(), to, shared))) {
       threads.setDraft(threadKey, '', draft);
       threads.setAsk?.(threadKey, { alone: false });
     }
@@ -433,8 +434,8 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
       ? <footer className="lrc__foot pr-private-resolved">
         <span>The posted thread is unchanged.</span>
         {errorNote}
-        <button type="button" className="lrc__action" disabled={sending}
-          onClick={() => { void run(() => settle(false)); }}>Reopen</button>
+        <Button variant="ghost" size="sm" type="button" className="font-normal text-foreground" pending={sending === 'settle'} disabled={sending === 'retry'}
+          onClick={() => { void run('settle', () => settle(false)); }}>Reopen</Button>
       </footer>
       : <footer className="lrc__foot is-composing pr-private-compose">
         {to !== undefined && <div className="pr-private-people" onKeyDown={event => {
@@ -450,15 +451,15 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
           {offer !== null && <ShareButton offer={offer} off={alone} open={sharing} onToggle={() => setSharing(now => !now)} />}
           {offer !== null && sharing && <SharePanel offer={offer} off={alone} onOff={off => threads.setAsk?.(threadKey, { alone: off })} onClose={() => setSharing(false)} />}
         </div>}
-        <ReviewComposer repository={repository} value={draft} autoFocus busy={sending}
+        <ReviewComposer repository={repository} value={draft} autoFocus busy={sending !== null}
           ariaLabel="Private question to the agent"
           placeholder={to !== undefined ? `Ask the ${AGENT_NAMES[to].toLowerCase()}…` : started ? 'Reply to the agent…' : `Ask about ${author}’s comment…`}
           primaryLabel={started ? 'Reply' : 'Ask agent'} allowEmpty={!started} sendingLabel={threads.sendingLabel}
           disabledReason={threads.sendDisabledReason}
           waitingReason={threads.busy ? (answering !== undefined ? 'Wait for the agent’s answer' : threads.busyReason) : null}
           extra={threads.setup}
-          secondary={started ? <Button variant="ghost" size="sm" type="button" disabled={sending}
-            onClick={() => { void run(() => settle(true)).then(done => { if (done) threads.setForward(null); }); }}>
+          secondary={started ? <Button variant="ghost" size="sm" type="button" pending={sending === 'settle'} disabled={sending !== null && sending !== 'settle'}
+            onClick={() => { void run('settle', () => settle(true)).then(done => { if (done) threads.setForward(null); }); }}>
             <Check aria-hidden="true" />Resolve locally</Button> : undefined}
           onChange={setDraft} onSubmit={send} onCancel={cancel} />
         {errorNote}
@@ -529,9 +530,10 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
           {failure !== null && (
             <div className="pr-private-retry" role="alert">
               <span>{failure.message.error ?? (isSummaryRequest(failure.message) ? 'The summary was interrupted.' : 'The answer was interrupted.')}</span>
-              {available.any && <button type="button" disabled={threads.busy || sending || threads.disabledReason !== null}
+              {available.any && <Button variant="outline" size="sm" type="button" className="font-normal text-foreground" pending={sending === 'retry'}
+                disabled={sending !== 'retry' && (threads.busy || sending !== null || threads.disabledReason !== null)}
                 title={threads.busy ? threads.busyReason : undefined}
-                onClick={() => { void run(() => threads.retry(failure.thread, failure.message.id)); }}>Retry</button>}
+                onClick={() => { void run('retry', () => threads.retry(failure.thread, failure.message.id)); }}>Retry</Button>}
             </div>
           )}
           {answering !== undefined && (

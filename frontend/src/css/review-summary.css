@@ -237,10 +237,9 @@
 .fc__foot { display: flex; min-height: 36px; align-items: center; flex-wrap: wrap; gap: var(--space-0-5); padding: var(--space-0-5) var(--space-1-5) var(--space-1-5) var(--space-8); }
 .fc-act { display: inline-flex; height: 28px; flex: none; align-items: center; gap: var(--space-1); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--foreground); padding: 0 var(--space-2); font: var(--action-font); text-decoration: none; white-space: nowrap; }
 .fc-act:hover:not(:disabled) { background: var(--hover); color: var(--foreground); }
-.fc-act.is-main { color: var(--foreground); }
 .fc-act.is-tog { color: var(--muted-foreground); }
 .fc-act.is-tog[aria-pressed="true"] { background: var(--selection-fill); color: var(--foreground); }
-.fc-act:disabled { background: transparent; color: var(--muted-foreground); cursor: default; }
+.fc-act:disabled { opacity: 0.5; cursor: default; }
 .fc__note { color: var(--muted-foreground); padding: 0 var(--space-2); font-size: var(--font-size-sm); }
 .fc__foot > .sm-error { flex-basis: 100%; padding: 0 var(--space-2); }
 .sm-chip { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); border-radius: var(--radius-full); padding: 1px var(--space-2) 1px var(--space-1); font-size: var(--font-size-sm); white-space: nowrap; }

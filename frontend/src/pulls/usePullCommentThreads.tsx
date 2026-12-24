@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Button } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -36,7 +37,7 @@ function WatchCommentRepository({ repo, onWatched }: { repo: string; onWatched: 
   });
   const added = () => { setRepositoryId(null); onWatched(); };
   return <>
-    <button type="button" disabled={busy} onClick={() => { void watch(); }}>{busy ? 'Loading repository…' : 'Watch repository'}</button>
+    <Button variant="outline" size="sm" type="button" pending={busy} onClick={() => { void watch(); }}>Watch repository</Button>
     {error !== null && <span role="alert">{error}</span>}
     {repositoryId !== null && createPortal(<AddRepoModal initialRepositoryId={repositoryId} onAdded={added}
       onOpenWorkspace={added} onClose={() => setRepositoryId(null)} />, document.body)}
@@ -87,7 +88,7 @@ export function usePullCommentThreads({ pr, fixable, workspaceId, review, task, 
     busyReason: preparingScope === scope ? 'Preparing PR context…' : source.busyReason,
     sendDisabledReason,
     sendingLabel: preparingScope === scope ? 'Preparing PR context…' : undefined,
-    setup: error !== null ? <button type="button" onClick={onReload}>Retry context lookup</button>
+    setup: error !== null ? <Button variant="outline" size="sm" type="button" onClick={onReload}>Retry context lookup</Button>
       : !loading && host === null && workspaceId === undefined ? <WatchCommentRepository key={scope} repo={pr.repo} onWatched={onReload} /> : undefined,
     modelSettingsHref: settingsRoute('models'),
     fixDisabledReason: contextReason ?? (workspaceId === undefined ? `Watch ${pr.repo} to start a development task on it.` : null),

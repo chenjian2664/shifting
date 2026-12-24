@@ -628,6 +628,8 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
   const replying = opened || body.trim() !== '';
   const [preview, setPreview] = useState(false);
   const staging = useAsyncAction();
+  /** Which pending reply is being removed. */
+  const [removing, setRemoving] = useState(-1);
   const [changingResolution, setChangingResolution] = useState(false);
   const [optimisticResolved, setOptimisticResolved] = useState<boolean | null>(null);
   const [error, setError] = useState(() => refusals.get(activity.remoteId) ?? '');
@@ -793,11 +795,12 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
       <button className="lrc__ask" type="button" disabled={!rootCommentId}
         onClick={() => { setError(''); setPreview(false); setReplying(true); }}>Reply</button>
       {(error || staging.error) && <span className="pr-thread-reply__error" role="alert">{error || staging.error}</span>}
-      {pendingReplies.map((comment, index) => <button key={index} className="lrc__action" type="button"
+      {pendingReplies.map((comment, index) => <Button key={index} variant="ghost" size="sm" type="button" className="font-normal"
         title={comment.body} aria-label={`Remove pending reply${pendingReplies.length > 1 ? ` ${index + 1}` : ''}`}
-        disabled={staging.busy} onClick={() => { void staging.run(async () => { await pending?.onChange(changeSavedComment(comment, null)); }); }}>
+        pending={staging.busy && removing === index} disabled={staging.busy && removing !== index}
+        onClick={() => { setRemoving(index); void staging.run(async () => { await pending?.onChange(changeSavedComment(comment, null)); }); }}>
         {pendingReplies.length > 1 ? `Remove reply ${index + 1}` : 'Remove'}
-      </button>)}
+      </Button>)}
       <ResolveButton resolved={resolved} pending={changingResolution} disabled={!rootCommentId} onClick={() => { void changeResolution(); }} />
     </footer>
   );

@@ -821,12 +821,14 @@ describe('agent task side panel', () => {
   it('offers a re-check only while the branch has no pull request of its own', () => {
     const check = { panelOpen: true, onRefreshPullRequests: () => {} };
     const idle = renderBody(state, { pullRequests: [], ...check });
-    expect(idle).toMatch(/<button type="button" class="agt-nopr__check" title="[^"]*">Check again<\/button>/);
+    const again = (html: string) => /<button[^>]*title="Reads this branch[^>]*>(?=<span class="slate-wait__label">Check again<)/.exec(html)?.[0];
+    expect(again(idle)).toBeDefined();
+    expect(again(idle)).not.toContain('disabled=""');
     // Without a re-check to run — a busy task, or a static render — the button says so.
     const busy = renderBody(state, { panelOpen: true, pullRequests: [] });
-    expect(busy).toMatch(/class="agt-nopr__check" disabled=""/);
+    expect(again(busy)).toContain('disabled=""');
     const checking = renderBody(state, { pullRequests: [], pullRequestLoading: true, pullRequestChecked: true, ...check });
-    expect(checking).toMatch(/class="agt-nopr__check" disabled=""[^>]*>Checking…<\/button>/);
+    expect(again(checking)).toContain('aria-busy="true"');
     // An open pull request replaces the empty state entirely.
     const opened = renderBody(state, { pullRequests: [pullRequest(482, 'Fix preview output limit', 'open', true)], ...check });
     expect(opened).not.toContain('Check again');
@@ -835,7 +837,7 @@ describe('agent task side panel', () => {
     expect(merged).not.toContain('Check again');
     // A closed, unmerged one leaves the branch without one.
     const closed = renderBody(state, { pullRequests: [pullRequest(480, 'Earlier attempt', 'closed')], ...check });
-    expect(closed).toMatch(/<button type="button" class="agt-nopr__check" title="/);
+    expect(again(closed)).not.toContain('disabled=""');
   });
 
   it('reads the branch pull request the task is working on, then the one it delivered', () => {

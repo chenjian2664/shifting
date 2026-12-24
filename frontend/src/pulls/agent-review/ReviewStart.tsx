@@ -107,9 +107,7 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
             </button>}
           </div>}
       </div>
-      <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" disabled={!ready || starting} onClick={() => { void start(); }}>
-        {starting ? 'Starting…' : 'Start review'}
-      </Button>
+      <Button variant="outline" size="sm" type="button" className="sm-btn is-lg" pending={starting} disabled={!ready} onClick={() => { void start(); }}>Start review</Button>
     </div>
     {(error !== null || (catalog !== null && !ready)) && <div className="sm-rows__more">
       {catalog !== null && !ready && (providers.length === 0 ? <AgentSetupNotice workspaceId={workspaceId} />

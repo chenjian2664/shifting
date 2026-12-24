@@ -1229,7 +1229,8 @@ function DiffFileCard({
   const directory = file.filename.slice(0, filenameStart);
   const filename = file.filename.slice(filenameStart);
   const language = codeLanguage(file.filename);
-  const [contentLoading, setContentLoading] = useState(false);
+  /** The button that waits for the whole file: a gap's key, or `diff`. */
+  const [contentLoading, setContentLoading] = useState<string | null>(null);
   const [contentError, setContentError] = useState<string | null>(null);
   const [expansions, setExpansions] = useState<ReadonlyMap<string, number>>(new Map());
   // Newer files bring other lines around the change, so what was unfolded there is read again when asked for.
@@ -1241,7 +1242,7 @@ function DiffFileCard({
     setUnfoldedIn(drawnFrom);
     setExpansions(new Map());
     setContent(null);
-    setContentLoading(false);
+    setContentLoading(null);
     setContentError(null);
   }
   const words = useLineWords(file.filename, file.patch, headSha ?? null);
@@ -1417,10 +1418,10 @@ function DiffFileCard({
     };
   }, [dispatchRange, selectingRange]);
 
-  const loadContent = async () => {
+  const loadContent = async (pressed: string) => {
     if (content !== null) return content;
     if (loadFileContent === undefined) return null;
-    setContentLoading(true);
+    setContentLoading(pressed);
     setContentError(null);
     // Newer files may have come by the time it answers, and it is the text of these.
     const current = () => latestDrawnFrom.current === drawnFrom;
@@ -1435,15 +1436,17 @@ function DiffFileCard({
       return null;
     }
     finally {
-      if (current()) setContentLoading(false);
+      if (current()) setContentLoading(null);
     }
   };
 
   const expand = async (key: string) => {
-    const loaded = await loadContent();
+    const loaded = await loadContent(key);
     if (loaded === null) return;
     setExpansions(previous => new Map(previous).set(key, (previous.get(key) ?? 0) + 1));
   };
+  const gapButton = (key: string, label: string) => <Button variant="link" type="button" className="h-auto justify-start p-0 font-sans font-normal text-foreground" pending={contentLoading === key}
+    disabled={contentLoading !== null && contentLoading !== key} onClick={() => { void expand(key); }}>{label}</Button>;
 
   const selectLine = (side: ReviewSide, line: number, extend: boolean) => {
     if (sendingToAgent) return;
@@ -1734,8 +1737,8 @@ function DiffFileCard({
         <div className="pull-diff-file__empty" role={contentError ? 'alert' : undefined}>
           {!leftOut ? 'Binary file or diff unavailable.' : <>
             {contentError ?? 'GitHub left this diff out because of its size.'}{' '}
-            <Button variant="outline" size="sm" type="button" disabled={contentLoading} onClick={() => { void loadContent(); }}>
-              {contentLoading ? 'Loading diff…' : contentError ? 'Try again' : 'Show diff'}</Button>
+            <Button variant="outline" size="sm" type="button" pending={contentLoading !== null} onClick={() => { void loadContent('diff'); }}>
+              {contentError ? 'Try again' : 'Show diff'}</Button>
           </>}
         </div>
       )}
@@ -1769,8 +1772,7 @@ function DiffFileCard({
                   <tr className="is-gap" key={gapKey}><td colSpan={3}>
                     {loadFileContent === undefined
                       ? `↕ ${remaining} unmodified lines`
-                      : <button type="button" disabled={contentLoading}
-                          onClick={() => { void expand(gapKey); }}>↕ {remaining} unmodified lines</button>}
+                      : gapButton(gapKey, `↕ ${remaining} unmodified lines`)}
                   </td></tr>
                 ),
                 ...contextRows(gapKey, oldStart, newStart, hiddenLines - gap.bottom, hiddenLines),
@@ -1786,12 +1788,9 @@ function DiffFileCard({
             })}
             {contextRows('trailing', trailingOld, trailingNew, 0, trailingShown)}
             {loadFileContent !== undefined && (trailingCount === null || trailingShown < trailingCount) && (
-              <tr className="is-gap is-trailing"><td colSpan={3}><button type="button" disabled={contentLoading}
-                onClick={() => { void expand('trailing'); }}>
-                {contentLoading ? 'Loading unchanged lines…' : trailingCount === null
-                  ? '↕ Show unchanged lines below'
-                  : `↕ ${trailingCount - trailingShown} unmodified lines`}
-              </button></td></tr>
+              <tr className="is-gap is-trailing"><td colSpan={3}>
+                {gapButton('trailing', trailingCount === null ? '↕ Show unchanged lines below' : `↕ ${trailingCount - trailingShown} unmodified lines`)}
+              </td></tr>
             )}
             </tbody>
           </table>
@@ -1979,7 +1978,7 @@ export function PendingReviewCard({ comment, viewer, repository, suggestion, sho
       badges={<span className="pull-diff-pending__badge">{delivery === 'RESERVED' ? 'Sending…' : delivery === 'UNCERTAIN' ? 'Delivery unconfirmed' : 'Pending'}</span>}
       controls={edit.body === null && delivery === undefined && <footer className="lrc__foot pull-diff-pending__actions">
         <button type="button" className="lrc__action" disabled={busy} onClick={edit.open}>Edit</button>
-        <button type="button" className="lrc__action is-destructive" disabled={busy} onClick={() => { void run(edit.discard); }}>Discard</button>
+        <Button variant="ghost" size="sm" type="button" className="font-normal text-destructive hover:text-destructive" pending={busy} onClick={() => { void run(edit.discard); }}>Discard</Button>
         {error && <span role="alert">{error}</span>}
       </footer>}>
       <ReviewThreadMessage timestamp={null} author={<strong>{viewer?.login || 'You'}</strong>}
@@ -1989,7 +1988,7 @@ export function PendingReviewCard({ comment, viewer, repository, suggestion, sho
             autoFocus={edit.opened} ariaLabel="Edit pending review comment" busy={busy} error={error}
             onSubmit={() => { if (edit.body?.trim()) save(); }}>
             <Button variant="ghost" type="button" disabled={busy} onClick={() => edit.write(null)}>Cancel</Button>
-            <Button type="button" disabled={busy || !edit.body.trim()} onClick={save}>Save</Button>
+            <Button type="button" pending={busy} disabled={!edit.body.trim()} onClick={save}>Save</Button>
           </MarkdownEditor>}
       </ReviewThreadMessage>
     </ReviewThreadCard>

@@ -204,10 +204,10 @@ describe('private thread surfaces', () => {
   it('offers Fix only where a development task supplies it, and only on other people’s comments', () => {
     const fix = async () => 'sent' as const;
     expect(controls(threads())).not.toContain('>Fix<');
-    expect(controls(threads({ fix }))).toMatch(/>Ask<\/button><button[^>]*><svg.*?<\/svg>Fix<\/button>/);
+    expect(controls(threads({ fix }))).toMatch(/>Ask<\/button><button[^>]*><span class="slate-wait__label"><svg.*?<\/svg>Fix</);
     expect(controls(threads({ fix }), true)).not.toContain('>Fix<');
     expect(controls(threads({ fix, fixDisabledReason: 'Wait for the current follow-up to finish.' })))
-      .toMatch(/<button[^>]*disabled=""[^>]*title="Wait for the current follow-up to finish."[^>]*><svg.*?<\/svg>Fix</);
+      .toMatch(/<button[^>]*disabled=""[^>]*title="Wait for the current follow-up to finish."[^>]*><span class="slate-wait__label"><svg.*?<\/svg>Fix</);
   });
 
   it('disables Ask once the task released its files', () => {
@@ -232,7 +232,7 @@ describe('private thread surfaces', () => {
     expect(html).toContain('on bob’s comment · only the agent sees this');
     expect(html).toContain('Back to comment');
     expect(html).toContain('placeholder="Ask about bob’s comment…"');
-    expect(html).toMatch(/data-variant="default"(?![^>]*disabled="")[^>]*>Ask agent<\/button>/);
+    expect(html).toMatch(/data-variant="default"(?![^>]*disabled="")[^>]*><span[^>]*>Ask agent<\/span>/);
     expect(html).toContain('>Cancel</button>');
     expect(html).not.toContain('Resolve locally');
   });
@@ -240,8 +240,8 @@ describe('private thread surfaces', () => {
   it('replies once the thread has messages, with Resolve locally in Cancel’s place', () => {
     const html = forward(threads({ forward: KEY }));
     expect(html).toContain('placeholder="Reply to the agent…"');
-    expect(html).toMatch(/data-variant="default"[^>]*disabled=""[^>]*>Reply<\/button>/);
-    expect(html).toContain('>Resolve locally</button>');
+    expect(html).toMatch(/data-variant="default"[^>]*disabled=""[^>]*><span[^>]*>Reply<\/span>/);
+    expect(html).toContain('Resolve locally</span>');
     expect(html).not.toContain('>Cancel</button>');
     expect(html).not.toContain('Save lesson');
     expect(html).not.toContain('Draft with agent');
@@ -272,14 +272,14 @@ describe('private thread surfaces', () => {
       message('m1', 'USER', 'Is this right?'), message('m2', 'AGENT', 'Yes.'), message('m3', 'USER', 'Sure?', 'The agent timed out')] })), true);
     expect(html).toContain('Files released');
     expect(html).not.toContain('Private question to the agent');
-    expect(html).toMatch(/<button type="button" disabled=""[^>]*>Retry<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*><span class="slate-wait__label">Retry</);
     expect(html.match(/<button type="button" class="pr-private-draft" disabled=""[^>]*>Draft with agent<\/button>/g)).toHaveLength(3);
   });
 
   it('shows a resolved thread with Reopen instead of the composer', () => {
     const html = forward(threads({ forward: KEY }, thread({ resolved: true })));
     expect(html).toContain('The posted thread is unchanged.');
-    expect(html).toContain('>Reopen</button>');
+    expect(html).toContain('>Reopen</span>');
     expect(html).not.toContain('Reply to the agent');
   });
 
@@ -297,7 +297,7 @@ describe('private thread surfaces', () => {
   it('says a failed or interrupted summary request can be retried', () => {
     const failed = forward(threads({ forward: KEY }, thread({ messages: [message('h', 'USER', SUMMARY_REQUEST, 'The agent timed out')] })));
     expect(failed).toContain('The agent timed out');
-    expect(failed).toContain('>Retry</button>');
+    expect(failed).toContain('>Retry</span>');
     const orphaned = forward(threads({ forward: KEY }, thread({ messages: [message('h', 'USER', SUMMARY_REQUEST)] })));
     expect(orphaned).toContain('The summary was interrupted.');
     const answering = forward(threads({ forward: KEY }, thread({ pending: true, messages: [message('h', 'USER', SUMMARY_REQUEST)] })));

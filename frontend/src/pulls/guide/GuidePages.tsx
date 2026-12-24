@@ -16,6 +16,7 @@ import { ArrowLeft, Check, ChevronRight, CircleAlert, LockKeyhole, MessageCircle
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ThinComposer } from '../../Composer';
 import { forgetCached, getCached, setCached } from '../../dataCache';
+import { useAsyncAction } from '../../useAsyncAction';
 import CodeExcerpt from '../CodeExcerpt';
 import type { PendingReviewCommentChange } from '../ReviewDrafts';
 import type { GuideCue, GuideExchange, GuideLesson, GuideMoment, GuideRecall } from './contracts';
@@ -326,19 +327,20 @@ function Words({ cacheKey, initial, label, placeholder, limit, big = false, disa
 }) {
   const [value, setValue] = useState(() => getCached<string>(cacheKey) ?? initial);
   const [saved, setSaved] = useState(false);
+  const saving = useAsyncAction();
   const ready = !disabled && value.length <= limit && (big ? value !== initial : value.trim() !== '');
   const change = (next: string) => { setValue(next); setSaved(false); setCached(cacheKey, next); };
-  const submit = async () => {
-    if (!ready || !await save(big ? value : value.trim())) return;
+  const submit = () => saving.run(async () => {
+    if (!await save(big ? value : value.trim())) return;
     forgetCached(cacheKey);
     setSaved(true);
     if (!big) setValue('');
-  };
-  return <ThinComposer className={big ? 'pg-keep' : undefined} field={<textarea className="agt-compose__input" aria-label={label} placeholder={placeholder} rows={1} value={value} maxLength={limit} disabled={disabled}
+  });
+  return <ThinComposer className={big ? 'pg-keep' : undefined} field={<textarea className="agt-compose__input" aria-label={label} placeholder={placeholder} rows={1} value={value} maxLength={limit} disabled={disabled && !saving.busy} readOnly={saving.busy}
     onChange={event => change(event.target.value)} onKeyDown={(event: KeyboardEvent) => {
-      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void submit(); }
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (ready) void submit(); }
     }} />} end={end && <span className="pg-quiet pg-note" role="status">{end(value, saved)}</span>}>
-    <Button type="button" size="sm" disabled={!ready} onClick={() => void submit()}>{action}</Button>
+    <Button type="button" size="sm" pending={saving.busy} disabled={!ready && !saving.busy} onClick={() => void submit()}>{action}</Button>
   </ThinComposer>;
 }
 
@@ -346,6 +348,7 @@ export function NotesPage({ reading, moment, scope, busy, save }: { reading: Rea
   const { lesson, closed, jump } = reading;
   const earlier = lesson.earlier?.notes.filter(text => !lesson.notes.some(note => note.text === text)) ?? [];
   const keep = (texts: string[]) => save({ recall: lesson.recall, notes: [...lesson.notes, ...texts.map(text => ({ text, moment }))] });
+  const keeping = useAsyncAction();
   return <Page number={guidePages(lesson.chapters.length).notes} reading={reading} title="Your notes">
     <h2>Your notes</h2>
     <p className="pg-quiet pg-private"><LockKeyhole />Only on this Mac. The guide never reads them.</p>
@@ -354,7 +357,7 @@ export function NotesPage({ reading, moment, scope, busy, save }: { reading: Rea
     {lesson.notes.toReversed().map((note, index) => <article className="pg-part" key={index}><p className="pg-lead pg-words">{note.text}</p>
       <div><button type="button" className="pg-link" onClick={() => jump(note.moment)}>{placeName(placeOf(lesson, note.moment))}</button></div></article>)}
     {earlier.length > 0 && !closed && <div className="pg-part"><h3>From your last guide</h3>{earlier.map((text, index) => <p className="pg-quiet pg-words" key={index}>{text}</p>)}
-      <div><Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void keep(earlier)}>Keep these</Button></div></div>}
+      <div><Button type="button" size="sm" variant="outline" pending={keeping.busy} disabled={busy && !keeping.busy} onClick={() => void keeping.run(() => keep(earlier))}>Keep these</Button></div></div>}
   </Page>;
 }
 

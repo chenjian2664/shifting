@@ -187,11 +187,11 @@ export function LinkPrInput({ items, onLink, onClose }: { items: RelatedPullRequ
   return <div ref={form} className="rel-link-form">
     <div className="rel-link-form__row">
       {/* Focus moves into the box the user just asked for. */}
-      <PullSearchBar className="rel-link-search" autoFocus value={text} label="Pull request to link" placeholder="Search, or paste a link" disabled={busy}
+      <PullSearchBar className="rel-link-search" autoFocus value={text} label="Pull request to link" placeholder="Search, or paste a link" readOnly={busy}
         onChange={value => { setText(value); setError(null); }}
         onKeyDown={event => {
-          if (event.key === 'Enter') { event.preventDefault(); submit(); }
-          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+          if (event.key === 'Enter') { event.preventDefault(); if (!busy) submit(); }
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) close(); }
         }} />
       <Button variant="outline" size="sm" type="button" className="sh-btn" disabled={busy} onClick={submit}>Link</Button>
     </div>

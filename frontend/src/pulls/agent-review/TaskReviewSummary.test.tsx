@@ -38,21 +38,21 @@ describe('the agent review on a development task Summary', () => {
     const html = section(state(null));
     expect(html).toContain('<span>Review</span>');
     expect(html).toContain('title="Includes committed, staged, unstaged, and new files in this working copy.">main → bbbbbbb</span>');
-    expect(html).toContain('Review changes</button>');
-    expect(section(state(null, { unavailable: 'The development task is closed' }))).toMatch(/disabled=""[^>]*>Review changes<\/button>/);
+    expect(html).toContain('Review changes</span>');
+    expect(section(state(null, { unavailable: 'The development task is closed' }))).toMatch(/disabled=""[^>]*><span class="slate-wait__label">Review changes</);
   });
 
   it('allows review when all changes are uncommitted', () => {
     const html = section(state(null, { source: { ...source, commits: [] } }));
-    expect(html).toContain('Review changes</button>');
-    expect(html).not.toMatch(/disabled=""[^>]*>Review changes<\/button>/);
+    expect(html).toContain('Review changes</span>');
+    expect(html).not.toMatch(/disabled=""[^>]*><span class="slate-wait__label">Review changes</);
   });
 
   it('shows the running pass and Stop while the reviewer works, with no panel opened for it', () => {
     const review: AgentReviewDto = { ...runningReviewFixture(), number: null };
     const html = section(state(review));
     expect(html).toMatch(/<span class="sm-tile is-info"><span class="slate-spinner".*?<\/svg><\/span><\/span><\/span><span class="sm-ell">Reviewing<\/span><span class="sm-dim sm-small sm-ell">pass 3 of 3<\/span>/);
-    expect(html).toContain('Stop</button>');
+    expect(html).toContain('Stop</span>');
     expect(html).toContain('1 provisional');
     expect(html).not.toContain('aria-label="Review activity"');
   });
@@ -63,7 +63,7 @@ describe('the agent review on a development task Summary', () => {
     expect(html).toContain('class="agr-pane sm-review sm-col"');
     expect(html).toContain('<span class="sm-local__more"> · never posted</span>');
     expect(html).toContain('<span class="sm-ell">Reviewed</span>');
-    expect(html).toContain('Review again</button>');
+    expect(html).toContain('Review again</span>');
     for (const severity of ['Critical', 'Medium', 'Low']) expect(html).toContain(`title="1 ${severity} · open. Click to show only these."`);
     // The brief explains the change, not the review, and one round needs no picker.
     expect(html).not.toContain('aria-label="What changed"');
@@ -76,7 +76,7 @@ describe('the agent review on a development task Summary', () => {
     const html = section(state(reviewFixture()));
     expect(html).toContain('<span class="sm-ell">New commits</span>');
     expect(html).toContain('title="Reviewed d9a0c41. The pull request is now at bbbbbbb."');
-    expect(html).toContain('Review latest</button>');
+    expect(html).toContain('Review latest</span>');
   });
 
   it('shows a reviewer that waits for the running developer, with nothing to start', () => {
@@ -84,7 +84,7 @@ describe('the agent review on a development task Summary', () => {
     const html = section(state(review));
     expect(html).toContain('<span class="sm-ell">Waiting for developer</span>');
     expect(html).not.toContain('Start review</button>');
-    expect(html).not.toContain('Review again</button>');
+    expect(html).not.toContain('Review again');
     // Ending it stays one menu away.
     expect(html).toContain('aria-label="More review actions"');
   });

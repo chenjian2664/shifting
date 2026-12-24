@@ -25,15 +25,16 @@ import '../../../css/review-summary.css';
 const NOTHING = async () => {};
 let ticks = 0;
 let host: HTMLElement;
+let saved = Promise.resolve();
 
-/** A comment that can join the user's review. Its tick box answers at once, as the draft does. */
+/** A comment that can join the user's review. Its tick box answers as soon as the draft does. */
 function Card({ review, finding, busy }: { review: AgentReviewDto; finding: ReviewFindingDto; busy: boolean }) {
-  const [mine, setMine] = useState(false);
+  const [mine, setMine] = useState(false), [working, setWorking] = useState(false);
   const draft = reviewDraftFixture({ repo: review.repo, items: !mine ? [] : [{ id: 'item', source: 'AGENT_FINDING', findingId: finding.id, findingRevision: finding.revision, commitId: finding.validatedHeadSha,
     path: finding.path ?? '', side: 'RIGHT', line: 2, startLine: null, body: finding.body, included: true, published: false, publication: null }] });
   const actions: FindingActions = { onAsk: NOTHING, onResolve: NOTHING, onReopen: NOTHING, onPostNow: NOTHING, onEditDraft: NOTHING,
-    onAddToReview: async () => { ticks++; setMine(true); }, onRemoveFromReview: async () => { ticks++; setMine(false); } };
-  return <ReviewFindingCard review={{ ...review, draft }} finding={finding} viewerLogin="jordan" viewerAvatarUrl={null} actions={actions} busy={busy} />;
+    onAddToReview: async () => { ticks++; setWorking(true); await saved; setMine(true); setWorking(false); }, onRemoveFromReview: async () => { ticks++; setMine(false); } };
+  return <ReviewFindingCard review={{ ...review, draft }} finding={finding} viewerLogin="jordan" viewerAvatarUrl={null} actions={actions} busy={busy || working} />;
 }
 
 export async function open(busy = false): Promise<{ x: number; y: number }> {
@@ -49,6 +50,18 @@ export async function open(busy = false): Promise<{ x: number; y: number }> {
   const box = element('.fc__pick', host).getBoundingClientRect();
   assert(box.width === 16 && box.height === 16, `The drawn box must stay 16 px: ${box.width} × ${box.height}`);
   return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}
+
+/** Ticks it with the keyboard, and once more while the draft is slow to answer: whether the box keeps the keyboard meanwhile and after. */
+export async function byKeyboard(): Promise<object> {
+  await open();
+  const answer = Promise.withResolvers<void>(), box = element<HTMLInputElement>('.fc__pick', host);
+  saved = answer.promise;
+  box.focus(); box.click(); await settle();
+  const meanwhile = document.activeElement === box;
+  box.click(); await settle();
+  answer.resolve(); await settle();
+  return { meanwhile, after: document.activeElement === box, ticks, ticked: box.checked };
 }
 
 export const state = () => {

@@ -710,14 +710,13 @@
 .pr-reactions { display: flex; flex-wrap: wrap; align-items: center; line-height: 1.4; gap: var(--space-1-5); padding: 0 var(--space-4) var(--card-pad-y); }
 .pr-reactions > span:not(.pr-reaction-error), .pr-reaction { display: inline-flex; min-height: 26px; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--card); padding: var(--space-1) var(--space-2); color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); }
 .pr-reaction { cursor: pointer; }
-.pr-reaction:disabled { cursor: wait; opacity: 0.55; }
 .pr-reaction-error { max-width: 240px; color: var(--destructive); font-size: var(--ui-font-size); line-height: 1.3; }
 .pr-reaction-picker { position: relative; display: inline-grid; color: var(--muted-foreground); }
 .pr-reaction-picker.is-compact > .pr-reaction-picker__trigger { width: 28px; height: 28px; border: 1px solid var(--border); border-radius: 50%; background-color: var(--background); }
 .pr-reaction-picker__menu:not([hidden]) { display: flex; gap: 1px; white-space: nowrap; }
 .pr-reaction-picker__menu > .slate-menu__item { width: 32px; justify-content: center; padding: 0; font-size: var(--font-size-h4); line-height: 1; }
 .pr-reaction-picker__menu > .slate-menu__item[aria-checked="true"] { background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--foreground); }
-.pr-reaction-picker__trigger:disabled, .pr-reaction-picker__menu > .slate-menu__item:disabled { cursor: wait; opacity: 0.55; }
+.pr-reaction-picker__menu > .slate-menu__item:disabled { cursor: wait; opacity: 0.55; }
 .pr-reaction-picker__error { align-self: center; max-width: 240px; padding: var(--space-1) var(--space-2); color: var(--destructive); font-size: var(--ui-font-size); line-height: 1.3; white-space: normal; }
 .pr-reactions .pr-reaction-picker__menu { top: auto; right: auto; bottom: calc(100% + 5px); left: 0; }
 .md-reference { color: var(--brand-text); }
@@ -825,7 +824,6 @@
 .pr-local-review__delivery { text-transform: capitalize; font-size: var(--font-size-sm); }
 .pr-local-review__delivery-error { margin: var(--space-2) 0 0; color: var(--destructive); font-size: var(--font-size-sm); }
 .pr-local-review__retry { margin: var(--space-2) 0 0; }
-.pr-local-review__retry button { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); color: var(--foreground); background: var(--background); }
 
 /* Private threads: a task's own notes with the agent on a GitHub comment, never posted. */
 .pr-ask-agent { display: inline-flex; height: 32px; flex: none; align-items: center; gap: var(--space-1-5); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); padding: 0 var(--space-2); font: var(--control-font); cursor: pointer; white-space: nowrap; }
@@ -860,7 +858,6 @@
 .pr-private-draft:disabled { color: var(--muted-foreground); cursor: default; }
 .pr-private-retry { display: flex; align-items: center; gap: var(--space-2); padding: var(--card-pad-y) var(--space-4); color: var(--destructive); font-size: var(--ui-font-size); }
 .pr-private-retry > span { min-width: 0; flex: 1; }
-.pr-private-retry > button { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); padding: var(--space-1) var(--space-2); }
 .pr-private-answering { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--muted-foreground); font-size: var(--ui-font-size); }
 .pr-private-summary { line-height: 1.55; overflow-wrap: anywhere; }
 .pr-private-summary > p { margin: 0 0 var(--space-1-5); }
@@ -1054,8 +1051,8 @@
 .pull-diff-code tr.is-scope .is-source { background: var(--fill); }
 .pull-diff-code tr.is-hunk td { background: var(--fill); color: var(--muted-foreground); padding: var(--space-1) var(--space-3-5); font-size: var(--pr-code-font-size); }
 .pull-diff-code tr.is-gap td { background: var(--fill); color: var(--foreground); padding: var(--space-1) var(--space-3-5); font-size: var(--pr-code-font-size); }
-.pull-diff-code tr.is-gap button { position: sticky; left: var(--space-3-5); width: calc(100cqw - 2 * var(--space-3-5)); border: 0; background: transparent; color: inherit; padding: 0; font: var(--control-font); text-align: left; }
-.pull-diff-code tr.is-gap button:hover { text-decoration: underline; }
+.pull-diff-code tr.is-gap button { position: sticky; left: var(--space-3-5); width: calc(100cqw - 2 * var(--space-3-5)); }
+.pull-diff-code tr.is-gap .slate-wait__mark { justify-items: start; }
 .pull-diff-code .is-comment-cell { background: var(--background); padding: var(--space-2-5) var(--space-3) var(--space-2-5) 0; }
 .pull-diff-code tr.is-add > .is-comment-cell { background: var(--diff-add); }
 .pull-diff-code tr.is-del > .is-comment-cell { background: var(--diff-del); }
@@ -1064,7 +1061,6 @@
 .pending-review-cards { display: grid; gap: var(--space-2); min-width: 0; }
 .pull-diff-pending__badge { border: 1px solid color-mix(in oklab, var(--warning) 40%, transparent); border-radius: var(--radius-full); color: var(--warning-text); padding: var(--space-0-5) var(--space-2); font-size: var(--font-size-sm); font-weight: 600; }
 .pull-diff-pending__actions { justify-content: flex-end; }
-.pull-diff-pending__actions button.is-destructive { color: var(--destructive); }
 /* Every review card hosted beside code — a diff row, the diff's thread list, or either Tears of time host — gets the
    same box and the same type, so a finding reads identically wherever it is placed. Each host sets a different
    inherited font: the diff table is monospace at 12px, the Tears of time hosts sit inside the editor. */
@@ -1332,7 +1328,7 @@
 /* ── Timeline ─────────────────────────────────────────────────────────────── */
 
 :root :is(.pr-reactions > span:not(.pr-reaction-error), .pr-reaction) { min-height: 28px; border-color: var(--border); background: var(--background); color: var(--foreground); font-size: var(--font-size-sm); }
-:root .pr-reaction:hover:not(:disabled, .is-active) { background-image: linear-gradient(var(--hover) 0 0); }
+:root .pr-reaction:hover:not(.is-active) { background-image: linear-gradient(var(--hover) 0 0); }
 :root .pr-reaction.is-active { border-color: var(--foreground); background-image: linear-gradient(var(--selection-fill) 0 0); }
 :root .pr-reaction-picker.is-compact > .pr-reaction-picker__trigger { border-color: var(--border); }
 

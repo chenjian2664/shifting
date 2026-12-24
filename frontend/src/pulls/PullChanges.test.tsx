@@ -223,7 +223,7 @@ describe('DiffViewer', () => {
     const draw = (shown: Partial<DiffFileDto>, load = true) => renderToStaticMarkup(<DiffViewer files={[{ ...file, patch: null, ...shown }]}
       loadFileContent={load ? async () => ({ oldContent: '', newContent: '' }) : undefined} />);
 
-    expect(draw({ additions: 3000 })).toContain('Show diff</button>');
+    expect(draw({ additions: 3000 })).toContain('Show diff</span>');
     expect(draw({ additions: 0, deletions: 0 })).toContain('Binary file or diff unavailable.');
     expect(draw({ additions: 3000 }, false)).toContain('Binary file or diff unavailable.');
   });
@@ -616,7 +616,7 @@ describe('pending review comments', () => {
     expect(html).toContain('src="https://example.com/alice.png" alt="alice"');
     expect(html).toContain('<strong>Pending feedback</strong>');
     expect(html).toContain('>Edit</button>');
-    expect(html).toContain('>Discard</button>');
+    expect(html).toContain('>Discard</span>');
     expect(html).not.toContain('<textarea');
   });
 
@@ -633,9 +633,9 @@ describe('pending review comments', () => {
 
     expect(html).toContain('aria-label="Edit pending review comment"');
     expect(html).toContain('>Cancel</button>');
-    expect(/<button[^>]*>Save<\/button>/.exec(html)?.[0].includes('disabled=""')).toBe(disabled);
+    expect(/<button[^>]*><span class="slate-wait__label">Save</.exec(html)?.[0].includes('disabled=""')).toBe(disabled);
     expect(html).not.toContain('>Edit</button>');
-    expect(html).not.toContain('>Discard</button>');
+    expect(html).not.toContain('>Discard<');
   });
 });
 
@@ -750,7 +750,7 @@ describe('the same finding in Changes', () => {
     const html = changes(review);
     expect(html).toContain('>Ask</button>');
     expect(html).toContain('>Resolve</button>');
-    expect(html).toContain('>Add to review</button>');
+    expect(html).toContain('>Add to review</span>');
     // Post now and Open in Summary are in the More menu, which only a click draws.
     expect(html).toContain('aria-label="More actions"');
     expect(html).not.toContain('View in Changes');

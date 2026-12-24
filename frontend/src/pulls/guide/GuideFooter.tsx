@@ -26,7 +26,7 @@ function NarrationStatus({ narration }: { narration: GuideNarration }) {
   const { waiting, state, downloading, download, retry, failed } = narration;
   if (waiting) return <div className="pg-status" role="status">Translating on this Mac…</div>;
   if (state === 'missing') return <div className="pg-status" role="status">Download the languages to translate on this Mac.
-    <button type="button" className="pg-link" disabled={downloading} onClick={download}>{downloading ? 'Downloading…' : 'Download'}</button>
+    <Button variant="link" type="button" className="h-auto p-0 text-(length:--font-size-sm) text-brand-text" pending={downloading} onClick={download}>Download</Button>
   </div>;
   if (state === 'failed') return <div className="pg-status" role="status">Couldn’t translate this chapter.
     <button type="button" className="pg-link" onClick={retry}>Try again</button>

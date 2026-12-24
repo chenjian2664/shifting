@@ -13,6 +13,7 @@
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowUpRight, X } from 'lucide-react';
+import { Button } from '@shifting/ui/slate';
 import CodeExcerpt from '../pulls/CodeExcerpt';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { shortPath } from '../pulls/agent-review/model';
@@ -76,10 +77,10 @@ export default function ReviewComments({ cards, selectedPath, repository, unavai
           chip={<span className="lrc__chip">{card.kind}</span>}
           badges={card.status && <span className="lrc__badge">{card.status}</span>}
           resolved={card.resolved} outdated={card.outdated} attributes={{ 'data-comment-id': card.id }}
-          controls={card.target && <footer className="lrc__foot"><button type="button" className="ide-comments__jump" disabled={opening !== null}
+          controls={card.target && <footer className="lrc__foot"><Button variant="ghost" size="sm" type="button" className="ide-comments__jump text-(length:--ui-font-size) font-normal" pending={opening === card.id} disabled={opening !== null && opening !== card.id}
             aria-label={`${card.target.end === null ? 'Open file' : 'Jump to code'}: ${card.location}`} onClick={() => { void jump(card); }}>
-            <ArrowUpRight size={14} />{opening === card.id ? 'Opening…' : card.target.end === null ? 'Open file' : 'Jump to code'}
-          </button></footer>}>
+            <ArrowUpRight className="size-3.5" />{card.target.end === null ? 'Open file' : 'Jump to code'}
+          </Button></footer>}>
           {card.messages.map((message, index) => <ReviewThreadMessage key={index} author={<strong>{message.author}</strong>} timestamp={message.timestamp}>
             {index === 0 && card.title && <strong>{card.title}</strong>}
             <MarkdownBody posted={card.kind === 'Posted'} body={message.body} repository={repository} />

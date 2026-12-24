@@ -86,8 +86,8 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
       onCancel={() => { if (!body.trim()) close(); }}
       betterWords={<BetterWordsButton text={body} textareaRef={textareaRef} repository={thread.repo} workspaceId={thread.workspaceId}
         disabled={preview || busy || waitingReason !== null} onError={cause => setError(cause === null ? null : cause instanceof Error ? cause.message : 'Could not improve the reply.')} />}>
-      <Button size="sm" type="button" disabled={busy || !body.trim() || Boolean(disabledReason)} title={disabledReason ?? undefined} onClick={reply}>
-        <Reply aria-hidden="true" />{pending === 'reply' ? 'Replying…' : 'Reply to agent'}</Button>
+      <Button size="sm" type="button" pending={pending === 'reply'} disabled={!body.trim() || Boolean(disabledReason)} title={disabledReason ?? undefined} onClick={reply}>
+        <Reply aria-hidden="true" />Reply to agent</Button>
       <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={close}>Cancel</Button>
     </MarkdownEditor>
   </footer> : <footer className="lrc__foot">
@@ -96,10 +96,8 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
       onClick={() => { setError(null); setPreview(false); setReplying(true); }}>Reply</button>
     {error && <span className="lrc__error" role="alert">{error}</span>}
     {!working && disabledReason && <span className="pr-local-review__note" role="status">{disabledReason}</span>}
-    <button className="lrc__action" type="button" disabled={busy || waitingReason !== null} title={waitingReason ?? undefined}
-      onClick={() => { void mutate('resolve', () => onResolve(thread.id, !thread.resolved)); }}>
-      {pending === 'resolve' ? 'Saving…' : thread.resolved ? 'Reopen' : 'Resolve'}
-    </button>
+    <Button variant="ghost" size="sm" type="button" className="px-2 font-normal" pending={pending === 'resolve'} disabled={(busy && pending !== 'resolve') || waitingReason !== null}
+      title={waitingReason ?? undefined} onClick={() => { void mutate('resolve', () => onResolve(thread.id, !thread.resolved)); }}>{thread.resolved ? 'Reopen' : 'Resolve'}</Button>
   </footer>;
   const codeLines = thread.code.replace(/\n$/, '').split('\n');
   // A selection that does not span its whole range has no line numbers to trust.
@@ -131,11 +129,10 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
       <MarkdownBody body={message.body} repository={thread.repo} />
       {message.deliveryError && <p className="pr-local-review__delivery-error" role="alert">{message.deliveryError}</p>}
       {message.author === 'USER' && canSendAgain(message.deliveryState) && <div className="pr-local-review__retry">
-        <button type="button" disabled={busy || Boolean(disabledReason)} title={disabledReason ?? undefined}
+        <Button variant="outline" size="sm" type="button" className="font-normal" pending={pending === `retry:${message.id}`}
+          disabled={(busy && pending !== `retry:${message.id}`) || Boolean(disabledReason)} title={disabledReason ?? undefined}
           onClick={() => { void mutate(`retry:${message.id}`, () => onRetry(thread.id, message.id)); }}>
-          {message.deliveryState === 'UNSENT' ? (pending === `retry:${message.id}` ? 'Retrying…' : 'Retry')
-            : pending === `retry:${message.id}` ? 'Sending…' : 'Send again'}
-        </button>
+          {message.deliveryState === 'UNSENT' ? 'Retry' : 'Send again'}</Button>
       </div>}
     </LocalCardMessage>)}
   </LocalCard>;

@@ -132,8 +132,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         host.style.width = '620px'; await settle();
         await click('Start review');
         selection(GLOBAL_SELECTION);
-        assert(button('Starting…', host).disabled, 'Starting is disabled while the request is pending');
-        button('Starting…', host).click(); await settle();
+        assert(button('Start review', host).getAttribute('aria-busy') === 'true', 'Its button waits while the request is pending');
+        button('Start review', host).click(); await settle();
         assert(requests.length === 1, 'A second click cannot start another review');
         const review = runningReviewFixture();
         finish(review); await settle();
