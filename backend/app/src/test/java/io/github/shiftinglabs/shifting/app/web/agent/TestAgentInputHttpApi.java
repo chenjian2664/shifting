@@ -17,11 +17,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ClosedFiles;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
+import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
-import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
-import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
@@ -39,9 +40,9 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.StreamSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -51,6 +52,12 @@ import static org.mockito.Mockito.when;
 class TestAgentInputHttpApi
         extends AbstractTestAgentHttpApi
 {
+    @Autowired
+    private WorkItemService workItems;
+
+    @Autowired
+    private AgentTurnStore turnStore;
+
     @Autowired
     private ClosedFiles closedFiles;
 
@@ -210,22 +217,20 @@ class TestAgentInputHttpApi
     }
 
     @Test
-    void inAPublicRepositoryOnlyTheUsersOwnWordsBringATicketAndCloseTheTurn()
+    void inAPublicRepositoryOnlyTheUsersOwnWordsBringAnItemAndCloseTheTurn()
             throws Exception
     {
         when(workspaceHosting.publishesPublicly(workspaceId)).thenReturn(true);
         when(workspaceHosting.visibility(workspaceId)).thenReturn(RepositoryVisibility.PUBLIC);
-        when(jira.cachedIssue("cloud", "10042")).thenReturn(Optional.of(new JiraIssue("connection", "cloud", "10042", "DEMO-7", "https://demo.atlassian.net/browse/DEMO-7",
-                "Uploads fail", "The largest upload is 10 MB.", "Bug", new JiraDtos.Status("1", "In Progress", "indeterminate"), Optional.empty(), ImmutableList.of(),
-                Optional.empty(), Optional.empty(), false, false, Instant.EPOCH, Optional.empty(), Optional.empty(), ImmutableList.of(), false, Optional.empty(),
-                        Optional.empty())));
+        String item = workItems.create(workspaceId, UUID.randomUUID().toString(), "Uploads fail", WorkItem.Kind.DEVELOP, "The largest upload is 10 MB.",
+                WorkItem.CompletionRule.MERGED_DELIVERY).id();
         String taskId = post("/agent/tasks", createTaskBody("codex"), null).getBody().required("id").asText();
         String turnsPath = "/agent/tasks/" + taskId + "/turns";
         driver.reportNextTurn(new DevelopmentResultReport(true, Optional.empty()));
         driver.holdNextTurn();
-        assertThat(post(turnsPath, ImmutableMap.of("message", "Answer this comment\n\n> Same as [Uploads fail](jira:cloud:10042)", "typed", "Answer this comment",
+        assertThat(post(turnsPath, ImmutableMap.of("message", "Answer this comment\n\n> Same as [Uploads fail](work:" + item + ")", "typed", "Answer this comment",
                 "expectedVersion", taskVersion(taskId)), "a-strangers-comment").getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
-        assertThat(driver.heldProviderTurn().input().text()).contains("Same as").doesNotContain("The largest upload is 10 MB.");
+        assertThat(driver.heldProviderTurn().input().text()).contains("Same as").doesNotContain("work item", "The largest upload is 10 MB.");
         assertThat(driver.heldProviderTurn().session().options().deniedCommands()).doesNotContain("gh");
         // Neither the key nor the database is for any session.
         assertThat(closedFiles.paths()).extracting(path -> path.getFileName().toString()).anyMatch(name -> name.endsWith(".db")).anyMatch(name -> name.endsWith(".db-wal"))
@@ -234,12 +239,13 @@ class TestAgentInputHttpApi
         driver.completeHeldTurn();
         awaitContinuationSettled(taskId);
 
-        String words = "This is not what [Uploads fail](jira:cloud:10042) asks";
+        String words = "This is not what [Uploads fail](work:" + item + ") asks";
         driver.reportNextTurn(new DevelopmentResultReport(true, Optional.empty()));
         driver.holdNextTurn();
         assertThat(post(turnsPath, ImmutableMap.of("message", words, "typed", words, "expectedVersion", taskVersion(taskId)), "the-users-pick").getStatusCode())
                 .isEqualTo(HttpStatus.ACCEPTED);
-        assertThat(driver.heldProviderTurn().input().text()).contains("The largest upload is 10 MB.");
+        assertThat(driver.heldProviderTurn().input().text()).startsWith("From Shifting, not from the user").contains("work:" + item + " “Uploads fail” · work item, ")
+                .endsWith("The user's message follows.\n\n" + words);
         assertThat(driver.heldProviderTurn().session().options().deniedCommands()).contains("gh", "glab", "git push");
         driver.completeHeldTurn();
         awaitContinuationSettled(taskId);
@@ -250,6 +256,19 @@ class TestAgentInputHttpApi
         assertThat(driver.heldProviderTurn().session().options().deniedCommands()).contains("gh", "glab", "git push");
         driver.completeHeldTurn();
         awaitContinuationSettled(taskId);
+
+        // A task that begins with it also starts with its text, which its page shows apart from the message.
+        driver.reportNextTurn(new DevelopmentResultReport(true, Optional.empty()));
+        driver.holdNextTurn();
+        String started = post("/agent/tasks", createTaskBody("codex", "test-model", words), null).getBody().required("id").asText();
+        assertThat(driver.heldProviderTurn().input().text()).startsWith("From Shifting, not from the user.").contains("The user named\n- ", "The largest upload is 10 MB.")
+                .contains("The user's message follows.\n\n" + words);
+        String turnId = turnStore.findActive(TaskId.valueOf(started)).orElseThrow().id().toString();
+        assertThat(get("/agent/turns/" + turnId).getBody().required("start").required("from")).singleElement()
+                .satisfies(from -> assertThat(from.required("title").asText()).isEqualTo("Uploads fail"));
+        assertThat(get("/agent/tasks/" + started + "/events?after=0&limit=20").getBody().get(0).required("payload").required("text").asText()).isEqualTo(words);
+        driver.completeHeldTurn();
+        awaitContinuationSettled(started);
     }
 
     @Test

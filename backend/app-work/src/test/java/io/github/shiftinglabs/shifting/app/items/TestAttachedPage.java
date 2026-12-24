@@ -43,9 +43,9 @@ class TestAttachedPage
     {
         assertThat(AttachedPage.in("File “notes.txt”, saved as .shifting-pages/notes.txt (2 KB). Read the parts you need.\n\nText of “Run 42” from https://ci.demo.example/42, "
                 + "saved as .shifting-pages/run-42.txt (1.2 MB). Read the parts you need." + PAGE + "\n\nAdded here: “What Ask answered”." + NOTE + "\n```\nIt fails\n```\n\n"
-                + "Text of “b” from https://b.demo.example/:\n```\nhello\n```")).containsExactly(
-                new AttachedPage("Run 42", "https://ci.demo.example/42", Optional.empty(), Optional.of(".shifting-pages/run-42.txt"), ImmutableList.of(), 0),
-                new AttachedPage("b", "https://b.demo.example/", Optional.of("hello"), Optional.empty(), ImmutableList.of(), 0));
+                + "Text of “b” from https://b.demo.example/:\n```\nhello\n```"))
+                .containsExactly(new AttachedPage("Run 42", "https://ci.demo.example/42", Optional.empty(), Optional.of(".shifting-pages/run-42.txt"), ImmutableList.of(), 0),
+                        new AttachedPage("b", "https://b.demo.example/", Optional.of("hello"), Optional.empty(), ImmutableList.of(), 0));
     }
 
     @Test
