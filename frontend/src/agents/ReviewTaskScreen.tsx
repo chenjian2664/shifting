@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Failure, Loading } from '@shifting/ui/slate';
 import { Pin, PinOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import PullsScreen from '../pulls/PullsScreen';
@@ -33,6 +33,7 @@ import { mergeReviewFindings } from '../pulls/agent-review/model';
 import { errorMessage } from '../errorMessage';
 import { useUsedName } from '../lastUsed';
 import { rememberReviewTask } from '../resources/useScreenTimeFocus';
+import { useRestart } from './useBackgroundRead';
 import PinButton from '../home/PinButton';
 import { setPinned, usePinnedItems } from '../home/pinned';
 import '../css/review-tasks.css';
@@ -47,18 +48,18 @@ export default function ReviewTaskScreen({ workspaceId, reviewId, onBack, header
   const [review, setReview] = useState<AgentReviewDto | null>(null);
   const updateReview = useCallback((value: AgentReviewDto) => setReview(current => mergeReviewFindings(current, value)), []);
   const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
+  const [run, again] = useRestart();
   const pins = usePinnedItems();
   useEffect(() => {
     let active = true;
-    setError(null);
     void window.bridge.getAgentReview(reviewId).then(value => {
       if (value.id !== reviewId || value.workspaceId !== workspaceId) throw new Error('This review does not belong to the selected workspace task.');
       rememberReviewTask(value.id, value.task.id);
       if (active) updateReview(value);
-    }).catch(failure => { if (active) setError(errorMessage(failure)); });
+      if (active) setError(null);
+    }).catch(failure => { if (active) setError(errorMessage(failure)); }).finally(run.settled);
     return () => { active = false; };
-  }, [reviewId, workspaceId, retry, updateReview]);
+  }, [reviewId, workspaceId, run, updateReview]);
 
   const pin = review === null ? null : {
     key: `review:${review.id}`,
@@ -70,10 +71,8 @@ export default function ReviewTaskScreen({ workspaceId, reviewId, onBack, header
   useUsedName(pin?.key ?? null, { type: 'TASK', title: pin?.title ?? '', repo: review?.repo ?? null, reasonLabel: 'Review' });
   if (review === null || pin === null) return <section className="agt-screen" aria-label="Review task">
     <TaskHeader title="WorkBench" onBack={onBack} actions={headerAction} />
-    {error === null ? <Loading className="px-4">Loading review task…</Loading> : <div className="agr-workspace-status" role="alert">
-      <span>{error}</span>
-      <Button variant="outline" size="sm" type="button" className="agt-action" onClick={() => setRetry(value => value + 1)}>Retry</Button>
-    </div>}
+    {error === null ? <Loading className="px-4">Loading review task…</Loading>
+      : <Failure title="Couldn’t load this review" why={error} onRetry={again} />}
   </section>;
   if (review.number === null) return <LocalReviewWorkspace key={review.id} review={review} onReviewChange={updateReview} onBack={onBack}
     headerAction={<><PinButton className="agt-headbtn" item={pin} />{headerAction}</>} />;

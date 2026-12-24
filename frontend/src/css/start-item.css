@@ -76,7 +76,7 @@
   font-size: var(--font-size-sm);
 }
 
-.start-item [role='alert'] {
+.start-item [role='alert']:not(.slate-state) {
   color: var(--destructive);
 }
 

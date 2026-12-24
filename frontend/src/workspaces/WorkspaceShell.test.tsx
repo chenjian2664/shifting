@@ -248,7 +248,7 @@ describe('watched repository workspace UI', () => {
     const home = renderToStaticMarkup(<WorkspaceShell {...props} tab="home" />);
     expect(home).toContain('<h1>Overview</h1>');
     expect(home).toContain('aria-label="Repository: upstream/project"');
-    expect(home).toContain('Open tasks · 0');
+    expect(home).toContain('aria-label="Open tasks"');
     expect(home).toContain('aria-label="Describe a task"');
     expect(home).not.toContain('Show all tasks');
 

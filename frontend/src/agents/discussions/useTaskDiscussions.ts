@@ -17,7 +17,6 @@ import { useCallback, useMemo, useRef } from 'react';
 import { useThreadSnapshot } from '../../useThreadSnapshot';
 
 import { recordAttentionAction } from '../../home/useAttentionVisit';
-import { errorMessage } from '../../errorMessage';
 import type {
   AskCommentDiscussionRequest, AskDiscussionRequest, DiscussionQuery, DraftDiscussionReplyRequest, OpenDiscussionRequest,
   ResolveDiscussionRequest, RetryDiscussionRequest, TaskDiscussionDto,
@@ -40,6 +39,9 @@ export type TaskDiscussions = {
   commentThreads: TaskDiscussionDto[];
   /** A question is in flight on any discussion of the task, and the backend answers one at a time. */
   busy: boolean;
+  /** Whether they were read at all; until then an empty list says nothing. */
+  read: boolean;
+  /** Why they could not be read, while none were read. Whoever asks, settles or retries is told by the call itself. */
   error: string | null;
   /** Absent while the task can still be asked; a reason once its files are released. */
   disabledReason: string | null;
@@ -73,7 +75,7 @@ export function useTaskDiscussions(query: DiscussionQuery | null, options: {
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const live = useCallback((): DiscussionBridgePort => optionsRef.current.bridge ?? window.bridge, []);
-  const { items, latest, error, setError, refresh, accept } = useThreadSnapshot(query, options.active, target => live().listTaskDiscussions(target));
+  const { items, read, latest, error, refresh, accept } = useThreadSnapshot(query, options.active, target => live().listTaskDiscussions(target));
 
   const write = useCallback(async (
     action: (bridge: DiscussionBridgePort, target: DiscussionQuery) => Promise<TaskDiscussionDto>,
@@ -81,23 +83,18 @@ export function useTaskDiscussions(query: DiscussionQuery | null, options: {
   ): Promise<TaskDiscussionDto> => {
     const current = latest.current;
     if (current.query === null) throw new Error('This task is no longer open.');
-    try {
-      const discussion = await action(live(), current.query);
-      accept(discussion, current.key);
-      recordAttentionAction(`task:${current.query.taskId}`, attentionAction);
-      return discussion;
-    }
-    catch (failure) {
-      setError(errorMessage(failure));
-      throw failure;
-    }
-  }, [accept, latest, live, setError]);
+    const discussion = await action(live(), current.query);
+    accept(discussion, current.key);
+    recordAttentionAction(`task:${current.query.taskId}`, attentionAction);
+    return discussion;
+  }, [accept, latest, live]);
 
   // The screen re-renders far more often than a poll lands; hand down the same lists between polls.
   const split = useMemo(() => splitDiscussions(items), [items]);
   return {
     ...split,
     busy: items.some(discussion => discussion.pending),
+    read,
     error,
     disabledReason: options.disabledReason ?? null,
     refresh,
@@ -112,7 +109,7 @@ export function useTaskDiscussions(query: DiscussionQuery | null, options: {
       await write((bridge, target) => bridge.retryTaskDiscussion({ ...target, discussionId, messageId }));
     },
     askComment: request => write((bridge, target) => bridge.askTaskDiscussionComment({ ...target, ...request })),
-    // No row comes back, so nothing is accepted and the hook's error stays the thread's own concern.
+    // No row comes back, so nothing is accepted.
     draftReply: async discussionId => {
       const target = latest.current.query;
       if (target === null) throw new Error('This task is no longer open.');

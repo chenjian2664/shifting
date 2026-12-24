@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure } from '@shifting/ui/slate';
 import { Plus, X } from 'lucide-react';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -21,6 +21,7 @@ import { TaskWindows, type TaskRepository } from './TaskCard';
 import type { AgentBridgePort } from './model';
 import type { AgentTaskDto, ModelProviderDto } from '../types';
 import { errorMessage } from '../errorMessage';
+import { useAsyncAction } from '../useAsyncAction';
 
 interface TaskOverviewProps {
   /** Null reads every workspace's tasks, running ones first, each window naming its repository. */
@@ -33,6 +34,8 @@ interface TaskOverviewProps {
   onDismiss: () => void;
 }
 
+const NO_TASKS: AgentTaskDto[] = [];
+
 const running = (task: AgentTaskDto): boolean => task.mutationClaim?.kind === 'TURN';
 
 /** Reads the tasks itself: the overlay is transient, and nothing else on screen owns this list. */
@@ -40,10 +43,10 @@ export default function TaskOverview({
   workspaceId, bridge: explicitBridge, activeTaskId, onOpenTask, onNewTask, onDismiss,
 }: TaskOverviewProps): React.JSX.Element {
   const live = useCallback((): AgentBridgePort => explicitBridge ?? window.bridge, [explicitBridge]);
-  const [tasks, setTasks] = useState<AgentTaskDto[]>([]);
+  const [tasks, setTasks] = useState<AgentTaskDto[] | null>(null);
   const [repositories, setRepositories] = useState<ReadonlyMap<string, TaskRepository>>();
   const [providers, setProviders] = useState<ModelProviderDto[]>([]);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   const requestRef = useRef(0);
   const refresh = useCallback(() => {
     const request = ++requestRef.current;
@@ -59,10 +62,10 @@ export default function TaskOverview({
           : open.sort((a, b) => Number(running(b)) - Number(running(a)) || b.updatedAt.localeCompare(a.updatedAt)));
         setRepositories(workspaces === null ? undefined : new Map(workspaces.map((workspace) => [workspace.id,
           { owner: workspace.monitoredOwner, repo: workspace.monitoredRepo, github: workspace.hostingServer.provider !== 'GITLAB' }])));
-        setNotice(null);
+        setUnread(null);
       })
       .catch((failure: unknown) => {
-        if (request === requestRef.current) setNotice(errorMessage(failure));
+        if (request === requestRef.current) setUnread(errorMessage(failure));
       });
   }, [live, workspaceId]);
   useEffect(() => {
@@ -79,12 +82,12 @@ export default function TaskOverview({
     return () => { active = false; };
   }, [live, workspaceId]);
   const [closing, setClosing] = useState<AgentTaskDto | null>(null);
-  const close = useCallback((task: AgentTaskDto) => {
+  const { busy, error, setError, run } = useAsyncAction();
+  const close = (task: AgentTaskDto) => run(async () => {
+    await live().completeAgentTask(task.id, task.workspaceId);
     setClosing(null);
-    void live().completeAgentTask(task.id, task.workspaceId)
-      .then(() => refresh())
-      .catch((failure: unknown) => setNotice(errorMessage(failure)));
-  }, [live, refresh]);
+    void refresh();
+  });
   return (
     <>
       <TaskOverviewView
@@ -92,15 +95,16 @@ export default function TaskOverview({
         repositories={repositories}
         providers={providers}
         bridge={live}
-        notice={notice}
+        unread={unread}
+        onReadAgain={refresh}
         activeTaskId={activeTaskId}
         onOpenTask={onOpenTask}
-        onCloseTask={setClosing}
+        onCloseTask={task => { setError(null); setClosing(task); }}
         onNewTask={onNewTask}
         onDismiss={onDismiss}
       />
       {closing !== null && (
-        <ConfirmDialog title={`Close “${closing.title}”?`} confirmLabel="Close task" onConfirm={() => close(closing)} onCancel={() => setClosing(null)}>
+        <ConfirmDialog title={`Close “${closing.title}”?`} confirmLabel="Close task" pending={busy} error={error} onConfirm={() => { void close(closing); }} onCancel={() => setClosing(null)}>
           {/* The card's ✕ is Complete: it closes the task and keeps its result branch, never a discard. */}
           <p>Its clean checkout is removed and the result branch is kept.</p>
         </ConfirmDialog>
@@ -109,18 +113,22 @@ export default function TaskOverview({
   );
 }
 
-export function TaskOverviewView({ tasks, repositories, providers, bridge, notice, activeTaskId, onOpenTask, onCloseTask, onNewTask, onDismiss }: {
-  tasks: AgentTaskDto[];
+export function TaskOverviewView({ tasks: read, repositories, providers, bridge, unread, onReadAgain, activeTaskId, onOpenTask, onCloseTask, onNewTask, onDismiss }: {
+  /** Null until they were read. */
+  tasks: AgentTaskDto[] | null;
   repositories?: ReadonlyMap<string, TaskRepository>;
   providers: ModelProviderDto[];
   bridge: () => AgentBridgePort;
-  notice: string | null;
+  /** Why the tasks could not be read. */
+  unread: string | null;
+  onReadAgain: () => Promise<void>;
   activeTaskId: string | null;
   onOpenTask: (taskId: string, workspaceId: string) => void;
   onCloseTask: (task: AgentTaskDto) => void;
   onNewTask: () => void;
   onDismiss: () => void;
 }): React.JSX.Element {
+  const tasks = read ?? NO_TASKS;
   const root = useRef<HTMLDivElement>(null);
   const focusedTask = useRef(false);
   const restoreFocus = useRef(false);
@@ -153,7 +161,7 @@ export function TaskOverviewView({ tasks, repositories, providers, bridge, notic
     }
     if (target?.closest('input, textarea, select, [contenteditable]')) return;
     if (event.key === 'Tab') {
-      const controls = [...host.querySelectorAll<HTMLButtonElement>('.agt-overview__head button, .agt-card__open, .agt-card__close:not(:disabled)')];
+      const controls = [...host.querySelectorAll<HTMLButtonElement>('.agt-overview__head button, .slate-state button, .agt-card__open, .agt-card__close:not(:disabled)')];
       const index = controls.indexOf(document.activeElement as HTMLButtonElement);
       if (event.shiftKey && index <= 0) { event.preventDefault(); controls.at(-1)?.focus(); }
       else if (!event.shiftKey && index === controls.length - 1) { event.preventDefault(); controls[0]?.focus(); }
@@ -175,7 +183,7 @@ export function TaskOverviewView({ tasks, repositories, providers, bridge, notic
       <div className="agt-overview__head">
         <h1>Tasks</h1>
         <span className="agt-muted agt-overview__summary">
-          {tasks.length} open{runningCount === 0 ? '' : ` · ${runningCount} running`}
+          {read !== null && <>{tasks.length} open{runningCount === 0 ? '' : ` · ${runningCount} running`}</>}
         </span>
         <span className="agt-spacer" />
         <Button variant="outline" size="sm" type="button" className="agt-overview__new" aria-label="New task" title="New task (⇧⌘N)" onClick={onNewTask}>
@@ -185,7 +193,7 @@ export function TaskOverviewView({ tasks, repositories, providers, bridge, notic
           <X aria-hidden="true" />
         </Button>
       </div>
-      {notice !== null && <div className="agt-notice agt-overview__notice" role="alert">{notice}</div>}
+      {unread !== null && <Failure line={read !== null} title="Couldn’t load your tasks" why={unread} onRetry={onReadAgain} />}
       <div className="agt-overview__grid" onClick={dismissOnEmpty}>
         <TaskWindows tasks={tasks} repositories={repositories} providers={providers} width={294} bridge={bridge} activeTaskId={activeTaskId} onOpen={onOpenTask} onClose={onCloseTask} />
       </div>

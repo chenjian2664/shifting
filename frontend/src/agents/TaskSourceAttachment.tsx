@@ -13,8 +13,8 @@
  */
 
 import { JiraIcon } from '@shifting/jira/renderer';
-import { Button } from '@shifting/ui/slate';
-import { CircleDot, ExternalLink, ListTodo, RefreshCw } from 'lucide-react';
+import { Button, RefreshButton } from '@shifting/ui/slate';
+import { CircleDot, ExternalLink, ListTodo } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { zoomReference } from '../githubReference';
 import type { JiraTaskSource } from '../jira/contracts';
@@ -28,15 +28,15 @@ type IssueContext = Pick<AgentIssueSourceDto, 'number' | 'repo' | 'title' | 'bod
 type TicketContext = Pick<JiraTaskSource, 'connectionId' | 'cloudId' | 'issueId' | 'key' | 'title' | 'body' | 'url'>;
 
 /** What the task was started from, one press away beside the draft; its title gives way before its key does. */
-export function TaskSourceAttachment({ workspaceId, repository, issue, jira, workItem, onRefresh, refreshing }: {
+export function TaskSourceAttachment({ workspaceId, repository, issue, jira, workItem, onRefresh }: {
   workspaceId: string;
   /** The task's own repository, whose issues need no repository name. */
   repository?: string | null;
   issue?: IssueContext | null;
   jira?: TicketContext | null;
   workItem: TaskWorkItem | null;
-  onRefresh?: () => void;
-  refreshing?: boolean;
+  /** Answers false where the page says itself why it failed. */
+  onRefresh?: () => Promise<unknown>;
 }) {
   if (issue) {
     const { repo, number, title, body, url } = issue;
@@ -47,8 +47,7 @@ export function TaskSourceAttachment({ workspaceId, repository, issue, jira, wor
         <span className="agt-pill__key">{repo.toLowerCase() !== repository?.toLowerCase() && <span>{repo.split('/').at(-1)}</span>}#{number}</span>
         <span className="agt-pill__title">{title}</span>
       </TaskPill>
-      {onRefresh && <Button variant="ghost" size="icon-xs" type="button" title="Refresh issue" aria-label="Refresh issue" disabled={refreshing}
-        onClick={onRefresh}><RefreshCw aria-hidden="true" /></Button>}
+      {onRefresh && <RefreshButton size="icon-xs" title="Refresh issue" aria-label="Refresh issue" onRefresh={onRefresh} />}
     </>;
   }
   if (jira) {

@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import fixture from './fixtures/agent-events-v2.json';
@@ -168,6 +169,15 @@ describe('agent home and overview', () => {
     expect(markup).not.toContain('master');
   });
 
+  it('counts its open tasks once they were read, and says in one line what could not be', () => {
+    const view = (over: Partial<ComponentProps<typeof AgentHomeView>>) => renderToStaticMarkup(<AgentHomeView {...homeProps} blocker={null} tasks={[]} {...over} />);
+    expect(view({})).toContain('Open tasks · 0<');
+    expect(view({ loading: true })).toContain('Open tasks<');
+    const unread = view({ unread: 'The backend is busy', reviewsUnread: 'The backend is busy' });
+    expect(unread).toContain('Open tasks<');
+    expect(unread).toContain('Couldn’t load your tasks and your reviews</p><p class="slate-state__why">The backend is busy</p>');
+  });
+
   it('offers no backport where the provider has no fork workflows', () => {
     const markup = renderToStaticMarkup(<AgentHomeView {...homeProps} blocker={null} tasks={[]} backports={false} />);
 
@@ -211,7 +221,8 @@ describe('agent home and overview', () => {
         tasks={[task('t-1', 'Fix flaky preview', 'TURN'), task('t-2', 'Audit storage')]}
         providers={PROVIDERS}
         bridge={bridge}
-        notice={null}
+        unread={null}
+        onReadAgain={async () => {}}
         activeTaskId="t-2"
         onOpenTask={() => {}}
         onCloseTask={() => {}}

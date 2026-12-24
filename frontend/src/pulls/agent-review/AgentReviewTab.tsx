@@ -84,7 +84,7 @@ export type ReviewNavigationTarget = {
   token: number;
 };
 
-type PendingAction = 'resume' | 'update' | 'stop' | 'recover' | 'ask' | 'refresh' | 'other';
+type PendingAction = 'resume' | 'update' | 'stop' | 'recover' | 'end' | 'ask' | 'refresh' | 'other';
 
 // The More menu offers the newest commits to review alone; an older one is reached from Changes.
 const MENU_COMMITS = 8;
@@ -794,7 +794,7 @@ export default function AgentReviewTab({
     {onOpenWorkspace !== undefined && <button type="button" role="menuitem" className="slate-menu__item" onClick={() => { closeMenu(); onOpenWorkspace(); }}>
       <MessageSquare aria-hidden="true" />Reviewer’s conversation</button>}
     {review.state === 'OPEN' && !running && <button type="button" role="menuitem" className="slate-menu__item is-danger" disabled={blocked}
-      title={localRunReason ?? 'Completes the task and cleans the worktree; the findings and discussion stay'} onClick={() => { closeMenu(); setEnding(true); }}>
+      title={localRunReason ?? 'Completes the task and cleans the worktree; the findings and discussion stay'} onClick={() => { closeMenu(); setError(null); setEnding(true); }}>
       <X aria-hidden="true" />{endLabel}</button>}
   </>;
 
@@ -948,12 +948,11 @@ export default function AgentReviewTab({
             void stop();
           }}
           onDecide={decide}
-          onResumeQueue={() => { void applyReview(() => window.bridge.resumeAgentReviewQueue(review.id), 'prompt'); }}
-          onRemoveQueued={queuedInputId => { void applyReview(() => window.bridge.removeAgentReviewQueued(review.id, queuedInputId), 'update'); }}
+          onResumeQueue={() => applyReview(() => window.bridge.resumeAgentReviewQueue(review.id), 'prompt')}
+          onRemoveQueued={queuedInputId => applyReview(() => window.bridge.removeAgentReviewQueued(review.id, queuedInputId), 'update')}
           onSteerQueued={queuedInputId => {
             const turnId = review.activeTurn?.id;
-            if (turnId === undefined) return;
-            void applyReview(() => window.bridge.steerAgentReviewQueued(review.id, queuedInputId, turnId), 'prompt');
+            return turnId === undefined ? undefined : applyReview(() => window.bridge.steerAgentReviewQueued(review.id, queuedInputId, turnId), 'prompt');
           }} />
       {recoveryDialog}
       </div>
@@ -1072,7 +1071,11 @@ export default function AgentReviewTab({
         </ReviewCommentIndex>
       </div>
       {ending && <ConfirmDialog title={review.runs.length === 0 && review.sourceTaskId == null ? 'Remove this worktree?' : 'End this review?'} confirmLabel={endLabel}
-        onConfirm={() => { setEnding(false); void applyReview(() => window.bridge.endAgentReview(review.id), 'update'); }} onCancel={() => setEnding(false)}>
+        pending={pendingAction === 'end'} error={error} onConfirm={() => { void applyReview(async () => {
+          const ended = await window.bridge.endAgentReview(review.id);
+          setEnding(false);
+          return ended;
+        }, 'update', 'end'); }} onCancel={() => setEnding(false)}>
         <p>This completes the review task and cleans its worktree. The findings and the discussion stay.</p>
       </ConfirmDialog>}
       {recoveryDialog}

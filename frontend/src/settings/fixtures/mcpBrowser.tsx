@@ -161,9 +161,11 @@ export async function run() {
 
   // The composer shows only what the task's account can use.
   const picks = document.body.appendChild(document.createElement('section'));
+  let saving = Promise.resolve();
   function Picker() {
-    const [selected, select] = useState(chosen);
-    return <McpServerPicker workspaceId={workspace.id} laneId="codex" selected={selected} disabled={false} onChange={ids => { chosen = ids; select(ids); }} />;
+    const [selected, select] = useState(chosen), [busy, setBusy] = useState(false);
+    // A task takes nothing else while it saves the choice, not even another one.
+    return <McpServerPicker workspaceId={workspace.id} laneId="codex" selected={selected} disabled={busy} onChange={async ids => { setBusy(true); await saving; chosen = ids; select(ids); setBusy(false); }} />;
   }
   createRoot(picks).render(<Picker />);
   await settle();
@@ -172,9 +174,18 @@ export async function run() {
   const picker = element('[aria-label="MCP servers for this task"]', picks);
   assert(scope === workspace.id, 'The picker asks for the current repository');
   assert(picker.textContent?.includes('Codex') && picker.textContent.includes('12 tools'), 'The picker names the account and its tools');
-  element<HTMLInputElement>('input[type=checkbox]', picker).click(); await settle();
-  assert(chosen.join() === 'removed-server,docs', 'Picking a server preserves the existing selection');
-  button('Clear unavailable selections', picker).click(); await settle();
+  const box = element<HTMLInputElement>('input[type=checkbox]', picker), picked = Promise.withResolvers<void>();
+  saving = picked.promise;
+  box.focus(); box.click(); await settle();
+  assert(document.activeElement === box, 'A server that is picked with the keyboard keeps it while that is saved');
+  box.click(); await settle();
+  picked.resolve(); await settle();
+  assert(chosen.join() === 'removed-server,docs', 'Picking a server preserves the existing selection, and a second press meanwhile changes nothing');
+  const saved = Promise.withResolvers<void>(), clear = button('Clear unavailable selections', picker);
+  saving = saved.promise;
+  clear.focus(); clear.click(); await settle();
+  assert(clear.getAttribute('aria-busy') === 'true' && !clear.disabled && document.activeElement === clear, 'It waits in its place while that is saved');
+  saved.resolve(); await settle();
   assert(chosen.join() === 'docs', 'Clearing unavailable selections keeps the connected server');
   element<HTMLInputElement>('input[type=checkbox]', picker).click(); await settle();
   assert(chosen.length === 0, 'Removing the last pick returns an explicit empty selection');

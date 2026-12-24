@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, buttonVariants } from '@shifting/ui/slate';
+import { Button, buttonVariants, Failure, Loading } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { useHoverPopover } from '../ReferenceCard';
 import { useAsyncAction } from '../useAsyncAction';
@@ -53,30 +53,33 @@ const WAIT_ENDS: Record<NonNullable<LinkedWorkspaceWorkDto['waitEnd']>, string> 
 export function useLinkedWorkspaceWork(workspaceId?: string, taskId?: string) {
   const [links, setLinks] = useState<LinkedWorkspaceWorkDto[]>([]);
   const [incoming, setIncoming] = useState<LinkedWorkspaceWorkDto | null>(null);
+  /** Whether it was read at all; until then no links means nothing. */
+  const [read, setRead] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const covered = useContext(LayerCovered);
+  const again = useRef(async () => {});
   useEffect(() => {
-    setLinks([]); setIncoming(null); setError(null);
+    setLinks([]); setIncoming(null); setRead(false); setError(null);
   }, [workspaceId, taskId]);
   useEffect(() => {
     if (!workspaceId || covered) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-    const read = async () => {
+    const look = again.current = async () => {
       try {
         const [next, request] = await Promise.all([window.bridge.getLinkedWorkspaceWork(workspaceId),
           taskId ? window.bridge.getRelatedWorkspaceRequest(workspaceId, taskId) : Promise.resolve(null)]);
-        if (active) { setLinks(next); setIncoming(request); setError(null); }
+        if (active) { setLinks(next); setIncoming(request); setRead(true); setError(null); }
       } catch (failure) { if (active) setError(errorMessage(failure)); }
       finally { if (active) { clearTimeout(timer); timer = setTimeout(poll, 5000); } }
     };
-    const poll = () => { if (!document.hidden) void read(); else timer = setTimeout(poll, 5000); };
-    const refresh = () => { void read(); };
-    void read();
+    const poll = () => { if (!document.hidden) void look(); else timer = setTimeout(poll, 5000); };
+    const refresh = () => { void look(); };
+    void look();
     window.addEventListener(LINKED_WORK_CHANGED, refresh);
     return () => { active = false; clearTimeout(timer); window.removeEventListener(LINKED_WORK_CHANGED, refresh); };
   }, [covered, workspaceId, taskId]);
-  return { links, incoming, error };
+  return { links, incoming, read, error, again: () => again.current() };
 }
 
 /**
@@ -241,7 +244,7 @@ export function LinkedWorkCard({ work, source = false }: { work: LinkedWorkspace
         <button type="button" className="sh-quiet" aria-expanded={requestOpen} title={requestOpen ? 'Hide the request' : 'Show the exact request'}
           onClick={quiet(() => setRequestOpen(value => !value))}>Request<ChevronDown aria-hidden="true" /></button>
         <span className="linked-card__gap" />
-        {(work.state === 'RUNNING' || work.state === 'NEEDS_YOU') && <Button variant="outline" size="sm" type="button" className="sh-btn" title="Stop the linked task" disabled={busy}
+        {(work.state === 'RUNNING' || work.state === 'NEEDS_YOU') && <Button variant="outline" size="sm" type="button" className="sh-btn" title="Stop the linked task" pending={busy}
           onClick={quiet(() => void stop())}><Square aria-hidden="true" />Stop</Button>}
         {work.state === 'NEEDS_YOU' && taskId !== null && <Button size="sm" type="button" className="sh-btn is-primary" onClick={quiet(openTask)}>Answer</Button>}
         {taskId !== null && <Button variant="outline" size="sm" type="button" className="sh-btn" title="Open the linked task here · Esc returns" onClick={quiet(openTask)}>Open task</Button>}
@@ -260,7 +263,11 @@ export function LinkedWorkCard({ work, source = false }: { work: LinkedWorkspace
 function SuggestedSplit({ work, head }: { work: LinkedWorkspaceWorkDto; head: ReactNode }) {
   const [reopened, setReopened] = useState(false);
   const { busy, error, run } = useAsyncAction();
-  const decline = () => run(async () => { await window.bridge.declineLinkedWork(work.sourceWorkspaceId, work.linkId); linkedWorkChanged(); });
+  const [declining, setDeclining] = useState(false);
+  const decline = () => {
+    setDeclining(true);
+    return run(async () => { await window.bridge.declineLinkedWork(work.sourceWorkspaceId, work.linkId); linkedWorkChanged(); }).finally(() => setDeclining(false));
+  };
   if (work.state === 'DECLINED' && !reopened) return <div className="linked-declined">
     <GitBranchPlus aria-hidden="true" />
     <span className="linked-declined__text" title={work.question}>Suggested task not started: {firstLine(work.question)}</span>
@@ -275,15 +282,16 @@ function SuggestedSplit({ work, head }: { work: LinkedWorkspaceWorkDto; head: Re
       <span className="linked-card__state"><GitBranchPlus aria-hidden="true" />Suggested task</span>
     </div>
     {!here && note}
-    <SplitChoice work={work} busy={busy} run={run} onDecline={work.state === 'SUGGESTED' ? () => void decline() : undefined} />
+    <SplitChoice work={work} starting={busy && !declining} declining={declining} run={run} onDecline={work.state === 'SUGGESTED' ? () => void decline() : undefined} />
     {here && note}
     {error && <div role="alert" className="linked-card__note">{error}</div>}
   </div>;
 }
 
-function SplitChoice({ work, busy, run, onDecline }: {
+function SplitChoice({ work, starting, declining, run, onDecline }: {
   work: LinkedWorkspaceWorkDto;
-  busy: boolean;
+  starting: boolean;
+  declining: boolean;
   run: (action: () => Promise<unknown>) => Promise<void>;
   onDecline?: () => void;
 }) {
@@ -311,9 +319,9 @@ function SplitChoice({ work, busy, run, onDecline }: {
     <div className="linked-card__actions">
       <button type="button" className="sh-quiet" aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? 'Done editing' : 'Edit request'}</button>
       <span className="linked-card__gap" />
-      {onDecline !== undefined && <Button variant="outline" size="sm" type="button" className="sh-btn" disabled={busy} onClick={onDecline}>Not now</Button>}
-      <Button size="sm" type="button" className="sh-btn is-primary" onClick={() => void start()}
-        disabled={busy || question.trim() === '' || !launchReady(choice.providers, choice.laneId, choice.model)}>Start task</Button>
+      {onDecline !== undefined && <Button variant="outline" size="sm" type="button" className="sh-btn" pending={declining} disabled={starting} onClick={onDecline}>Not now</Button>}
+      <Button size="sm" type="button" className="sh-btn is-primary" pending={starting} onClick={() => void start()}
+        disabled={declining || question.trim() === '' || !launchReady(choice.providers, choice.laneId, choice.model)}>Start task</Button>
     </div>
   </>;
 }
@@ -329,12 +337,16 @@ export function SplitWaitPills({ taskId, links }: { taskId: string | undefined; 
 
 function SplitWaitPill({ work }: { work: LinkedWorkspaceWorkDto }) {
   const { busy, error, setError, run } = useAsyncAction();
+  const [going, setGoing] = useState(false);
   const { open, toggle, close, host } = useHoverPopover();
   const dismiss = usePopoverDismiss(() => { setError(null); close(); }, true);
-  const end = (action: 'continue' | 'stop') => run(async () => {
-    await (action === 'continue' ? window.bridge.continueLinkedWork : window.bridge.stopWaitingLinkedWork)(work.sourceWorkspaceId, work.linkId);
-    linkedWorkChanged();
-  });
+  const end = (action: 'continue' | 'stop') => {
+    setGoing(action === 'continue');
+    return run(async () => {
+      await (action === 'continue' ? window.bridge.continueLinkedWork : window.bridge.stopWaitingLinkedWork)(work.sourceWorkspaceId, work.linkId);
+      linkedWorkChanged();
+    });
+  };
   const what = work.pullRequest !== null ? `#${work.pullRequest.number}` : `“${work.targetTitle}”`;
   return <span className="work-live-host" {...host}>
     <span className="agt-auto-pill is-blue">
@@ -347,7 +359,7 @@ function SplitWaitPill({ work }: { work: LinkedWorkspaceWorkDto }) {
     {(open || error !== null) && <div ref={dismiss} className="work-live-pop agt-wait-pop slate-menu" data-soft="popover" role="dialog" aria-label="Waiting">
       <p>This task continues when {what} merges.</p>
       {error && <p role="alert" className="is-error">{error}</p>}
-      <Button variant="outline" size="xs" type="button" disabled={busy} title="Run this task again now, without waiting for the merge"
+      <Button variant="outline" size="xs" type="button" pending={busy && going} disabled={busy && !going} title="Run this task again now, without waiting for the merge"
         onClick={() => void end('continue')}>Continue now</Button>
     </div>}
   </span>;
@@ -386,7 +398,7 @@ export function LinkedWorkRequest({ work, prompt }: { work: LinkedWorkspaceWorkD
     meta={<>{requestMeta(work)}{work.waits && <> · when this task’s pull request merges, {work.sourceTitle} continues</>}</>} />;
 }
 
-export function LinkedWorkList({ links, error }: { links: LinkedWorkspaceWorkDto[]; error: string | null }) {
+export function LinkedWorkList({ links, read, error, onRetry }: { links: LinkedWorkspaceWorkDto[]; read: boolean; error: string | null; onRetry: () => Promise<void> }) {
   const groups = [
     { label: 'Needs you', states: ['NEEDS_YOU', 'FAILED', 'UNAVAILABLE'] },
     { label: 'Suggested', states: ['SUGGESTED', 'DECLINED'] },
@@ -394,8 +406,10 @@ export function LinkedWorkList({ links, error }: { links: LinkedWorkspaceWorkDto
     { label: 'Finished', states: ['FINISHED'] }, { label: 'Stopped', states: ['STOPPED'] },
   ];
   return <div className="linked-work-list">
-    {error && <div role="alert">Could not load linked work: {error}</div>}
-    {!error && links.length === 0 && <p>No linked work yet. Ask in a conversation to investigate or fix something in a related workspace.</p>}
+    {/* It is read again every five seconds, so what shows stays and says nothing. */}
+    {error !== null && links.length === 0 && <Failure title="Couldn’t load linked work" why={error} onRetry={onRetry} />}
+    {error === null && links.length === 0 && (read ? <p>No linked work yet. Ask in a conversation to investigate or fix something in a related workspace.</p>
+      : <Loading>Loading linked work…</Loading>)}
     {groups.map(group => {
       const items = links.filter(work => group.states.includes(work.state));
       return items.length > 0 && <section key={group.label} aria-label={group.label}><h3>{group.label} <span>{items.length}</span></h3>

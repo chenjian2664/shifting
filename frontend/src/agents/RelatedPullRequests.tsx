@@ -193,7 +193,7 @@ export function LinkPrInput({ items, onLink, onClose }: { items: RelatedPullRequ
           if (event.key === 'Enter') { event.preventDefault(); if (!busy) submit(); }
           if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) close(); }
         }} />
-      <Button variant="outline" size="sm" type="button" className="sh-btn" disabled={busy} onClick={submit}>Link</Button>
+      <Button variant="outline" size="sm" type="button" className="sh-btn" pending={busy} onClick={submit}>Link</Button>
     </div>
     {error !== null && <div className="rel-link-form__error" role="alert">{error}</div>}
     {matches.length > 0 && <div className="rel-link-results" role="listbox" aria-label="Matching pull requests">

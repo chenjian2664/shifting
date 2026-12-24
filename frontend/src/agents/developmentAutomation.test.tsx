@@ -208,7 +208,7 @@ describe('waiting for the user', () => {
     const input: AgentQueuedInputDto = { id: 'queued', taskId: task.id, position: 1, state: 'PAUSED', preview: 'Earlier request',
       settings: { ...contracts.turn.settings }, turnId: null, pauseReason: 'Waiting for a user answer', createdAt: '', updatedAt: '' };
     const html = renderTaskBody({ ...state, composer: 'Use the smaller change', queue: [input] }, { onResumeQueue: () => {} });
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Resume queue<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Resume queue</);
     expect(html).toContain('Answer the agent’s question before resuming earlier queued messages');
     expect(html).toMatch(/<button[^>]*aria-label="Send message"(?![^>]*disabled)[^>]*>/);
   });

@@ -186,7 +186,7 @@ describe('a footer row', () => {
 
 describe('the panel', () => {
   const stub = (disabledReason: string | null, busy = false): TaskDiscussions => ({
-    discussions: [discussion()], commentThreads: [], busy, error: null, disabledReason,
+    discussions: [discussion()], commentThreads: [], busy, read: true, error: null, disabledReason,
     refresh: async () => {}, open: async () => discussion(), ask: async () => {},
     resolve: async () => {}, retry: async () => {}, askComment: async () => discussion(), draftReply: async () => '',
   });
@@ -214,9 +214,9 @@ describe('the panel', () => {
     const html = renderToStaticMarkup(
       <DiscussionCard discussion={discussion()} siblings={[]} discussions={stub(null, true)} open onToggle={() => {}} />);
     expect(html).toContain('The answer was interrupted.');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="The agent is answering another question on this task"[^>]*>Retry<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="The agent is answering another question on this task"[^>]*>(?:<[^>]*>)*Retry/);
     expect(renderToStaticMarkup(<DiscussionCard discussion={discussion()} siblings={[]} discussions={stub(null)} open onToggle={() => {}} />))
-      .toMatch(/<button type="button">Retry<\/button>/);
+      .not.toMatch(/<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Retry/);
   });
 
   it('says why instead, once the files are released', () => {

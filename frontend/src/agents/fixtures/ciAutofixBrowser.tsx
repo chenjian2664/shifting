@@ -370,7 +370,7 @@ async function deleteReferences(): Promise<{ name: string; error?: string }> {
     [{ kind: 'pull', name: 'acme/demo#17', title: 'CI delivery', facts: '', state: 'open', address: CI_PROJECTION.pullRequestUrl, workspaceId: null }] } });
   const { host, root, dispose } = createFixtureRoot();
   let deleted = false;
-  flushSync(() => root.render(<AgentTaskList tasks={[task]} loading={false} error={null} laneId="codex" providers={[]} models={[]}
+  flushSync(() => root.render(<AgentTaskList tasks={[task]} loading={false} laneId="codex" providers={[]} models={[]}
     selection={null} draft="" blocker="No model" onDraftChange={() => {}} onSelectProvider={() => {}} onSelectModel={() => {}}
     onCreate={() => {}} onOpenTask={() => {}} onDelete={async () => { deleted = true; }} />));
   try {

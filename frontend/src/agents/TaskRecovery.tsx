@@ -16,6 +16,7 @@ import { Button } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { TriangleAlert } from 'lucide-react';
 import React from 'react';
+import { useAsyncAction } from '../useAsyncAction';
 import { isDeepSeekKeyLane, laneLabel, providerAvailable, providerRemedy, remedyCommand } from '../settings/model';
 import type { AgentProviderStatus, AgentTaskDto, AgentTurnDto } from '../types';
 import { renderMarkdown } from './markdown';
@@ -122,7 +123,7 @@ export function ProviderRecoveryCard({
       <div className="agt-recovery__head"><TriangleAlert aria-hidden="true" /><span id="agt-auth-recovery-title">DeepSeek key removed</span></div>
       <div className="agt-recovery__body">This task&apos;s saved key was removed. Its transcript and checkout remain available. Add a key in Models settings to start a new task.</div>
       <div className="agt-recovery__actions">
-        <Button variant="outline" size="sm" type="button" className="agt-action" disabled={checking || sending} onClick={onRefresh}>{checking ? 'Checking…' : 'Check again'}</Button>
+        <Button variant="outline" size="sm" type="button" className="agt-action" pending={checking} disabled={sending} onClick={onRefresh}>Check again</Button>
         {onOpenSettings !== undefined && <Button variant="outline" size="sm" type="button" className="agt-action" onClick={onOpenSettings}>Open Models settings</Button>}
       </div>
     </section>;
@@ -145,7 +146,7 @@ export function ProviderRecoveryCard({
       : readiness === 'UNSUPPORTED'
         ? `${providerName} is unsupported`
         : `${providerName} is unavailable`;
-  const retryDisabled = !ready || input === null || checking || sending;
+  const retryDisabled = !ready || input === null || checking;
   const retryTitle = input === null
     ? 'Retry is unavailable until the failed turn is quiescent and its delivery is known'
     : ready ? 'Confirms and resends the last message as a new turn' : 'Check provider readiness after following the remedy';
@@ -194,16 +195,14 @@ export function ProviderRecoveryCard({
         {onSignIn !== undefined && command !== null && readiness === 'AUTHENTICATION_REQUIRED' && (
           <Button size="sm" type="button" className="agt-action is-primary" disabled={checking || sending} onClick={onSignIn}>Sign in</Button>
         )}
-        <Button variant="outline" size="sm" type="button" className="agt-action" disabled={checking || sending} onClick={onRefresh}>
-          {checking ? 'Checking…' : keyLane ? 'Check key again' : failedTurn || readiness === 'AUTHENTICATION_REQUIRED' ? 'Refresh login status' : 'Check again'}
+        <Button variant="outline" size="sm" type="button" className="agt-action" pending={checking} disabled={sending} onClick={onRefresh}>
+          {keyLane ? 'Check key again' : failedTurn || readiness === 'AUTHENTICATION_REQUIRED' ? 'Refresh login status' : 'Check again'}
         </Button>
         {!ready && onOpenSettings !== undefined && (
           <Button variant="outline" size="sm" type="button" className="agt-action" onClick={onOpenSettings}>Open {keyLane ? 'Models' : 'workspace'} settings</Button>
         )}
         {input !== null && (
-          <Button variant="outline" size="sm" type="button" className="agt-action" disabled={retryDisabled} title={retryTitle} onClick={onRetry}>
-            {sending ? 'Retrying…' : 'Retry last message…'}
-          </Button>
+          <Button variant="outline" size="sm" type="button" className="agt-action" pending={sending} disabled={retryDisabled} title={retryTitle} onClick={onRetry}>Retry last message…</Button>
         )}
         <span className="agt-spacer" />
         <span className="agt-recovery__note">Nothing is resent automatically</span>
@@ -213,8 +212,9 @@ export function ProviderRecoveryCard({
 }
 
 /** The task's result once it is closed: what was kept, and whether the checkout is gone. */
-export function TerminalSummary({ task, repository, onCleanup }: { task: AgentTaskDto; repository: string | null; onCleanup: () => void }): React.JSX.Element {
+export function TerminalSummary({ task, repository, onCleanup }: { task: AgentTaskDto; repository: string | null; onCleanup: () => Promise<void> }): React.JSX.Element {
   const completed = task.state === 'COMPLETED';
+  const { busy: cleaning, run } = useAsyncAction();
   return (
     <section className="agt-terminal" aria-label={completed ? 'Task result' : 'Task failure'}>
       <div className="agt-terminal__kind">
@@ -233,7 +233,7 @@ export function TerminalSummary({ task, repository, onCleanup }: { task: AgentTa
         </dd>
       </dl>
       {task.checkoutRemovedAt === null && (
-        <Button variant="outline" size="sm" type="button" className="agt-action" onClick={onCleanup}>Retry checkout cleanup</Button>
+        <Button variant="outline" size="sm" type="button" className="agt-action" pending={cleaning} onClick={() => { void run(onCleanup); }}>Retry checkout cleanup</Button>
       )}
     </section>
   );

@@ -36,9 +36,9 @@ async function testSteering(): Promise<string> {
   for (let index = 0; index < 2; index++) await bridge.queueAgentInput({ taskId: event.taskId, workspaceId: 'workspace-1',
     expectedVersion: index, message: 'Long queued message '.repeat(40), typed: 'Long queued message '.repeat(40), idempotencyKey: `queue-${index}` });
   const steer = bridge.steerAgentQueuedInput;
-  let attempt = 0;
+  let attempt = 0, refuse = (): void => {};
   bridge.steerAgentQueuedInput = async (...args) => {
-    if (++attempt === 1) throw new Error('The turn changed before acceptance');
+    if (++attempt === 1) await new Promise((_resolve, reject) => { refuse = () => reject(new Error('The turn changed before acceptance')); });
     const result = await steer(...args);
     return attempt === 3 ? { ...result, state: 'UNKNOWN', failure: 'Provider response lost' } : result;
   };
@@ -46,10 +46,11 @@ async function testSteering(): Promise<string> {
   host.style.cssText = 'height:600px;width:600px';
   try {
     flushSync(() => root.render(<AgentTaskScreen workspaceId="workspace-1" taskId={event.taskId} bridge={bridge} />));
-    for (let frame = 0; frame < 30 && !host.querySelector('.agt-queue__link:not(:disabled)'); frame++) await settle();
+    const steers = () => [...host.querySelectorAll<HTMLButtonElement>('.agt-queue__row:not([data-leaving]) button')].filter(button => button.textContent === 'Steer');
+    for (let frame = 0; frame < 30 && steers()[0]?.disabled !== false; frame++) await settle();
     const input = host.querySelector<HTMLTextAreaElement>('.agt-compose__input');
     const firstSteer = (): HTMLButtonElement => {
-      const button = [...host.querySelectorAll<HTMLButtonElement>('.agt-queue__link')].find(button => button.textContent === 'Steer');
+      const [button] = steers();
       assert(button !== undefined && !button.disabled, `A queued message needs an enabled Steer button (attempt ${attempt})`);
       return button;
     };
@@ -70,6 +71,9 @@ async function testSteering(): Promise<string> {
     changeInput(input, 'Keep this separate draft');
     await settle();
     firstSteer().click();
+    await settle();
+    assert(steers()[0].getAttribute('aria-busy') === 'true' && !steers()[0].disabled && steers()[1].disabled, 'The pressed row waits in its strength, and no other can be pressed meanwhile');
+    refuse();
     await settle();
     assert(host.querySelectorAll('.agt-queue__row:not([data-leaving])').length === 2, 'A rejected steer must retain the queued message');
     assert(host.textContent?.includes('The turn changed before acceptance') === true, 'The rejection must be visible');

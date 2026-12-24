@@ -70,13 +70,15 @@ describe('the unified review conversation', () => {
   it('offers queued steering without requiring a composer draft', () => {
     const review = { ...props.review, queuedInputIds: ['queued-1'] };
     const html = render({ review, onSteerQueued: () => {} });
-    expect(html).toMatch(/class="agt-queue__link"(?![^>]*disabled)[^>]*>Steer<\/button>/);
-    expect(render({ review, onSteerQueued: () => {}, busy: true })).toMatch(/class="agt-queue__link"[^>]*disabled[^>]*>Steer<\/button>/);
+    const steer = (markup: string) => /<button[^>]*agt-queue__button[^>]*>(?=(?:<span[^>]*>)*Steer<)/.exec(markup)?.[0];
+    expect(steer(html)).toBeDefined();
+    expect(steer(html)).not.toContain('disabled=""');
+    expect(steer(render({ review, onSteerQueued: () => {}, busy: true }))).toContain('disabled=""');
   });
   it('lets a queue paused by an unsuccessful turn be resumed', () => {
     const review = { ...reviewFixture(), queuedInputIds: ['queued-1'], queuePause: 'The previous turn failed' };
     const html = render({ review, onResumeQueue: () => {} });
-    expect(html).toContain('>Resume queue</button>');
+    expect(html).toContain('Resume queue');
     expect(html).toContain('title="The previous turn failed"');
     expect(render({ review: { ...review, queuePause: null }, onResumeQueue: () => {} })).not.toContain('Resume queue');
   });

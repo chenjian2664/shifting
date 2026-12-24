@@ -11,12 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Loading } from '@shifting/ui/slate';
+import { Failure, Loading } from '@shifting/ui/slate';
 import { useEffect, useId, useState } from 'react';
 import { Check, FolderGit2 } from 'lucide-react';
 import { useMenu } from '@shifting/ui/useMenu';
 import { Chevron } from '../Chevron';
+import { errorMessage } from '../errorMessage';
 import RepoAvatar from '../RepoAvatar';
+import { useRestart } from './useBackgroundRead';
 
 export type RepositoryChoice = { id: string; name: string };
 
@@ -30,15 +32,17 @@ export default function RepositoryPicker({ selected, none, disabled = false, onS
 }) {
   const [open, setOpen] = useState(false);
   const [choices, setChoices] = useState<RepositoryChoice[] | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const [reading, readAgain] = useRestart();
   const menu = useMenu(() => setOpen(false), true);
   const id = useId();
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setUnread(null); return; }
     let live = true;
     void window.bridge.listWorkspaces().then(list => { if (live) setChoices(list.map(each => ({ id: each.id, name: `${each.monitoredOwner}/${each.monitoredRepo}` }))); },
-      () => { if (live) setChoices([]); });
+      (failure: unknown) => { if (live) setUnread(errorMessage(failure)); }).finally(reading.settled);
     return () => { live = false; };
-  }, [open]);
+  }, [open, reading]);
   const pick = (choice: RepositoryChoice | null) => {
     setOpen(false);
     onSelect(choice);
@@ -56,7 +60,7 @@ export default function RepositoryPicker({ selected, none, disabled = false, onS
       {none !== undefined && <button type="button" role="option" aria-selected={selected === null} className="slate-menu__item" onClick={() => pick(null)}>
         <FolderGit2 aria-hidden="true" /><span className="slate-menu__label">{none}</span><span className="slate-menu__check">{selected === null && <Check aria-hidden="true" />}</span>
       </button>}
-      {choices === null ? <p className="slate-menu__about"><Loading className="p-0">Loading repositories…</Loading></p>
+      {choices === null ? unread !== null ? <Failure line title="Couldn’t load the repositories" why={unread} onRetry={readAgain} /> : <p className="slate-menu__about"><Loading className="p-0">Loading repositories…</Loading></p>
         : choices.length === 0 ? <div className="slate-menu__about">No watched repositories.</div>
           : choices.map(choice => <button key={choice.id} type="button" role="option" aria-selected={choice.name === selected} className="slate-menu__item" onClick={() => pick(choice)}>
             {mark(choice.name, 16)}<span className="slate-menu__label">{choice.name}</span><span className="slate-menu__check">{choice.name === selected && <Check aria-hidden="true" />}</span>

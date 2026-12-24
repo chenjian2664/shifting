@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { CircleDot, Eye, FileDiff, GitPullRequest, Maximize2 } from 'lucide-react';
 import React, { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { parseGitHubReference, resolveGitHubReference, zoomReference } from '../githubReference';
@@ -62,6 +62,7 @@ import type { TaskDiscussions } from './discussions/useTaskDiscussions';
 import { useReviewCardFocus } from './reviewCardNavigation';
 import type { FixableComment } from './taskFix';
 import { agentDisplayName, type AgentNode, type TranscriptTurn } from './transcript';
+import { useRestart } from './useBackgroundRead';
 
 export type PanelTab = 'pr' | 'files' | 'changes' | 'review' | 'code' | 'agents' | 'discussions';
 /** Panel tabs that exist only once the conversation opens them, and close on their own ×. */
@@ -141,7 +142,7 @@ export default function TaskSidePanel({
   pullRequestLoading: boolean;
   /** Whether a lookup has already answered, so a later one refreshes under the panel it filled. */
   pullRequestChecked: boolean;
-  onRefreshPullRequests?: () => void;
+  onRefreshPullRequests?: () => unknown;
   pullRequestDetail: TaskPullRequestDetail;
   pullRequestChanges: TaskPullRequestChanges;
   pullRequestCommitRange: CommitRange;
@@ -216,7 +217,7 @@ export default function TaskSidePanel({
   const updateReview = useCallback((value: AgentReviewDto) => setReview(current => mergeReviewFindings(current, value)), []);
   const [reviewLoading, setReviewLoading] = useState(true);
   const [reviewError, setReviewError] = useState<string | null>(null);
-  const [reviewReload, setReviewReload] = useState(0);
+  const [reviewRun, readReviewAgain] = useRestart();
   const [reviewNavigation, setReviewNavigation] = useState<ReviewNavigationTarget | null>(null);
   const [focusFindingId, setFocusFindingId] = useState<string | null>(null);
   const [changesToolbar, setChangesToolbar] = useState<HTMLElement | null>(null);
@@ -268,24 +269,24 @@ export default function TaskSidePanel({
   const reviewIdentity = `${workspaceId ?? ''}:${task?.id ?? `${prRepo ?? ''}#${prNumber ?? ''}`}`;
   const loadedReviewIdentity = useRef(reviewIdentity);
   useEffect(() => {
-    if (loadedReviewIdentity.current !== reviewIdentity) setReview(null);
+    if (loadedReviewIdentity.current !== reviewIdentity) { setReview(null); setReviewError(null); }
     loadedReviewIdentity.current = reviewIdentity;
-    setReviewError(null);
     setReviewLoading(true);
     setReviewNavigation(null);
     setFocusFindingId(null);
     if (workspaceId === undefined || (!task?.interactive && (prRepo === undefined || prNumber === undefined))) {
       setReviewLoading(false);
+      reviewRun.settled();
       return;
     }
     let active = true;
     void findConversationReview(window.bridge, workspaceId, task?.interactive ? task.id : undefined,
       prRepo === undefined || prNumber === undefined ? undefined : { repo: prRepo, number: prNumber })
-      .then(value => { if (active) setReview(value); })
+      .then(value => { if (active) { setReview(value); setReviewError(null); } })
       .catch(failure => { if (active) setReviewError(failure instanceof Error ? failure.message : 'Unable to load review'); })
-      .finally(() => { if (active) setReviewLoading(false); });
+      .finally(() => { reviewRun.settled(); if (active) setReviewLoading(false); });
     return () => { active = false; };
-  }, [workspaceId, prRepo, prNumber, reviewReload, task?.id, task?.interactive, reviewIdentity]);
+  }, [workspaceId, prRepo, prNumber, reviewRun, task?.id, task?.interactive, reviewIdentity]);
   // This task's agent replies on findings from its own turns, which the review's events never report. Re-reading the review whenever the
   // active turn changes shows a finished turn's replies, also when a queued turn starts right behind it.
   const shownReview = useRef(review);
@@ -317,12 +318,8 @@ export default function TaskSidePanel({
   const authored = pullRequest !== null && (pullRequest.origin === 'AUTHORED'
     || (viewerLogin !== undefined && pullRequestDetail.detail?.author?.toLowerCase() === viewerLogin.toLowerCase()));
   const pullRequestNotice = pullRequestError !== null
-    ? <div className="agt-note" role="status">
-        Could not refresh this task&apos;s pull request. {pullRequestError}{' '}
-        {onRefreshPullRequests !== undefined && <Button variant="outline" size="sm"
-          type="button" className="agt-action" disabled={pullRequestLoading} onClick={onRefreshPullRequests}
-        >{pullRequestLoading ? 'Retrying…' : 'Retry'}</Button>}
-      </div>
+    ? onRefreshPullRequests === undefined ? <div className="agt-note" role="status">Couldn’t refresh this task’s pull request. {pullRequestError}</div>
+      : <Failure line title="Couldn’t refresh this task’s pull request" why={pullRequestError} onRetry={onRefreshPullRequests} />
     : pullRequest === null && pullRequestLoading && !pullRequestChecked
       ? <Loading className="px-0.5 py-2">Checking for a pull request…</Loading>
       : null;
@@ -333,7 +330,7 @@ export default function TaskSidePanel({
   const detail = pullRequestDetail.detail;
   const taskActions = usePullRequestTaskActions({
     repo: prRepo, number: prNumber, title: pullRequest?.title, authored, open: reviewable, workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: task?.interactive === true,
-    onRetryContext: () => setReviewReload(value => value + 1), onOpen: onOpenReviewTask,
+    onRetryContext: () => { void readReviewAgain(); }, onOpen: onOpenReviewTask,
   });
   const openPage = (target: OpenPage): void => {
     if (utility !== null) onSelectTab(ownView.current);
@@ -482,9 +479,8 @@ export default function TaskSidePanel({
             pending={pendingReview} localReview={summaryThreads} focusFindingId={focusFindingId} ownStream={tab === 'review'}
             onOpenWorkspace={() => { window.location.hash = workspaceReviewTaskRoute(review.workspaceId, review.id); }} onNavigateToChanges={navigateToChanges} />
           : <ReviewStartFrame brief={brief} after={<LocalComments localReview={summaryThreads} />}>
-            {pullRequest !== null && reviewLoading ? <Loading className="px-3 py-2">Loading review cards…</Loading>
-              : reviewError !== null ? <div className="sm-row" role="alert"><span className="sm-ell">{reviewError}</span><span className="sm-gap" />
-                <Button variant="outline" size="sm" type="button" className="sm-btn" onClick={() => setReviewReload(value => value + 1)}>Retry</Button></div>
+            {reviewError !== null ? <Failure line title="Couldn’t load the review" why={reviewError} onRetry={readReviewAgain} />
+              : pullRequest !== null && reviewLoading ? <Loading className="px-3 py-2">Loading review cards…</Loading>
               : <div className="sm-row"><span className="sm-muted">No review yet.</span></div>}
           </ReviewStartFrame>}
       </PullBrief>}

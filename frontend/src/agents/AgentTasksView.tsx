@@ -13,7 +13,7 @@
  */
 
 import { moveTab } from '../tabNavigation';
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from './availability';
 import { TaskShortcuts } from './TaskShortcuts';
 import { usePickedDraft } from './usePickedDraft';
@@ -28,6 +28,7 @@ import { Archive, ArchiveRestore, Link2, Plus, Trash2 } from 'lucide-react';
 import { DeleteTasksDialog } from './DeleteTasksDialog';
 import { INTERACTIVE_LANE_ID, isDeepSeekKeyLane, laneDefaults, laneLabel, providerAvailable } from '../settings/model';
 import { settingsRoute } from '../settings/routes';
+import { UnreadParts } from '../settings/Unread';
 import { getCached, setCached } from '../dataCache';
 import { pollVisible } from '../ide/pollVisible';
 import Toast from '../Toast';
@@ -36,6 +37,7 @@ import { recordAttentionAction } from '../home/useAttentionVisit';
 import { notifyIssueDevelopmentChanged, startAfter, type DevelopmentIssue } from '../workspaces/issueDevelopment';
 import { workspaceAgentTaskRoute, workspaceRoute } from '../workspaces/model';
 import { LinkedWorkList, useLinkedWorkspaceWork } from './LinkedWorkspaceWork';
+import { useRestart } from './useBackgroundRead';
 import { TaskSourceAttachment } from './TaskSourceAttachment';
 import { useTaskWorkItem, type TaskWorkItem } from './WorkItemPrompt';
 import { deliverEarlyInput, NO_EARLY_INPUT, StartingAgentTask, type EarlyInput, type StartTrouble, type TaskStart } from './StartingAgentTask';
@@ -218,6 +220,9 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   }, []);
   const [loading, setLoading] = useState(() => getCached(seed) === undefined);
   const [error, setError] = useState<string | null>(null);
+  /** Why the list could not be read, until a read works. */
+  const [unread, setUnread] = useState<string | null>(null);
+  const [listing, readAgain] = useRestart();
   const [catalog, setCatalog] = useState<ModelSettingsDto | null>(null);
   const [laneId, setLaneId] = useState(initialLaunch?.laneId ?? INTERACTIVE_LANE_ID);
   const [mcpServerIds, setMcpServerIds] = useState<string[]>([]);
@@ -250,6 +255,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   const [automation, setAutomation] = useState<DevelopmentAutomationDto | null>(initialAutomation ?? null);
   const [savedAutomation, setSavedAutomation] = useState<DevelopmentAutomationDto | null>(null);
   const [automationError, setAutomationError] = useState<string | null>(null);
+  const [automationRun, readAutomationAgain] = useRestart();
   const [images, setImages] = useState<DraftImage[]>([]);
   const [operation, setOperation] = useState<'attachment' | 'sending' | null>(null);
   const [startup, setStartup] = useState<AgentTaskStartupPhase | null>(null);
@@ -343,29 +349,28 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       .then((found) => {
         if (!active) return;
         acceptTaskRead(found, startedAt);
-        setError(null);
+        setUnread(null);
       })
-      .catch((failure: unknown) => {
-        if (!active) return;
-        setError(failure instanceof Error ? failure.message : 'Unable to list agent tasks');
-      })
+      .catch((failure: unknown) => { if (active) setUnread(errorMessage(failure)); })
       .finally(() => {
+        listing.settled();
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [acceptTaskRead, bridge, workspaceId]);
+  }, [acceptTaskRead, bridge, listing, workspaceId]);
 
   const polledTasks = taskAttention?.tasks;
   const taskReadStartedAt = taskAttention?.readStartedAt[workspaceId];
   useEffect(() => {
     if (taskReadStartedAt === undefined || polledTasks === undefined) return;
     acceptTaskRead(polledTasks.filter(entry => entry.workspace.id === workspaceId).map(entry => entry.task), taskReadStartedAt);
+    setUnread(null);
   }, [acceptTaskRead, polledTasks, taskReadStartedAt, workspaceId]);
 
   useEffect(() => {
     // A failed read leaves nothing worth painting on the next visit.
-    if (!loading && error === null) setCached(seed, tasks);
-  }, [error, loading, seed, tasks]);
+    if (!loading && unread === null) setCached(seed, tasks);
+  }, [loading, seed, tasks, unread]);
 
   useEffect(() => {
     let active = true;
@@ -384,13 +389,14 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     // A confirmed task already has automation. Only the composer's Reset action needs the saved default.
     void bridge().getDevelopmentAutomation().then(value => {
       if (!active) return;
+      setAutomationError(null);
       setSavedAutomation(value);
       if (!initialAutomation) setAutomation(previous ? { ...value, level: previous.level } : value);
-    }).catch(() => {
-      if (active && !initialAutomation) setAutomationError('Unable to load automation settings. Reopen this page to try again.');
-    });
+    }).catch((failure: unknown) => {
+      if (active && !initialAutomation) setAutomationError(errorMessage(failure));
+    }).finally(automationRun.settled);
     return () => { active = false; };
-  }, [bridge, workspaceId, initialAutomation, previous]);
+  }, [automationRun, bridge, workspaceId, initialAutomation, previous]);
 
   const refreshIssue = useCallback(async () => {
     if (sourceIssueNumber === null) return;
@@ -412,6 +418,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       if (mountedRef.current && request === sourceRequest.current) {
         setSourceError(errorMessage(failure));
       }
+      return false;
     }
     finally { if (mountedRef.current && request === sourceRequest.current) setSourceLoading(false); }
   }, [bridge, replaces, sourceIssueNumber, workspaceId]);
@@ -710,8 +717,9 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
         issue={issue && {
           number: issue.number, title: issue.title, body: issue.body, url: issue.htmlUrl,
           repo: repository ?? new URL(issue.htmlUrl).pathname.split('/').slice(1, 3).join('/'),
-        }} onRefresh={busy ? undefined : () => { void refreshIssue(); }} refreshing={sourceLoading} /></div>,
+        }} onRefresh={busy ? undefined : refreshIssue} /></div>,
       blocker,
+      onReadSettings: blocker !== null && blocker === automationError ? readAutomationAgain : undefined,
       busy,
       attaching: operation === 'attachment',
       images,
@@ -732,6 +740,8 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     setTasks,
     loading,
     error,
+    unread,
+    readAgain,
     /** The start to show in the composer's place, also while a decided one waits for the composer to load. */
     start,
     /** Adds what another page prepared for a new task. Only the Tasks page takes that: Overview and its composer are gone once the app goes there. */
@@ -744,17 +754,25 @@ const NO_TASK_ATTENTION: TaskAttention = { items: [], tasks: [], readStartedAt: 
 /** How often Home and Tasks re-read workflow activity. */
 const WORK_POLL_MS = 5000;
 
-type WorkspaceWork = { reviews: AgentReviewDto[]; executions: CherryPickExecution[]; runs: CiAutofixRunDto[]; failed: string[] };
+type WorkspaceWork = {
+  /** Each is null until it was read once. */
+  reviews: AgentReviewDto[] | null;
+  executions: CherryPickExecution[] | null;
+  runs: CiAutofixRunDto[] | null;
+  /** Why the ones that are still null could not be read. */
+  why: Record<Exclude<TaskType, 'dev'>, string | null>;
+};
 
-const NO_WORK: WorkspaceWork = { reviews: [], executions: [], runs: [], failed: [] };
+const NO_WORK: WorkspaceWork = { reviews: null, executions: null, runs: null, why: { review: null, cherry: null, ci: null } };
 
 /**
- * The workspace's workflow runs, re-read while the page is visible. A source
- * that cannot be read keeps its last answer and is named until a read succeeds again.
+ * The workspace's workflow runs, re-read while the page is visible, and a way to read them now. What was read once stays as it was, and a
+ * later read that fails says nothing.
  */
-export function useWorkspaceWork(workspaceId: string, bridge: () => AgentBridgePort): WorkspaceWork {
+export function useWorkspaceWork(workspaceId: string, bridge: () => AgentBridgePort): [WorkspaceWork, () => Promise<void>] {
   const seed = `task-work:${workspaceId}`;
   const [work, setWork] = useState<WorkspaceWork>(() => getCached<WorkspaceWork>(seed) ?? NO_WORK);
+  const [run, again] = useRestart();
   useEffect(() => {
     let active = true;
     let reviewsEtag: string | null = null;
@@ -771,27 +789,29 @@ export function useWorkspaceWork(workspaceId: string, bridge: () => AgentBridgeP
       ]).then(([reviews, executions, runs]) => {
         if (!active) return;
         setWork((last) => {
+          const why = (read: PromiseSettledResult<unknown>, kept: unknown) => read.status === 'rejected' && kept === null ? errorMessage(read.reason) : null;
           const next = {
             reviews: reviews.status === 'fulfilled' ? reviews.value ?? last.reviews : last.reviews,
             executions: executions.status === 'fulfilled' ? executions.value.filter((execution) => execution.workspaceId === workspaceId) : last.executions,
             runs: runs.status === 'fulfilled' ? runs.value.filter((run) => run.workspaceId === workspaceId) : last.runs,
-            failed: [reviews.status === 'rejected' ? 'reviews' : null, executions.status === 'rejected' ? 'cherry-picks' : null,
-              runs.status === 'rejected' ? 'CI fixes' : null]
-              .filter((name): name is string => name !== null),
+            why: { review: why(reviews, last.reviews), cherry: why(executions, last.executions), ci: why(runs, last.runs) },
           };
           // Most ticks read what is shown; a new object would re-render the whole task list.
           const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
           return same(next.reviews, last.reviews) && same(next.executions, last.executions) && same(next.runs, last.runs)
-            && same(next.failed, last.failed) ? last : next;
+            && same(next.why, last.why) ? last : next;
         });
-      });
+      }).finally(run.settled);
     };
     const stop = pollVisible(read, WORK_POLL_MS);
-    return () => { active = false; stop(); };
-  }, [bridge, workspaceId]);
+    return () => { active = false; stop(); run.settled(); };
+  }, [bridge, run, workspaceId]);
   useEffect(() => { setCached(seed, work); }, [seed, work]);
-  return work;
+  return [work, again];
 }
+
+/** What the other kinds of work are called where they could not be read. */
+const WORK_NAMES: Record<Exclude<TaskType, 'dev'>, string> = { review: 'your reviews', cherry: 'your cherry-picks', ci: 'your CI fixes' };
 
 export default function AgentTasksView({
   workspaceId,
@@ -853,29 +873,30 @@ export default function AgentTasksView({
     }
   }, [live, setTasks, workspaceId]);
   const changes = useTaskChanges(workspaceId, tasks, live);
-  const work = useWorkspaceWork(workspaceId, live);
+  const [work, readWork] = useWorkspaceWork(workspaceId, live);
   const items = useMemo(() => {
     // A delivering cherry-pick runs its own CI rounds and shows them inside its task.
-    const owned = new Set(work.executions.flatMap((execution) => execution.lifecycle.ciRunIds));
+    const owned = new Set(work.executions?.flatMap((execution) => execution.lifecycle.ciRunIds));
     return [
-      ...work.reviews.map(reviewItem),
-      ...work.executions.map(cherryPickItem),
-      ...latestCiRuns(work.runs.filter((run) => !owned.has(run.id))).map(ciFixItem),
+      ...work.reviews?.map(reviewItem) ?? [],
+      ...work.executions?.map(cherryPickItem) ?? [],
+      ...latestCiRuns(work.runs?.filter((run) => !owned.has(run.id)) ?? []).map(ciFixItem),
     ];
   }, [work]);
+  const missing = ([['review', work.reviews], ['cherry', work.executions], ['ci', work.runs]] as const).filter(([, read]) => read === null)
+    .map(([type]) => ({ type, what: WORK_NAMES[type], error: work.why[type] }));
   const openItem = useCallback((item: TaskListItem) => {
     const { review, execution, run } = item;
     if (review !== null) onOpenReview(review);
     else if (execution !== null) onOpenCherryPick?.(execution);
     else if (run !== null) {
       // A CI fix is followed where it started: the development task, or the cherry-pick that delivered its pull request.
-      const delivery = work.executions.find((candidate) => candidate.delivery?.pullRequestNumber === run.pullRequestNumber);
+      const delivery = work.executions?.find((candidate) => candidate.delivery?.pullRequestNumber === run.pullRequestNumber);
       if (run.parentTaskId !== null) onOpenTask(run.parentTaskId);
       else if (delivery !== undefined) onOpenCherryPick?.(delivery);
       else onOpenPullRequest?.(run.pullRequestNumber, run.repository);
     }
   }, [onOpenCherryPick, onOpenPullRequest, onOpenReview, onOpenTask, work.executions]);
-  const error = creation.error ?? (work.failed.length === 0 ? null : `Could not read ${work.failed.join(', ')}; trying again.`);
   return (
     <AgentTaskList
       workItem={creation.workItem}
@@ -888,7 +909,11 @@ export default function AgentTasksView({
       activity={taskAttention.activity}
       changes={changes}
       loading={creation.loading}
-      error={error}
+      unread={creation.unread}
+      onReadAgain={creation.readAgain}
+      missing={missing}
+      onReadMissing={readWork}
+      boxError={creation.error}
       start={creation.start}
       onOpenTask={onOpenTask}
       onOpenItem={openItem}
@@ -932,6 +957,8 @@ export type TaskComposerProps = {
   onAboutChange?: (about: About | null) => void;
   /** Why creation is unavailable; null when the task can be created. */
   blocker: string | null;
+  /** Given when the blocker is why the automation settings could not be read. */
+  onReadSettings?: () => Promise<void>;
   laneId: string;
   providers: ModelProviderDto[];
   models: ModelOptionDto[];
@@ -961,7 +988,7 @@ export function artifactsQuestion(draft: string): string | null {
 
 /** The card that creates a task: the first message above its provider, automation and model controls. */
 export function TaskComposer({
-  given = null, onLeaveOutGiven, draft, blocker, laneId, providers, models, selection, onDraftChange, onSelectProvider, onSelectModel, onCreate, onOpenSettings, workspaceId, repository,
+  given = null, onLeaveOutGiven, draft, blocker, onReadSettings, laneId, providers, models, selection, onDraftChange, onSelectProvider, onSelectModel, onCreate, onOpenSettings, workspaceId, repository,
   mcpServerIds = [], onSelectMcpServers, images = [], busy = false, attaching = false, onAttach, onPasteImages, onRemoveImage, automation, sourceAttachment, onAskArtifacts,
   backport = false, shortcuts = false, reference = null, onReferenceChange, about = null, onAboutChange,
 }: TaskComposerProps & { backport?: boolean; /** Offers the task commands as buttons. */ shortcuts?: boolean }): React.JSX.Element {
@@ -1039,7 +1066,7 @@ export function TaskComposer({
   };
   return (
     <div className="agt-compose-dock">
-      {blocker !== null && (
+      {onReadSettings !== undefined ? <Failure line title="Couldn’t load your automation settings" why={blocker} onRetry={onReadSettings} /> : blocker !== null && (
         <div className="agt-compose-blocker" role="status">
           {blocker}
           {(onOpenSettings !== undefined || isDeepSeekKeyLane(laneId)) && (
@@ -1148,7 +1175,7 @@ function inType(item: TaskListItem, type: TypeTab): boolean {
 }
 
 export function AgentTaskList({
-  workItem, workByTask, tasks, items = [], activity = {}, loading, error, repository,
+  workItem, workByTask, tasks, items = [], activity = {}, loading, missing = [], onReadMissing = async () => {}, boxError = null, unread = null, onReadAgain = async () => {}, repository,
   onOpenTask, onOpenItem, onOpenReviewWorkspace, onNewItem, onArchive, onDelete,
   start = null, now = Date.now(), initialTab = 'active', initialType = 'all', changes = {}, backports = true, ...composer
 }: TaskComposerProps & {
@@ -1160,7 +1187,14 @@ export function AgentTaskList({
   /** What each agent task last said and waits on, by task id. */
   activity?: Record<string, AgentTaskActivityDto>;
   loading: boolean;
-  error: string | null;
+  /** The kinds of `items` that were not read yet, each with the reason once a read has failed. */
+  missing?: { type: Exclude<TaskType, 'dev'>; what: string; error: string | null }[];
+  onReadMissing?: () => Promise<void>;
+  /** Why something did not get into the new task's box, said right above it. */
+  boxError?: string | null;
+  /** Why the tasks could not be read. */
+  unread?: string | null;
+  onReadAgain?: () => Promise<void>;
   /** "owner/repo" new tasks start in. */
   repository?: string;
   /** Whether the workspace's provider supports backports. */
@@ -1193,6 +1227,7 @@ export function AgentTaskList({
   const [selected, setSelected] = useState<string[]>([]);
   const [asked, setAsked] = useState<string[]>([]);
   const deletion = useAsyncAction();
+  const question = useRef<AgentTaskDto[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastId = useRef(0);
   const selecting = selected.length > 0;
@@ -1216,6 +1251,8 @@ export function AgentTaskList({
     ...(active ? items : []),
   ];
   const visible = shelf.filter((item) => inType(item, type));
+  const unlisted = unread !== null && tasks.length === 0 && (type === 'all' || type === 'dev');
+  const lacking = active ? missing.filter((part) => type === 'all' || type === part.type) : [];
   const { today, todayDate, groups } = groupTaskList(visible, now);
   const visibleTasks = visible.flatMap((item) => (item.task === null ? [] : [item.task]));
   const selectedTasks = selected.map((id) => visibleTasks.find((task) => task.id === id)).filter((task): task is AgentTaskDto => task !== undefined);
@@ -1252,8 +1289,9 @@ export function AgentTaskList({
     deletion.setError(null);
     setAsked(tasks.filter((task) => ids.includes(task.id) && !taskBusy(task)).map((task) => task.id));
   };
-  // Those already gone when one of them fails are asked about no more.
-  const toDelete = tasks.filter((task) => asked.includes(task.id));
+  // The question stays as it was asked while they go. Those already gone when one of them fails are asked about no more.
+  if (!deletion.busy) question.current = tasks.filter((task) => asked.includes(task.id));
+  const toDelete = question.current;
   const confirmDelete = () => deletion.run(async () => {
     const what = describe(asked);
     await onDelete?.(toDelete.map((task) => task.id));
@@ -1358,10 +1396,11 @@ export function AgentTaskList({
             <button type="button" className="agt-selbar__link is-muted" onClick={() => setSelected([])}>Cancel</button>
           </div>
         )}
-        {error !== null && <div className="cmt-error" role="alert">{error}</div>}
-        {loading && <Loading>Loading agent tasks…</Loading>}
-        {type === 'linked' && <LinkedWorkList links={linkedShelf} error={linked.error} />}
-        {type !== 'linked' && !loading && visible.length === 0 && (active ? (
+        {(loading || (visible.length === 0 && lacking.some((part) => part.error === null))) && <Loading>Loading agent tasks…</Loading>}
+        {type === 'linked' && <LinkedWorkList links={linkedShelf} read={linked.read} error={linked.error} onRetry={linked.again} />}
+        {unlisted ? <Failure line={visible.length > 0} title="Couldn’t load your tasks" why={unread} onRetry={onReadAgain} />
+          : <UnreadParts parts={lacking} read={onReadMissing} />}
+        {type !== 'linked' && !loading && !unlisted && lacking.length === 0 && visible.length === 0 && (active ? (
           <div className="agt-items-empty">{type === 'all' ? 'No tasks yet.' : 'No tasks of this type yet.'}</div>
         ) : (
           <div className="agt-items-empty">
@@ -1401,6 +1440,7 @@ export function AgentTaskList({
         {/* Anchored under the list: sending this first message is what creates a task. */}
         {active && (
           <ComposerDock>
+            {boxError !== null && <div className="cmt-error" role="alert">{boxError}</div>}
             <TaskComposer {...composer} repository={repository} backport={backports} shortcuts />
           </ComposerDock>
         )}

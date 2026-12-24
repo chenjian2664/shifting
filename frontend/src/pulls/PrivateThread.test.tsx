@@ -89,7 +89,7 @@ describe('private thread helpers', () => {
     const asked: unknown[] = [];
     const on = (id: string, repo: string, number: number, key: string): TaskDiscussionDto => thread({ id, comment: { repo, number, key } });
     const discussions: TaskDiscussions = {
-      discussions: [], busy: true, error: null, disabledReason: 'Files released',
+      discussions: [], busy: true, read: true, error: null, disabledReason: 'Files released',
       commentThreads: [on('a', 'Owner/Repo', 12, 'review:1'), on('b', 'owner/repo', 13, 'review:2'), on('c', 'other/repo', 12, 'review:3')],
       refresh: async () => {}, open: async () => thread(), ask: async () => {}, resolve: async () => {}, retry: async () => {},
       askComment: async request => { asked.push(request); return thread(); }, draftReply: async () => '',

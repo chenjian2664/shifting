@@ -772,24 +772,7 @@ summary.agt-starting__line { cursor: pointer; }
 /* Where its buttons come, and only for a wait that can be felt. */
 .agt-queue__meta.is-sending { animation: appear var(--fade-in) 150ms both; }
 
-.agt-queue__link {
-  flex: none;
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  font-size: var(--ui-font-size);
-  color: var(--muted-foreground);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.agt-queue__link.is-danger {
-  font-weight: var(--font-weight-medium);
-  color: var(--destructive);
-}
-
-/* As high as they are wide, and the row stays as high as its words. */
+/* Taller than the words beside them, and the row stays as high as those. */
 .agt-queue__button {
   margin-block: -3px;
   color: var(--muted-foreground);
@@ -1687,23 +1670,7 @@ summary.agt-starting__line { cursor: pointer; }
   overflow-wrap: anywhere;
 }
 
-.agt-wrong {
-  border: 0;
-  background: none;
-  padding: 0 var(--space-0-5);
-  font: inherit;
-  font-size: var(--ui-font-size);
-  color: var(--muted-foreground);
-  cursor: pointer;
-}
-
-.agt-wrong:hover:not(:disabled) {
-  color: var(--destructive);
-}
-
-.agt-wrong:disabled {
-  cursor: default;
-}
+.agt-wrong { color: var(--muted-foreground); }
 
 .agt-error {
   display: flex;
@@ -2487,10 +2454,6 @@ summary.agt-starting__line { cursor: pointer; }
 .agt-overview__summary {
   font-size: var(--font-size-sm);
   white-space: nowrap;
-}
-
-.agt-overview__notice {
-  margin: var(--space-3) var(--space-6) 0;
 }
 
 .agt-overview__grid {
@@ -3892,18 +3855,8 @@ button.agt-disc-mark:hover {
   border: 1px solid var(--disc-rdbd); border-radius: var(--radius-md); background: var(--disc-rdbg);
   color: var(--disc-rd); font-size: var(--font-size-sm);
 }
-.agt-disc-fail span { flex: 1; min-width: 0; }
+.agt-disc-fail > span { flex: 1; min-width: 0; }
 .agt-disc-card__actions { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); padding-left: var(--space-2-5); }
-.agt-disc-fail button,
-.agt-disc-card__reply,
-.agt-disc-card__done {
-  flex: none; min-height: 30px; padding: 0 var(--space-2-5); border: 1px solid var(--disc-bd); border-radius: var(--radius-md);
-  background: var(--disc-bg); color: var(--disc-fg); font: inherit;
-  font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); cursor: pointer;
-}
-.agt-disc-fail button { border-color: var(--disc-rdbd); }
-.agt-disc-card__done { border-color: transparent; background: none; color: var(--disc-fg2); }
-.agt-disc-card__done:hover { background: var(--hover); }
 .agt-disc-card__jump {
   flex: none; width: 26px; height: 26px; border: 1px solid var(--disc-bd); border-radius: var(--radius-md);
   background: var(--disc-bg); color: var(--disc-fg2); cursor: pointer;

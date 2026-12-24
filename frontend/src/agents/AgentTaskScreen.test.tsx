@@ -119,7 +119,7 @@ const listProps = {
 };
 
 function renderList(tasks: AgentTaskDto[], props: Partial<ComponentProps<typeof AgentTaskList>> = {}): string {
-  return renderToStaticMarkup(<AgentTaskList {...listProps} tasks={tasks} loading={false} error={null} {...props} />);
+  return renderToStaticMarkup(<AgentTaskList {...listProps} tasks={tasks} loading={false} {...props} />);
 }
 
 function task(id: string, state: string, title: string): AgentTaskDto {
@@ -418,8 +418,12 @@ describe('agent task list', () => {
     // A live list must not promise fixture behaviour.
     expect(renderList([]))
       .not.toContain('never runs an agent');
-    expect(renderList([], { error: 'backend refused' }))
-      .toContain('backend refused');
+    // What was never read is not called empty, and the reason comes once a read has failed.
+    const unread = (error: string | null) => renderList([], { initialType: 'review', missing: [{ type: 'review', what: 'your reviews', error }, { type: 'ci', what: 'your CI fixes', error: 'busy' }] });
+    expect(unread(null)).not.toContain('No tasks of this type yet.');
+    expect(unread(null)).not.toContain('role="alert"');
+    expect(unread('backend refused')).toContain('Couldn’t load your reviews</p><p class="slate-state__why">backend refused</p>');
+    expect(unread('backend refused')).not.toContain('No tasks of this type yet.');
   });
 });
 
@@ -555,6 +559,7 @@ describe('agent task side panel', () => {
       discussions: [],
       commentThreads: [],
       busy: false,
+      read: true,
       error: null,
       disabledReason: null,
       refresh: async () => undefined,
@@ -665,7 +670,7 @@ describe('agent task side panel', () => {
     });
     expect(markup).toContain('aria-label="#482"');
     expect(markup).toContain(pullRequestError);
-    expect(markup).toContain('>Retry</button>');
+    expect(markup).toMatch(/class="slate-state is-line" role="alert">[^]*>Try again</);
     expect(markup).toContain('<div class="agt-notice" role="alert">The message could not be sent.</div>');
     expect(markup).not.toContain('No pull request yet');
     expect(markup).not.toContain('this task&#x27;s branch has no pull request');
@@ -679,7 +684,6 @@ describe('agent task side panel', () => {
       onRefreshPullRequests: () => {},
     });
     expect(markup).toContain(pullRequestError);
-    expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>Retrying…<\/button>/);
     expect(markup).not.toContain('No pull request yet');
     expect(markup).not.toContain('this task&#x27;s branch has no pull request');
     expect(markup).not.toContain('Check again');
@@ -1079,7 +1083,7 @@ describe('agent task detail', () => {
       capabilities: CAPABILITIES,
       signInCommand: null,
     };
-    const renderAuth = (fresh: boolean, failed = authTurn) => renderBody({
+    const renderAuth = (fresh: boolean, failed = authTurn, more: Parameters<typeof renderBody>[1] = {}) => renderBody({
       task: task('t-1', 'OPEN', 'Authentication'),
       turn: failed,
       events,
@@ -1089,6 +1093,7 @@ describe('agent task detail', () => {
       provider: 'Codex',
       providerStatus: ready,
       providerStatusFresh: fresh,
+      ...more,
     });
 
     const stale = renderAuth(false);
@@ -1097,12 +1102,18 @@ describe('agent task detail', () => {
     expect(stale).toContain('Review the authentication change');
     expect(stale).toContain('1 attachment');
     expect(stale).toContain('flow.png (image/png)');
-    expect(stale).toMatch(/<button[^>]* disabled=""[^>]*>Retry last message…<\/button>/);
+    const retry = (markup: string) => markup.match(/<button[^>]*>(?:<[^>]*>)*Retry last message…/)?.[0] ?? '';
+    expect(retry(stale)).toContain('disabled=""');
 
     const refreshed = renderAuth(true);
     expect(refreshed).toContain('Codex sign-in required');
     expect(refreshed).toContain('Login status is ready');
-    expect(refreshed).toMatch(/<button(?![^>]* disabled="")[^>]*>Retry last message…<\/button>/);
+    expect(retry(refreshed)).not.toBe('');
+    expect(retry(refreshed)).not.toContain('disabled=""');
+
+    const checking = renderAuth(true, authTurn, { providerChecking: true });
+    expect(checking).toMatch(/<button[^>]*aria-busy="true"[^>]*>(?:<[^>]*>)*Refresh login status/);
+    expect(retry(checking)).toContain('disabled=""');
 
     const uncertain = renderAuth(true, { ...authTurn, delivered: false, knownUnsent: false });
     expect(uncertain).toContain('delivery may be uncertain');
@@ -1584,7 +1595,7 @@ describe('agent task detail', () => {
     }));
     const folded = body({ task: task('t-1', 'OPEN', 'x'), events: remembered, connection: 'open' });
     expect(folded).toContain('Remembered: Keep refactors in their own commits.');
-    expect(folded).toContain('>Undo</button>');
+    expect(folded).toMatch(/<button[^>]*>(?:<[^>]*>)*Undo</);
     const opened = body({ task: task('t-1', 'OPEN', 'x'), events: remembered, connection: 'open' }, { '00000000-0000-4000-8000-000000000005': true });
     expect(opened.match(/Remembered: Keep refactors/g)).toHaveLength(1);
   });
@@ -1637,7 +1648,7 @@ describe('agent task detail', () => {
     const markup = body({ task: task('t-1', 'OPEN', 'x'), events: decided, connection: 'open' });
     expect(markup).toContain('Decided for you · You asked to rebase onto the merged fix.');
     expect(markup).not.toContain('Allowed under');
-    expect(markup).toMatch(/<button type="button" class="agt-wrong" title="The Assistant should not have decided this; it asks you next time">Wrong<\/button>/);
+    expect(markup).toMatch(/<button[^>]*title="The Assistant should not have decided this; it asks you next time"[^>]*>(?:<[^>]*>)*Wrong</);
     // Only the Assistant's own answers can be wrong; the user's and a rule's are theirs.
     expect(body({ task: task('t-1', 'OPEN', 'x'), events, connection: 'open' })).not.toContain('agt-wrong');
   });

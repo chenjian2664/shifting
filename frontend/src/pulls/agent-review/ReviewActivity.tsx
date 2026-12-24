@@ -79,9 +79,9 @@ export default function ReviewActivity({
   onQueue: () => void;
   onStop: () => void;
   onDecide: ApprovalDecider;
-  onRemoveQueued: (queuedInputId: string) => void;
-  onSteerQueued?: (queuedInputId: string) => void;
-  onResumeQueue?: () => void;
+  onRemoveQueued: (queuedInputId: string) => unknown;
+  onSteerQueued?: (queuedInputId: string) => unknown;
+  onResumeQueue?: () => unknown;
 }) {
   const selectedLane = review.task.selectionLaneId ?? review.task.laneId;
   const selectedProvider = providers?.find(provider => provider.id === selectedLane);

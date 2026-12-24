@@ -226,6 +226,9 @@ async function newTask(): Promise<string> {
     prepareNewTaskInput('workspace-1', { text: `Only on main\n\n${answer}\n\n${TEXT}\n\n${LINKS}`, images: [], pageIds: [] });
     await until(() => chips(host).length === 3, 'The answer and its page join the first page: ' + chips(host).join(' | '));
     assert(String(input.value) === 'Why does publish fail?\n\nOnly on main', 'The words join the ones in the box: ' + JSON.stringify(input.value));
+    prepareNewTaskInput('workspace-1', { text: PICTURE, images: [{ ...image('page-picture', 'release-yml-run-42.png'), bytes: new Uint8Array([1]) }], pageIds: [] });
+    await until(() => host.querySelector('.agt-dock [role="alert"]')?.textContent?.includes('can\'t read pictures, so nothing was added') === true, 'What did not get in is told at the box');
+    assert(chips(host).length === 3, 'And the box keeps what it has');
     const send = await (async () => {
       for (let frame = 0; frame < 60 && host.querySelector<HTMLButtonElement>('[aria-label="Send — creates the task"]')?.disabled !== false; frame++) await settle();
       return element<HTMLButtonElement>('[aria-label="Send — creates the task"]', host);

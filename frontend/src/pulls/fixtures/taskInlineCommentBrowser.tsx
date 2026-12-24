@@ -18,6 +18,7 @@ import AgentTaskScreen from '../../agents/AgentTaskScreen';
 import { createPreviewBridge } from '../../agents/fixtures/previewBridge';
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { AgentQueuedInputDto, AgentStreamMessage, AgentTaskDto, AgentTurnDto, Bridge, DiffCommitDto, DiffFileDto } from '../../types';
+import { reviewDraftFixture } from '../agent-review/fixtures/review';
 import { remotePullRequest } from '../model';
 import type { CreateLocalReviewRequest } from '../local-review/contracts';
 import type { LocalReviewMessageDto, LocalReviewThreadDto } from '../local-review/types';
@@ -174,6 +175,7 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
     findAgentReview: async () => null,
     findTaskAgentReview: async () => null,
     listAgentReviews: async () => [],
+    getReviewDraft: async (repo, number) => reviewDraftFixture({ repo, number }),
     getWorkspaceHostingViewer: async () => (await window.bridge.getUserProfile?.().catch(() => null))?.login ?? null,
     fetchWorkspaceHostingAttention: async () => ({ login: (await window.bridge.getUserProfile?.().catch(() => null))?.login ?? null, pullRequests: (await window.bridge.fetchAttentionPrs?.().catch(() => null))?.prs ?? [] }),
     getUserProfile: async () => ({ login: viewer, name: null, avatarUrl: viewerAvatar, htmlUrl: '', publicRepos: 0, followers: 0,
@@ -200,7 +202,7 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
       if (posted.length === 1) throw new Error('GitHub did not confirm this comment, so it may have been posted.');
       return detail;
     },
-  } satisfies Pick<Bridge, 'findAgentReview' | 'findTaskAgentReview' | 'listAgentReviews' | 'getUserProfile' | 'getWorkspaceHostingViewer' | 'fetchWorkspaceHostingAttention' | 'fetchPullRequestDetailByRef' | 'refreshPullRequestDetailByRef'
+  } satisfies Pick<Bridge, 'findAgentReview' | 'findTaskAgentReview' | 'listAgentReviews' | 'getReviewDraft' | 'getUserProfile' | 'getWorkspaceHostingViewer' | 'fetchWorkspaceHostingAttention' | 'fetchPullRequestDetailByRef' | 'refreshPullRequestDetailByRef'
     | 'fetchPrDiffFiles' | 'fetchPrDiffCommits' | 'readWorktreeChanges' | 'refreshPrDiffFiles' | 'postPrReviewComment'>;
   const originalBridge = window.bridge;
   Object.defineProperty(window, 'bridge', { configurable: true, value: { ...bridge, ...prBridge } });

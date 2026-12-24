@@ -16,11 +16,11 @@ import { Button } from './button';
 
 /**
  * One of several buttons that do something one at a time. The one pressed waits in its place for the promise its `onClick` gives; one that
- * only opens something gives none. `busy` says that one of them is at it, which turns the others off.
+ * only opens something gives none. `busy` says that one of them is at it, which turns the others off. The one that waits never goes off.
  */
 export function WaitButton({ busy = false, disabled = false, onClick, ...props }: Omit<ComponentProps<typeof Button>, 'pending' | 'onClick'> & { busy?: boolean; onClick: () => unknown }) {
   const [waits, setWaits] = useState(false);
-  return <Button type="button" {...props} pending={waits} disabled={disabled || busy && !waits} onClick={() => {
+  return <Button type="button" {...props} pending={waits} disabled={!waits && (disabled || busy)} onClick={() => {
     const done = onClick();
     if (!(done instanceof Promise)) return;
     setWaits(true);

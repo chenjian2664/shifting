@@ -93,7 +93,8 @@ describe('agent home on a return visit', () => {
   });
 
   it('paints the last open tasks before the list read answers', () => {
-    expect(home('workspace-tasks')).toContain('Open tasks · 0');
+    // How many there are is said once they were read.
+    expect(home('workspace-tasks')).not.toContain('Open tasks · ');
 
     setCached('agent-tasks:workspace-tasks', [
       { ...previewTask('workspace-tasks', 'open-1'), title: 'Audit storage' },
@@ -140,7 +141,7 @@ describe('agent home on a return visit', () => {
         { ...review, id: 'recovery', number: 5, activeTurn: null, task: { ...review.task, mutationClaim: 'RECOVERY' },
           pullRequest: { ...review.pullRequest, title: 'Recovery review' } },
       ],
-      executions: [], runs: [], failed: [],
+      executions: [], runs: [], why: { review: null, cherry: null, ci: null },
     });
 
     const markup = home(workspaceId);

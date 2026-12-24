@@ -127,7 +127,7 @@ export default function TasksView({ workspaceId, onOpenTask, onNewCherryPick }: 
       {error && <div className="cmt-error" role="alert">{error}</div>}
 
       {(backports.chains.length > 0 || backports.error !== null) && (
-        <div className="cmt-chains"><BackportChainList chains={backports.chains} error={backports.error} /></div>
+        <div className="cmt-chains"><BackportChainList chains={backports.chains} error={backports.error} onRetry={backports.again} /></div>
       )}
 
       <div className="cmt-task-list">

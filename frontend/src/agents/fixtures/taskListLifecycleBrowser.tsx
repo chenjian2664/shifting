@@ -23,13 +23,14 @@ import { workspaceAgentTaskRoute } from '../../workspaces/model';
 import type { WorkspaceAttention } from '../../workspaces/workspaceAttention';
 import AgentHome from '../AgentHome';
 import AgentTasksView, { useAgentTaskCreation } from '../AgentTasksView';
-import { useTaskAttention } from '../attention';
+import { useTaskAttention, type TaskAttention } from '../attention';
 import { UNCONFIRMED_REQUEST } from '../contracts';
 import { createPreviewBridge, previewTask } from './previewBridge';
 import { lastTaskStart } from '../taskStartPreferences';
 import { workItemsByTask } from '../taskList';
 
 const noop = () => {};
+const nothingRead: TaskAttention = { items: [], tasks: [], activity: {}, readStartedAt: {}, refresh: noop };
 const attention: WorkspaceAttention = { candidates: [], handled: {}, applyHandled: noop, known: { pulls: true, issues: true }, error: null, read: async () => {}, login: null, jiraConnected: false };
 
 function makeBridge(workspaceId: string) {
@@ -105,6 +106,16 @@ async function taskMembership(surface: 'home' | 'tasks') {
   try {
     flushSync(() => root.render(<Surface />));
     await until(() => has(first.title), `${surface}: initial tasks load`);
+    if (surface === 'home') {
+      const said: string[] = [];
+      window.addEventListener('shifting:said', event => { said.push((event as CustomEvent<string>).detail); }, { once: true });
+      bridge.renameAgentTask = async () => { throw new Error('It has changed meanwhile'); };
+      button(`Rename task: ${first.title}`, host).click(); await settle();
+      const name = element<HTMLInputElement>('[aria-label="Task name"]', host);
+      changeInput(name, 'A better name'); await settle();
+      name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await until(() => said.join() === 'Couldn’t rename the task. It has changed meanwhile', `A name that was not taken is said, with why: ${said.join()}`);
+    }
     tasks = [first, added];
     refresh();
     await until(() => has(added.title), `${surface}: polling adds tasks created elsewhere`);
@@ -122,6 +133,51 @@ async function taskMembership(surface: 'home' | 'tasks') {
     tasks = [];
     refresh();
     await until(() => !has(first.title) && !has(added.title), `${surface}: a successfully loaded empty list clears the last task`);
+  }
+  finally { dispose(); }
+}
+
+async function taskListUnread(surface: 'home' | 'tasks') {
+  const workspaceId = `unread-${surface}`, task = { ...previewTask(workspaceId, 'first'), title: 'Kept task', mutationClaim: null };
+  const bridge = makeBridge(workspaceId);
+  let read = Promise.reject<AgentTaskDto[]>(new Error('The backend is busy'));
+  bridge.listAgentTasks = () => read;
+  window.bridge = bridge as unknown as Bridge;
+  const { host, root, dispose } = createFixtureRoot();
+  const alert = () => host.querySelector('[role="alert"]')?.textContent;
+  const props = { workspaceId, bridge, onOpenTask: noop, onOpenReview: noop };
+  try {
+    flushSync(() => root.render(surface === 'tasks' ? <AgentTasksView {...props} />
+      : <AgentHome {...props} repository="octo/app" attention={attention} taskAttention={nothingRead} onShowAll={noop} />));
+    await until(() => alert() === 'Couldn’t load your tasksThe backend is busyTry again', 'A list that could not be read says so');
+    assert(!host.textContent?.includes('No tasks yet'), 'It never claims that there are no tasks');
+    const answer = Promise.withResolvers<AgentTaskDto[]>();
+    read = answer.promise;
+    button('Try again', host).click();
+    await settle();
+    assert(button('Try again', host).getAttribute('aria-busy') === 'true', 'Try again waits in its place');
+    answer.resolve([task]);
+    await until(() => host.textContent?.includes(task.title) === true && alert() === undefined, 'And the tasks come');
+  }
+  finally { dispose(); }
+}
+
+async function automationUnread() {
+  const workspaceId = 'automation-unread', bridge = makeBridge(workspaceId), settings = bridge.getDevelopmentAutomation;
+  bridge.listAgentTasks = async () => [];
+  bridge.getDevelopmentAutomation = async () => { throw new Error('The backend is busy'); };
+  window.bridge = bridge as unknown as Bridge;
+  const { host, root, dispose } = createFixtureRoot();
+  const alert = () => host.querySelector('[role="alert"]')?.textContent, box = () => element<HTMLTextAreaElement>('[aria-label="Describe a task"]', host);
+  try {
+    flushSync(() => root.render(<AgentHome workspaceId={workspaceId} repository="octo/app" bridge={bridge} attention={attention} taskAttention={nothingRead}
+      onOpenTask={noop} onOpenReview={noop} onShowAll={noop} />));
+    await until(() => alert() === 'Couldn’t load your automation settingsThe backend is busyTry again', 'What a new task needs and could not be read is told');
+    changeInput(box(), 'Fix the parser');
+    bridge.getDevelopmentAutomation = settings;
+    button('Try again', host).click();
+    await until(() => alert() === undefined && !element<HTMLButtonElement>('.agt-send', host).disabled, 'It is read again without leaving the page');
+    assert(box().value === 'Fix the parser', 'The words stay');
   }
   finally { dispose(); }
 }
@@ -332,12 +388,12 @@ async function localTaskChanges() {
 async function deletesWhatIsLeft() {
   const workspaceId = 'delete-what-is-left';
   let tasks: AgentTaskDto[] = ['Fix the parser', 'Drop the old cache'].map((title, index) => ({ ...previewTask(workspaceId, `task-${index}`), title, mutationClaim: null }));
-  const asked: string[] = [];
+  const asked: string[] = [], held = Promise.withResolvers<void>();
   const bridge = makeBridge(workspaceId);
   bridge.listAgentTasks = async () => tasks;
   bridge.deleteAgentTask = async id => {
     asked.push(id);
-    if (asked.length === 2) throw new Error('Its worktree is in use');
+    if (asked.length === 2) await held.promise;
     tasks = tasks.filter(task => task.id !== id);
   };
   window.bridge = bridge as unknown as Bridge;
@@ -351,6 +407,10 @@ async function deletesWhatIsLeft() {
     button('Delete', host).click();
     await until(() => title() === 'Delete 2 tasks?', 'Deleting asks about both');
     button('Delete 2 tasks', host).click();
+    await until(() => asked.length === 2, 'One after the other goes');
+    await settle();
+    assert(title() === 'Delete 2 tasks?' && dialog()?.textContent?.includes('Fix the parser, Drop the old cache') === true, `The question stays as it was asked while they go: ${dialog()?.textContent}`);
+    held.reject(new Error('Its worktree is in use'));
     await until(() => dialog()?.querySelector('[role="alert"]')?.textContent === 'Its worktree is in use', 'It says why one could not go');
     assert(title() === 'Delete this task?' && dialog()?.textContent?.includes('Fix the parser') === false, `and asks no more about the one that went: ${dialog()?.textContent}`);
     button('Delete task', host).click();
@@ -370,6 +430,9 @@ export async function run() {
     ['hidden retained composer settles without navigating', retainedComposer],
     ['Tasks adopts additions, deletions and empty polls', () => taskMembership('tasks')],
     ['Home adopts additions, deletions and empty polls', () => taskMembership('home')],
+    ['a task list that could not be read is told and read again', () => taskListUnread('tasks')],
+    ['Home tells and reads it again too', () => taskListUnread('home')],
+    ['automation settings that could not be read are told and read again', automationUnread],
     ['task sources open independently from the list', taskSources],
     ['local create, archive and delete survive older polls', localTaskChanges],
     ['deleting several asks again only about those that are left', deletesWhatIsLeft],

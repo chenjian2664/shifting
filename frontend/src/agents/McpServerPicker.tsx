@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Plug } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
@@ -20,6 +20,7 @@ import { settingsRoute } from '../settings/routes';
 import { AgentMark, LaneIcon, laneName, laneRow, useMcpLanes } from '../settings/mcpLanes';
 import type { McpServerDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
+import { useRestart } from './useBackgroundRead';
 
 export default function McpServerPicker({ workspaceId, laneId, selected, onChange, disabled, open: shown, onOpenChange }: {
   workspaceId: string; laneId: string; selected: string[]; onChange: (ids: string[]) => Promise<void> | void; disabled: boolean;
@@ -51,15 +52,18 @@ function PickerCard({ workspaceId, laneId, selected, onChange, disabled }: {
   workspaceId: string; laneId: string; selected: string[]; onChange: (ids: string[]) => Promise<void> | void; disabled: boolean;
 }) {
   const [servers, setServers] = useState<McpServerDto[] | null>(null);
-  const { busy: saving, error, setError, run } = useAsyncAction();
+  const { busy: saving, error, run } = useAsyncAction();
+  const [unread, setUnread] = useState<string | null>(null);
+  const [reading, readAgain] = useRestart();
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
     window.bridge.getMcpServers(workspaceId)
       .then(rows => { if (active) setServers(rows); })
-      .catch(failure => { if (active) setError(errorMessage(failure)); });
+      .catch(failure => { if (active) setUnread(errorMessage(failure)); })
+      .finally(reading.settled);
     return () => { active = false; };
-  }, [workspaceId, setError]);
+  }, [workspaceId, reading]);
   const lanes = useMcpLanes(servers?.map(server => server.id) ?? null, laneId);
   const lane = lanes.lanes?.find(entry => entry.laneId === laneId) ?? null;
   const loaded = servers !== null;
@@ -75,7 +79,8 @@ function PickerCard({ workspaceId, laneId, selected, onChange, disabled }: {
       {lane && <><AgentMark lane={lane} size={14} /><span className="agt-mcp-account">{laneName(lane).name}</span></>}</div>
     {shownError && <div role="alert" className="agt-mcp-note">{shownError}</div>}
     {lane?.unavailable && <div className="agt-mcp-note">{lane.unavailable}</div>}
-    {servers === null && !error && <Loading className="px-2 py-1.5 text-xs">Loading servers…</Loading>}
+    {servers === null && (unread === null ? <Loading className="px-2 py-1.5 text-xs">Loading servers…</Loading>
+      : <Failure line title="Couldn’t load the servers" why={unread} onRetry={readAgain} />)}
     {servers?.length === 0 && <div className="agt-mcp-note">No servers available for this repository.</div>}
     {servers?.map(server => {
       const row = lane === null ? null : laneRow(server, lane, lanes.isChecking(server.id, laneId));
@@ -85,19 +90,20 @@ function PickerCard({ workspaceId, laneId, selected, onChange, disabled }: {
       const action = row?.action === 'Sign out' ? null : row?.action ?? null;
       return <div key={server.id} className="agt-mcp-pick" title={row?.say || undefined}>
         <label className="agt-mcp-grow agt-mcp-label">
-          <input type="checkbox" checked={checked} disabled={saving || disabled || locked} onChange={e => {
-            void change(e.target.checked ? [...selected, server.id] : selected.filter(value => value !== server.id));
+          <input type="checkbox" checked={checked} disabled={(disabled && !saving) || locked} onChange={e => {
+            // One at a time. Off, as whatever it is for goes while this is saved, the box would lose the keyboard.
+            if (!saving) void change(e.target.checked ? [...selected, server.id] : selected.filter(value => value !== server.id));
           }} /><span className="agt-mcp-cut">{server.name}</span>
         </label>
         <span className="agt-mcp-state"><LaneIcon kind={kind} size={14} />{kind === 'connected' ? `${row?.tools.length} ${row?.tools.length === 1 ? 'tool' : 'tools'}`
           : kind === 'waiting' ? 'Waiting' : row?.word ?? 'Checking'}</span>
-        {action && <Button variant={action === 'Cancel' ? 'ghost' : 'outline'} size="sm" className="agt-action" type="button" disabled={lanes.isPending(server.id, laneId)}
+        {action && <Button variant={action === 'Cancel' ? 'ghost' : 'outline'} size="sm" className="agt-action" type="button" pending={lanes.isPending(server.id, laneId)}
           aria-label={`${action} ${server.name}`} onClick={() => void lanes.act(server.id, laneId, action)}>{action}</Button>}
         {kind === 'signin' && row?.detail && <div role="alert" className="agt-mcp-reason">{row.detail}</div>}
       </div>;
     })}
-    {availableSelection && availableSelection.length < selected.length && <Button variant="outline" size="sm" className="agt-action" type="button" disabled={saving || disabled}
-      onClick={() => void change(availableSelection)}>Clear unavailable selections</Button>}
+    {availableSelection && availableSelection.length < selected.length && <WaitButton variant="outline" size="sm" className="agt-action" disabled={saving || disabled}
+      onClick={() => change(availableSelection)}>Clear unavailable selections</WaitButton>}
     <div className="agt-mcp-foot"><span className="agt-mcp-grow">Changes apply from your next message.</span><a className="agt-mcp-link" href={settingsRoute('mcp')}>Manage</a></div>
   </div>;
 }

@@ -16,7 +16,7 @@ import TaskOverview from '../TaskOverview';
 import { TaskWindows } from '../TaskCard';
 import { createPreviewBridge } from './previewBridge';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, runScenarios, settle, textButton, until } from '../../fixtures/harness';
 import type { AgentTaskDto, WorkspaceDto } from '../../types';
 import '../../css/base.css';
 import '../../css/agents.css';
@@ -82,6 +82,25 @@ async function keyboardSwitching(): Promise<void> {
     await window.overviewKey('Escape');
     await until(() => host.querySelector('dialog[open]') === null, 'Escape cancels only the confirmation');
     assert(host.querySelector('.agt-overview') !== null, 'Nested confirmation Escape must preserve the overview');
+
+    // The question stays until the task is closed, and says itself why it could not be.
+    type Closed = Awaited<ReturnType<typeof bridge.completeAgentTask>>;
+    let answer = Promise.withResolvers<Closed>();
+    bridge.completeAgentTask = () => answer.promise;
+    const question = () => host.querySelector('dialog[open]'), confirm = () => textButton('Close task', question() ?? host);
+    host.querySelector<HTMLButtonElement>('[aria-label="Close task: Second task"]')?.click();
+    await until(() => question() !== null, 'It asks again');
+    confirm().click();
+    await settle();
+    assert(confirm().getAttribute('aria-busy') === 'true', 'The question waits for the answer');
+    answer.reject(new Error('Its worktree is in use'));
+    await until(() => question()?.querySelector('[role="alert"]')?.textContent === 'Its worktree is in use', 'It says why it failed');
+    answer = Promise.withResolvers();
+    bridge.listAgentTasks = async () => [tasks[0]];
+    confirm().click();
+    answer.resolve({ taskId: 'task-1' } as Closed);
+    await until(() => question() === null && host.querySelectorAll('.agt-card').length === 1, 'Once it worked, the question and the task are gone');
+    bridge.listAgentTasks = async () => tasks;
 
     const overview = host.querySelector<HTMLElement>('.agt-overview');
     assert(overview !== null, 'The overview remains open');
@@ -150,6 +169,30 @@ async function overlappingRefreshes(): Promise<void> {
   finally { older.resolve([]); dispose(); }
 }
 
+async function unreadFromTheKeyboard(): Promise<void> {
+  const bridge = createPreviewBridge('workspace-1');
+  let failing = true;
+  bridge.listAgentTasks = async () => { if (failing) throw new Error('The backend is busy'); return []; };
+  const { host, root, dispose } = createFixtureRoot();
+  host.style.cssText = 'position:relative;height:700px;width:1000px';
+  const words = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent;
+  try {
+    flushSync(() => root.render(<TaskOverview workspaceId="workspace-1" bridge={bridge} activeTaskId={null} onOpenTask={() => {}} onNewTask={() => {}} onDismiss={() => {}} />));
+    assert(!host.textContent?.includes('0 open'), 'Nothing is counted before it was read');
+    await until(() => host.querySelector('[role="alert"]') !== null, 'A list that could not be read says so');
+    assert(!host.textContent?.includes('0 open'), 'And is not called empty');
+    await window.overviewKey('Tab');
+    await window.overviewKey('Tab');
+    assert(words() === 'Try again', `Tab reaches the way on: ${words()}`);
+    await window.overviewKey('Tab');
+    assert(words() === 'New task', 'And stays in the switcher');
+    failing = false;
+    host.querySelector<HTMLButtonElement>('[role="alert"] button')?.click();
+    await until(() => host.querySelector('[role="alert"]') === null && host.textContent?.includes('0 open') === true, 'Once read, there really are none');
+  }
+  finally { dispose(); }
+}
+
 async function everyWorkspace(): Promise<void> {
   const bridge = createPreviewBridge('workspace-1');
   const base = await bridge.getAgentTask(bridge.events[0].taskId, 'workspace-1');
@@ -213,6 +256,7 @@ async function visiblePreviews(): Promise<void> {
 export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([
     ['switches tasks with the keyboard and isolates Escape', keyboardSwitching],
+    ['tries a list that could not be read again from the keyboard', unreadFromTheKeyboard],
     ['ignores superseded task list refreshes', overlappingRefreshes],
     ['loads only visible task previews on open and scroll', visiblePreviews],
     ['lists every workspace\'s tasks, running first, each with its repository', everyWorkspace],

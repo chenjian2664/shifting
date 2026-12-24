@@ -33,6 +33,7 @@ const props = {
   tasks: [{ ...previewTask('workspace-1', 'existing-task'), title: 'Existing task' }],
   loading: false,
   error: null as string | null,
+  boxError: null as string | null,
   laneId: 'codex',
   providers: PROVIDERS,
   models: MODELS,
@@ -211,7 +212,7 @@ describe.each(['Home', 'Tasks'])('first-message feedback on %s', (surface) => {
   });
 
   it('restores the original draft and images with the failure available for retry', () => {
-    const markup = render({ busy: false, error: 'Unable to create the agent task' });
+    const failure = 'Unable to create the agent task', markup = render({ busy: false, error: failure, boxError: failure });
 
     expect(markup).toContain('role="alert">Unable to create the agent task</div>');
     expect(markup).toContain('>  Review this screenshot  </textarea>');

@@ -200,7 +200,7 @@ describe('the queue behind a running turn', () => {
       capabilities: NO_AGENT_CAPABILITIES,
       signInCommand: null,
     });
-    expect(unavailable).toMatch(/class="agt-queue__link"[^>]*disabled[^>]*title="Check provider readiness before resuming the queue"/);
+    expect(unavailable).toMatch(/<button[^>]*title="Check provider readiness before resuming the queue"[^>]*disabled=""|<button[^>]*disabled=""[^>]*title="Check provider readiness before resuming the queue"/);
     expect(unavailable).toContain('Claude is unavailable');
   });
 
@@ -244,11 +244,13 @@ describe('the queue behind a running turn', () => {
   it('offers queued steering with an empty composer only for unclaimed inputs on a steering lane', () => {
     const state = { turn: turn('RUNNING'), composer: '', capabilities: { ...NO_AGENT_CAPABILITIES, steering: true },
       queue: [queued('q-1', 'QUEUED', 'Send this now')] };
-    expect(body(state)).toMatch(/class="agt-queue__link"(?![^>]*disabled)[^>]*>Steer<\/button>/);
-    expect(body({ ...state, sending: true })).toMatch(/class="agt-queue__link"[^>]*disabled[^>]*>Steer<\/button>/);
-    expect(body({ ...state, capabilities: NO_AGENT_CAPABILITIES })).toMatch(/class="agt-queue__link"[^>]*disabled[^>]*>Steer<\/button>/);
+    const steer = (markup: string) => /<button[^>]*agt-queue__button[^>]*>(?=(?:<span[^>]*>)*Steer<)/.exec(markup)?.[0];
+    expect(steer(body(state))).toBeDefined();
+    expect(steer(body(state))).not.toContain('disabled=""');
+    expect(steer(body({ ...state, sending: true }))).toContain('disabled=""');
+    expect(steer(body({ ...state, capabilities: NO_AGENT_CAPABILITIES }))).toContain('disabled=""');
     for (const inputState of ['PAUSED', 'UNCERTAIN', 'STARTING']) {
-      expect(body({ ...state, queue: [queued('q-1', inputState, 'Previously claimed', { turnId: 'turn-old' })] })).not.toMatch(/agt-queue__link[^>]*>Steer<\/button>/);
+      expect(steer(body({ ...state, queue: [queued('q-1', inputState, 'Previously claimed', { turnId: 'turn-old' })] }))).toBeUndefined();
     }
   });
 

@@ -212,7 +212,7 @@ export function AgentTaskBody({
   onEditQueued,
   onSteerQueued = () => {},
   onResumeQueue = () => {},
-  onCleanup = () => {},
+  onCleanup = async () => {},
   historyLoading = false,
   durableTurnsLoading = false,
   onLoadHistory = () => {},
@@ -316,7 +316,7 @@ export function AgentTaskBody({
   ciStopping?: boolean;
   onStopCi?: () => void;
   onCancelAutoMerge?: () => void;
-  onRefreshPullRequests?: () => void;
+  onRefreshPullRequests?: () => unknown;
   /** What the wrapper has read for the panel's pull request; this body reads nothing itself. */
   pullRequestDetail?: TaskPullRequestDetail;
   pullRequestChanges?: TaskPullRequestChanges;
@@ -335,12 +335,12 @@ export function AgentTaskBody({
   /** Steer sends the draft into the running turn; Run next queues it behind that turn. */
   onSteer?: () => void;
   onQueue?: () => void;
-  onRemoveQueued?: (queuedInputId: string) => void;
-  onEditQueued?: (queuedInputId: string) => void;
-  onSteerQueued?: (queuedInputId: string) => void;
-  onResumeQueue?: () => void;
+  onRemoveQueued?: (queuedInputId: string) => unknown;
+  onEditQueued?: (queuedInputId: string) => unknown;
+  onSteerQueued?: (queuedInputId: string) => unknown;
+  onResumeQueue?: () => unknown;
   /** Retries safe checkout removal for a terminal task whose first attempt failed. */
-  onCleanup?: () => void;
+  onCleanup?: () => Promise<void>;
 }): React.JSX.Element {
   const linkedWork = useLinkedWorkspaceWork(state.task?.workspaceId, state.task?.id);
   const workItem = useTaskWorkItem(state.task?.workspaceId, {

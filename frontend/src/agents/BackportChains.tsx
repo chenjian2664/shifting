@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { Button, Failure, Spinner } from '@shifting/ui/slate';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Clock, GitMerge, GitPullRequest, Pause, Play, RotateCcw, Square, X } from 'lucide-react';
 import { Pill, type CardTone } from '@shifting/ui/cards';
 import { useAsyncAction } from '../useAsyncAction';
@@ -28,6 +28,7 @@ export function useBackportChains(workspaceId?: string) {
   const [chains, setChains] = useState<BackportChainViewDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const covered = useContext(LayerCovered);
+  const again = useRef(async () => {});
   useEffect(() => {
     setChains([]); setError(null);
   }, [workspaceId]);
@@ -35,18 +36,18 @@ export function useBackportChains(workspaceId?: string) {
     if (!workspaceId || covered) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-    const read = async () => {
+    const read = again.current = async () => {
       try {
         const next = await window.bridge.getBackportChains(workspaceId);
         if (active) { setChains(next); setError(null); }
       } catch (failure) { if (active) setError(errorMessage(failure)); }
-      finally { if (active) timer = setTimeout(poll, 5000); }
+      finally { if (active) { clearTimeout(timer); timer = setTimeout(poll, 5000); } }
     };
     const poll = () => { if (!document.hidden) void read(); else timer = setTimeout(poll, 5000); };
     void read();
     return () => { active = false; clearTimeout(timer); };
   }, [covered, workspaceId]);
-  return { chains, error };
+  return { chains, error, again: () => again.current() };
 }
 
 type Status = 'waiting' | 'running' | 'stopped' | 'blocked' | 'done';
@@ -83,6 +84,7 @@ export function BackportChainCard({ view, source = false }: { view: BackportChai
   const [picker, setPicker] = useState<{ source: BackportChainRouteDto; hopIndex: number; commits: GitCommitDto[]; version: number } | null>(null);
   const [updated, setUpdated] = useState<BackportChainViewDto | null>(null);
   const { busy, error, run } = useAsyncAction();
+  const [pressed, setPressed] = useState('');
   const current = updated && updated.chain.id === view.chain.id && updated.chain.version > view.chain.version ? updated : view;
   const { chain, progress } = current;
   const change = (action: 'stop' | 'resume') => run(async () => {
@@ -124,7 +126,8 @@ export function BackportChainCard({ view, source = false }: { view: BackportChai
     : hops.some(item => item.status === 'running') ? ['running', 'Running'] : ['waiting', 'Queued'];
   const blocked = chain.state === 'BLOCKED' ? hops.find(item => item.currentHop) : undefined;
   const action = (text: string, icon: ReactNode, onClick: () => void) =>
-    <Button variant="outline" size="sm" type="button" className="sh-button backport-chain__action" disabled={busy} onClick={onClick}>{icon}{text}</Button>;
+    <Button variant="outline" size="sm" type="button" className="sh-button backport-chain__action" pending={busy && pressed === text} disabled={busy && pressed !== text}
+      onClick={() => { setPressed(text); onClick(); }}>{icon}{text}</Button>;
   return <div className="linked-work-entry">
     {picker && <SelectRangeDialog commits={picker.commits} scope={`${repoName(picker.source)} · ${picker.source.branch}`}
       pullRequestRepo={repoName(picker.source)}
@@ -164,7 +167,7 @@ export function BackportChainCard({ view, source = false }: { view: BackportChai
   </div>;
 }
 
-export function BackportChainList({ chains, error }: { chains: BackportChainViewDto[]; error: string | null }) {
+export function BackportChainList({ chains, error, onRetry }: { chains: BackportChainViewDto[]; error: string | null; onRetry: () => Promise<void> }) {
   const groups = [
     ['Needs you', chains.filter(view => view.chain.state === 'BLOCKED')],
     ['Active', chains.filter(view => view.chain.state === 'ACTIVE' || view.chain.state === 'STOPPING')],
@@ -175,7 +178,8 @@ export function BackportChainList({ chains, error }: { chains: BackportChainView
     <div className="backport-intro"><strong>Backport chains</strong>
       <p>Pick a merged pull request in History and choose Backport to carry it down the repo line, or ask an agent with @backport. Each step waits for the one before it to merge.</p>
     </div>
-    {error && <p role="alert" className="cmt-error">{error}</p>}
+    {/* They are read again every five seconds, so what shows stays and says nothing. */}
+    {error !== null && chains.length === 0 && <Failure line title="Couldn’t load backport chains" why={error} onRetry={onRetry} />}
     {groups.map(([label, rows]) => rows.length > 0 && <section key={label}><h3>{label} <span>{rows.length}</span></h3>
       {rows.map(view => <BackportChainCard key={view.chain.id} view={view} source />)}</section>)}
   </div>;

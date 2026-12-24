@@ -85,7 +85,7 @@ export function mount() {
   host.style.cssText = 'max-width:1080px;margin:20px auto';
   document.body.append(host);
   const root = createRoot(host);
-  flushSync(() => root.render(<BackportChainList chains={chains} error={null} />));
+  flushSync(() => root.render(<BackportChainList chains={chains} error={null} onRetry={async () => {}} />));
   return { host, calls, parallel: () => flushSync(() => root.render(<BackportChainCard view={{ ...running, chain: { ...running.chain, sourceTaskId: null,
       hops: running.chain.hops.map(hop => ({ ...hop, sourceHop: -1 })) } }} />)),
     inline: () => flushSync(() => root.render(<BackportChainCard view={running} />)),
@@ -124,7 +124,12 @@ export async function run() {
     }])), 'Selection bound to chain, version and ordered endpoints');
     button('Resume').click(); await settle();
     assert(view.calls.some(call => JSON.stringify(call) === JSON.stringify(['p2', 'blocked', 'ACTIVE'])), 'Resume uses owning workspace');
-    button('Stop').click(); await settle();
+    const { stopBackportChain } = window.bridge, stopping = Promise.withResolvers<void>();
+    window.bridge.stopBackportChain = async (...args) => { await stopping.promise; return stopBackportChain(...args); };
+    const stop = button('Stop'), other = [...stop.parentElement?.querySelectorAll<HTMLButtonElement>('button') ?? []].filter(item => item !== stop);
+    stop.click(); await settle();
+    assert(stop.getAttribute('aria-busy') === 'true' && other.every(item => item.disabled), 'The pressed button waits, and the others can not be pressed meanwhile');
+    stopping.resolve(); await settle();
     assert(view.calls.some(call => JSON.stringify(call) === JSON.stringify(['p2', 'blocked', 'STOPPING'])), 'Stop uses owning chain');
     view.inline(); await settle();
     const nodes = () => [...view.host.querySelectorAll('.backport-node')];
@@ -186,7 +191,7 @@ export function mountComposer(surface: 'Home' | 'Tasks' | 'Other' = 'Home', work
     const [draft, setDraft] = useState('');
     const [reference, setReference] = useState<ComposerReference | null>(null);
     currentDraft = draft;
-    const props: Omit<ComponentProps<typeof AgentTaskList>, 'inGoal'> & { repository: string } = { draft, onDraftChange: setDraft, onCreate: () => sends.push(draft), tasks: [], loading: false, error: null,
+    const props: Omit<ComponentProps<typeof AgentTaskList>, 'inGoal'> & { repository: string } = { draft, onDraftChange: setDraft, onCreate: () => sends.push(draft), tasks: [], loading: false,
       workspaceId, backports, reference, onReferenceChange: setReference, laneId: 'codex', providers: [], models: [], selection: { model: 'test', effort: null }, blocker: null,
       repository: 'example/repository', onSelectProvider: () => {}, onSelectModel: () => {}, onOpenTask: () => {} };
     if (surface === 'Home') return <AgentHomeView key={version} {...props} onAskArtifacts={async question => { asks.push(question); await answered; }} onOpenReview={() => {}} onShowAll={() => {}} />;
@@ -346,7 +351,7 @@ export async function runProviderChoice() {
       const Composer = () => {
         const creation = useAgentTaskCreation({ workspaceId: 'workspace-1', bridge: live, onOpenTask: () => {}, initialLaunch });
         const props = { ...creation.composer, repository: 'acme/private', tasks: creation.tasks,
-          error: creation.error, onOpenTask: () => {} };
+          error: creation.error, boxError: creation.error, onOpenTask: () => {} };
         return surface === 'Home' ? <AgentHomeView {...props} onOpenReview={() => {}} onShowAll={() => {}} />
           : <AgentTaskList {...props} loading={creation.loading} />;
       };

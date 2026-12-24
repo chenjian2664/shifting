@@ -578,7 +578,7 @@ export async function firstMessageStop(): Promise<string> {
     const { host, root, dispose } = createFixtureRoot();
     const Creation = () => {
       const creation = useAgentTaskCreation({ workspaceId: 'workspace-1', bridge: live, onOpenTask: id => { opened = id; } });
-      return <AgentTaskList {...creation.composer} tasks={creation.tasks} error={creation.error} start={creation.start} loading={creation.loading} onOpenTask={() => {}} />;
+      return <AgentTaskList {...creation.composer} tasks={creation.tasks} boxError={creation.error} start={creation.start} loading={creation.loading} onOpenTask={() => {}} />;
     };
     const composer = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]');
     const send = () => host.querySelector<HTMLButtonElement>('[aria-label="Send — creates the task"]');

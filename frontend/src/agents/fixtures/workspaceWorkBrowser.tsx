@@ -13,7 +13,7 @@
  */
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { assert, settle } from '../../fixtures/harness';
+import { assert, settle, until } from '../../fixtures/harness';
 import { reviewFixture } from '../../pulls/agent-review/fixtures/review';
 import type { AgentReviewDto } from '../../pulls/agent-review/contracts';
 import { useWorkspaceWork } from '../AgentTasksView';
@@ -31,9 +31,11 @@ export async function run() {
     listCherryPickExecutions: async () => [], listCiAutofixRuns: async () => [],
   };
   const live = () => bridge;
+  let again = async () => {};
   function Work() {
-    const work = useWorkspaceWork('work-poll', live);
-    return <output>{JSON.stringify({ ids: work.reviews.map(review => review.id), failed: work.failed })}</output>;
+    const [work, readAgain] = useWorkspaceWork('work-poll', live);
+    again = readAgain;
+    return <output>{JSON.stringify({ ids: work.reviews?.map(review => review.id) ?? null, why: work.why.review })}</output>;
   }
   const interval = window.setInterval;
   let tick = () => {};
@@ -54,19 +56,23 @@ export async function run() {
     await settle();
     assert(calls === 1, 'Starts the first read');
     for (let i = 0; i < 2; i++) tick();
-    assert(calls === 1, 'A slow read never overlaps another polling request');
+    assert(calls === 1 && content() === '{"ids":null,"why":null}', 'A slow read never overlaps another polling request, and claims nothing');
+    pending.shift()?.reject(new Error('Read timed out'));
+    await until(() => content() === '{"ids":null,"why":"Read timed out"}', `What was never read says why: ${content()}`);
+    let waits = true;
+    void again().then(() => { waits = false; });
+    await until(() => calls === 2, 'It can be asked for by hand');
+    assert(waits, 'which waits for the answer');
     pending.shift()?.resolve({ etag: null, reviews: [reviewFixture({ id: 'saved-review' })] });
-    await settle();
-    assert(content() === '{"ids":["saved-review"],"failed":[]}', 'Shows the review when the slow read finishes');
+    await until(() => !waits && content() === '{"ids":["saved-review"],"why":null}', `Shows the review when the slow read finishes: ${content()}`);
 
     tick();
     pending.shift()?.reject(new Error('Read timed out'));
     await settle();
-    assert(content() === '{"ids":["saved-review"],"failed":["reviews"]}', 'Keeps the last review and reports the failure');
+    assert(content() === '{"ids":["saved-review"],"why":null}', 'Keeps the last review and says nothing');
     tick();
     pending.shift()?.resolve({ etag: null, reviews: [reviewFixture({ id: 'updated-review' })] });
-    await settle();
-    assert(content() === '{"ids":["updated-review"],"failed":[]}', 'Retries after failure and clears the error');
+    await until(() => content() === '{"ids":["updated-review"],"why":null}', 'Retries after failure');
 
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));

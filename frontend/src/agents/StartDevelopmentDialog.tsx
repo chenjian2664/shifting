@@ -11,12 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Loading } from '@shifting/ui/slate';
+import { Failure, Loading } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
+import { errorMessage } from '../errorMessage';
 import { developmentDefaults, displayModelName, effortLabel, laneDefaults, laneLabel, laneModels, modelEffort, providerAvailable, providerStatusLabel } from '../settings/model';
 import type { TaskLaunch } from './AgentTasksView';
 import type { ModelProviderDto, ModelSettingsDto } from '../types';
 import type { PreferredAgent } from './taskStartPreferences';
+import { useRestart } from './useBackgroundRead';
 
 export function itemStartProviders(providers: ModelProviderDto[], workspaceId: string) {
   return providers.filter(provider => provider.capabilities.permissionPolicies.includes('AUTO')
@@ -37,6 +39,8 @@ export function launchDefaults(settings: ModelSettingsDto, workspaceId: string, 
 export function useLaunchChoice(workspaceId: string, preferred?: PreferredAgent) {
   const [catalog, setCatalog] = useState<{ workspaceId: string; providers: ModelProviderDto[] } | null>(null);
   const providers = catalog?.workspaceId === workspaceId ? catalog.providers : null;
+  const [unread, setUnread] = useState<{ workspaceId: string; why: string } | null>(null);
+  const [reading, readAgain] = useRestart();
   const [laneId, setLaneId] = useState('');
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
@@ -49,18 +53,21 @@ export function useLaunchChoice(workspaceId: string, preferred?: PreferredAgent)
       .then(settings => {
         if (!active) return;
         const initial = launchDefaults(settings, workspaceId, preferred);
+        setUnread(null);
         setCatalog({ workspaceId, providers: settings.providers });
         setLaneId(initial.laneId);
         setModel(initial.model);
         setEffort(initial.effort ?? '');
       })
-      // An unreadable catalog offers nothing to choose, which the empty list already says.
-      .catch(() => { if (active) setCatalog({ workspaceId, providers: [] }); });
+      .catch((failure: unknown) => { if (active) setUnread({ workspaceId, why: errorMessage(failure) }); })
+      .finally(reading.settled);
     return () => { active = false; };
-  }, [workspaceId, preferred]);
+  }, [workspaceId, preferred, reading]);
 
   return {
     providers,
+    unread: unread?.workspaceId === workspaceId ? unread.why : null,
+    onReadAgain: readAgain,
     laneId,
     model,
     effort,
@@ -93,16 +100,19 @@ type LaunchFieldsProps = {
   onSelectLane: (laneId: string) => void;
   onSelectModel: (model: string) => void;
   onSelectEffort: (effort: string) => void;
+  /** Why the providers could not be read. */
+  unread?: string | null;
+  onReadAgain?: () => Promise<void>;
 };
 
 /** Provider, model and effort selects; a provider that is not set up stays listed, disabled, with its status. */
-export function LaunchFields({ providers, laneId, model, effort, onSelectLane, onSelectModel, onSelectEffort, fieldClassName }: LaunchFieldsProps & {
+export function LaunchFields({ providers, laneId, model, effort, onSelectLane, onSelectModel, onSelectEffort, unread = null, onReadAgain = async () => {}, fieldClassName }: LaunchFieldsProps & {
   fieldClassName: string;
 }) {
   const models = laneModels(providers, laneId);
   const efforts = models.find(option => option.id === model)?.efforts ?? [];
   return <>
-    {providers === null && <Loading className="p-0">Loading providers…</Loading>}
+    {providers === null && (unread === null ? <Loading className="p-0">Loading providers…</Loading> : <Failure line title="Couldn’t load the agents" why={unread} onRetry={onReadAgain} />)}
     {providers !== null && providers.length === 0 && (
       <p role="alert">No agent provider is available. Check them in Workspace settings.</p>
     )}

@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useContext, useEffect, useState } from 'react';
 import { LayerCovered } from '../Zoom';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -19,6 +19,7 @@ import { itemStartDefaults } from './taskStartPreferences';
 import { itemStartProviders, LaunchFields, launchReady, useLaunchChoice } from './StartDevelopmentDialog';
 import { AUTOMATION_STEPS } from './developmentAutomation';
 import { errorMessage } from '../errorMessage';
+import { useRestart } from './useBackgroundRead';
 import { ClosedRepositories } from '../settings/SourceRepositories';
 import { settingsRoute } from '../settings/routes';
 import { workspaceName } from '../workspaces/workspaceName';
@@ -44,11 +45,10 @@ export function StartItemDialog({ itemRef, title, allowEdit = false, browserNote
   const [defaultAutomation, setDefaultAutomation] = useState<DevelopmentAutomationDto | null>(null);
   const [draft, setDraft] = useState<ReturnType<typeof itemStartDefaults> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
+  const [reading, readAgain] = useRestart();
   const choice = useLaunchChoice(workspaceId, draft?.agent);
   useEffect(() => {
     let active = true;
-    setError(null);
     void Promise.all([window.bridge.itemStartOptions(itemRef), window.bridge.listWorkspaces(), window.bridge.getDevelopmentAutomation()])
       .then(([source, workspaces, saved]) => {
         if (!active) return;
@@ -61,9 +61,10 @@ export function StartItemDialog({ itemRef, title, allowEdit = false, browserNote
         setDefaultAutomation(saved);
         setDraft(itemStartDefaults(source.workspaceId ?? '', source, saved));
         setOptions(source);
-      }).catch(cause => { if (active) setError(errorMessage(cause)); });
+        setError(null);
+      }).catch(cause => { if (active) setError(errorMessage(cause)); }).finally(reading.settled);
     return () => { active = false; };
-  }, [itemRef, reload]);
+  }, [itemRef, reading]);
 
   const providers = choice.providers && itemStartProviders(choice.providers, workspaceId);
   const rule = draft?.rule ?? null;
@@ -92,7 +93,7 @@ export function StartItemDialog({ itemRef, title, allowEdit = false, browserNote
     extraAction={allowEdit && <Button variant="ghost" size="sm" className="sh-button sh-button--ghost start-item__edit" type="button" disabled={disabled} onClick={() => confirm(false)}>Add instructions…</Button>}>
     <div className="start-item">
       <div className="start-item__subject">{title}</div>
-      {error !== null ? <div role="alert">{error} <Button variant="outline" size="sm" className="sh-button" onClick={() => setReload(value => value + 1)}>Try again</Button></div>
+      {error !== null ? <Failure line title="Couldn’t load the task settings" why={error} onRetry={readAgain} />
         : options === null || defaultAutomation === null || draft === null ? <Loading className="p-0">Loading task settings…</Loading> : <>
           {options.workspaceId === null ? <label className={field}><span>Workspace</span>
             <select value={workspaceId} onChange={event => {

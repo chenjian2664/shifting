@@ -34,7 +34,7 @@ import StartedWith from './StartedWith';
 import { errorMessage } from '../errorMessage';
 import { useTimeLeft } from '../useNow';
 import { stepTime } from '../home/today';
-import { Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner, Textarea, useWaiting, type ContextLogLine } from '@shifting/ui/slate';
+import { Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner, Textarea, useWaiting, WaitButton, type ContextLogLine } from '@shifting/ui/slate';
 import { useListMotion } from '@shifting/ui/lists';
 import { MEMORY_CHANGED } from '../memory/model';
 import type { AgentIssueSourceDto,AgentApprovalDecision,AgentAttachmentDto,AgentPendingApprovalDto,AgentQueuedInputDto,AgentStreamConnectionState,AgentTurnDto,AssistantSuggestionDto,ModelOptionDto,ModelProviderDto } from '../types';
@@ -375,7 +375,7 @@ function RememberedRow({ memory }: { memory: { updated: boolean; id: string; tex
       <BookMarked size={14} aria-hidden="true" className="agt-remembered__icon" />
       <span className="agt-remembered__text" title={memory.id}>{memory.updated ? 'Updated' : 'Remembered'}: {memory.text}</span>
       {undo !== null && (state === 'undone' ? <span className="agt-muted">Undone</span>
-        : <button type="button" className="agt-link" disabled={state === 'busy'} onClick={revert}>Undo</button>)}
+        : <Button variant="ghost" size="xs" type="button" pending={state === 'busy'} onClick={revert}>Undo</Button>)}
       {error !== null && <span className="agt-remembered__error" role="alert">{error}</span>}
     </div>
   );
@@ -696,8 +696,9 @@ function useWrongMark(): [WrongState, (target: WrongTarget) => void] {
 
 export function WrongDecision({ target }: { target: WrongTarget }): React.JSX.Element {
   const [state, mark] = useWrongMark();
-  return <button type="button" className="agt-wrong" disabled={state === 'busy' || state === 'done'} title={WRONG_TITLES[state]}
-    onClick={() => mark(target)}>{WRONG_LABELS[state]}</button>;
+  if (state === 'done') return <span className="agt-wrong" title={WRONG_TITLES.done}>{WRONG_LABELS.done}</span>;
+  return <Button variant="ghost" size="xs" type="button" className="agt-wrong hover:text-destructive" pending={state === 'busy'} title={WRONG_TITLES[state]}
+    onClick={() => mark(target)}>{WRONG_LABELS[state]}</Button>;
 }
 
 /**
@@ -1259,11 +1260,11 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
   resumeBlocked: boolean;
   resumeBlockedReason?: string;
   steerEnabled?: boolean;
-  onSteer?: (queuedInputId: string) => void;
-  onRemove: (queuedInputId: string) => void;
+  onSteer?: (queuedInputId: string) => unknown;
+  onRemove: (queuedInputId: string) => unknown;
   editEnabled?: boolean;
-  onEdit?: (queuedInputId: string) => void;
-  onResume?: () => void;
+  onEdit?: (queuedInputId: string) => unknown;
+  onResume?: () => unknown;
 }): React.JSX.Element | null {
   const list = useRef<HTMLDivElement>(null);
   // A message on its way is there at the click, and the queued one takes its place in one step.
@@ -1295,33 +1296,24 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
             </span>
             {state === 'SENDING' && <span className="agt-queue__meta is-sending">Sending…</span>}
             {onEdit !== undefined && input.turnId == null && (state === 'QUEUED' || state === 'PAUSED') && (
-              <Button variant="ghost" size="icon-xs" type="button" className="agt-queue__button" aria-label="Edit queued message" disabled={!editEnabled}
-                title={editEnabled ? 'Move to composer to edit (↑ in an empty composer)' : 'Send or clear the current draft before editing a queued message'}
-                onClick={() => onEdit(input.id)}><Pencil className="size-3.5" aria-hidden="true" /></Button>
+              <WaitButton variant="ghost" size="icon-xs" className="agt-queue__button" aria-label="Edit queued message" disabled={!editEnabled} onClick={() => onEdit(input.id)}
+                title={editEnabled ? 'Move to composer to edit (↑ in an empty composer)' : 'Send or clear the current draft before editing a queued message'}><Pencil className="size-3.5" aria-hidden="true" /></WaitButton>
             )}
             {running && onSteer !== undefined && input.turnId == null && ['QUEUED', 'PAUSED', 'UNKNOWN'].includes(state) && (
-              <button type="button" className="agt-queue__link" disabled={!steerEnabled || input.steerBlockedReason !== undefined}
-                title={input.steerBlockedReason ?? (steerEnabled ? 'Sends this queued message into the running turn now' : 'Steering is unavailable for the current turn')}
-                onClick={() => onSteer(input.id)}>Steer</button>
+              <WaitButton variant="ghost" size="xs" className="agt-queue__button" disabled={!steerEnabled || input.steerBlockedReason !== undefined} onClick={() => onSteer(input.id)}
+                title={input.steerBlockedReason ?? (steerEnabled ? 'Sends this queued message into the running turn now' : 'Steering is unavailable for the current turn')}>Steer</WaitButton>
             )}
             {state === 'PAUSED' && input.id === head.id && idle && onResume !== undefined && (
-              <button
-                type="button"
-                className="agt-queue__link"
-                disabled={resumeBlocked}
-                title={resumeBlocked ? resumeBlockedReason ?? 'Check provider readiness before resuming the queue' : undefined}
-                onClick={onResume}
-              >
-                Resume queue
-              </button>
+              <WaitButton variant="ghost" size="xs" className="agt-queue__button" disabled={resumeBlocked} onClick={onResume}
+                title={resumeBlocked ? resumeBlockedReason ?? 'Check provider readiness before resuming the queue' : undefined}>Resume queue</WaitButton>
             )}
             {state === 'UNCERTAIN' && (
-              <button type="button" className="agt-queue__link is-danger" onClick={() => onRemove(input.id)}>Discard</button>
+              <WaitButton variant="ghost" size="xs" className="agt-queue__button text-destructive" onClick={() => onRemove(input.id)}>Discard</WaitButton>
             )}
             {(state === 'QUEUED' || state === 'PAUSED' || state === 'UNKNOWN') && (
-              <Button variant="ghost" size="icon-xs" type="button" className="agt-queue__button" aria-label="Remove from queue" title="Remove" onClick={() => onRemove(input.id)}>
+              <WaitButton variant="ghost" size="icon-xs" className="agt-queue__button" aria-label="Remove from queue" title="Remove" onClick={() => onRemove(input.id)}>
                 <Trash2 className="size-3.5" aria-hidden="true" />
-              </Button>
+              </WaitButton>
             )}
           </div>
         );

@@ -27,9 +27,11 @@ import { zoomReference } from '../githubReference';
 import { jiraIssueLocation } from '../jira/contracts';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { useRenameDraft } from '../renameDraft';
+import { say } from '../said';
 import { errorMessage } from '../errorMessage';
 import { openArtifact } from '../artifacts/ArtifactsPage';
 import { displayModelName, laneLabel } from '../settings/model';
+import { UnreadParts } from '../settings/Unread';
 import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import {
   ComposerDock, TaskComposer, useAgentTaskCreation, useTaskChanges, useWorkspaceWork, type TaskComposerProps,
@@ -132,7 +134,7 @@ export default function AgentHome({
   const listed = creation.tasks;
   const openTasks = useMemo(() => listed.filter((task) => task.state === 'OPEN' && !taskArchived(task)), [listed]);
   const changes = useTaskChanges(workspaceId, openTasks, live);
-  const work = useWorkspaceWork(workspaceId, live);
+  const [work, readWork] = useWorkspaceWork(workspaceId, live);
   const [hidden, setHidden] = useState(() => loadHiddenTasks(workspaceId));
   const hide = useCallback((task: AgentTaskDto) => setHidden((previous) => {
     const next = new Map(previous).set(task.id, Date.now());
@@ -156,7 +158,7 @@ export default function AgentHome({
   }, [hidden, openTasks, reveal, taskAttention.activity]);
   const { refresh } = taskAttention;
   const rename = useCallback((task: AgentTaskDto, title: string) => {
-    void live().renameAgentTask(task.id, task.workspaceId, task.version, title).then(refresh).catch(() => {});
+    void live().renameAgentTask(task.id, task.workspaceId, task.version, title).then(refresh, (failure: unknown) => say(`Couldn’t rename the task. ${errorMessage(failure)}`));
   }, [live, refresh]);
   const today = useTodayAgenda(workspaceId);
   const [askError, setAskError] = useState<string | null>(null);
@@ -182,7 +184,7 @@ export default function AgentHome({
       workspaceId={workspaceId}
       tasks={openTasks}
       workByTask={workByTask}
-      reviews={work.reviews}
+      reviews={work.reviews ?? []}
       activity={taskAttention.activity}
       changes={changes}
       hiddenTasks={hidden}
@@ -200,7 +202,11 @@ export default function AgentHome({
       } : undefined}
       attentionKnown={attention.known}
       attentionUnread={attention.error !== null && <Failure line className="p-0" title={attention.error} onRetry={attention.read} />}
-      error={askError ?? creation.error ?? (work.failed.includes('reviews') ? 'Could not read reviews; trying again.' : null)}
+      error={askError ?? creation.error}
+      loading={creation.loading}
+      unread={creation.unread}
+      reviewsUnread={work.why.review}
+      onReadAgain={() => Promise.all([creation.readAgain(), readWork()])}
       start={creation.start}
       onOpenTask={onOpenTask}
       onOpenReview={onOpenReview}
@@ -215,7 +221,7 @@ export function AgentHomeView({
   repository, workspaceId = '', tasks, workByTask, reviews = [], onOpenTask, onOpenReview, onShowAll,
   activity = {}, changes = {}, hiddenTasks, onHideTask, onRenameTask, now = Date.now(),
   attention = [], handled = {}, viewerLogin = null, onHandledChange = () => {}, onOpenAttention = () => {},
-  onStartIssue, attentionKnown = { pulls: true, issues: true }, attentionUnread, jiraConnected = false, start = null, error = null, today, backports = true, ...composer
+  onStartIssue, attentionKnown = { pulls: true, issues: true }, attentionUnread, jiraConnected = false, start = null, error = null, loading = false, unread = null, reviewsUnread = null, onReadAgain = async () => {}, today, backports = true, ...composer
 }: TaskComposerProps & {
   repository: string;
   backports?: boolean;
@@ -249,6 +255,13 @@ export function AgentHomeView({
   onOpenReview: (review: AgentReviewDto) => void;
   onShowAll: () => void;
   error?: string | null;
+  /** The tasks are read for the first time. */
+  loading?: boolean;
+  /** Why the tasks could not be read. */
+  unread?: string | null;
+  /** The same for the reviews that belong here. */
+  reviewsUnread?: string | null;
+  onReadAgain?: () => Promise<unknown>;
   /** The task being started, which takes the page until it opens. */
   start?: TaskStart | null;
   /** Today's agenda for this workspace; without it the page draws no Today section or chips. */
@@ -304,7 +317,7 @@ export function AgentHomeView({
         />
         <section className="agt-open-tasks" aria-label="Open tasks">
           <div className="agt-open-tasks__head">
-            <span className="atn-head__label">Open tasks · {items.length}</span>
+            <span className="atn-head__label">Open tasks{(!loading && unread === null || items.length > 0) && ` · ${items.length}`}</span>
             <span className="agt-spacer" />
             <button type="button" className="agt-link" onClick={onShowAll}>
               Show all <kbd className="agt-kbd">{'⌘\\'}</kbd>
@@ -340,6 +353,7 @@ export function AgentHomeView({
           })}
         </div>}>
           {error !== null && <div className="cmt-error" role="alert">{error}</div>}
+          <UnreadParts parts={[{ what: 'your tasks', error: tasks.length === 0 ? unread : null }, { what: 'your reviews', error: reviewsUnread }]} read={onReadAgain} />
           <TaskComposer {...composer} workspaceId={workspaceId} repository={repository} backport={backports} shortcuts />
         </ComposerDock>
       </div>

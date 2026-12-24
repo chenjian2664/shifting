@@ -20,11 +20,13 @@ const EMPTY: never[] = [];
 /** Polls durable threads without letting an older read replace a write or another task's state. */
 export function useThreadSnapshot<Q, T extends Thread>(query: Q | null, active: boolean | undefined, load: (query: Q) => Promise<T[]>) {
   const key = JSON.stringify(query);
-  const [snapshot, setSnapshot] = useState<{ key: string; items: T[] }>({ key, items: EMPTY });
+  const [snapshot, setSnapshot] = useState<{ key: string; items: T[]; read: boolean }>({ key, items: EMPTY, read: false });
+  /** Why nothing could be read yet. */
   const [error, setError] = useState<string | null>(null);
   const items = snapshot.key === key ? snapshot.items : EMPTY;
-  const latest = useRef({ key, query, items, load });
-  latest.current = { key, query, items, load };
+  const read = snapshot.key === key && snapshot.read;
+  const latest = useRef({ key, query, items, read, load });
+  latest.current = { key, query, items, read, load };
   const epoch = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -36,15 +38,16 @@ export function useThreadSnapshot<Q, T extends Thread>(query: Q | null, active: 
       if (latest.current.key === current.key && epoch.current === version) {
         // Most polls return what is shown, and a new array would re-render the whole task screen every three seconds.
         // Versions alone miss fields the server derives on read, such as a question still in flight.
-        if (JSON.stringify(items) !== JSON.stringify(latest.current.items)) {
-          latest.current.items = items;
-          setSnapshot({ key: current.key, items });
+        if (!latest.current.read || JSON.stringify(items) !== JSON.stringify(latest.current.items)) {
+          Object.assign(latest.current, { items, read: true });
+          setSnapshot({ key: current.key, items, read: true });
         }
         setError(null);
       }
     }
     catch (failure) {
-      if (latest.current.key === current.key && epoch.current === version) setError(errorMessage(failure));
+      // A failed poll keeps the threads that show and tries again, in silence.
+      if (latest.current.key === current.key && epoch.current === version && !latest.current.read) setError(errorMessage(failure));
     }
   }, []);
 
@@ -68,9 +71,9 @@ export function useThreadSnapshot<Q, T extends Thread>(query: Q | null, active: 
     const items = [...latest.current.items.filter(item => item.id !== thread.id), thread]
       .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
     latest.current.items = items;
-    setSnapshot({ key: scope, items });
+    setSnapshot({ key: scope, items, read: latest.current.read });
     setError(null);
   }, []);
 
-  return { items, latest, error, setError, refresh, accept };
+  return { items, read, latest, error, setError, refresh, accept };
 }

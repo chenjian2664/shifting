@@ -94,7 +94,7 @@ async function workspaceComposers() {
   try {
     const app = (key: string) => flushSync(() => root.render(<AgentAvailabilityProvider key={key}><PullRequestWorkspaceProvider workspaceId="work" server={server} repository={repository}>
       <AgentHomeView {...composer} repository={repository} tasks={[]} onOpenTask={() => {}} onOpenReview={() => {}} onShowAll={() => {}} />
-      <AgentTaskList {...composer} repository={repository} tasks={[]} loading={false} error={null} onOpenTask={() => {}} />
+      <AgentTaskList {...composer} repository={repository} tasks={[]} loading={false} onOpenTask={() => {}} />
     </PullRequestWorkspaceProvider></AgentAvailabilityProvider>));
     app('first');
     assert(notices().length === 0, 'Nothing is said about agents before they are read');

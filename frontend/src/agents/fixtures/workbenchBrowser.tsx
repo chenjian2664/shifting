@@ -39,7 +39,7 @@ import { createPreviewBridge, previewTask, TASK_BODY_NOOPS } from './previewBrid
 import type { TaskDiscussionDto } from '../discussions/contracts';
 import type { AgentTaskDto, Bridge, RelatedPullRequestDto } from '../../types';
 import type { CodeHostRef, WorktreeChangesDto, WorktreeChangesRequest } from '../../pulls/code-tests/contracts';
-import { assert, button, changeInput, headerChoice, settle, element, textButton, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, headerChoice, settle, element, textButton, until } from '../../fixtures/harness';
 import '../../css/base.css';
 // The Summary's frame is styled by the review's sheets, which the app loads after the pull request's.
 import '../../css/agent-review.css';
@@ -383,7 +383,7 @@ export async function relatedPullRequestRoutes(): Promise<string> {
 
 /** The whole task screen, because opening and closing a utility tab is the wrapper's state, not the body's. */
 export async function utilityTabs(): Promise<string> {
-  const bridge = createPreviewBridge('workspace-1');
+  const polls = controlTimers(3000), bridge = createPreviewBridge('workspace-1');
   const answer = bridge.events.find(event => event.type === 'assistant_message' && event.payload.phase === 'FINAL');
   assert(answer?.turnId != null, 'The fixture must hold a finished answer');
   const at = '2026-08-20T10:02:00Z';
@@ -439,13 +439,38 @@ export async function utilityTabs(): Promise<string> {
     assert(panel() === 'Changes' && !tab(), 'Closing the showing tab must remove it and return to the view it covered');
     (await footer()).click(); await settle();
     assert(panel() === 'Discussions' && tab(), 'The footer must reopen a closed tab');
+    const card = () => element<HTMLElement>('.agt-disc-card', host), said = () => [...host.querySelectorAll('.agt-disc-list [role="alert"]')].map(each => each.textContent).join(' | ');
+    let reads = 0;
+    bridge.resolveTaskDiscussion = async () => { throw new Error('Its files are gone'); };
+    bridge.listTaskDiscussions = async () => { reads++; throw new Error('No answer'); };
+    polls.tick();
+    await until(() => reads === 1, 'The discussions are read again');
+    await settle();
+    assert(said() === '', `A read nobody asked for fails in silence while they show: ${said()}`);
+    button('Mark done', card()).click();
+    await until(() => card().querySelector('[role="alert"]')?.textContent === 'Its files are gone', `The card says why it is not done: ${said()}`);
+    bridge.listTaskDiscussions = async () => { reads++; return [discussion]; };
+    polls.tick();
+    await until(() => reads === 2, 'The discussions are read once more');
+    await settle();
+    assert(said() === 'Its files are gone', 'And the next read does not take that away');
+    button('Reply', card()).click(); await settle();
+    bridge.askTaskDiscussion = async () => { throw new Error('The agent is busy'); };
+    const words = element<HTMLTextAreaElement>('textarea', card());
+    words.focus(); changeInput(words, 'And the refresh token?'); await settle();
+    button('Ask', card()).click();
+    await until(() => said() === 'The agent is busy', `Only the last press speaks: ${said()}`);
+    assert(words.value === 'And the refresh token?' && document.activeElement === words, 'A question that was not asked keeps its words and the keyboard');
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    element('textarea', card()).dispatchEvent(escape); await settle();
+    assert(card().querySelector('textarea') === null && escape.defaultPrevented && said() === '', 'Escape closes the reply with its reason, and nothing around it');
     assert(loadHandled()[attentionKey] === undefined, 'Switching task utility tabs must not consume its notification');
     flushSync(() => root.render(null)); await settle();
     assert(loadHandled()[attentionKey]?.label === 'Viewed', 'Leaving a task detail must acknowledge the displayed revision as Viewed');
     return 'Discussions opens from the conversation and closes back to the covered view';
   }
   finally {
-    dispose(); Object.defineProperty(window, 'bridge', { configurable: true, value: originalBridge });
+    polls.restore(); dispose(); Object.defineProperty(window, 'bridge', { configurable: true, value: originalBridge });
   }
 }
 
@@ -641,6 +666,12 @@ export async function taskHeaderLayout(): Promise<string> {
       if (label === 'Thumbnail') assert(header.querySelector('button, input, [tabindex]') === null, 'A thumbnail header must remain noninteractive');
     }
     host.replaceChildren();
+    let reads = 0;
+    window.bridge.getAgentReview = async () => { reads++; throw new Error('The backend is busy'); };
+    flushSync(() => root.render(<ReviewTaskScreen workspaceId="workspace-1" reviewId="review-1" browserOpen={false} onBack={() => {}} />));
+    await until(() => host.querySelector('[role="alert"]')?.textContent === 'Couldn’t load this reviewThe backend is busyTry again', 'A review that could not be read says so');
+    textButton('Try again', host).click();
+    await until(() => reads === 2 && textButton('Try again', host).getAttribute('aria-busy') === null, 'Try again reads it once more');
     const renamed: string[] = [];
     const invoked: string[] = [];
     flushSync(() => root.render(<AgentTaskBody {...TASK_BODY_NOOPS} models={[]} state={{ ...initialAgentTaskState(), task, connection: 'open' }}

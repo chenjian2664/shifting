@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Failure, Loading } from '@shifting/ui/slate';
 import MergeButton from '../pulls/MergeBox';
 import { remotePullRequest } from '../pulls/model';
 import PullDetails, { PullColumns, usePullDetails, type PullWork } from '../pulls/PullDetails';
@@ -32,8 +32,7 @@ export default function RelatedPrView({ repo, number, work }: {
   const details = usePullDetails('overview', `${repo}#${number}`);
   const { scrolled, onScrollCapture } = useScrolled('overview');
   if (detail === null) return error === null ? <Loading className="px-6">Loading #{number}…</Loading>
-    : <div className="agt-panel__empty" role="alert">{error}
-      <Button variant="outline" size="sm" type="button" className="agt-action" disabled={loading} onClick={() => { void refresh(); }}>Retry</Button></div>;
+    : <Failure title={`Couldn’t load #${number}`} why={error} onRetry={refresh} />;
   const pr = remotePullRequest(detail);
   return <div className="rel-view" onScrollCapture={onScrollCapture}>
     <PullRequestHeader pr={pr} detail={detail} workspaceId={workspaceId} beside compact={scrolled} details={details} actions={<DetailsButton shown={details.shown} onToggle={details.onToggle} />} refreshing={loading} onRefresh={refresh} onDetailUpdate={update}

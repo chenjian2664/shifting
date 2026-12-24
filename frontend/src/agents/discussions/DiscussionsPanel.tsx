@@ -13,8 +13,10 @@
  */
 
 
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import React, { useEffect, useState } from 'react';
 import Composer from '../../Composer';
+import { useAsyncAction } from '../../useAsyncAction';
 
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { renderMarkdown } from '../markdown';
@@ -81,7 +83,10 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
 }): React.ReactElement {
   const [draft, setDraft] = useState('');
   const [replying, setReplying] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [doing, setDoing] = useState<'ask' | 'retry' | 'settle' | null>(null);
+  const { busy, error, setError, run } = useAsyncAction();
+  const act = (what: NonNullable<typeof doing>, action: () => Promise<void>) => { setDoing(what); void run(action); };
+  const retrying = busy && doing === 'retry', settling = busy && doing === 'settle';
   const readOnly = discussions.disabledReason;
   const pill = status(discussion);
   const label = discussionLabel(discussion, siblings);
@@ -90,18 +95,11 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
   const blocked = discussions.busy ? ANSWERING_ELSEWHERE : undefined;
   const asked = discussion.messages.find(message => message.author === 'USER');
 
-  const send = async (): Promise<void> => {
+  const reply = (open: boolean) => { setDraft(''); setError(null); setReplying(open); };
+  const send = () => {
     const question = draft.trim();
     if (question === '' || busy || discussions.busy) return;
-    setBusy(true);
-    try {
-      await discussions.ask(discussion.id, question);
-      setDraft('');
-      setReplying(false);
-    }
-    finally {
-      setBusy(false);
-    }
+    act('ask', async () => { await discussions.ask(discussion.id, question); reply(false); });
   };
 
   return (
@@ -158,29 +156,29 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
           {failure !== null && (
             <div className="agt-disc-fail" role="alert">
               <span>{failure.error ?? 'The answer was interrupted.'}</span>
-              <button type="button" disabled={busy || readOnly !== null || discussions.busy} title={blocked}
-                onClick={() => { void discussions.retry(discussion.id, failure.id); }}>Retry</button>
+              <Button variant="outline" size="sm" type="button" pending={retrying} disabled={!retrying && (busy || readOnly !== null || discussions.busy)} title={blocked}
+                onClick={() => act('retry', () => discussions.retry(discussion.id, failure.id))}>Retry</Button>
             </div>
           )}
 
           {readOnly !== null ? <p className="agt-disc-card__closed">{readOnly}</p>
             : replying ? (
               <Composer variant="thin" className="agt-disc-reply" autoFocus aria-label="Reply" placeholder="Reply…"
-                value={draft} disabled={busy || discussion.pending} onChange={event => setDraft(event.target.value)}
-                onKeyDown={event => { if (event.key === 'Escape') { setDraft(''); setReplying(false); } }}
-                onSubmit={() => { void send(); }} submitShortcut="mod-enter" busy={busy}
+                value={draft} readOnly={busy} disabled={discussion.pending} onChange={event => setDraft(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!busy) reply(false); } }}
+                onSubmit={send} submitShortcut="mod-enter" busy={busy}
                 submitEnabled={!busy && !discussion.pending && !discussions.busy && draft.trim() !== ''}
                 submitLabel="Ask" submitContent="Ask" submitTitle={blocked}
                 end={<span className="agt-disc-reply__private">{LOCK}Private · reads code, never writes</span>}>
-                <button className="agt-compose__chip" type="button" onClick={() => { setDraft(''); setReplying(false); }}>Cancel</button>
+                <button className="agt-compose__chip" type="button" disabled={busy} onClick={() => reply(false)}>Cancel</button>
               </Composer>
             ) : (
               <div className="agt-disc-card__actions">
-                {!discussion.resolved && <button className="agt-disc-card__reply" type="button" onClick={() => setReplying(true)}>Reply</button>}
-                <button className="agt-disc-card__done" type="button" disabled={busy}
-                  onClick={() => { void discussions.resolve(discussion.id, !discussion.resolved, discussion.version); }}>
+                {!discussion.resolved && <Button variant="outline" size="sm" type="button" onClick={() => reply(true)}>Reply</Button>}
+                <Button variant="ghost" size="sm" type="button" pending={settling} disabled={busy && !settling}
+                  onClick={() => act('settle', () => discussions.resolve(discussion.id, !discussion.resolved, discussion.version))}>
                   {discussion.resolved ? 'Reopen' : 'Mark done'}
-                </button>
+                </Button>
                 <span className="agt-disc-card__spacer" />
                 {onJump !== undefined && (
                   <button className="agt-disc-card__jump" type="button" title="Show passage in transcript"
@@ -189,6 +187,7 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
                 )}
               </div>
             )}
+          {error !== null && <div className="agt-disc-fail" role="alert"><span>{error}</span></div>}
         </div>
       )}
     </div>
@@ -233,6 +232,8 @@ export function DiscussionsPanel({ discussions, repository, turns, focus, onJump
     document.querySelector(`.agt-disc-card[data-discussion="${CSS.escape(openId)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [openId]);
   const rows = discussions.discussions;
+  if (rows.length === 0 && discussions.error !== null) return <Failure title="Couldn’t load the discussions" why={discussions.error} onRetry={discussions.refresh} />;
+  if (rows.length === 0 && !discussions.read) return <Loading>Loading the discussions…</Loading>;
   if (rows.length === 0) {
     return (
       <div className="agt-disc-empty">
@@ -253,7 +254,6 @@ export function DiscussionsPanel({ discussions, repository, turns, focus, onJump
 
   return (
     <div className="agt-disc agt-disc-list">
-      {discussions.error !== null && <div className="agt-panel__empty" role="alert">{discussions.error}</div>}
       {groups.map(([turnId, cards]) => {
         const turn = (turns ?? []).find(candidate => candidate.turnId === turnId);
         return (

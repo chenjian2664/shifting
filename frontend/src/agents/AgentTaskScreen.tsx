@@ -209,8 +209,8 @@ export default function AgentTaskScreen({
   pullRequestsShown.current = pullRequests.length > 0;
   const [pullRequestError, setPullRequestError] = useState<string | null>(null);
   const [pullRequestLoading, setPullRequestLoading] = useState(false);
-  const [pullRequestRefresh, setPullRequestRefresh] = useState(0);
-  const pullRequestRefreshSeen = useRef(0);
+  const [pullRequestRun, refreshPullRequests] = useRestart();
+  const pullRequestRunSeen = useRef(pullRequestRun);
   const [pullRequestRetry, setPullRequestRetry] = useState(0);
   // Whether a lookup has ever finished, so a later one refreshes under what is on screen instead
   // of replacing it with "Checking for a pull request…" again.
@@ -565,7 +565,7 @@ export default function AgentTaskScreen({
     } catch (failure) {
       if (mountedRef.current) dispatch({ type: 'notice/changed', notice: `Could not stop CI Autofix. ${failureText(failure)}` });
     } finally {
-      if (mountedRef.current) setCiStopping(false);
+      setCiStopping(false);
     }
   };
   const cancelAutoMerge = useCallback(() => {
@@ -587,8 +587,8 @@ export default function AgentTaskScreen({
     if (!taskLoaded) return;
     let active = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const asked = pullRequestRefresh !== pullRequestRefreshSeen.current;
-    pullRequestRefreshSeen.current = pullRequestRefresh;
+    const asked = pullRequestRun !== pullRequestRunSeen.current;
+    pullRequestRunSeen.current = pullRequestRun;
     // Counts the pull request a previous lookup put on screen, so an unreachable backend stays quiet too.
     let shown = pullRequestsShown.current;
     setPullRequestLoading(true);
@@ -615,6 +615,7 @@ export default function AgentTaskScreen({
         if (retryAt !== null) retry = setTimeout(() => setPullRequestRetry(value => value + 1), Math.max(0, retryAt - Date.now()) + 1_000);
       })
       .finally(() => {
+        pullRequestRun.settled();
         if (!active) return;
         pullRequestChecked.current = true;
         setPullRequestLoading(false);
@@ -623,7 +624,7 @@ export default function AgentTaskScreen({
       active = false;
       clearTimeout(retry);
     };
-  }, [live, taskLoaded, canRefreshPullRequests, pullRequestTurnId, pullRequestTurnEndedAt, pullRequestRefresh, pullRequestRetry, taskId, workspaceId,
+  }, [live, taskLoaded, canRefreshPullRequests, pullRequestTurnId, pullRequestTurnEndedAt, pullRequestRun, pullRequestRetry, taskId, workspaceId,
     continuationUnfinished]);
 
   // The panel reads the pull request itself, so the detail and its diff are read here rather
@@ -1392,7 +1393,7 @@ export default function AgentTaskScreen({
       onSend={() => { void send(); }}
       onCancel={() => { void cancel(); }}
       onComplete={complete}
-      onCleanup={() => { void cleanupWorktree(); }}
+      onCleanup={cleanupWorktree}
       onDecide={decide}
       composer={composer}
       onCompose={(text) => {
@@ -1451,8 +1452,8 @@ export default function AgentTaskScreen({
       ciUnread={ciFailure !== null}
       ciSubmissionBlocked={confirmation !== null || confirming}
       onRefreshPullRequests={canRefreshPullRequests ? () => {
-        setPullRequestRefresh((revision) => revision + 1);
         void pendingReview.refresh();
+        return refreshPullRequests();
       } : undefined}
       pullRequestDetail={pullRequestDetail}
       pullRequestChanges={pullRequestChanges}
@@ -1478,10 +1479,10 @@ export default function AgentTaskScreen({
       onToggleLog={setLogChoice}
       onSteer={() => { void steer(); }}
       onQueue={() => { void queueNext(); }}
-      onRemoveQueued={(queuedInputId) => { void removeQueued(queuedInputId); }}
-      onEditQueued={(queuedInputId) => { void editQueued(queuedInputId); }}
-      onSteerQueued={(queuedInputId) => { void steerQueued(queuedInputId); }}
-      onResumeQueue={() => { void resumeQueue(); }}
+      onRemoveQueued={removeQueued}
+      onEditQueued={editQueued}
+      onSteerQueued={steerQueued}
+      onResumeQueue={resumeQueue}
     />
     {confirmation !== null && (
       <ConfirmDialog

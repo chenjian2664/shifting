@@ -19,7 +19,7 @@ import { AgentTaskList } from '../AgentTasksView';
 import { NO_AGENT_CAPABILITIES } from '../capabilities';
 import type { LinkedWorkspaceWorkDto, ModelSettingsDto } from '../../types';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
-import { assert, settle } from '../../fixtures/harness';
+import { assert, settle, textButton, until } from '../../fixtures/harness';
 import '../../css/base.css';
 import '../../css/home.css';
 import '../../css/settings-window.css';
@@ -92,7 +92,7 @@ export function mount() {
   host.style.cssText = 'max-width:1080px;margin:20px auto';
   document.body.append(host);
   const root = createRoot(host);
-  flushSync(() => root.render(<AgentTaskList workspaceId="repository" repository="owner/repository" tasks={[]} loading={false} error={null}
+  flushSync(() => root.render(<AgentTaskList workspaceId="repository" repository="owner/repository" tasks={[]} loading={false}
     laneId="codex" providers={[]} models={[]} selection={null} draft="" blocker={null} initialType="linked"
     onDraftChange={() => {}} onSelectProvider={() => {}} onSelectModel={() => {}} onCreate={() => {}} onOpenTask={() => {}} />));
   return { host, stops, answers, links, showSplits: () => {
@@ -150,8 +150,13 @@ export async function run() {
     setValue(edit, 'Fix the parse on main, with a pre-1970 test.');
     setValue(selects[3], 'go');
     await settle();
-    [...offer.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Not now')?.click(); await settle();
-    [...offer.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Start task')?.click(); await settle();
+    const { declineLinkedWork } = window.bridge, answered = Promise.withResolvers<void>();
+    window.bridge.declineLinkedWork = async (...args) => { await answered.promise; return declineLinkedWork(...args); };
+    textButton('Not now', offer).click(); await settle();
+    assert(textButton('Not now', offer).getAttribute('aria-busy') === 'true' && textButton('Start task', offer).disabled, 'The pressed answer waits, and the other can not be given');
+    answered.resolve();
+    await until(() => !textButton('Start task', offer).disabled, 'Both can be pressed again after the answer');
+    textButton('Start task', offer).click(); await settle();
     assert(JSON.stringify(view.answers) === JSON.stringify([['decline', 'repository', 'suggested'], ['start', 'repository', 'suggested',
       { laneId: 'codex', model: 'sol', effort: 'high', waits: false, question: 'Fix the parse on main, with a pre-1970 test.' }]]),
       `Both answers go to the link in the source workspace, Start task with the choices (${JSON.stringify(view.answers)})`);

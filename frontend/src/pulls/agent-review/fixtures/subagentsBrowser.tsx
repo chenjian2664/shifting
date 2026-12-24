@@ -19,7 +19,7 @@ import type { Bridge, PullRequestDetailDto } from '../../../types';
 import type { TaskDiscussionDto } from '../../../agents/discussions/contracts';
 import type { AgentEventEnvelope } from '../../../agents/events';
 import { agentTurn, createPreviewBridge } from '../../../agents/fixtures/previewBridge';
-import { element as fixtureElement, assert, changeInput, settle } from '../../../fixtures/harness';
+import { element as fixtureElement, assert, changeInput, settle, textButton } from '../../../fixtures/harness';
 import ReviewTaskScreen from '../../../agents/ReviewTaskScreen';
 import { runningReviewFixture } from './review';
 import '../../../css/base.css';
@@ -230,13 +230,13 @@ export async function run(local = false): Promise<string> {
     conversation.querySelector<HTMLButtonElement>('.agt-disc-pop [aria-label="Ask"]')?.click(); await settle();
     assert(opens === 1 && panel()?.textContent?.includes('Cancellation closes the writer.'), 'The saved discussion must open in the side panel');
     assert(code.hasAttribute('hidden') && input.value === 'Keep this unsent question', 'Discussing text must preserve the code surface and main draft');
-    panel()?.querySelector<HTMLButtonElement>('.agt-disc-card__reply')?.click(); await settle();
+    textButton('Reply', panel() ?? host).click(); await settle();
     const reply = panel()?.querySelector<HTMLTextAreaElement>('[aria-label="Reply"]');
     assert(reply !== null && reply !== undefined, 'A discussion must accept follow-up questions');
     changeInput(reply, 'What if it repeats?'); await settle();
     panel()?.querySelector<HTMLButtonElement>('.agt-disc-reply [aria-label="Ask"]')?.click(); await settle();
     assert(replies === 1 && panel()?.textContent?.includes('Repeated cancellation is safe.'), 'The follow-up must use the review bridge');
-    panel()?.querySelector<HTMLButtonElement>('.agt-disc-card__done')?.click(); await settle();
+    textButton('Mark done', panel() ?? host).click(); await settle();
     assert(panel()?.textContent?.includes('Reopen'), 'The discussion must resolve locally');
     host.querySelector<HTMLButtonElement>('[aria-label="Close Discussions"]')?.click(); await settle();
     assert(!code.hasAttribute('hidden'), 'Closing Discussions must restore the covered WorkBench view');
@@ -246,7 +246,7 @@ export async function run(local = false): Promise<string> {
     review.state = 'CLOSED';
     notify({ kind: 'changed', taskId: review.task.id, subscriptionId: 'review-stream', sequence: events.length, turnId: 'turn-1' });
     for (let attempt = 0; attempt < 60 && !panel()?.textContent?.includes('discussions are read-only'); attempt++) await settle();
-    assert(panel()?.textContent?.includes('discussions are read-only') && panel()?.querySelector('.agt-disc-card__reply') === null,
+    assert(panel()?.textContent?.includes('discussions are read-only') && ![...panel()?.querySelectorAll('button') ?? []].some(button => button.textContent === 'Reply'),
       'Ended reviews must retain discussions without accepting questions');
     return 'Review chips open live, completed and nested subagents; selected answers open reusable discussions';
   }
