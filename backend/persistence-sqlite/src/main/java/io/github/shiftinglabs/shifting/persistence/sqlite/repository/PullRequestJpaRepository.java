@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.persistence.sqlite.repository;
 
 import io.github.shiftinglabs.shifting.core.domain.PrActivitySummary;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestSize;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.PullRequestEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -71,6 +72,10 @@ public interface PullRequestJpaRepository
     List<PullRequestEntity> findMerged(@Param("repositoryId") long repositoryId, @Param("search") String search, @Param("number") Integer number, Pageable pageable);
 
     List<PullRequestEntity> findByMergedAtGreaterThanEqualAndMergedAtLessThanOrderByMergedAtAsc(Instant from, Instant to);
+
+    @Query("SELECT e.repo AS repo, e.number AS number, e.commentCount AS comments, e.additions AS additions, e.deletions AS deletions "
+            + "FROM PullRequestEntity e WHERE e.mergedAt >= :from")
+    List<PullRequestSize> findMergedSizes(@Param("from") Instant from);
 
     Optional<PullRequestEntity> findByHostingRepositoryIdAndNumber(long repositoryId, int number);
 

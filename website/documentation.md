@@ -522,12 +522,15 @@ own pull requests' next steps wait in **Decide** instead.
 
 ### Week, Growth and recaps
 
-- Home's **Week** tab shows **This week**, or **Last week** on a week's first
-  look: where most of your work went, then **Where the week went**, a bar for
-  each area's share of what you finished, your two newest medals with where
-  you earned them, and **Learn next** with why. **Write weekly report** drafts
-  the week's report, which opens in the Calendar's Summary, five seconds after
-  the click, with **Undo**.
+- Home's **Week** tab counts this week's work, or last week's on a week's first
+  look, in a grid: a row for each repository, with what merged, what you
+  opened, what you reviewed, your new issues and your commits. Each change
+  counts once, at the furthest it got. Choose a number or a repository to list
+  the work behind it; with nothing chosen, the list shows your own work people
+  talked about most. Under it are your two newest medals with where you earned
+  them, and **Learn next** with why. **Write weekly report** drafts the week's
+  report, which opens in the Calendar's Summary, five seconds after the click,
+  with **Undo**.
 - Finished work counts as effort from 1 to 14: its size, review rounds, days
   open, failed checks fixed, and your first merge in an area. A review counts
   once its pull request merges. Small finishes show as a line; larger ones as a
@@ -535,10 +538,14 @@ own pull requests' next steps wait in **Decide** instead.
 - Letting a waiting agent go on, by allowing what it asked or answering its
   question, counts as **Unblocked**. Your first step in an area new to you
   counts as **Learned**. Each is effort 1.
-- **Growth**, from Week, opens in Week and shows each area's
-  effort week by week. An area is Contributor at 10, Regular at 40, and Go-to
-  at 120 once three or more people asked you for reviews there in 90 days.
-  Medals mark firsts and levels, and each names the pull request, issue or
+- **Growth**, beside Week on the same card, shows up to half a year: a row for
+  each repository and a square for each week, darker the more changes merged,
+  yours and ones you reviewed. A diamond marks a week you reached a new level
+  in one of its areas. Choose a square for that week's work, or a repository
+  for your level in its areas and all its work. An area is Contributor at 10,
+  Regular at 40, and Go-to at 120 once three or more people asked you for
+  reviews there in 90 days.
+- Medals mark firsts and levels, and each names the pull request, issue or
   task that earned it. Open a medal to see every one it counts, and choose a
   row to open that item.
 - When the day's picks are done, Today says what you gained, under the aim or

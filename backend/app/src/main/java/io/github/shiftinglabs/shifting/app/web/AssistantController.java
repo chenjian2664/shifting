@@ -15,8 +15,9 @@ package io.github.shiftinglabs.shifting.app.web;
 
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
-import io.github.shiftinglabs.shifting.app.activity.GrowthView;
 import io.github.shiftinglabs.shifting.app.activity.Lately;
+import io.github.shiftinglabs.shifting.app.activity.Medals;
+import io.github.shiftinglabs.shifting.app.activity.WorkHistory;
 import io.github.shiftinglabs.shifting.app.agent.TaskFile;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantCalendar;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions;
@@ -68,15 +69,18 @@ public class AssistantController
     private final AssistantService assistant;
     private final AssistantSettings settings;
     private final Lately lately;
-    private final GrowthView growth;
+    private final WorkHistory history;
+    private final Medals medals;
     private final AssistantDecisions decisions;
 
-    public AssistantController(AssistantService assistant, AssistantSettings settings, Lately lately, GrowthView growth, AssistantDecisions decisions)
+    public AssistantController(AssistantService assistant, AssistantSettings settings, Lately lately, WorkHistory history, Medals medals,
+            AssistantDecisions decisions)
     {
         this.assistant = requireNonNull(assistant, "assistant is null");
         this.settings = requireNonNull(settings, "settings is null");
         this.lately = requireNonNull(lately, "lately is null");
-        this.growth = requireNonNull(growth, "growth is null");
+        this.history = requireNonNull(history, "history is null");
+        this.medals = requireNonNull(medals, "medals is null");
         this.decisions = requireNonNull(decisions, "decisions is null");
     }
 
@@ -120,18 +124,25 @@ public class AssistantController
         return lately.view();
     }
 
-    /** Each area's growth week by week and the medals earned, read from the kept gains. */
+    /** What the user merged and reviewed week by week, with each area's level, read from the kept gains. */
     @GetMapping("/assistant/growth")
-    public GrowthView.View growth()
+    public WorkHistory.View growth()
     {
-        return growth.view();
+        return history.view();
+    }
+
+    /** The medals earned, and which are new. */
+    @GetMapping("/assistant/medals")
+    public Medals.View medals()
+    {
+        return medals.view();
     }
 
     /** The user acknowledged the new medals, so they stop showing as new. */
     @PostMapping("/assistant/medals/seen")
-    public GrowthView.View seeMedals()
+    public Medals.View seeMedals()
     {
-        return growth.acknowledge();
+        return medals.acknowledge();
     }
 
     @GetMapping("/assistant/conversations")

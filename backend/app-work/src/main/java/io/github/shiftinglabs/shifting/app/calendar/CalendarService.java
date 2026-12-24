@@ -152,9 +152,11 @@ public class CalendarService
      * @param events what other people did on the user's own changes
      * @param recap a past day's recap, when the day has one
      * @param commits the commits GitHub credits the user with that day, in every repository
+     * @param commitsIn those commits by repository
      * @param tasksStarted the agent tasks the user started that day
      */
-    public record Day(String day, boolean old, List<Finished> finished, List<Event> events, Optional<Recap> recap, int commits, int tasksStarted)
+    public record Day(String day, boolean old, List<Finished> finished, List<Event> events, Optional<Recap> recap, int commits,
+            Map<String, Integer> commitsIn, int tasksStarted)
     {
         public Day
         {
@@ -162,6 +164,7 @@ public class CalendarService
             finished = ImmutableList.copyOf(finished);
             events = ImmutableList.copyOf(events);
             requireNonNull(recap, "recap is null");
+            commitsIn = ImmutableMap.copyOf(commitsIn);
         }
     }
 
@@ -170,12 +173,14 @@ public class CalendarService
      * @param subject what the row opens: owner/repo#number, task:id, work:id or memory:id
      * @param workspaceId the workspace a task or work item opens in, or the change's repository is watched in
      * @param author the change's author: the other person for a review, the user for their own change
+     * @param comments how much was said on the change, none for a row that is no stored change
      * @param changedLines the size of a finished change on a day older than the ledger, which keeps no additions and deletions
      * @param agent the agent that did a task, Claude or Codex
      * @param minutes how long the task's agent worked
      */
     public record Finished(String kind, String title, Optional<String> subject, Optional<String> repository, Optional<String> workspaceId, Optional<String> author,
-            Optional<Integer> additions, Optional<Integer> deletions, Optional<Integer> changedLines, Optional<String> agent, Optional<Long> minutes, Optional<Instant> at)
+            Optional<Integer> additions, Optional<Integer> deletions, int comments, Optional<Integer> changedLines, Optional<String> agent, Optional<Long> minutes,
+            Optional<Instant> at)
     {
         public Finished
         {
@@ -253,8 +258,9 @@ public class CalendarService
         List<Workspace> watched = workspaces.findAll();
         Map<String, Activity> found = new LinkedHashMap<>();
         activities.since(start).stream().filter(activity -> activity.at().isBefore(end)).forEach(activity -> found.put(activity.key(), activity));
-        Map<LocalDate, Integer> committed = new HashMap<>();
-        commits.between(first, last).forEach(count -> committed.merge(count.day(), count.commits(), Integer::sum));
+        Map<LocalDate, Map<String, Integer>> committed = new HashMap<>();
+        commits.between(first, last)
+                .forEach(count -> committed.computeIfAbsent(count.day(), ignored -> new HashMap<>()).merge(count.repository(), count.commits(), Integer::sum));
         if (!today.isBefore(first) && !today.isAfter(last)) {
             DoneActivity live = finishedToday(today);
             Map<String, String> repositories = watched.stream()
@@ -262,7 +268,8 @@ public class CalendarService
             live.items().stream().map(item -> ActivityCollector.finished(item, repositories, zone)).forEach(activity -> found.putIfAbsent(activity.key(), activity));
             // The ledger saw today's commits at its first read of the day; a live answer replaces that count, a failed read keeps it.
             if (live.complete() || !live.commits().isEmpty()) {
-                committed.put(today, live.commits().stream().filter(count -> count.day().equals(today)).mapToInt(CommitDay::commits).sum());
+                committed.put(today, live.commits().stream().filter(count -> count.day().equals(today))
+                        .collect(toImmutableMap(CommitDay::repository, CommitDay::commits, Integer::sum)));
             }
         }
         Map<LocalDate, Integer> started = new HashMap<>();
@@ -277,9 +284,10 @@ public class CalendarService
         Map<LocalDate, List<Event>> others = first.isBefore(today) ? others(viewer, start, end, zone) : ImmutableMap.of();
         ImmutableList.Builder<Day> days = ImmutableList.builder();
         for (LocalDate day = first; !day.isAfter(last); day = day.plusDays(1)) {
+            Map<String, Integer> commitsIn = committed.getOrDefault(day, ImmutableMap.of());
+            int total = commitsIn.values().stream().mapToInt(Integer::intValue).sum();
             if (!day.isAfter(oldest)) {
-                days.add(new Day(day.toString(), true, older(day, records, zone), ImmutableList.of(), Optional.empty(), committed.getOrDefault(day, 0),
-                        started.getOrDefault(day, 0)));
+                days.add(new Day(day.toString(), true, older(day, records, zone), ImmutableList.of(), Optional.empty(), total, commitsIn, started.getOrDefault(day, 0)));
                 continue;
             }
             List<Finished> finished = ledger.getOrDefault(day, ImmutableList.of()).stream()
@@ -289,7 +297,7 @@ public class CalendarService
             List<Finished> once = once(finished);
             boolean past = day.isBefore(today);
             days.add(new Day(day.toString(), false, once, past ? others.getOrDefault(day, ImmutableList.of()) : ImmutableList.of(),
-                    past ? recap(day, records, once, zone) : Optional.empty(), committed.getOrDefault(day, 0), started.getOrDefault(day, 0)));
+                    past ? recap(day, records, once, zone) : Optional.empty(), total, commitsIn, started.getOrDefault(day, 0)));
         }
         return new Range(today.toString(), days.build());
     }
@@ -330,7 +338,7 @@ public class CalendarService
         if (activity.verb() == Activity.Verb.TASK_DONE) {
             Optional<AgentTask> task = task(activity.subject());
             return Optional.of(new Finished(kind, activity.title(), subject, activity.repository(), task.flatMap(AgentTask::workspaceId), Optional.empty(), Optional.empty(),
-                    Optional.empty(), Optional.empty(),
+                    Optional.empty(), 0, Optional.empty(),
                     task.map(found -> RunningTask.agent(found.laneId())), task.map(found -> found.metrics().elapsed().toMinutes()).filter(minutes -> minutes > 0),
                     Optional.of(activity.at())));
         }
@@ -338,7 +346,8 @@ public class CalendarService
         Optional<String> author = change.map(PullRequest::author).or(() -> OWN.contains(activity.verb()) ? viewer : Optional.empty());
         Optional<PullRequest> sized = change.filter(pr -> pr.additions() + pr.deletions() > 0);
         return Optional.of(new Finished(kind, activity.title(), subject, activity.repository(), activity.repository().map(workspaceOf::get), author,
-                sized.map(PullRequest::additions), sized.map(PullRequest::deletions), Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(activity.at())));
+                sized.map(PullRequest::additions), sized.map(PullRequest::deletions), change.map(PullRequest::commentCount).orElse(0), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.of(activity.at())));
     }
 
     private Optional<AgentTask> task(String subject)
@@ -400,7 +409,7 @@ public class CalendarService
                 .filter(gain -> LocalDate.ofInstant(gain.at(), zone).equals(day) && gain.kind() != Gain.Kind.ASKED)
                 .sorted(comparing(Gain::at))
                 .map(gain -> new Finished(gain.kind() == Gain.Kind.LEARNED ? "lesson" : "finished", gain.title(), Optional.empty(), Optional.empty(), Optional.empty(),
-                        Optional.empty(), Optional.empty(), Optional.empty(), gain.facts().map(Gain.Facts::changedLines).filter(lines -> lines > 0), Optional.empty(),
+                        Optional.empty(), Optional.empty(), Optional.empty(), 0, gain.facts().map(Gain.Facts::changedLines).filter(lines -> lines > 0), Optional.empty(),
                         Optional.empty(), Optional.empty()))
                 .collect(toImmutableList());
     }

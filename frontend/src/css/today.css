@@ -86,12 +86,6 @@
   color: var(--muted-foreground);
 }
 
-.today-fact--icon {
-  justify-content: center;
-  width: 22px;
-  padding: 0;
-}
-
 .today-line {
   font-size: var(--ui-font-size);
   line-height: 18px;
@@ -477,27 +471,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .today-caught__rule { animation: none; }
-}
-
-/* The Key: each mark once, with its meaning on hover. */
-.pick-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1-5) var(--space-3-5);
-  padding: var(--space-2) var(--space-3);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.pick-key__item {
-  display: inline-flex;
-  min-height: 20px;
-  align-items: center;
-  gap: var(--space-1-5);
-  color: var(--muted-foreground);
-  font-size: var(--font-size-sm);
-  white-space: nowrap;
-  cursor: help;
 }
 
 /* "Aims and picks": a sheet from the window's bottom over a dimmed backdrop. */

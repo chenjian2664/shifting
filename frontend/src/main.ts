@@ -2293,6 +2293,7 @@ function registerIpc(): void {
   ipcMain.handle('assistant:lately', sharedRead(() => backendJson(`${backendBase()}/api/assistant/lately`, { headers: agentHeaders() })));
   ipcMain.handle('agenda:recap', sharedRead(() => backendJson(`${backendBase()}/api/agenda/recap`, { headers: agentHeaders() })));
   ipcMain.handle('assistant:growth', sharedRead(() => backendJson(`${backendBase()}/api/assistant/growth`, { headers: agentHeaders() })));
+  ipcMain.handle('assistant:medals', sharedRead(() => backendJson(`${backendBase()}/api/assistant/medals`, { headers: agentHeaders() })));
   ipcMain.handle('assistant:medals:seen', () => backendJson(`${backendBase()}/api/assistant/medals/seen`, { method: 'POST', headers: agentHeaders() }));
   ipcMain.handle('agenda:worth', (_event, worth: unknown) =>
     backendJson(`${backendBase()}/api/agenda/today/worth`, jsonInit('PUT', { worth: typeof worth === 'boolean' ? worth : null }, agentHeaders())));

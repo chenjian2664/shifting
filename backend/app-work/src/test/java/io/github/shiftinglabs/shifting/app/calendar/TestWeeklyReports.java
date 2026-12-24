@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.calendar;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.util.concurrent.MoreExecutors;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSchedule;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSettings;
@@ -222,7 +223,7 @@ class TestWeeklyReports
     {
         when(calendar.days(THURSDAY, THURSDAY)).thenReturn(new CalendarService.Range(THURSDAY.toString(), ImmutableList.of(new CalendarService.Day("2026-11-19", false,
                 ImmutableList.of(finished("merged", "Expire snapshots after the retention window", "owner/storage-plugins#415", "alex")), ImmutableList.of(), Optional.empty(),
-                14, 3))));
+                14, ImmutableMap.of("owner/storage-plugins", 14), 3))));
         // Meetings count once they began and the user didn't decline them; an offset time reads as the same instant.
         when(meetings.meetings(THURSDAY, THURSDAY, false)).thenReturn(new CalendarMeetings.Meetings(ImmutableList.of(
                 meeting("2026-11-19T09:00:00Z", "2026-11-19T10:30:00Z", false),
@@ -284,13 +285,13 @@ class TestWeeklyReports
 
     private static CalendarService.Day day(String day, CalendarService.Finished... finished)
     {
-        return new CalendarService.Day(day, false, ImmutableList.copyOf(finished), ImmutableList.of(), Optional.empty(), 0, 0);
+        return new CalendarService.Day(day, false, ImmutableList.copyOf(finished), ImmutableList.of(), Optional.empty(), 0, ImmutableMap.of(), 0);
     }
 
     private static CalendarService.Finished finished(String kind, String title, String subject, String author)
     {
         return new CalendarService.Finished(kind, title, Optional.of(subject), Optional.empty(), Optional.empty(), Optional.of(author), Optional.empty(), Optional.empty(),
-                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+                0, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     private static PullRequest pullRequest(int number, String repo, String title, String author, String updatedAt)

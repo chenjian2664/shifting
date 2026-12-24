@@ -29,11 +29,7 @@ import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
-import java.time.DayOfWeek;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -43,21 +39,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Growth over time: each area's effort over all time week by week, its level and dated milestones, and the medals those milestones make.
- * Worked out from the kept gains on each read. Medals after the last acknowledgment are new; on the first read nothing is.
+ * The medals the user's dated milestones make, worked out from the kept gains on each read. Medals after the last acknowledgment are
+ * new; on the first read nothing is.
  */
 @Service
-public class GrowthView
+public class Medals
 {
-    static final int WEEKS = 26;
-    static final int AREAS = 6;
     private static final String SEEN_KEY = "medals.seen";
     private static final Map<String, String> MEDALS = ImmutableMap.<String, String>builder()
             .put("first-gain", "first")
@@ -72,7 +65,6 @@ public class GrowthView
             .buildOrThrow();
 
     private final GainStore gains;
-    private final AreaProfiles profiles;
     private final AppSettingsStore settings;
     private final ActivityStore activities;
     private final PullRequestStore pullRequests;
@@ -82,11 +74,10 @@ public class GrowthView
     // A pull request's row id never changes once stored, so a found one is read once per process; a miss is asked again.
     private final Map<String, Long> pullRequestIds = new ConcurrentHashMap<>();
 
-    public GrowthView(GainStore gains, AreaProfiles profiles, AppSettingsStore settings, ActivityStore activities, PullRequestStore pullRequests, WorkspaceStore workspaces,
+    public Medals(GainStore gains, AppSettingsStore settings, ActivityStore activities, PullRequestStore pullRequests, WorkspaceStore workspaces,
             StoryLinks stories, Clock clock)
     {
         this.gains = requireNonNull(gains, "gains is null");
-        this.profiles = requireNonNull(profiles, "profiles is null");
         this.settings = requireNonNull(settings, "settings is null");
         this.activities = requireNonNull(activities, "activities is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
@@ -96,24 +87,11 @@ public class GrowthView
     }
 
     /**
-     * Growth as the Assistant and Home draw it.
-     *
-     * @param weeks the Monday of each week shown, oldest first, as ISO dates
-     * @param areas the areas with the most effort, the most first
      * @param medals each kind earned, the most recently earned first
      * @param seen when the user last acknowledged new medals
      * @param stories the story each item that earned a medal is told in, by its subject in lower case
      */
-    public record View(List<String> weeks, List<Area> areas, List<Medal> medals, Instant seen, Map<String, StoryLink> stories) {}
-
-    /**
-     * One area over time.
-     *
-     * @param level new, contributor, regular or go_to
-     * @param trend rising, steady, new or fading over 14 days; empty when the user has not worked there lately
-     * @param effort its effort over all time at the end of each week shown
-     */
-    public record Area(String key, String level, int mastery, Optional<String> trend, List<Integer> effort, List<AreaGrowth.Milestone> milestones) {}
+    public record View(List<Medal> medals, Instant seen, Map<String, StoryLink> stories) {}
 
     /**
      * One kind of medal.
@@ -133,28 +111,7 @@ public class GrowthView
     public View view()
     {
         List<GainRecord> records = gains.all();
-        ZoneId zone = ZoneId.systemDefault();
-        LocalDate monday = LocalDate.ofInstant(clock.instant(), zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        LocalDate first = records.stream().findFirst()
-                .map(record -> LocalDate.ofInstant(record.gain().at(), zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)))
-                .filter(day -> day.isAfter(monday.minusWeeks(WEEKS)))
-                .orElse(monday.minusWeeks(WEEKS - 1));
-        List<LocalDate> weeks = Stream.iterate(first, day -> !day.isAfter(monday), day -> day.plusWeeks(1)).collect(toImmutableList());
-        // ponytail: one pass over the gains per week shown, at most 26; a running tally if the log grows past a few thousand gains.
-        List<Map<String, Integer>> ends = weeks.stream()
-                .map(week -> week.plusWeeks(1).atStartOfDay(zone).toInstant())
-                .map(end -> Growth.grow(records.stream().filter(record -> record.gain().at().isBefore(end)).collect(toImmutableList()), end).stream()
-                        .collect(toImmutableMap(AreaGrowth::area, AreaGrowth::mastery)))
-                .collect(toImmutableList());
         List<AreaGrowth> grown = Growth.grow(records, clock.instant());
-        Map<String, String> trends = profiles.current().areas().stream()
-                .collect(toImmutableMap(AreaProfile.Area::key, area -> lower(area.trend().name()), (kept, ignored) -> kept));
-        List<Area> areas = grown.stream()
-                .filter(area -> area.mastery() > 0)
-                .limit(AREAS)
-                .map(area -> new Area(area.area(), lower(area.level().name()), area.mastery(), Optional.ofNullable(trends.get(area.area())),
-                        ends.stream().map(end -> end.getOrDefault(area.area(), 0)).collect(toImmutableList()), area.milestones()))
-                .collect(toImmutableList());
         Map<String, String> titles = titles(records, grown);
         Map<String, Optional<String>> repositories = new HashMap<>();
         records.forEach(record -> repositories.putIfAbsent(record.gain().subject(), record.gain().repository()));
@@ -169,8 +126,7 @@ public class GrowthView
                 .map(entry -> new Medal(entry.getKey(), entry.getValue().stream().sorted(Comparator.comparing(Earned::at)).collect(toImmutableList())))
                 .sorted(Comparator.comparing((Medal medal) -> medal.earned().getLast().at()).reversed())
                 .collect(toImmutableList());
-        return new View(weeks.stream().map(LocalDate::toString).collect(toImmutableList()), areas, earned, seen(),
-                stories.of(earned.stream().flatMap(medal -> medal.earned().stream()).map(Earned::subject).toList()));
+        return new View(earned, seen(), stories.of(earned.stream().flatMap(medal -> medal.earned().stream()).map(Earned::subject).toList()));
     }
 
     /**
@@ -230,10 +186,5 @@ public class GrowthView
             settings.put(SEEN_KEY, now.toString());
             return now;
         });
-    }
-
-    private static String lower(String value)
-    {
-        return value.toLowerCase(Locale.ROOT);
     }
 }

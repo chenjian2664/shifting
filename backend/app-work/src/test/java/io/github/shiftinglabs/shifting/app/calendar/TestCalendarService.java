@@ -120,11 +120,13 @@ class TestCalendarService
         assertThat(merged.author()).contains("you");
         assertThat(merged.additions()).contains(486);
         assertThat(merged.deletions()).contains(120);
+        assertThat(merged.comments()).isEqualTo(17);
         CalendarService.Finished approved = day.finished().get(1);
         assertThat(approved.author()).contains("sam");
         assertThat(approved.subject()).contains("owner/repo#40");
         CalendarService.Finished taskRow = day.finished().get(2);
         assertThat(taskRow.agent()).contains("Claude");
+        assertThat(taskRow.comments()).isZero();
         assertThat(taskRow.minutes()).contains(38L);
         assertThat(taskRow.workspaceId()).contains("ws1");
         // Days before today never ask the host again.
@@ -196,6 +198,7 @@ class TestCalendarService
         List<CalendarService.Day> days = calendar.days(yesterday, TODAY).days();
 
         assertThat(days).extracting(CalendarService.Day::commits).containsExactly(7, 4);
+        assertThat(days).extracting(CalendarService.Day::commitsIn).containsExactly(ImmutableMap.of("owner/repo", 5, "owner/lib", 2), ImmutableMap.of("owner/repo", 4));
         assertThat(days).extracting(CalendarService.Day::tasksStarted).containsExactly(2, 0);
     }
 
@@ -311,6 +314,7 @@ class TestCalendarService
         when(pr.author()).thenReturn(author);
         when(pr.additions()).thenReturn(additions);
         when(pr.deletions()).thenReturn(deletions);
+        when(pr.commentCount()).thenReturn(17);
         return pr;
     }
 

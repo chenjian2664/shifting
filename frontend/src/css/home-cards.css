@@ -295,42 +295,6 @@
 .home-updates__count { font-variant-numeric: tabular-nums; }
 .home-updates__foot { display: flex; min-width: 0; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 
-/* Week (WeekCard.tsx): one line, the areas' shares, the newest medals, then what to learn next. */
-.home-week { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-4); font-size: var(--ui-font-size); line-height: 20px; }
-.home-week__when { min-width: 0; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
-.home-week__line { margin: 0; color: var(--foreground); text-wrap: pretty; }
-.home-week__body { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-4); overflow-x: hidden; overflow-y: auto; }
-.home-week__body:empty { display: none; }
-.home-week:has(> .home-week__body:empty) .home-week__line { margin: auto; color: var(--muted-foreground); text-align: center; }
-.home-week__talk { min-height: 0; flex: 1 1 0; overflow-y: auto; }
-.home-week__section { display: flex; min-width: 0; flex: none; flex-direction: column; gap: var(--space-2-5); }
-.home-week__label { margin: 0; color: var(--action-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); line-height: 16px; }
-/* Each area's share as a bar: its name, the bar, its percent. */
-.home-week__shares { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2-5); }
-.home-week__share { display: grid; min-width: 0; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) 40px; align-items: center; gap: var(--space-3); }
-.home-week__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-week__bar { display: block; height: 8px; overflow: hidden; border-radius: var(--radius-full); background: var(--muted); }
-.home-week__bar > span { display: block; height: 100%; background: var(--foreground); }
-.home-week__percent { color: var(--muted-foreground); font-variant-numeric: tabular-nums; text-align: right; }
-/* The newest medals, a tile each with its name and where it was earned. */
-.home-week__medals { display: flex; min-width: 0; flex-wrap: wrap; gap: var(--space-2); }
-.home-week__medal { display: flex; min-width: 0; flex: 1 1 200px; align-items: center; gap: var(--space-2-5); padding: var(--space-1) 0; }
-.home-week__medal > svg, .home-week__medal > img { flex: none; }
-.home-week__medal-said { display: flex; min-width: 0; flex-direction: column; }
-.home-week__medal-name { display: flex; max-width: 100%; align-items: center; gap: var(--space-1-5); }
-.home-week__medal-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-week__medal-where { min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.home-week__new { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--warning); }
-.home-week__more { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--muted-foreground); font: inherit; cursor: pointer; }
-.home-week__more:hover { color: var(--foreground); text-decoration: underline; }
-/* What to learn next: its title, which opens it, and why. */
-.home-week__learn { display: flex; min-width: 0; gap: var(--space-2-5); }
-.home-week__learn-said { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
-.home-week__next { max-width: 100%; padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
-.home-week__next:hover { text-decoration: underline; }
-.home-week__why { color: var(--muted-foreground); overflow-wrap: anywhere; text-wrap: pretty; }
-.home-week__foot { display: flex; min-width: 0; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-
 /*
  * A card's long parts, a row each under what it says first. A row opens its part in place and the card grows: Home scrolls as one page,
  * never the card. The rows sit on one rule, so they read as the card's table of contents.

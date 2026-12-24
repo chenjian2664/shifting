@@ -20,7 +20,7 @@ import {
 } from './model';
 
 const finished = (kind: CalendarFinishedDto['kind'], title: string, extra: Partial<CalendarFinishedDto> = {}): CalendarFinishedDto => ({
-  kind, title, subject: null, repository: null, workspaceId: null, author: null, additions: null, deletions: null, changedLines: null, agent: null, minutes: null,
+  kind, title, subject: null, repository: null, workspaceId: null, author: null, additions: null, deletions: null, comments: 0, changedLines: null, agent: null, minutes: null,
   at: null, ...extra,
 });
 
@@ -54,26 +54,26 @@ describe('calendar spans and titles', () => {
 
 describe('calendar counts and the week report', () => {
   const days: CalendarDayDto[] = [
-    { day: '2026-11-16', old: false, commits: 0, tasksStarted: 0, events: [], recap: { grew: [{ area: 'owner/repo:plugin/storage', added: 12 }, { area: 'owner/repo:ci', added: 3 }], lesson: null, worth: true },
+    { day: '2026-11-16', old: false, commits: 0, commitsIn: {}, tasksStarted: 0, events: [], recap: { grew: [{ area: 'owner/repo:plugin/storage', added: 12 }, { area: 'owner/repo:ci', added: 3 }], lesson: null, worth: true },
       finished: [
         finished('merged', 'Stream large uploads', { subject: 'owner/repo#12' }),
         finished('approved', 'Add per-bucket quotas', { subject: 'owner/repo#40', author: 'sam' }),
         finished('task', 'Write a regression test', { subject: 'task:7f3c', agent: 'Claude', minutes: 38 }),
         finished('lesson', 'Size limits come before the first byte'),
       ] },
-    { day: '2026-11-17', old: false, commits: 0, tasksStarted: 0, events: [], recap: { grew: [{ area: 'owner/repo:ci', added: 20 }], lesson: null, worth: null },
+    { day: '2026-11-17', old: false, commits: 0, commitsIn: {}, tasksStarted: 0, events: [], recap: { grew: [{ area: 'owner/repo:ci', added: 20 }], lesson: null, worth: null },
       finished: [finished('reviewed', 'Cache the dependency graph', { subject: 'owner/ci-workflows#77', author: 'riley' })] },
     // A coming day's rows never count.
-    { day: '2026-11-20', old: false, commits: 0, tasksStarted: 0, events: [], recap: null, finished: [finished('merged', 'Not yet')] },
+    { day: '2026-11-20', old: false, commits: 0, commitsIn: {}, tasksStarted: 0, events: [], recap: null, finished: [finished('merged', 'Not yet')] },
   ];
 
   it('tells the week as a story from its biggest finished items, as many as a story takes', () => {
     const change = (kind: CalendarFinishedDto['kind'], number: number) => finished(kind, `Change ${number}`, { subject: `owner/repo#${number}`, additions: number, deletions: 0 });
     const busy: CalendarDayDto[] = [
-      { day: '2026-11-16', old: false, commits: 0, tasksStarted: 0, events: [], recap: null, finished: Array.from({ length: 20 }, (_, index) => change('merged', index)) },
-      { day: '2026-11-17', old: false, commits: 0, tasksStarted: 0, events: [], recap: null, finished: [...Array.from({ length: 20 }, (_, index) => change('approved', 100 + index)),
+      { day: '2026-11-16', old: false, commits: 0, commitsIn: {}, tasksStarted: 0, events: [], recap: null, finished: Array.from({ length: 20 }, (_, index) => change('merged', index)) },
+      { day: '2026-11-17', old: false, commits: 0, commitsIn: {}, tasksStarted: 0, events: [], recap: null, finished: [...Array.from({ length: 20 }, (_, index) => change('approved', 100 + index)),
         finished('lesson', 'Keep the migration small', { subject: 'memory:1' }), change('merged', 3)] },
-      { day: '2026-11-20', old: false, commits: 0, tasksStarted: 0, events: [], recap: null, finished: [change('merged', 999)] },
+      { day: '2026-11-20', old: false, commits: 0, commitsIn: {}, tasksStarted: 0, events: [], recap: null, finished: [change('merged', 999)] },
     ];
     const subjects = storySubjects(busy, '2026-11-19');
     expect(subjects).toHaveLength(30);

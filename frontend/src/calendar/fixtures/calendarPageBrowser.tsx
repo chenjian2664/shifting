@@ -231,7 +231,7 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
   const previous = window.bridge;
   const hash = window.location.hash;
   const merged = (number: number, time: string): CalendarFinishedDto => ({ kind: 'merged', title: `Merged change ${number}`, subject: `${REPO}#${number}`, repository: REPO,
-    workspaceId: WORKSPACE, author: 'you', additions: 1, deletions: 1, changedLines: null, agent: null, minutes: null, at: `${today}T${time}:00` });
+    workspaceId: WORKSPACE, author: 'you', additions: 1, deletions: 1, comments: 0, changedLines: null, agent: null, minutes: null, at: `${today}T${time}:00` });
   // Three merged within one half hour share a marker; the one at the next half hour has its own.
   const finished = [merged(1, '09:31'), merged(2, '09:40'), merged(3, '09:59'), merged(4, '10:00')];
   const opened: ZoomedReference[] = [];
@@ -241,7 +241,7 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
   const onZoom = (event: Event) => { opened.push((event as CustomEvent<ZoomedReference>).detail); };
   window.addEventListener(ZOOM_REFERENCE, onZoom);
   window.bridge = { ...previous, ...composerReads, ...CALENDAR, getWeeklyReportMarks: async () => [],
-    getCalendarDays: async () => ({ today, days: [{ day: today, old: false, finished, events: [], recap: null, commits: 0, tasksStarted: 0 }] }),
+    getCalendarDays: async () => ({ today, days: [{ day: today, old: false, finished, events: [], recap: null, commits: 0, commitsIn: {}, tasksStarted: 0 }] }),
     listCalendarConversations: async () => [{ id: 'earlier-1', title: 'Move my 2 pm', updatedAt: new Date().toISOString(), running: false, page: null }],
     listAssistantConversations: async () => [],
     getAssistantConversation: async (id: string) => {

@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestSize;
 import io.github.shiftinglabs.shifting.core.hosting.HostingCacheTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequest;
 
@@ -89,6 +90,9 @@ public interface PullRequestStore
 
     /** Every stored pull request merged at or after {@code from} and before {@code to}, oldest merge first. */
     List<PullRequest> findMergedBetween(Instant from, Instant to);
+
+    /** The size and comments of every stored pull request merged at or after {@code from}. */
+    List<PullRequestSize> findMergedSizes(Instant from);
 
     /** When failed checks were fixed while the request was open, oldest first: each pass after a failure the app saw. */
     List<Instant> findCheckRepairs(long prId);

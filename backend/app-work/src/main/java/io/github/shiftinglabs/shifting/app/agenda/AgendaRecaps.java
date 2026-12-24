@@ -36,28 +36,24 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
-import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
 import static java.util.Comparator.reverseOrder;
 import static java.util.Objects.requireNonNull;
 
 /**
- * The day's recap and the week's look-back, in plain code from today's picks and the kept gains. The recap is due at All caught up after
- * a finish, or from the user's usual end of day; the look-back on the first day of a week with a list. Neither is ever sent.
+ * The day's recap, in plain code from today's picks and the kept gains, and which week Home looks at. The recap is due at All caught up
+ * after a finish, or from the user's usual end of day; it is never sent.
  */
 @Service
 public class AgendaRecaps
@@ -66,7 +62,6 @@ public class AgendaRecaps
     static final int END_DAYS = 14;
     static final int END_MINIMUM = 5;
     private static final double END_PERCENTILE = 0.8;
-    private static final int WEEK_ROWS = 5;
 
     private final AgendaService agenda;
     private final AgendaStore days;
@@ -89,12 +84,13 @@ public class AgendaRecaps
     }
 
     /**
-     * What is due now: the day's recap, the week's look-back, both or neither; and the week so far, for a door to it.
+     * What is due now.
      *
-     * @param thisWeek this week's finished work so far, when there is any
-     * @param stories the story each finished item is told in, by its subject in lower case
+     * @param day the day's recap, once it is due
+     * @param week the week Home's Week tab shows
+     * @param stories the story each item of the day is told in, by its subject in lower case
      */
-    public record Recap(Optional<Day> day, Optional<Week> week, Optional<Week> thisWeek, Map<String, StoryLink> stories) {}
+    public record Recap(Optional<Day> day, Week week, Map<String, StoryLink> stories) {}
 
     /**
      * The day's recap.
@@ -125,30 +121,10 @@ public class AgendaRecaps
     public record Grew(String area, int before, int after, String level, boolean levelChanged) {}
 
     /**
-     * A week's finished work: last week, looked back on, or this week so far.
-     *
      * @param from the week's first working day
      * @param to the week's last working day
-     * @param areas the finished and closed work of the areas with the most effort, the most first
-     * @param milestones the levels and firsts reached that week, the newest first
-     * @param lesson the newest lesson kept in the folder of a pick open today
      */
-    public record Week(String from, String to, int shipped, int unblocked, int closed, List<WeekArea> areas, List<Milestone> milestones, Optional<Lesson> lesson) {}
-
-    /**
-     * @param finished the area's items, the hardest first
-     */
-    public record WeekArea(String area, String level, List<Line> finished) {}
-
-    /**
-     * @param kind first-gain, first-merge, contributor, regular, go-to, unblocked-10 or unblocked-50
-     */
-    public record Milestone(String kind, String area, Instant at, String subject) {}
-
-    /**
-     * @param ref the open pick it touches
-     */
-    public record Lesson(String text, Instant at, String ref) {}
+    public record Week(String from, String to) {}
 
     private record UsualEnd(LocalDate day, Optional<LocalTime> at) {}
 
@@ -164,16 +140,11 @@ public class AgendaRecaps
         ZoneId zone = ZoneId.systemDefault();
         List<GainRecord> records = gains.all();
         LocalDate monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        // The look-back is due on the first day of a week with a list; the week so far shows any day.
-        boolean lookBack = days.recent(7).stream().noneMatch(day -> day.day().isBefore(date) && !day.day().isBefore(monday));
-        Optional<Week> week = lookBack ? week(today, monday.minusWeeks(1), monday.atStartOfDay(zone).toInstant(), records, zone) : Optional.empty();
+        // The first day of a week with a list looks back on the week before, when it finished anything.
+        boolean firstList = days.recent(7).stream().noneMatch(day -> day.day().isBefore(date) && !day.day().isBefore(monday));
+        LocalDate shown = firstList && worked(records, monday.minusWeeks(1), zone) ? monday.minusWeeks(1) : monday;
         Optional<Day> day = day(today, date, records, zone);
-        Optional<Week> thisWeek = week(today, monday, clock.instant(), records, zone);
-        List<Week> weeks = Stream.concat(week.stream(), thisWeek.stream()).toList();
-        Stream<String> finished = Stream.concat(day.stream().flatMap(shown -> shown.finished().stream()),
-                weeks.stream().flatMap(shown -> shown.areas().stream()).flatMap(area -> area.finished().stream())).map(Line::subject);
-        Stream<String> reached = weeks.stream().flatMap(shown -> shown.milestones().stream()).map(Milestone::subject);
-        return new Recap(day, week, thisWeek, stories.of(Stream.concat(finished, reached).toList()));
+        return new Recap(day, week(shown), stories.of(day.stream().flatMap(due -> due.finished().stream()).map(Line::subject).toList()));
     }
 
     /** Today's finished items, the hardest first, whether or not the day's recap is due. */
@@ -226,49 +197,22 @@ public class AgendaRecaps
         return Optional.of(new Day(today.day(), days.find(date).flatMap(AgendaDay::worth), lines, grew, today.lesson()));
     }
 
-    /** The week from its Monday, up to the end given, when it finished any work. */
-    private Optional<Week> week(AgendaView today, LocalDate monday, Instant end, List<GainRecord> records, ZoneId zone)
+    /** Whether any work was finished in the week from its Monday. */
+    private static boolean worked(List<GainRecord> records, LocalDate monday, ZoneId zone)
     {
         Instant start = monday.atStartOfDay(zone).toInstant();
-        List<GainRecord> finished = Growth.withFirstMerges(records).stream()
-                .filter(record -> !record.gain().at().isBefore(start) && record.gain().at().isBefore(end))
-                .filter(record -> record.gain().kind() != Gain.Kind.LEARNED && record.gain().kind() != Gain.Kind.ASKED)
-                .collect(toImmutableList());
-        if (finished.isEmpty()) {
-            return Optional.empty();
-        }
-        Map<String, AreaGrowth> areas = Growth.grow(records, end).stream().collect(toImmutableMap(AreaGrowth::area, Function.identity()));
-        List<WeekArea> rows = finished.stream()
-                .collect(Collectors.groupingBy(GainRecord::area, LinkedHashMap::new, Collectors.mapping(record -> line(record.gain()), toImmutableList())))
-                .entrySet().stream()
-                .map(entry -> new WeekArea(entry.getKey(), lower(areas.get(entry.getKey()).level().name()),
-                        entry.getValue().stream().sorted(comparingInt(Line::effort).reversed()).collect(toImmutableList())))
-                .sorted(comparingInt((WeekArea area) -> area.finished().stream().mapToInt(Line::effort).sum()).reversed())
-                .limit(WEEK_ROWS)
-                .collect(toImmutableList());
-        List<Milestone> milestones = areas.values().stream()
-                .flatMap(area -> area.milestones().stream()
-                        .filter(milestone -> !milestone.at().isBefore(start) && milestone.at().isBefore(end))
-                        .map(milestone -> new Milestone(milestone.kind(), area.area(), milestone.at(), milestone.subject())))
-                .sorted(comparing(Milestone::at).reversed())
-                .limit(WEEK_ROWS)
-                .collect(toImmutableList());
+        Instant end = monday.plusWeeks(1).atStartOfDay(zone).toInstant();
+        return records.stream().map(GainRecord::gain).filter(gain -> gain.kind() != Gain.Kind.LEARNED && gain.kind() != Gain.Kind.ASKED)
+                .anyMatch(gain -> !gain.at().isBefore(start) && gain.at().isBefore(end));
+    }
+
+    /** The week's working days, first and last. */
+    private Week week(LocalDate monday)
+    {
         List<LocalDate> working = Stream.iterate(monday, day -> day.plusDays(1)).limit(7)
                 .filter(day -> settings.schedule().workingDay(day.getDayOfWeek()))
                 .collect(toImmutableList());
-        LocalDate from = working.isEmpty() ? monday : working.getFirst();
-        LocalDate to = working.isEmpty() ? monday.plusDays(6) : working.getLast();
-        return Optional.of(new Week(from.toString(), to.toString(), count(finished, Gain.Kind.SHIPPED), count(finished, Gain.Kind.UNBLOCKED),
-                count(finished, Gain.Kind.CLOSED), rows, milestones, lesson(today)));
-    }
-
-    /** The newest lesson kept in the folder of a pick open today, with the first such pick; a repository alone is too broad a match. */
-    private static Optional<Lesson> lesson(AgendaView today)
-    {
-        return today.items().stream()
-                .filter(item -> item.status().equals("open"))
-                .flatMap(item -> item.area().map(today.lessons()::get).map(kept -> new Lesson(kept.text(), kept.at(), item.ref())).stream())
-                .max(comparing(Lesson::at));
+        return working.isEmpty() ? new Week(monday.toString(), monday.plusDays(6).toString()) : new Week(working.getFirst().toString(), working.getLast().toString());
     }
 
     /** The 80th percentile of the last action's time over the last 14 days with any before today; worked out once a day. */
@@ -295,11 +239,6 @@ public class AgendaRecaps
     private static Map<String, Integer> mastery(List<AreaGrowth> areas)
     {
         return areas.stream().collect(toImmutableMap(AreaGrowth::area, AreaGrowth::mastery));
-    }
-
-    private static int count(List<GainRecord> records, Gain.Kind kind)
-    {
-        return (int) records.stream().filter(record -> record.gain().kind() == kind).count();
     }
 
     /** The gain log's key for a finished pick, such as "SHIPPED:owner/repo#12". */

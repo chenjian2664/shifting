@@ -1024,14 +1024,14 @@ exactly one folder the paths show, since most labels name a review state
 instead, then by a title tag.
 
 The Calendar reads any span of up to six weeks of work from stored data: the
-ledger's finished work, with the stored change's author and size and a task's
-agent and run time; for days older than the ledger, the gains and kept lessons;
-other people's reviews, comments and merges on the user's own pull requests and
-issues, from the team activity facts; a past day's recap from that day's gains,
-lesson draft and "Worth it?" answer; each day's commits, kept in `commit_day`
-from the contributions read the ledger already makes; and the agent tasks
-started. Only today also reads the finished-work summary from the host, since
-the ledger takes it once a day.
+ledger's finished work, with the stored change's author, size and comment count
+and a task's agent and run time; for days older than the ledger, the gains and
+kept lessons; other people's reviews, comments and merges on the user's own pull
+requests and issues, from the team activity facts; a past day's recap from that
+day's gains, lesson draft and "Worth it?" answer; each day's commits by
+repository, kept in `commit_day` from the contributions read the ledger already
+makes; and the agent tasks started. Only today also reads the finished-work
+summary from the host, since the ledger takes it once a day.
 
 Meetings come from every signed-in account's calendars the user keeps shown,
 which `calendar.hidden` in app settings names. Accounts are read side by side,
@@ -1139,14 +1139,16 @@ answering changes asked for is the user's own work, not a chore.
 
 Finished work earns effort from its own facts: size, review rounds, days open,
 failed checks fixed, and a first merge in an area. A fix is a pass after a
-failure that a detail refresh saw while the pull request was open, so it is
-kept with the pull request; no provider keeps that history. A permanent gain log
+failure that a detail refresh saw while the pull request was open, so it is kept
+with the pull request; no provider keeps that history. A permanent gain log
 keeps one record per finished item with its main area, so mastery, levels and
-milestones outlive the ledger. An answer that let an agent go on is an
-unblocked gain, and the first action in an area no kept gain reached before is
-a learned one; both earn 1. Growth is recomputed from that log on every
-read. Go-to also needs review requests from three people in 90 days, and each
-kept ask records whose change asked.
+milestones outlive the ledger. An answer that let an agent go on is an unblocked
+gain, and the first action in an area no kept gain reached before is a learned
+one; both earn 1. Growth is recomputed from that log on every read, and so is
+Home's history of it: the changes that merged over the last half year, the
+user's own and those they reviewed, with sizes and comment counts from the
+stored pull requests. Go-to also needs review requests from three people in 90
+days, and each kept ask records whose change asked.
 
 Once a day, after the day's hardest finish of done-card size, one model call
 drafts a lesson of at most 140 characters from that change's review discussion,

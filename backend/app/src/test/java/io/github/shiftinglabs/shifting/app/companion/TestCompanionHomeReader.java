@@ -211,7 +211,7 @@ class TestCompanionHomeReader
     void quietMac()
     {
         when(agenda.today(Optional.empty())).thenReturn(day(ImmutableList.of(), ImmutableMap.of()));
-        when(recaps.recap(any())).thenReturn(new AgendaRecaps.Recap(Optional.empty(), Optional.empty(), Optional.empty(), ImmutableMap.of()));
+        when(recaps.recap(any())).thenReturn(new AgendaRecaps.Recap(Optional.empty(), new AgendaRecaps.Week("2026-11-09", "2026-11-13"), ImmutableMap.of()));
         when(digests.digest(any())).thenAnswer(call -> new ResultDigest("notice", "GitHub", Optional.empty(), Optional.empty(), Optional.empty(), ImmutableList.of(),
                 Optional.empty(), Optional.empty()));
         when(tasks.find(TaskId.valueOf(TASK))).thenReturn(Optional.of(task()));
@@ -1144,7 +1144,7 @@ class TestCompanionHomeReader
         when(agenda.today(Optional.empty())).thenReturn(view);
         AgendaRecaps.Line shipped = new AgendaRecaps.Line("shipped", "Cache manifest lists", "owner/repo#36", 9, Optional.of(new Gain.Facts(400, 11, 3, 0)));
         when(recaps.recap(view)).thenReturn(new AgendaRecaps.Recap(Optional.of(new AgendaRecaps.Day("2026-11-10", Optional.of(true), ImmutableList.of(shipped),
-                ImmutableList.of(), Optional.empty())), Optional.empty(), Optional.empty(), ImmutableMap.of()));
+                ImmutableList.of(), Optional.empty())), new AgendaRecaps.Week("2026-11-09", "2026-11-13"), ImmutableMap.of()));
 
         Home home = reader.home();
         CompanionHomeContract.YourDay day = home.yourDay().orElseThrow();

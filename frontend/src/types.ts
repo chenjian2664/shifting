@@ -544,6 +544,8 @@ export type CalendarFinishedDto = {
   author: string | null;
   additions: number | null;
   deletions: number | null;
+  /** How much was said on the change; none for a row that is no stored change. */
+  comments: number;
   /** The size of a change on a day older than the ledger, which keeps no additions and deletions. */
   changedLines: number | null;
   /** Claude or Codex, for a task. */
@@ -573,6 +575,8 @@ export type CalendarDayDto = {
   recap: { grew: { area: string; added: number }[]; lesson: string | null; worth: boolean | null } | null;
   /** The commits GitHub credits the user with that day, in every repository. */
   commits: number;
+  /** Those commits by repository. */
+  commitsIn: Record<string, number>;
   /** The agent tasks the user started that day. */
   tasksStarted: number;
 };
@@ -2373,13 +2377,12 @@ export type LatelyAreaDto = {
   next: number;
 };
 
-/** What is due on the Assistant's All view: the day's recap, the week's look-back, both or neither. */
+/** The day's recap, once it is due, and the week Home's Week tab shows. */
 export type RecapDto = {
   day: RecapDayDto | null;
-  week: RecapWeekDto | null;
-  /** This week's finished work so far, for Home's This week door. */
-  thisWeek: RecapWeekDto | null;
-  /** The story each finished item is told in, by its subject in lower case. */
+  /** The first and last working days, as ISO dates, of the week Home's Week tab shows: last week on a week's first look. */
+  week: { from: string; to: string };
+  /** The story each item of the day is told in, by its subject in lower case. */
   stories: Record<string, StoryLinkDto>;
 };
 
@@ -2405,41 +2408,36 @@ export type RecapLineDto = {
   facts: { changedLines: number; daysOpen: number; rounds: number; repairs: number } | null;
 };
 
-export type RecapWeekDto = {
-  /** The week's first and last working days, as ISO dates. */
-  from: string;
-  to: string;
-  shipped: number;
-  unblocked: number;
-  closed: number;
-  /** The areas with the most effort, each with its items the hardest first. */
-  areas: { area: string; level: LatelyAreaDto['level']; finished: RecapLineDto[] }[];
-  /** first-gain, first-merge, contributor, regular, go-to, unblocked-10 or unblocked-50; the newest first. */
-  milestones: { kind: string; area: string; at: string; subject: string }[];
-  /** The newest kept lesson from a repository where a pick is open today; ref is that pick. */
-  lesson: { text: string; at: string; ref: string } | null;
-};
-
-/** Growth over time and the medals it made; medals earned after seen are new. */
+/** What the user merged and reviewed over up to half a year, for Growth's grid: a row per repository, a column per week. */
 export type GrowthDto = {
   /** The Monday of each week shown, oldest first. */
   weeks: string[];
-  areas: GrowthAreaDto[];
-  /** Each kind earned, the most recently earned first. */
+  /** Every area with finished work over all time, the most first: "owner/repo:plugin/storage", or the repository itself. */
+  areas: { key: string; level: LatelyAreaDto['level'] }[];
+  items: GrowthItemDto[];
+};
+
+/** One change that merged: the user's own, or one their review or merge let in. */
+export type GrowthItemDto = {
+  own: boolean;
+  at: string;
+  /** "owner/repo#12". */
+  subject: string;
+  repository: string;
+  title: string;
+  /** Whose change it was, when it was not the user's and is known. */
+  author: string | null;
+  comments: number;
+  additions: number;
+  deletions: number;
+};
+
+/** The medals earned, each kind by the most recently earned first; those after `seen` are new. */
+export type MedalsDto = {
   medals: { kind: MedalKind; earned: MedalEarnedDto[] }[];
   seen: string;
   /** The story each item that earned a medal is told in, by its subject in lower case. */
   stories: Record<string, StoryLinkDto>;
-};
-
-export type GrowthAreaDto = {
-  key: string;
-  level: LatelyAreaDto['level'];
-  mastery: number;
-  trend: LatelyAreaDto['trend'] | null;
-  /** Effort over all time at the end of each week shown. */
-  effort: number[];
-  milestones: { kind: string; at: string; subject: string }[];
 };
 
 export type MedalKind = 'first' | 'merge' | 'asked' | 'r10' | 'r50' | 'contrib' | 'regular' | 'goto' | 'story';
@@ -3582,8 +3580,9 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   getLately: () => Promise<LatelyDto>;
   getRecap: () => Promise<RecapDto>;
   getGrowth: () => Promise<GrowthDto>;
+  getMedals: () => Promise<MedalsDto>;
   /** Marks the medals so far as seen. */
-  seeMedals: () => Promise<GrowthDto>;
+  seeMedals: () => Promise<MedalsDto>;
   /** The recap's optional "Worth it?"; null takes the answer back. */
   rateDay: (worth: boolean | null) => Promise<RecapDto>;
   /** Keeps today's drafted lesson in the words given, or discards it. */

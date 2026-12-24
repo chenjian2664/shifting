@@ -27,7 +27,7 @@ const reminder = (title: string, time: string): ReminderDto => ({ id: title, tit
 describe('the day grid', () => {
   it('shares a work marker among rows of one kind in the same half hour', () => {
     const row = (kind: CalendarFinishedDto['kind'], title: string, time: string): CalendarFinishedDto => ({ kind, title, subject: null, repository: null,
-      workspaceId: null, author: null, additions: null, deletions: null, changedLines: null, agent: null, minutes: null, at: `2026-12-09T${time}:00` });
+      workspaceId: null, author: null, additions: null, deletions: null, comments: 0, changedLines: null, agent: null, minutes: null, at: `2026-12-09T${time}:00` });
     const marks = workMarkers([row('merged', 'c', '15:44'), row('merged', 'a', '15:42'), row('merged', 'early', '15:29'), row('opened', 'o', '15:43'),
       row('merged', 'b', '15:59'), row('merged', 'late', '16:00')]);
     expect(marks.map(mark => mark.rows.map(each => each.title).join(' '))).toEqual(['early', 'a c b', 'o', 'late']);

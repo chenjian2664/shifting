@@ -14,7 +14,6 @@
 package io.github.shiftinglabs.shifting.app.activity;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.app.story.StoryLinks;
 import io.github.shiftinglabs.shifting.core.domain.Activity;
@@ -43,38 +42,30 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
-class TestGrowthView
+class TestMedals
 {
     private static final ZoneId ZONE = ZoneId.systemDefault();
     private static final String STORAGE = "owner/repo:plugin/storage";
     private static final String CATALOG = "owner/repo:plugin/catalog";
 
     @Test
-    void drawsEachAreaWeekByWeekAndGroupsItsMilestonesIntoMedals()
+    void groupsEachAreasMilestonesIntoMedals()
     {
         GainStore gains = mock(GainStore.class);
         when(gains.all()).thenReturn(ImmutableList.of(
                 record(STORAGE, Gain.Kind.SHIPPED, "owner/repo#5", "2026-11-03T10:00", 8),
                 record(CATALOG, Gain.Kind.UNBLOCKED, "owner/repo#34", "2026-11-10T10:00", 3),
                 record(STORAGE, Gain.Kind.SHIPPED, "owner/repo#12", "2026-11-17T10:00", 9)));
-        AreaProfiles profiles = mock(AreaProfiles.class);
-        when(profiles.current()).thenReturn(new AreaProfile(Optional.empty(), ImmutableList.of(new AreaProfile.Area("owner/repo", Optional.of("plugin/storage"),
-                Optional.empty(), 0.6, AreaProfile.Trend.RISING, ImmutableMap.of(), ImmutableList.of())), ImmutableMap.of()));
         InMemoryAppSettingsStore settings = new InMemoryAppSettingsStore();
         Instant now = instant("2026-11-18T09:00");
-        GrowthView growth = new GrowthView(gains, profiles, settings, mock(ActivityStore.class), mock(PullRequestStore.class), mock(WorkspaceStore.class),
+        Medals medals = new Medals(gains, settings, mock(ActivityStore.class), mock(PullRequestStore.class), mock(WorkspaceStore.class),
                 mock(StoryLinks.class), Clock.fixed(now, ZONE));
 
-        GrowthView.View view = growth.view();
+        Medals.View view = medals.view();
 
-        assertThat(view.weeks()).containsExactly("2026-11-02", "2026-11-09", "2026-11-16");
-        // Storage: 8 and the first merge's 2, then 9 more this week; effort over all time never falls.
-        assertThat(view.areas()).extracting(GrowthView.Area::key, GrowthView.Area::level, GrowthView.Area::trend, GrowthView.Area::effort).containsExactly(
-                tuple(STORAGE, "contributor", Optional.of("rising"), ImmutableList.of(10, 10, 19)),
-                tuple(CATALOG, "new", Optional.empty(), ImmutableList.of(0, 3, 3)));
         // The most recently earned first; First step counts both areas.
-        assertThat(view.medals()).extracting(GrowthView.Medal::kind).containsExactly("story", "first", "merge", "contrib");
-        assertThat(view.medals().get(1).earned()).extracting(GrowthView.Earned::area).containsExactly(STORAGE, CATALOG);
+        assertThat(view.medals()).extracting(Medals.Medal::kind).containsExactly("story", "first", "merge", "contrib");
+        assertThat(view.medals().get(1).earned()).extracting(Medals.Earned::area).containsExactly(STORAGE, CATALOG);
         // The first look sets the mark, so history never pops up as new.
         assertThat(view.seen()).isEqualTo(now);
         assertThat(settings.get("medals.seen")).contains(now.toString());
@@ -100,15 +91,13 @@ class TestGrowthView
         when(workspace.monitoredRepository()).thenReturn(RepoRef.of("owner", "repo"));
         WorkspaceStore workspaces = mock(WorkspaceStore.class);
         when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace));
-        AreaProfiles profiles = mock(AreaProfiles.class);
-        when(profiles.current()).thenReturn(new AreaProfile(Optional.empty(), ImmutableList.of(), ImmutableMap.of()));
-        GrowthView growth = new GrowthView(gains, profiles, new InMemoryAppSettingsStore(), activities, pullRequests, workspaces,
+        Medals medals = new Medals(gains, new InMemoryAppSettingsStore(), activities, pullRequests, workspaces,
                 mock(StoryLinks.class), Clock.fixed(instant("2026-11-18T09:00"), ZONE));
 
-        GrowthView.Medal first = growth.view().medals().stream().filter(medal -> medal.kind().equals("first")).findFirst().orElseThrow();
+        Medals.Medal first = medals.view().medals().stream().filter(medal -> medal.kind().equals("first")).findFirst().orElseThrow();
 
         // A stored pull request opens as one, any other number as an issue of the watched repository, and a task in its repository's workspace.
-        assertThat(first.earned()).extracting(GrowthView.Earned::title, GrowthView.Earned::target).containsExactly(
+        assertThat(first.earned()).extracting(Medals.Earned::title, Medals.Earned::target).containsExactly(
                 tuple(Optional.of("Title of owner/repo#5"), Optional.of(AgendaTarget.pull(5, "owner/repo", 5, Optional.of("ws1")))),
                 tuple(Optional.of("Bound the catalog cache"), Optional.of(AgendaTarget.issue("owner/repo", 34, "ws1"))),
                 tuple(Optional.of("Title of task:7f3c"), Optional.of(AgendaTarget.of(AgendaTarget.Kind.TASK, "ws1", "7f3c"))));

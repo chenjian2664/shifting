@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrActivitySummary;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestSize;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccount;
@@ -340,6 +341,23 @@ class TestSqlitePullRequestWorkspaceScope
         assertThat(store.findMergedRepositoryPullRequests(project, "#12", 50)).extracting(PullRequest::number).containsExactly(12);
         assertThat(store.findMergedRepositoryPullRequests(project, "13", 50)).isEmpty();
         assertThat(store.findMergedRepositoryPullRequests(project, "", 1)).extracting(PullRequest::number).containsExactly(12);
+    }
+
+    @Test
+    void sizesOfMergedPullRequestsLeaveOutOlderMergesAndOpenOnes()
+    {
+        create(workspace("current", 100, RepoRef.of("owner", "project")));
+        saveRepositoryPage(ImmutableList.of(
+                merged(11L, 11, "Fix the csv reader", Instant.parse("2026-08-10T00:00:00Z")),
+                merged(12L, 12, "Retry S3 reads", Instant.parse("2026-08-12T00:00:00Z")),
+                pullRequest(13L, "owner/project", 13)));
+        long project = identities.findRepository(HostingServer.GITHUB_COM, "owner/project").orElseThrow().id();
+        PullRequest retry = store.findByHostingRepository(project, 12).orElseThrow();
+        store.updateEnrichment(retry.id(), retry.updatedAt(), Optional.empty(), 473, 58, 17, null, "unknown", null, "feature",
+                ImmutableList.of(), PullRequest.Origin.AUTHORED, Optional.empty(), Optional.empty(), ImmutableMap.of());
+
+        assertThat(store.findMergedSizes(Instant.parse("2026-08-12T00:00:00Z"))).containsExactly(new PullRequestSize("owner/project", 12, 17, 473, 58));
+        assertThat(store.findMergedSizes(Instant.parse("2026-08-13T00:00:00Z"))).isEmpty();
     }
 
     private static FetchedPullRequest merged(long remoteId, int number, String title, Instant mergedAt)

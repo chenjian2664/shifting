@@ -23,7 +23,7 @@ import type { CalendarData, Dated } from './model';
 const TODAY = '2026-11-19';
 
 const finished = (kind: CalendarFinishedDto['kind'], title: string, extra: Partial<CalendarFinishedDto> = {}): CalendarFinishedDto => ({
-  kind, title, subject: null, repository: null, workspaceId: null, author: null, additions: null, deletions: null, changedLines: null, agent: null, minutes: null,
+  kind, title, subject: null, repository: null, workspaceId: null, author: null, additions: null, deletions: null, comments: 0, changedLines: null, agent: null, minutes: null,
   at: null, ...extra,
 });
 
@@ -38,7 +38,7 @@ const LONG = 'Handle 429 responses from the registry with exponential backoff an
 
 function days(): CalendarDayDto[] {
   const list: CalendarDayDto[] = [];
-  for (let date = 16; date <= 22; date += 1) list.push({ day: `2026-11-${date}`, old: false, finished: [], events: [], recap: null, commits: 0, tasksStarted: 0 });
+  for (let date = 16; date <= 22; date += 1) list.push({ day: `2026-11-${date}`, old: false, finished: [], events: [], recap: null, commits: 0, commitsIn: {}, tasksStarted: 0 });
   list[0].finished = [
     finished('merged', LONG, { subject: 'owner/repo#2184', repository: 'owner/repo', author: 'you', additions: 1204, deletions: 388, at: '2026-11-16T11:02:00' }),
     finished('approved', 'Rename StorageBackend.put to write', { subject: 'owner/repo#2190', repository: 'owner/repo', author: 'sam', additions: 96, deletions: 96,
@@ -134,7 +134,7 @@ describe('the Calendar page', () => {
 
   it('says plainly when a day finished nothing, and what an older day still knows', () => {
     expect(day('2026-11-18', data(), { meetings: [] })).toContain('Nothing finished');
-    const old: CalendarDayDto = { day: '2026-08-06', old: true, events: [], recap: null, commits: 0, tasksStarted: 0,
+    const old: CalendarDayDto = { day: '2026-08-06', old: true, events: [], recap: null, commits: 0, commitsIn: {}, tasksStarted: 0,
       finished: [finished('finished', 'Remove the v1 upload endpoint', { changedLines: 915 }), finished('lesson', 'Ask for the failing log first')] };
     const html = day('2026-08-06', data({ days: new Map([[old.day, old]]) }), { meetings: [] });
     expect(html).toContain('Older than 90 days: only finished work with its size, and lessons, are kept.');

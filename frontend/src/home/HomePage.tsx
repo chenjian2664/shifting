@@ -14,8 +14,8 @@
 import { jiraIssueLocation } from '../jira/contracts';
 import { useEffect, useMemo, useState } from 'react';
 import HomeComposer from '../assistant/HomeComposer';
-import { useMedalMoment } from '../assistant/Growth';
-import { useGrowth } from '../assistant/useGrowth';
+import { useMedalMoment } from '../assistant/Medals';
+import { useMedals } from '../assistant/useMedals';
 import { useRecap } from '../assistant/useRecap';
 import { pullReferenceRoute, pullRoute, type AttentionItem } from './attention';
 import UpFront, { showGrowth } from './UpFront';
@@ -43,8 +43,8 @@ function HomePage({
   const viewer = useMemo(() => profile === null ? null : { login: profile.login, avatarUrl: profile.avatarUrl }, [profile]);
   const today = useTodayAgenda();
   const { recap, rate } = useRecap(today.agenda);
-  const { growth, see } = useGrowth();
-  const moment = useMedalMoment(growth, see, showGrowth);
+  const { medals, see } = useMedals();
+  const moment = useMedalMoment(medals, see, showGrowth);
   // UpFront draws its tabs into the top row, which stays put while the page scrolls.
   const [tabsSlot, setTabsSlot] = useState<HTMLDivElement | null>(null);
   // What stays at the top of a card stops right under that row, which wraps to two lines in a narrow window.

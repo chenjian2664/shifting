@@ -11,7 +11,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { MoveRight, Plus, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
 import type { LatelyAreaDto } from '../types';
 import '../css/lately.css';
 
@@ -33,13 +32,6 @@ export function growthTip(area: LatelyAreaDto): string {
   const toNext = next === null ? null : area.next > effort ? `${area.next - effort} more to ${next}` : area.level === 'regular' ? 'Go-to also needs people asking you for reviews here' : null;
   return [grew, toNext].filter(Boolean).join(', ');
 }
-
-export const TRENDS: Record<LatelyAreaDto['trend'], { icon: LucideIcon; name: string; tip: string }> = {
-  rising: { icon: TrendingUp, name: 'Rising', tip: 'Trend: more work here lately' },
-  steady: { icon: MoveRight, name: 'Steady', tip: 'Trend: about the same' },
-  new: { icon: Plus, name: 'New', tip: 'Trend: new to your work' },
-  fading: { icon: TrendingDown, name: 'Fading', tip: 'Trend: less work here lately; the row is dimmed too' },
-};
 
 /** What waits on the user, as chips under the areas; each opens where it is answered. */
 export type Thread = { kind: 'reviews' | 'running' | 'decisions'; count: number; onOpen: () => void };

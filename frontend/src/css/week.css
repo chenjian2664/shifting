@@ -1,0 +1,118 @@
+/* Week and Growth on Home (home/WeekCard.tsx, WeekGrid.tsx): one line in words, a grid by repository beside the work behind it, then medals and
+   what to learn next. */
+.home-week { container: week / inline-size; display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-4); font-size: var(--ui-font-size); line-height: 20px; }
+.home-week__when { min-width: 0; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
+.home-week__line { margin: calc(-1 * var(--space-3)) 0 0; color: var(--foreground); text-wrap: pretty; }
+.home-week__body { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-4); }
+.home-week__talk { min-height: 0; flex: 1 1 0; overflow-y: auto; }
+.home-week__section { display: flex; min-width: 0; flex: none; flex-direction: column; gap: var(--space-2); }
+.home-week__label { display: flex; min-width: 0; min-height: 20px; align-items: center; gap: var(--space-2); margin: 0; color: var(--action-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); line-height: 16px; }
+.home-week__cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-week__count { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--muted-foreground); font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
+.home-week__clear { display: grid; width: 20px; height: 20px; flex: none; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; }
+.home-week__clear:hover { background: var(--muted); color: var(--foreground); }
+.home-week__link { flex: none; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); line-height: 16px; cursor: pointer; }
+.home-week__link:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
+.home-week__link.is-rows { align-self: flex-start; }
+
+/* A grid beside its list; a list asked for more takes the whole width under the grid. */
+.home-week__split { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr); align-items: start; gap: var(--space-4) var(--space-7); }
+.home-week__split.is-long { grid-template-columns: minmax(0, 1fr); }
+.home-week__split.is-long .home-week__areas { max-width: 304px; }
+.home-week__grid { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2); }
+.home-week__side { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); }
+
+/* The shades: more work is stronger, over the card's own ground. */
+.home-week .is-h1 { --shade: color-mix(in oklab, var(--label-green) 20%, var(--card)); }
+.home-week .is-h2 { --shade: color-mix(in oklab, var(--label-green) 34%, var(--card)); }
+.home-week .is-h3 { --shade: color-mix(in oklab, var(--label-green) 48%, var(--card)); }
+.home-week .is-h4 { --shade: color-mix(in oklab, var(--label-green) 64%, var(--card)); }
+
+/* The week: a row per repository, a column per kind of work. */
+.home-week__table { width: calc(100% + var(--space-2)); margin-left: calc(-1 * var(--space-2)); border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.home-week__table :is(th, td) { height: 32px; padding: var(--space-0-5); font-weight: var(--font-weight-regular); text-align: center; font-variant-numeric: tabular-nums; }
+.home-week__table thead th { height: 20px; padding: 0 var(--space-0-5) var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.home-week__table thead svg { display: none; }
+.home-week__table .is-repo { width: 34%; padding-right: var(--space-1); padding-left: 0; text-align: left; }
+.home-week__table :is(thead, tfoot) .is-repo { padding-left: var(--space-2); }
+.home-week__table .is-quiet { color: var(--muted-foreground); }
+.home-week__table tfoot :is(th, td) { height: 28px; border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.home-week__repo { display: flex; width: 100%; height: 28px; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
+.home-week__repo:hover { background: var(--fill); }
+.home-week__repo.is-on { background: var(--accent); }
+.home-week__fresh { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.home-week__cell { display: block; width: 100%; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--shade); color: var(--foreground); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.home-week :is(.home-week__cell, .home-week__square:enabled):hover { box-shadow: inset 0 0 0 1px var(--muted-foreground); }
+.home-week :is(.home-week__cell, .home-week__square:enabled).is-on { box-shadow: inset 0 0 0 2px var(--foreground); }
+
+/* Growth: a row per repository, a square per week. */
+.home-week__weeks { display: grid; grid-template-columns: 148px repeat(var(--weeks), minmax(0, 36px)) 36px; align-items: center; gap: 3px; margin-left: calc(-1 * var(--space-2)); }
+.home-week__weeks .home-week__repo { gap: var(--space-1-5); padding-right: var(--space-1); }
+.home-week__month { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
+.home-week__total { color: var(--muted-foreground); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: right; }
+.home-week__square { display: grid; width: 100%; height: 24px; place-items: center; padding: 0; border: 0; border-radius: calc(var(--radius-sm) - 2px); background: var(--shade, color-mix(in oklab, var(--muted) 42%, var(--card))); cursor: pointer; }
+.home-week__square:disabled { cursor: default; }
+.home-week__diamond { width: 6px; height: 6px; flex: none; background: var(--foreground); transform: rotate(45deg); }
+.home-week__key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.home-week__key > span { display: inline-flex; align-items: center; gap: var(--space-1-5); }
+.home-week__ramp { display: inline-flex; gap: var(--space-0-5); }
+.home-week__ramp > i { width: 12px; height: 12px; border-radius: 3px; background: var(--shade); }
+
+/* A repository's areas with the user's level in each, over what they did there. */
+.home-week__areas { display: flex; flex-direction: column; padding-bottom: var(--space-1-5); border-bottom: 1px solid var(--border); }
+.home-week__areas > div { display: flex; min-height: 24px; align-items: center; gap: var(--space-2); }
+.home-week__areas > div > :last-child { flex: none; margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+
+/* A piece of work: on two lines beside its grid, on one where the list has the width. */
+.home-week__list { container: worklist / inline-size; display: flex; min-width: 0; flex-direction: column; }
+.home-week__list > .home-week__link { align-self: flex-start; margin: var(--space-1) 0 0 26px; }
+.home-week__work { display: grid; width: calc(100% + var(--space-4)); grid-template-columns: 16px minmax(0, 1fr); gap: 0 var(--space-2-5); margin: 0 calc(-1 * var(--space-2)); padding: var(--space-1-5) var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
+.home-week__work:hover { background: var(--fill); }
+.home-week__work > svg { margin-top: 2px; color: var(--muted-foreground); }
+.home-week__work > svg.is-merged { color: var(--merged-text); }
+.home-week__work > svg.is-open { color: var(--success-text); }
+.home-week__title { display: -webkit-box; min-width: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-wrap: pretty; }
+.home-week__meta { display: flex; min-width: 0; grid-column: 2; align-items: center; gap: var(--space-2-5); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.home-week__ref { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1-5); }
+.home-week__talked { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); font-variant-numeric: tabular-nums; }
+.home-week__size { display: inline-flex; flex: none; gap: var(--space-1); font-variant-numeric: tabular-nums; }
+.home-week__size > .is-added { color: var(--success-text); }
+.home-week__size > .is-removed { color: var(--destructive-text); }
+@container worklist (min-width: 601px) {
+  .home-week__work { grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; padding-block: var(--space-1); }
+  .home-week__work > svg { margin-top: 0; }
+  .home-week__title { display: block; text-overflow: ellipsis; white-space: nowrap; }
+  .home-week__meta { grid-column: 3; }
+}
+
+/* The newest medals beside what to learn next, under the week. */
+.home-week__tail { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--space-4) var(--space-8); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.home-week__tail:empty { display: none; }
+.home-week__medals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.home-week__medal { display: flex; min-width: 0; align-items: center; gap: var(--space-2-5); }
+.home-week__medal-said { display: flex; min-width: 0; flex-direction: column; }
+.home-week__medal-name { display: flex; max-width: 100%; align-items: center; gap: var(--space-1-5); }
+.home-week__medal-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-week__medal-where { min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.home-week__new { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--warning); }
+.home-week__learn { display: flex; min-width: 0; gap: var(--space-2-5); }
+.home-week__learn > .home-head__tile { margin-top: 2px; }
+.home-week__learn-said { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: flex-start; }
+.home-week__next { max-width: 100%; padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.home-week__next:hover { text-decoration: underline; text-underline-offset: 3px; }
+.home-week__why { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; text-wrap: pretty; }
+.home-week__foot { display: flex; min-width: 0; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+
+.home-week :is(.home-week__repo, .home-week__cell, .home-week__square, .home-week__work, .home-week__link, .home-week__clear, .home-week__next):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+@container week (max-width: 640px) {
+  .home-week__split, .home-week__tail { grid-template-columns: minmax(0, 1fr); }
+}
+/* A narrow window heads the kinds of work by their icons and drops the levels before the names. */
+@container week (max-width: 480px) {
+  .home-week__medals { grid-template-columns: minmax(0, 1fr); }
+  .home-week__table thead th:not(.is-repo) > span { display: none; }
+  .home-week__table thead svg { display: block; margin: 0 auto; }
+  .home-week__weeks { grid-template-columns: 104px repeat(var(--weeks), minmax(0, 1fr)) 28px; gap: var(--space-0-5); }
+  .home-week__weeks .level-rings { display: none; }
+}

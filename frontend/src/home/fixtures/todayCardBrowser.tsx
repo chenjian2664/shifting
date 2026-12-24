@@ -205,7 +205,7 @@ const FINISHED = {
   plan: [{ ...AIM, parts: AIM.parts.map(each => each.name === 'Sort order' ? { ...each, level: 1, reviews: 1, fresh: true } : each) },
     { ...EPIC, parts: EPIC.parts.map(each => each.name === PIECE.title ? { ...each, level: 3, done: ago(0), today: false, fresh: true } : each) }],
   recap: { day: { day: '2026-12-23', worth: null, finished: [], grew: [], lesson: { subject: 'owner/query-engine#4823', text: 'Compare sort orders column by column, not by their size.', state: 'drafted' as const } },
-    week: null, thisWeek: null, stories: {} },
+    week: { from: '2026-12-21', to: '2026-12-25' }, stories: {} },
 };
 
 async function endsWithWhatTheDayGave(): Promise<void> {

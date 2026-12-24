@@ -39,9 +39,9 @@ import { usePointTarget, type PointTarget } from '../pointTargets';
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { RunningTask } from '../../agents/runningTaskModel';
 import type { AppNotice } from '../../notices/contracts';
-import type { AgendaDto, AgendaItemDto, AgendaTargetDto, AgentHistoryPageDto, EventReadDto, AgentPendingApprovalDto, AssistantItemDto, AssistantListStyle, AssistantReceiptDto, AssistantReportDto, AssistantQuietDto, AssistantRowDto, AssistantSummaryDto, AssistantViewDto, AssistantWeekDto, Bridge, CardTalkDto, GrowthDto, LatelyDto, PullDecisionDto, PullRequestDto, PullTimelineCommentDto, RecapDayDto, RecapDto, RecapWeekDto, WaitingDto, PullTimelinePayloadDto } from '../../types';
-import { useMedalMoment } from '../Growth';
-import { useGrowth } from '../useGrowth';
+import type { AgendaDto, AgendaItemDto, AgendaTargetDto, AgentHistoryPageDto, EventReadDto, AgentPendingApprovalDto, AssistantItemDto, AssistantListStyle, AssistantReceiptDto, AssistantReportDto, AssistantQuietDto, AssistantRowDto, AssistantSummaryDto, AssistantViewDto, AssistantWeekDto, Bridge, CardTalkDto, GrowthDto, LatelyDto, MedalsDto, PullDecisionDto, PullRequestDto, PullTimelineCommentDto, RecapDto, WaitingDto, PullTimelinePayloadDto } from '../../types';
+import { useMedalMoment } from '../Medals';
+import { useMedals } from '../useMedals';
 import { forgetCached } from '../../dataCache';
 import { settingsRoute } from '../../settings/routes';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
@@ -4009,10 +4009,12 @@ function hasClippedParent(node: HTMLElement, root: HTMLElement): boolean {
   return false;
 }
 
+const LONG_REPO = 'example-organization/distributed-query-engine';
+const LONG_TITLE = 'Push down aggregations over nested columns when every partition has statistics for the projected fields';
+
 /** Work, a week and areas with names as long as real ones. */
 function realLengthViews(): { work: WorkItem[]; recap: RecapDto; lately: LatelyDto } {
-  const repo = 'example-organization/distributed-query-engine';
-  const title = 'Push down aggregations over nested columns when every partition has statistics for the projected fields';
+  const [repo, title] = [LONG_REPO, LONG_TITLE];
   const target = { kind: 'PULL' as const, repo, number: 31377, workspaceId: 'ws1', id: null, connectionId: null, cloudId: null };
   const item = (at: number): WorkItem => ({ key: `work-${at}`, source: 'pr', label: `${repo}#${31377 + at}`, title, updatedAt: '2026-10-16T07:00:00Z', target, task: null,
     prs: [{ repo, number: 31377 + at, title, state: 'open', row: null, workspaceId: 'ws1', accountId: null }], decision: null, ticket: null, startKey: null, keys: [`work-${at}`], ended: null, repos: [repo], agents: ['Development'],
@@ -4021,7 +4023,7 @@ function realLengthViews(): { work: WorkItem[]; recap: RecapDto; lately: LatelyD
     opened: 3, reviewed: 12, merged: 2, level: 'regular', before: 48, added: 12, next: 120 });
   return {
     work: [0, 1, 2, 3].map(item),
-    recap: { day: null, week: null, thisWeek: WEEK_RECAP, stories: {} },
+    recap: { day: null, week: { from: '2026-10-05', to: '2026-10-09' }, stories: {} },
     lately: { summary: 'Reviewed planner rules and statistics for nested columns, and merged two changes to how partitions are read.', cold: false, since: null,
       areas: [area('core/planner/src/main/java/com/example/planner/iterative/rule', 42), area('plugin/object-storage-connector', 31), area('lib/parquet-reader', 12)] },
   };
@@ -4033,6 +4035,7 @@ function realLengthViews(): { work: WorkItem[]; recap: RecapDto; lately: LatelyD
  * through the cards both ways.
  */
 async function keepsTheCardFrameInPlace(): Promise<void> {
+  window.bridge = { ...window.bridge, ...WEEK_READS } as Bridge;
   const view = upFrontFixture({ question: false, waiting: [QUEUE_REVIEW, QUEUE_MERGE, QUEUE_CHANGES], ...realLengthViews() });
   const frame = () => element<HTMLElement>('.upfront__body', view.host, 'The window has its frame');
   // A decision card is as tall as what it says, so only where the frame starts and how wide it is stay put.
@@ -4885,49 +4888,11 @@ async function sendsRulesToTheAssistant(): Promise<void> {
 }
 
 // Real-length titles and areas, so the cards keep their layout at the panel's width.
-const DAY_RECAP: RecapDayDto = {
-  day: '2026-10-16', worth: null,
-  lesson: { subject: 'owner/repository#31377', state: 'drafted',
-    text: 'Read snapshot ids from committed table metadata, never from the staged manifest copy, since a concurrent commit can replace it mid-read.' },
-  finished: [
-    { kind: 'shipped', title: 'Expose snapshot id in table metadata for every storage plugin that keeps manifests', subject: 'owner/repository#31377', effort: 9,
-      facts: { changedLines: 640, daysOpen: 11, rounds: 2, repairs: 1 } },
-    { kind: 'unblocked', title: 'Evict stale snapshot entries from the metadata cache', subject: 'owner/repository#31403', effort: 4,
-      facts: { changedLines: 210, daysOpen: 3, rounds: 1, repairs: 0 } },
-    { kind: 'learned', title: 'Read snapshot ids from committed metadata, not the staged copy', subject: 'memory:12', effort: 1, facts: null },
-  ],
-  grew: [
-    { area: 'owner/repository:plugin/storage-and-manifests', before: 39, after: 48, level: 'regular', levelChanged: true },
-    { area: 'owner/repository:plugin/catalog', before: 22, after: 26, level: 'contributor', levelChanged: false },
-  ],
-};
-
-const WEEK_RECAP: RecapWeekDto = {
-  from: '2026-10-05', to: '2026-10-09', shipped: 2, unblocked: 1, closed: 1,
-  areas: [
-    { area: 'owner/repository:plugin/storage-and-manifests', level: 'regular', finished: [DAY_RECAP.finished[0], DAY_RECAP.finished[1]] },
-    { area: 'owner/repository:plugin/catalog', level: 'contributor', finished: [{ kind: 'closed', title: 'Remove the legacy join planner flag', subject: 'work:w8', effort: 1,
-      facts: null }] },
-  ],
-  milestones: [{ kind: 'regular', area: 'owner/repository:plugin/storage-and-manifests', at: '2026-10-09T10:00:00Z', subject: 'owner/repository#31377' }],
-  lesson: { text: 'Read snapshot ids from committed metadata, not the staged copy', at: '2026-10-09T10:00:00Z', ref: 'pr:owner/repository#31377' },
-};
-
 /** The pull request that earned the Regular level and the story, as the backend names it and says where it opens. */
 const EARNED_BY = { title: 'Evict stale snapshot entries', target: { kind: 'PULL' as const, workspaceId: 'ws1', repo: 'owner/repository', number: 31377, id: '31377',
   connectionId: null, cloudId: null } };
 
-const GROWTH: GrowthDto = {
-  weeks: Array.from({ length: 22 }, (_, index) => new Date(Date.UTC(2026, 5, 15 + 7 * index)).toISOString().slice(0, 10)),
-  areas: [
-    { key: 'owner/repository:plugin/storage-and-manifests', level: 'regular', mastery: 48, trend: 'rising',
-      effort: [0, 0, 0, 1, 1, 2, 3, 3, 4, 5, 6, 8, 9, 12, 15, 18, 22, 25, 29, 33, 39, 48],
-      milestones: [{ kind: 'first-gain', at: '2026-07-06T10:00:00Z', subject: 'owner/repository#3' }, { kind: 'regular', at: '2026-11-13T10:00:00Z', subject: 'owner/repository#31377' }] },
-    { key: 'owner/repository:plugin/catalog', level: 'contributor', mastery: 27, trend: 'steady',
-      effort: [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 3, 4, 6, 7, 9, 11, 14, 17, 20, 22, 27], milestones: [] },
-    { key: 'owner/repository:core/planner', level: 'contributor', mastery: 18, trend: 'fading',
-      effort: [2, 3, 5, 6, 8, 10, 11, 12, 13, 14, 15, 16, 16, 17, 17, 18, 18, 18, 18, 18, 18, 18], milestones: [] },
-  ],
+const MEDALS: MedalsDto = {
   medals: [
     { kind: 'regular', earned: [{ area: 'owner/repository:plugin/storage-and-manifests', at: '2026-11-13T10:00:00Z', subject: 'owner/repository#31377', ...EARNED_BY }] },
     { kind: 'story', earned: [{ area: 'owner/repository:plugin/storage-and-manifests', at: '2026-11-13T10:00:00Z', subject: 'owner/repository#31377', ...EARNED_BY }] },
@@ -4939,19 +4904,41 @@ const GROWTH: GrowthDto = {
   stories: {},
 };
 
+/** Half a year of merged work: the user's own in one repository, reviews in both. */
+const GROWTH: GrowthDto = (() => {
+  const weeks = Array.from({ length: 22 }, (_, index) => new Date(Date.UTC(2026, 4, 11 + 7 * index)).toISOString().slice(0, 10));
+  const item = (own: boolean, repository: string, week: string, number: number): GrowthDto['items'][number] => ({ own, at: `${week}T12:00:00Z`, subject: `${repository}#${number}`, repository,
+    title: LONG_TITLE, author: own ? null : 'someone-with-a-long-name', comments: number % 7, additions: 1240, deletions: 310 });
+  return {
+    weeks,
+    areas: [{ key: 'owner/repository:plugin/storage-and-manifests', level: 'regular' }, { key: `${LONG_REPO}:core/planner/iterative/rule`, level: 'contributor' }],
+    items: weeks.flatMap((week, at) => [...Array.from({ length: at % 4 }, (_, index) => item(true, 'owner/repository', week, 100 * at + index)), item(false, LONG_REPO, week, 100 * at + 50)]),
+  };
+})();
+
+/** What the Week tab reads: a change in each state and an issue, under names as long as real ones. */
+const WEEK_READS: Partial<Bridge> = {
+  getCalendarDays: async () => ({ today: '2026-10-09', days: [{ day: '2026-10-08', old: false, events: [], recap: null, commits: 1402, commitsIn: { [LONG_REPO]: 1388, 'owner/repository': 14 }, tasksStarted: 0,
+    finished: (['merged', 'opened', 'approved'] as const).map((kind, at) => ({ kind, title: LONG_TITLE, subject: `${LONG_REPO}#${31377 + at}`, repository: LONG_REPO, workspaceId: 'ws1',
+      author: kind === 'approved' ? 'someone-with-a-long-name' : 'you', additions: 1240, deletions: 310, comments: 34, changedLines: null, agent: null, minutes: null, at: '2026-10-08T10:00:00Z' })) }] }),
+  fetchAuthoredIssues: async () => [{ repo: 'owner/repository', number: 41, title: LONG_TITLE, htmlUrl: '', labels: [], assignees: [], commentCount: 3, createdAt: '2026-10-08T12:00:00Z',
+    updatedAt: '2026-10-08T12:00:00Z' }],
+  getGrowth: async () => GROWTH, getMedals: async () => MEDALS, seeMedals: async () => MEDALS,
+};
+
 /** The moment new medals arrive, as Home draws it. */
 function MedalHome() {
-  const { growth, see } = useGrowth();
-  return <>{useMedalMoment(growth, see, () => {}).node}</>;
+  const { medals, see } = useMedals();
+  return <>{useMedalMoment(medals, see, () => {}).node}</>;
 }
 
 /** New medals open a moment that says what earned them, and Ack acknowledges them once and closes it. */
-async function showsGrowthAndLandsNewMedals(): Promise<void> {
-  let seen = GROWTH.seen;
+async function landsNewMedals(): Promise<void> {
+  let seen = MEDALS.seen;
   let acknowledged = 0;
   window.bridge = {
-    getGrowth: async () => ({ ...GROWTH, seen }),
-    seeMedals: async () => { acknowledged++; seen = new Date().toISOString(); return { ...GROWTH, seen }; },
+    getMedals: async () => ({ ...MEDALS, seen }),
+    seeMedals: async () => { acknowledged++; seen = new Date().toISOString(); return { ...MEDALS, seen }; },
   } as unknown as Bridge;
   const { root, dispose } = createFixtureRoot();
   try {
@@ -4967,25 +4954,37 @@ async function showsGrowthAndLandsNewMedals(): Promise<void> {
   finally { dispose(); }
 }
 
-/** Home's Week opens Growth in its place and Back returns to the week; a medal's pop-up opens Growth there, on that medal. */
-async function opensGrowthInsideWeek(): Promise<void> {
-  const view = mount(VIEW, 0, [], [], undefined, undefined, { getGrowth: async () => GROWTH, seeMedals: async () => GROWTH });
+/** Home's Week and Growth are one card with a switch: a number lists what it counts, and a medal's pop-up opens Growth on that medal. */
+async function switchesWeekToGrowth(): Promise<void> {
+  const view = mount(VIEW, 0, [], [], undefined, undefined, WEEK_READS);
   const home = createFixtureRoot('main');
   home.host.className = 'home-main';
   const today: TodayAgenda = { agenda: { ...AGENDA, items: [], waiting: [] }, error: null, mark: () => {}, gotIt: () => {}, start: async () => {}, hold: async () => {}, reload: () => {} };
   const tab = (name: string) => [...home.host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.startsWith(name));
+  const show = (name: string) => buttonIn(home.host.querySelector('.home-week [role="radiogroup"]'), name)?.click();
+  const side = () => home.host.querySelector('.home-week__side')?.getAttribute('aria-label') ?? null;
+  const works = () => home.host.querySelectorAll('.home-week__side .home-week__work').length;
   try {
     flushSync(() => home.root.render(<AskProvider enabled viewer={null}><div className="mw-home">
-      <UpFront notices={[]} today={today} recap={null} rate={() => {}} work={[]} />
+      <UpFront notices={[]} today={today} recap={{ day: null, week: { from: '2026-10-05', to: '2026-10-09' }, stories: {} }} rate={() => {}} work={[]} />
     </div></AskProvider>));
     await settle();
     tab('Week')?.click();
-    await until(() => buttonIn(home.host, 'Growth') !== undefined, 'Week offers Growth');
-    buttonIn(home.host, 'Growth')?.click();
-    await until(() => home.host.querySelector('.growth') !== null, 'Growth opens inside Week');
-    const back = element<HTMLButtonElement>('button[aria-label="Back to Week"]', home.host, 'Growth goes back to the week');
-    back.click();
-    await until(() => home.host.querySelector('.growth') === null && buttonIn(home.host, 'Growth') !== undefined, 'Back shows the week again');
+    await until(() => home.host.querySelectorAll('.home-week__cell').length === 4, 'Week counts one of each kind');
+    assert(side() === 'Your most talked-about work' && works() === 3, `Beside it, the user's own work: ${side()} ${works()}`);
+    const cell = element<HTMLButtonElement>('.home-week__cell[aria-label^="1 reviewed"]', home.host, 'The review is counted');
+    cell.click();
+    await until(() => cell.getAttribute('aria-pressed') === 'true' && side() === 'Reviewed in distributed-query-engine' && works() === 1, 'A number lists what it counts');
+    cell.click();
+    await until(() => side() === 'Your most talked-about work', 'Picked again, it lets go');
+    show('Growth');
+    await until(() => home.host.querySelectorAll('.home-week__square').length === 2 * GROWTH.weeks.length && home.host.querySelector('.medals') !== null, 'Growth takes the week’s place, medals under it');
+    element<HTMLButtonElement>('.home-week__repo', home.host, 'A repository leads its row').click();
+    await until(() => side() === 'repository' && works() === 3, 'A repository lists its work');
+    [...home.host.querySelectorAll<HTMLButtonElement>('.home-week__side .home-week__link')].at(-1)?.click();
+    await until(() => works() === 15, 'More of it is a click away');
+    show('Week');
+    await until(() => home.host.querySelector('.home-week__table') !== null && side() === 'Your most talked-about work', 'Week comes back with nothing picked');
     tab('Decide')?.click();
     await settle();
     showGrowth('regular');
@@ -5248,7 +5247,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['asks to sign in when the model is not ready', asksToSignInWhenTheModelIsNotReady],
     ['reports what its tasks raised', reportsWhatItsTasksRaised], ['keeps the Assistant’s reading in the card', keepsTheAssistantsReadingInTheCard],
     ['shows what a task reports while open', showsWhatATaskReportsWhileOpen],
-    ['keeps rule receipts separate from completion', keepsRuleReceiptsSeparateFromCompletion], ['sends @rules to the Assistant', sendsRulesToTheAssistant], ['opens the medal moment and acknowledges it', showsGrowthAndLandsNewMedals], ['opens Growth inside Home’s Week', opensGrowthInsideWeek], ['folds Finished into Updates', foldsFinishedIntoUpdates],
+    ['keeps rule receipts separate from completion', keepsRuleReceiptsSeparateFromCompletion], ['sends @rules to the Assistant', sendsRulesToTheAssistant], ['opens the medal moment and acknowledges it', landsNewMedals], ['switches Home’s Week to Growth and back', switchesWeekToGrowth], ['folds Finished into Updates', foldsFinishedIntoUpdates],
     ['lists updates', listsUpdates], ['sends words with a step', sendsWordsWithAStep],
     ['sends the picked answer after its Undo', sendsThePickedAnswerAfterItsUndo],
     ['goes ahead with the one answer', goesAheadWithTheOneAnswer], ['sends the user’s own words', sendsTheUsersOwnWords], ['keeps the card frame in place', keepsTheCardFrameInPlace], ['grows for an open fold', growsForAnOpenFold], ['centers the send arrow', centersTheSendArrow],
@@ -5745,7 +5744,7 @@ export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-
   document.body.style.margin = '0';
   document.body.style.background = 'var(--background)';
   if (name === 'medal') {
-    window.bridge = { ...window.bridge, getGrowth: async () => GROWTH, seeMedals: async () => GROWTH } as unknown as Bridge;
+    window.bridge = { ...window.bridge, getMedals: async () => MEDALS, seeMedals: async () => MEDALS } as unknown as Bridge;
     const { root, dispose } = createFixtureRoot();
     flushSync(() => root.render(<MedalHome />));
     preview = { dispose };

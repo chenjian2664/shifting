@@ -88,10 +88,10 @@ class TestAgendaRecaps
                 AgendaRecaps.Grew::levelChanged).containsExactly(
                 tuple(STORAGE, 8, 21, "contributor", true),
                 tuple("owner/repo", 0, 1, "new", false));
-        // The stories are looked up for the day's lines and the week's, its milestones too.
+        // The stories are looked up for the day's lines.
         ArgumentCaptor<Collection<String>> subjects = ArgumentCaptor.captor();
         verify(stories).of(subjects.capture());
-        assertThat(subjects.getValue()).contains("owner/repo#12", "owner/repo#34", "owner/repo#5");
+        assertThat(subjects.getValue()).containsExactlyInAnyOrder("owner/repo#12", "owner/repo#34", "memory:1");
         assertThat(recaps.stories()).containsExactly(Map.entry("owner/repo#12", story));
     }
 
@@ -113,44 +113,24 @@ class TestAgendaRecaps
     @Test
     void theFirstDayOfAWeekWithAListLooksBackOnTheWeekBefore()
     {
-        Lessons.Kept kept = new Lessons.Kept("Close every reader you open.", Optional.of("#12"), instant("2026-11-12T10:00"));
-        today("2026-11-16", ImmutableMap.of(STORAGE, kept), pick(40, "done", Optional.empty()), pick(41, "open", Optional.empty()), pick(42, "open", Optional.empty()));
+        today("2026-11-16", pick(41, "open", Optional.empty()));
         when(days.recent(7)).thenReturn(ImmutableList.of(day("2026-11-16"), day("2026-11-13")));
         when(days.find(any())).thenReturn(Optional.empty());
         when(gains.all()).thenReturn(ImmutableList.of(
-                record(STORAGE, Gain.Kind.SHIPPED, "owner/repo#2", "2026-11-02T10:00", 30),
-                record("owner/repo", Gain.Kind.CLOSED, "work:w8", "2026-11-10T10:00", 1),
-                record(CATALOG, Gain.Kind.UNBLOCKED, "owner/repo#34", "2026-11-11T10:00", 5),
-                record("owner/repo", Gain.Kind.LEARNED, "memory:1", "2026-11-12T10:00", 1),
-                record("owner/repo", Gain.Kind.LEARNED, "owner/repo#40", "2026-11-12T11:00", 1),
                 record(STORAGE, Gain.Kind.SHIPPED, "owner/repo#12", "2026-11-13T10:00", 9),
-                record(STORAGE, Gain.Kind.SHIPPED, "owner/repo#13", "2026-11-16T10:00", 3)));
+                record("owner/repo", Gain.Kind.LEARNED, "memory:1", "2026-11-17T08:00", 1)));
 
-        AgendaRecaps.Week week = recaps("2026-11-16T09:00").recap().week().orElseThrow();
+        assertThat(recaps("2026-11-16T09:00").recap().week()).isEqualTo(new AgendaRecaps.Week("2026-11-09", "2026-11-13"));
 
-        assertThat(week.from()).isEqualTo("2026-11-09");
-        assertThat(week.to()).isEqualTo("2026-11-13");
-        assertThat(ImmutableList.of(week.shipped(), week.unblocked(), week.closed())).containsExactly(1, 1, 1);
-        assertThat(week.areas()).extracting(AgendaRecaps.WeekArea::area, AgendaRecaps.WeekArea::level).containsExactly(
-                tuple(STORAGE, "regular"), tuple(CATALOG, "new"), tuple("owner/repo", "new"));
-        assertThat(week.milestones()).extracting(AgendaRecaps.Milestone::kind, AgendaRecaps.Milestone::area).containsExactly(
-                tuple("regular", STORAGE), tuple("story", STORAGE), tuple("first-gain", CATALOG), tuple("first-gain", "owner/repo"));
-        // The lesson kept in the open picks' folder, in its own words, names the first open pick there.
-        assertThat(week.lesson()).contains(new AgendaRecaps.Lesson("Close every reader you open.", kept.at(), "pr:owner/repo#41"));
-        // A lesson kept elsewhere in the same repository touches no open pick.
-        today("2026-11-16", ImmutableMap.of(), pick(41, "open", Optional.empty()));
-        assertThat(recaps("2026-11-16T09:00").recap().week().orElseThrow().lesson()).isEmpty();
-
-        // A later day of the same week has looked back already; the week so far holds what it finished up to now.
+        // A later day of the same week has looked back already.
         today("2026-11-17", pick(41, "open", Optional.empty()));
         when(days.recent(7)).thenReturn(ImmutableList.of(day("2026-11-17"), day("2026-11-16")));
-        AgendaRecaps.Recap later = recaps("2026-11-17T09:00").recap();
-        assertThat(later.week()).isEmpty();
-        AgendaRecaps.Week soFar = later.thisWeek().orElseThrow();
-        assertThat(ImmutableList.of(soFar.from(), soFar.to())).containsExactly("2026-11-16", "2026-11-20");
-        assertThat(soFar.areas()).flatExtracting(AgendaRecaps.WeekArea::finished).extracting(AgendaRecaps.Line::subject).containsExactly("owner/repo#13");
-        // Before anything is finished this week there is no week so far.
-        assertThat(recaps("2026-11-16T09:00").recap().thisWeek()).isEmpty();
+        assertThat(recaps("2026-11-17T09:00").recap().week()).isEqualTo(new AgendaRecaps.Week("2026-11-16", "2026-11-20"));
+
+        // A week that finished nothing, only kept a lesson, is not looked back on.
+        today("2026-11-23", pick(41, "open", Optional.empty()));
+        when(days.recent(7)).thenReturn(ImmutableList.of(day("2026-11-23")));
+        assertThat(recaps("2026-11-23T09:00").recap().week()).isEqualTo(new AgendaRecaps.Week("2026-11-23", "2026-11-27"));
     }
 
     private AgendaRecaps recaps(String at)

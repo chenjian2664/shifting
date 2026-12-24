@@ -15,7 +15,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { RECAP_SEED, useRecap } from '../assistant/useRecap';
 import { setCached } from '../dataCache';
-import type { AgendaItemDto, PlanGroupDto, RecapDayDto, RecapLineDto, RecapWeekDto } from '../types';
+import type { AgendaItemDto, PlanGroupDto, RecapDayDto, RecapLineDto } from '../types';
 import { FinishedDay, gainedToday, likelyTomorrow } from './Recaps';
 
 const pick = (number: number, status: AgendaItemDto['status'], action: AgendaItemDto['action'], reason: AgendaItemDto['reason'] = 'asked'): AgendaItemDto => ({
@@ -66,24 +66,11 @@ describe('the finished day', () => {
 });
 
 describe('the recap seed', () => {
-  const week: RecapWeekDto = {
-    from: '2026-11-09', to: '2026-11-13', shipped: 2, unblocked: 1, closed: 0,
-    areas: [
-      { area: 'owner/repo:plugin/storage', level: 'regular', finished: [line('shipped', 'owner/repo#12', 9), line('shipped', 'owner/repo#29', 4), line('unblocked', 'owner/repo#31', 3)] },
-      { area: 'owner/repo:plugin/catalog', level: 'contributor', finished: [line('shipped', 'owner/repo#22', 3)] },
-    ],
-    milestones: [
-      { kind: 'regular', area: 'owner/repo:plugin/storage', at: '2026-11-13T10:00:00Z', subject: 'owner/repo#12' },
-      { kind: 'first-gain', area: 'owner/repo:plugin/catalog', at: '2026-11-11T10:00:00Z', subject: 'owner/repo#22' },
-    ],
-    lesson: { text: 'Read snapshot ids from committed metadata, not the staged copy', at: '2026-11-13T10:00:00Z', ref: 'pr:owner/repo#41' },
-  };
-
   it('draws at once from the last recap read when Home is drawn again, before today\'s picks are read', () => {
-    const Home = () => <>{useRecap(null).recap?.thisWeek?.from ?? 'nothing yet'}</>;
+    const Home = () => <>{useRecap(null).recap?.week.from ?? 'nothing yet'}</>;
     setCached(RECAP_SEED, null);
     expect(renderToStaticMarkup(<Home />)).toBe('nothing yet');
-    setCached(RECAP_SEED, { day: null, week: null, thisWeek: week, stories: {} });
-    expect(renderToStaticMarkup(<Home />)).toBe(week.from);
+    setCached(RECAP_SEED, { day: null, week: { from: '2026-11-09', to: '2026-11-13' }, stories: {} });
+    expect(renderToStaticMarkup(<Home />)).toBe('2026-11-09');
   });
 });

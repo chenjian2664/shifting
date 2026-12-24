@@ -25,7 +25,5 @@
   border-radius: 50%;
 }
 
-.pick-key__item > svg.is-purple { color: var(--merged-text); }
-
 @keyframes lately-bar { from { width: 0; } }
 

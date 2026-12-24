@@ -13,121 +13,162 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { CalendarRange, Compass } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Medal, MEDALS } from '../assistant/Medal';
-import { useGrowth } from '../assistant/useGrowth';
-import type { AgendaTargetDto, RecapDto, RecapWeekDto } from '../types';
+import { MedalCards, MilestoneList } from '../assistant/Medals';
+import { useLately } from '../assistant/useLately';
+import { medalPlace, useMedals } from '../assistant/useMedals';
+import { isoDay } from '../recent/model';
+import { Segmented } from '../settings/primitives';
+import type { AgendaItemDto, AgendaTargetDto, MedalKind, RecapDto } from '../types';
+import '../css/week.css';
 import { CardHead } from './HomeCard';
 import { useCardAsk } from './askInCard';
 import { areaNames } from './today';
 import type { TodayAgenda } from './useTodayAgenda';
+import { useWeekWork } from './useWeekWork';
+import { GrowthTable, WeekTable, WorkList } from './WeekGrid';
+import { growthItems, growthSentence, repositories, sinceMonth, weekCommits, weekDays, weekItems, weekSentence, type WorkPick } from './workGrid';
 
-const AREAS = 5;
-/** The newest medals the card shows; the rest are in Growth. */
+/** The newest medals Week shows; Growth has them all. */
 const MEDALS_SHOWN = 2;
-/** The milestones that are levels, as the week's recap names them. */
-const LEVELS: Record<string, string> = { contributor: 'Contributor', regular: 'Regular', 'go-to': 'Go-to' };
-
-/** Each area's share of the week's finished effort, the largest first, in whole percents. */
-export function areaShares(week: Pick<RecapWeekDto, 'areas'>): { area: string; percent: number }[] {
-  const efforts = week.areas.map(each => ({ area: each.area, effort: each.finished.reduce((sum, line) => sum + line.effort, 0) }));
-  const total = efforts.reduce((sum, each) => sum + each.effort, 0);
-  return total === 0 ? [] : efforts.map(each => ({ area: each.area, percent: Math.round(each.effort * 100 / total) }))
-    .filter(each => each.percent > 0).sort((left, right) => right.percent - left.percent);
-}
-
-/** The card's line: where most of the week's work went, and a level reached there this week. */
-export function weekSentence(week: RecapWeekDto, name: (area: string) => string): string {
-  const [top, second] = areaShares(week);
-  if (top === undefined) return 'Nothing finished this week yet.';
-  const where = top.percent >= 50 || second === undefined ? `Most of your work went into ${name(top.area)}` : `Your work went into ${name(top.area)} and ${name(second.area)}`;
-  const level = week.milestones.find(each => each.area === top.area && LEVELS[each.kind] !== undefined);
-  return level === undefined ? `${where}.` : `${where}, and you are now a ${LEVELS[level.kind]} there.`;
-}
+const VIEWS: { value: 'week' | 'growth'; label: string }[] = [{ value: 'week', label: 'Week' }, { value: 'growth', label: 'Growth' }];
 
 /** The week's days as the system writes a range, such as "Oct 5 – 9". */
 const days = (from: string, to: string) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).formatRange(new Date(`${from}T12:00:00`), new Date(`${to}T12:00:00`));
 
-/** Week: where the week's work went by area, the newest medals, what to learn next, and the week's report. */
-export default function WeekCard({ today, recap, onGrowth, onOpen, onReport }: {
+/**
+ * Week and Growth: what the user did by repository, this week by kind of work and over half a year week by week, each beside the work
+ * behind its numbers. The medals, what to learn next and the week's report stand under them.
+ */
+export default function WeekCard({ today, recap, viewer, growth: opened, onGrowth, onOpen, onReport }: {
   today: TodayAgenda;
   recap: RecapDto | null;
-  onGrowth: () => void;
+  viewer: string | null;
+  /** Growth in place of the week, and the medal it is open on. */
+  growth: { medal: MedalKind | null } | null;
+  onGrowth: (growth: { medal: MedalKind | null } | null) => void;
   onOpen: (target: AgendaTargetDto) => void;
   /** Writes the report of the week starting that Monday, after its hold. */
   onReport: (week: string) => void;
 }) {
-  const { growth } = useGrowth();
   const ask = useCardAsk({ id: 'week', itemRef: 'week', visible: 'week', agents: [], about: 'this week' });
-  const week = recap?.week ?? recap?.thisWeek ?? null;
-  const shares = week === null ? [] : areaShares(week).slice(0, AREAS);
-  const name = areaNames([...shares.map(each => each.area), ...week?.milestones.map(each => each.area) ?? []]);
-  const seen = growth === null ? Infinity : Date.parse(growth.seen);
-  const medals = (growth?.medals ?? []).flatMap(({ kind, earned }) => earned.map(each => ({ kind, ...each })))
-    .sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
+  const { medals } = useMedals();
+  const cold = useLately();
+  const week = recap?.week ?? null;
+  const { from, to } = weekDays(week?.from ?? isoDay(new Date()));
+  const { days: read, issues, growth } = useWeekWork(from, to);
+  // A pick, and how often its list was asked for more, last until the other view or another pick.
+  const [chosen, setChosen] = useState<{ pick: WorkPick | null; pages: number }>({ pick: null, pages: 0 });
+  const pickNow = (pick: WorkPick | null) => setChosen({ pick, pages: 0 });
+  const show = (next: { medal: MedalKind | null } | null) => { pickNow(null); onGrowth(next); };
+  const over = opened !== null;
+  const items = over ? growth === null ? [] : growthItems(growth) : weekItems(read ?? [], issues, viewer);
+  const commits = weekCommits(over ? [] : read ?? []);
+  const name = areaNames([...new Set([...repositories(items, commits), ...growth?.items.map(item => item.repository) ?? []])]);
   const next = today.agenda?.items.find(item => item.reason === 'explore' && item.status === 'open');
+  const grid = { pick: chosen.pick, onPick: pickNow, name };
+  const empty = items.length === 0 && commits.size === 0;
+  const loading = over ? growth === null : read === null;
+  // A new user's first action trades the medals for its dated milestones, and there is no Learn next yet.
+  const since = cold?.cold === true ? cold.since : null;
   return (
     <article className={`home-week${ask.active ? ' is-asking' : ''}`} aria-label="Week">
-      <CardHead kind={{ label: 'Week', icon: CalendarRange }} meta={ask.back}
-        lead={week !== null && <span className="home-week__when">{days(week.from, week.to)}</span>} />
-      <p className="home-week__line">{week === null ? 'Nothing to show for this week yet.' : weekSentence(week, name)}</p>
+      <CardHead kind={{ label: over ? 'Growth' : 'Week', icon: CalendarRange }}
+        lead={over ? growth !== null && !empty && <span className="home-week__when">{sinceMonth(growth)}</span> : week !== null && <span className="home-week__when">{days(week.from, week.to)}</span>}
+        meta={<>{ask.back}<Segmented label="Show" value={over ? 'growth' : 'week'} options={VIEWS} onChange={view => show(view === 'growth' ? { medal: null } : null)} /></>} />
+      {!loading && (
+        <p className="home-week__line">{over ? empty || growth === null ? 'Growth starts with your first finished work: a review whose pull request merges, or your own change merging.' : growthSentence(growth)
+          : weekSentence(items, commits, name)}</p>
+      )}
       {ask.active ? <div className="home-week__talk">{ask.thread}</div> : (
         <div className="home-week__body">
-          {shares.length > 0 && (
-            <section className="home-week__section" aria-label="Where the week went">
-              <h3 className="home-week__label">Where the week went</h3>
-              <div className="home-week__shares" role="list" aria-label="Share of your finished work by area">
-                {shares.map(each => (
-                  <div key={each.area} role="listitem" className="home-week__share" title={`${each.percent}% of what you finished this week was in ${each.area}`}>
-                    <span className="home-week__name">{name(each.area)}</span>
-                    <span className="home-week__bar" aria-hidden="true"><span style={{ width: `${each.percent}%` }} /></span>
-                    <span className="home-week__percent">{each.percent}%</span>
-                  </div>
-                ))}
-              </div>
-            </section>
+          {!empty && (
+            <div className={`home-week__split${chosen.pages > 0 ? ' is-long' : ''}`}>
+              {over ? growth !== null && <GrowthTable {...grid} growth={growth} medals={medals} /> : <WeekTable {...grid} items={items} commits={commits} growth={growth} />}
+              <WorkList {...grid} key={over ? 'growth' : 'week'} items={items} growth={growth} weeks={over ? growth?.weeks : undefined} pages={chosen.pages}
+                onMore={() => setChosen(current => ({ ...current, pages: current.pages + 1 }))} onOpen={onOpen} />
+            </div>
           )}
-          {medals.length > 0 && (
-            <section className="home-week__section" aria-label="Newest medals">
-              <h3 className="home-week__label">Newest medals</h3>
-              <div className="home-week__medals" role="list" aria-label="Medals">
-                {medals.slice(0, MEDALS_SHOWN).map(each => (
-                  <div key={`${each.kind}:${each.area}:${each.at}`} role="listitem" className="home-week__medal"
-                    title={`${MEDALS[each.kind].name}: earned in ${name(each.area)} on ${new Date(each.at).toLocaleDateString()}`}>
-                    <Medal kind={each.kind} size={36} />
-                    <span className="home-week__medal-said">
-                      <span className="home-week__medal-name"><span>{MEDALS[each.kind].name}</span>
-                        {Date.parse(each.at) > seen && <span className="home-week__new" role="img" aria-label="new" />}</span>
-                      <span className="home-week__medal-where">{name(each.area)}</span>
-                    </span>
-                  </div>
-                ))}
-              </div>
-              {medals.length > MEDALS_SHOWN && (
-                <button type="button" className="home-week__more" aria-label={`Show all ${medals.length} medals`} onClick={onGrowth}>{medals.length - MEDALS_SHOWN} more</button>
-              )}
-            </section>
-          )}
-          {next !== undefined && (
-            <section className="home-week__section" aria-label="Learn next">
-              <h3 className="home-week__label">Learn next</h3>
-              <div className="home-week__learn">
-                <span className="home-head__tile" aria-hidden="true"><Compass size={16} /></span>
-                <span className="home-week__learn-said">
-                  <button type="button" className="home-week__next" title={`Open ${next.title}`} onClick={() => onOpen(next.target)}>{next.title}</button>
-                  {next.why !== '' && <span className="home-week__why">{next.why}</span>}
-                </span>
-              </div>
-            </section>
+          {over ? <>
+            {medals !== null && medals.medals.length > 0 && (since !== null ? (
+              <section className="home-week__section" aria-label="Milestones">
+                <h3 className="home-week__label">Milestones</h3>
+                <MilestoneList medals={medals} />
+              </section>
+            ) : (
+              <MedalSection count={medals.medals.reduce((sum, medal) => sum + medal.earned.length, 0)} asked={opened.medal}>
+                <MedalCards medals={medals} levels={new Map(growth?.areas.map(area => [area.key, area.level]))} opened={opened.medal} onOpen={medal => onGrowth({ medal })} />
+              </MedalSection>
+            ))}
+            {since === null && next !== undefined && <LearnNext item={next} onOpen={onOpen} />}
+          </> : (
+            <div className="home-week__tail">
+              {medals !== null && medals.medals.length > 0 && <NewestMedals medals={medals} onAll={() => show({ medal: null })} />}
+              {next !== undefined && <LearnNext item={next} onOpen={onOpen} />}
+            </div>
           )}
         </div>
       )}
       {!ask.active && ask.line}
-      {!ask.active && (
-        <footer className="home-week__foot">
-          {week !== null && <Button size="sm" type="button" onClick={() => onReport(week.from)}>Write weekly report</Button>}
-          <Button variant="ghost" size="sm" type="button" title="Every area over time, with all your medals" onClick={onGrowth}>Growth</Button>
-        </footer>
+      {!ask.active && !over && week !== null && (
+        <footer className="home-week__foot"><Button size="sm" type="button" onClick={() => onReport(from)}>Write weekly report</Button></footer>
       )}
     </article>
+  );
+}
+
+/** All the medals; one asked for by name, as a new medal's pop-up does, comes into view. */
+function MedalSection({ count, asked, children }: { count: number; asked: MedalKind | null; children: ReactNode }) {
+  const section = useRef<HTMLElement>(null);
+  const first = useRef(asked);
+  useEffect(() => { if (first.current !== null) section.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  return (
+    <section ref={section} className="home-week__section" aria-label="Medals">
+      <h3 className="home-week__label">Medals<span className="home-week__count">{count} earned</span></h3>
+      {children}
+    </section>
+  );
+}
+
+function NewestMedals({ medals, onAll }: { medals: NonNullable<ReturnType<typeof useMedals>['medals']>; onAll: () => void }) {
+  const seen = Date.parse(medals.seen);
+  const earned = medals.medals.flatMap(({ kind, earned: each }) => each.map(one => ({ kind, ...one }))).sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
+  const shown = earned.slice(0, MEDALS_SHOWN);
+  return (
+    <section className="home-week__section" aria-label="Newest medals">
+      <h3 className="home-week__label">Newest medals
+        {earned.length > MEDALS_SHOWN && <button type="button" className="home-week__link" aria-label={`Show all ${earned.length} medals`} onClick={onAll}>All {earned.length}</button>}
+      </h3>
+      <div className="home-week__medals" role="list" aria-label="Medals">
+        {shown.map(each => (
+          <div key={`${each.kind}:${each.area}:${each.at}`} role="listitem" className="home-week__medal"
+            title={`${MEDALS[each.kind].name}: earned in ${medalPlace(each.kind, each)} on ${new Date(each.at).toLocaleDateString()}`}>
+            <Medal kind={each.kind} size={36} />
+            <span className="home-week__medal-said">
+              <span className="home-week__medal-name"><span>{MEDALS[each.kind].name}</span>
+                {Date.parse(each.at) > seen && <span className="home-week__new" role="img" aria-label="new" />}</span>
+              <span className="home-week__medal-where">{medalPlace(each.kind, each)}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Today's pick from a part of the code the user has not worked in yet. */
+function LearnNext({ item, onOpen }: { item: AgendaItemDto; onOpen: (target: AgendaTargetDto) => void }) {
+  return (
+    <section className="home-week__section" aria-label="Learn next">
+      <h3 className="home-week__label">Learn next</h3>
+      <div className="home-week__learn">
+        <span className="home-head__tile" aria-hidden="true"><Compass size={16} /></span>
+        <span className="home-week__learn-said">
+          <button type="button" className="home-week__next" title={`Open ${item.title}`} onClick={() => onOpen(item.target)}>{item.title}</button>
+          {item.why !== '' && <span className="home-week__why">{item.why}</span>}
+        </span>
+      </div>
+    </section>
   );
 }

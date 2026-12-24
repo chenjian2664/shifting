@@ -31,7 +31,6 @@ import { IconButton } from '../cards/Card';
 import { RuleHistoryPanel, type RuleHistory } from '../cards/RuleSource';
 import AssistantLine, { AssistantRows, splitWeek } from '../assistant/AssistantLine';
 import { useDigests } from '../assistant/useDigests';
-import { GrowthPage } from '../assistant/Growth';
 import { APPROVAL_NOTICE, noticeLabel, toldFinish, type AppNotice } from '../notices/contracts';
 import type {
   AgendaItemDto, AgendaTargetDto, AssistantWeekDto, EventReadDto, HomeDecisionDto, MedalKind, PullDecisionDto, PullRequestDto, RecapDto, SlackCardDto, WaitingDto } from '../types';
@@ -758,7 +757,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     { id: 'decide', label: 'Decide', count: count > 0 ? String(count) : null, tip: 'What waits on you: people first, then agents, then your own pull requests' },
     { id: 'today', label: 'Today', count: picks.length > 0 ? `${handled}/${picks.length}` : null, tip: picks.length > 0 ? progressTip : 'Today’s picks' },
     { id: 'updates', label: 'Updates', count: null, tip: 'What moved on the items that involve you, newest since your last visit first' },
-    { id: 'week', label: 'Week', count: null, tip: 'This week, then your areas over 14 days' },
+    { id: 'week', label: 'Week', count: null, tip: 'What you did this week by repository, and how it grew' },
   ];
   // A card brought back leads: the one Undo took back, or one whose action failed, unless the user is asking about another.
   const undoNewest = () => {
@@ -867,9 +866,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
             setMarking(now => [...now.filter(each => heldOf(each.key) !== null), { key, items }]);
             hold(key, words, { verdict: items.length === 1 ? '1 update' : `${items.length} updates`, itemKey: '', by: 'Updates' }, run);
           }} />}
-        {tab === 'week' && growth !== null && <GrowthPage today={today} medal={growth.medal} onMedal={medal => setGrowth({ medal })} back="Back to Week" onBack={() => setGrowth(null)}
-          onShow={openTarget} />}
-        {tab === 'week' && growth === null && <WeekCard today={today} recap={recap} onGrowth={() => setGrowth({ medal: null })} onOpen={openTarget}
+        {tab === 'week' && <WeekCard today={today} recap={recap} viewer={login} growth={growth} onGrowth={setGrowth} onOpen={openTarget}
           onReport={week => hold(`${WEEK_HOLD}${week}`,
           { pending: 'Starting the report', done: 'Report started', icon: FileText, tone: 'link' }, { verdict: 'Weekly report', itemKey: week, by: 'Week' },
           async () => { await window.bridge.writeReport('week', week); })} />}

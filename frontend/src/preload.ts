@@ -670,6 +670,7 @@ const bridge: Bridge = {
   getLately: invoke('assistant:lately'),
   getRecap: invoke('agenda:recap'),
   getGrowth: invoke('assistant:growth'),
+  getMedals: invoke('assistant:medals'),
   seeMedals: invoke('assistant:medals:seen'),
   rateDay: invoke('agenda:worth'),
   keepLesson: invoke('agenda:lesson'),

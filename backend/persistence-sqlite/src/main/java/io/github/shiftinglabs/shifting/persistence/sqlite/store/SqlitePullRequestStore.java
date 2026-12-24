@@ -24,6 +24,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrViewState;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestSize;
 import io.github.shiftinglabs.shifting.core.hosting.HostingCacheTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequest;
 import io.github.shiftinglabs.shifting.core.store.PrViewStateStore;
@@ -337,6 +338,13 @@ public class SqlitePullRequestStore
         return jpaRepository.findByMergedAtGreaterThanEqualAndMergedAtLessThanOrderByMergedAtAsc(from, to).stream()
                 .map(entity -> entity.toDomain(null))
                 .collect(toImmutableList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PullRequestSize> findMergedSizes(Instant from)
+    {
+        return ImmutableList.copyOf(jpaRepository.findMergedSizes(from));
     }
 
     @Override

@@ -31,6 +31,8 @@ import { useAttentionPrs } from './useAttentionPrs';
 // The backend searches GitHub for the viewer's issues at most this often; asking sooner only rereads its answer.
 const AUTHORED_ISSUES_REFRESH_MS = 5 * 60 * 1000;
 const LOCAL_WORK_SEED = 'home:local-work';
+/** The user's open issues as last read; the Week tab counts the week's from them too. */
+export const AUTHORED_ISSUES_SEED = 'home:authored-issues';
 const NO_TICKETS: JiraIssue[] = [];
 
 // Home and the Assistant unmount often, so returning re-runs the same local reads from an empty screen. These hold the last rows purely
@@ -39,7 +41,7 @@ const SEED = {
   profile: ATTENTION_SEED.profile,
   workspaces: 'home:workspaces',
   issues: ATTENTION_SEED.issues,
-  authoredIssues: 'home:authored-issues',
+  authoredIssues: AUTHORED_ISSUES_SEED,
 };
 
 /** Local work items of the listed workspaces, ids joined by commas; read on Home's issue clock, since they change about as often. */

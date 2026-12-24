@@ -35,8 +35,9 @@ import io.github.shiftinglabs.shifting.agent.core.TaskResources;
 import io.github.shiftinglabs.shifting.agent.core.impl.FakeAgent;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewTool;
-import io.github.shiftinglabs.shifting.app.activity.GrowthView;
 import io.github.shiftinglabs.shifting.app.activity.Lately;
+import io.github.shiftinglabs.shifting.app.activity.Medals;
+import io.github.shiftinglabs.shifting.app.activity.WorkHistory;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaFixtures;
 import io.github.shiftinglabs.shifting.app.agent.TaskFile;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
@@ -414,7 +415,7 @@ class TestAssistantConversation
                 new AssistantFiles.Added(new TaskFile("crash.log", log.getBytes(StandardCharsets.UTF_8)), "crash.log", Optional.empty()),
                 new AssistantFiles.Added(new TaskFile("notes.md", "Über".getBytes(StandardCharsets.UTF_8)), "notes.md", Optional.empty()),
                 new AssistantFiles.Added(new TaskFile("report.pdf", png), "report.pdf", Optional.empty()));
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         MockMultipartHttpServletRequestBuilder request = multipart("/api/assistant/messages")
@@ -556,7 +557,7 @@ class TestAssistantConversation
                     return "Ticket";
                 })));
         beforeAnswer = turn -> turn.session().options().tools().getLast().call("{}");
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         String page = """
@@ -658,7 +659,7 @@ class TestAssistantConversation
         String third = assistant.send(C1, "third", ImmutableList.of("approval:a1"), Optional.of("task:t1"), "key-3");
         // A retry is refused rather than queued: its failed message is the conversation's last only until a waiting message is answered.
         assertThatThrownBy(() -> assistant.retry(C1)).isInstanceOf(AgentConflictException.class).hasMessage("The assistant is still answering");
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         // Sent again with its key, a message is the same message, while it waits, while its reply runs and after.
@@ -904,7 +905,7 @@ class TestAssistantConversation
                 new AssistantReceipt(AssistantReceipt.Operation.CREATE_EPIC, AssistantReceipt.Outcome.DONE, Optional.of("owner/repository#123"),
                         Optional.of(AgendaTarget.of(AgendaTarget.Kind.WORK, "ws1", "w9")), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty())));
 
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         http.perform(post("/api/assistant/drafts").contentType(MediaType.APPLICATION_JSON)
@@ -931,7 +932,7 @@ class TestAssistantConversation
                         Optional.of("owner/repository"), Optional.of(AgendaTarget.of(AgendaTarget.Kind.TASK, "ws1", draft.taskId())), Optional.empty(), Optional.empty(),
                         Optional.empty(), Optional.empty())));
 
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         http.perform(post("/api/assistant/task-drafts").contentType(MediaType.APPLICATION_JSON)
@@ -1032,7 +1033,7 @@ class TestAssistantConversation
         when(actions.postOffered(offered, "@cla-bot check please", key)).thenReturn(AssistantItem.receipt(C1, now.get(), "Commented on “Fix the cache”",
                 AssistantReceipt.done(AssistantReceipt.Operation.COMMENT, Optional.of(opens)), key));
 
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         http.perform(post("/api/assistant/comments").contentType(MediaType.APPLICATION_JSON)
@@ -1063,7 +1064,7 @@ class TestAssistantConversation
         store.add(offered);
         store.add(declined);
 
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         http.perform(post("/api/assistant/slack").contentType(MediaType.APPLICATION_JSON)
@@ -1148,7 +1149,7 @@ class TestAssistantConversation
         store.add(reminded);
         when(reminders.delete("r1")).thenReturn(true);
 
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         http.perform(post("/api/assistant/calendar").contentType(MediaType.APPLICATION_JSON)
@@ -1221,7 +1222,7 @@ class TestAssistantConversation
         store.add(declined);
         String reworded = "Rebase onto main; never merge main into a branch.";
 
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         http.perform(post("/api/assistant/preferences").contentType(MediaType.APPLICATION_JSON)
@@ -1268,7 +1269,7 @@ class TestAssistantConversation
         Workspace watched = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
         when(workspaces.findById("ws1")).thenReturn(Optional.of(watched));
 
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         // The user took one rule out on the card before saving.
@@ -1320,7 +1321,7 @@ class TestAssistantConversation
         store.add(saved);
         store.add(declined);
 
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         http.perform(post("/api/assistant/rules").contentType(MediaType.APPLICATION_JSON)
@@ -1553,7 +1554,7 @@ class TestAssistantConversation
         when(actions.reply(C1, new TaskId(UUID.fromString(STARTED_ID)), "also update the README", "reply-1")).thenAnswer(call -> AssistantItem.receipt(C1, now.get(),
                 "Sent your words to Fix the flaky test", new AssistantReceipt(AssistantReceipt.Operation.REPLY_TO_TASK, AssistantReceipt.Outcome.DONE, Optional.empty(),
                         Optional.of(STARTED), Optional.empty(), Optional.of("turn-2"), Optional.empty(), Optional.of("also update the README")), "reply-1"));
-        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(GrowthView.class),
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
                         mock(AssistantDecisions.class)))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
 
