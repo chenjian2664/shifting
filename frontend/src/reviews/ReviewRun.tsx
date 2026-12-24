@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Fragment, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, CircleMinus, Eye, EyeOff, House } from 'lucide-react';
 import { Button, Loading } from '@shifting/ui/slate';
@@ -27,6 +27,7 @@ import { useNoticeSource } from '../notices/useNoticeSource';
 import { PullRunContext, type PullRun } from '../pulls/pullRun';
 import { useViewer } from '../pulls/useViewer';
 import { say } from '../said';
+import { hashAhead, useHash } from '../useHash';
 import { PageView, ZoomAsPage } from '../Zoom';
 import '../css/reviews.css';
 import ReviewLead from './ReviewLead';
@@ -42,11 +43,6 @@ const PREPARE_AFTER_MS = 3_000;
 /** What the run asked the reviewer to read: whether that is starting, why it could not, and its task once it did. */
 type Prepared = { starting: boolean; error: string | null; taskId: string | null };
 
-const subscribeRoute = (notify: () => void) => {
-  window.addEventListener('hashchange', notify);
-  return () => window.removeEventListener('hashchange', notify);
-};
-const currentRoute = () => window.location.hash;
 const stay = () => { /* The run's page closes only by going somewhere else. */ };
 
 /**
@@ -63,7 +59,7 @@ export default function ReviewRun({ notices, prepares, column, onOpen }: {
   /** Goes to a route, with nothing left over it. */
   onOpen: (route: string) => void;
 }) {
-  const route = useSyncExternalStore(subscribeRoute, currentRoute);
+  const route = useHash();
   const today = useTodayAgenda();
   const { prs } = useAttentionPrs();
   const tasks = useRunningTasks();
@@ -88,7 +84,7 @@ export default function ReviewRun({ notices, prepares, column, onOpen }: {
   if (review !== undefined || shown.current?.key !== key) shown.current = review;
   const at = review === undefined ? -1 : entries.indexOf(review);
   const loaded = today.agenda !== null;
-  const start = loaded && route === REVIEWS ? nextReview(entries, null, waits) : undefined;
+  const start = loaded && route === REVIEWS && !hashAhead() ? nextReview(entries, null, waits) : undefined;
   const starting = start === undefined ? null : start === null ? REVIEWS_DONE : reviewRoute(start);
   // The run's own route is its first review that waits; it leaves no entry of its own for Back to land on.
   useEffect(() => { if (starting !== null) window.location.replace(starting); }, [starting]);

@@ -190,12 +190,14 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
 
   useEffect(() => {
     if (!workspaceIsUpdating(workspace)) return;
+    // An answer that comes once another workspace is open would put this one back in its place.
+    let current = true;
     const timer = window.setTimeout(() => {
       void window.bridge.getWorkspace(workspace.id)
-        .then(onWorkspaceChanged)
+        .then(next => { if (current) onWorkspaceChanged(next); })
         .catch(() => {});
     }, 1500);
-    return () => window.clearTimeout(timer);
+    return () => { current = false; window.clearTimeout(timer); };
   }, [workspace, onWorkspaceChanged]);
 
   // Work an Epic's Work tab starts, from Home or from a layer over any page; one waiting since before this page opened starts now.

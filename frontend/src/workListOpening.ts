@@ -36,7 +36,8 @@ export function taskPageRoute(target: ZoomedReference): string | null {
  */
 export function openFromWorkList(target: ZoomedReference): void {
   const route = taskPageRoute(target);
-  if (route !== null && 'workspaceId' in target && workspaceLocationFromRoute(window.location.hash)?.workspaceId === target.workspaceId) window.location.hash = route;
+  const { hash } = window.location;
+  if (route !== null && route !== hash && 'workspaceId' in target && workspaceLocationFromRoute(hash)?.workspaceId === target.workspaceId) window.location.hash = route;
   else openInPlace(target, true);
 }
 

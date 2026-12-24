@@ -163,6 +163,8 @@ export function useScreenHistory({ page, cards, web, tabs, show }: Screen & { ta
       if (navigationType === 'push') {
         const { web: front, place: from } = latest.current;
         steps.current.set(key, { page: null, cards: [], web: front, hash, from, top: from });
+        // The route's own event follows, late where the page it names is still being read.
+        going.current = hash === route.current ? null : { key, over: latest.current };
       }
       if (navigationType === 'replace') {
         const step = steps.current.get(key);

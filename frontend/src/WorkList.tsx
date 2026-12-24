@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { WorkNav, type WorkInput, type WorkItemData, type WorkStatusValue, type WorkTask } from '@shifting/ui/slate';
 import { useDeleteTask } from './agents/DeleteTasksDialog';
@@ -25,6 +25,7 @@ import { focusMenu, useFocusRows } from './recent/FocusList';
 import { matchesFilter, pullKey, shownAbove, taskIdOf, type FocusRow } from './recent/focus';
 import { removeFromList, useRemovedRows } from './recent/removedRows';
 import { archiveTask, markTaskGone } from './recent/taskFacts';
+import { settingsRoute } from './settings/routes';
 import type { PullRequestDto, RecentItemType, RecentRowDto, WorkspaceDto } from './types';
 import { hostOf, linkItems, RenameField, RowMenu, storedPullUrl, type RowMenuItem } from './WorkRowMenu';
 import { useRepositoryAvatar } from './RepoAvatar';
@@ -115,7 +116,8 @@ type Row = { label: string; open: () => void; menu: RowMenuItem[] };
  * repository or attention. A pinned task or pull request takes its tasks out of Working, and Focus leaves out what shows above it.
  */
 export function WorkList({ workspace, shown = null, onOpenRecent }: {
-  workspace: WorkspaceDto | null; /** What is on screen, as App keys it; its row is marked. */ shown?: string | null; onOpenRecent: (row: RecentRowDto) => void;
+  workspace: WorkspaceDto | null; /** What is on screen, as App keys it; its row is marked. */ shown?: string | null;
+  /** Opens a row of Focus; answers false, or a promise of it, for a ticket whose Jira is not connected. */ onOpenRecent: (row: RecentRowDto) => unknown;
 }) {
   const [filter, setFilter] = useState('');
   const [mode, setMode] = useState<Mode>(() => { const value = readView(MODE_KEY); return value === 'repo' || value === 'attention' ? value : 'sections'; });
@@ -124,7 +126,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   // Whose menu is open and what it hangs from; its choices are read fresh each render, so they follow the task.
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [renaming, setRenaming] = useState<{ task: RunningTask; anchor: HTMLElement } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReactNode>(null);
   const [pulls, setPulls] = useState<ReadonlyMap<string, PullRequestDto | null>>(new Map());
   const onRead = useCallback((id: string, pr: PullRequestDto | null) => setPulls(current => current.get(id) === pr ? current : new Map(current).set(id, pr)), []);
   const [avatars, setAvatars] = useState<ReadonlyMap<string, string | null>>(new Map());
@@ -312,7 +314,9 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     const title = linked.find(each => each.pullRequestTitle)?.pullRequestTitle ?? row.title;
     rows.set(id, {
       label: title,
-      open: () => onOpenRecent(row),
+      open: () => act(async () => {
+        if (await onOpenRecent(row) === false) setError(<>Jira is not connected. <a href={settingsRoute('jira')}>Open its settings</a></>);
+      }),
       menu: focusMenu(item, (each, workspaceId) => act(() => archiveTask(each, workspaceId)), deletion.request),
     });
     const others = extra.map((link): WorkTask => {
@@ -357,7 +361,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
     <WorkNav ready={tasksRead && focus !== null} items={[...pinned, ...working, ...focused]} sections={SECTIONS} mode={mode} density={density} filter={filter} onFilterChange={setFilter}
       folded={folded} onFold={fold} menuOf={menu?.id} hold={menu !== null || renaming !== null ? true : performance.now() - pickedAt.current < PICKED_MS ? false : undefined}
       onModeChange={next => { setMode(next); saveView(MODE_KEY, next); }} onDensityChange={next => { setDensity(next); saveView(DENSITY_KEY, next); }}
-      onSelect={item => rows.get(item.id)?.open()} onSelectTask={task => rows.get(task.id ?? '')?.open()}
+      onSelect={item => { setError(null); rows.get(item.id)?.open(); }} onSelectTask={task => { setError(null); rows.get(task.id ?? '')?.open(); }}
       onMore={(item, event) => {
         const row = event.currentTarget.parentElement?.firstElementChild;
         if (row instanceof HTMLElement) openMenu(item.id, row, event.currentTarget, true);

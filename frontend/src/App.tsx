@@ -13,6 +13,7 @@
  */
 import { Activity, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { watchHands, watchSoft } from '@shifting/ui/soft';
 import AppSidebar, { WindowBar, type AppPage } from './AppSidebar';
 import AssistantPage from './assistant/AssistantPage';
@@ -27,6 +28,8 @@ import Toast from './Toast';
 import { slideWorkList } from './slideWorkList';
 import { readWorkListWidth, WorkListEdge } from './WorkListEdge';
 import ChatsPage, { useOpenChat } from './chat/ChatsPage';
+import { sameJson } from './dataCache';
+import { errorMessage } from './errorMessage';
 import { useChat } from './chat/chatStore';
 import { takeFirstChat } from './chat/firstChat';
 import { CHAT_ROUTE } from './chat/model';
@@ -81,6 +84,7 @@ import { noteOpened, taskIdOf } from './recent/focus';
 import { useUsedLast, type UsedThing } from './lastUsed';
 import { keepPage, layerKey, useScreenHistory, type Screen } from './screenHistory';
 import UsedLast from './UsedLast';
+import { hashAhead, keepHash, shownHash } from './useHash';
 import { isStored, type GoMatch, type PageMatch } from './search/everything';
 import { useKept } from './settings/saves';
 import SettingsWindow from './settings/SettingsWindow';
@@ -103,7 +107,7 @@ import WorkspaceBar from './workspaces/WorkspaceBar';
 import WorkspaceItemLayer from './workspaces/WorkspaceItemLayer';
 import { KeptPage, LayerCovered, LEAVE_PAGE, PageView, ZoomAsPage } from './Zoom';
 import { ZoomLayers } from './ZoomLayers';
-import { OPEN_AS_PAGE, openFromWorkList, type PageTarget } from './workListOpening';
+import { OPEN_AS_PAGE, openFromWorkList, taskPageRoute, type PageTarget } from './workListOpening';
 import { readPageOpening } from './pageOpening';
 import { AGENDA_CHANGED } from './home/useTodayAgenda';
 import type { AppNotice, NoticeSnapshot } from './notices/contracts';
@@ -185,6 +189,8 @@ function AppContent() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [settingsWorkspaceId, setSettingsWorkspaceId] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceDto | null>(null);
+  /** The workspace the page is about while there is none to show: it is still read, or could not be. */
+  const [unread, setUnread] = useState<{ id: string; error: string | null } | null>(null);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('home');
   const [relatedWorkspaceId, setRelatedWorkspaceId] = useState<string | null>(null);
   const [jiraConnections, setJiraConnections] = useState<JiraConnection[]>([]);
@@ -287,6 +293,54 @@ function AppContent() {
     return window.bridge.hideInAppBrowser();
   }, [tabGroup]);
   const backToApp = useCallback(() => browserAction(hidePage()), [browserAction, hidePage]);
+  const workspaceRef = useRef(workspace);
+  /** The one the page is about, there or not. */
+  const placeWorkspace = useRef<string | null>(null);
+  // Those opened before show at once, and are read again behind the page.
+  const knownWorkspaces = useRef(new Map<string, WorkspaceDto>());
+  const updateWorkspace = useCallback((next: WorkspaceDto | null) => {
+    workspaceRef.current = next;
+    placeWorkspace.current = next?.id ?? null;
+    setWorkspace(next);
+    setUnread(null);
+    if (next === null) return;
+    knownWorkspaces.current.set(next.id, next);
+    rememberWorkspace(next.id);
+  }, []);
+  const readWorkspace = useCallback((id: string) => window.bridge.getWorkspace(id).then(next => {
+    knownWorkspaces.current.set(id, next);
+    if (placeWorkspace.current === id && !sameJson(workspaceRef.current, next)) updateWorkspace(next);
+  }, (failure: unknown) => {
+    knownWorkspaces.current.delete(id);
+    // One that shows stays, with what is typed in it.
+    if (placeWorkspace.current === id && workspaceRef.current === null) setUnread({ id, error: errorMessage(failure) });
+  }), [updateWorkspace]);
+  /** The row of what was asked for and is not there yet, which is marked already. What comes late gives way to what was asked for after it. */
+  const [ahead, setAhead] = useState<string | null>(null);
+  const asked = useRef(0);
+  const askFor = useCallback((row: string | null) => { setAhead(row); return ++asked.current; }, []);
+  // The address changes before the page it names can show. Until its workspace is read, for 300 ms at most, the page on screen stays: whatever follows
+  // the address hears of it late, and of the last one only. This hears of it first because it listens before the history below and every page.
+  useEffect(() => {
+    let changes = 0;
+    const hold = (event: Event) => {
+      if (!event.isTrusted) return;
+      const change = ++changes, { hash } = window.location, id = workspaceLocationFromRoute(hash)?.workspaceId;
+      const shows = id === undefined || id === workspaceRef.current?.id || knownWorkspaces.current.has(id);
+      const asking = askFor(shows ? null : screenRef(undefined, hash, null));
+      keepHash(shows ? null : hashAhead() ? shownHash() : new URL((event as HashChangeEvent).oldURL).hash);
+      if (shows) return;
+      event.stopImmediatePropagation();
+      void Promise.race([readWorkspace(id), new Promise(resolve => window.setTimeout(resolve, 300))]).then(() => {
+        if (change !== changes) return;
+        if (asking === asked.current) setAhead(null);
+        keepHash(null);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+    };
+    window.addEventListener('hashchange', hold);
+    return () => { changes++; keepHash(null); window.removeEventListener('hashchange', hold); };
+  }, [askFor, readWorkspace]);
   /** Issues, pull requests and Jira tickets shown over the page, the one opened last on top. */
   const [layers, setLayers] = useState<ZoomedReference[]>([]);
   // What opened as the page beside the work list, over the route's page; navigating leaves it as it leaves layers.
@@ -339,18 +393,12 @@ function AppContent() {
   const [pillsActive, setPillsActive] = useState(false);
   // Where a run of reviews draws its list: the left column, while it shows.
   const [runColumn, setRunColumn] = useState<HTMLElement | null>(null);
-  const workspaceRef = useRef(workspace);
   const [windowState, setWindowState] = useState<WindowState>({ fullScreen: false, focused: true });
   const shell = useRef<HTMLDivElement>(null);
 
-  const updateWorkspace = useCallback((next: WorkspaceDto | null) => {
-    workspaceRef.current = next;
-    setWorkspace(next);
-    if (next !== null) rememberWorkspace(next.id);
-  }, []);
-
   const replaceCurrentRoute = useCallback((hash: string) => {
-    if (window.location.hash === hash) return;
+    // A page that is about to go has no say in the address any more.
+    if (hashAhead() || window.location.hash === hash) return;
     window.history.replaceState(window.history.state, '', hash);
   }, []);
 
@@ -359,13 +407,18 @@ function AppContent() {
     else if (window.location.hash !== hash) window.location.hash = hash;
   }, [replaceCurrentRoute]);
 
-  // Opening the page already under a layer fires no hashchange, so what covers it closes here.
+  // What covers the page closes as the new one shows. Opening the one already under it fires no hashchange, so then it closes here.
   const openPage = useCallback((hash: string) => {
+    if (window.location.hash !== hash) {
+      window.location.hash = hash;
+      return;
+    }
+    // Asked for twice, it is on its way.
+    if (hashAhead()) return;
     setLayers([]);
     setPageLayer(null);
     setTaskSwitcher(null);
-    navigateTo(hash, 'push');
-  }, [navigateTo]);
+  }, []);
 
   useEffect(() => {
     const hash = window.location.hash || takeFirstChat() || '#/home';
@@ -530,12 +583,13 @@ function AppContent() {
       return;
     }
     backToApp();
-    setLayers([]);
-    setPageLayer(null);
     setPaletteOpen(false);
-    if (target.artifact) openArtifact(target.workspaceId, target.taskId);
-    else if (target.reviewId !== null) navigateTo(workspaceReviewTaskRoute(target.workspaceId, target.reviewId), 'push');
-  }), [backToApp, navigateTo]);
+    if (target.artifact) {
+      openPage(workspaceRoute(target.workspaceId, 'artifacts'));
+      openArtifact(target.workspaceId, target.taskId);
+    }
+    else if (target.reviewId !== null) openPage(workspaceReviewTaskRoute(target.workspaceId, target.reviewId));
+  }), [backToApp, openPage]);
 
   useEffect(() => {
     if (status !== 'ready') return;
@@ -561,11 +615,13 @@ function AppContent() {
       // A page beside the app stays; what opens shows on the app's side.
       if (!besideNow.current) backToApp();
       setPaletteOpen(false);
+      askFor(null);
     };
-    const showPage = (target: PageTarget | null) => {
+    const showPage = (target: PageTarget) => {
       uncover();
       setLayers([]);
-      setPageLayer(target);
+      // The address's own page has it already, under whatever closes here.
+      setPageLayer(taskPageRoute(target) === window.location.hash ? null : target);
     };
     const open = (event: Event) => {
       const target = (event as CustomEvent<ZoomedReference>).detail;
@@ -576,11 +632,7 @@ function AppContent() {
         showPage(asks ? target : pageLayer);
         return;
       }
-      if (target.kind === 'task' && window.location.hash === workspaceAgentTaskRoute(target.workspaceId, target.taskId)) {
-        showPage(null);
-        return;
-      }
-      if (!pageNow.current || readPageOpening() === 'fullscreen') {
+      if (!pageNow.current || readPageOpening() === 'fullscreen' || taskPageRoute(target) === window.location.hash) {
         showPage(target);
         return;
       }
@@ -598,11 +650,10 @@ function AppContent() {
       window.removeEventListener(ZOOM_REFERENCE, open);
       window.removeEventListener(OPEN_AS_PAGE, openAsPage);
     };
-  }, [backToApp, pageLayer]);
+  }, [askFor, backToApp, pageLayer]);
 
   useEffect(() => {
     if (status !== 'ready') return;
-    let request = 0;
     const leaveWorkspace = () => {
       updateWorkspace(null);
       setInitialWorkspacePrNumber(null);
@@ -619,14 +670,14 @@ function AppContent() {
       const workspaceLocation = workspaceLocationFromRoute(window.location.hash);
       setRelatedWorkspaceId(workspaceLocation?.relatedWorkspaceId ?? null);
       if (!workspaceLocation) {
-        request++;
         leaveWorkspace();
-        const pullRequest = pullRequestFromRoute(window.location.hash);
+        const pullRequest = pullRequestFromRoute(window.location.hash), next = pullRequest ? 'pulls' : pageFromRoute(window.location.hash);
         setInitialPr(pullRequest ?? undefined);
-        setPage(pullRequest ? 'pulls' : pageFromRoute(window.location.hash));
+        setPage(next);
+        // There one can be unwatched or deleted.
+        if (next === 'workspaces') knownWorkspaces.current.clear();
         return;
       }
-      const current = ++request;
       setPage('workspaces');
       setInitialPr(undefined);
       setWorkspaceTab(workspaceLocation.tab ?? 'home');
@@ -636,19 +687,13 @@ function AppContent() {
       setInitialAgentTaskId(workspaceLocation.agentTaskId);
       setInitialAgentReviewId(workspaceLocation.reviewId ?? null);
       setInitialCherryPickId(workspaceLocation.cherryPickId ?? null);
-      if (workspaceRef.current?.id === workspaceLocation.workspaceId) return;
-      updateWorkspace(null);
-      void window.bridge.getWorkspace(workspaceLocation.workspaceId)
-        .then(summary => {
-          if (request === current) updateWorkspace(summary);
-        })
-        .catch(() => {
-          if (request === current) {
-            leaveWorkspace();
-            setWorkspaceTab('home');
-            replaceCurrentRoute('#/workspaces');
-          }
-        });
+      const { workspaceId } = workspaceLocation;
+      if (workspaceRef.current?.id === workspaceId) return;
+      const known = knownWorkspaces.current.get(workspaceId) ?? null;
+      updateWorkspace(known);
+      placeWorkspace.current = workspaceId;
+      if (known === null) setUnread({ id: workspaceId, error: null });
+      void readWorkspace(workspaceId);
     };
     const applyHistoryRoute = () => {
       setTaskSwitcher(null);
@@ -656,11 +701,8 @@ function AppContent() {
     };
     applyRoute();
     window.addEventListener('hashchange', applyHistoryRoute);
-    return () => {
-      request++;
-      window.removeEventListener('hashchange', applyHistoryRoute);
-    };
-  }, [replaceCurrentRoute, status, updateWorkspace]);
+    return () => window.removeEventListener('hashchange', applyHistoryRoute);
+  }, [readWorkspace, status, updateWorkspace]);
 
   useEffect(() => {
     if (status !== 'ready') return;
@@ -733,27 +775,38 @@ function AppContent() {
     if (current) navigateTo(workspaceIssueRoute(current.id, number), mode);
   }, [navigateTo]);
 
+  /** Whether there is somewhere to open it: not a ticket of a Jira that is not connected and that has no web address either. */
   const openRecentItem = async (item: Pick<RecentRowDto, 'type' | 'itemKey' | 'workspaceId' | 'htmlUrl' | 'repo' | 'number'>, textId: string | null,
-    fromWorkList = false) => {
+    fromWorkList = false): Promise<boolean> => {
     setPaletteOpen(false);
-    const connections = item.type === 'JIRA' ? await window.bridge.listJiraConnections().catch((): JiraConnection[] => []) : [];
-    const target = recentItemTarget(item, connections);
-    if (target === null) {
-      if (item.type === 'JIRA' && item.htmlUrl) await window.bridge.openInAppBrowser(item.htmlUrl);
-      return;
+    let target = recentItemTarget(item, jiraConnections);
+    if (target === null && item.type === 'JIRA') {
+      // Connected a moment ago, perhaps.
+      const asking = askFor(item.itemKey);
+      const connections = await window.bridge.listJiraConnections().finally(() => { if (asking === asked.current) setAhead(null); });
+      if (asking !== asked.current) return true;
+      target = recentItemTarget(item, connections);
+      if (target === null) {
+        if (item.htmlUrl) browserAction(window.bridge.openInAppBrowser(item.htmlUrl));
+        return Boolean(item.htmlUrl);
+      }
     }
+    if (target === null) return true;
     const taskId = fromWorkList ? taskIdOf(item) : undefined;
     if (taskId !== undefined && item.workspaceId !== null) openFromWorkList({ kind: 'task', workspaceId: item.workspaceId, taskId });
-    else if (typeof target === 'string') window.location.hash = target;
+    else if (typeof target === 'string') openPage(target);
     else if (fromWorkList) openFromWorkList(target);
     else zoomReference(target);
     if (item.type === 'PULL_REQUEST') scrollToWrittenText(textId);
+    return true;
   };
+  /** Outside the work list, which says it itself, one line says why nothing opened. */
+  const orSay = (opening: Promise<boolean>) => void opening.then(opened => { if (!opened) say('Jira is not connected'); }, (failure: unknown) => say(errorMessage(failure)));
   // Whatever opens from ⌘K or a list joins the work list's Focus at once; a row already there keeps its place.
-  const openRecentRow = (row: RecentRowDto, fromWorkList = false) => {
+  const openRecentRow = (row: RecentRowDto, fromWorkList = false): Promise<boolean> => {
     const now = new Date().toISOString();
     noteOpened(isStored(row) ? { ...row, reasonLabel: 'Opened', touchedAt: now, actedAt: now } : row);
-    void openRecentItem(row, row.textId, fromWorkList);
+    return openRecentItem(row, row.textId, fromWorkList);
   };
   const openFoundPage = (item: PageMatch | GoMatch) => {
     setPaletteOpen(false);
@@ -764,7 +817,7 @@ function AppContent() {
   const openRecentWordHit = (hit: RecentWordHitDto) => {
     noteOpened({ id: hit.id, type: hit.type, itemKey: hit.itemKey, number: hit.number, title: hit.title ?? hit.sentence, repo: hit.repo, workspaceId: hit.workspaceId,
       mine: true, touchedAt: new Date().toISOString(), actedAt: new Date().toISOString(), reason: 'READ', reasonLabel: 'Opened', htmlUrl: hit.htmlUrl, subtitle: null, snippet: null, textId: hit.id, pullRequest: null });
-    void openRecentItem(hit, hit.id);
+    orSay(openRecentItem(hit, hit.id));
   };
 
   const settingsWorkspaces = useKept(() => window.bridge.listWorkspaces(), page === 'settings');
@@ -807,15 +860,14 @@ function AppContent() {
     // Settings inside a workspace edits that workspace, from either the sidebar or the menu.
     if (next === 'settings' && workspace !== null) {
       setSettingsWorkspaceId(workspace.id);
-      updateWorkspace(null);
       navigateTo(settingsRoute('ws-repository', workspace.id), 'push');
       return;
     }
-    if (next === page && workspace === null) return;
+    if (next === page && workspace === null && unread === null && !hashAhead()) return;
     setPage(next);
     updateWorkspace(null);
     navigateTo(`#/${next}`, 'push');
-  }, [navigateTo, page, updateWorkspace, workspace]);
+  }, [navigateTo, page, unread, updateWorkspace, workspace]);
 
   // Replaced, not pushed: a pushed redirect leaves the Home entry behind, so Back lands on it and bounces again.
   useEffect(() => {
@@ -938,11 +990,9 @@ function AppContent() {
     setTaskSwitcher(null);
     if (workspaceId === null) { navigatePage('workspaces'); return; }
     const route = workspaceRoute(workspaceId, 'tasks');
-    setLayers([]);
-    setPageLayer(null);
-    navigateTo(route, 'push');
+    openPage(route);
     setComposerFocus({ route, workspaceId });
-  }, [navigatePage, navigateTo, taskSwitcher]);
+  }, [navigatePage, openPage, taskSwitcher]);
 
   // What a page hands to a workspace's new-task box shows with the box. The list of archived tasks has none.
   useEffect(() => {
@@ -1070,14 +1120,14 @@ function AppContent() {
   const tasksWaiting = Object.values(taskAttention.activity).filter(activity => activity.pendingApproval != null).length;
   const visibleLayer = topLayer ?? pageLayer ?? undefined;
   const onScreen = page === 'calendar' && visibleLayer === undefined ? calendarScreen
-    : screenRef(visibleLayer, window.location.hash, inWorkspace ? `${workspace.monitoredOwner}/${workspace.monitoredRepo}` : null);
+    : screenRef(visibleLayer, shownHash(), inWorkspace ? `${workspace.monitoredOwner}/${workspace.monitoredRepo}` : null);
   const workScreen = visibleLayer?.kind === 'review' ? `review:${visibleLayer.reviewId}`
     : visibleLayer?.kind === 'cherry-pick' ? `cherry:${visibleLayer.executionId}`
     : visibleLayer === undefined && initialCherryPickId !== null ? `cherry:${initialCherryPickId}` : onScreen;
   const pageShown = visibleLayer !== undefined || page !== 'calendar' && workScreen !== null;
   pageNow.current = pageShown;
   const usedThings = useUsedLast({
-    work: appCovered || workScreen === null ? null : { ref: workScreen, target: visibleLayer ?? null, hash: window.location.hash },
+    work: appCovered || workScreen === null ? null : { ref: workScreen, target: visibleLayer ?? null, hash: shownHash() },
     web: browserTab?.id ?? null,
     tabs: browser.tabs,
   });
@@ -1158,7 +1208,7 @@ function AppContent() {
   const taskPageOpen = workspaceTab === 'tasks'
     && (initialAgentTaskId !== null || initialAgentReviewId !== null || sourceIssueNumber !== null);
   const selectWorkspaceTab = (next: WorkspaceTab) => {
-    if (next === workspaceTab && !taskPageOpen && relatedWorkspaceId === null) return;
+    if (next === workspaceTab && !taskPageOpen && relatedWorkspaceId === null && !hashAhead()) return;
     setWorkspaceTab(next);
     setInitialWorkspacePrNumber(null);
     setInitialIssueNumber(null);
@@ -1230,11 +1280,6 @@ function AppContent() {
         {/* A web page over the app sits beside the work list; a row picked there brings the app back first. */}
         <div style={{ display: 'contents' }} inert={listHidden} onClickCapture={event => {
           if (appCovered && (event.target as Element).closest('.app-sidebar__item, .app-sidebar__picker .slate-menu__item, .slate-witem-main, .slate-wchip')) backToApp();
-          // A row opens its own page in place of one opened from the list, even the route's page under it, which navigates nowhere.
-          if ((event.target as Element).closest('.slate-witem-main, .slate-wchip')) {
-            setLayers([]);
-            setPageLayer(null);
-          }
         }}><Activity mode={listHidden ? 'hidden' : 'visible'}><AppSidebar
           width={workListWidth}
           settings={settingsPage === null ? undefined : {
@@ -1248,8 +1293,8 @@ function AppContent() {
           }}
           workspace={inWorkspace ? workspace : null}
           run={page === 'reviews' ? setRunColumn : undefined}
-          shown={workScreen}
-          onOpenRecent={row => { if (appCovered) backToApp(); openRecentRow(row, true); }}
+          shown={ahead ?? workScreen}
+          onOpenRecent={row => { if (appCovered) backToApp(); return openRecentRow(row, true); }}
         /></Activity></div>
         <LayerCovered.Provider value={layersCovered || visibleLayer !== undefined}>
         <main className="app-content" inert={appCovered || visibleLayer !== undefined}>
@@ -1263,7 +1308,7 @@ function AppContent() {
             />
           )}
           {page === 'work-items' && <WorkItemsPage workspace={null} />}
-          <RecentPage active={page === 'recent'} onOpenRow={row => openRecentRow(row)} />
+          <RecentPage active={page === 'recent'} onOpenRow={row => orSay(openRecentRow(row))} />
           {page === 'calendar' && <CalendarPage assistantOn={assistantAvailable} />}
           {page === 'gmail' && <GmailScreen askAbout={askAboutGoogle} askBlocked={googleWorkspaceIds?.length === 0 ? 'Add a workspace first' : undefined} />}
           {page === 'teams' && <TeamsPage />}
@@ -1277,11 +1322,15 @@ function AppContent() {
               onSelectPullRequest={selectGlobalPullRequest}
             />
           )}
-          {page === 'workspaces' && workspace === null && (
-            <WorkspacesPage
-              defaultProvider={githubConnected ? 'GITHUB' : 'GITLAB'}
-              onOpen={openWorkspace}
-            />
+          {page === 'workspaces' && workspace === null && (unread === null
+            ? <WorkspacesPage defaultProvider={githubConnected ? 'GITHUB' : 'GITLAB'} onOpen={openWorkspace} />
+            : <div className="ws-frame">
+              <header className="ws-bar" />
+              <div className="ws-frame__body">{unread.error === null ? <Loading className="p-6">Loading workspace…</Loading>
+                : <Failure title="Couldn’t load this workspace" why={unread.error} onRetry={() => readWorkspace(unread.id)}>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => openPlace('workspaces')}>All workspaces</Button>
+                </Failure>}</div>
+            </div>
           )}
           {inWorkspace && workspace !== null && (
             <div className="ws-frame">
@@ -1317,7 +1366,7 @@ function AppContent() {
           <SettingsWindow
             section={settingsPage}
             workspace={settingsWorkspace} workspaces={settingsWorkspaces}
-            onWorkspacesChanged={settingsWorkspaces.read}
+            onWorkspacesChanged={() => { knownWorkspaces.current.clear(); return settingsWorkspaces.read(); }}
           />
         )}
       </main>
@@ -1341,7 +1390,7 @@ function AppContent() {
         <RecentPalette
           tabs={browser.tabs}
           onClose={() => setPaletteOpen(false)}
-          onOpenRow={row => { if (appCovered) backToApp(); openRecentRow(row); }}
+          onOpenRow={row => { if (appCovered) backToApp(); orSay(openRecentRow(row)); }}
           onOpenPage={openFoundPage}
           onOpenWordHit={hit => { if (appCovered) backToApp(); openRecentWordHit(hit); }}
         />
@@ -1349,12 +1398,7 @@ function AppContent() {
       <UsedLast things={() => formOpen() ? null : usedThings()} onOpen={openUsed} onNone={() => setPaletteOpen(true)} onShown={setUsedShown} />
       {!appCovered && <FindBar />}
       {taskSwitcher !== null && !appCovered && <TaskOverview workspaceId={taskSwitcher.workspaceId} activeTaskId={taskSwitcher.activeTaskId}
-        onOpenTask={(taskId, workspaceId) => {
-          setTaskSwitcher(null);
-          setLayers([]);
-          setPageLayer(null);
-          navigateTo(workspaceAgentTaskRoute(workspaceId, taskId), 'push');
-        }}
+        onOpenTask={(taskId, workspaceId) => { setTaskSwitcher(null); openPage(workspaceAgentTaskRoute(workspaceId, taskId)); }}
         onNewTask={() => openTaskComposer(taskSwitcher.workspaceId)} onDismiss={() => setTaskSwitcher(null)} />}
       </div>
       {status === 'ready' && !inSettings && !chatsOnly && (
@@ -1372,7 +1416,7 @@ function AppContent() {
           besideFits={besideFits(room)} onBeside={on => { setBeside(on); saveBeside(on); }}
           error={browserError} onError={setBrowserError} onBack={backToApp}
           backTo={visibleLayer === undefined ? placeLabel(page, placeFlags) : PAGE_NAMES[visibleLayer.kind]} searching={paletteOpen || usedShown} groups={browserGroups} onOpenGroup={openGroup}
-          onOpenWork={row => { if (appCovered) backToApp(); openRecentRow(row); }}
+          onOpenWork={row => { if (appCovered) backToApp(); orSay(openRecentRow(row)); }}
           assistantOn={assistantEnabled} onStartTask={startTaskWithDraft}
           attachTo={typeof attachTarget === 'string' ? null : attachTarget.name} attachBlocked={typeof attachTarget === 'string' ? attachTarget : undefined}
           onFindTarget={findTarget} onAttach={attachPage} />

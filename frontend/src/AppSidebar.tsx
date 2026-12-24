@@ -134,7 +134,7 @@ export default function AppSidebar({
   workspace: WorkspaceDto | null;
   /** What is on screen, so the work list marks its row. */
   shown?: string | null;
-  onOpenRecent: (row: RecentRowDto) => void;
+  onOpenRecent: (row: RecentRowDto) => unknown;
   /** The list's width, which App also uses to place a web page beside it. */
   width: number;
   /** Present only while settings is open, when the sidebar becomes its category nav. */

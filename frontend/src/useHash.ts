@@ -18,7 +18,20 @@ const subscribe = (changed: () => void) => {
   return () => window.removeEventListener('hashchange', changed);
 };
 
-/** The window's route, read again each time it changes. */
+let kept: string | null = null;
+
+/** Keeps every page at `hash` while the window's address is ahead of what can show; null lets them follow it again. */
+export function keepHash(hash: string | null): void {
+  kept = hash;
+}
+
+/** Whether the address names what was asked for and is not on screen yet. */
+export const hashAhead = (): boolean => kept !== null;
+
+/** The route on screen, which the window's address can be ahead of. */
+export const shownHash = (): string => kept ?? window.location.hash;
+
+/** The route on screen, read again each time it changes. */
 export function useHash(): string {
-  return useSyncExternalStore(subscribe, () => window.location.hash, () => '');
+  return useSyncExternalStore(subscribe, shownHash, () => '');
 }
