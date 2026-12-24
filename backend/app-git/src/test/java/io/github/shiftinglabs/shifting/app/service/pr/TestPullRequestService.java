@@ -4331,6 +4331,25 @@ class TestPullRequestService
     }
 
     @Test
+    void aStoredReadThroughAWorkspaceNeverContactsTheProvider()
+    {
+        when(workspaceHosting.storedRead("workspace")).thenReturn(new WorkspaceHostingRead(session, hostingRepository("owner/repo"), "me"));
+
+        assertThat(service.prepareStoredRead(PullRequestRoute.of("workspace", null), "Owner/Repo", 7))
+                .isEqualTo(new PullRequestRead(session, hostingRepository("owner/repo"), 7, "me"));
+        verify(workspaceHosting, never()).captureRead(any());
+    }
+
+    @Test
+    void aStoredReadOfARenamedRepositoryIsVerified()
+    {
+        when(workspaceHosting.storedRead("workspace")).thenReturn(new WorkspaceHostingRead(session, hostingRepository("owner/old-name"), "me"));
+        when(workspaceHosting.captureRead("workspace")).thenReturn(new WorkspaceHostingRead(session, hostingRepository("owner/repo"), "me"));
+
+        assertThat(service.prepareStoredRead(PullRequestRoute.of("workspace", null), "owner/repo", 7).ref()).isEqualTo(PullRequestRef.of("owner", "repo", 7));
+    }
+
+    @Test
     void checksOnlyRefreshLeavesDiscussionAndDiffUntouched()
     {
         cacheDetail(stored(), new PrDetailFreshness(Optional.of(Instant.now()), Optional.of(Instant.EPOCH), Optional.of(Instant.EPOCH), Optional.empty()));

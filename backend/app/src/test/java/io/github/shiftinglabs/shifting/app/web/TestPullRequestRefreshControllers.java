@@ -271,7 +271,7 @@ class TestPullRequestRefreshControllers
         mvc.perform(get("/prs/stored").param("repo", "group/project").param("number", "4").param("accountId", "11"))
                 .andExpect(status().isOk());
 
-        verify(pullRequests).prepareRead(PullRequestRoute.account(11), "group/project", 4);
+        verify(pullRequests).prepareStoredRead(PullRequestRoute.account(11), "group/project", 4);
     }
 
     @Test
@@ -782,10 +782,10 @@ class TestPullRequestRefreshControllers
         mvc.perform(get("/prs/stored").param("repo", "owner/repo").param("number", "7").param("workspaceId", "workspace").param("accountId", "11"))
                 .andExpect(status().isBadRequest());
 
-        verify(pullRequests).prepareRead(PullRequestRoute.of(null, null), "owner/repo", 4);
-        verify(pullRequests).prepareRead(PullRequestRoute.of("workspace", null), "owner/repo", 5);
-        verify(pullRequests, never()).prepareRead(any(PullRequestRoute.class), eq("owner/repo"), eq(6));
-        verify(pullRequests, never()).prepareRead(any(PullRequestRoute.class), eq("owner/repo"), eq(7));
+        verify(pullRequests).prepareStoredRead(PullRequestRoute.of(null, null), "owner/repo", 4);
+        verify(pullRequests).prepareStoredRead(PullRequestRoute.of("workspace", null), "owner/repo", 5);
+        verify(pullRequests, never()).prepareStoredRead(any(PullRequestRoute.class), eq("owner/repo"), eq(6));
+        verify(pullRequests, never()).prepareStoredRead(any(PullRequestRoute.class), eq("owner/repo"), eq(7));
     }
 
     private static StandaloneMockMvcBuilder routed(PullRequestController controller)
@@ -797,6 +797,7 @@ class TestPullRequestRefreshControllers
     {
         PullRequestService service = mock(PullRequestService.class);
         when(service.prepareRead(any(PullRequestRoute.class), anyString(), anyInt())).thenAnswer(call -> read(call.getArgument(1), call.getArgument(2)));
+        when(service.prepareStoredRead(any(PullRequestRoute.class), anyString(), anyInt())).thenAnswer(call -> read(call.getArgument(1), call.getArgument(2)));
         // The rows are built from the cached reads stubbed in each test.
         when(service.attention(any())).thenCallRealMethod();
         when(service.attentionList()).thenAnswer(_ -> new AttentionList("boot-7-42", service.attention(Optional.empty())));

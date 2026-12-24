@@ -818,6 +818,18 @@ public class PullRequestService
         return requestRead(connections.readSession(routing.accountId().getAsLong()), repo, number);
     }
 
+    /**
+     * The route for a read of stored data alone. A workspace's comes from its binding without contacting the provider, so no card waits
+     * for that; one whose stored repository has another path, as after a rename, is verified as {@link #prepareRead} does.
+     */
+    public PullRequestRead prepareStoredRead(PullRequestRoute routing, String repo, int number)
+    {
+        return routing.workspaceId().map(workspaceHosting::storedRead)
+                .filter(stored -> stored.repository().fullPath().equalsIgnoreCase(repo))
+                .map(stored -> new PullRequestRead(stored.session(), stored.repository(), number, stored.login()))
+                .orElseGet(() -> prepareRead(routing, repo, number));
+    }
+
     private HostingRepository accountRepository(HostingReadSession session, String repo)
     {
         return connections.findRepository(session, repo).orElseGet(() -> connections.resolveRepository(session, repo));

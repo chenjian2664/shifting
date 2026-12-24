@@ -82,7 +82,7 @@ public class PullRequestController
     @GetMapping("/prs/stored")
     public Optional<PullRequest> stored(@RequestParam("repo") String repo, @RequestParam("number") int number, PullRequestRoute route)
     {
-        return pullRequests.findStored(pullRequests.prepareRead(route, repo, number));
+        return pullRequests.findStored(pullRequests.prepareStoredRead(route, repo, number));
     }
 
     @GetMapping("/prs/lookup")
@@ -95,7 +95,7 @@ public class PullRequestController
     @GetMapping("/prs/stored/description")
     public StoredDescription storedDescription(@RequestParam("repo") String repo, @RequestParam("number") int number, PullRequestRoute route)
     {
-        Optional<PullRequestBrief> brief = pullRequests.findStoredBrief(pullRequests.prepareRead(route, repo, number));
+        Optional<PullRequestBrief> brief = pullRequests.findStoredBrief(pullRequests.prepareStoredRead(route, repo, number));
         return new StoredDescription(brief.map(PullRequestBrief::description), brief.flatMap(PullRequestBrief::changedFiles), brief.flatMap(PullRequestBrief::commits));
     }
 
@@ -115,7 +115,7 @@ public class PullRequestController
     @GetMapping("/prs/stored/activity")
     public List<PullRequestDetail.ActivityItem> storedActivity(@RequestParam("repo") String repo, @RequestParam("number") int number, PullRequestRoute route)
     {
-        return pullRequests.findStoredActivity(pullRequests.prepareRead(route, repo, number));
+        return pullRequests.findStoredActivity(pullRequests.prepareStoredRead(route, repo, number));
     }
 
     @PatchMapping("/prs/{prId}/monitor")
