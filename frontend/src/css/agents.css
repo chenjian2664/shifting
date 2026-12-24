@@ -314,54 +314,77 @@ summary.agt-starting__line { cursor: pointer; }
   white-space: nowrap;
 }
 
-/* Small tags on the composer: the agent's plan, and the task's pull request, opening the panel that reads it. */
-.agt-plan-chip,
-.agt-pr-chip {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: var(--space-1);
-  height: 24px;
-  box-sizing: border-box;
-  margin: 0 0 var(--space-1-5);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--background);
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  line-height: 16px;
-  cursor: pointer;
-  max-width: 100%;
-}
-
-/* Never filled; a green edge says the panel or card it opens is showing. */
-:is(.agt-plan-chip, .agt-pr-chip):is(:hover, [aria-pressed="true"], [aria-expanded="true"]) { border-color: var(--brand-border); }
-:is(.agt-plan-chip, .agt-pr-chip) > svg, .agt-pr-chip__number { flex-shrink: 0; }
-.agt-plan-chip { gap: var(--space-1-5); margin: 0; }
-.agt-plan-chip > svg { color: var(--muted-foreground); }
-
-.agt-plan-chip:focus-visible,
-.agt-pr-chip:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-
-/* The row above the composer: the agent's plan and what automation is doing on the left, the pull request on the right. */
+/* The line above a composer: on the left what the task is about and what it made, on the right what it is doing now. */
 .agt-auto-row {
   position: relative;
+  container-type: inline-size;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1-5);
   width: 100%;
   max-width: 760px;
   margin: 0 auto var(--space-1-5);
+  font-size: var(--font-size-sm);
+  line-height: 16px;
 }
-.agt-auto-row .agt-pr-chip { margin: 0 0 0 auto; }
-/* What the task made, while none of it is open beside the conversation. */
-.agt-outs { display: flex; width: 100%; max-width: 760px; flex-wrap: wrap; gap: var(--space-2); margin: 0 auto var(--space-2); }
-:root .agt-outs > [data-slot="button"] { height: 28px; border-radius: var(--radius-full); }
+.agt-auto-row:not(:has(button, span)) { display: none; }
+.agt-auto-row__line { display: flex; flex: 1; gap: var(--space-1-5); min-width: 0; }
+.agt-auto-row__work { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-1-5); min-width: 0; }
+.agt-auto-row__now { display: flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
+.agt-auto-row__now:empty { display: none; }
+
+/* Its pills. The source gives way first: its title shortens, then goes, and its key stays. */
+.agt-pill { display: flex; flex: none; min-width: 0; white-space: nowrap; }
+.agt-pill.agt-issue-attachment { flex: 0 1 auto; }
+.agt-pill__icon { color: var(--muted-foreground); }
+.agt-pill__jira { display: inline-flex; color: var(--info-text); }
+.agt-pill__key { display: inline-flex; min-width: 0; max-width: 160px; }
+.agt-pill__key > span, .agt-pill__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agt-pill__title { flex-shrink: 1000; color: var(--muted-foreground); }
+.is-named > * > .agt-pill__title { color: inherit; }
+.agt-pill__mark { display: inline-flex; align-items: center; gap: 3px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.agt-pill__mark.is-passed { color: var(--success-text); }
+.agt-pill__mark.is-failed > svg { color: var(--destructive); }
+.agt-pill .work-delta { gap: var(--space-1); font-size: inherit; }
+/* What a pull request's card says of it: its checks, files and lines. */
+.agt-pill__facts, .agt-pill__facts > span { display: flex; align-items: center; gap: var(--space-1-5); }
+.agt-pill__facts { gap: var(--space-3); font-size: var(--font-size-sm); }
+.agt-pill__facts .work-delta { font-size: inherit; }
+
+/* The agent's plan has no outline, so it does not read as one more thing to open. */
+.agt-plan-host { display: contents; }
+.agt-plan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: 24px;
+  margin: 0;
+  padding: 0 var(--space-1-5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.agt-plan-chip:is(:hover, [aria-expanded="true"]) { background: var(--accent); }
+.agt-plan-chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+/* An automation pill takes the room of a title. When even the short pills do not fit, what it is doing now takes a second line. */
+@container (max-width: 640px) {
+  .agt-auto-row__line:has(.agt-auto-pill) { flex-wrap: wrap; }
+  .agt-auto-row__line:has(.agt-auto-pill) .agt-issue-attachment:not(.is-named) .agt-pill__title { display: none; }
+}
+@container (max-width: 560px) {
+  .agt-auto-row__line:has(.agt-auto-pill) :is(.agt-changes-chip .work-delta, .agt-plan-chip__icon) { display: none; }
+}
+@container (max-width: 480px) {
+  .agt-auto-row__line { flex-wrap: wrap; }
+  .agt-issue-attachment:not(.is-named) .agt-pill__title { display: none; }
+  .agt-issue-attachment.is-named { max-width: 160px; }
+}
+@container (max-width: 400px) {
+  .agt-changes-chip .work-delta, .agt-plan-chip__icon { display: none; }
+}
 
 .agt-state.is-recovery {
   color: var(--warning-text);
@@ -1897,6 +1920,7 @@ summary.agt-starting__line { cursor: pointer; }
 @keyframes agt-plan-light { to { background-position: 80px 0, 0 0; } }
 
 /* Its steps, over the conversation and as wide as the longest one needs. */
+.agt-auto-row__now .agt-plan-pop { right: 0; left: auto; }
 .agt-plan-pop {
   position: absolute;
   bottom: calc(100% + var(--space-1-5));
@@ -3650,18 +3674,6 @@ button.agt-item-source:focus-visible { outline: 2px solid var(--ring); outline-o
 [data-review-card]:focus,
 [data-local-review-thread]:focus,
 [data-finding-id]:focus { outline: none; }
-
-/* Source context stays in the composer dock; the preview uses the viewport above it. */
-.agt-issue-attachment { display: flex; align-items: center; gap: var(--space-1); width: 100%; max-width: 760px; margin: 0 auto var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--fill); color: var(--info-text); }
-.agt-issue-attachment__source { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; border: 0; padding: var(--space-1) 0; background: none; color: inherit; font: inherit; font-size: var(--font-size-sm); text-align: left; cursor: pointer; }
-.agt-issue-attachment__source > svg { flex: none; }
-.agt-issue-attachment__source > strong { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agt-issue-attachment__ref { display: flex; }
-.agt-issue-attachment__ref > span { overflow: hidden; text-overflow: ellipsis; }
-.agt-issue-attachment__source > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agt-issue-attachment__source:only-child { padding-right: var(--space-1); }
-.agt-issue-attachment__source:hover > span { text-decoration: underline; }
-.agt-issue-attachment__source:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-sm); }
 
 /* The kept Tears of time body in the task side panel; its flex display would otherwise override the hidden attribute. */
 .agt-panel > [hidden] {

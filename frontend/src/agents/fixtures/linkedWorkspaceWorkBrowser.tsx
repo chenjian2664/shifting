@@ -13,7 +13,7 @@
  */
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { LinkedWorkRequest, SplitChips, SplitWaitRows } from '../LinkedWorkspaceWork';
+import { LinkedWorkRequest, SplitChips, SplitWaitPills } from '../LinkedWorkspaceWork';
 import { TurnView } from '../AgentConversation';
 import { AgentTaskList } from '../AgentTasksView';
 import { NO_AGENT_CAPABILITIES } from '../capabilities';
@@ -96,7 +96,7 @@ export function mount() {
     flushSync(() => root.render(<>
       <SplitChips taskId="source" links={links} incoming={null} onShowSplits={() => shown.push('splits')} />
       <span className="incoming"><SplitChips taskId="waiting-fix" links={[]} incoming={waitingFix} onShowSplits={() => {}} /></span>
-      <SplitWaitRows taskId="source" links={links} />
+      <SplitWaitPills taskId="source" links={links} />
     </>));
     return shown;
   }, showRequest: () => flushSync(() => root.render(<TurnView
@@ -208,8 +208,11 @@ export async function run() {
     zooms.length = 0;
     chips[2].click();
     assert(shown.join() === 'splits' && zooms[0]?.kind === 'task' && zooms[0].taskId === 'source', 'The count opens the splits; From opens the source over this task');
-    const waitRow = view.host.querySelector<HTMLElement>('.agt-wait-row');
-    assert(waitRow?.querySelector('.agt-wait-row__text')?.textContent === 'Continues when #915 merges', 'The wait row names the pull request it waits on');
+    const wait = view.host.querySelector<HTMLElement>('.agt-auto-pill');
+    assert(wait?.textContent === 'After #915 merges', 'The wait names the pull request it waits on');
+    const waitRow = wait.parentElement;
+    assert(waitRow !== null && !waitRow.textContent?.includes('Continue now'), 'Continue now waits for a press');
+    wait.querySelector<HTMLButtonElement>('.agt-auto-pill__label')?.click(); await settle();
     [...waitRow.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Continue now')?.click(); await settle();
     waitRow.querySelector<HTMLButtonElement>('[aria-label="Stop waiting"]')?.click(); await settle();
     assert(JSON.stringify(view.answers) === JSON.stringify([['continue', 'repository', 'waiting-fix'], ['stop-waiting', 'repository', 'waiting-fix']]),

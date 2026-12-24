@@ -616,7 +616,7 @@ async function pullRequestLookupPolicy(initiallyRunning = false): Promise<{ name
 
     const afterAutomation = lookups();
     for (let click = 0; click < 3; click++) {
-      element<HTMLButtonElement>('.agt-outs button, [aria-label="Open pages"] .tb-extra__close', host, 'What the task made opens and closes beside it').click();
+      element<HTMLButtonElement>('.agt-changes-chip button', host, 'What the task made opens and closes beside it').click();
       await settle();
     }
     assert(lookups() === afterAutomation, 'Showing and hiding the side panel must not re-read GitHub');

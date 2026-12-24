@@ -1903,15 +1903,15 @@ card to one line, and **Start task** starts it. Nothing runs before you click.
 
 To finish a task only after the fix lands, say so, as in "start a task to fix
 it on main; when that merges, rebase and finish this PR". The task then waits.
-A row above the composer says what it waits on, with **Continue now** and
-**Stop waiting**, and the header shows **Waiting on a fix**. When the fix's
-pull request merges, the task runs again by itself: it rebases onto the default
-branch and continues. Shifting sees the merge when it next reads that pull
-request, within about half an hour, or at once when you open it. A fix that
-closes without merging only ends the wait. A task that waits is not archived
-while it is idle. The two pull requests say **Waits on** and **Unblocks**, My
-work lists the fix under the pull request it unblocks, and Recent names the
-link on each line.
+The line above the composer says what it waits on. Point at it for **Continue
+now**, or press its square to stop waiting. The header shows **Waiting on a
+fix**. When the fix's pull request merges, the task runs again by itself: it
+rebases onto the default branch and continues. Shifting sees the merge when it
+next reads that pull request, within about half an hour, or at once when you
+open it. A fix that closes without merging only ends the wait. A task that
+waits is not archived while it is idle. The two pull requests say **Waits on**
+and **Unblocks**, My work lists the fix under the pull request it unblocks, and
+Recent names the link on each line.
 
 The work list's **Working** section keeps tasks visible while they run or need
 your attention. Finished work moves to **Focus** eight hours after an agent last

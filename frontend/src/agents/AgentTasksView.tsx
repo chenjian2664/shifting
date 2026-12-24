@@ -668,11 +668,11 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       onReferenceChange: setReference,
       about,
       onAboutChange: setAbout,
-      sourceAttachment: <TaskSourceAttachment workspaceId={workspaceId} workItem={workItem} jira={sourceJira && { ...sourceJira, issueId: sourceJira.id }}
+      sourceAttachment: <div className="agt-auto-row"><TaskSourceAttachment workspaceId={workspaceId} repository={repository} workItem={workItem} jira={sourceJira && { ...sourceJira, issueId: sourceJira.id }}
         issue={issue && {
           number: issue.number, title: issue.title, body: issue.body, url: issue.htmlUrl,
           repo: repository ?? new URL(issue.htmlUrl).pathname.split('/').slice(1, 3).join('/'),
-        }} onRefresh={busy ? undefined : () => { void refreshIssue(); }} refreshing={sourceLoading} />,
+        }} onRefresh={busy ? undefined : () => { void refreshIssue(); }} refreshing={sourceLoading} /></div>,
       blocker,
       busy,
       attaching: operation === 'attachment',

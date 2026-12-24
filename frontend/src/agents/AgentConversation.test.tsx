@@ -696,7 +696,7 @@ describe('CI automation presentation', () => {
     const state: TaskBodyState = { ...paused, composer: 'Make another change', task: { ...paused.task, developmentContinuationUnfinished: false,
       developmentCi: { ...CI_PROJECTION, status: 'ACTIVE', activity: 'WATCHING_CI', attemptsUsed: 0, canMessage: false } } };
     const html = renderTaskBody(state);
-    expect(html).toMatch(/<span class="agt-auto-pill__label" role="status">.*Waiting for CI<\/span>/);
+    expect(html).toMatch(/<span class="agt-auto-pill__label" role="status"[^>]*>Waiting for CI<\/span>/);
     expect(html).toContain('aria-label="Stop CI Autofix"');
     expect(html).not.toContain('Stop automation');
     expect(html).not.toContain('placeholder="Draft your next message…"');

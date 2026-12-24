@@ -428,7 +428,7 @@ export async function utilityTabs(): Promise<string> {
     const attentionKey = `task:${answer.taskId}`;
     assert(host.querySelector('.attention-visit-status') === null, 'An opened task must not show a Viewed label');
     assert(loadHandled()[attentionKey] === undefined, 'The task must stay in attention while its detail remains open');
-    textButton('Changes', element('.agt-outs', host)).click(); await settle();
+    element<HTMLButtonElement>('.agt-changes-chip button', host).click(); await settle();
     assert(panel() === 'Changes' && !tab(), 'The panel must default to Changes without showing an unopened Discussions tab');
     (await footer()).click(); await settle();
     assert(panel() === 'Discussions' && tab(), 'A discussion footer must open its tab');
@@ -478,8 +478,8 @@ export async function agentSwitch(published = false): Promise<string> {
   window.addEventListener(ZOOM_REFERENCE, listen);
   try {
     flushSync(() => root.render(<AgentTaskScreen key="developer" workspaceId="workspace-1" taskId={taskId} bridge={bridge} />));
-    await until(() => host.querySelector('.agt-outs button, .page-tabs') !== null, 'The task loads what it made');
-    host.querySelector<HTMLButtonElement>('.agt-outs button:last-child')?.click(); await settle();
+    await until(() => host.querySelector('.agt-changes-chip, .page-tabs') !== null, 'The task loads what it made');
+    if (host.querySelector('.page-tabs') === null) host.querySelector<HTMLButtonElement>('.agt-pr-chip button, .agt-changes-chip button')?.click(); await settle();
     const tabs = () => [...element('[aria-label="Open pages"]', host).querySelectorAll('[role="tab"]')].map(item => item.getAttribute('aria-label')).join();
     assert(tabs() === (published ? `#${publishedPr.number}` : 'Changes'), `The other side opens beside the conversation, on its pull request or on Changes without one (${tabs()})`);
     const top = element<HTMLElement>('.page-tabs', host).getBoundingClientRect().top;
@@ -538,7 +538,7 @@ export async function agentSwitch(published = false): Promise<string> {
     }
     assert(host.querySelector('[aria-label="Close the task"]') === null, 'A task with nothing to leave behind stays open');
     button('Close Changes', host).click(); await settle();
-    assert(column.offsetHeight > 0 && host.querySelector('.agt-panel') === null && host.querySelector('.agt-outs') !== null, 'Closing the last tab leaves the task, with what it made in reach');
+    assert(column.offsetHeight > 0 && host.querySelector('.agt-panel') === null && host.querySelector('.agt-changes-chip') !== null, 'Closing the last tab leaves the task, with what it made in reach');
     return 'A task and its review open over each other, and either side folds';
   }
   finally {
@@ -562,6 +562,10 @@ export async function unsavedExit(): Promise<string> {
   const { host, root, dispose } = createFixtureRoot();
   host.style.cssText = 'width:1400px;height:850px';
   let exits = 0;
+  let asked = 0;
+  // The sample's live events edit a file, and this task changes nothing.
+  bridge.subscribeAgentTask = async (id, _after, listener) => { listener({ subscriptionId: 'preview', taskId: id, kind: 'state', state: 'open' }); return () => {}; };
+  bridge.listAgentTaskChanges = async () => { asked++; return { [taskId]: { uncommitted: false, commits: 0 } }; };
   // The window's Back, as App presses it: a page with unsaved work asks, and leaves itself once the answer is yes.
   const goBack = () => {
     const leave = () => { exits++; };
@@ -569,9 +573,10 @@ export async function unsavedExit(): Promise<string> {
   };
   try {
     flushSync(() => root.render(<ZoomAsPage.Provider value><AgentTaskScreen workspaceId="workspace-1" taskId={taskId} bridge={bridge} /></ZoomAsPage.Provider>));
-    await until(() => host.querySelector('.agt-outs') !== null, 'The task loaded');
-    textButton('Changes', element('.agt-outs', host)).click(); await settle();
-    button('Code', host).click();
+    await until(() => asked > 0 && host.querySelector('.agt-compose') !== null, 'The task loaded');
+    await settle();
+    assert(host.querySelector('.agt-changes-chip') === null, 'A task that changed nothing offers no Changes');
+    (await headerChoice('Open the code', host)).click();
     await until(() => host.querySelector('.ct-ide-surface') !== null && desktop.opens > 0, 'The native editor opened');
     assert(desktop.opens === 1, `The native editor opens once (opened ${desktop.opens} times)`);
     const editor = host.querySelector('.ct-ide-surface');

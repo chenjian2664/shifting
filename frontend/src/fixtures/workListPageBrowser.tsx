@@ -182,7 +182,7 @@ export async function run(): Promise<{ name: string }[]> {
     await until(() => floating().length === 0 && pages()[0]?.ariaLabel === 'Task', 'A link back to the task returns to its page instead of stacking a second copy');
     // Another page opens in a tab beside the conversation, and stays inside it.
     const task = pages()[0];
-    task.querySelector<HTMLButtonElement>('.agt-outs button')?.click(); await settle();
+    task.querySelector<HTMLButtonElement>('.agt-changes-chip button')?.click(); await settle();
     button('Open a page', task).click(); await settle();
     const link = element<HTMLInputElement>('[aria-label="Link or number"]', task);
     changeInput(link, `https://github.com/${repo}/issues/9`); await settle();

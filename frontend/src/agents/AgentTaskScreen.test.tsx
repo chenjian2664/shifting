@@ -613,9 +613,14 @@ describe('agent task side panel', () => {
     expect(declarations('.agt-panel__flush')).toContain('min-height: 0');
     const column = markup.match(/<section class="agt-task-column"[^>]*>([^]*?)<\/section>/)?.[1];
     expect(column).not.toContain('agt-screen-head');
-    // With nothing beside it, the conversation offers what its task made.
+    // The line above the composer offers what the task made.
     const alone = renderBody(state, { panelOpen: false, pullRequests: [pullRequest(482, 'Fix preview output limit')] });
-    expect(alone).toMatch(/class="agt-outs">.*Changes.*#482/);
+    expect(alone).toMatch(/class="agt-auto-row__work">.*#482.*aria-label="Changes"/);
+    expect(alone).not.toContain('aria-pressed="true"');
+    // Beside it, the one in front is marked.
+    const pill = (html: string | undefined, name: string) => html?.match(new RegExp(`agt-pill ${name}"[^]*?</button>`))?.[0];
+    expect(pill(column, 'agt-pr-chip')).toContain('aria-pressed="true"');
+    expect(pill(column, 'agt-changes-chip')).toContain('aria-pressed="false"');
     expect(alone).not.toContain('page-tabs');
     // Before there is a pull request, the changes have the tab.
     expect(renderBody(state, { panelOpen: true, panelTab: 'changes', pullRequests: [] })).toContain('aria-selected="true" aria-label="Changes" tabindex="0" title="This task’s changes"');
@@ -1912,10 +1917,19 @@ describe('agent task detail', () => {
     }
   });
 
+  it('offers Changes once the task has some', () => {
+    const state: Partial<AgentTaskState> = { task: task('t-1', 'OPEN', 'x'), connection: 'open' };
+    expect(renderBody(state, {})).not.toContain('agt-changes-chip');
+    expect(renderBody(state, { hasChanges: true })).toContain('agt-changes-chip');
+    const edit = events.find(event => event.type === 'file_change');
+    if (edit === undefined) throw new Error('Fixture edits a file');
+    expect(renderBody({ ...state, events: [edit] }, {})).toContain('agt-changes-chip');
+  });
+
   it('says Connecting in the composer until the stream is open', () => {
     const connecting = body({ task: task('t-1', 'OPEN', 'x'), connection: 'connecting' });
     expect(connecting).toContain('placeholder="Connecting\u2026"');
-    expect(connecting).not.toContain('agt-outs');
+    expect(connecting).not.toContain('agt-changes-chip');
     expect(body({ connection: 'open' })).toContain('placeholder="Send a follow-up…"');
   });
 
@@ -2122,6 +2136,7 @@ describe('task list tabs, today cards, older rows and row actions', () => {
     expect(complete({ sending: true })).toMatchObject({ disabled: true });
     const shelved = { ...task('t-1', 'COMPLETED', 'x'), terminalAt: '2026-08-20T10:05:00Z', archivedAt: '2026-08-21T10:05:00Z' };
     expect(menu({ task: shelved }, { pinned: true }).map(choice => choice.label)).toEqual(['Rename', 'Unpin the task', 'Restore']);
+    expect(menu({ task: open }, { onOpenCode: () => {} }).map(choice => choice.label)).toContain('Open the code');
     // Without a handler the menu offers none of them, and there is nothing to act on before the task loads.
     expect(menu({ task: open }, { onPin: undefined, onRename: undefined, onArchive: undefined }).map(choice => choice.id)).toEqual(['complete']);
     expect(menu({ task: null })).toEqual([]);

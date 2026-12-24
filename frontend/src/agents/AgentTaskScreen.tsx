@@ -35,6 +35,7 @@ import type {
   AgentProviderUnavailableDto,
   AgentQueuedInputDto,
   AgentRuntimeStopImpactDto,
+  AgentTaskChangesDto,
   AgentTaskDto,
   AgentTurnDto,
   DevelopmentAutomationDto,
@@ -492,6 +493,20 @@ export default function AgentTaskScreen({
   // open or close the panel is the user's, until they leave the task.
   const panelOpen = panelChoice ?? taskPr !== null;
   const canRefreshPullRequests = taskLoaded && state.connection === 'open' && pullRequestTurnKnown && !running;
+  // A turn can change files through its shell, which no event names, so Git is asked again as each one ends until it finds some.
+  // A checkout it does not answer for counts as changed, so its Changes view stays in reach.
+  const [hasChanges, setHasChanges] = useState(false);
+  const changesUnknown = taskLoaded && taskPr === null && !hasChanges;
+  useEffect(() => {
+    if (!changesUnknown) return;
+    let active = true;
+    const answer = (found: Record<string, AgentTaskChangesDto>) => {
+      const changes = found[taskId];
+      if (active) setHasChanges(changes === undefined || changes.uncommitted || changes.commits > 0);
+    };
+    void live().listAgentTaskChanges(workspaceId, [taskId]).then(answer, () => answer({}));
+    return () => { active = false; };
+  }, [changesUnknown, live, pullRequestTurnEndedAt, taskId, workspaceId]);
   const continuationUnfinished = state.task?.developmentContinuationUnfinished ?? false;
   const ciLive = state.task?.developmentCi != null && state.task.developmentCi.status !== 'FINISHED';
   const pollContinuation = (continuationUnfinished || ciLive) && state.task?.state === 'OPEN';
@@ -1420,6 +1435,7 @@ export default function AgentTaskScreen({
       pullRequestError={pullRequestError ?? pendingReview.error}
       pullRequestLoading={pullRequestLoading}
       pullRequestChecked={pullRequestChecked.current}
+      hasChanges={hasChanges}
       ciPollingError={ciPollingError}
       ciSubmissionBlocked={confirmation !== null || confirming}
       onRefreshPullRequests={canRefreshPullRequests ? () => {

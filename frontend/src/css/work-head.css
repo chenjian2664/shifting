@@ -90,14 +90,17 @@ button.work-fact:hover { color: var(--foreground); }
 .work-delta > :last-child { color: var(--destructive); }
 
 /* What a run is using, beside the message box and only while it runs. */
-.work-live-host { position: relative; display: flex; margin-left: auto; }
-.work-live { display: inline-flex; height: 28px; align-items: center; gap: var(--space-3); margin-right: calc(-1 * var(--space-2)); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--ui-font-size); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.work-live-host { position: relative; display: flex; }
+.work-live { display: inline-flex; height: 24px; align-items: center; gap: var(--space-2); padding: 0 var(--space-1-5); border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
 .work-live:disabled { cursor: default; }
 .work-live:is(:hover:not(:disabled), [aria-expanded="true"]) { background: var(--accent); color: var(--foreground); }
 .work-live > span { display: inline-flex; align-items: center; gap: var(--space-1); }
+/* An automation pill needs the room more than the token counts, which its card still says. */
+.agt-auto-row:has(.agt-auto-pill) .work-live > [title] { display: none; }
+@container (max-width: 560px) { .work-live > [title] { display: none; } }
 .work-live svg { flex: none; width: 14px; height: 14px; }
 .work-live__spin { animation: sh-spin 1.4s linear infinite; }
-.work-live-pop { position: absolute; right: calc(-1 * var(--space-2)); bottom: calc(100% + var(--space-1)); z-index: 20; width: 248px; box-sizing: border-box; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); box-shadow: var(--shadow-md); color: var(--foreground); font-size: var(--ui-font-size); }
+.work-live-pop { position: absolute; right: 0; bottom: calc(100% + var(--space-1)); z-index: 20; width: 248px; box-sizing: border-box; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); box-shadow: var(--shadow-md); color: var(--foreground); font-size: var(--ui-font-size); }
 .work-live-pop dl { display: grid; gap: var(--space-1); margin: 0; }
 .work-live-pop dl > div { display: flex; justify-content: space-between; gap: var(--space-4); }
 .work-live-pop dt { color: var(--muted-foreground); }

@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleDot, GitPullRequest, SquareCheck } from 'lucide-react';
 import Avatar from './Avatar';
@@ -211,6 +211,19 @@ export function useHoverCard(openDelay = 350): HoverCard {
     () => ({ anchor, pinned, show, hide, hold, close, pin, restoreFocus }),
     [anchor, close, hide, hold, pin, pinned, restoreFocus, show],
   );
+}
+
+/** A small popover that shows while its host is pointed at, and once pressed stays until it is pressed again or dismissed. */
+export function useHoverPopover(): { open: boolean; toggle: () => void; close: () => void; host: Pick<HTMLAttributes<HTMLElement>, 'onMouseEnter' | 'onMouseLeave'> } {
+  const { anchor, show, hide, close: leave } = useHoverCard();
+  const [pressed, setPressed] = useState(false);
+  const close = useCallback(() => { setPressed(false); leave(); }, [leave]);
+  return {
+    open: pressed || anchor !== null,
+    toggle: () => { if (pressed) close(); else setPressed(true); },
+    close,
+    host: { onMouseEnter: event => show(event.currentTarget), onMouseLeave: () => hide() },
+  };
 }
 
 function defaultByline(item: ReferenceCardItem): string {

@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { ArrowDown, ArrowUp, LoaderCircle } from 'lucide-react';
-import { useCallback, useState } from 'react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useHoverPopover } from '../ReferenceCard';
 import { useNow } from '../useNow';
 import { tokenCount } from '../usage/TokenCharts';
 import type { AgentEventEnvelope } from './events';
@@ -27,19 +27,18 @@ export function runUsage(events: AgentEventEnvelope[], turnId: string | null): R
   return latest?.type === 'usage' ? latest.payload : null;
 }
 
-/** How long a run has taken and the tokens it has used, by the message box only while it runs. Pressed, it says the rest. */
+/** How long a run has taken and the tokens it has used, by the message box only while it runs. Pointing at it says the rest. */
 export default function RunNumbers({ startedAt, usage, model }: { startedAt: string | null; usage: RunUsage | null; model?: string | null }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
+  const { open, toggle, close, host } = useHoverPopover();
   const now = useNow(true);
-  const close = useCallback(() => setOpen(false), []);
   const popover = usePopoverDismiss<HTMLDivElement>(close, true, open);
   const rows: [string, string][] = [
     ...usage === null ? [] : [['Input', tokenCount(usage.inputTokens)], ['From cache', tokenCount(usage.cachedInputTokens)], ['Output', tokenCount(usage.outputTokens)]] satisfies [string, string][],
     ...model == null ? [] : [['Model', model]] satisfies [string, string][],
   ];
-  return <span className="work-live-host">
-    <button type="button" className="work-live" aria-label="This run" aria-haspopup="dialog" aria-expanded={open} disabled={rows.length === 0} onClick={() => setOpen(value => !value)}>
-      <span><LoaderCircle className="work-live__spin" aria-hidden="true" />{startedAt === null ? 'Working' : formatDuration(now - Date.parse(startedAt))}</span>
+  return <span className="work-live-host" {...host}>
+    <button type="button" className="work-live" aria-label="This run" aria-haspopup="dialog" aria-expanded={open} disabled={rows.length === 0} onClick={toggle}>
+      <span><LoaderCircle className="work-live__spin" aria-hidden="true" />{startedAt !== null && formatDuration(now - Date.parse(startedAt))}</span>
       {usage !== null && <>
         <span title="Tokens in"><ArrowUp aria-hidden="true" />{tokenCount(usage.inputTokens)}</span>
         <span title="Tokens out"><ArrowDown aria-hidden="true" />{tokenCount(usage.outputTokens)}</span>

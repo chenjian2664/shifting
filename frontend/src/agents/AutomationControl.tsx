@@ -94,7 +94,7 @@ export function AutomationPill({ label, title, tone, stopLabel, stopTitle, stopD
   onStop: () => void;
 }) {
   return <span className={`agt-auto-pill is-${tone}`}>
-    <span className="agt-auto-pill__label" role="status" title={title}>{label}</span>
+    <span className="agt-auto-pill__label" role="status" title={title ?? label}>{label}</span>
     <button type="button" className="agt-auto-pill__stop" aria-label={stopLabel} title={stopTitle} disabled={stopDisabled} onClick={onStop}>
       <span aria-hidden="true" />
     </button>

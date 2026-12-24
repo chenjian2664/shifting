@@ -40,7 +40,7 @@ import '../../css/issues.css';
 import '../../css/home.css';
 import '../../css/pulls.css';
 import '../../css/reference-card.css';
-import { assert, runScenarios, changeInput, settle, element, headerChoice, button as findButton } from '../../fixtures/harness';
+import { assert, runScenarios, changeInput, settle, until, element, headerChoice, button as findButton } from '../../fixtures/harness';
 
 const button = (host: HTMLElement, label: string) => findButton(label, host);
 function dialogSelect(host: HTMLElement, label: string): HTMLSelectElement {
@@ -160,7 +160,8 @@ async function issueToTask(): Promise<void> {
       onOpenTask={() => { throw new Error('Creation must use returned workspace'); }} onOpenReview={() => {}}
       onOpenCreatedTask={task => { window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id); }} />));
     await settle();
-    button(host, 'Open issue: upstream/app#7').focus(); await settle();
+    button(host, 'Open issue: upstream/app#7').focus();
+    await until(() => document.querySelector('.ref-card') !== null, 'Focusing the source shows its card');
     assert(f.created.length === 0 && document.querySelector('.ref-card')?.textContent?.includes('Preserve the existing upload API.') === true, 'Opening composer must preview context without starting');
     const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]');
     assert(input !== null && input.value === '' && givenText(host) === 'Implement Fix upload timeout' && !button(host, 'Send — creates the task').disabled,
@@ -261,7 +262,8 @@ async function refreshAndCancel(): Promise<void> {
     changeInput(input, 'Keep my additional instructions'); await settle();
     f.issue = { ...f.issue, title: 'Updated issue title', body: 'Updated issue description', updatedAt: '2026-09-03T00:00:00Z' };
     button(host, 'Refresh issue').click(); await settle();
-    button(host, 'Open issue: upstream/app#7').focus(); await settle();
+    button(host, 'Open issue: upstream/app#7').focus();
+    await until(() => document.querySelector('.ref-card') !== null, 'Focusing the source shows its card');
     assert(input.value === 'Keep my additional instructions' && document.querySelector('.ref-card')?.textContent?.includes('Updated issue description') === true,
       'Source refresh must update the attachment without losing user instructions');
     f.issue = { ...f.issue, isEpic: true };
@@ -295,12 +297,14 @@ async function retainedSource(): Promise<void> {
     const target = opened.at(-1);
     assert(target?.kind === 'issue' && target.workspaceId === task.workspaceId && target.repo === 'upstream/app' && target.number === 7,
       'The source opens the original issue over the task');
-    button(host, 'View issue in browser: upstream/app#7').click();
+    button(host, 'Open issue: upstream/app#7').focus();
+    await until(() => document.querySelector('[aria-label="View issue in browser: upstream/app#7"]') !== null, 'Pointing at the source shows its card');
+    button(document.body, 'View issue in browser: upstream/app#7').click();
     assert(f.opened[0] === f.issue.htmlUrl, 'Completed task must open retained source URL without a cache lookup');
     host.style.width = '420px';
     assert(task.issueSource, 'The task has a retained issue');
     show({ ...task, issueSource: { ...task.issueSource, repo: 'example-org/a-repository-with-a-very-long-name' } });
-    const ref = element('.agt-issue-attachment__ref', host);
+    const ref = element('.agt-pill__key', host);
     const repo = element('span', ref);
     assert(repo.clientWidth < repo.scrollWidth && ref.clientWidth >= ref.scrollWidth && ref.textContent?.endsWith('#7'),
       'A narrow task pane shortens the repository name while keeping the issue number visible');
@@ -355,9 +359,8 @@ export async function mountIssueConversation(running = false): Promise<{ x: numb
   assert(source !== null && composer !== null, 'Source and shared composer must exist');
   const sourceBox = source.getBoundingClientRect();
   const composerBox = composer.getBoundingClientRect();
-  // A running turn's plan is a row of its own between them.
-  const below = (conversationHost.querySelector('.agt-auto-row') ?? composer).getBoundingClientRect().top;
-  assert(sourceBox.height <= 44 && below >= sourceBox.bottom && below - sourceBox.bottom <= 12, 'Source must remain compact immediately above input');
+  const below = composerBox.top;
+  assert(sourceBox.height <= 44 && below >= sourceBox.bottom && below - sourceBox.bottom <= 12, `Source must remain compact immediately above input (${sourceBox.height}px tall, ${below - sourceBox.bottom}px above it)`);
   assert(sourceBox.right <= innerWidth && sourceBox.left >= 0 && composerBox.bottom <= innerHeight, 'Dock must fit the viewport');
   const request = conversationHost.querySelector<HTMLElement>('.agt-instruction');
   assert(request !== null && request.querySelector('.agt-instruction__row')?.textContent === 'Start developmentupstream/app#7'
@@ -376,8 +379,8 @@ export async function mountIssueConversation(running = false): Promise<{ x: numb
     const line = plan.querySelector<HTMLElement>('.agt-plan-line');
     assert(transcript !== null && line !== null, 'Running turn snapshot must show the plan even without a plan event in loaded history');
     const planBox = plan.getBoundingClientRect();
-    assert(planBox.height === 24 && planBox.width <= 100 && sourceBox.bottom <= planBox.top && planBox.bottom <= composerBox.top,
-      `The plan must be one small tag between the attached issue and the input (${planBox.width}x${planBox.height})`);
+    assert(planBox.height === 24 && planBox.width <= 100 && Math.abs((sourceBox.top + sourceBox.bottom - planBox.top - planBox.bottom) / 2) <= 1 && sourceBox.right <= planBox.left && planBox.bottom <= composerBox.top,
+      `The plan must be one small tag on the attached issue's line (${planBox.width}x${planBox.height})`);
     assert(line.offsetWidth === 55 && getComputedStyle(line).animationName === 'agt-plan-light',
       `Three steps must share the line, with a light running along it (${line.offsetWidth}, ${getComputedStyle(line).animationName})`);
     assert(conversationHost.querySelector('.agt-plan') === null, 'The steps must stay closed until asked for');
@@ -389,7 +392,7 @@ export async function mountIssueConversation(running = false): Promise<{ x: numb
       'The card must hold the steps and nothing else');
     assert(getComputedStyle(step).fontSize === getComputedStyle(element<HTMLElement>('.agt-text', transcript, 'Commentary must render')).fontSize,
       'Steps must be as large as the conversation’s text');
-    assert(cardBox.bottom <= planBox.top && cardBox.left === planBox.left && cardBox.left >= 0 && cardBox.right <= innerWidth && cardBox.top >= 0
+    assert(cardBox.bottom <= planBox.top && cardBox.right >= planBox.right && cardBox.left >= 0 && cardBox.right <= innerWidth && cardBox.top >= 0
       && card.contains(document.elementFromPoint(cardBox.left + 20, cardBox.top + 20)), 'The card must open over the conversation, above its button');
     flushSync(() => composer.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
     assert(card.isConnected, 'The card must stay open while the person writes');
@@ -404,7 +407,7 @@ export async function mountIssueConversation(running = false): Promise<{ x: numb
 }
 
 export async function verifyIssuePreview(): Promise<void> {
-  await settle();
+  await until(() => document.querySelector('.ref-card') !== null, 'Hover must open source preview');
   const preview = element<HTMLElement>('.ref-card', document, 'Hover must open source preview');
   assert(preview.querySelector('h2')?.textContent === 'Acceptance criteria' && preview.querySelector('.ref-card__title')?.textContent === 'Fix upload timeout',
     'Preview must show title and render Markdown headings');
@@ -421,7 +424,7 @@ export async function verifyIssueKeyboard(): Promise<void> {
   source.focus(); await settle();
   await verifyIssuePreview();
   source.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-  await settle();
+  await until(() => document.querySelector('.ref-card')?.contains(document.activeElement) === true, 'Down arrow must enter the rich preview');
   assert(document.querySelector('.ref-card')?.contains(document.activeElement) === true, 'Down arrow must enter the rich preview');
   await new Promise(resolve => setTimeout(resolve, 150));
   assert(document.querySelector('.ref-card')?.contains(document.activeElement) === true, 'Moving focus within preview must keep it open');
@@ -661,7 +664,7 @@ async function localDevelopmentThroughWorkspace(): Promise<void> {
     const openedWork = opened.at(-1);
     assert(openedWork?.kind === 'work' && openedWork.itemId === item.id, 'The title opens its local work item');
     const row = element<HTMLElement>('.agt-bottom .agt-issue-attachment', host);
-    assert(reads === 1 && row.textContent?.includes(item.title) && row.nextElementSibling?.matches('.agt-compose-dock'),
+    assert(reads === 1 && row.textContent?.includes(item.title) && row.closest('.agt-auto-row')?.nextElementSibling?.matches('.agt-compose-dock'),
       'The first message and composer share one work item lookup');
     opened.length = 0;
     const workSource = button(row, `View work item: ${item.title}`);

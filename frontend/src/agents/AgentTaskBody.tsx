@@ -13,8 +13,7 @@
  */
 
 import McpServerPicker from './McpServerPicker';
-import { Button } from '@shifting/ui/slate';
-import { Archive, ArchiveRestore, CircleCheck, FileDiff, GitPullRequest, Pin, PinOff, SquarePen } from 'lucide-react';
+import { Archive, ArchiveRestore, CircleCheck, CodeXml, FileDiff, Pin, PinOff, SquarePen } from 'lucide-react';
 import React, { useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import '../css/agents.css';
 import type { IdeUnsavedChanges } from '../ide/contracts';
@@ -41,14 +40,16 @@ import { AutomationControl, AutomationPill } from './AutomationControl';
 import { PlanButton, type PlanState } from './PlanButton';
 import { BackportChainCard, useBackportChains } from './BackportChains';
 import type { ReviewCardFocus, ReviewRequestTarget } from './InstructionCard';
+import { TaskPill } from './TaskPill';
 import { TaskSourceAttachment } from './TaskSourceAttachment';
 import { useTaskWorkItem } from './WorkItemPrompt';
-import { LinkedWorkCard, LinkedWorkRequest, SplitChips, SplitWaitRows, useLinkedWorkspaceWork } from './LinkedWorkspaceWork';
+import { LinkedWorkCard, LinkedWorkRequest, SplitChips, SplitWaitPills, useLinkedWorkspaceWork } from './LinkedWorkspaceWork';
 import { taskInputs } from './lineage';
 import RunNumbers, { runUsage } from './RunNumbers';
 import { sameRelated, useRelatedPullRequests } from './RelatedPullRequests';
 import { TaskBar } from './TaskTopBar';
 import { issuePage, pullPage, useOpenPages } from './useOpenPages';
+import { PullRequestChip } from '../pulls/PullRequestChip';
 import PullRequestHeader, { LineDelta, type PrivateThreadsChoice, type PullHeaderHost } from '../pulls/PullRequestHeader';
 import { setPinned, usePinnedItems } from '../home/pinned';
 import { useRenameDraft } from '../renameDraft';
@@ -138,10 +139,12 @@ function completeTitle(status: AgentRuntimeStatus, state: AgentTaskState): strin
 }
 
 /** The task's part of the header's menu. A choice without a handler is left out, as in a static render. */
-export function taskMenu(state: AgentTaskState, { pinned, onPin, onRename, onComplete, onArchive }: {
+export function taskMenu(state: AgentTaskState, { pinned, onPin, onRename, onOpenCode, onComplete, onArchive }: {
   pinned: boolean;
   onPin?: () => void;
   onRename?: () => void;
+  /** Given while no pill opens the task's side: nothing has changed and there is no pull request. */
+  onOpenCode?: () => void;
   onComplete: () => void;
   onArchive?: (archived: boolean) => void;
 }): NonNullable<PullHeaderHost['taskChoices']> {
@@ -151,6 +154,7 @@ export function taskMenu(state: AgentTaskState, { pinned, onPin, onRename, onCom
   return [
     ...onRename === undefined ? [] : [{ id: 'rename', label: 'Rename', icon: <SquarePen aria-hidden="true" />, hint: '', run: onRename }],
     ...onPin === undefined ? [] : [{ id: 'pin-task', label: pinned ? 'Unpin the task' : 'Pin the task', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '', run: onPin }],
+    ...onOpenCode === undefined ? [] : [{ id: 'open-code', label: 'Open the code', icon: <CodeXml aria-hidden="true" />, hint: '', run: onOpenCode }],
     ...task.state !== 'OPEN' ? [] : [{ id: 'complete', label: 'Mark complete', icon: <CircleCheck aria-hidden="true" />, hint: '', title: completeTitle(runtimeStatus(state), state),
       disabled: state.sending || !canComplete(state), run: onComplete }],
     ...onArchive === undefined ? [] : [{ id: 'archive', label: archived ? 'Restore' : 'Archive', icon: archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />, hint: '',
@@ -194,6 +198,7 @@ export function AgentTaskBody({
   pullRequestError = null,
   pullRequestLoading = false,
   pullRequestChecked = false,
+  hasChanges = false,
   ciPollingError = null,
   ciApprovalError = null,
   ciSubmissionBlocked = false,
@@ -324,6 +329,8 @@ export function AgentTaskBody({
   pullRequestError?: string | null;
   pullRequestLoading?: boolean;
   pullRequestChecked?: boolean;
+  /** Whether the task's checkout holds changes, for the pill that opens them. */
+  hasChanges?: boolean;
   ciPollingError?: string | null;
   ciApprovalError?: string | null;
   ciSubmissionBlocked?: boolean;
@@ -508,25 +515,6 @@ export function AgentTaskBody({
   const authenticationRetry = authenticationFailure ? retryableInput(state) : null;
   const usage = useMemo(() => runUsage(state.events, state.turn?.id ?? null), [state.events, state.turn?.id]);
   const runModel = state.turn?.settings?.model;
-  const context = <>
-    {/* What the task made, while none of it is open beside the conversation. */}
-    {!panelOpen && state.task !== null && status !== 'loading' && <div className="agt-outs">
-      <Button variant="outline" size="sm" type="button" onClick={() => showPullRequest(taskPr === null ? 'changes' : 'files')}><FileDiff aria-hidden="true" />Changes
-        {pullRequestDetail.detail !== null && <LineDelta additions={pullRequestDetail.detail.additions} deletions={pullRequestDetail.detail.deletions} />}</Button>
-      {taskPr !== null && <Button variant="outline" size="sm" type="button" title={taskPr.title} onClick={() => showPullRequest()}><GitPullRequest aria-hidden="true" />#{taskPr.number}</Button>}
-    </div>}
-
-    {state.task && <TaskSourceAttachment workspaceId={state.task.workspaceId} issue={state.task.issueSource} jira={state.task.jiraSource} workItem={workItem} />}
-
-    {!terminal && <SplitWaitRows taskId={state.task?.id} links={linkedWork.links} />}
-
-    {/* The agent's plan, and what automation is doing now. */}
-    {(plan.length > 0 || automationPill !== null || status === 'running') && <div className="agt-auto-row">
-      {plan.length > 0 && <PlanButton key={planTurnId} steps={plan} state={planState} repository={repository} />}
-      {automationPill}
-      {status === 'running' && <RunNumbers startedAt={state.turn?.startedAt ?? null} usage={usage} model={runModel == null ? null : modelName(models, runModel)} />}
-    </div>}
-  </>;
   const asPage = useContext(ZoomAsPage);
   const task = state.task;
   // The conversation folds away beside the pull request; without the panel it is all there is.
@@ -536,6 +524,29 @@ export function AgentTaskBody({
   const source = task === null ? null : taskInputs(task).find(input => input.target?.kind === 'issue') ?? null;
   const pages = useOpenPages(task?.id, visiblePanelTab, source?.target?.kind === 'issue' ? issuePage(source.target, source.title) : null,
     () => { if (!panelOpen) onTogglePanel(); });
+  // Each opens its view beside the conversation, and closes the panel while that view is the one in front.
+  const panelPill = (view: PanelTab, pressed: boolean) => ({ pressed, onClick: () => { if (pressed) onTogglePanel(); else showPullRequest(view); } });
+  const ownView = panelOpen && pages.shown === null ? visiblePanelTab : null;
+  const size = pullRequestDetail.detail;
+  const edited = useMemo(() => state.events.some(event => event.type === 'file_change'), [state.events]);
+  const showsChanges = hasChanges || edited || taskPr !== null;
+  // On the left what the task is about and what it made; on the right what it is doing now.
+  const context = <div className="agt-auto-row"><div className="agt-auto-row__line">
+    <div className="agt-auto-row__work">
+      {task !== null && <TaskSourceAttachment workspaceId={task.workspaceId} repository={repository} issue={task.issueSource} jira={task.jiraSource} workItem={workItem} />}
+      {status !== 'loading' && taskPr !== null && <PullRequestChip pullRequest={taskPr} detail={size} {...panelPill('pr', ownView === 'pr')} />}
+      {status !== 'loading' && showsChanges && <TaskPill className="agt-changes-chip" title="Changes" aria-label="Changes"
+        {...panelPill(taskPr === null ? 'changes' : 'files', ownView === 'changes' || ownView === 'files')}>
+        <FileDiff className="agt-pill__icon" aria-hidden="true" />{size === null ? 'Changes' : <LineDelta additions={size.additions} deletions={size.deletions} />}
+      </TaskPill>}
+    </div>
+    <div className="agt-auto-row__now">
+      {plan.length > 0 && <PlanButton key={planTurnId} steps={plan} state={planState} repository={repository} />}
+      {!terminal && <SplitWaitPills taskId={task?.id} links={linkedWork.links} />}
+      {automationPill}
+      {status === 'running' && <RunNumbers startedAt={state.turn?.startedAt ?? state.turn?.createdAt ?? null} usage={usage} model={runModel == null ? null : modelName(models, runModel)} />}
+    </div>
+  </div></div>;
   const [privateThreadsChoice, setPrivateThreadsChoice] = useState<PrivateThreadsChoice | null>(null);
   // Another pull request opens in a tab of its own; a linked task without one opens over this task.
   const pickRelated = (item: RelatedPullRequestDto): void => {
@@ -553,7 +564,8 @@ export function AgentTaskBody({
   const pinned = usePinnedItems().some(item => item.key === pin?.key);
   const needsYou = question !== null || waiting;
   const taskStatus = needsYou ? 'needs-you' as const : status === 'running' ? 'running' as const : null;
-  const taskChoices = taskMenu(state, { pinned, onPin: pin === null ? undefined : () => setPinned(pin, !pinned), onRename: onRename === undefined ? undefined : rename.start, onComplete, onArchive });
+  const taskChoices = taskMenu(state, { pinned, onPin: pin === null ? undefined : () => setPinned(pin, !pinned), onRename: onRename === undefined ? undefined : rename.start,
+    onOpenCode: showsChanges || panelOpen ? undefined : () => showPullRequest('code'), onComplete, onArchive });
   // Closing the conversation leaves the pull request, whose details lead back to it.
   const closeTalk = (): void => { showPullRequest(); setTalkOpen(false); };
   const named = useRef<HTMLHeadingElement>(null);

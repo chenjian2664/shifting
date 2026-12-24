@@ -194,9 +194,9 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
             </div>}
             {(paused || pullNumber !== null) && <div className="agt-auto-row">
               {paused && <span className="cpt-paused">Paused — the agent finishes its current step, then waits. Auto-rebase is held too.</span>}
-              {pullNumber !== null && <PullRequestChip pullRequest={{ number: pullNumber, title: pull.detail?.title ?? execution.pullRequestDraft?.title ?? '',
-                state: pull.detail?.state ?? 'open', draft: pull.detail?.draft ?? true }}
-                pressed={false} onClick={() => onOpenPullRequest?.(pullNumber)} />}
+              {pullNumber !== null && <PullRequestChip detail={pull.detail}
+                pullRequest={{ repo: execution.repository, number: pullNumber, title: execution.pullRequestDraft?.title ?? '', state: 'open', draft: true }}
+                onClick={() => onOpenPullRequest?.(pullNumber)} />}
             </div>}
             {!finished && <ConversationComposer value={draft} onChange={setDraft} onSend={send} onStop={() => {}} onSteer={() => {}} onQueue={() => {}}
               running={false} sending={busy} disabled={busy} sendEnabled={!busy && draft.trim() !== ''} steerEnabled={false} queueEnabled={false}

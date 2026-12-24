@@ -454,7 +454,7 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       choose(select('Automation'), 'DRAFT_PR'); await settle();
       button('Add instructions…').click(); await until(() => document.querySelector('.agt-compose.is-fat textarea') !== null);
       assert(issue.workspace === null && !calls.some(call => call.name === 'assign'), 'Opening the composer does not write an assignment');
-      assert(document.querySelector('.agt-issue-attachment strong')?.textContent === 'ENG-1007', 'Source stays above composer');
+      assert(document.querySelector('.agt-issue-attachment .agt-pill__key')?.textContent === 'ENG-1007', 'Source stays above composer');
       const instructions = element<HTMLTextAreaElement>('.agt-compose.is-fat textarea', document, 'Task input exists'); changeInput(instructions, 'Implement the ticket and preserve compatibility.'); await settle();
       issue = { ...issue, title: 'Updated title from Jira', updatedAt: '2026-09-26T09:00:00Z' };
       button('Refresh development source').click(); await until(() => document.querySelector('.agt-issue-attachment')?.textContent?.includes('Updated title') ?? false);

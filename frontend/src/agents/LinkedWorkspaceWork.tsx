@@ -12,6 +12,8 @@
  * limitations under the License.
  */
 import { Button, buttonVariants } from '@shifting/ui/slate';
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useHoverPopover } from '../ReferenceCard';
 import { useAsyncAction } from '../useAsyncAction';
 import { LayerCovered } from '../Zoom';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -317,28 +319,35 @@ function firstLine(text: string): string {
   return text.split('\n', 1)[0].trim();
 }
 
-/** Above the composer while this task waits for a split's merge: what it waits on, Continue now, and Stop waiting. */
-export function SplitWaitRows({ taskId, links }: { taskId: string | undefined; links: LinkedWorkspaceWorkDto[] }) {
-  return <>{links.filter(work => work.sourceTaskId === taskId && work.waiting).map(work => <SplitWaitRow key={work.linkId} work={work} />)}</>;
+/** Above the composer while this task waits for a split's merge: what it waits on and Stop waiting; its card has Continue now. */
+export function SplitWaitPills({ taskId, links }: { taskId: string | undefined; links: LinkedWorkspaceWorkDto[] }) {
+  return <>{links.filter(work => work.sourceTaskId === taskId && work.waiting).map(work => <SplitWaitPill key={work.linkId} work={work} />)}</>;
 }
 
-function SplitWaitRow({ work }: { work: LinkedWorkspaceWorkDto }) {
-  const { busy, error, run } = useAsyncAction();
+function SplitWaitPill({ work }: { work: LinkedWorkspaceWorkDto }) {
+  const { busy, error, setError, run } = useAsyncAction();
+  const { open, toggle, close, host } = useHoverPopover();
+  const popover = usePopoverDismiss<HTMLDivElement>(() => { setError(null); close(); }, true, open || error !== null);
   const end = (action: 'continue' | 'stop') => run(async () => {
     await (action === 'continue' ? window.bridge.continueLinkedWork : window.bridge.stopWaitingLinkedWork)(work.sourceWorkspaceId, work.linkId);
     linkedWorkChanged();
   });
   const what = work.pullRequest !== null ? `#${work.pullRequest.number}` : `“${work.targetTitle}”`;
-  return <div className="agt-wait-row" role="status">
-    <Hourglass aria-hidden="true" />
-    <span className="agt-wait-row__text">Continues when {what} merges</span>
-    <Button variant="outline" size="sm" type="button" className="sh-btn" disabled={busy} title="Run this task again now, without waiting for the merge"
-      onClick={() => void end('continue')}>Continue now</Button>
-    <button type="button" className="agt-wait-row__stop" aria-label="Stop waiting" title="Stop waiting" disabled={busy} onClick={() => void end('stop')}>
-      <X aria-hidden="true" />
-    </button>
-    {error && <span role="alert" className="agt-wait-row__error">{error}</span>}
-  </div>;
+  return <span className="work-live-host" {...host}>
+    <span className="agt-auto-pill is-blue">
+      <button type="button" className="agt-auto-pill__label" aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <Hourglass aria-hidden="true" /><span>After {what} merges</span></button>
+      <button type="button" className="agt-auto-pill__stop" aria-label="Stop waiting" title="Stop waiting" disabled={busy} onClick={() => void end('stop')}>
+        <span aria-hidden="true" />
+      </button>
+    </span>
+    {(open || error !== null) && <div ref={popover} className="work-live-pop agt-wait-pop" role="dialog" aria-label="Waiting">
+      <p>This task continues when {what} merges.</p>
+      {error && <p role="alert" className="is-error">{error}</p>}
+      <Button variant="outline" size="xs" type="button" disabled={busy} title="Run this task again now, without waiting for the merge"
+        onClick={() => void end('continue')}>Continue now</Button>
+    </div>}
+  </span>;
 }
 
 /** The top bar's split marks: that this task waits on a fix and how many tasks it split off, or the task this one was split from. */
