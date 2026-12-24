@@ -100,8 +100,16 @@ task** opens **Workspaces** when no workspace is selected; choose a workspace,
 then press the shortcut again. **⇧⌘J** jumps directly to the next task waiting
 on you.
 
-On app pages, **⌘K** opens Recent search and **⌘[ / ⌘]** goes back or
-forward. **⌥⌘1–6** selects PR list filters; **⌥⌘1–4** selects Circle tabs.
+On app pages, **⌘K** searches your work and web pages and **⌘[ / ⌘]** goes back
+or forward. **⌥⌘1–6** selects PR list filters; **⌥⌘1–4** selects Circle tabs.
+
+In **⌘K**, type words in any order, or a number or Jira key such as `4182`.
+Pull requests, issues, Jira tickets and tasks come first, what you touched
+lately at the top and older ones Shifting has stored below; then open pages,
+bookmarks and history; then a Google search. **Return** opens the first row.
+Typing the name of a site you have open, such as `slack`, puts that page first.
+Only the Google search leaves your Mac, and only when you choose it. **⌘C**
+copies the link of the chosen row, and **Words** searches what you wrote.
 
 **⌘L** opens your starred pages from anywhere, a web page or the code editor
 included. Star a page with the star next to its title: a pull request, an issue,
@@ -1405,7 +1413,8 @@ card to keep it open; **Escape** closes it.
 
 Press **⌘T** anywhere in Shifting or choose **New page** in the left column.
 Enter an address or type words to search Google. While you type, the address bar suggests your open
-pages, then pages from your history, then the search itself; use the arrow keys
+pages, bookmarks and history, then your pull requests, issues, Jira tickets and
+tasks, which open in Shifting, then the search itself; use the arrow keys
 and **Return** to pick one. A thin line under the toolbar shows a page loading,
 and **Reload** becomes **Stop** until it finishes. Pointing at a link shows where
 it goes at the bottom of the page. Click a page’s icon in the left column to
@@ -1661,9 +1670,11 @@ browsers on your Mac.
 
 A link to a pull request on github.com, from a page, another app or the
 address bar, opens Shifting's own pull request page instead of GitHub's, as
-long as Shifting can read it. Type `owner/repo#123` in the address bar to open
-that pull request the same way. **Open on GitHub** in Shifting still shows
-GitHub's page, and a link to a single comment stays on GitHub.
+long as Shifting can read it. A link to an issue does the same when you watch
+its repository; other issues stay on GitHub. Type `owner/repo#123` in the
+address bar to open a pull request or such an issue the same way. **Open on
+GitHub** in Shifting still shows GitHub's page, and a link to a single comment
+stays on GitHub.
 
 <a id="models"></a>
 
