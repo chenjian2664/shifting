@@ -29,7 +29,8 @@ import { holdChoices } from './QueueHold';
 import { INITIAL_WINDOW, deadlineNext, decideGroup, decideQueue, isFyi, nextWindow, passedAfter, passedBefore, pinnedHead, queueHistory, shownTab, steppedQueue, targetKey,
   liveCard, sourcesOf, upFrontQueue, updateKey, type WindowState } from './UpFront';
 import { todayHead, todayProgress } from './TodayCard';
-import { receiptEvent, timelineRows } from './DecisionTimeline';
+import { receiptEvent } from './DecisionTimeline';
+import { timelineRows } from './timelineEvent';
 import { taskActivity, taskLog } from './taskActivity';
 import { agendaEvent, workKey } from './decisionWork';
 import type { AttentionItem } from './attention';

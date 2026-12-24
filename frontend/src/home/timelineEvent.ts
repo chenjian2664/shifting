@@ -37,6 +37,23 @@ export type TimelineEventView = {
 const quote = (text: string): EventAttachment | undefined => text.trim() === '' ? undefined : { kind: 'quote', text: text.trim() };
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
+/** Says which work's history changed, in a set of its keys as `detail`. */
+export const HISTORY_CHANGED = 'shifting:decision-history';
+
+/** Each row once, newest first. */
+export function timelineRows(entries: TimelineEntry[]): TimelineEntry[] {
+  const unique = new Map<string, TimelineEntry>();
+  for (const entry of entries) {
+    if (Number.isFinite(Date.parse(entry.at))) unique.set(entry.id, entry);
+  }
+  // A reply can also be the turn's report or the answer to a card message.
+  const rows = [...unique.values()];
+  const answer = (entry: TimelineEntry) => `${Date.parse(entry.at)}:${entry.text}`;
+  const replies = new Set(rows.filter(row => row.id.startsWith('finished:') || row.id.startsWith('review-message:')).map(answer));
+  return rows.filter(row => !(row.id.startsWith('talk:') || row.id.startsWith('report:')) || !replies.has(answer(row)))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id));
+}
+
 /** What passed between the user and their agents: nobody else sees it. What the user did on a card may have reached the host. */
 const PRIVATE = /^(started|request|finished|report|question|failed|approval|resolved|discussion|review-message|talk|review-stopped|review-result|activity):/;
 export const isPrivate = ({ id, label }: TimelineEntry): boolean => PRIVATE.test(id) || (id.startsWith('decision:') && label === 'You answered');

@@ -12,14 +12,12 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, ChevronUp, CircleCheck, CircleDot, CircleQuestionMark, CircleX, GitPullRequest, History, ListChecks, Lock, MessageSquare,
-  ShieldCheck, SquareTerminal } from 'lucide-react';
-import { Timeline as Rail, TimelineCode, TimelineDecision, TimelineGroup, TimelineItem, TimelineMore, TimelineQuote, type ContextWords } from '@shifting/ui/slate';
+import { ChevronDown, ChevronUp, GitPullRequest, History } from 'lucide-react';
+import { Timeline as Rail, TimelineGroup, TimelineMore, TimelineQuote, type ContextWords } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
-import BotFace from '../BotFace';
 import { renderMarkdown } from '../agents/markdown';
 import { useHostingPresentation } from '../pulls/PullRequestWorkspace';
-import { ActivitySection, DecisionNowItem, eventTime, type DecisionNow, type DecisionSince } from './HomeCard';
+import { ActivitySection, DecisionNowItem, type DecisionNow, type DecisionSince } from './HomeCard';
 import { dayLabel, localDay } from '../assistant/model';
 import { pollVisible } from '../ide/pollVisible';
 import { QUESTION_NOTICE } from '../notices/contracts';
@@ -27,16 +25,14 @@ import type { DecisionEventDto, TimelineEntry } from '../types';
 import { useAsk, useCardThread, type ThreadMessage } from './askInCard';
 import type { Held } from './hold';
 import { pullTarget } from './decisionWork';
+import { EventRow } from './EventRow';
 import { Fold, FoldEnd } from './Folds';
-import { ReviewComments } from './PrivateComments';
 import { PullEventItem, PullParts, usePatchedActivity, waitedEvents, type PullDrawing } from './PullActivity';
 import { pullEvents, readStoredPull, type PullEvent, type StoredPull } from './pullTimeline';
 import { contextLine, useTaskActivity } from './taskActivity';
-import { isPrivate, timelineEvent, type EventAttachment, type EventIcon } from './timelineEvent';
+import { HISTORY_CHANGED, timelineEvent, timelineRows } from './timelineEvent';
 import { stepTime } from './today';
 import '../css/decision-timeline.css';
-
-const CHANGED = 'shifting:decision-history';
 
 /** Only settled actions belong in the timeline. Undo removes a hold before it can leave a receipt. */
 export function receiptEvent(held: Held): DecisionEventDto[] {
@@ -65,7 +61,7 @@ export function useSaveEvents(events: DecisionEventDto[]): boolean {
     const save = async () => {
       for (let i = 0; i < changes.length; i += 100) await window.bridge.saveDecisionEvents(changes.slice(i, i + 100));
       setFailed(false);
-      window.dispatchEvent(new CustomEvent(CHANGED, { detail: new Set(changes.map(event => event.work)) }));
+      window.dispatchEvent(new CustomEvent(HISTORY_CHANGED, { detail: new Set(changes.map(event => event.work)) }));
     };
     void save().catch(() => {
       setFailed(true);
@@ -74,19 +70,6 @@ export function useSaveEvents(events: DecisionEventDto[]): boolean {
     });
   });
   return failed;
-}
-
-export function timelineRows(entries: TimelineEntry[]): TimelineEntry[] {
-  const unique = new Map<string, TimelineEntry>();
-  for (const entry of entries) {
-    if (Number.isFinite(Date.parse(entry.at))) unique.set(entry.id, entry);
-  }
-  // A reply can also be the turn's report or the answer to a card message.
-  const rows = [...unique.values()];
-  const answer = (entry: TimelineEntry) => `${Date.parse(entry.at)}:${entry.text}`;
-  const replies = new Set(rows.filter(row => row.id.startsWith('finished:') || row.id.startsWith('review-message:')).map(answer));
-  return rows.filter(row => !(row.id.startsWith('talk:') || row.id.startsWith('report:')) || !replies.has(answer(row)))
-    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id));
 }
 
 /** Keep private discussion alongside the decision it informed, even after the card's conversation rotates. */
@@ -150,54 +133,10 @@ function useHistory({ work, workspaceId }: DecisionEventDto) {
     const refresh = (event: Event) => {
       if (event instanceof CustomEvent && event.detail instanceof Set && event.detail.has(work)) void load();
     };
-    window.addEventListener(CHANGED, refresh);
-    return () => { live = false; stop(); window.removeEventListener(CHANGED, refresh); };
+    window.addEventListener(HISTORY_CHANGED, refresh);
+    return () => { live = false; stop(); window.removeEventListener(HISTORY_CHANGED, refresh); };
   }, [work, workspaceId]);
   return { saved, stored, error };
-}
-
-const ICONS: Record<EventIcon, ReactNode> = {
-  ask: <MessageSquare />, agent: <BotFace who="dev" size={16} />, reviewer: <BotFace who="reviewer" size={16} />, assistant: <BotFace who="assistant" size={16} />, question: <CircleQuestionMark />, approval: <ShieldCheck />, decided: <CircleCheck />,
-  denied: <CircleX />, stopped: <CircleX />, review: <BotFace who="reviewer" size={16} />, commands: <SquareTerminal />, plan: <ListChecks />, notice: <CircleDot />,
-};
-
-/** What the pill that opens clamped words whole calls them in its tooltip, by the event's kind; anything else's are a comment. */
-const WHOLE: Partial<Record<EventIcon, string>> = {
-  review: 'Show the whole review', plan: 'Show the whole plan', agent: 'Show the whole message', reviewer: 'Show the whole message', assistant: 'Show the whole message', ask: 'Show the whole message',
-};
-
-function Attachment({ value, icon, repo }: { value: EventAttachment; icon: EventIcon; repo?: string }) {
-  switch (value.kind) {
-    case 'quote': return <TimelineQuote more={WHOLE[icon] ?? 'Show the whole comment'}>{renderMarkdown(value.text, repo)}</TimelineQuote>;
-    case 'code': return <TimelineCode>{value.text}</TimelineCode>;
-    case 'decision': return <TimelineDecision answer={value.answer} />;
-    case 'commands': return <div className="decision-timeline__steps">{value.lines.map((line, index) => <TimelineCode key={index}>{line}</TimelineCode>)}</div>;
-  }
-}
-
-/** One of Shifting's own events on the rail; a run of steps, or a review's comments, folds behind its link. `mixed` with the pull request's, what only the user sees has a lock. */
-function EventRow({ row, repo, current, mixed }: { row: TimelineEntry; repo?: string; current: boolean; mixed: boolean }) {
-  const [open, setOpen] = useState(false);
-  const view = timelineEvent(row);
-  const { attachment } = view;
-  const steps = attachment?.kind === 'commands' ? attachment.lines.length : null;
-  const review = view.icon === 'review' ? row.reviewId ?? null : null;
-  const Chevron = open ? ChevronDown : ChevronRight;
-  return (
-    <TimelineItem icon={ICONS[view.icon]} tone={view.tone} actor={view.actor} action={view.action} time={eventTime(row.at)} dateTime={row.at} current={current}
-      aside={mixed && isPrivate(row) && <span className="only-you" title="Only you see this; it is not on the pull request"><Lock size={14} aria-label="Only you see this" /></span>}
-      link={<>
-        {steps !== null && <button type="button" className="slate-tl-link" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? 'Hide steps' : `Show ${plural(steps, 'step')}`}<Chevron aria-hidden="true" />
-        </button>}
-        {review !== null && <button type="button" className="slate-tl-link" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? 'Hide its comments' : 'Show its comments'}<Chevron aria-hidden="true" />
-        </button>}
-      </>}>
-      {attachment !== undefined && (steps === null || open) && <Attachment value={attachment} icon={view.icon} repo={repo} />}
-      {review !== null && open && <div className="activity-review"><ReviewComments reviewId={review} /></div>}
-    </TimelineItem>
-  );
 }
 
 /** An event of a card's history: one of Shifting's own, or one of the pull request's. */
