@@ -261,8 +261,14 @@ public class PickReader
         if (!gains.isEmpty()) {
             facts.append("What they gain, which they see beside your words: ").append(gains.stream().map(PickGain::text).collect(joining("; "))).append('\n');
         }
-        facts.append("\nPull request %s#%d \"%s\" by %s, +%d -%d lines%n".formatted(pull.repo(), pull.number(), clip(pull.title(), 300), pull.author(), pull.additions(),
-                pull.deletions()));
+        return facts.append('\n').append(change(pull, description, files)).toString();
+    }
+
+    /** What a pull request changes: its description, its files and the start of the largest ones. */
+    public static String change(PullRequest pull, String description, List<DiffFile> files)
+    {
+        StringBuilder facts = new StringBuilder("Pull request %s#%d \"%s\" by %s, +%d -%d lines%n".formatted(pull.repo(), pull.number(), clip(pull.title(), 300),
+                pull.author(), pull.additions(), pull.deletions()));
         if (!description.isBlank()) {
             facts.append("Its description:\n\"").append(clip(description, DESCRIPTION_CHARACTERS)).append("\"\n");
         }

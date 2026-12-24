@@ -87,6 +87,8 @@ public record RuleDefinition(
         PULL_REQUEST_READY(true, ImmutableSet.of(Action.MERGE), ImmutableSet.of(Agreement.MERGED)),
         // A chore on the user's own pull request: red checks or a conflict with its base, which a push of the fix answers.
         CHORE_WAITING(true, ImmutableSet.of(Action.FIX), ImmutableSet.of(Agreement.UPDATED_BRANCH)),
+        // Red checks on the user's own pull request wherever they may run them again, which some failures need nothing more than.
+        CHECKS_FAILED(true, ImmutableSet.of(Action.RERUN), ImmutableSet.of(Agreement.RERAN_CHECKS)),
         // A development task whose agent called its work ready, which the user may read and send back for more.
         TASK_READY(false, ImmutableSet.of(Action.CHECK), ImmutableSet.of(Agreement.ASKED_FOR_CHANGES)),
         PERMISSION_REQUESTED(false, ImmutableSet.of(Action.ALLOW), ImmutableSet.of(Agreement.ALLOWED));
@@ -136,7 +138,9 @@ public record RuleDefinition(
         // Sends the chore to the pull request's development task, as the queue's Fix does; the task's push still asks.
         FIX,
         // Writes the task's brief by the user's pull request rules and sends the rules it breaks back to the task.
-        CHECK;
+        CHECK,
+        // Reads the failed logs, and runs the checks again where the same code may pass.
+        RERUN;
 
         public String key()
         {
@@ -153,7 +157,8 @@ public record RuleDefinition(
         OPENED_BACKPORT,
         MERGED,
         ALLOWED,
-        ASKED_FOR_CHANGES;
+        ASKED_FOR_CHANGES,
+        RERAN_CHECKS;
 
         public String key()
         {

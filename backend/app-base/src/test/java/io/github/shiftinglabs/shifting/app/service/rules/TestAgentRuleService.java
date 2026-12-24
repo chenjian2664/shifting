@@ -17,8 +17,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalScope;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -32,6 +34,9 @@ import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.AGREED
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.DISAGREED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class TestAgentRuleService
 {
@@ -106,7 +111,7 @@ class TestAgentRuleService
     {
         List<AgentRuleView> shipped = service(SAVED).list();
         assertThat(shipped).extracting(view -> view.rule().name())
-                .containsExactly("Prepare reviews", "Start on assigned issues", "Merge when ready", "Hand off chores", "Check finished tasks");
+                .containsExactly("Prepare reviews", "Start on assigned issues", "Merge when ready", "Rerun failed checks", "Hand off chores", "Check finished tasks");
         assertThat(shipped).allSatisfy(view -> {
             assertThat(view.builtIn()).isTrue();
             assertThat(view.mode()).isEqualTo(AgentRule.Mode.OBSERVE);
@@ -120,7 +125,33 @@ class TestAgentRuleService
                 .satisfies(view -> assertThat(view.paused()).isTrue()).extracting(AgentRuleView::recordSince).isEqualTo(SAVED);
         assertThatThrownBy(() -> later.update(BuiltInRules.PREPARE_REVIEWS, STORAGE_REVIEW)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("text is fixed");
         assertThatThrownBy(() -> later.remove(BuiltInRules.PREPARE_REVIEWS)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not removed");
-        assertThat(later.add(STORAGE_REVIEW)).extracting(AgentRuleView::builtIn).containsExactly(false, true, true, true, true, true);
+        assertThat(later.add(STORAGE_REVIEW)).extracting(AgentRuleView::builtIn).containsExactly(false, true, true, true, true, true, true);
+    }
+
+    @Test
+    void whatTheRerunRuleMadeOfAPushIsFoundOnlyWhileItActs()
+    {
+        AgentRuleService rules = service(SAVED);
+        rules.list();
+        PullRequest pr = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pr.id()).thenReturn(7L);
+        when(pr.headPushedAt()).thenReturn(SAVED);
+        // While it watches it does nothing about the checks, whatever it recorded.
+        runs.save(RuleRun.observed(BuiltInRules.RERUN_CHECKS, "pr:7:" + AgentRuleService.failedPush(pr), "acme/warehouse#7", "Change", SAVED));
+        assertThat(rules.rerun(pr)).isEmpty();
+
+        AgentRuleView active = rules.activate(BuiltInRules.RERUN_CHECKS, 0).stream().filter(view -> view.id().equals(BuiltInRules.RERUN_CHECKS)).findFirst().orElseThrow();
+        assertThat(rules.rerun(pr)).isEmpty();
+        RuleRun taken = RuleRun.automatic(rules.authorization(active.id(), active.version()).orElseThrow(), AgentRuleService.rerunKey(pr, active.version()), "acme/warehouse#7",
+                "Change", SAVED);
+        runs.save(taken);
+        assertThat(rules.rerun(pr)).contains(taken);
+        // A later push is another one, and a paused rule has nothing in hand.
+        when(pr.headPushedAt()).thenReturn(EDITED);
+        assertThat(rules.rerun(pr)).isEmpty();
+        when(pr.headPushedAt()).thenReturn(SAVED);
+        rules.pause(active.id(), true);
+        assertThat(rules.rerun(pr)).isEmpty();
     }
 
     @Test

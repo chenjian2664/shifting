@@ -27,11 +27,11 @@ it('asks about a built-in rule by what it would do, and about the user’s own r
 });
 
 it('has words for every step and job the backend asks about', () => {
-  for (const step of ['suggest:REVIEW', 'suggest:TASK', 'activate:REVIEW', 'act:FIX', 'act:CHECK', 'act:MERGE', 'act:ALLOW']) {
+  for (const step of ['suggest:REVIEW', 'suggest:TASK', 'activate:REVIEW', 'act:FIX', 'act:CHECK', 'act:RERUN', 'act:MERGE', 'act:ALLOW']) {
     expect(asked(`rule:r1:${step}`), step).not.toBeNull();
   }
   // Shifting ships no permission rule; each rule it ships has a question of its own.
-  for (const step of ['suggest:REVIEW', 'suggest:TASK', 'activate:REVIEW', 'act:FIX', 'act:CHECK', 'act:MERGE']) {
+  for (const step of ['suggest:REVIEW', 'suggest:TASK', 'activate:REVIEW', 'act:FIX', 'act:CHECK', 'act:RERUN', 'act:MERGE']) {
     expect(asked(`rule:builtin-x:${step}`)?.question, step).not.toContain('Rebase docs');
   }
   expect(asked('rule:r1:suggest:MERGE')).toBeNull();

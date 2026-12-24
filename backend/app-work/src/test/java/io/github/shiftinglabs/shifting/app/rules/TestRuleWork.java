@@ -159,6 +159,7 @@ class TestRuleWork
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
     private final BriefService briefs = mock(BriefService.class);
+    private final CheckReruns reruns = mock(CheckReruns.class);
     private final RuleWork work = work(MoreExecutors.newDirectExecutorService());
     private final RuleRun run = RuleRun.suggested("rule-1", "pr:21:requested:0", "acme/warehouse#21", "Fix the importer", AT).started("review:review-21");
 
@@ -629,6 +630,28 @@ class TestRuleWork
         verify(turnService, times(2)).start(any(StartAgentTurnCommand.class));
     }
 
+    @Test
+    void failedChecksAreLookedAtOnlyWhenTheyAreDue()
+    {
+        AgentRuleView rerun = view("rule-1", """
+                ---
+                name: Rerun failed checks
+                when: checks-failed
+                does: rerun
+                agrees-when: reran-checks
+                ---
+                Once is enough.
+                """);
+        RuleRun failed = automatic("pr:21:rule:1:checks:0");
+        work.start(rerun, failed);
+        verify(reruns, never()).rerun(any(), any(), any());
+
+        when(reruns.due(failed)).thenReturn(true);
+        when(reruns.rerun(eq(rerun), eq(failed), any())).thenReturn(failed.finished(RuleRun.Outcome.WAITING));
+        work.start(rerun, failed);
+        assertThat(runs.findByRule("rule-1")).containsExactly(failed.finished(RuleRun.Outcome.WAITING));
+    }
+
     /** An activated check's run for the task's newest ready work, under the key an activated rule's run has, with its version before the turn. */
     private RuleRun readyRun(TaskId taskId)
     {
@@ -657,7 +680,7 @@ class TestRuleWork
     private RuleWork work(ExecutorService executor)
     {
         return new RuleWork(reviewer, reviews, reads, pullRequests, workspaces, starter, tasks, turns, mock(TaskPullRequestOwnership.class), runs, executor, rules, merges,
-                lineOwnership, follows, pullRequestTasks, turnService, briefs);
+                lineOwnership, follows, pullRequestTasks, turnService, briefs, reruns);
     }
 
     private RuleRun automatic(String key)

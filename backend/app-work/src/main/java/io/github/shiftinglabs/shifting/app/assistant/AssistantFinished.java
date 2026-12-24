@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.assistant;
 import com.google.common.base.CharMatcher;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
@@ -39,10 +40,12 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.domain.DelegatedPick;
 import io.github.shiftinglabs.shifting.core.domain.EventRead;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.DelegatedPickStore;
 import io.github.shiftinglabs.shifting.core.store.EventReadStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -74,11 +77,16 @@ public class AssistantFinished
     private static final String REVIEW = "review:";
     private static final String FIX = "fix:";
     private static final String CHECK = "check:";
+    private static final String RERUN = "rerun:";
     private static final Map<DelegatedPick.Kind, String> ALLOW = ImmutableMap.of(
             DelegatedPick.Kind.PUSH, "the push",
             DelegatedPick.Kind.PR_DESCRIPTION, "the PR description edit",
             DelegatedPick.Kind.REVIEW_REPLIES, "the review replies",
             DelegatedPick.Kind.CLOSE, "closing its PR");
+    private static final Map<PullRequestDetail.CiStatus, String> CAME = ImmutableMap.of(
+            PullRequestDetail.CiStatus.PASSING, "They pass now",
+            PullRequestDetail.CiStatus.FAILING, "They failed again",
+            PullRequestDetail.CiStatus.PENDING, "They are running now");
 
     private final DelegatedPickStore picks;
     private final AgentTaskStore tasks;
@@ -92,11 +100,12 @@ public class AssistantFinished
     private final AssistantRows rows;
     private final AssistantSettings settings;
     private final ToldTasks toldTasks;
+    private final PullRequestStore pullRequests;
     private final Clock clock;
 
     AssistantFinished(DelegatedPickStore picks, AgentTaskStore tasks, AgentTurnStore turns, QueuedInputStore queue, TaskPullRequestOwnership ownership,
             AgentRuleService rules, AssistantDecisions decisions, AssistantFollowStore follows, EventReadStore updates, AssistantRows rows, AssistantSettings settings,
-            ToldTasks toldTasks, Clock clock)
+            ToldTasks toldTasks, PullRequestStore pullRequests, Clock clock)
     {
         this.picks = requireNonNull(picks, "picks is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
@@ -110,6 +119,7 @@ public class AssistantFinished
         this.rows = requireNonNull(rows, "rows is null");
         this.settings = requireNonNull(settings, "settings is null");
         this.toldTasks = requireNonNull(toldTasks, "toldTasks is null");
+        this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -219,7 +229,7 @@ public class AssistantFinished
         return runs.stream().map(run -> {
             Optional<AgentRuleView> rule = Optional.ofNullable(known.get(run.ruleId()));
             List<Step> steps = new ArrayList<>();
-            String why = handedTo(run).map(task -> handOff(run, task, steps, sent)).orElseGet(() -> {
+            String why = handedTo(run).map(task -> handOff(run, task, steps, sent)).or(() -> rerun(run, steps)).orElseGet(() -> {
                 steps.add(new Step(run.occurredAt(), did(run).orElseThrow()));
                 return did(run).orElseThrow() + "." + (run.suggestion() && run.authorization().isEmpty() ? " " + answer(run.verdict()) : "");
             });
@@ -258,6 +268,24 @@ public class AssistantFinished
             }
         }
         return did;
+    }
+
+    /** Adds what failed, the rerun, and what the checks of that push came to since; returns the row's sentence. */
+    private Optional<String> rerun(RuleRun run, List<Step> steps)
+    {
+        return run.work().filter(work -> work.startsWith(RERUN)).map(work -> {
+            Instant asked = Instant.parse(work.substring(RERUN.length()));
+            steps.add(new Step(run.occurredAt(), "A check failed on your last push"));
+            steps.add(new Step(asked, "The Assistant ran the failed checks again"));
+            long id = Long.parseLong(AgendaRefs.id(run.key()).split(":")[0]);
+            Optional<Step> came = pullRequests.findById(id)
+                    // The checks of a later push say nothing about this one's.
+                    .filter(pr -> AgentRuleService.rerunKey(pr, run.authorization().orElseThrow().ruleVersion()).equals(run.key()))
+                    .flatMap(pr -> Optional.ofNullable(pullRequests.findCiStatusTimes(ImmutableSet.of(id)).get(id)).filter(at -> !at.isBefore(asked))
+                            .flatMap(at -> Optional.ofNullable(CAME.get(pr.ciStatus())).map(text -> new Step(at, text))));
+            came.ifPresent(steps::add);
+            return "Reran its failed checks: " + run.because().orElseThrow() + "." + came.map(step -> " " + step.text() + ".").orElse("");
+        });
     }
 
     private Optional<AgentTurn> finished(AssistantAssessment read)

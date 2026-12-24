@@ -35,6 +35,7 @@ const RULE_ACTIONS: Record<AgentRuleAction, string> = {
   MERGE: 'Merges your approved pull request when checks pass',
   FIX: 'Sends the fix to your pull request’s task',
   CHECK: 'Checks the task’s work against your rules and sends back what fails',
+  RERUN: 'Reruns the failed checks, once for each push',
 };
 
 /** What a built-in rule's row says it does, shorter than the Activate dialog's words. */
@@ -44,6 +45,7 @@ const BUILT_IN_DOES: Partial<Record<AgentRuleAction, string>> = {
   MERGE: 'merges it',
   FIX: 'hands the fix to its task',
   CHECK: 'sends back what breaks your rules',
+  RERUN: 'reads the logs, then reruns them once if that can help',
 };
 
 /** The built-in rules that are Shifting's own behavior rather than rule files, in the order the page lists them. */
@@ -82,6 +84,7 @@ const RULE_AGREEMENTS: Record<AgentRuleAgreement, string> = {
   ALLOWED: 'you allow the request',
   MERGED: 'you merge the pull request',
   ASKED_FOR_CHANGES: 'you ask it for changes',
+  RERAN_CHECKS: 'you rerun the checks',
 };
 
 /** A rule's level as its drop-down offers it, with what each means; the same levels Decide for me uses, so every rule reads alike. */
@@ -93,7 +96,7 @@ const LEVELS: Record<RuleLevel, { label: string; means: string }> = {
   AUTO: { label: 'Act', means: 'Does it on its own; you confirm first' },
 };
 /** The actions a rule can be activated for. */
-const ACTIVATABLE: AgentRuleAction[] = ['REVIEW', 'MERGE', 'ALLOW', 'FIX', 'CHECK'];
+const ACTIVATABLE: AgentRuleAction[] = ['REVIEW', 'MERGE', 'ALLOW', 'FIX', 'CHECK', 'RERUN'];
 const MOVE_UP_RUNS = 5;
 
 /**
@@ -465,6 +468,8 @@ function ActivateRule({ rule, onActivate, onCancel }: { rule: AgentRuleDto; onAc
       {rule.rule.action === 'FIX' && <div>Rechecks the chore before sending it. The task still asks before it pushes, unless Decide for me allows pushes.</div>}
       {rule.rule.action === 'CHECK' && <div>Writes the task’s brief by your pull request rules and sends back the rules it breaks, twice at most for each task.
         The task still asks before it pushes, unless Decide for me allows pushes.</div>}
+      {rule.rule.action === 'RERUN' && <div>Reads the failed logs first, and leaves a failure your change caused to you. It works where you have write access,
+        also in repositories you do not watch.</div>}
     </div>
     <div className="setw-dialog-hint">Matching actions run without another approval card. Their results include this rule’s name. Set it to Off at any time.</div>
   </Dialog>;

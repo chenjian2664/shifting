@@ -30,9 +30,10 @@ import static java.util.Objects.requireNonNull;
  * @param suggestion whether the rule did the work itself, in Suggest, rather than only recording it
  * @param work the work a suggestion started, "review:" and the review's id or "task:" and the task's id
  * @param skipped why a suggestion has no work to judge, such as the daily limit, or why a rule that starts work only watched this time
+ * @param because what the rule read that settled what it did, such as why a check failed; empty for a rule that reads nothing first
  */
 public record RuleRun(String ruleId, String key, String subject, String title, Instant occurredAt, Verdict verdict, boolean suggestion, Optional<String> work,
-        Optional<String> skipped, Optional<RuleAuthorization> authorization, Optional<Outcome> outcome)
+        Optional<String> skipped, Optional<RuleAuthorization> authorization, Optional<Outcome> outcome, Optional<String> because)
 {
     public RuleRun
     {
@@ -46,6 +47,7 @@ public record RuleRun(String ruleId, String key, String subject, String title, I
         requireNonNull(skipped, "skipped is null");
         requireNonNull(authorization, "authorization is null");
         requireNonNull(outcome, "outcome is null");
+        requireNonNull(because, "because is null");
         checkArgument(suggestion || work.isEmpty(), "only a suggestion has work");
         checkArgument(work.isEmpty() || skipped.isEmpty(), "a suggestion either has work or was skipped");
         checkArgument(verdict != Verdict.EDITED || suggestion, "only a suggestion can be edited");
@@ -54,13 +56,13 @@ public record RuleRun(String ruleId, String key, String subject, String title, I
     public RuleRun(String ruleId, String key, String subject, String title, Instant occurredAt, Verdict verdict, boolean suggestion, Optional<String> work,
             Optional<String> skipped)
     {
-        this(ruleId, key, subject, title, occurredAt, verdict, suggestion, work, skipped, Optional.empty(), Optional.empty());
+        this(ruleId, key, subject, title, occurredAt, verdict, suggestion, work, skipped, Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     public static RuleRun automatic(RuleAuthorization authorization, String key, String subject, String title, Instant occurredAt)
     {
         return new RuleRun(authorization.ruleId(), key, subject, title, occurredAt, Verdict.PENDING, true, Optional.empty(), Optional.empty(),
-                Optional.of(authorization), Optional.empty());
+                Optional.of(authorization), Optional.empty(), Optional.empty());
     }
 
     /** A run that only records what the rule would have done. */
@@ -77,22 +79,27 @@ public record RuleRun(String ruleId, String key, String subject, String title, I
 
     public RuleRun decide(Verdict decided)
     {
-        return new RuleRun(ruleId, key, subject, title, occurredAt, decided, suggestion, work, skipped, authorization, outcome);
+        return new RuleRun(ruleId, key, subject, title, occurredAt, decided, suggestion, work, skipped, authorization, outcome, because);
     }
 
     public RuleRun started(String startedWork)
     {
-        return new RuleRun(ruleId, key, subject, title, occurredAt, verdict, suggestion, Optional.of(startedWork), Optional.empty(), authorization, outcome);
+        return new RuleRun(ruleId, key, subject, title, occurredAt, verdict, suggestion, Optional.of(startedWork), Optional.empty(), authorization, outcome, because);
     }
 
     public RuleRun skip(String reason)
     {
-        return new RuleRun(ruleId, key, subject, title, occurredAt, verdict, suggestion, Optional.empty(), Optional.of(reason), authorization, outcome);
+        return new RuleRun(ruleId, key, subject, title, occurredAt, verdict, suggestion, Optional.empty(), Optional.of(reason), authorization, outcome, because);
     }
 
     public RuleRun finished(Outcome result)
     {
-        return new RuleRun(ruleId, key, subject, title, occurredAt, verdict, suggestion, work, skipped, authorization, Optional.of(result));
+        return new RuleRun(ruleId, key, subject, title, occurredAt, verdict, suggestion, work, skipped, authorization, Optional.of(result), because);
+    }
+
+    public RuleRun because(String read)
+    {
+        return new RuleRun(ruleId, key, subject, title, occurredAt, verdict, suggestion, work, skipped, authorization, outcome, Optional.of(read));
     }
 
     /** A suggestion still starting: neither its work nor a reason it was skipped is known yet. */

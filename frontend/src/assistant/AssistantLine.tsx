@@ -57,6 +57,7 @@ const where = (key: string): string => repoShort(key).replace('#', ' #');
 
 /** What the next one of these comes to the user as, once its rule only watches. */
 const NEXT: Record<string, string> = {
+  'builtin-rerun-checks': 'The next failed check comes to you, with Rerun on its card.',
   'builtin-hand-off-chores': 'The next failed check or conflict comes to you, with Fix on its card.',
   'builtin-merge-when-ready': 'The next pull request that is ready comes to you, with Merge on its card.',
 };

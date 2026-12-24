@@ -77,7 +77,7 @@ const CHANGES: Change[] = [
 
 const targetOf = ({ repo, number }: Change): AgendaItemDto['target'] => ({ kind: 'PULL', workspaceId: workspaceOf(repo), repo, number, id: `${number}`, connectionId: null, cloudId: null });
 const refOf = ({ repo, number }: Change) => `pr:${repo}#${number}`;
-const waitingOf = (change: Change): WaitingDto => ({ group: 'people', checks: 'passing', fixable: false, chore: false,
+const waitingOf = (change: Change): WaitingDto => ({ group: 'people', checks: 'passing', fixable: false, chore: false, failsAgain: false,
   item: { ref: refOf(change), reason: 'asked', action: change.action, title: change.title, why: change.action === 'review' ? `${change.author} asked for your review` : `${change.author} pushed since your review`,
     at: hoursAgo(change.asked ?? 9), workspaceId: workspaceOf(change.repo), target: targetOf(change), where: null, area: null, size: null, upNextOf: null, explore: null, status: change.number === 477 ? 'fyi' : 'open',
     byYou: false, doneText: change.number === 477 ? 'Rebased, same change' : null, doneAt: null, finish: null, author: change.author } });

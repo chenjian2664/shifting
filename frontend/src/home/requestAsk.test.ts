@@ -16,7 +16,7 @@ import type { AgendaItemDto, WaitingDto } from '../types';
 import { requestAsk } from './requestAsk';
 
 const card = (group: WaitingDto['group'], action: AgendaItemDto['action'], fixable = false, kind: AgendaItemDto['target']['kind'] = 'PULL'): WaitingDto =>
-  ({ group, checks: null, fixable, chore: false, item: { action, author: 'sam', target: { kind } } } as unknown as WaitingDto);
+  ({ group, checks: null, fixable, chore: false, failsAgain: false, item: { action, author: 'sam', target: { kind } } } as unknown as WaitingDto);
 
 describe('What a request card asks', () => {
   it('says whose review is late, and asks to do it now', () => {
@@ -34,6 +34,9 @@ describe('What a request card asks', () => {
     expect(requestAsk(card('work', 'reply'))).toBe('Open it and answer the review.');
     expect(requestAsk(card('work', 'rerun', true))).toBe('Run the failed checks again, or let an agent fix them?');
     expect(requestAsk(card('work', 'rerun'))).toBe('Run the failed checks again?');
+    // Once a rerun cannot help, only a change to the code does.
+    expect(requestAsk({ ...card('work', 'rerun', true), failsAgain: true })).toBe('Should an agent fix the failed checks?');
+    expect(requestAsk({ ...card('work', 'rerun'), failsAgain: true })).toBe('Open it and fix the failed checks.');
     expect(requestAsk(card('people', 'start', false, 'JIRA'))).toBe('Should an agent start on this ticket?');
   });
 });

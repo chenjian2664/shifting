@@ -56,9 +56,11 @@ class TestSqliteRuleRunStore
     void keepsASuggestionsWorkAndVerdict()
     {
         RuleRun suggestion = RuleRun.suggested("rule-1", "issue:900:github.com", "acme/warehouse#12", "Fix the importer", Instant.parse("2026-11-03T08:00:00Z"))
-                .started("task:3f2c8a62-6f0e-4d3e-9a64-9b3a3c1f0e21").decide(EDITED);
+                .started("task:3f2c8a62-6f0e-4d3e-9a64-9b3a3c1f0e21").decide(EDITED).because("A test timed out");
         store.save(suggestion);
         assertThat(store.findByRule("rule-1")).containsExactly(suggestion);
+        assertThat(store.find("rule-1", suggestion.key())).contains(suggestion);
+        assertThat(store.find("rule-2", suggestion.key())).isEmpty();
     }
 
     @Test

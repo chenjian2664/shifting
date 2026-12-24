@@ -254,6 +254,29 @@ class TestAgendaService
     }
 
     @Test
+    void aFixIsOfferedWhereATaskCanMakeItAndComesFirstOnceARerunCannotHelp()
+    {
+        Mine own = snapshot().mine().getFirst();
+        AgendaSnapshot.Rerun broken = new AgendaSnapshot.Rerun(false, Optional.of("build failed: a class is missing"));
+        assertThat(fixes(own, Optional.empty(), Optional.of("ws2"))).containsExactly(true, false);
+        assertThat(fixes(own, Optional.of(broken), Optional.of("ws2"))).containsExactly(true, true);
+        // No task of the user's works in a repository they do not watch, so only they can fix it.
+        assertThat(fixes(own, Optional.of(broken), Optional.empty())).containsExactly(false, true);
+    }
+
+    /** Whether the queue offers the fix of failing checks, and whether it says they fail again with the same code. */
+    private List<Boolean> fixes(Mine own, Optional<AgendaSnapshot.Rerun> rerun, Optional<String> workspaceId)
+    {
+        Mine failing = new Mine(own.ref(), own.title(), false, own.review(), Optional.of("failing"),
+                Optional.of(new AgendaSnapshot.Failing(1, ImmutableList.of("build"), rerun)), Optional.of(true), false, false, Optional.empty(), Optional.empty(), 30,
+                Optional.empty());
+        when(reader.waiting()).thenReturn(new AgendaReader.Waiting(ImmutableList.of(), ImmutableList.of(failing), ImmutableMap.of(own.ref(),
+                new RefInfo(Optional.of(MORNING), workspaceId, AgendaTarget.pull(612, "owner/gateway", 612, workspaceId))), ImmutableMap.of()));
+        AgendaView.Waiting waiting = agenda.today(Optional.empty()).waiting().getFirst();
+        return ImmutableList.of(waiting.fixable(), waiting.failsAgain());
+    }
+
+    @Test
     void aPullRequestNobodyTouchedForTwoMonthsLeavesTheQueue()
     {
         // riley's re-review last moved two days before the morning, the user's approved change one day before.
@@ -734,7 +757,7 @@ class TestAgendaService
         List<Ask> asks = ImmutableList.of(new Ask("pr:owner/repo#34", "re_review", "Evict stale snapshot entries", Optional.of("riley"), false,
                 Optional.of(now.minus(Duration.ofDays(2))), Optional.of(200), Optional.empty(), Optional.of(3), Optional.empty()));
         List<Mine> mine = ImmutableList.of(new Mine("pr:owner/gateway#612", "Route reads by client tags", false,
-                new AgendaSnapshot.Review(Optional.of("approved"), ImmutableList.of("sam"), ImmutableList.of(), false), Optional.of("passing"), ImmutableList.of(),
+                new AgendaSnapshot.Review(Optional.of("approved"), ImmutableList.of("sam"), ImmutableList.of(), false), Optional.of("passing"), Optional.empty(),
                 Optional.of(true), false, false, Optional.empty(), Optional.empty(), 30, Optional.empty()));
         List<Other> others = ImmutableList.of(
                 new Other("pr:owner/repo#101", AgendaTarget.pull(101, "owner/repo", 101, Optional.of("ws1")), "Parallelize manifest reads", Optional.of("riley"), Optional.of(120),

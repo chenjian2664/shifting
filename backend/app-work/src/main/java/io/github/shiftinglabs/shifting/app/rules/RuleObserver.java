@@ -41,6 +41,7 @@ import io.github.shiftinglabs.shifting.app.service.rules.RuleDefinition;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
+import io.github.shiftinglabs.shifting.core.domain.CachedPrMetadata;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.HandledAction;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
@@ -69,6 +70,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -82,12 +84,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.STARTED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.STARTING;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.WAITING;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.AGREED;
@@ -115,6 +120,7 @@ public class RuleObserver
     // ponytail: a path rule reads a pull request's stored files once per head, so the misses are kept in memory and dropped all at once
     // at this size; each is then read once more.
     private static final int MISSES = 10_000;
+    private static final Pattern VERSION = Pattern.compile(":rule:\\d+:");
 
     private final AgentRuleService rules;
     private final RuleRunStore runs;
@@ -140,8 +146,9 @@ public class RuleObserver
     private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("rule-observer-", 0).factory());
     private final AtomicBoolean checking = new AtomicBoolean();
     private final Set<String> misses = ConcurrentHashMap.newKeySet();
-    // ponytail: nothing stores when a pull request fell behind or an issue was assigned, so those count only when seen starting: each
-    // check keeps what was so, and the first check after a start only learns it. One that starts while Shifting is closed is missed.
+    // ponytail: nothing stores when a pull request fell behind or into a conflict, or an issue was assigned, so those count only when seen
+    // starting: each check keeps what was so, and the first check after a start only learns it. One that starts while Shifting is closed
+    // is missed.
     private final Map<RuleDefinition.Event, Set<String>> before = new EnumMap<>(RuleDefinition.Event.class);
 
     public RuleObserver(AgentRuleService rules, RuleRunStore runs, RuleWork work, PullRequestStore pullRequests, PrDiffStore diffs, WorkspaceStore workspaces,
@@ -214,7 +221,8 @@ public class RuleObserver
     {
         Instant now = clock.instant();
         runs.deleteBefore(now.minus(KEPT));
-        List<AgentRuleView> saved = rules.list();
+        // Running failed checks again comes before every other rule about them, which waits for what that comes to.
+        List<AgentRuleView> saved = rules.list().stream().sorted(Comparator.comparing(rule -> !reruns(rule))).collect(toImmutableList());
         reconcilePending(saved);
         Supplier<List<PullRequest>> candidates = Suppliers.memoize(reads::storedCandidates);
         Function<PullRequest, Optional<String>> viewers = viewers();
@@ -235,12 +243,16 @@ public class RuleObserver
             }
             Duration within = Duration.ofDays(rule.rule().withinDays());
             Set<String> known = record.stream().map(RuleRun::key).collect(toImmutableSet());
+            // Failed checks stay so until a push, so what an earlier activation did about them is not done again when the rule is activated anew.
+            Set<String> done = record.stream().filter(run -> run.outcome().filter(STARTED::equals).isPresent()).map(run -> VERSION.matcher(run.key()).replaceFirst(":"))
+                    .collect(toImmutableSet());
             boolean automatic = rule.mode() == AgentRule.Mode.AUTO;
             boolean suggests = rule.mode() == AgentRule.Mode.SUGGEST && rule.rule().suggests();
             for (Happened event : events) {
-                String key = automatic ? automaticKey(event.key(), rule.version()) : event.key();
+                String key = automatic ? AgentRuleService.automaticKey(event.key(), rule.version()) : event.key();
                 // An event first read after its time passed, as after a week away, would judge the rule by what nobody saw in time.
-                if (known.contains(key) || event.at().isBefore(rule.recordSince()) || !event.at().isAfter(now.minus(within)) || !matches(rule, event, viewers)) {
+                if (known.contains(key) || automatic && done.contains(event.key()) || event.at().isBefore(rule.recordSince()) || !event.at().isAfter(now.minus(within))
+                        || !matches(rule, event, viewers)) {
                     continue;
                 }
                 if (!suggests && !automatic) {
@@ -266,8 +278,9 @@ public class RuleObserver
                     run = RuleRun.suggested(rule.id(), event.key(), event.subject(), event.title(), event.at());
                 }
                 Optional<String> cannot = work.cannotStart(rule, run);
-                boolean limited = rule.rule().action() != RuleDefinition.Action.MERGE
-                        && (started.get(rule.id()) >= DAILY_PER_RULE || started.values().stream().mapToInt(Integer::intValue).sum() >= DAILY);
+                // A rerun is one short read and one request, not work for an agent, so it leaves the day's starts to the other rules.
+                boolean limited = rule.rule().action() != RuleDefinition.Action.MERGE && (reruns(rule) ? started.get(rule.id()) >= DAILY
+                        : started.get(rule.id()) >= DAILY_PER_RULE || saved.stream().filter(each -> !reruns(each)).mapToInt(each -> started.get(each.id())).sum() >= DAILY);
                 if (cannot.isPresent() || limited) {
                     runs.save(run.skip(cannot.orElse("Daily limit")));
                     continue;
@@ -329,10 +342,9 @@ public class RuleObserver
         }
     }
 
-    private static String automaticKey(String event, long version)
+    private static boolean reruns(AgentRuleView rule)
     {
-        String[] parts = event.split(":", 3);
-        return parts[0] + ":" + parts[1] + ":rule:" + version + ":" + parts[2];
+        return rule.rule().action() == RuleDefinition.Action.RERUN;
     }
 
     private List<Happened> happened(RuleDefinition.Event event, Supplier<List<PullRequest>> candidates, Function<PullRequest, Optional<String>> viewers, Instant now)
@@ -353,7 +365,7 @@ public class RuleObserver
             // Known by the head it fell behind at, so falling behind again after an update is another event.
             case PULL_REQUEST_BEHIND -> started(event, viewer, () -> open.get()
                     .filter(pr -> pr.mine(viewer) && pr.mergeableState() != null && BEHIND.contains(lower(pr.mergeableState())))
-                    .map(pr -> pullRequest(pr, "behind:" + Optional.ofNullable(pr.headPushedAt()).map(Instant::getEpochSecond).orElse(0L), now)));
+                    .map(pr -> pullRequest(pr, "behind:" + pushed(pr), now)));
             case PULL_REQUEST_MERGED -> candidates.get().stream().filter(pr -> pr.mergedAt() != null && pr.mine(viewer))
                     .map(pr -> pullRequest(pr, "merged", pr.mergedAt())).collect(toImmutableList());
             case ISSUE_ASSIGNED -> started(event, viewer, () -> Stream.concat(assignedIssues(viewer.orElseThrow(), now), assignedTickets(now)));
@@ -363,14 +375,35 @@ public class RuleObserver
                             .filter(detail -> AutoMergeService.approvedHead(detail, detail.raw().headSha()))
                             .map(detail -> pullRequest(pr, "ready:" + detail.raw().headSha(), now))).collect(toImmutableList());
             // Yours in a watched repository, whose task can take the fix; known by the head and the chore, so a push that fails again is another.
-            case CHORE_WAITING -> started(event, viewer, () -> open.get()
-                    .flatMap(pr -> RuleWork.chore(pr).filter(chore -> viewers.apply(pr).filter(login -> pr.mine(Optional.of(login))).isPresent()).stream()
-                            .map(chore -> pullRequest(pr, "chore:" + (chore == AgendaItem.Action.RERUN ? "failing" : "conflict") + ":"
-                                    + Optional.ofNullable(pr.headPushedAt()).map(Instant::getEpochSecond).orElse(0L), now))));
+            case CHORE_WAITING -> {
+                List<PullRequest> own = open.get().filter(pr -> viewers.apply(pr).filter(login -> pr.mine(Optional.of(login))).isPresent()).collect(toImmutableList());
+                yield Stream.concat(
+                        // Checks that a rule is about to run again are no chore yet.
+                        failing(own.stream(), pr -> rules.rerun(pr).filter(RuleRun::starting).isEmpty(), pr -> "chore:failing:" + pushed(pr)),
+                        started(event, viewer, () -> own.stream().filter(pr -> RuleWork.chore(pr).filter(AgendaItem.Action.OPEN::equals).isPresent())
+                                .map(pr -> pullRequest(pr, "chore:conflict:" + pushed(pr), now))).stream()).collect(toImmutableList());
+            }
+            // Yours wherever you may run checks again, watched or not.
+            case CHECKS_FAILED -> failing(open.get().filter(pr -> CheckReruns.helps(pr) && pr.mine(viewers.apply(pr).or(() -> viewer))),
+                    pr -> details.findMetadata(pr.id()).flatMap(CachedPrMetadata::viewerCanWrite).filter(Boolean::booleanValue).isPresent(), AgentRuleService::failedPush)
+                    .collect(toImmutableList());
             case TASK_READY -> readyTasks();
             // Provider approvals enter through the same rule registry at their request boundary, rather than polling here.
             case PERMISSION_REQUESTED -> ImmutableList.of();
         };
+    }
+
+    /** The user's own pull requests whose checks fail, at the time they began to, which is stored: one that failed while Shifting was closed counts too. */
+    private Stream<Happened> failing(Stream<PullRequest> own, Predicate<PullRequest> counts, Function<PullRequest, String> event)
+    {
+        List<PullRequest> failing = own.filter(pr -> RuleWork.chore(pr).filter(AgendaItem.Action.RERUN::equals).isPresent()).filter(counts).collect(toImmutableList());
+        Map<Long, Instant> since = failing.isEmpty() ? ImmutableMap.of() : pullRequests.findCiStatusTimes(failing.stream().map(PullRequest::id).collect(toImmutableSet()));
+        return failing.stream().filter(pr -> since.containsKey(pr.id())).map(pr -> pullRequest(pr, event.apply(pr), since.get(pr.id())));
+    }
+
+    private static long pushed(PullRequest pr)
+    {
+        return Optional.ofNullable(pr.headPushedAt()).map(Instant::getEpochSecond).orElse(0L);
     }
 
     /** What is so now and was not at the last check; nothing until the viewer is known, which would make everything look new. */
@@ -556,6 +589,9 @@ public class RuleObserver
         return switch (agreement) {
             case REVIEWED -> pullRequest(key).filter(pr -> after(pr.reviewedAt(), run)).isPresent();
             case UPDATED_BRANCH -> pullRequest(key).filter(pr -> after(pr.headPushedAt(), run)).isPresent();
+            // The checks of the same push came to something else after they failed, as only another run of them does.
+            case RERAN_CHECKS -> pullRequest(key).filter(pr -> !after(pr.headPushedAt(), run))
+                    .filter(pr -> after(pullRequests.findCiStatusTimes(ImmutableSet.of(pr.id())).get(pr.id()), run)).isPresent();
             case OPENED_BACKPORT -> pullRequest(key).filter(pr -> backports.list().stream().flatMap(chain -> chain.sourcePullRequest().stream())
                     .anyMatch(source -> lower(source.owner() + "/" + source.repo()).equals(lower(pr.repo())) && source.number() == pr.number())).isPresent();
             case STARTED_TASK -> key[0].equals("jira")

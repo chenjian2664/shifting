@@ -21,11 +21,13 @@ import io.github.shiftinglabs.shifting.app.activity.AreaGrowth;
 import io.github.shiftinglabs.shifting.app.activity.AreaProfile;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Ask;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.EpicEntry;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Failing;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Feedback;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Mine;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Other;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Ready;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.RefInfo;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Rerun;
 import io.github.shiftinglabs.shifting.core.domain.Activity;
 import io.github.shiftinglabs.shifting.core.domain.AgendaCalendar;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
@@ -306,7 +308,8 @@ final class Picks
 
     /**
      * The user's own pull request when its next step is theirs, with the line that says why: answer changes asked for, in a review's decision
-     * or in its words, fix red checks, resolve a conflict, mark a draft ready, or merge. These wait in the queue, not among the picks.
+     * or in its words, fix red checks, resolve a conflict, mark a draft ready, or merge. These wait in the queue, not among the picks. Red
+     * checks that a rule is about to run again are not theirs yet.
      */
     static Optional<AgendaItem> yours(Mine mine, RefInfo info, PickSettings settings)
     {
@@ -327,8 +330,13 @@ final class Picks
                     Optional.of(left.from())), people(left) + " left review feedback"));
         }
         if (failing) {
-            int count = mine.failingChecks().size();
-            String why = count > 1 ? count + " checks failed on your last push" : "A check failed on your last push";
+            Optional<Rerun> rerun = mine.failing().flatMap(Failing::rerun);
+            if (rerun.filter(Rerun::pending).isPresent()) {
+                return Optional.empty();
+            }
+            int count = mine.failing().map(Failing::count).orElse(1);
+            String why = rerun.flatMap(Rerun::why)
+                    .orElse((count > 1 ? count + " checks failed" : "A check failed") + (rerun.isPresent() ? " again after a rerun" : " on your last push"));
             return Optional.of(saying(item(mine.ref(), Reason.UNFINISHED, Action.RERUN, mine.title(), info, mine.since(), Optional.empty(), size, Optional.empty()), why));
         }
         if (conflicts(mine)) {
@@ -363,6 +371,12 @@ final class Picks
             also.add(Action.OPEN);
         }
         return also.build();
+    }
+
+    /** Whether the failing checks that are the user's step fail again with the same code, as the rule that runs them again found. */
+    static boolean failsAgain(Mine mine, Action step)
+    {
+        return step == Action.RERUN && mine.failing().flatMap(Failing::rerun).isPresent();
     }
 
     private static boolean failing(Mine mine)

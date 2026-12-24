@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -33,6 +34,12 @@ public class InMemoryRuleRunStore
     public void save(RuleRun run)
     {
         runs.put(run.ruleId() + ":" + run.key(), run);
+    }
+
+    @Override
+    public Optional<RuleRun> find(String ruleId, String key)
+    {
+        return Optional.ofNullable(runs.get(ruleId + ":" + key));
     }
 
     @Override

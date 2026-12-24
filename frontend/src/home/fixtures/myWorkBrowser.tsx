@@ -700,7 +700,7 @@ async function loadsMoreFinishedTickets(): Promise<void> {
 async function startsAFixWithUndo(): Promise<void> {
   const fixed: string[] = [];
   const day = { day: '2026-01-01', generatedAt: ago(1), items: [], calendar: null, stepUp: null, lesson: null, lessons: {}, stories: {}, reads: {},
-    waiting: [{ group: 'work', checks: 'failing', fixable: true, chore: false, item: { ref: 'pr:owner/repository#1', reason: 'unfinished', action: 'open', title: 'Change 1', why: 'Checks failing', target: { kind: 'PULL', repo: 'owner/repository', number: 1 } } }] };
+    waiting: [{ group: 'work', checks: 'failing', fixable: true, chore: false, failsAgain: false, item: { ref: 'pr:owner/repository#1', reason: 'unfinished', action: 'open', title: 'Change 1', why: 'Checks failing', target: { kind: 'PULL', repo: 'owner/repository', number: 1 } } }] };
   installBridge([row(1, { ciStatus: 'FAILING' }), row(2, { ciStatus: 'FAILING' })], { bridge: {
     getAgendaToday: async () => day as unknown as Awaited<ReturnType<Bridge['getAgendaToday']>>,
     fixAgendaItem: async ref => { fixed.push(ref); return day as unknown as Awaited<ReturnType<Bridge['fixAgendaItem']>>; },

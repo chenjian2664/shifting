@@ -1585,17 +1585,17 @@ async function showsWhatATaskReportsWhileOpen(): Promise<void> {
 }
 
 /** What waits on the user besides the agents: riley's review request, which Today also lists, and the user's own approved change. */
-const QUEUE_REVIEW: WaitingDto = { group: 'people', checks: 'failing', fixable: false, chore: false, item: AGENDA.items[1] };
-const QUEUE_MERGE: WaitingDto = { group: 'work', checks: 'passing', fixable: false, chore: true, item: { ...AGENDA.items[1], ref: 'pr:owner/repository#4021', reason: 'unfinished',
+const QUEUE_REVIEW: WaitingDto = { group: 'people', checks: 'failing', fixable: false, chore: false, failsAgain: false, item: AGENDA.items[1] };
+const QUEUE_MERGE: WaitingDto = { group: 'work', checks: 'passing', fixable: false, chore: true, failsAgain: false, item: { ...AGENDA.items[1], ref: 'pr:owner/repository#4021', reason: 'unfinished',
   action: 'merge', title: 'Retry the commit on conflict', why: 'Approved, and checks pass', at: '2026-10-14T08:00:00Z',
   target: target('PULL', { repo: 'owner/repository', number: 4021 }) } };
 /** sam's question in a mention, with the reply its read drafted, and the user's own change sam asked changes on. */
-const QUEUE_MENTION: WaitingDto = { group: 'people', checks: 'passing', fixable: false, chore: false, item: { ...AGENDA.items[1], ref: 'pr:owner/repository#4022', action: 'reply',
+const QUEUE_MENTION: WaitingDto = { group: 'people', checks: 'passing', fixable: false, chore: false, failsAgain: false, item: { ...AGENDA.items[1], ref: 'pr:owner/repository#4022', action: 'reply',
   title: 'Cache tag lookups per connection', why: 'sam mentioned you', at: '2026-10-15T08:00:00Z', target: target('PULL', { repo: 'owner/repository', number: 4022 }) } };
 const MENTION_READ: EventReadDto = { subject: QUEUE_MENTION.item.ref, newest: '2026-10-15T08:00:00Z', at: '2026-10-15T08:01:00Z', needsYou: true,
   happening: 'sam asks whether the cache should be per connection.', why: 'sam asks you which way the cache should go.',
   actions: [{ kind: 'REPLY', text: 'Per connection: a shared cache would leak tags across tenants.', thread: null }, { kind: 'OPEN', text: null, thread: null }] };
-const QUEUE_CHANGES: WaitingDto = { group: 'work', checks: 'passing', fixable: true, chore: false, item: { ...QUEUE_MERGE.item, ref: 'pr:owner/repository#4023', reason: 'asked',
+const QUEUE_CHANGES: WaitingDto = { group: 'work', checks: 'passing', fixable: true, chore: false, failsAgain: false, item: { ...QUEUE_MERGE.item, ref: 'pr:owner/repository#4023', reason: 'asked',
   action: 'reply', title: 'Route reads by client tags', why: 'sam requested changes', target: target('PULL', { repo: 'owner/repository', number: 4023 }) } };
 
 /** The line a card keeps of its conversation, which says how many messages it has and opens it. */
@@ -2180,6 +2180,31 @@ async function preparesTheStepOfEachQueueItem(): Promise<void> {
     assert(chore.textContent === 'Chore' && chore.title.includes('Merge when ready') === true, `The chore says how it can leave the user’s hands: ${chore.title}`);
   }
   finally { ready.dispose(); }
+}
+
+/** Failing checks lead with the rerun while one may help, and with the fix once their logs or a rerun showed that it would not. */
+async function leadsWithWhatCanHelpFailingChecks(): Promise<void> {
+  const failing = (number: number, title: string, changes: Partial<WaitingDto>, why: string): WaitingDto => ({ ...QUEUE_MERGE, checks: 'failing', fixable: true, ...changes,
+    item: { ...QUEUE_MERGE.item, ref: `pr:owner/repository#${number}`, action: 'rerun', title, why, target: target('PULL', { repo: 'owner/repository', number }) } });
+  const shows = async (entry: WaitingDto, question: string, buttons: string[]) => {
+    const view = upFrontFixture({ question: false, waiting: [entry] });
+    try {
+      await settle();
+      await settle();
+      const card = element<HTMLElement>(`.upfront-pick[aria-label="${entry.item.title}"]`, view.host, 'Decide shows the failing checks');
+      const labels = [...card.querySelectorAll<HTMLButtonElement>('.card-acting__buttons .upfront-button')].map(button => button.textContent ?? '');
+      const primary = card.querySelector('.card-acting__buttons .is-primary')?.textContent;
+      assert(card.querySelector('.slate-tl-current .slate-tl-text')?.textContent === question && primary === buttons[0]
+        && buttons.every((label, index) => labels[index] === label) && !labels.slice(buttons.length).some(label => label === 'Fix it' || label.startsWith('Rerun')),
+      `${entry.item.title}: ${card.querySelector('.slate-tl-current')?.textContent} | ${primary} | ${labels.join(', ')}`);
+      assert(card.querySelector('.decision-card__question')?.textContent === entry.item.why, `The card says why: ${card.querySelector('.decision-card__question')?.textContent}`);
+    }
+    finally { view.dispose(); }
+  };
+  await shows(failing(5601, 'May pass', {}, '5 checks failed on your last push'), 'Run the failed checks again, or let an agent fix them?', ['Rerun checks', 'Fix it']);
+  await shows(failing(5602, 'Fails again', { failsAgain: true }, 'build failed: a class is missing'), 'Should an agent fix the failed checks?', ['Fix it', 'Rerun checks']);
+  // Not watched, so no task of the user's can make the fix.
+  await shows(failing(5603, 'Not watched', { failsAgain: true, fixable: false }, '2 checks failed again after a rerun'), 'Open it and fix the failed checks.', ['Open', 'Rerun checks']);
 }
 
 /** Opens what the rule behind a request card did, from the card's menu. */
@@ -5238,7 +5263,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['takes actions back newest first', takesActionsBackNewestFirst], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
     ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick],
     ['checks an answer before it is sent', checksAnAnswerBeforeItIsSent], ['asks again from Finished', asksAgainFromFinished], ['holds agent cards in Decide', holdsAgentCardsInDecide],
-    ['prepares the step of each queue item', preparesTheStepOfEachQueueItem], ['opens on Decide when the queue loads late', opensOnDecideWhenTheQueueLoadsLate],
+    ['prepares the step of each queue item', preparesTheStepOfEachQueueItem], ['leads with what can help failing checks', leadsWithWhatCanHelpFailingChecks], ['opens on Decide when the queue loads late', opensOnDecideWhenTheQueueLoadsLate],
     ['names the rule behind each card', namesTheRuleBehindEachCard], ['lists what the Assistant handled', listsWhatTheAssistantHandled],
     ['stays on what the Assistant handled', staysOnWhatTheAssistantHandled], ['stops telling about a task', stopsTellingAboutATask],
     ['keeps watched pull requests in Updates', keepsWatchedPullRequestsInUpdates]]);

@@ -17,7 +17,7 @@ import type { WaitingDto } from '../types';
  * What a request card asks the user, as one plain question or step that its main button answers. It follows the button: a step that
  * starts an agent asks whether an agent should, and one that only opens the item says what to do there.
  */
-export function requestAsk({ item, group, fixable }: WaitingDto, { drafted = false, inThread = false, from = null }: {
+export function requestAsk({ item, group, fixable, failsAgain }: WaitingDto, { drafted = false, inThread = false, from = null }: {
   /** Its button sends a reply the Assistant drafted. */
   drafted?: boolean;
   /** Its button opens the thread that waits for the user's words. */
@@ -32,7 +32,8 @@ export function requestAsk({ item, group, fixable }: WaitingDto, { drafted = fal
     case 'review': case 're_review': return `${item.author ?? 'Someone'} still waits for your review. Do it now?`;
     case 'merge': return 'Merge this pull request now?';
     case 'mark_ready': return 'Is this draft ready for others to review?';
-    case 'rerun': return fixable ? 'Run the failed checks again, or let an agent fix them?' : 'Run the failed checks again?';
+    case 'rerun': return failsAgain ? fixable ? 'Should an agent fix the failed checks?' : 'Open it and fix the failed checks.'
+      : fixable ? 'Run the failed checks again, or let an agent fix them?' : 'Run the failed checks again?';
     case 'start': return `Should an agent start on this ${item.target.kind === 'JIRA' ? 'ticket' : item.target.kind === 'ISSUE' ? 'issue' : 'work'}?`;
     case 'open': return fixable ? 'Should an agent fix the merge conflict?' : 'Open it and fix the merge conflict.';
     case 'reply': return group === 'people' ? `Open it and reply${to}.` : fixable ? 'Should an agent fix what the review asks for?' : 'Open it and answer the review.';

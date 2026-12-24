@@ -17,11 +17,14 @@ import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 public interface RuleRunStore
 {
     /** Adds the run, or replaces the rule's run with the same key. */
     void save(RuleRun run);
+
+    Optional<RuleRun> find(String ruleId, String key);
 
     /** Newest first. */
     List<RuleRun> findByRule(String ruleId);

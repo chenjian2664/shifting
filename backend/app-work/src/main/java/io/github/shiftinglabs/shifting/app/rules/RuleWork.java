@@ -91,8 +91,8 @@ import static java.util.stream.Collectors.joining;
 /**
  * Starts suggested work and explicitly authorized actions through their existing services. Reviews draft findings, tasks commit locally,
  * activated merge rules carry the user's reviewed scope to the merge boundary, activated fix rules send a chore to the pull request's
- * task as the queue's Fix does, and activated check rules send a task back with the user's rules its work breaks. Suggestion verdicts
- * remain separate from action receipts.
+ * task as the queue's Fix does, activated check rules send a task back with the user's rules its work breaks, and activated rerun rules
+ * run failed checks again. Suggestion verdicts remain separate from action receipts.
  */
 @Component
 public class RuleWork
@@ -126,13 +126,14 @@ public class RuleWork
     private final PullRequestTaskService pullRequestTasks;
     private final AgentTurnService turnService;
     private final BriefService briefs;
+    private final CheckReruns reruns;
     // Prevents duplicate dispatch in this process; the durable STARTING receipt prevents replay after an uncertain review start.
     private final Set<String> starting = ConcurrentHashMap.newKeySet();
 
     public RuleWork(AgentReviewService reviewer, AgentReviewStore reviews, PullRequestService reads, PullRequestStore pullRequests, WorkspaceStore workspaces,
             ItemTaskStarter starter, AgentTaskStore tasks, AgentTurnStore turns, TaskPullRequestOwnership ownership, RuleRunStore runs,
             @Qualifier(IO_EXECUTOR) ExecutorService executor, AgentRuleService rules, AutoMergeService merges, RuleLineOwnership lineOwnership, AssistantFollowStore follows,
-            PullRequestTaskService pullRequestTasks, AgentTurnService turnService, BriefService briefs)
+            PullRequestTaskService pullRequestTasks, AgentTurnService turnService, BriefService briefs, CheckReruns reruns)
     {
         this.reviewer = requireNonNull(reviewer, "reviewer is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
@@ -152,6 +153,7 @@ public class RuleWork
         this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
         this.turnService = requireNonNull(turnService, "turnService is null");
         this.briefs = requireNonNull(briefs, "briefs is null");
+        this.reruns = requireNonNull(reruns, "reruns is null");
     }
 
     /** Starts the run's work away from the scheduler, since it fetches and checks out; the run then names it, or says why it has none. */
@@ -163,6 +165,9 @@ public class RuleWork
         }
         if (acceptedMerge(run)) {
             reconcileMerge(run);
+            return;
+        }
+        if (rule.rule().action() == RuleDefinition.Action.RERUN && !reruns.due(run)) {
             return;
         }
         dispatch(run, () -> execute(rule, run));
@@ -240,6 +245,7 @@ public class RuleWork
                 case MERGE -> merge(run, Optional.of(rule.rule()), () -> authorized(run));
                 case FIX -> fix(rule, run);
                 case CHECK -> check(rule, run);
+                case RERUN -> reruns.rerun(rule, run, () -> authorized(run));
                 case ALLOW, REBASE, BACKPORT -> run.skip("This action does not run from a rule event");
             };
         }
@@ -259,7 +265,7 @@ public class RuleWork
 
     private RuleRun saved(RuleRun run)
     {
-        return runs.findByRule(run.ruleId()).stream().filter(each -> each.key().equals(run.key())).findFirst().orElse(run);
+        return runs.find(run.ruleId(), run.key()).orElse(run);
     }
 
     private boolean authorized(RuleRun run)
@@ -457,7 +463,7 @@ public class RuleWork
         }
     }
 
-    private static long pullRequestId(RuleRun run)
+    static long pullRequestId(RuleRun run)
     {
         return Long.parseLong(run.key().split(":", 3)[1]);
     }

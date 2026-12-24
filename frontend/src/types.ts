@@ -1848,10 +1848,11 @@ export type AgentSkillDto = AgentSkillInput & {
 };
 
 export type AgentRuleEvent = 'REVIEW_REQUESTED' | 'PULL_REQUEST_UPDATED' | 'ISSUE_ASSIGNED' | 'PULL_REQUEST_BEHIND' | 'PULL_REQUEST_MERGED' | 'PERMISSION_REQUESTED' | 'PULL_REQUEST_READY'
-  | 'CHORE_WAITING' | 'TASK_READY';
-export type AgentRuleAction = 'REVIEW' | 'TASK' | 'REBASE' | 'BACKPORT' | 'ALLOW' | 'MERGE' | 'FIX' | 'CHECK';
+  | 'CHORE_WAITING' | 'CHECKS_FAILED' | 'TASK_READY';
+export type AgentRuleAction = 'REVIEW' | 'TASK' | 'REBASE' | 'BACKPORT' | 'ALLOW' | 'MERGE' | 'FIX' | 'CHECK' | 'RERUN';
 export type AgentRuleLevel = 'OFF' | 'WATCH' | 'SUGGEST';
-export type AgentRuleAgreement = 'REVIEWED' | 'STARTED_TASK' | 'UPDATED_BRANCH' | 'OPENED_BACKPORT' | 'ALLOWED' | 'MERGED' | 'ASKED_FOR_CHANGES';
+export type AgentRuleAgreement = 'REVIEWED' | 'STARTED_TASK' | 'UPDATED_BRANCH' | 'OPENED_BACKPORT' | 'ALLOWED' | 'MERGED' | 'ASKED_FOR_CHANGES'
+  | 'RERAN_CHECKS';
 export type AgentRuleMode = 'OBSERVE' | 'SUGGEST' | 'AUTO';
 
 /** What a rule file says, as the backend reads it. */
@@ -2259,10 +2260,12 @@ export type WaitingDto = {
   item: AgendaItemDto;
   /** What the pull request's checks show, such as passing, failing or pending. */
   checks: string | null;
-  /** The user's own pull request has a fix its task can make: the changes asked for, failing checks or a conflict. */
+  /** The user's own pull request, in a watched repository, has a fix its task can make: the changes asked for, failing checks or a conflict. */
   fixable: boolean;
   /** The user's own pull request waits on a step that brings them no gain: failing checks, a conflict, marking a draft ready or merging. */
   chore: boolean;
+  /** Its failing checks fail again with the same code, as their logs or a rerun showed, so only a change to the code helps. */
+  failsAgain: boolean;
 };
 
 /**

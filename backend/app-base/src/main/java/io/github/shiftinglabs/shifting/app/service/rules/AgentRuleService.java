@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Sets;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalScope;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
@@ -55,7 +56,7 @@ public class AgentRuleService
     private static final int MERGE_RUNS = 10;
     /** The jobs a rule does by itself once activated. An issue rule's work only commits on this Mac, and nothing activates it yet. */
     private static final Set<RuleDefinition.Action> ACTIVATED = Sets.immutableEnumSet(RuleDefinition.Action.ALLOW, RuleDefinition.Action.MERGE,
-            RuleDefinition.Action.REVIEW, RuleDefinition.Action.FIX, RuleDefinition.Action.CHECK);
+            RuleDefinition.Action.REVIEW, RuleDefinition.Action.FIX, RuleDefinition.Action.CHECK, RuleDefinition.Action.RERUN);
 
     private final AppSettingsStore store;
     private final RuleRunStore runs;
@@ -91,6 +92,33 @@ public class AgentRuleService
     public List<RuleRun> pendingRuns()
     {
         return runs.pendingAutomatic();
+    }
+
+    /** What an activated rule that reruns checks has made of the ones that failed on the pull request's last push, once it took them. */
+    public synchronized Optional<RuleRun> rerun(PullRequest pr)
+    {
+        return saved().stream()
+                .filter(rule -> rule.mode() == AgentRule.Mode.AUTO && !rule.paused() && RuleText.parse(rule.text()).action() == RuleDefinition.Action.RERUN)
+                .flatMap(rule -> runs.find(rule.id(), rerunKey(pr, rule.version())).stream())
+                .findFirst();
+    }
+
+    /** Failed checks as an event of their pull request: known by the push, so a push is run again once, however often it fails. */
+    public static String failedPush(PullRequest pr)
+    {
+        return "checks:" + Optional.ofNullable(pr.headPushedAt()).map(Instant::getEpochSecond).orElse(0L);
+    }
+
+    public static String rerunKey(PullRequest pr, long version)
+    {
+        return automaticKey("pr:" + pr.id() + ":" + failedPush(pr), version);
+    }
+
+    /** The key of an activated rule's run for an event: each activation judges the event anew. */
+    public static String automaticKey(String event, long version)
+    {
+        String[] parts = event.split(":", 3);
+        return parts[0] + ":" + parts[1] + ":rule:" + version + ":" + parts[2];
     }
 
     /** The rules whose record lets them move up to Suggest now, which the Assistant asks about. */

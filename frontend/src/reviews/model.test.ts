@@ -27,7 +27,7 @@ const hoursAgo = (hours: number) => new Date(NOW - hours * 3_600_000).toISOStrin
 
 const row = (number: number, fields: Partial<PullRequestDto> = {}): PullRequestDto => ({ id: number, repo: 'owner/repo', number, title: `Change ${number}`, author: 'sam', state: 'open', draft: false,
   origin: 'OTHER', requestedReviewers: [], reviewedAt: null, updatedAt: hoursAgo(1), htmlUrl: `https://github.com/owner/repo/pull/${number}`, additions: 3, deletions: 1, ...fields } as PullRequestDto);
-const asks = (number: number, action: AgendaItemDto['action'], at: string | null, fields: Partial<AgendaItemDto> = {}): WaitingDto => ({ group: 'people', checks: null, fixable: false, chore: false,
+const asks = (number: number, action: AgendaItemDto['action'], at: string | null, fields: Partial<AgendaItemDto> = {}): WaitingDto => ({ group: 'people', checks: null, fixable: false, chore: false, failsAgain: false,
   item: { ref: `pr:owner/repo#${number}`, reason: 'asked', action, title: `Change ${number}`, why: '', at, author: 'sam', status: 'open',
     target: { kind: 'PULL', repo: 'owner/repo', number, workspaceId: 'ws', id: null, connectionId: null, cloudId: null }, ...fields } as AgendaItemDto });
 const notice = (id: string, number: number, fields: Partial<AppNotice> = {}): AppNotice => ({ id, kind: 'TURN_FINISHED', taskId: `task-${id}`, workspaceId: 'ws', turnId: 'turn', reviewId: `review-${id}`,

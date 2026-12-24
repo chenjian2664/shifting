@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.assistant;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
@@ -46,12 +47,16 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantAssessment;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.domain.DelegatedPick;
 import io.github.shiftinglabs.shifting.core.domain.EventRead;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.DelegatedPickStore;
 import io.github.shiftinglabs.shifting.core.store.EventReadStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -68,6 +73,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class TestAssistantFinished
 {
@@ -86,11 +92,12 @@ class TestAssistantFinished
     private final AssistantFollowStore follows = mock(AssistantFollowStore.class);
     private final EventReadStore updates = mock(EventReadStore.class);
     private final AssistantRows rows = mock(AssistantRows.class);
+    private final PullRequestStore pullRequests = mock(PullRequestStore.class);
     private final AssistantSettings settings = new AssistantSettings(new InMemoryAppSettingsStore(), new ObjectMapper());
     private final InMemoryAppSettingsStore marks = new InMemoryAppSettingsStore();
     private final ToldTasks toldTasks = new ToldTasks(marks, tasks, follows, CLOCK);
     private final AssistantFinished finished = new AssistantFinished(picks, tasks, turns, mock(QueuedInputStore.class), mock(TaskPullRequestOwnership.class), rules, decisions,
-            follows, updates, rows, settings, toldTasks, CLOCK);
+            follows, updates, rows, settings, toldTasks, pullRequests, CLOCK);
 
     @Test
     void listsWhatDecideForMeAndTheRulesDidNewestFirst()
@@ -177,6 +184,45 @@ class TestAssistantFinished
         });
         // One thing happened, so the same finish is not listed again.
         assertThat(week.quiet()).isEmpty();
+    }
+
+    @Test
+    void saysWhyChecksRanAgainAndWhatCameOfIt()
+    {
+        RuleAuthorization reruns = new RuleAuthorization("builtin-rerun-checks", "Rerun failed checks", 2);
+        Instant pushed = hoursAgo(5);
+        PullRequest pr = checks(PullRequestDetail.CiStatus.PENDING, pushed);
+        String key = AgentRuleService.rerunKey(pr, 2);
+        runs.save(RuleRun.automatic(reruns, key, "owner/repo#4021", "Cache block reads", hoursAgo(3)).because("The importer test timed out").started("rerun:" + hoursAgo(2))
+                .finished(RuleRun.Outcome.STARTED));
+        // Left out: a failure the change caused, which the card is about.
+        runs.save(RuleRun.automatic(reruns, "pr:8:rule:2:checks:0", "owner/repo#4022", "Split the storage writer", hoursAgo(1)).because("build failed").skip("build failed"));
+        when(pullRequests.findById(7)).thenReturn(Optional.of(pr));
+        when(pullRequests.findCiStatusTimes(ImmutableSet.of(7L))).thenReturn(ImmutableMap.of(7L, hoursAgo(2)));
+        assertThat(finished.lastWeek().did()).singleElement().extracting(Did::why).isEqualTo("Reran its failed checks: The importer test timed out. They are running now.");
+
+        PullRequest passed = checks(PullRequestDetail.CiStatus.PASSING, pushed);
+        when(pullRequests.findById(7)).thenReturn(Optional.of(passed));
+        when(pullRequests.findCiStatusTimes(ImmutableSet.of(7L))).thenReturn(ImmutableMap.of(7L, hoursAgo(1)));
+        assertThat(finished.lastWeek().did()).singleElement().satisfies(did -> {
+            assertThat(did.why()).isEqualTo("Reran its failed checks: The importer test timed out. They pass now.");
+            assertThat(did.steps()).containsExactly(new Step(hoursAgo(3), "A check failed on your last push"), new Step(hoursAgo(2), "The Assistant ran the failed checks again"),
+                    new Step(hoursAgo(1), "They pass now"));
+        });
+
+        // What a later push shows is not what came of this rerun.
+        PullRequest later = checks(PullRequestDetail.CiStatus.FAILING, hoursAgo(1));
+        when(pullRequests.findById(7)).thenReturn(Optional.of(later));
+        assertThat(finished.lastWeek().did()).singleElement().extracting(Did::why).isEqualTo("Reran its failed checks: The importer test timed out.");
+    }
+
+    private static PullRequest checks(PullRequestDetail.CiStatus status, Instant pushed)
+    {
+        PullRequest pr = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pr.id()).thenReturn(7L);
+        when(pr.ciStatus()).thenReturn(status);
+        when(pr.headPushedAt()).thenReturn(pushed);
+        return pr;
     }
 
     @Test

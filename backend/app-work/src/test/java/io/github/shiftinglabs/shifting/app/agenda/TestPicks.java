@@ -417,7 +417,7 @@ class TestPicks
 
     private static Mine since(Mine mine, boolean draft, Optional<String> ci, Optional<Boolean> mergeable, Instant since)
     {
-        return new Mine(mine.ref(), mine.title(), draft, mine.review(), ci, ImmutableList.of(), mergeable, false, false, Optional.of(since), Optional.empty(), 30,
+        return new Mine(mine.ref(), mine.title(), draft, mine.review(), ci, Optional.empty(), mergeable, false, false, Optional.of(since), Optional.empty(), 30,
                 Optional.empty());
     }
 
@@ -442,18 +442,51 @@ class TestPicks
     void oneFixAlsoTakesTheFailingChecksAndTheConflict()
     {
         Mine own = own(Optional.empty(), Optional.of(false), false);
-        Mine red = new Mine(own.ref(), own.title(), false, own.review(), Optional.of("failing"), ImmutableList.of("ci"), Optional.of(false), false, false, Optional.empty(),
-                Optional.empty(), 30, Optional.empty());
+        Mine red = new Mine(own.ref(), own.title(), false, own.review(), Optional.of("failing"), Optional.of(failing(1, Optional.empty())), Optional.of(false), false, false,
+                Optional.empty(), Optional.empty(), 30, Optional.empty());
         assertThat(Picks.also(red, Action.REPLY)).containsExactly(Action.RERUN, Action.OPEN);
         assertThat(Picks.also(red, Action.RERUN)).containsExactly(Action.OPEN);
         assertThat(Picks.also(red, Action.OPEN)).isEmpty();
         assertThat(Picks.also(own(Optional.empty(), Optional.of(true), false), Action.REPLY)).isEmpty();
     }
 
+    @Test
+    void failingChecksAreCountedInFullAndSayWhatARerunCameTo()
+    {
+        assertThat(ownItem(red(1, Optional.empty()), PickSettings.DEFAULT).orElseThrow().why()).isEqualTo("A check failed on your last push");
+        assertThat(ownItem(red(5, Optional.empty()), PickSettings.DEFAULT).orElseThrow().why()).isEqualTo("5 checks failed on your last push");
+        assertThat(Picks.failsAgain(red(5, Optional.empty()), Action.RERUN)).isFalse();
+
+        // A rule that runs them again has them in hand, so they are not the user's yet, and nothing else about the pull request reads as ready.
+        assertThat(ownItem(red(5, Optional.of(new AgendaSnapshot.Rerun(true, Optional.empty()))), PickSettings.DEFAULT)).isEmpty();
+
+        Mine twice = red(2, Optional.of(new AgendaSnapshot.Rerun(false, Optional.empty())));
+        assertThat(ownItem(twice, PickSettings.DEFAULT).orElseThrow().why()).isEqualTo("2 checks failed again after a rerun");
+        assertThat(Picks.failsAgain(twice, Action.RERUN)).isTrue();
+        Mine broken = red(2, Optional.of(new AgendaSnapshot.Rerun(false, Optional.of("build failed: a class is missing"))));
+        assertThat(ownItem(broken, PickSettings.DEFAULT).orElseThrow().why()).isEqualTo("build failed: a class is missing");
+        assertThat(Picks.failsAgain(broken, Action.RERUN)).isTrue();
+        // What a review asks for comes first, and says nothing about the checks.
+        assertThat(Picks.failsAgain(broken, Action.REPLY)).isFalse();
+    }
+
+    /** The user's own approved pull request with failing checks, and what the rule for them made of those. */
+    private static Mine red(int count, Optional<AgendaSnapshot.Rerun> rerun)
+    {
+        Mine own = approved("pr:owner/gateway#612");
+        return new Mine(own.ref(), own.title(), false, own.review(), Optional.of("failing"), Optional.of(failing(count, rerun)), Optional.of(true), false, false,
+                Optional.empty(), Optional.empty(), 30, Optional.empty());
+    }
+
+    private static AgendaSnapshot.Failing failing(int count, Optional<AgendaSnapshot.Rerun> rerun)
+    {
+        return new AgendaSnapshot.Failing(count, ImmutableList.of("build"), rerun);
+    }
+
     private static Mine formal(Optional<AgendaSnapshot.Feedback> feedback, boolean answered)
     {
         return new Mine("pr:owner/gateway#612", "Route reads by client tags", false,
-                new AgendaSnapshot.Review(Optional.of("changes_requested"), ImmutableList.of(), ImmutableList.of(), answered), Optional.of("passing"), ImmutableList.of(),
+                new AgendaSnapshot.Review(Optional.of("changes_requested"), ImmutableList.of(), ImmutableList.of(), answered), Optional.of("passing"), Optional.empty(),
                 Optional.of(true), false, false, Optional.empty(), Optional.empty(), 30, feedback);
     }
 
@@ -472,7 +505,7 @@ class TestPicks
     private static Mine own(Optional<AgendaSnapshot.Feedback> feedback, Optional<Boolean> mergeable, boolean draft)
     {
         return new Mine("pr:owner/gateway#612", "Route reads by client tags", draft,
-                new AgendaSnapshot.Review(Optional.empty(), ImmutableList.of(), ImmutableList.of("sam"), false), Optional.of("passing"), ImmutableList.of(),
+                new AgendaSnapshot.Review(Optional.empty(), ImmutableList.of(), ImmutableList.of("sam"), false), Optional.of("passing"), Optional.empty(),
                 mergeable, false, false, Optional.empty(), Optional.empty(), 30, feedback);
     }
 
@@ -497,7 +530,7 @@ class TestPicks
     private String approvedWhy(Optional<String> checks)
     {
         Mine approved = approved("pr:owner/gateway#612");
-        return ownItem(new Mine(approved.ref(), approved.title(), false, approved.review(), checks, ImmutableList.of(), Optional.of(true), false, false, Optional.empty(),
+        return ownItem(new Mine(approved.ref(), approved.title(), false, approved.review(), checks, Optional.empty(), Optional.of(true), false, false, Optional.empty(),
                 Optional.empty(), 30, Optional.empty()), PickSettings.DEFAULT).orElseThrow().why();
     }
 
@@ -547,7 +580,7 @@ class TestPicks
     private static Mine approved(String ref, boolean queued)
     {
         return new Mine(ref, "Route reads by client tags", false, new AgendaSnapshot.Review(Optional.of("approved"), ImmutableList.of("sam"), ImmutableList.of(), false),
-                Optional.of("passing"), ImmutableList.of(), Optional.of(true), false, queued, Optional.empty(), Optional.empty(), 30, Optional.empty());
+                Optional.of("passing"), Optional.empty(), Optional.of(true), false, queued, Optional.empty(), Optional.empty(), 30, Optional.empty());
     }
 
     private void pull(int number, String repository, String area, Instant at)

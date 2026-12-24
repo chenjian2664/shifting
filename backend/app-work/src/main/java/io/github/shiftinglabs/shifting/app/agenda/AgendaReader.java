@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Ask;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Change;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.EpicEntry;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Failing;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Feedback;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Findings;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.HistoryDay;
@@ -31,6 +32,7 @@ import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Mine;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Other;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Ready;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.RefInfo;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Rerun;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Review;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Task;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Working;
@@ -46,6 +48,7 @@ import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.recent.PrMovement;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.team.TeamCircle;
 import io.github.shiftinglabs.shifting.app.team.TeamService;
 import io.github.shiftinglabs.shifting.app.workitem.GoalItemView;
@@ -68,6 +71,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
+import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
@@ -149,6 +153,7 @@ public class AgendaReader
     private final AttentionMarkService marks;
     private final AgendaDone done;
     private final OwnWords words;
+    private final AgentRuleService rules;
 
     AgendaReader(
             PullRequestService pullRequests,
@@ -170,7 +175,8 @@ public class AgendaReader
             TeamService teams,
             AttentionMarkService marks,
             AgendaDone done,
-            OwnWords words)
+            OwnWords words,
+            AgentRuleService rules)
     {
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.details = requireNonNull(details, "details is null");
@@ -193,6 +199,7 @@ public class AgendaReader
         this.marks = requireNonNull(marks, "marks is null");
         this.done = requireNonNull(done, "done is null");
         this.words = requireNonNull(words, "words is null");
+        this.rules = requireNonNull(rules, "rules is null");
     }
 
     /**
@@ -466,13 +473,23 @@ public class AgendaReader
                     Review review = new Review(decision, by, pr.requestedReviewers(), standing.answered());
                     return new Mine(ref, clip(pr.title(), TITLE), pr.draft(), review,
                             Optional.ofNullable(pr.ciStatus()).map(status -> lower(status.name())),
-                            pulls.failing().getOrDefault(pr.id(), ImmutableList.of()).stream().limit(CHECKS).collect(toImmutableList()),
+                            failing(pr, pulls.failing().getOrDefault(pr.id(), ImmutableList.of())),
                             Optional.ofNullable(pr.mergeable()), pr.mergeBlocked(), pulls.queued().contains(pr.id()),
                             since(pr, decision, Optional.ofNullable(pulls.checked().get(pr.id()))),
                             Optional.ofNullable(taskByPull.get(ref)), pr.additions() + pr.deletions(), standing.feedback());
                 })
                 .sorted(Comparator.comparingInt(AgendaReader::mineOrder))
                 .collect(toImmutableList());
+    }
+
+    private Optional<Failing> failing(PullRequest pr, List<String> names)
+    {
+        return Optional.of(pr).filter(own -> own.ciStatus() == PullRequestDetail.CiStatus.FAILING)
+                .map(own -> new Failing(names.size(), names.stream().limit(CHECKS).collect(toImmutableList()),
+                        // One the rule left for a reason of its own, such as the day's limit, stays as if the rule had not seen it.
+                        read("rerun of " + own.id(), () -> rules.rerun(own), Optional.<RuleRun>empty())
+                                .filter(run -> run.starting() || run.work().isPresent() || run.because().isPresent())
+                                .map(run -> new Rerun(run.starting(), run.work().isPresent() ? Optional.empty() : run.because()))));
     }
 
     /**

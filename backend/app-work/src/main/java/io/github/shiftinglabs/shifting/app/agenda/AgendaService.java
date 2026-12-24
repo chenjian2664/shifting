@@ -544,8 +544,9 @@ public class AgendaService
         return queued.stream()
                 .map(entry -> new AgendaView.Waiting(entry.group(), item(entry.item(), entry.status(), running.getOrDefault(entry.item().ref(), PickLive.Live.NONE)),
                         entry.pull().map(PullRequest::ciStatus).map(status -> lower(status.name())),
-                        entry.group().equals(WORK) && QueueFixes.words(entry.item().action()).isPresent(),
-                        entry.group().equals(WORK) && Picks.CHORES.contains(entry.item().action()), entry.also().stream().map(action -> lower(action.name())).toList()))
+                        entry.group().equals(WORK) && QueueFixes.words(entry.item().action()).isPresent() && entry.item().target().workspaceId().isPresent(),
+                        entry.group().equals(WORK) && Picks.CHORES.contains(entry.item().action()), entry.also().stream().map(action -> lower(action.name())).toList(),
+                        entry.failsAgain()))
                 .collect(toImmutableList());
     }
 
@@ -598,14 +599,14 @@ public class AgendaService
             if (!settings.dismissed(ask.ref())) {
                 Optional.ofNullable(found.refs().get(ask.ref())).filter(active).flatMap(info -> Picks.askItem(ask, info, settings, Optional.empty()))
                         .ifPresent(item -> entries.add(new Queued(PEOPLE, item, Optional.ofNullable(found.pulls().get(item.ref())), AgendaDone.Status.OPEN,
-                                ImmutableList.of())));
+                                ImmutableList.of(), false)));
             }
         }
         for (AgendaSnapshot.Mine mine : found.mine()) {
             if (!settings.dismissed(mine.ref())) {
                 Optional.ofNullable(found.refs().get(mine.ref())).filter(active).flatMap(info -> Picks.yours(mine, info, settings))
                         .ifPresent(item -> entries.add(new Queued(WORK, item, Optional.ofNullable(found.pulls().get(item.ref())), AgendaDone.Status.OPEN,
-                                Picks.also(mine, item.action()))));
+                                Picks.also(mine, item.action()), Picks.failsAgain(mine, item.action()))));
             }
         }
         Map<String, EventRead> read = reads.find(entries.stream().map(entry -> entry.item().ref()).collect(toImmutableSet()));
@@ -636,12 +637,12 @@ public class AgendaService
         return item.action() == AgendaItem.Action.REVIEW || item.action() == AgendaItem.Action.RE_REVIEW;
     }
 
-    /** One item of the queue, with its group, its stored pull request, its state, and what else the same fix takes care of. */
-    private record Queued(String group, AgendaItem item, Optional<PullRequest> pull, AgendaDone.Status status, List<AgendaItem.Action> also)
+    /** One item of the queue, with its group, its stored pull request, its state, what else the same fix takes care of, and whether a rerun is no help. */
+    private record Queued(String group, AgendaItem item, Optional<PullRequest> pull, AgendaDone.Status status, List<AgendaItem.Action> also, boolean failsAgain)
     {
         Queued with(AgendaDone.Status next)
         {
-            return new Queued(group, item, pull, next, also);
+            return new Queued(group, item, pull, next, also, failsAgain);
         }
     }
 

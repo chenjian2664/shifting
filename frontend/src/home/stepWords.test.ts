@@ -13,7 +13,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WaitingDto } from '../types';
-import { fixStep } from './ownSteps';
+import { fixStep, nextStep } from './ownSteps';
 import { reviewPull } from './TodayList';
 
 // An open review whose pull request has moved on, so Review updates it as well.
@@ -21,7 +21,7 @@ vi.mock('../pulls/agent-review/model', async original => ({
   ...await original<typeof import('../pulls/agent-review/model')>(), reviewRunning: () => false, reviewStatus: () => ({ status: 'newcommits' }),
 }));
 
-const entry = { group: 'work', checks: 'failing', fixable: true, chore: false,
+const entry = { group: 'work', checks: 'failing', fixable: true, chore: false, failsAgain: false,
   item: { ref: 'pr:owner/repo#7', action: 'reply', target: { kind: 'PULL', repo: 'owner/repo', number: 7, workspaceId: 'ws1' } } } as unknown as WaitingDto;
 
 describe('The words a card adds for the agent its step starts', () => {
@@ -48,5 +48,16 @@ describe('The words a card adds for the agent its step starts', () => {
     await fixStep(entry, reload, undefined, 'Keep the flag').run();
     expect(calls).toEqual([['pr:owner/repo#7', 'Keep the old tag order'], ['pr:owner/repo#7'], ['pr:owner/repo#7', undefined, 'Keep the flag']]);
     expect(reload).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('The step My work offers for failing checks', () => {
+  const failing = { ...entry, item: { ...entry.item, action: 'rerun' } } as WaitingDto;
+  const label = (changes: Partial<WaitingDto>) => nextStep({ ...failing, ...changes }, 'owner/repo#7', () => {})?.label;
+
+  it('is a rerun while one can help, else the fix, or nothing where no task can make it', () => {
+    expect(label({})).toBe('Rerun checks');
+    expect(label({ failsAgain: true })).toBe('Fix it');
+    expect(label({ failsAgain: true, fixable: false })).toBeUndefined();
   });
 });

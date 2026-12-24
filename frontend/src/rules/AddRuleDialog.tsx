@@ -43,6 +43,7 @@ export const RULE_EVENTS: Record<AgentRuleEvent, string> = {
   PERMISSION_REQUESTED: 'A task requests permission',
   PULL_REQUEST_READY: 'Your pull request is approved and checks pass',
   CHORE_WAITING: 'Your pull request has failing checks or a conflict',
+  CHECKS_FAILED: 'Checks fail on your pull request',
   TASK_READY: 'A task says its work is ready',
 };
 
@@ -57,6 +58,7 @@ const EVENTS: { event: AgentRuleEvent; jobs: Job[]; agrees: AgentRuleAgreement; 
   { event: 'PULL_REQUEST_MERGED', jobs: ['BACKPORT', 'TASK'], agrees: 'OPENED_BACKPORT', pullRequest: true },
   { event: 'PULL_REQUEST_READY', jobs: ['MERGE'], agrees: 'MERGED', pullRequest: true },
   { event: 'CHORE_WAITING', jobs: ['FIX'], agrees: 'UPDATED_BRANCH', pullRequest: true },
+  { event: 'CHECKS_FAILED', jobs: ['RERUN'], agrees: 'RERAN_CHECKS', pullRequest: true },
   { event: 'TASK_READY', jobs: ['CHECK'], agrees: 'ASKED_FOR_CHANGES', pullRequest: false },
 ];
 
@@ -68,6 +70,7 @@ const JOBS: Record<Job, { label: string; how: string }> = {
   BACKPORT: { label: 'Prepare the backport', how: 'Prepare the backport. Stop if it does not apply cleanly.' },
   MERGE: { label: 'Merge it', how: 'Merge it once it is approved and its checks pass.' },
   FIX: { label: 'Send the fix to its task', how: 'Change only what the fix needs.' },
+  RERUN: { label: 'Rerun the failed checks', how: 'Run a failed check again unless its log says the same code would fail again.' },
   CHECK: { label: 'Check it against your rules', how: 'Fix what makes each rule fail, then finish. If a rule does not fit this work, say why instead of changing it.' },
 };
 

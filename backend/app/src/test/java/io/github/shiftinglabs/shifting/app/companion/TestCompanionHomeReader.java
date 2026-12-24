@@ -709,7 +709,7 @@ class TestCompanionHomeReader
                 ImmutableList.of(new EventRead.Action(EventRead.Action.Kind.REVIEW, Optional.empty())), 1, Optional.empty()));
         // The Mac may list a queued item among the day's picks too; it is answered in Decide.
         when(agenda.today(Optional.empty())).thenReturn(day(ImmutableList.of(ask, done, issue, next, aside),
-                ImmutableList.of(new AgendaView.Waiting("work", failing, Optional.of("failing"), false, false, ImmutableList.of()), people(ask), people(mentioned)), reads));
+                ImmutableList.of(new AgendaView.Waiting("work", failing, Optional.of("failing"), false, false, ImmutableList.of(), false), people(ask), people(mentioned)), reads));
         PullRequest stored = stored(47, false, "clean");
         when(pullRequests.findIdByRepoAndNumber("owner/repo", 47)).thenReturn(Optional.of(stored.id()));
         when(pullRequests.findById(stored.id())).thenReturn(Optional.of(stored));
@@ -756,7 +756,7 @@ class TestCompanionHomeReader
         EventRead read = new EventRead(ask.ref(), NOW, NOW, true, "Retries reads that fail with a transient error.", "riley pushed 2 commits since your review",
                 ImmutableList.of(new EventRead.Action(EventRead.Action.Kind.REVIEW, Optional.empty())), 1, Optional.empty());
         when(agenda.today(Optional.empty())).thenReturn(day(ImmutableList.of(),
-                ImmutableList.of(new AgendaView.Waiting("people", ask, Optional.of("pending"), false, false, ImmutableList.of())),
+                ImmutableList.of(new AgendaView.Waiting("people", ask, Optional.of("pending"), false, false, ImmutableList.of(), false)),
                 ImmutableMap.of(ask.ref(), read)));
         when(credentials.cachedLogin()).thenReturn(Optional.of("sample-user"));
         PullRequest pr = new PullRequest(47, "owner/repo", 47, "Retry reads", "riley", "https://github.com/owner/repo/pull/47", NOW.minusSeconds(86400), NOW,
@@ -886,7 +886,7 @@ class TestCompanionHomeReader
         EventRead read = new EventRead(yours.ref(), NOW.minusSeconds(3600), NOW, true, "Adds retries to failed deletes; approved, merge conflict to resolve.",
                 "riley approved but asked you to resolve the merge conflict.", actions, 1, Optional.empty());
         when(agenda.today(Optional.empty())).thenReturn(day(ImmutableList.of(), ImmutableList.of(
-                new AgendaView.Waiting("work", yours, Optional.of("passing"), true, false, ImmutableList.of())),
+                new AgendaView.Waiting("work", yours, Optional.of("passing"), true, false, ImmutableList.of(), false)),
                 ImmutableMap.of(yours.ref(), read)));
 
         Card card = reader.home().cards().getFirst();
@@ -905,13 +905,27 @@ class TestCompanionHomeReader
         assertThat(reader.home().cards()).extracting(Card::id).containsExactly("pick:" + yours.ref());
     }
 
+    /** Failing checks lead with Rerun while another run may pass, and with the fix once their logs or a rerun showed it would not. */
+    @Test
+    void failingChecksLeadWithTheStepThatCanHelp()
+    {
+        AgendaTarget pr = AgendaTarget.pull(7, "owner/repo", 41, Optional.of("workspace"));
+        AgendaView.Item yours = item("pr:owner/repo#41", "unfinished", "rerun", pr, "open", Optional.empty());
+        when(agenda.today(Optional.empty())).thenReturn(day(ImmutableList.of(), ImmutableList.of(
+                new AgendaView.Waiting("work", yours, Optional.of("failing"), true, true, ImmutableList.of(), false)), ImmutableMap.of()));
+        assertThat(reader.home().cards().getFirst().options()).extracting(Option::id).containsExactly("rerun", "startTask");
+        when(agenda.today(Optional.empty())).thenReturn(day(ImmutableList.of(), ImmutableList.of(
+                new AgendaView.Waiting("work", yours, Optional.of("failing"), true, true, ImmutableList.of(), true)), ImmutableMap.of()));
+        assertThat(reader.home().cards().getFirst().options()).extracting(Option::id).containsExactly("startTask", "rerun");
+    }
+
     /** One card per pull request, as on the Mac: its stopped task speaks for the review it was fixing, and nothing shows while it works again. */
     @Test
     void aStoppedTaskSpeaksForTheReviewItWasFixing()
     {
         AgendaTarget pr = AgendaTarget.pull(41, "owner/repo", 41, Optional.of("workspace"));
         AgendaView.Item review = item("pr:owner/repo#41", "asked", "reply", pr, "open", Optional.empty());
-        AgendaView.Waiting waiting = new AgendaView.Waiting("work", review, Optional.of("failing"), true, false, ImmutableList.of("rerun"));
+        AgendaView.Waiting waiting = new AgendaView.Waiting("work", review, Optional.of("failing"), true, false, ImmutableList.of("rerun"), false);
         when(agenda.today(Optional.empty())).thenReturn(day(ImmutableList.of(), ImmutableList.of(waiting), ImmutableMap.of()));
         PullRequest own = stored(41, false, "clean");
         when(ownership.linkedPullRequest(any())).thenReturn(Optional.of(own));
@@ -1325,7 +1339,7 @@ class TestCompanionHomeReader
 
     private static AgendaView.Waiting people(AgendaView.Item item)
     {
-        return new AgendaView.Waiting("people", item, Optional.empty(), false, false, ImmutableList.of());
+        return new AgendaView.Waiting("people", item, Optional.empty(), false, false, ImmutableList.of(), false);
     }
 
     private static AgendaView.Item item(String ref, String reason, String action, AgendaTarget target, String status, Optional<String> upNextOf)

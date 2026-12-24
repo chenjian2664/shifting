@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.InMemoryRuleRunStore;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.backport.BackportChainStore;
+import io.github.shiftinglabs.shifting.core.domain.CachedPrMetadata;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.HandledAction;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
@@ -70,11 +71,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.AGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.DISAGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.EDITED;
@@ -83,6 +87,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -428,6 +433,7 @@ class TestRuleObserver
                 agrees-when: updated-branch
                 """);
         Instant head = SAVED.minus(Duration.ofDays(1));
+        failingSince(SAVED.plusSeconds(90));
         candidates(own(11, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, head));
         tick(Duration.ofMinutes(1));
         // Red checks on yours, then a conflict on another; not one whose review asks for changes, which is yours to answer, nor someone else's.
@@ -456,6 +462,7 @@ class TestRuleObserver
         rules.activate(id, rules.list().getFirst().version());
         when(work.starting(any())).thenReturn(true);
         Instant head = SAVED.minus(Duration.ofDays(1));
+        failingSince(SAVED.plusSeconds(90));
         candidates(own(11, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, head));
         tick(Duration.ofMinutes(1));
         candidates(own(11, "viewer", PullRequestDetail.CiStatus.FAILING, true, null, head));
@@ -467,6 +474,135 @@ class TestRuleObserver
             assertThat(run.key()).isEqualTo("pr:11:rule:" + rules.list().getFirst().version() + ":chore:failing:" + head.getEpochSecond());
         });
         verify(work, times(1)).start(any(), any());
+    }
+
+    @Test
+    void failedChecksCountOncePerPushWhereverYouMayRunThemAgainAndAgreeWhenYouDo()
+    {
+        String id = rule("""
+                when: checks-failed
+                does: rerun
+                agrees-when: reran-checks
+                """);
+        Instant head = SAVED.minus(Duration.ofDays(1));
+        // They failed while Shifting was closed, so the first check already finds them so; the time is stored.
+        failingSince(SAVED.plusSeconds(20));
+        writable(11, true);
+        writable(12, false);
+        writable(13, true);
+        writable(14, true);
+        writable(15, true);
+        when(workspaces.findAll()).thenReturn(ImmutableList.of());
+        candidates(own(11, "viewer", PullRequestDetail.CiStatus.FAILING, true, null, head),
+                // Not where you may not write, not one whose conflict takes a push anyway, not someone else's, and not one that never failed.
+                own(12, "viewer", PullRequestDetail.CiStatus.FAILING, true, null, head), own(13, "viewer", PullRequestDetail.CiStatus.FAILING, false, null, head),
+                own(14, "octocat", PullRequestDetail.CiStatus.FAILING, true, null, head), own(15, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, head));
+        tick(Duration.ofMinutes(1));
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(id)).singleElement().satisfies(run -> {
+            assertThat(run.key()).isEqualTo("pr:11:checks:" + head.getEpochSecond());
+            assertThat(run.occurredAt()).isEqualTo(SAVED.plusSeconds(20));
+            assertThat(run.verdict()).isEqualTo(PENDING);
+        });
+
+        // You ran them again yourself: the same push shows another result.
+        when(pullRequests.findById(11)).thenReturn(Optional.of(own(11, "viewer", PullRequestDetail.CiStatus.PENDING, true, null, head)));
+        failingSince(clock.instant());
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(id)).singleElement().extracting(RuleRun::verdict).isEqualTo(AGREED);
+        verify(work, never()).start(any(), any());
+    }
+
+    @Test
+    void aFailedCheckIsAChoreOnlyOnceTheRuleThatRunsItAgainIsDone()
+    {
+        String chores = activated("""
+                when: chore-waiting
+                does: fix
+                agrees-when: updated-branch
+                """);
+        String again = activated("""
+                when: checks-failed
+                does: rerun
+                agrees-when: reran-checks
+                """);
+        when(work.starting(any())).thenReturn(true);
+        failingSince(SAVED.plusSeconds(20));
+        writable(11, true);
+        candidates(own(11, "viewer", PullRequestDetail.CiStatus.FAILING, true, null, SAVED));
+
+        tick(Duration.ofMinutes(1));
+        RuleRun rerun = rules.record(again).getFirst();
+        assertThat(rerun.starting()).isTrue();
+        assertThat(rules.record(chores)).isEmpty();
+        // It waits for the other jobs, which is still its own business.
+        runs.save(rerun.finished(RuleRun.Outcome.WAITING));
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(chores)).isEmpty();
+
+        // The log says the change is at fault, so the task gets it.
+        runs.save(rerun.because("build failed: a class is missing").skip("build failed: a class is missing"));
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(chores)).singleElement().satisfies(run -> assertThat(run.starting()).isTrue());
+        verify(work, times(1)).start(any(), argThat(run -> run.ruleId().equals(chores)));
+    }
+
+    @Test
+    void whatARuleDidForAPushIsNotDoneAgainWhenItIsActivatedAnew()
+    {
+        String id = activated("""
+                when: checks-failed
+                does: rerun
+                agrees-when: reran-checks
+                """);
+        when(work.starting(any())).thenReturn(true);
+        failingSince(SAVED.plusSeconds(20));
+        writable(11, true);
+        candidates(own(11, "viewer", PullRequestDetail.CiStatus.FAILING, true, null, SAVED));
+        tick(Duration.ofMinutes(1));
+        runs.save(rules.record(id).getFirst().because("A test timed out").started("rerun:" + clock.instant()).finished(RuleRun.Outcome.STARTED));
+
+        rules.pause(id, true);
+        rules.activate(id, rules.list().getFirst().version());
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(id)).hasSize(1);
+
+        // The next push is another matter.
+        candidates(own(11, "viewer", PullRequestDetail.CiStatus.FAILING, true, null, SAVED.plusSeconds(90)));
+        failingSince(SAVED.plusSeconds(100));
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(id)).hasSize(2);
+        verify(work, times(2)).start(any(), any());
+    }
+
+    @Test
+    void rerunsHaveADailyLimitOfTheirOwn()
+    {
+        String again = activated("""
+                when: checks-failed
+                does: rerun
+                agrees-when: reran-checks
+                """);
+        String reviews = activated("""
+                when: review-requested
+                does: review
+                agrees-when: reviewed
+                """);
+        when(work.starting(any())).thenReturn(true);
+        failingSince(SAVED.plusSeconds(20));
+        List<PullRequest> open = new ArrayList<>();
+        for (int id = 1; id <= RuleObserver.DAILY + 1; id++) {
+            writable(id, true);
+            open.add(own(id, "viewer", PullRequestDetail.CiStatus.FAILING, true, null, SAVED));
+        }
+        open.add(pullRequest(40, "octocat", SAVED.plusSeconds(60), null, null, "clean"));
+        candidates(open.toArray(PullRequest[]::new));
+
+        tick(Duration.ofMinutes(2));
+        assertThat(rules.record(again)).filteredOn(run -> run.skipped().isPresent()).singleElement().extracting(RuleRun::skipped).isEqualTo(Optional.of("Daily limit"));
+        assertThat(rules.record(again)).filteredOn(RuleRun::starting).hasSize(RuleObserver.DAILY);
+        // They take none of the day's starts from a rule that starts an agent.
+        assertThat(rules.record(reviews)).singleElement().satisfies(run -> assertThat(run.starting()).isTrue());
     }
 
     @Test
@@ -680,7 +816,14 @@ class TestRuleObserver
 
     private String rule(String header)
     {
-        return rules.add("---\nname: Test rule\n" + header + "---\nDo the work.\n").getFirst().id();
+        return rules.add("---\nname: Test rule\n" + header + "---\nDo the work.\n").stream().filter(view -> !view.builtIn()).toList().getLast().id();
+    }
+
+    private String activated(String header)
+    {
+        String id = rule(header);
+        rules.activate(id, 0);
+        return id;
     }
 
     private void tick(Duration later)
@@ -709,6 +852,20 @@ class TestRuleObserver
     private void candidates(PullRequest... rows)
     {
         when(reads.storedCandidates()).thenReturn(ImmutableList.copyOf(rows));
+    }
+
+    /** When the checks of every pull request came to what they show now. */
+    private void failingSince(Instant at)
+    {
+        doAnswer(call -> call.<Set<Long>>getArgument(0).stream().collect(toImmutableMap(id -> id, id -> at))).when(pullRequests).findCiStatusTimes(any());
+    }
+
+    /** Whether you may write to the pull request's repository, as its details say. */
+    private void writable(long id, boolean writes)
+    {
+        CachedPrMetadata metadata = mock(CachedPrMetadata.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(metadata.viewerCanWrite()).thenReturn(Optional.of(writes));
+        when(details.findMetadata(id)).thenReturn(Optional.of(metadata));
     }
 
     private void storedIssues(RepositoryIssue... rows)

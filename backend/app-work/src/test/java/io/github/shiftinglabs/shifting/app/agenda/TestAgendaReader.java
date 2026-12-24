@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.app.service.attention.AttentionMarkServic
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.team.TeamService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
@@ -49,6 +50,8 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssuePage;
+import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
+import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
@@ -102,6 +105,7 @@ class TestAgendaReader
     private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
     private final IssueDevelopmentService issueDevelopment = mock(IssueDevelopmentService.class);
     private final OwnWords words = mock(OwnWords.class);
+    private final AgentRuleService rules = mock(AgentRuleService.class);
     private final ObjectMapper mapper = AgendaFixtures.mapper();
 
     @Test
@@ -225,6 +229,34 @@ class TestAgendaReader
         assertThat(snapshot.mine()).extracting(AgendaSnapshot.Mine::ref).containsExactly("pr:owner/repository#31402");
         // Approved is not ready to merge while GitHub blocks the merge.
         assertThat(snapshot.mine().getFirst().mergeBlocked()).isTrue();
+    }
+
+    @Test
+    void countsEveryFailingCheckAndSaysWhatTheRuleThatRunsThemAgainMadeOfThem()
+    {
+        PullRequest failing = pullRequest(31402, "me", PullRequest.Origin.AUTHORED, ImmutableList.of(), null, 30, 4, "clean", PullRequestDetail.CiStatus.FAILING);
+        when(credentials.cachedLogin()).thenReturn(Optional.of("me"));
+        when(pullRequests.listAttentionCandidates()).thenReturn(ImmutableList.of(failing));
+        when(pullRequests.findCachedFailingChecks(any())).thenReturn(ImmutableMap.of(31402L, ImmutableList.of("build", "docs", "lint", "test", "ui")));
+        RuleRun run = RuleRun.automatic(new RuleAuthorization("builtin-rerun-checks", "Rerun failed checks", 1), "pr:31402:rule:1:checks:0", "owner/repository#31402",
+                "Change", SINCE);
+
+        when(rules.rerun(failing)).thenReturn(Optional.empty());
+        assertThat(failing()).isEqualTo(new AgendaSnapshot.Failing(5, ImmutableList.of("build", "docs", "lint"), Optional.empty()));
+        when(rules.rerun(failing)).thenReturn(Optional.of(run.finished(RuleRun.Outcome.WAITING)));
+        assertThat(failing().rerun()).contains(new AgendaSnapshot.Rerun(true, Optional.empty()));
+        when(rules.rerun(failing)).thenReturn(Optional.of(run.because("A test timed out").started("rerun:" + NOW).finished(RuleRun.Outcome.STARTED)));
+        assertThat(failing().rerun()).contains(new AgendaSnapshot.Rerun(false, Optional.empty()));
+        when(rules.rerun(failing)).thenReturn(Optional.of(run.because("build failed: a class is missing").skip("build failed: a class is missing")));
+        assertThat(failing().rerun()).contains(new AgendaSnapshot.Rerun(false, Optional.of("build failed: a class is missing")));
+        // A rule that could not look leaves the card as it is without one.
+        when(rules.rerun(failing)).thenReturn(Optional.of(run.skip("Daily limit")));
+        assertThat(failing().rerun()).isEmpty();
+    }
+
+    private AgendaSnapshot.Failing failing()
+    {
+        return reader().waiting().mine().getFirst().failing().orElseThrow();
     }
 
     @Test
@@ -365,7 +397,7 @@ class TestAgendaReader
         return new AgendaReader(pullRequests, details, credentials, hosting, workspaces, notices, mock(AgentTaskStore.class),
                 mock(TaskPullRequestOwnership.class), localReviews, items, work, epics,
                 markers, mock(RepositoryIssueStore.class), issueDevelopment, jira, mock(JiraActivityReader.class),
-                mock(TeamService.class), marks, mock(AgendaDone.class), words);
+                mock(TeamService.class), marks, mock(AgendaDone.class), words, rules);
     }
 
     private static RepositoryIssue issue(int number, String author, List<String> assignees, List<String> labels)

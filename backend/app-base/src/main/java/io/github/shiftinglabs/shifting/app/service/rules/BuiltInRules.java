@@ -31,6 +31,7 @@ final class BuiltInRules
     static final String PREPARE_REVIEWS = "builtin-prepare-reviews";
     static final String ASSIGNED_ISSUES = "builtin-assigned-issues";
     static final String MERGE_WHEN_READY = "builtin-merge-when-ready";
+    static final String RERUN_CHECKS = "builtin-rerun-checks";
     static final String HAND_OFF_CHORES = "builtin-hand-off-chores";
     static final String CHECK_TASKS = "builtin-check-tasks";
 
@@ -62,6 +63,16 @@ final class BuiltInRules
                     agrees-when: merged
                     ---
                     Merge your pull request once it is approved and its checks pass.
+                    """,
+            RERUN_CHECKS, """
+                    ---
+                    name: Rerun failed checks
+                    when: checks-failed
+                    does: rerun
+                    agrees-when: reran-checks
+                    within: 2d
+                    ---
+                    Run a failed check again unless its log says the same code would fail again.
                     """,
             HAND_OFF_CHORES, """
                     ---

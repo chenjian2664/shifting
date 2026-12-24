@@ -1171,7 +1171,7 @@ function queueKind(card: AgendaCard, drafted = false): { label: string; icon: Lu
 
 /** Why a step of the user's own pull request is a chore, and how it can leave their hands. */
 const CHORE_WHY: Partial<Record<AgendaItemDto['action'], string>> = {
-  rerun: 'Rerun the checks, or let Fix hand the cause to the pull request’s task; the Hand off chores rule does that once you activate it.',
+  rerun: 'Rerun the checks, or let Fix hand the cause to the pull request’s task; the Rerun failed checks and Hand off chores rules do that once you activate them.',
   open: 'Fix hands the rebase to the pull request’s task; the Hand off chores rule does that once you activate it.',
   merge: 'Merge it, or let the Merge when ready rule do it once you activate it.',
   mark_ready: 'Mark it ready for review.',
@@ -1227,7 +1227,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
   /** The review it asks for, once its author has waited long enough for a card. */
   review?: Review;
 }) {
-  const { item, checks, fixable } = card.entry;
+  const { item, checks, fixable, failsAgain } = card.entry;
   // The bar can point at the card, which is about its item.
   const sheet = useRef<HTMLDivElement>(null);
   usePointTarget(sheet, { kind: 'card', ref: item.ref, label: item.title });
@@ -1341,8 +1341,8 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
   const [picked, setPicked] = useKept<string | null>(card.key, 'picked', null);
   const fixing = fixStep(card.entry, today.reload, extra, picked ?? undefined);
   const fix = () => held(fixing.words, fixing.run);
-  // Failing checks keep Rerun first where the user may rerun them; changes asked for and a conflict make the fix the step.
-  const fixFirst = fixable && item.action !== 'rerun';
+  // Failing checks keep Rerun first while another run may pass; anything else that has a fix makes it the step.
+  const fixFirst = fixable && (item.action !== 'rerun' || failsAgain);
   const Primary = prepared?.icon ?? (fixFirst ? Wrench : step.icon);
   const [opens] = refs;
   const open = () => openRef(opens);
@@ -1462,6 +1462,10 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
         <Button size="sm" type="button" className="upfront-button is-primary" title="Have the pull request's task make the fix, then push" onClick={fix}>
           <Primary size={14} aria-hidden="true" />Fix it
         </Button>
+      ) : failsAgain ? (
+        <Button size="sm" type="button" className="upfront-button is-primary" title={`Open ${key}`} onClick={open}>
+          <ArrowUpRight size={14} aria-hidden="true" />Open
+        </Button>
       ) : (
         <Button size="sm" type="button" className="upfront-button is-primary" disabled={step.starting || step.rerunning} title={step.title} onClick={primary}>
           <Primary size={14} aria-hidden="true" />{step.label}
@@ -1476,6 +1480,11 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
       {fixable && !fixFirst && (
         <Button variant="ghost" size="sm" type="button" className="upfront-button" title="Have the pull request's task find the cause and fix it" onClick={fix}>
           <Wrench size={14} aria-hidden="true" />Fix it
+        </Button>
+      )}
+      {failsAgain && !step.opens && (
+        <Button variant="ghost" size="sm" type="button" className="upfront-button" disabled={step.starting || step.rerunning} title={step.title} onClick={primary}>
+          <step.icon size={14} aria-hidden="true" />{step.label}
         </Button>
       )}
       {later}

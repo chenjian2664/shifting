@@ -1962,8 +1962,27 @@ title's tag; when that is a growing area whose note the user has not called
 wrong, the run is saved observing, under the key its level would use, with the
 area and how the user grows there as its reason. This is decided once per
 event, before the daily limits, and the run is judged by the rule's agreement
-like any observation, so the record still counts. Merges, permissions and
-chore hand-offs are not held back.
+like any observation, so the record still counts. Merges, permissions, reruns
+and chore hand-offs are not held back.
+
+Rerun failed checks reads the user's own open pull requests whose checks fail,
+wherever their stored detail says the user can write, watched or not, and once
+per push. One with a conflict is left out, since resolving it runs every check
+again. The event has the stored time at which the checks came to fail, so a
+failure from while the app was closed counts too. Watching, a run agrees when
+the checks of the same push come to another result. It moves only by the
+user's Activate click. Activated, it reads each failed job's log with the
+change in a text-only model turn, as soon as the job fails, and asks whether
+the same code may pass. One check that would fail again settles it: nothing is
+rerun, and the run keeps the reason, which the queue's card shows with the fix
+as its first step. Otherwise it waits for the push's other jobs, looking again
+every five minutes for up to six hours, and asks the host once to rerun the
+failed ones. A push already rerun, a task whose Auto-CI fix is at work, a
+refusal by the host, or an answer that leaves out a check ends the run with a
+reason, and the card stays as it is without the rule. While a run has not
+settled its push, the queue leaves the pull request out and Hand off chores
+does not take it; checks that fail again go to both. Reruns start no agent
+task, so they have a limit of their own, ten a day for each rule.
 
 Hand off chores reads the queue's chores on the user's own open pull requests
 in a watched repository: red checks, else a conflict with the base, once per

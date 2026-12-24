@@ -1218,9 +1218,9 @@ public class CompanionHomeReader
                 .orElseGet(() -> new Pull("comment", target.workspaceId().orElseThrow(), target.repo().orElseThrow(), target.number().orElseThrow(), action.text())))))
                 .or(() -> queueStep(item, pull))
                 .ifPresent(options::add);
-        // Failing checks keep Rerun first; changes asked for and a conflict make the fix the step.
+        // Failing checks keep Rerun first while another run may pass; anything else that has a fix makes it the step.
         if (waiting.fixable()) {
-            options.add(item.action().equals("rerun") ? options.size() : 0, new Option("startTask", "Fix it", "Fix started", Optional.empty(), false,
+            options.add(item.action().equals("rerun") && !waiting.failsAgain() ? options.size() : 0, new Option("startTask", "Fix it", "Fix started", Optional.empty(), false,
                     Optional.of(new Fix(item.ref()))));
         }
         Optional<String> verdict = read.map(EventRead::why).filter(why -> !why.isBlank()).or(() -> Optional.of(item.why())).filter(why -> !why.isBlank());

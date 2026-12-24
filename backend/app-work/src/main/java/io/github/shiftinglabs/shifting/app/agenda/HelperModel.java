@@ -25,11 +25,13 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.BACKGROUND_RUNTIME;
+import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.readEffort;
 import static java.util.Objects.requireNonNull;
 
 /** Asks the user's development model for words, with no tools and no folder to read. */
 @Component
-class HelperModel
+public class HelperModel
 {
     private final ModelSettingsService models;
     private final LaneAgents agents;
@@ -50,10 +52,22 @@ class HelperModel
      */
     String answer(String facts, String instructions, String failure, Duration limit, String key)
     {
-        AgentModelSetting model = models.agentModel(AgentModelType.DEVELOPMENT, Optional.empty());
+        return textOnly.answer(ready(Optional.empty()), facts, instructions, failure, limit, key);
+    }
+
+    /** Reads something of one workspace in the background, with the model and the account that workspace uses. */
+    public String read(Optional<String> workspaceId, String facts, String instructions, String failure)
+    {
+        AgentModelSetting model = ready(workspaceId);
+        return textOnly.answer(new AgentLaneId(model.configId()), Optional.of(model.model()), readEffort(model.effort()), facts, instructions, failure, BACKGROUND_RUNTIME);
+    }
+
+    private AgentModelSetting ready(Optional<String> workspaceId)
+    {
+        AgentModelSetting model = models.agentModel(AgentModelType.DEVELOPMENT, workspaceId);
         AgentLaneId lane = new AgentLaneId(model.configId());
-        agents.checkWorkspaceAccess(lane, Optional.empty());
+        agents.checkWorkspaceAccess(lane, workspaceId);
         WorkflowAgentTasks.requireReady(agents, lane, Optional.of(model.model()));
-        return textOnly.answer(model, facts, instructions, failure, limit, key);
+        return model;
     }
 }

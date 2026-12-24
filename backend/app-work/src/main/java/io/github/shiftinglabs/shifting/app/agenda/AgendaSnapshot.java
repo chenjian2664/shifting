@@ -101,6 +101,7 @@ public record AgendaSnapshot(
     record Last(String by, String text) {}
 
     /**
+     * @param failing its failing checks, while they fail
      * @param mergeable whether the provider can merge it without a conflict
      * @param mergeBlocked whether the provider blocks merging it for now, such as for a missing approval or a failing required check
      * @param queued whether it waits in the merge queue, which merges it without the user
@@ -108,8 +109,26 @@ public record AgendaSnapshot(
      * @param feedback someone else's newest review or comment that neither the user's words nor a push answered
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    record Mine(String ref, String title, boolean draft, Review review, Optional<String> ci, List<String> failingChecks, Optional<Boolean> mergeable,
+    record Mine(String ref, String title, boolean draft, Review review, Optional<String> ci, Optional<Failing> failing, Optional<Boolean> mergeable,
             boolean mergeBlocked, boolean queued, Optional<Instant> since, Optional<String> task, int lines, Optional<Feedback> feedback) {}
+
+    /**
+     * The checks that fail on the user's own pull request.
+     *
+     * @param names the first of them
+     * @param rerun what the user's rule for failed checks made of them, once it took them
+     */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    record Failing(int count, List<String> names, Optional<Rerun> rerun) {}
+
+    /**
+     * What the user's rule that runs failed checks again made of the last push's.
+     *
+     * @param pending it has not settled them yet, so they do not wait on the user
+     * @param why what went wrong, where the logs say that the same code would fail again; empty once they ran again and still fail
+     */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    record Rerun(boolean pending, Optional<String> why) {}
 
     /** The newest review or comment on the user's own pull request that waits on them: who left it, when, and who else waits for an answer. */
     record Feedback(String from, Instant at, List<String> others) {}

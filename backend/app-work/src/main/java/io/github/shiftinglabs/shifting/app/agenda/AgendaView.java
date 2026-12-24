@@ -68,12 +68,14 @@ public record AgendaView(String day, Instant generatedAt, List<Item> items, Opti
      *
      * @param group "people" or "work"
      * @param checks what the pull request's checks show: passing, failing or pending
-     * @param fixable the user's own pull request has a fix its task can make: the changes asked for, failing checks or a conflict
+     * @param fixable the user's own pull request, in a watched repository, has a fix its task can make: the changes asked for, failing checks
+     *     or a conflict
      * @param chore the user's own pull request waits on a step that brings them no gain: failing checks, a conflict, marking a draft ready or
      *     merging
      * @param also what else the user's own pull request needs, which the same fix takes care of: rerun for failing checks, open for a conflict
+     * @param failsAgain its failing checks fail again with the same code, as their logs or a rerun showed, so only a change to the code helps
      */
-    public record Waiting(String group, Item item, Optional<String> checks, boolean fixable, boolean chore, List<String> also)
+    public record Waiting(String group, Item item, Optional<String> checks, boolean fixable, boolean chore, List<String> also, boolean failsAgain)
     {
         public Waiting
         {

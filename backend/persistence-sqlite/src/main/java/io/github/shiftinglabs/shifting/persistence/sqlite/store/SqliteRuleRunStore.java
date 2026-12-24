@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
@@ -42,6 +43,13 @@ public class SqliteRuleRunStore
     public void save(RuleRun run)
     {
         runs.save(RuleRunEntity.of(run));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<RuleRun> find(String ruleId, String key)
+    {
+        return runs.findById(ruleId + ":" + key).map(RuleRunEntity::toDomain);
     }
 
     @Override

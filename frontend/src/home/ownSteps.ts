@@ -58,13 +58,13 @@ export function fixStep(entry: WaitingDto, reload: () => void, extra?: string, a
     } };
 }
 
-/** The step My work offers for one of the user's pull requests: what it is prepared for, its fix, a rerun of its checks, or nothing to run. */
+/** The step My work offers for one of the user's pull requests: what it is prepared for, its fix, a rerun that can help, or nothing to run. */
 export function nextStep(entry: WaitingDto, key: string, reload: () => void): OwnStep | null {
   const prepared = preparedStep(entry, key, reload);
   if (prepared !== null) return prepared;
-  if (entry.fixable && entry.item.action !== 'rerun') return fixStep(entry, reload);
+  if (entry.fixable && (entry.item.action !== 'rerun' || entry.failsAgain)) return fixStep(entry, reload);
   const { repo, number } = entry.item.target;
-  if (entry.item.action !== 'rerun' || repo === null || number === null) return null;
+  if (entry.item.action !== 'rerun' || entry.failsAgain || repo === null || number === null) return null;
   return { label: 'Rerun checks', icon: RotateCw, title: `Rerun the failed checks of ${key}`, words: { pending: 'Rerunning checks', done: 'Checks rerun', icon: RotateCw, tone: 'link' },
     run: async () => {
       await window.bridge.rerunFailedPrChecks(repo, number, routeOf(entry));
