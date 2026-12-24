@@ -16,10 +16,12 @@ import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import EpicView from '../EpicView';
 import { useUnmarkEpic } from '../useUnmarkEpic';
+import { GOALS_CHANGED } from '../../workitems/changes';
 import type { CreateWorkItem, EpicChildDto, EpicRecordDto, WorkItemDecision, WorkItemDto, GoalItemDto } from '../../workitems/contracts';
 import { issueAttentionItem } from '../../home/attention';
 import type { Bridge } from '../../types';
-import { assert, changeInput, settle, element, button as findButton } from '../../fixtures/harness';
+import { assert, changeInput, settle, until, element, press, button as findButton } from '../../fixtures/harness';
+import { slowAnswers } from './slowAnswers';
 import '../../css/base.css';
 
 const NOW = '2026-10-01T08:00:00Z';
@@ -38,7 +40,7 @@ const child = (number: number, title: string, status: string): EpicChildDto => (
 
 const button = (label: string) => findButton(label, document, `Missing button ${label}`);
 function rows(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>('.epic-view > .item-list .epic-row')];
+  return [...document.querySelectorAll<HTMLElement>('.epic-view > .item-list > [data-row] > .epic-row')];
 }
 function row(title: string): HTMLElement {
   const found = [...document.querySelectorAll<HTMLElement>('.epic-row')].find(value => value.querySelector('.item-row__title')?.textContent?.startsWith(title));
@@ -147,8 +149,7 @@ export async function run(): Promise<boolean> {
     };
     assert(showing('Planned').textContent === 'Planned1' && showing('All').textContent === 'All4', 'Each filter counts its work, dropped work apart');
     showing('Planned').click(); await settle();
-    assert(rows().length === 1 && rows()[0].textContent?.includes('Benchmark warm cache') === true && document.querySelector('[aria-label^="Move "]') === null,
-      'A filter lists one state, and work does not move while some of it is hidden');
+    assert(rows().length === 1 && rows()[0].textContent?.includes('Benchmark warm cache') === true, 'A filter lists one state');
     showing('Done').click(); await settle();
     showing('Working').click(); await settle();
     assert(rows().length === 2, 'Working work lists alone');
@@ -389,4 +390,111 @@ export async function run(): Promise<boolean> {
     return true;
   }
   finally { disposeRoot(); }
+}
+
+const RECORD: EpicRecordDto = { id: EPIC_ID, children: [], synced: [], former: [], childrenReadAt: NOW, childrenTruncated: false, offered: false, concludedAt: null, outcome: '', proposals: [],
+  breakingDown: false, breakdownError: null, story: null };
+const WORK = [work('a', 'Cache table metadata', 'DONE', 0), work('b', 'Invalidate on DDL', 'WORKING', 1),
+  work('c', 'Coordinator broadcast', 'WORKING', 2, { links: [link('PULL_REQUEST', 'owner/repository#24990', '#24990', 'MERGED', 'Merged')] }),
+  work('d', 'Benchmark warm cache', 'PLANNED', 3), work('e', 'Old spike', 'DROPPED', 4)];
+
+/** An Epic whose every change waits for the test's own answer. */
+function slowEpic() {
+  const { root, dispose } = createFixtureRoot();
+  const { asked, ask } = slowAnswers();
+  let items = WORK;
+  /** Set while the page does not read what changed. */
+  let unread: WorkItemDto[] | null = null;
+  const change = (next: WorkItemDto[]): void => { if (unread !== null) { unread = next; return; } items = next; render(); };
+  const goals = {
+    createWork: async () => { throw new Error('Nothing is created here'); }, search: async () => [],
+    decideWork: async (target: WorkItemDto, command: WorkItemDecision) => {
+      await ask(`${command.action} ${target.id}`);
+      change(items.map(value => value.id === target.id ? { ...value, state: command.action === 'DROP' ? 'DROPPED' : 'DONE' } : value));
+      return target;
+    },
+  };
+  const render = (): void => flushSync(() => root.render(<EpicView epic={epic} workspaceId="workspace" repository="owner/repository" work={items} needsYou={new Set()} goals={goals}
+    epicTitle={() => null} onOpenTask={() => {}} onStartIssue={() => {}} onStartWork={() => {}} onShowSource={() => {}} />));
+  window.bridge = {
+    getEpic: async () => RECORD, refreshEpicChildren: async () => RECORD,
+    orderEpicWork: async (_workspaceId: string, _epicId: string, ids: string[]): Promise<WorkItemDto[]> => {
+      await ask(ids.join(''));
+      change(items.map(value => ({ ...value, epicRank: ids.indexOf(value.id) })));
+      return [];
+    },
+    removeFromEpic: async (_workspaceId: string, id: string): Promise<WorkItemDto | null> => { await ask(`remove ${id}`); change(items.filter(value => value.id !== id)); return null; },
+  } as unknown as Bridge;
+  render();
+  return { root, dispose, asked, reads: (on: boolean): void => { const next = unread; unread = on ? null : items; if (on && next !== null) change(next); } };
+}
+
+export async function moves(): Promise<boolean> {
+  const { dispose, asked, reads } = slowEpic();
+  const order = (): string => rows().map(value => value.closest<HTMLElement>('[data-row]')?.dataset.row).join('');
+  const up = (): HTMLButtonElement => button('Move Benchmark warm cache up');
+  const REFUSED = 'The helper does not answer';
+  try {
+    await settle();
+    assert(up().ariaDisabled === null && button('Move Benchmark warm cache down').ariaDisabled === 'true' && button('Move Invalidate on DDL down').ariaDisabled === null,
+      'Only an arrow that leads nowhere is off');
+
+    // By key alone. A row's buttons show while the keyboard is in it.
+    row('Benchmark warm cache').focus();
+    press(up(), 'keys'); await settle();
+    assert(order() === 'abdc' && asked.map(each => each.what).join() === 'abdce', `The row moves before its new place is saved: ${order()}`);
+    assert(document.activeElement === up(), 'The arrow moves with its row and keeps the keyboard');
+    press(up(), 'keys'); await settle();
+    assert(order() === 'adbc' && document.activeElement === up() && asked.length === 1, 'A second press moves the same row on, and its save waits for the first');
+    asked[0].answer.resolve();
+    await until(() => asked.length === 2, 'The next order is saved after the one before');
+    assert(asked[1].what === 'adbce' && order() === 'adbc', `Each save has the newest order, and an older answer moves nothing back: ${asked[1].what} ${order()}`);
+    asked[1].answer.resolve(); await settle();
+    assert(order() === 'adbc', 'What was saved stays');
+
+    // By pointer. The next row's arrow comes to lie under it, yet a press there without a move still means the same row.
+    row('Invalidate on DDL').focus();
+    const arrow = button('Move Invalidate on DDL up').getBoundingClientRect();
+    const spot = { clientX: arrow.x + arrow.width / 2, clientY: arrow.y + arrow.height / 2 };
+    const pointer = (target: Element | null): void => { target?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...spot })); };
+    pointer(button('Move Invalidate on DDL up')); await settle();
+    assert(order() === 'abdc', `A press moves the row: ${order()}`);
+    pointer(document.elementFromPoint(spot.clientX, spot.clientY)); await settle();
+    assert(order() === 'badc' && document.activeElement === button('Move Invalidate on DDL up'), `A second press in the same spot moves the same row on: ${order()}`);
+    element('.epic-view > .item-list').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: spot.clientX + 40, clientY: spot.clientY }));
+    row('Benchmark warm cache').focus();
+    pointer(up()); await settle();
+    assert(order() === 'bdac', `Once the pointer has moved, a press is about the row under it: ${order()}`);
+    asked[2].answer.resolve(); await until(() => asked.length === 4, 'The second is saved'); asked[3].answer.resolve(); await until(() => asked.length === 5, 'The third is saved');
+
+    // A save that fails puts the work back and says why; the next press starts anew.
+    asked[4].answer.reject(new Error(REFUSED)); await settle();
+    assert(order() === 'badc' && element('.epic-view__error').textContent === REFUSED, `The work goes back to where it was: ${order()}`);
+    press(up(), 'keys'); await settle();
+    assert(order() === 'bdac' && document.querySelector('.epic-view__error') === null, 'The next press moves it again');
+    asked[5].answer.resolve(); await settle();
+
+    // The first of two orders is saved and the second is not, before the work was read again.
+    let announced = 0;
+    const announce = (): void => { announced++; };
+    window.addEventListener(GOALS_CHANGED, announce);
+    reads(false);
+    press(up(), 'keys'); await settle(); press(button('Move Benchmark warm cache down'), 'keys'); await settle();
+    asked[6].answer.resolve(); await until(() => asked.length === 8, 'The second is saved after the first');
+    asked[7].answer.reject(new Error(REFUSED)); await settle();
+    assert(order() === 'dbac', `The work goes back to the order that was saved, not to the one before: ${order()}`);
+    assert(announced === 2, `and is read again after a refusal too, as it may have changed: ${announced}`);
+    reads(true); await settle();
+    assert(order() === 'dbac', 'where it stays');
+    window.removeEventListener(GOALS_CHANGED, announce);
+
+    // Work keeps its place in the whole Epic, so it can't move while some of it is hidden.
+    [...document.querySelectorAll<HTMLButtonElement>('.epic-view__filters > button')].find(value => value.textContent?.startsWith('Planned'))?.click(); await settle();
+    row('Benchmark warm cache').focus();
+    assert(up().ariaDisabled === 'true' && up().title === 'Choose All to move work', 'The arrows say how to move the work');
+    press(up(), 'keys'); await settle();
+    assert(Number(asked.length) === 8, 'An arrow that is off moves nothing');
+    return true;
+  }
+  finally { dispose(); }
 }

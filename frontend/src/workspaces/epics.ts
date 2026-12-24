@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreateWorkItem, EpicJoinDto, EpicRecordDto, WorkItemDecision, WorkItemDto, GoalItemDto } from '../workitems/contracts';
 import { decideOnCurrent, GOALS_CHANGED } from '../workitems/changes';
 import type { AttentionItem } from '../home/attention';
@@ -21,6 +21,8 @@ import { pollVisible } from '../ide/pollVisible';
 import type { Bridge, ItemStartChoice } from '../types';
 import { workspaceRoute } from './model';
 import { createListeners } from '../listeners';
+import { errorMessage } from '../errorMessage';
+import { useInOrder } from '../settings/saves';
 
 export type EpicBridge = Pick<Bridge, 'joinEpic' | 'assignWorkItemEpic' | 'orderEpicWork' | 'removeFromEpic'>;
 export type EpicRecordBridge = Pick<Bridge, 'getEpic' | 'refreshEpicChildren' | 'syncEpicChildren' | 'dismissEpicChildren' | 'concludeEpic' | 'listConcludedEpics'
@@ -78,8 +80,49 @@ export async function assignWorkItemEpic(workspaceId: string, epicId: string, it
 }
 
 export async function orderEpic(workspaceId: string, epicId: string, ids: string[], bridge: EpicBridge = window.bridge): Promise<void> {
-  await bridge.orderEpicWork(workspaceId, epicId, ids);
-  changed(workspaceId);
+  try { await bridge.orderEpicWork(workspaceId, epicId, ids); }
+  // An order is refused when the work is not what it was any more, so the next one needs it read again.
+  finally { changed(workspaceId); }
+}
+
+/**
+ * An Epic's work in the order the user gives it, at once. Each order is saved after the one before and names all of the work, so the last one
+ * counts: where that fails, the work goes back to the last order that was saved and `onFailed` hears why.
+ */
+export function useEpicOrder(work: WorkItemDto[], save: (ids: string[]) => Promise<void>, onFailed: (why: string) => void): {
+  items: WorkItemDto[];
+  give: (ids: string[]) => void;
+  /** Once every order given so far is saved, or failed. */
+  saved: () => Promise<void>;
+} {
+  const [given, setGiven] = useState<string[] | null>(null);
+  const unsaved = useRef(0);
+  /** The last order that was saved, until the work was read with it. */
+  const kept = useRef<string[] | null>(null);
+  const inOrder = useInOrder();
+  const read = work.map((item) => item.id).join(' ');
+  // What was read holds as soon as it says something new, unless an order is still on its way.
+  useEffect(() => {
+    if (unsaved.current > 0) return;
+    kept.current = null;
+    setGiven(null);
+  }, [read]);
+  const place = (item: WorkItemDto): number => {
+    const at = given?.indexOf(item.id) ?? 0;
+    return at < 0 ? work.length : at;
+  };
+  const give = (ids: string[]): void => {
+    setGiven(ids);
+    unsaved.current += 1;
+    void inOrder(() => save(ids)).then(() => null, errorMessage).then((why) => {
+      unsaved.current -= 1;
+      if (why === null) kept.current = ids;
+      if (why === null || unsaved.current > 0) return;
+      setGiven(kept.current);
+      onFailed(why);
+    });
+  };
+  return { items: work.toSorted((left, right) => place(left) - place(right)), give, saved: () => inOrder(async () => {}) };
 }
 
 /**

@@ -166,11 +166,11 @@
   background-image: linear-gradient(var(--hover) 0 0);
 }
 
-/* The filters stay put while the work scrolls under them; their line shows only while something is under them. */
+/* The filters stay put while the work scrolls under them, also a row on its way to another place; their line shows only while something is under them. */
 .epic-view__toolbar {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -328,7 +328,13 @@
 }
 
 .epic-view > .item-list {
+  position: relative;
   margin-top: 0;
+}
+
+/* A row that a key moves scrolls into view clear of the filters over it. */
+.epic-view > .item-list > [data-row] {
+  scroll-margin-block: 52px var(--space-4);
 }
 
 .epic-view__counts > .epic-view__conclude {

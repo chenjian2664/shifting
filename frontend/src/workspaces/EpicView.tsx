@@ -13,7 +13,8 @@
  */
 
 import { useAgentAvailability } from '../agents/availability';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useListMotion } from '@shifting/ui/lists';
 import { Spinner } from '@shifting/ui/slate';
 import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronRight, Circle, CircleCheck, CircleDotDashed, CircleSlash, ListTree, LockKeyhole, Play, Plus,
   RotateCcw, Search, Sparkle, SquareTerminal, X } from 'lucide-react';
@@ -28,7 +29,7 @@ import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import type { AttentionTone } from '../home/attention';
 import { EpicGlyph } from './EpicDrawer';
-import { assignWorkItemEpic, epicIdentity, epicWork, joinEpic, orderEpic, removeFromEpic, startEpicWork, useEpicGoals, useEpicLend, useEpicRecord, type EpicItem } from './epics';
+import { assignWorkItemEpic, epicIdentity, epicWork, joinEpic, orderEpic, removeFromEpic, startEpicWork, useEpicGoals, useEpicLend, useEpicOrder, useEpicRecord, type EpicItem } from './epics';
 import { notifyIssueDevelopmentChanged } from './issueDevelopment';
 import { zoomReference } from '../githubReference';
 import '../css/epic-view.css';
@@ -43,9 +44,18 @@ const SHOWN: Shown[] = ['ALL', 'PLANNED', 'WORKING', 'DONE'];
 type Finding = 'ALL' | 'LOCAL' | GoalItemKind;
 const FINDING: [Finding, string][] = [['ALL', 'All'], ['LOCAL', 'Local'], ['ISSUE', 'Issues'], ['JIRA', 'Jira'], ['PULL_REQUEST', 'Pull requests'], ['TASK', 'Tasks']];
 
+/** How far a pointer that rests between two presses may still move. */
+const REST_PX = 3;
+
 /** The issue or ticket the work came from; work without one is Local. */
 function sourceOfWork(item: WorkItemDto): GoalItemDto | undefined {
   return item.links.find((link) => link.kind === 'ISSUE' || link.kind === 'JIRA');
+}
+
+/** A row's buttons show only while the pointer or the keyboard is in it, so the row has the keyboard first. */
+function focusInRow(button: HTMLElement): void {
+  button.closest<HTMLElement>('.epic-row')?.focus({ preventScroll: true });
+  button.focus({ preventScroll: true });
 }
 
 function upstreamOf(item: WorkItemDto, record: EpicRecordDto | null): Upstream | null {
@@ -108,13 +118,13 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
   const epicId = epicIdentity(epic);
   const local = 'acceptanceCriteria' in epic ? epic : null;
   const source = 'acceptanceCriteria' in epic ? null : epic;
-  const items = epicWork(work, epicId);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { items, give, saved } = useEpicOrder(epicWork(work, epicId), (ids) => orderEpic(workspaceId, epicId, ids), setError);
   const shown = items.filter((item) => item.state !== 'DROPPED');
   const dropped = items.filter((item) => item.state === 'DROPPED');
   const summary = summarize({ items });
   const widths = progressWidths(summary);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [adding, setAdding] = useState(false);
@@ -146,6 +156,20 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
   const ready = summary.total > 0 && summary.finished === summary.total;
   const sourceName = source === null ? 'Local work item' : source.jira ? source.jira.key : `#${source.number}`;
   const listed = shown.filter((item) => filter === 'ALL' || item.state === filter);
+  const list = useRef<HTMLDivElement>(null);
+  /** The arrow the pointer pressed last, and where in the list. Its row is gone from there, yet another press in the same spot still means that row. */
+  const moved = useRef<{ item: WorkItemDto; offset: number; arrow: HTMLElement; x: number; y: number } | null>(null);
+  /** The row a key just moved, which stays in view. */
+  const follow = useRef<Element | null>(null);
+  const keyboard = list.current?.ownerDocument.activeElement;
+  // Before the rows slide, so that a row is measured where it ends.
+  useLayoutEffect(() => {
+    // React lifts a row out to put it elsewhere, which takes the keyboard from it.
+    if (keyboard instanceof HTMLElement && keyboard !== document.activeElement && list.current?.contains(keyboard) === true) focusInRow(keyboard);
+    follow.current?.scrollIntoView({ block: 'nearest' });
+    follow.current = null;
+  });
+  useListMotion(list, filter);
   const from = (kind: GoalItemKind | null): number => shown.filter((item) => (sourceOfWork(item)?.kind ?? null) === kind).length;
   const mix = { local: from(null), issue: from('ISSUE'), jira: from('JIRA') };
   const proposals = record?.proposals ?? [];
@@ -154,7 +178,8 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
   const run = (action: () => Promise<unknown>): Promise<void> => {
     setBusy(true);
     setError(null);
-    return action().then((): void => undefined, (failure: unknown): void => {
+    // What it is about may still be on its way to another place.
+    return saved().then(action).then((): void => undefined, (failure: unknown): void => {
       setError(failure instanceof Error ? failure.message : 'The work could not be changed');
     }).finally(() => setBusy(false));
   };
@@ -162,10 +187,23 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
     void run(() => goals.decideWork(item, { operationId: crypto.randomUUID(), expectedRevision: item.revision, ...decision }));
   };
   const move = (item: WorkItemDto, offset: number): void => {
-    const neighbour = shown[shown.indexOf(item) + offset];
-    if (neighbour === undefined) return;
-    const ids = items.map((value) => (value.id === item.id ? neighbour.id : value.id === neighbour.id ? item.id : value.id));
-    void run(() => orderEpic(workspaceId, epicId, ids));
+    const neighbour = shown[shown.findIndex((value) => value.id === item.id) + offset];
+    if (busy || neighbour === undefined) return;
+    setError(null);
+    give(items.map(({ id }) => (id === item.id ? neighbour.id : id === neighbour.id ? item.id : id)));
+  };
+  const spotOf = (event: React.MouseEvent): { x: number; y: number } => ({ x: event.clientX, y: event.clientY - (list.current?.getBoundingClientRect().top ?? 0) });
+  const rests = (event: React.MouseEvent): boolean => {
+    const last = moved.current;
+    if (last === null) return false;
+    const { x, y } = spotOf(event);
+    return Math.hypot(x - last.x, y - last.y) <= REST_PX;
+  };
+  const pressMove = (item: WorkItemDto, offset: number, event: React.MouseEvent<HTMLElement>): void => {
+    const arrow = event.currentTarget, byKey = event.detail === 0;
+    moved.current = byKey ? null : { item, offset, arrow, ...spotOf(event) };
+    if (byKey) follow.current = arrow.closest('[data-row]');
+    move(item, offset);
   };
   const add = (reference: GoalItemDto): Promise<void> => run(async () => {
     const joined = await joinEpic(workspaceId, epicId, reference);
@@ -319,14 +357,20 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
       )}
       {notice !== null && <div className="epic-view__notice" role="status">{notice}</div>}
       {error !== null && <div className="epic-view__error" role="alert">{error}</div>}
-      <div className="item-list" role="list" aria-label="Work">
+      <div ref={list} className="item-list" role="list" aria-label="Work"
+        onPointerMove={(event) => { if (!rests(event)) moved.current = null; }} onPointerLeave={() => { moved.current = null; }}
+        onClickCapture={(event) => {
+          const last = moved.current;
+          if (last === null || event.detail === 0 || !rests(event)) return;
+          event.stopPropagation();
+          focusInRow(last.arrow);
+          move(last.item, last.offset);
+        }}>
         {listed.map((item) => (
-          <div role="listitem" key={item.id}>
+          <div role="listitem" key={item.id} data-row={item.id}>
             <WorkRow item={item} items={items} upstream={upstreamOf(item, record)} needsYou={needsYou} workspaceId={workspaceId} busy={busy} onRun={availability.development ? starter(item) : null}
-              // Work keeps its place in the whole Epic, so it moves only while all of it is listed.
-              first={filter !== 'ALL' || item === shown[0]}
-              last={filter !== 'ALL' || item === shown[shown.length - 1]} onOpenTask={onOpenTask} onDecide={(decision) => decide(item, decision)}
-              onMove={(offset) => move(item, offset)} onDrop={() => { setReason(''); setDropping(item); }}
+              first={item === shown[0]} last={item === shown[shown.length - 1]} filtered={filter !== 'ALL'} onOpenTask={onOpenTask} onDecide={(decision) => decide(item, decision)}
+              onMove={(offset, event) => pressMove(item, offset, event)} onDrop={() => { setReason(''); setDropping(item); }}
               onRemove={() => { void run(() => removeFromEpic(workspaceId, item.id).then(() => setNotice('Removed from this Epic. It stays in its own list.'))); }} />
           </div>
         ))}
@@ -456,7 +500,7 @@ export function workDetail(item: WorkItemDto, items: WorkItemDto[], needsYou: Re
   return waits.length === 0 ? null : { text: `after ${waits[0]}`, tone: 'neutral' };
 }
 
-function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, onRun, first, last, onOpenTask, onDecide, onMove, onDrop, onRemove }: {
+function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, onRun, first, last, filtered, onOpenTask, onDecide, onMove, onDrop, onRemove }: {
   item: WorkItemDto;
   items: WorkItemDto[];
   upstream: Upstream | null;
@@ -467,9 +511,11 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, onRun, fi
   onRun: (() => void) | null;
   first: boolean;
   last: boolean;
+  /** Only some of the Epic's work is listed. Work keeps its place in the whole, so it can't move then. */
+  filtered: boolean;
   onOpenTask: (taskId: string) => void;
   onDecide: (decision: Decision) => void;
-  onMove: (offset: number) => void;
+  onMove: (offset: number, event: React.MouseEvent<HTMLButtonElement>) => void;
   onDrop: () => void;
   onRemove: () => void;
 }): React.JSX.Element {
@@ -535,8 +581,10 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, onRun, fi
               {blockers.map((other) => <option key={other.id} value={`unblock:${other.id}`}>Stop waiting on {other.title}</option>)}
             </select>
           )}
-          {isOpen(item) && !first && <IconButton label={`Move ${item.title} up`} title="Move up" disabled={busy} onClick={() => onMove(-1)}><ArrowUp size={14} /></IconButton>}
-          {isOpen(item) && !last && <IconButton label={`Move ${item.title} down`} title="Move down" disabled={busy} onClick={() => onMove(1)}><ArrowDown size={14} /></IconButton>}
+          {isOpen(item) && !(first && last) && <>
+            <IconButton label={`Move ${item.title} up`} title={filtered ? 'Choose All to move work' : 'Move up'} off={filtered || first} disabled={busy} onClick={(event) => onMove(-1, event)}><ArrowUp size={14} /></IconButton>
+            <IconButton label={`Move ${item.title} down`} title={filtered ? 'Choose All to move work' : 'Move down'} off={filtered || last} disabled={busy} onClick={(event) => onMove(1, event)}><ArrowDown size={14} /></IconButton>
+          </>}
           {isOpen(item)
             ? <IconButton label={`Drop ${item.title}`} title="Drop" disabled={busy} onClick={onDrop}><CircleSlash size={14} /></IconButton>
             : <IconButton label={`Reopen ${item.title}`} title="Reopen" disabled={busy} onClick={() => onDecide({ action: 'REOPEN', detail: 'Reopened in the Epic view' })}>
