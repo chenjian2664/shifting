@@ -14,7 +14,7 @@
 import { Fragment, useContext, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, FolderPen, Loader, MessageCircleQuestion,
   MessageSquareText, RotateCcw, Sparkle, TriangleAlert, UserRound, type LucideIcon } from 'lucide-react';
-import { ActivityTimeline, Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, TimelineDecision, TimelineItem, type ContextLogLine } from '@shifting/ui/slate';
+import { ActivityTimeline, Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, TimelineDecision, TimelineItem, type ContextLogLine, type ContextWords } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import RepoAvatar from '../RepoAvatar';
 import UserAvatar, { ReadsAsYou } from '../UserAvatar';
@@ -105,11 +105,11 @@ export function eventTime(at: string): string {
 }
 
 /**
- * What waits on the user, as Slate's DecisionRequest in its box: what the task did just before, its last words and what others did
- * since, built from the task's log when the card shows and never saved, then the answers and actions. After Send it is the decision and the
- * agent's next step.
+ * What waits on the user, as Slate's DecisionRequest in its box: the user's message it follows, what the task did just before, its last
+ * words and what others did since, built from the task's log when the card shows and never saved, then the answers and actions. After Send
+ * it is the decision and the agent's next step.
  */
-export function DecisionNowItem({ now, log = [], since }: { now: DecisionNow; log?: DecisionLogLine[]; since?: DecisionSince }) {
+export function DecisionNowItem({ now, asked, log = [], since }: { now: DecisionNow; asked?: ContextWords; log?: DecisionLogLine[]; since?: DecisionSince }) {
   const clock = useNow(true);
   const { answered } = now;
   if (answered !== undefined) {
@@ -123,7 +123,7 @@ export function DecisionNowItem({ now, log = [], since }: { now: DecisionNow; lo
         action={answered.left === null ? 'is working on your answer' : `gets your answer in ${answered.left}s`} />
     </>;
   }
-  const context = <QuestionContext log={log} since={since}
+  const context = <QuestionContext asked={asked} log={log} since={since}
     last={now.last === null ? undefined : { text: now.last, time: stepTime(now.at), dateTime: now.at }} />;
   return (
     <WaitingItem icon={<CircleQuestionMark />} actor={now.who} action="needs your decision" time={eventTime(now.at)} dateTime={now.at} since={now.at} now={clock}>

@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, ChevronUp, CircleCheck, CircleDot, CircleQuestionMark, CircleX, GitPullRequest, History, ListChecks, Lock, MessageSquare,
   ShieldCheck, SquareTerminal } from 'lucide-react';
-import { Timeline as Rail, TimelineCode, TimelineDecision, TimelineGroup, TimelineItem, TimelineMore, TimelineQuote } from '@shifting/ui/slate';
+import { Timeline as Rail, TimelineCode, TimelineDecision, TimelineGroup, TimelineItem, TimelineMore, TimelineQuote, type ContextWords } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import BotFace from '../BotFace';
 import { renderMarkdown } from '../agents/markdown';
@@ -33,6 +33,7 @@ import { PullEventItem, PullParts, usePatchedActivity, waitedEvents, type PullDr
 import { pullEvents, readStoredPull, type PullEvent, type StoredPull } from './pullTimeline';
 import { contextLine, useTaskActivity } from './taskActivity';
 import { isPrivate, timelineEvent, type EventAttachment, type EventIcon } from './timelineEvent';
+import { stepTime } from './today';
 import '../css/decision-timeline.css';
 
 const CHANGED = 'shifting:decision-history';
@@ -223,6 +224,13 @@ export function withoutEchoes(rows: TimelineRow[]): TimelineRow[] {
     && !(row.entry.label === 'Retried' && sent.some(at => Math.abs(Date.parse(row.at) - at) < RETRY_MS)));
 }
 
+/**
+ * The user's own message to the turn a question ends, the last when they sent several, from rows newest first. A turn that Shifting, a rule
+ * or another agent started has none.
+ */
+export const startedBy = (question: string, rows: TimelineEntry[]): TimelineEntry | undefined =>
+  rows.find(row => row.id.startsWith(`${question.replace(QUESTION_NOTICE, 'request:')}:`) && timelineEvent(row).actor === 'You');
+
 /** A Retry is sent, then its receipt is written, within this long. */
 const RETRY_MS = 60_000;
 
@@ -242,7 +250,8 @@ function Timeline(props: TimelineProps) {
 /**
  * Slate's activity rail: oldest first, grouped by day, the last few events with the rest behind a pill. On a decision card it is
  * Slate's ActivityTimeline under its heading, ending in the item that waits on the user, which stands for the request the card shows;
- * that item carries the task's latest log and what others did on the pull request since it asked, read live and never saved.
+ * that item carries the user's message it follows, the task's latest log and what others did on the pull request since it asked, read live
+ * and never saved.
  */
 function Activity({ event, current, saved, stored, error, now, request, talking = false }: TimelineProps) {
   const [limit, setLimit] = useState(ROWS_SHOWN);
@@ -260,7 +269,9 @@ function Activity({ event, current, saved, stored, error, now, request, talking 
   const events = pull === null ? [] : pullEvents({ pull, activity: pullActivity }, entries.map(row => Date.parse(row.at)), request?.shown);
   // A request stands for its own event, which the rail leaves out. What others did after a question shows in the question's own context instead.
   const own = request?.own?.(events.toReversed());
-  const rows = withoutEchoes(joined(entries, events.filter(each => each !== own && !(Date.parse(each.at) > asked))));
+  // So does the user's message that led to it, until they answer and the context goes.
+  const started = now === undefined || now.answered !== undefined ? undefined : startedBy(event.id, entries);
+  const rows = withoutEchoes(joined(entries, events.filter(each => each !== own && !(Date.parse(each.at) > asked)))).filter(row => row.id !== started?.id);
   const active = new Set(now !== undefined ? [] : current.filter(row => !row.id.startsWith('talk:')).map(row => row.id));
   const notes = <>
     {((saved === null && !error) || activity.loading) && <p role="status" className="home-fold__note">Loading history…</p>}
@@ -277,10 +288,14 @@ function Activity({ event, current, saved, stored, error, now, request, talking 
     const waited = now === undefined || drawing === null ? [] : waitedEvents(events, now.at, drawing);
     const since: DecisionSince = waited.length === 0 || now === undefined ? undefined
       : { icon: <GitPullRequest />, title: `On ${target === null ? 'the pull request' : `#${target.number}`} while it waited`, meta: `others, not ${now.who}`, events: waited };
+    const message: ContextWords | undefined = started && { time: stepTime(started.at), dateTime: started.at,
+      text: <TimelineQuote lines={4} boxed={false} more="Show the whole message">{renderMarkdown(started.text, repo)}</TimelineQuote> };
+    // Under the user's message, only what the task did since.
+    const log = started === undefined ? activity.lines : activity.lines.filter(line => Date.parse(line.at) >= Date.parse(started.at));
     // The request always ends the history. One older than the event above it says why it stands there.
     const older = now === undefined && event.label !== 'FYI' && Date.parse(event.at) < Math.max(...rows.map(row => Date.parse(row.at)));
     return <ActivitySection meta={meta} notes={notes} refit={now?.answered !== undefined} hold={request?.open}
-      pinned={now !== undefined ? <DecisionNowItem now={now} log={activity.lines.map(contextLine)} since={since} />
+      pinned={now !== undefined ? <DecisionNowItem now={now} asked={message} log={log.map(contextLine)} since={since} />
         : <>{older && <TimelineGroup label="Waiting on you" />}{request?.item(own === undefined || drawing === null ? undefined : { event: own, drawing })}</>}>
       {oldest.map((row, index) => item(row, index === oldest.length - 1))}
     </ActivitySection>;

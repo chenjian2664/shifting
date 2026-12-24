@@ -36,6 +36,13 @@ it('ends in the agent’s last message, then what others did while it waited, wi
     + 'On #12 while it waited others, not Dev agent 11:05 sam commented Wait for my test fix.');
 });
 
+it('opens with the user’s own message when that is what led to the question', () => {
+  const asked = { text: 'How do I stop it?', time: '10:18', dateTime: '2026-12-18T10:18:00Z' };
+  expect(words(renderToStaticMarkup(<QuestionContext asked={asked} log={log.slice(-2)} last={{ text: 'You stop it in the app.' }} />)))
+    .toBe('Your last message 10:18 How do I stop it? Latest steps 10:19 j 10:21 k Its last message You stop it in the app.');
+  expect(words(renderToStaticMarkup(<QuestionContext asked={asked} />))).toBe('Your last message 10:18 How do I stop it?');
+});
+
 it('draws no box when nothing led to the question', () => {
   expect(renderToStaticMarkup(<QuestionContext since={{ title: 'While it waited', events: [] }} />)).toBe('');
   expect(words(renderToStaticMarkup(<QuestionContext empty="No steps yet" />))).toBe('No steps yet');

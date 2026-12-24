@@ -19,7 +19,7 @@ import { NoticeCard } from '../assistant/Cards';
 import type { ResultDigest } from '../assistant/results';
 import type { AppNotice } from '../notices/contracts';
 import { pr, timelineActivity, timelineComment } from '../pulls/fixtures/pullRequest';
-import { withoutEchoes, type TimelineRow } from './DecisionTimeline';
+import { startedBy, withoutEchoes, type TimelineRow } from './DecisionTimeline';
 import { waitedEvents } from './PullActivity';
 import { pullEvents } from './pullTimeline';
 import { DecisionHead, beyondAsk, firstWords, waited, withPeople } from './HomeCard';
@@ -45,6 +45,16 @@ const onHome = (options: string[]) => renderToStaticMarkup(<HoldContext.Provider
 </HoldContext.Provider>);
 
 describe('The decision card', () => {
+  it('finds the user’s last message to the turn that asks, and none in a turn they did not start', () => {
+    const row = (id: string, label: string, text: string) => ({ id, at: '2026-12-18T18:30:00Z', label, text });
+    const typed = 'You asked the dev agent';
+    const rows = [row('request:turn-2:1', typed, 'Another turn'), row('request:turn-1:2', typed, 'Stop it first'), row('request:turn-1:1', typed, 'Fix the checks'),
+      row('request:turn-3:1', 'Shifting asked the dev agent', 'Fix CI')];
+    expect(startedBy('question:turn-1', rows)?.text).toBe('Stop it first');
+    expect(startedBy('question:turn-3', rows)).toBeUndefined();
+    expect(startedBy('question:turn', rows)).toBeUndefined();
+  });
+
   it('offers a single answer as the way forward the agent proposes, and goes ahead with it', () => {
     const html = onHome(['Bring in the commits, then publish once more']);
     expect(words(html)).toContain('Bring in the commits, then publish once more The one way forward Dev agent proposes. Proposed');

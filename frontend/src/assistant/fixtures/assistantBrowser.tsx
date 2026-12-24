@@ -1687,6 +1687,9 @@ const buttonsOff = (card: ParentNode) => {
 };
 const barUndo = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.upfront__undo');
 
+/** When the user wrote the message a unified question follows. */
+const MESSAGE_AT = '2026-10-14T09:36:00Z';
+
 function unifiedFixture(id = 'question:unified', pulls?: Bridge['pullDecisions']) {
   const mention = { ...QUEUE_MENTION, item: { ...QUEUE_MENTION.item, ref: 'pr:owner/repository#58', target: target('PULL', { repo: 'owner/repository', number: 58 }) } };
   const before = window.bridge;
@@ -1701,6 +1704,7 @@ function unifiedFixture(id = 'question:unified', pulls?: Bridge['pullDecisions']
     title: view.asked.title, label: 'Review finished', text: 'The old setting is still used in two examples.' };
   const taskId = view.asked.taskId;
   window.bridge = { ...window.bridge, readAgentHistory, decisionTimelines: async () => [earlier], decisionTimeline: async key => key === work ? [
+    { taskId, id: `${id.replace('question:', 'request:')}:1`, at: MESSAGE_AT, label: 'You asked the dev agent', text: 'Is the rename safe for old clients?' },
     { taskId, id: 'resolved:old', at: '2026-10-14T09:20:00Z', label: 'You answered', text: 'Which name? retry_limit' },
     { taskId, id: 'approval:old', at: '2026-10-14T09:15:00Z', label: 'Question', text: 'Which name?\n1. retry_limit\n2. retries' },
     { taskId, id: 'request:first:1', at: '2026-10-14T09:00:00Z', label: 'You asked the dev agent', text: 'Rename the setting without breaking clients.' },
@@ -1737,6 +1741,9 @@ async function unifiesDecisionRequests(): Promise<void> {
     // The question carries its own latest log, even where the same work shows in the activity above it.
     const context = element<HTMLElement>('.slate-tl-current .slate-qctx', view.host, 'The question carries its context');
     assert(context.textContent?.includes('npm test') === true, `The question shows the task's latest log: ${context.textContent}`);
+    const asked = element<HTMLElement>('.slate-qctx-part[data-part="asked"]', context, 'It opens with the message it follows');
+    assert(context.firstElementChild === asked && asked.textContent?.startsWith('Your last message') === true && asked.textContent.includes('Is the rename safe for old clients?')
+      && timeline().split('Is the rename safe for old clients?').length === 2, `The user's message leads to the question, and shows once: ${timeline()}`);
     // The question itself heads the card; the item it ends in stands for it. The mention is an event of its activity, with no button of its own.
     assert(timeline().includes('The old setting') && view.host.querySelector('.decision-card__question')?.textContent === 'Keep max_retries working for one more release?'
       && !timeline().includes('Keep max_retries') && timeline().includes('sam mentioned you')
