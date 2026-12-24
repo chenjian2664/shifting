@@ -50,6 +50,7 @@ import java.util.stream.IntStream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.CLOUD;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.NOW;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.event;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.link;
@@ -269,6 +270,19 @@ class TestStartList
         assertThat(start.start().orElseThrow().unread()).extracting(WorkRef::kind, WorkRef::name, WorkRef::facts).contains(tuple(WorkRef.TICKET, "DEMO-9", "Jira sign-in ended"));
         // The saved copy was read, so only the other one is missing.
         assertThat(items.kept).filteredOn(link -> link.kind() == NOT_READ).extracting(WorkLink::title).containsExactly("DEMO-9 Jira sign-in ended");
+    }
+
+    @Test
+    void aTicketThatTheUsersOwnLimitKeepsOutSaysSo()
+    {
+        items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "");
+        when(items.limits.refusal("workspace", CLOUD)).thenReturn(Optional.of("demo.atlassian.net is not allowed in owner/repo"));
+
+        Reference start = sent(SentWords.typed("Fix DEMO-7"));
+
+        assertThat(read(start)).contains("Could not be read\n- DEMO-7 · not allowed in this repository\n").doesNotContain("Uploads fail");
+        assertThat(start.start().orElseThrow().unread()).extracting(WorkRef::name, WorkRef::facts).containsExactly(tuple("DEMO-7", "not allowed in this repository"));
+        assertThat(items.kept).extracting(WorkLink::kind, WorkLink::title).containsExactly(tuple(NOT_READ, "DEMO-7 not allowed in this repository"));
     }
 
     @Test

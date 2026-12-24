@@ -212,9 +212,9 @@ public class LookUp
     {
         String name = clip(called(viewer, asked).orElse(asked), 300);
         String kind = kind(viewer, name);
-        // What the agent is told about something private is for the agent.
-        String why = closed(viewer, name).isPresent() ? "private"
-                : kind.equals(WorkRef.TICKET) && reason.startsWith("sign-in ended") ? "Jira " + reason : clip(reason, 200);
+        // The user has to see that their own limit did it. What the agent is told about something private is for the agent.
+        String why = limit(viewer, name).or(() -> closed(viewer, name).map(_ -> "private"))
+                .orElseGet(() -> kind.equals(WorkRef.TICKET) && reason.startsWith("sign-in ended") ? "Jira " + reason : clip(reason, 200));
         return new WorkRef(kind, name, "", why, "", Optional.of(name).filter(address -> address.startsWith("https://")), Optional.empty());
     }
 
