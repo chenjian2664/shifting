@@ -16,11 +16,10 @@ import { createContext, useContext, type ComponentType, type ReactNode, type Ref
 import type { JiraBridge, JiraIssue, JiraIssueDetail, JiraLocation } from '../contracts';
 
 export type JiraIssueActionsProps = {
-  issue: JiraIssue; busy?: boolean; labelled?: boolean; onEpic: () => void; onStart: () => void;
+  issue: JiraIssue; busy?: boolean; onEpic: () => void; onStart: () => void;
   onAssigned?: (detail: JiraIssueDetail) => void;
   onUnlink?: () => void;
 };
-export type JiraWorkspaceDialogProps = { issue: JiraIssue; onClose: () => void; onAssigned: (detail: JiraIssueDetail) => void };
 export type JiraLaunchProps = { issue: JiraIssue; draft?: string; replaces?: string; send?: boolean; onClose: () => void; onChanged: (detail: JiraIssueDetail) => void };
 export type JiraHost = {
   bridge: JiraBridge;
@@ -31,22 +30,14 @@ export type JiraHost = {
   route: (location?: JiraLocation, workspaceId?: string) => string;
   location: (hash: string) => JiraLocation | null;
   openTicket: (location: JiraLocation) => void;
-  openTask: (workspaceId: string, taskId: string) => void;
   createLocalChild: (location: JiraLocation, id: string, title: string, description: string) => Promise<{ workspaceId: string; id: string }>;
   openWorkItem: (workspaceId: string, id: string) => void;
   useCovered: () => boolean;
   useTasks: (issues: JiraIssue[], version: string | null) => Record<string, ReactNode>;
-  useTicketActivity: (issue: JiraIssue | null, location: JiraLocation, covered: boolean) => {
-    complete: () => void;
-    onAction: (action: 'comment' | 'update', count: number, issue: JiraIssue) => void;
-  };
-  useEpic: (issue: JiraIssue | null, source: ReactNode, showWork: boolean, onWork: (show: boolean) => void) => {
-    available: boolean; tabs: ReactNode; content: ReactNode;
-  };
+  /** After a change to a ticket or a comment on it reached Jira. */
+  acted: (action: 'comment' | 'update', issue: JiraIssue) => void;
   IssueActions: ComponentType<JiraIssueActionsProps>;
-  WorkspaceDialog: ComponentType<JiraWorkspaceDialogProps>;
   Launch: ComponentType<JiraLaunchProps>;
-  Pin: ComponentType<{ issue: JiraIssue }>;
   Markdown: ComponentType<{ body: string }>;
   BetterWords: ComponentType<{
     text: string; textareaRef: RefObject<HTMLTextAreaElement | null>; workspaceId?: string;

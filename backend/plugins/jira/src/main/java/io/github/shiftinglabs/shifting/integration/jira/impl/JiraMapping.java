@@ -24,6 +24,7 @@ import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.integration.jira.JiraChange;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIdentifiers;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
@@ -45,6 +46,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -59,6 +61,15 @@ import static java.util.stream.Collectors.joining;
 final class JiraMapping
 {
     private static final Set<String> SEPARATE_FIELDS = ImmutableSet.of("description", "attachment", "issuelinks", "comment", "worklog");
+    /** The ticket's page has its own place for these, or they are Jira's own bookkeeping. */
+    private static final Set<String> PLACED_FIELDS = ImmutableSet.<String>builder().add("summary", "description", "environment", "project", "issuetype", "status", "statusCategory",
+            "statuscategorychangedate", "resolution", "resolutiondate", "reporter", "creator", "created", "updated", "lastViewed", "comment", "attachment", "issuelinks",
+            "subtasks", "worklog", "votes", "watches", "workratio", "progress", "aggregateprogress", "timetracking", "timespent", "timeestimate", "timeoriginalestimate",
+            "aggregatetimespent", "aggregatetimeestimate", "aggregatetimeoriginalestimate", "issuerestriction", "thumbnail").build();
+    /** Kinds of custom field that hold a board position or a summary for machines. */
+    private static final Set<String> UNTOLD_KINDS = ImmutableSet.of("gh-lexo-rank", "gh-global-rank", "devsummary", "devsummarycf", "vulnerabilitycf", "textarea", "readonlyfield");
+    private static final Set<String> UNTOLD_CHANGES = ImmutableSet.of("Rank", "RemoteWorkItemLink", "WorklogId", "timeestimate", "timespent", "Workflow");
+    private static final int LONGEST_VALUE = 120;
     private static final Set<String> RESOURCE_METADATA = ImmutableSet.of("self", "iconUrl", "avatarUrls", "emailAddress");
     private static final Pattern URL = Pattern.compile("https?://[^\\s<>\"]+");
     private static final Pattern URL_TAIL = Pattern.compile("[.,;:!?'\")\\]]+$");
@@ -238,6 +249,178 @@ final class JiraMapping
             }
         });
         return result.stream().sorted(Comparator.comparing(JiraDtos.TeamField::name)).collect(toImmutableList());
+    }
+
+    static boolean isPoints(String fieldName)
+    {
+        return fieldName.matches("(?i)story point(s| estimate)");
+    }
+
+    /** The sprints of these tickets that are running now. A ticket also lists the finished ones it was in. */
+    static List<JiraDtos.Sprint> activeSprints(List<JsonNode> issues, Optional<String> fieldId)
+    {
+        return issues.stream().flatMap(issue -> fieldId.stream().flatMap(id -> sprints(issue.path("fields").path(id)).stream())).filter(sprint -> sprint.state().equals("active"))
+                .distinct().collect(toImmutableList());
+    }
+
+    private static List<JiraDtos.Sprint> sprints(JsonNode value)
+    {
+        return nodes(value).stream().filter(sprint -> sprint.path("id").asLong() > 0 && text(sprint, "name").isPresent() && text(sprint, "state").isPresent())
+                .map(sprint -> new JiraDtos.Sprint(sprint.path("id").asLong(), sprint.path("name").asText(), sprint.path("state").asText().toLowerCase(Locale.ROOT),
+                        text(sprint, "startDate"), text(sprint, "endDate"), Optional.of(sprint.path("boardId").asLong()).filter(board -> board > 0)))
+                .collect(toImmutableList());
+    }
+
+    static List<JiraDtos.Choice> teams(List<JsonNode> issues, Optional<String> fieldId)
+    {
+        return issues.stream().flatMap(issue -> fieldId.stream().flatMap(id -> team(issue.path("fields").path(id)).stream())).distinct().collect(toImmutableList());
+    }
+
+    private static Optional<JiraDtos.Choice> team(JsonNode value)
+    {
+        return text(value, "id").flatMap(id -> text(value, "name").or(() -> text(value, "title")).map(name -> new JiraDtos.Choice(id, name)));
+    }
+
+    /** Each changed field of a ticket's history as one change, the newest first. */
+    static List<JiraChange> changes(JsonNode histories)
+    {
+        return nodes(histories).stream().flatMap(entry -> {
+            Instant at = historyTime(entry.path("created"));
+            Optional<JiraDtos.Person> actor = optional(entry.path("author")).map(JiraMapping::person);
+            List<JsonNode> items = nodes(entry.path("items"));
+            return IntStream.range(0, items.size()).filter(index -> !UNTOLD_CHANGES.contains(items.get(index).path("field").asText()))
+                    .mapToObj(index -> change(entry.path("id").asText() + "." + index, at, actor, items.get(index)));
+        }).sorted(Comparator.comparing(JiraChange::at).reversed()).collect(toImmutableList());
+    }
+
+    private static JiraChange change(String id, Instant at, Optional<JiraDtos.Person> actor, JsonNode item)
+    {
+        String field = item.path("field").asText();
+        Optional<String> from = text(item, "fromString");
+        Optional<String> to = text(item, "toString");
+        JiraChange.Kind kind = switch (field.toLowerCase(Locale.ROOT)) {
+            case "status" -> JiraChange.Kind.STATUS;
+            case "priority" -> JiraChange.Kind.PRIORITY;
+            case "assignee" -> JiraChange.Kind.ASSIGNEE;
+            case "sprint" -> JiraChange.Kind.SPRINT;
+            case "duedate" -> JiraChange.Kind.DUE;
+            default -> isPoints(field) ? JiraChange.Kind.POINTS : JiraChange.Kind.OTHER;
+        };
+        if (kind == JiraChange.Kind.SPRINT) {
+            // The field keeps every sprint a ticket was in, so what matters is the one that came or went.
+            List<String> before = names(from);
+            List<String> after = names(to);
+            from = listed(before.stream().filter(name -> !after.contains(name)));
+            to = listed(after.stream().filter(name -> !before.contains(name)));
+        }
+        else if (kind == JiraChange.Kind.DUE) {
+            // Shown the way the site's language writes it, the date also comes plain.
+            from = text(item, "from").or(() -> text(item, "fromString"));
+            to = text(item, "to").or(() -> text(item, "toString"));
+        }
+        // A description would fill the line twice; that it was changed says enough.
+        boolean told = Stream.of(from, to).flatMap(Optional::stream).allMatch(value -> value.length() <= LONGEST_VALUE && !value.contains("\n"));
+        return new JiraChange(id, kind, at, actor, Optional.of(field), told ? from : Optional.empty(), told ? to : Optional.empty(), Optional.empty());
+    }
+
+    private static List<String> names(Optional<String> value)
+    {
+        return value.stream().flatMap(names -> Stream.of(names.split(",\\s*"))).filter(name -> !name.isBlank()).collect(toImmutableList());
+    }
+
+    private static Optional<String> listed(Stream<String> names)
+    {
+        return Optional.of(names.collect(joining(", "))).filter(value -> !value.isEmpty());
+    }
+
+    /** One ticket's history says when in words; the history of many says it as a number, in seconds or thousandths of one. */
+    private static Instant historyTime(JsonNode value)
+    {
+        if (!value.isNumber()) {
+            return instant(value.asText());
+        }
+        return value.asLong() < 100_000_000_000L ? Instant.ofEpochSecond(value.asLong()) : Instant.ofEpochMilli(value.asLong());
+    }
+
+    /**
+     * How a field is changed here, by the kind Jira says it is; empty for one the ticket's page has another place for, or that means nothing to people.
+     */
+    static Optional<JiraDtos.Control> control(String fieldId, JsonNode schema)
+    {
+        String type = schema.path("type").asText();
+        String items = schema.path("items").asText();
+        String custom = schema.path("custom").asText();
+        String kind = custom.substring(custom.lastIndexOf(':') + 1);
+        if (PLACED_FIELDS.contains(fieldId) || UNTOLD_KINDS.contains(kind) || type.isEmpty()) {
+            return Optional.empty();
+        }
+        if (fieldId.equals("parent")) {
+            return Optional.of(JiraDtos.Control.TICKET);
+        }
+        if (kind.equals("gh-sprint")) {
+            return Optional.of(JiraDtos.Control.SPRINT);
+        }
+        return Optional.of(switch (type) {
+            case "user" -> JiraDtos.Control.PERSON;
+            case "option", "priority", "version", "component" -> JiraDtos.Control.CHOICE;
+            case "number" -> JiraDtos.Control.NUMBER;
+            case "date" -> JiraDtos.Control.DATE;
+            case "string" -> kind.equals("textfield") ? JiraDtos.Control.TEXT : JiraDtos.Control.JIRA;
+            case "array" -> switch (items) {
+                case "user" -> JiraDtos.Control.PEOPLE;
+                case "option", "version", "component" -> JiraDtos.Control.CHOICES;
+                case "string" -> fieldId.equals("labels") || kind.equals("labels") ? JiraDtos.Control.LABELS : JiraDtos.Control.JIRA;
+                default -> JiraDtos.Control.JIRA;
+            };
+            default -> JiraDtos.Control.JIRA;
+        });
+    }
+
+    /** Every field worth showing: the ones the user may edit, and others that hold something. */
+    static List<JiraDtos.TicketField> ticketFields(JsonNode issue, JsonNode editable)
+    {
+        JsonNode held = issue.path("fields");
+        return Stream.concat(editable.properties().stream(), held.properties().stream()).map(Map.Entry::getKey).distinct().flatMap(id -> {
+            boolean edited = editable.has(id);
+            JsonNode schema = edited ? editable.path(id).path("schema") : issue.path("schema").path(id);
+            return control(id, schema).stream().flatMap(control -> {
+                List<JiraDtos.Choice> values = held(control, held.path(id));
+                // Empty is worth a line only where it can be filled in here.
+                return values.isEmpty() && (!edited || control == JiraDtos.Control.JIRA) ? Stream.empty()
+                        : Stream.of(new JiraDtos.TicketField(id, edited ? editable.path(id).path("name").asText(id) : name(issue, id), control, values,
+                                edited && control != JiraDtos.Control.JIRA, editable.path(id).path("required").asBoolean()));
+            });
+        }).collect(toImmutableList());
+    }
+
+    private static List<JiraDtos.Choice> held(JiraDtos.Control control, JsonNode value)
+    {
+        return switch (control) {
+            case SPRINT -> sprints(value).stream().filter(sprint -> !sprint.state().equals("closed")).map(sprint -> new JiraDtos.Choice(String.valueOf(sprint.id()), sprint.name()))
+                    .collect(toImmutableList());
+            case PERSON, PEOPLE -> values(value).stream().map(JiraMapping::person)
+                    .map(person -> new JiraDtos.Choice(person.accountId(), person.displayName())).collect(toImmutableList());
+            case TICKET -> text(value, "key").stream().map(key -> new JiraDtos.Choice(key, (key + " " + value.path("fields").path("summary").asText()).strip()))
+                    .collect(toImmutableList());
+            case CHOICE, CHOICES -> values(value).stream().map(JiraMapping::choice).collect(toImmutableList());
+            case LABELS, NUMBER, DATE, TEXT -> values(value).stream().filter(JsonNode::isValueNode)
+                    .map(JiraMapping::plain).filter(text -> !text.isBlank()).map(text -> new JiraDtos.Choice(text, text)).collect(toImmutableList());
+            // Of a kind Shifting doesn't know only a name is worth showing, never its raw parts.
+            case JIRA -> values(value).stream().flatMap(item -> (item.isObject() ? text(item, "displayName").or(() -> text(item, "value")).or(() -> text(item, "name"))
+                    .or(() -> text(item, "title")) : optional(item).filter(JsonNode::isValueNode).map(JiraMapping::plain)).stream())
+                    .filter(text -> !text.isBlank() && text.length() <= LONGEST_VALUE).map(text -> new JiraDtos.Choice(text, text)).collect(toImmutableList());
+        };
+    }
+
+    /** 5 rather than 5.0, which is how Jira keeps a whole number. */
+    private static String plain(JsonNode value)
+    {
+        return value.isNumber() ? value.decimalValue().stripTrailingZeros().toPlainString() : value.asText();
+    }
+
+    private static List<JsonNode> values(JsonNode value)
+    {
+        return value.isArray() ? nodes(value) : optional(value).stream().collect(toImmutableList());
     }
 
     private static String name(JsonNode issue, String fieldId)

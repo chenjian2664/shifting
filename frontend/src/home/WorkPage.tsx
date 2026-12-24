@@ -14,22 +14,23 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { Button } from '@shifting/ui/slate';
-import { JiraConnect, JiraScopeBar, JiraSignedOut, JiraTicketPanel, JiraTicketStatus, jiraHasTickets, useJiraTickets, type JiraTickets } from '@shifting/jira/renderer';
+import { JiraConnect, JiraList, JiraListBar, JiraListTools, JiraSignedOut, JiraTicketPanel, jiraHasTickets, useJiraStore, useJiraTickets, type JiraRow } from '@shifting/jira/renderer';
 import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
 import { JiraIntegration } from '../jira/JiraHost';
-import { jiraIssueKey, jiraIssueLocation, jiraLocation, notifyJiraChanged, type JiraIssue } from '../jira/contracts';
+import { jiraIssueKey, jiraIssueLocation, jiraLocation, type JiraIssue } from '../jira/contracts';
 import { moveTab } from '../tabNavigation';
+import Toast from '../Toast';
 import { LayerCovered } from '../Zoom';
 import '../css/upfront.css';
 import '../css/my-work.css';
 import { useKept } from './hold';
 import { useMyWork } from './useMyWork';
 import { useTodayAgenda } from './useTodayAgenda';
-import { WORK_GROUPS, repoName, workRow, workRows, type WorkGroup, type WorkRow, type WorkTab } from './work';
+import { WORK_GROUPS, pullPlace, repoName, workRow, workRows, type WorkGroup, type WorkRow, type WorkTab } from './work';
 import { DateFilter, EVERYTHING, RepositoryFilter, StatusFilter, changedWithin, type Narrow } from './WorkFilters';
 import WorkPanel from './WorkPanel';
-import { GROUPS, PullMark, TICKET_GROUPS, WorkGroups } from './WorkRows';
+import { GROUPS, PullMark, WorkGroups } from './WorkRows';
 import { useWorkSteps, type RowStep } from './workSteps';
 
 const TABS: { id: WorkTab; name: string }[] = [
@@ -51,13 +52,15 @@ const NOT_FOUND = { busy: false, error: null };
 const JIRA_HIDDEN = 'shifting:my-work-jira-hidden';
 const jiraHidden = () => { try { return localStorage.getItem(JIRA_HIDDEN) === 'true'; } catch { return false; } };
 
-/** Tickets end in Done, whichever way their pull requests did. */
-const ticketRow = (row: WorkRow): WorkRow => row.group === 'closed' ? { ...row, group: 'merged' } : row;
-
-/** The open pull request of a ticket that asks for nothing, which its own status does not tell. */
-function ticketPull({ pr, state }: WorkRow) {
+/** What a ticket's row says beyond Jira: who works on it or asks something on its pull request, else where that one stands. */
+function ticketNote({ note, pr, state, action }: WorkRow) {
+  const mark = pr !== null && <PullMark state={pr.state} />;
+  // Its own newest comment is news already.
+  if (note !== null && (action !== 'reply' || pr !== null && pullPlace(pr).action === 'reply')) {
+    return <span className="mw-row__pull" title={`${note.who} ${note.text}`}>{!note.live && mark}<span className="mw-cut"><span className="mw-row__who">{note.who}</span> <span className={note.live ? 'slate-shimmer' : undefined}>{note.text}</span></span></span>;
+  }
   return pr === null || pr.state === 'merged' || pr.state === 'closed' ? null
-    : <span className="mw-row__pull"><PullMark state={pr.state} /><span className="mw-cut">{repoName(pr.repo)} #{pr.number} · {state.text}</span></span>;
+    : <span className="mw-row__pull">{mark}<span className="mw-cut">{repoName(pr.repo)} #{pr.number} · {state.text}</span></span>;
 }
 
 const words = (row: WorkRow) => [row.title, row.ref, row.item.title, row.item.label, ...row.item.repos, ...row.item.agents, ...row.item.prs.map(pr => `${pr.repo}#${pr.number} #${pr.number}`)].join(' ').toLowerCase();
@@ -80,14 +83,16 @@ function Work({ github }: { github: boolean }) {
   const search = useRef<HTMLInputElement>(null);
   const [hidden, setHidden] = useState(jiraHidden);
   const onJira = tab === 'jira';
-  const tickets = useJiraTickets(onJira, only === 'merged');
+  const [doneOpen, setDoneOpen] = useState(false);
+  const tickets = useJiraTickets(onJira, doneOpen);
+  const store = useJiraStore();
   const { profile, loading, work, ticketWork, jira, attentionError, issueAttentionError } = useMyWork({ ended: true, tickets: tickets.issues });
-  // Why Jira refused a status, by row, until that ticket is moved again.
-  const [refused, setRefused] = useState<Readonly<Record<string, string | null>>>({});
+  const [note, setNote] = useState<{ text: string; undo: () => void } | null>(null);
   const [found, setFound] = useState<{ busy: boolean; error: string | null }>(NOT_FOUND);
 
   const select = useCallback((key: string | null) => { setSelected(key); setAnswering(0); }, [setSelected]);
-  const { stepOf, fixOf, dialog } = useWorkSteps({ today, onDetails: row => { setSelected(row.key); setAnswering(times => times + 1); } });
+  const answer = (row: WorkRow) => { setSelected(row.key); setAnswering(times => times + 1); if (row.item.ticket !== null) tickets.look(row.item.ticket.id); };
+  const { stepOf, fixOf, dialog } = useWorkSteps({ today, onDetails: answer, onTicket: detail => store.replace(detail) });
 
   useEffect(() => {
     const go = () => {
@@ -106,22 +111,21 @@ function Work({ github }: { github: boolean }) {
     return () => window.removeEventListener('hashchange', go);
   }, [select, setNarrow, setOnly, setTab]);
 
-  const all = useMemo(() => tab === 'jira' ? ticketWork.map(item => ticketRow(workRow(item, item.prs, true))).sort((left, right) => Date.parse(right.at) - Date.parse(left.at))
+  const all = useMemo(() => tab === 'jira' ? ticketWork.map(item => workRow(item, item.prs, true)).sort((left, right) => Date.parse(right.at) - Date.parse(left.at))
     : workRows(work, tab), [work, tab, ticketWork]);
   const needle = (find ?? '').trim().toLowerCase();
-  // The Jira tab narrows by board, sprint and person instead of repository.
-  const within = onJira ? { ...narrow, repo: '' } : narrow;
+  // The Jira tab narrows by person and sprint instead.
+  const within = onJira ? EVERYTHING : narrow;
   const dated = within.days !== null || within.from !== '' || within.to !== '';
   const rows = all.filter(row => (needle === '' || needle.split(/\s+/).every(word => words(row).includes(word)))
     && (within.repo === '' || row.item.repos.includes(within.repo)) && (!dated || changedWithin(row.at, within)));
-  // An issue closed in its details leaves the list with the next read; they stay until something else is picked.
+  // An issue closed in its details, or a ticket given to someone else, leaves the list with the next read; they stay until something else is picked.
   const last = useRef<WorkRow | null>(null);
-  const open = all.find(row => row.key === selected) ?? (last.current?.key === selected && last.current.item.source === 'issue' ? last.current : null);
+  const open = all.find(row => row.key === selected) ?? (last.current?.key === selected && last.current.item.source !== 'pr' ? last.current : null);
   last.current = open;
   const looking = needle !== '' || within.repo !== '' || dated;
   const unread = (github ? attentionError ?? issueAttentionError : null) ?? jira.error;
 
-  const groups = onJira ? TICKET_GROUPS : GROUPS;
   // Nothing to list or find until an account is connected.
   const unconnected = onJira && tickets.connections !== null && !jiraHasTickets(tickets.connections) ? tickets.connections : null;
   const signedOut = onJira && tickets.connection !== null && tickets.connection.state !== 'connected';
@@ -140,16 +144,27 @@ function Work({ github }: { github: boolean }) {
     }
     catch (cause) { setFound({ busy: false, error: errorMessage(cause) }); }
   };
-  const ticketStep = (row: WorkRow): RowStep | null => {
+  const ticketStep = (row: WorkRow, issue: JiraIssue): RowStep | null => {
+    // Someone just wrote on it, so an answer comes before a start.
+    if ((row.action === null || row.action === 'start') && tickets.newsOf(issue).some(change => change.kind === 'COMMENT')) {
+      return { label: 'Reply', title: 'Read it and reply', run: () => answer(row), says: null, busy: false, disabled: false, error: null };
+    }
     const step = stepOf(row);
     return step !== null && signedOut && row.action === 'done' ? { ...step, disabled: true, title: 'Sign in to Jira again first' } : step;
   };
-  const ticketState = (row: WorkRow) => row.item.ticket !== null && (
-    <JiraTicketStatus issue={row.item.ticket} disabled={signedOut} onChanged={tickets.update} onRefused={reason => setRefused(now => ({ ...now, [row.key]: reason }))} />
-  );
+  const ticketRows = !onJira ? [] : rows.flatMap((row): JiraRow[] => {
+    const { ticket: issue, decision } = row.item;
+    if (issue === null) return [];
+    const step = ticketStep(row, issue);
+    return [{
+      key: row.key, issue, note: ticketNote(row), error: step?.error ?? null, quiet: row.action === 'start',
+      ask: decision !== null ? { kind: 'agent', at: decision.occurredAt } : row.action === 'done' ? { kind: 'merged', at: row.pr?.row?.mergedAt ?? row.at } : null,
+      step: step === null ? null : <>{step.says !== null && <small>{step.says}</small>}
+        <Button variant="outline" size="sm" type="button" title={step.title} disabled={step.disabled} aria-busy={step.busy || undefined} onClick={step.run}>{step.label}</Button></>,
+    }];
+  });
   const panelTicket = (issue: JiraIssue): Parameters<typeof WorkPanel>[0]['ticket'] => own => (
-    <JiraTicketPanel key={`${issue.cloudId}:${issue.id}`} issue={issue} tickets={onJira ? tickets : null} {...own}
-      onChanged={onJira ? tickets.update : () => notifyJiraChanged()} />
+    <JiraTicketPanel key={`${issue.cloudId}:${issue.id}`} issue={issue} disabled={signedOut} {...own} />
   );
 
   // Opening the box puts the caret in it; `/` also returns to one left open.
@@ -184,9 +199,11 @@ function Work({ github }: { github: boolean }) {
         setHidden(true); setTab('all');
       }} /> : <>
       <div className="mw-strip" role="group" aria-label="Filters">
-        <StatusFilter groups={groups} rows={rows} only={only} onOnly={setOnly} />
-        <DateFilter narrow={narrow} onNarrow={setNarrow} />
-        {onJira ? <JiraScopeBar tickets={tickets} /> : <RepositoryFilter rows={all} narrow={narrow} onNarrow={setNarrow} />}
+        {onJira ? <JiraListBar tickets={tickets} /> : <>
+          <StatusFilter groups={GROUPS} rows={rows} only={only} onOnly={setOnly} />
+          <DateFilter narrow={narrow} onNarrow={setNarrow} />
+          <RepositoryFilter rows={all} narrow={narrow} onNarrow={setNarrow} />
+        </>}
         <div className="mw-strip__end">
           {find === null ? <Button variant="ghost" size="icon-sm" type="button" aria-label={finds} title={`${finds} (/)`} onClick={startFinding}><Search aria-hidden="true" /></Button>
             : <label className="mw-find"><Search size={14} aria-hidden="true" />
@@ -196,43 +213,27 @@ function Work({ github }: { github: boolean }) {
                   else if (event.key === 'Escape') { event.preventDefault(); setFind(null); }
                 }} />
               <button type="button" className="mw-filter__off" aria-label="Stop finding" title="Stop finding" onClick={() => setFind(null)}><X size={14} aria-hidden="true" /></button></label>}
+          {onJira && <JiraListTools tickets={tickets} />}
         </div>
       </div>
       {onJira && <JiraSignedOut tickets={tickets} />}
       <div className="mw-cols">
-        <div className={`mw-list${onJira ? ' is-tickets' : ''}`}>
+        <div className="mw-list">
           {key !== null && !all.some(row => row.item.label === key) && (
             <div className="mw-elsewhere"><Button variant="ghost" size="sm" type="button" disabled={found.busy} aria-busy={found.busy || undefined} onClick={() => { void openKey(); }}><Search aria-hidden="true" />Find {key} in Jira</Button>
               {found.error !== null && <span className="mw-row__note is-error" role="alert">{found.error}</span>}</div>
           )}
-          {onJira && all.length === 0 ? <NoTickets tickets={tickets} onFind={startFinding} />
-            : onJira ? <WorkGroups rows={rows} groups={groups} only={only} onOnly={setOnly} finding={looking} selected={open?.key ?? null} onSelect={row => select(row.key === selected ? null : row.key)}
-              stepOf={ticketStep} stateOf={ticketState} underOf={ticketPull} errorOf={row => refused[row.key] ?? null} />
+          {onJira ? <JiraList tickets={tickets} rows={ticketRows} selected={open?.key ?? null} finding={needle !== ''} doneOpen={doneOpen} onDone={setDoneOpen} disabled={signedOut}
+            onSelect={row => { select(row.key === selected ? null : row.key); tickets.look(row.issue.id); }} onNote={(text, undo) => setNote({ text, undo })} />
             : all.length === 0 && (loading || unread !== null)
             ? <p className="mw-none" role="status">{unread === null ? 'Loading your work…' : `Couldn’t load your work. ${unread}`}</p>
-            : <WorkGroups rows={rows} groups={groups} only={only} onOnly={setOnly} finding={looking} selected={open?.key ?? null}
+            : <WorkGroups rows={rows} groups={GROUPS} only={only} onOnly={setOnly} finding={looking} selected={open?.key ?? null}
               onSelect={row => select(row.key === selected ? null : row.key)} stepOf={stepOf} />}
-          {onJira && tickets.more !== null && <Button variant="ghost" size="sm" type="button" className="mw-more" disabled={tickets.loading} onClick={() => { void tickets.reload(true, tickets.more ?? undefined); }}>{tickets.loading ? 'Loading…' : 'Load more tickets'}</Button>}
-          {onJira && tickets.more !== null && tickets.error !== null && all.length > 0 && <span className="mw-row__note is-error" role="alert">{tickets.error}</span>}
         </div>
         {open !== null && <WorkPanel key={open.key} row={open} step={stepOf(open)} fix={fixOf(open)} today={today} viewer={profile?.login ?? null} answering={answering} ticket={open.item.ticket === null ? null : panelTicket(open.item.ticket)} onClose={() => select(null)} />}
       </div></>}
       {dialog}
-    </div>
-  );
-}
-
-/** Why the Jira tab lists nothing, and what to do about it. */
-function NoTickets({ tickets, onFind }: { tickets: JiraTickets; onFind: () => void }) {
-  const { board, sprint, assignment, error, fetchedAt, reload, filter } = tickets;
-  if (error !== null) return <div className="mw-none" role="alert"><p>Couldn’t load your tickets. {error}</p><Button variant="outline" size="sm" type="button" onClick={() => { void reload(); }}>Try again</Button></div>;
-  if (fetchedAt === null) return <p className="mw-none" role="status">Loading your tickets…</p>;
-  const where = sprint?.name ?? board?.name;
-  return (
-    <div className="mw-none" role="status">
-      <p>No tickets {assignment === 'all' ? '' : 'for you '}{where === undefined ? 'right now' : `in ${where}`}</p>
-      <div>{assignment !== 'all' && <Button variant="outline" size="sm" type="button" onClick={() => filter({ assignment: 'all' })}>Show everyone’s</Button>}
-        <Button variant="ghost" size="sm" type="button" onClick={onFind}>Find a ticket</Button></div>
+      {note !== null && !covered && <Toast key={note.text} text={note.text} onUndo={() => { note.undo(); setNote(null); }} onDismiss={() => setNote(null)} durationMs={6000} />}
     </div>
   );
 }

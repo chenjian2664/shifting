@@ -18,8 +18,9 @@ import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { PREVIEW_CATALOG, previewTask } from '../../agents/fixtures/previewBridge';
 import { forgetCached } from '../../dataCache';
 import { ZOOM_REFERENCE } from '../../githubReference';
-import { jiraConnection, jiraDetail, jiraIssue } from '../../jira/fixtures/jira';
-import { jiraRoute, notifyJiraChanged, type JiraConnection, type JiraIssue, type JiraIssueDetail, type JiraQuery } from '../../jira/contracts';
+import { jiraConnection, jiraDetail, jiraIssue, jiraPage } from '../../jira/fixtures/jira';
+import { JiraTicketLayer } from '../../jira/JiraScreen';
+import { jiraRoute, notifyJiraChanged, type JiraChange, type JiraChoice, type JiraConnection, type JiraIssue, type JiraIssueDetail, type JiraQuery, type JiraSprint } from '../../jira/contracts';
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { RunningTask } from '../../agents/runningTaskModel';
 import { SmallCards } from '../../assistant/SmallCard';
@@ -28,6 +29,7 @@ import type { AppNotice } from '../../notices/contracts';
 import { pr, prDetail, timelineActivity, timelineComment } from '../../pulls/fixtures/pullRequest';
 import type { AgentTaskDto, AuthoredIssueDto, Bridge, IssueStandingDto, IssueStatusDto, PullRequestDetailDto, PullRequestDto, UserProfileDto, WorkspaceDto, WorkspaceIssueDetailDto, WorkspaceIssueTimelineEventDto } from '../../types';
 import type { Issue } from '../../workspaces/IssueRow';
+import { ZoomAsPage } from '../../Zoom';
 import { resetFolds } from '../foldState';
 import { HOLD_MS, forgetKept } from '../hold';
 import WorkPage from '../WorkPage';
@@ -114,7 +116,7 @@ const mergeCalls = (calls: ReturnType<typeof installBridge>) => calls.filter(cal
 async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) {
   forgetCached('');
   forgetKept('my-work-page');
-  if (!remembered) ['shifting:jira-site', 'shifting:jira-filters', 'shifting:my-work-jira-hidden'].forEach(key => localStorage.removeItem(key));
+  if (!remembered) ['shifting:jira-site', 'shifting:jira-lists', 'shifting:jira-pins', 'shifting:my-work-jira-hidden'].forEach(key => localStorage.removeItem(key));
   window.location.hash = hash;
   const view = createFixtureRoot();
   view.host.className = 'browser-workspace';
@@ -132,7 +134,7 @@ async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) 
   // With `beside`, the tasks those notices are about show in the window's corner too.
   flushSync(() => view.root.render(<SmallCards><div className="app-content" style={{ height: '100%', minWidth: 0 }}><WorkPage github /></div>
     {beside !== undefined && <div className="ask-dock"><TaskPills notices={beside} onActive={() => {}} /></div>}</SmallCards>));
-  await until(() => view.host.querySelector('.mw-row, .mw-none:not(:empty), .jira-start') !== null, 'The page draws');
+  await until(() => view.host.querySelector('.mw-row, .mw-none:not(:empty), .jira-news__row, .jira-news__none, .jira-start') !== null, 'The page draws');
   await settle();
   return {
     host: view.host,
@@ -355,67 +357,104 @@ async function repliesWhereItWasAsked(): Promise<void> {
   finally { view.dispose(); }
 }
 
+const ANA = { accountId: 'ana', displayName: 'Ana Silva', avatarUrl: null };
+const SAM = { accountId: 'sam', displayName: 'Sam Rivera', avatarUrl: null };
+const KENJI = { accountId: 'kenji', displayName: 'Kenji Mori', avatarUrl: null };
+const MINE = { accountId: 'alex', displayName: 'Alex Chen', avatarUrl: null };
 const ticket = (number: number, title: string, status: JiraIssue['status'], extra: Partial<JiraIssue> = {}): JiraIssue =>
-  ({ ...jiraIssue, id: String(number), key: `ENG-${number}`, title, status, updatedAt: ago(number), ...extra });
+  ({ ...jiraIssue, id: String(number), key: `ENG-${number}`, title, status, assignee: MINE, updatedAt: ago(number), ...extra });
 const TO_DO = { id: 'todo', name: 'To do', category: 'new' } as const;
 const IN_PROGRESS = { id: 'progress', name: 'In progress', category: 'indeterminate' } as const;
 const IN_REVIEW = { id: 'review', name: 'In review', category: 'indeterminate' } as const;
 const DONE = { id: 'done', name: 'Done', category: 'done' } as const;
 const TASKED = (id: string, issue: string, number: number, state: string): AgentTaskDto => ({ ...previewTask('workspace-1', id), title: `Work on ${issue}`,
-  jiraSource: { ...previewTask('workspace-1', id).jiraSource, cloudId: 'site', issueId: issue }, pullRequest: { number, title: `Work on ${issue}`, state, draft: false } }) as AgentTaskDto;
+  jiraSource: { ...previewTask('workspace-1', id).jiraSource, cloudId: 'site', issueId: issue }, pullRequest: { number, title: `Work on ${issue}`, state, draft: false, repo: 'owner/repository' } }) as AgentTaskDto;
+const SPRINTS: JiraSprint[] = [{ id: 11, name: 'Sprint 31', state: 'active', startDate: null, endDate: ago(-3 * 24 * 60), boardId: 828 }, { id: 12, name: 'Sprint 32', state: 'future', startDate: null, endDate: null, boardId: 828 },
+  { id: 10, name: 'Sprint 30', state: 'closed', startDate: null, endDate: ago(20 * 24 * 60), boardId: 828 }];
+const change = (kind: JiraChange['kind'], minutes: number, extra: Partial<JiraChange> = {}): JiraChange =>
+  ({ id: `${kind}-${minutes}`, kind, at: ago(minutes), actor: ANA, field: null, from: null, to: null, text: null, ...extra });
 
-type Jira = { tickets: JiraIssue[]; connections?: JiraConnection[]; bridge?: Partial<Bridge>; tasks?: AgentTaskDto[]; rows?: PullRequestDto[]; comments?: JiraIssueDetail['comments'] };
+type Jira = {
+  tickets: JiraIssue[]; connections?: JiraConnection[]; bridge?: Partial<Bridge>; tasks?: AgentTaskDto[]; rows?: PullRequestDto[]; comments?: JiraIssueDetail['comments'];
+  /** What happened on each ticket, by its id. */
+  news?: Record<string, JiraChange[]>;
+};
 
-function installJira({ tickets, connections = [jiraConnection], bridge, tasks, rows = [], comments }: Jira) {
+/** A Jira that keeps what it is told. */
+function installJira({ tickets, connections = [jiraConnection], bridge, tasks, rows = [], comments, news = {} }: Jira) {
   const calls: { operation: string; args: unknown[] }[] = [];
   const record = (operation: string, ...args: unknown[]) => { calls.push({ operation, args }); };
-  const held = { tickets, connections };
-  const detail = (id: string) => {
+  const held = { tickets, connections, news, looked: {} as Record<string, string>, values: {} as Record<string, Record<string, JiraChoice[]>> };
+  const detail = (id: string): JiraIssueDetail => {
     const issue = held.tickets.find(each => each.id === id);
     assert(issue !== undefined, `Ticket ${id} is listed`);
-    return { ...jiraDetail(issue), ...comments === undefined ? {} : { comments } };
+    const whole = jiraDetail(issue);
+    return { ...whole, ...comments === undefined ? {} : { comments }, assignees: [MINE, ANA, KENJI], transitions: [...whole.transitions, { id: 'stop', name: 'Stop progress', to: TO_DO, fields: [] }],
+      fields: whole.fields.map(field => ({ ...field, values: held.values[id]?.[field.id] ?? field.values })), changes: (held.news[id] ?? []).filter(each => each.kind !== 'COMMENT') };
   };
+  const change = (id: string, next: Partial<JiraIssue>) => { held.tickets = held.tickets.map(each => each.id === id ? { ...each, ...next, updatedAt: new Date().toISOString() } : each); return detail(id); };
+  const looks = (ids: string[]) => ids.map(issueId => ({ issueId, lookedAt: held.looked[issueId] ?? ago(24 * 60), changes: held.news[issueId] ?? [] }));
   installBridge(rows, { tasks, bridge: {
     listJiraConnections: async () => held.connections,
-    listJiraBoards: async () => [{ id: 828, name: 'Connectors', type: 'scrum' }],
-    listJiraSprints: async () => [{ id: 11, name: 'Sprint 31', state: 'active', startDate: null, endDate: null }, { id: 12, name: 'Sprint 32', state: 'future', startDate: null, endDate: null }],
-    listJiraIssues: async (query, refresh) => { record('issues', query, refresh); return { issues: held.tickets, fetchedAt: ago(120), error: null, nextPageToken: null }; },
+    findJiraBoards: async (_place, words) => { record('boards', words); return [{ id: 828, name: 'Connectors', type: 'scrum' }]; },
+    findJiraPeople: async (_place, words) => { record('people', words); return [SAM]; },
+    listJiraSprints: async () => SPRINTS,
+    listJiraIssues: async (_place, query, refresh) => { record('issues', query, refresh); return jiraPage(held.tickets.filter(each => !query.completed || each.status.category === 'done'), { sprints: [SPRINTS[0]], teams: [{ id: 'team-1', name: 'ENG-Platform' }] }); },
+    readJiraNews: async (_place, ids) => looks(ids),
+    markJiraSeen: async (_place, ids) => { record('seen', ids); const before = looks(ids); ids.forEach(id => { held.looked[id] = new Date().toISOString(); }); return before; },
     getJiraIssue: async location => detail(location.issueId),
     transitionJiraIssue: async (location, id, fields, version) => {
       record('move', location.issueId, id, fields, version);
-      const to = detail(location.issueId).transitions.find(each => each.id === id)?.to ?? DONE;
-      held.tickets = held.tickets.map(each => each.id === location.issueId ? { ...each, status: to } : each);
+      return change(location.issueId, { status: detail(location.issueId).transitions.find(each => each.id === id)?.to ?? DONE });
+    },
+    updateJiraIssue: async (location, fields, version) => {
+      record('fields', location.issueId, fields, version);
+      const { editableFields, assignees } = detail(location.issueId);
+      for (const [id, value] of Object.entries(fields)) {
+        const values = (Array.isArray(value) ? value : value === null ? [] : [value]).map(each => ({ id: String(each), name: editableFields.find(field => field.id === id)?.allowedValues.find(choice => choice.id === each)?.name ?? assignees.find(person => person.accountId === each)?.displayName ?? String(each) }));
+        (held.values[location.issueId] ??= {})[id] = values;
+        change(location.issueId, id === 'priority' ? { priority: values[0] ?? null } : id === 'assignee' ? { assignee: assignees.find(person => person.accountId === value) ?? null } : id === 'duedate' ? { dueDate: value as string | null } : {});
+      }
       return detail(location.issueId);
+    },
+    moveJiraIssue: async (location, sprintId, version) => {
+      record('sprint', location.issueId, sprintId, version);
+      (held.values[location.issueId] ??= {}).customfield_10 = SPRINTS.filter(each => each.id === sprintId).map(each => ({ id: String(each.id), name: each.name }));
+      return change(location.issueId, {});
     },
     commentJiraIssue: async (location, body) => { record('comment', location.issueId, body); return detail(location.issueId); },
     openInAppBrowser: async url => { record('open', url); },
     ...bridge,
   } });
-  return { calls, held };
+  return { calls, held, detail };
 }
 
-const ticketRow = (host: HTMLElement, key: string) => {
-  const found = [...host.querySelectorAll<HTMLElement>('.mw-row')].find(each => each.querySelector('.mw-row__ref')?.textContent === key);
-  assert(found !== undefined, `${key} has a row`);
-  return found;
-};
+const ticketRow = (host: HTMLElement, key: string) => element<HTMLElement>(`.jira-news__row[data-ticket="${key}"]`, host, `${key} has a row`);
+const ticketStep = (host: HTMLElement, key: string) => element<HTMLButtonElement>('.jira-news__step button', ticketRow(host, key), `${key} has its button`);
 const statusButton = (host: HTMLElement, key: string) => element<HTMLButtonElement>('.jira-status-button', ticketRow(host, key), 'The ticket shows its status');
+const listed = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('.jira-news__row')].map(each => each.dataset.ticket).join();
+/** The groups of the list, each with its tickets. */
+const grouped = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('.jira-news__group')].map(each => `${each.getAttribute('aria-label')}: ${listed(each)}`).join('; ');
 const picks = (host: HTMLElement, text: string) => {
   const found = [...host.querySelectorAll<HTMLButtonElement>('.jira-pop .jira-menu__item')].find(each => each.textContent?.includes(text));
   assert(found !== undefined, `The menu offers ${text}`);
   return found;
 };
+const field = (host: HTMLElement, id: string) => element<HTMLElement>(`.jira-field-row[data-field="${id}"]`, host, `The ticket shows ${id}`);
+const toast = () => document.querySelector('.sh-toast');
 
 async function movesTicketsFromTheList(): Promise<void> {
   let refuse = true;
-  const { calls, held } = installJira({
+  const { calls } = installJira({
     tickets: [ticket(1, 'Read nested types', TO_DO), ticket(2, 'Reduce metadata calls', IN_REVIEW), ticket(3, 'Keep column names', IN_PROGRESS), ticket(4, 'Handle empty partitions', DONE, { completedAt: ago(4) })],
     tasks: [TASKED('task-2', '2', 52, 'open'), TASKED('task-3', '3', 53, 'merged')],
     rows: [row(52, { requestedReviewers: ['sam'] }), row(53, { state: 'merged', mergedAt: ago(3) })],
   });
   const move = window.bridge.transitionJiraIssue;
+  let gate: PromiseWithResolvers<void> | null = Promise.withResolvers<void>();
   window.bridge.transitionJiraIssue = async (location, id, fields, version) => {
     if (id === 'done' && refuse) { calls.push({ operation: 'refused', args: [fields] }); throw new Error('A resolution is not allowed here.'); }
+    await gate?.promise;
     return move(location, id, fields, version);
   };
   const view = await mount('#/jira');
@@ -423,18 +462,23 @@ async function movesTicketsFromTheList(): Promise<void> {
   const alert = () => ticketRow(host, 'ENG-1').querySelector('[role="alert"]')?.textContent ?? '';
   try {
     assert(button('Jira', host).getAttribute('aria-selected') === 'true', 'The Jira address opens its tab');
-    const counted = await statuses(host);
-    assert(counted === 'Needs you1,In review1,No pull request yet1,Done1', `Tickets stand in the same groups: ${counted}`);
-    assert(ticketRow(host, 'ENG-3').querySelector('.mw-row__note')?.textContent === 'repository #53 is merged. The ticket still says In progress.', 'A ticket left behind says why it needs you');
+    await until(() => grouped(host) === 'What changed: ENG-3; In review: ENG-2; To do: ENG-1; Done: ', `What waits on the viewer comes first, then the rest by status: ${grouped(host)}`);
+    assert(ticketRow(host, 'ENG-3').querySelector('.jira-news__line')?.textContent === 'repository #53 is merged. The ticket still says In progress.', 'A ticket left behind says why it needs you');
     assert(ticketRow(host, 'ENG-2').querySelector('.mw-row__pull')?.textContent === 'repository #52 · Waiting on sam', 'A ticket in review names its pull request');
     const query = calls.filter(call => call.operation === 'issues').at(-1)?.args[0] as JiraQuery;
-    assert(query.mine && query.boardId === null && query.sprintId === null && !query.completed, 'It starts with the tickets assigned to the viewer');
+    assert(query.mine && query.sprints === 'ACTIVE' && query.boardId === null && !query.completed, 'It starts with the viewer’s own tickets in the active sprints');
 
     statusButton(host, 'ENG-1').click();
     await until(() => host.querySelector('.jira-status-menu .jira-menu__item') !== null, 'The menu lists the moves Jira allows');
     picks(host, 'In progress').click();
-    await until(() => statusButton(host, 'ENG-1').textContent === 'In progress', 'The ticket moves in the list');
+    await settle();
+    assert(statusButton(host, 'ENG-1').textContent === 'In progress' && calls.every(call => call.operation !== 'move'), 'The ticket moves before Jira answers');
+    assert(toast()?.textContent === 'ENG-1 is now In progress', `And says so: ${toast()?.textContent}`);
+    gate.resolve(); gate = null;
+    await until(() => toast()?.querySelector('button') !== null, 'Once Jira has it and offers a way back, it can be undone');
     assert(JSON.stringify(calls.find(call => call.operation === 'move')?.args.slice(0, 3)) === '["1","start",{}]', 'Jira gets that move');
+    toast()?.querySelector('button')?.click();
+    await until(() => statusButton(host, 'ENG-1').textContent === 'To do' && calls.filter(call => call.operation === 'move').at(-1)?.args[1] === 'stop', 'Undo moves it back in Jira');
 
     statusButton(host, 'ENG-1').click();
     await until(() => host.querySelector('.jira-status-menu .jira-menu__item') !== null, 'It opens again');
@@ -447,56 +491,194 @@ async function movesTicketsFromTheList(): Promise<void> {
     await settle();
     button('Mark done', element('.jira-transition-form', host)).click();
     await until(() => alert() === 'Jira said no: A resolution is not allowed here.', `The row says why Jira refused, not ${alert()}`);
-    assert(statusButton(host, 'ENG-1').textContent === 'In progress', 'Its status goes back');
+    assert(statusButton(host, 'ENG-1').textContent === 'To do', 'Its status goes back');
     refuse = false;
 
-    act(ticketRow(host, 'ENG-3')).click();
+    assert(ticketStep(host, 'ENG-3').textContent === 'Move to Done', 'The step that ends it stands in its row');
+    ticketStep(host, 'ENG-3').click();
     await settle();
-    assert(act(ticketRow(host, 'ENG-3')).textContent === 'Undo', 'Moving to Done waits, with Undo');
-    act(ticketRow(host, 'ENG-3')).click();
+    assert(ticketStep(host, 'ENG-3').textContent === 'Undo', 'Moving to Done waits, with Undo');
+    ticketStep(host, 'ENG-3').click();
+    await settle();
+    assert(calls.filter(call => call.operation === 'move').length === 2, 'Undo takes it back before Jira hears of it');
+  }
+  finally { view.dispose(); }
+}
+
+/** The point of the tab: what others changed, on which ticket, without opening one. */
+async function saysWhatChanged(): Promise<void> {
+  const hide = showPage();
+  const every = window.setInterval;
+  let minute = () => {};
+  window.setInterval = ((run: () => void, delay?: number) => { if (delay === 60_000 && String(run).includes('tick')) minute = run; return every(run, delay); }) as typeof window.setInterval;
+  const { calls, held } = installJira({
+    tickets: [ticket(1, 'Read nested types', TO_DO), ticket(2, 'Reduce metadata calls', IN_REVIEW), ticket(3, 'Keep column names', IN_PROGRESS), ticket(4, 'Support an upper bound', IN_PROGRESS)],
+    news: {
+      1: [change('COMMENT', 40, { actor: SAM, text: 'Should **nulls** match [the old reader](https://example.com)?' }), change('PRIORITY', 50, { from: 'Medium', to: 'High' }), change('DUE', 51, { to: '2027-01-09' })],
+      2: [change('PRIORITY', 20, { from: 'High', to: 'Low', actor: KENJI })],
+      3: [change('STATUS', 10, { from: 'To do', to: 'In progress', actor: MINE }), change('OTHER', 12, { field: 'description' })],
+      4: [change('SPRINT', 3 * 24 * 60, { to: 'Sprint 31' })],
+    },
+  });
+  const view = await mount('#/jira');
+  const { host } = view;
+  const kinds = () => [...host.querySelectorAll('.jira-news__kind')].map(each => each.textContent).join();
+  const lines = (key: string) => [...ticketRow(host, key).querySelectorAll('.jira-news__line')].map(each => each.textContent).join(' | ');
+  const dot = (key: string) => ticketRow(host, key).querySelector('.jira-news__dot.is-on') !== null;
+  try {
+    await until(() => grouped(host) === 'What changed: ENG-2,ENG-1; In progress: ENG-3,ENG-4; Done: ', `Only what others changed since the last look is news, the newest first: ${grouped(host)}`);
+    assert(lines('ENG-1') === 'Sam Rivera Should nulls match the old reader? | Ana Silva raised the priority Medium → High and set the due date to Jan 9, 2027' || lines('ENG-1').startsWith('Sam Rivera Should nulls match the old reader? | Ana Silva raised the priority Medium → High and set the due date to Jan 9'), `A row says who did what: ${lines('ENG-1')}`);
+    assert(lines('ENG-2') === 'Kenji Mori lowered the priority High → Low', `And which way a priority went: ${lines('ENG-2')}`);
+    assert(kinds() === 'Comments1,Priority2,Planning1', `Each kind says how many tickets it touched: ${kinds()}`);
+    assert(dot('ENG-1') && dot('ENG-2') && !dot('ENG-3'), 'A dot marks what is new');
+    assert(ticketStep(host, 'ENG-1').textContent === 'Reply', 'A comment offers an answer');
+
+    host.querySelectorAll<HTMLButtonElement>('.jira-news__kind')[1].click();
+    await settle();
+    assert(grouped(host) === 'What changed: ENG-2,ENG-1' && lines('ENG-1').startsWith('Ana Silva raised'), `A kind shows only its own changes: ${grouped(host)}`);
+    host.querySelectorAll<HTMLButtonElement>('.jira-news__kind')[1].click();
+    button('Changes since you last looked', host).click();
+    await settle();
+    picks(host, 'in the past 7 days').click();
+    await until(() => grouped(host).startsWith('What changed: ENG-2,ENG-1,ENG-4;'), `A week back shows older changes too: ${grouped(host)}`);
+    button('Changes in the past 7 days', host).click();
+    await settle();
+    picks(host, 'since you last looked').click();
     await settle();
 
-    element<HTMLButtonElement>('.jira-from .jira-chip-button', host).click();
+    element<HTMLButtonElement>('.jira-news__hit', ticketRow(host, 'ENG-2')).click();
+    await until(() => !dot('ENG-2') && calls.some(call => call.operation === 'seen' && JSON.stringify(call.args) === '[["2"]]'), 'Opening a ticket is a look');
+    assert(grouped(host).startsWith('What changed: ENG-2,ENG-1;'), 'It stays where it was until the viewer leaves');
+
+    held.news[4] = [change('COMMENT', 0, { actor: SAM, text: 'Ready for you.' }), ...held.news[4]];
+    minute();
+    await until(() => host.querySelector('.jira-news__waiting') !== null, 'What comes in while the viewer reads waits behind a button');
+    assert(grouped(host).startsWith('What changed: ENG-2,ENG-1;') && host.querySelector('.jira-news__waiting')?.textContent === '1 new change', 'No row moves under the pointer');
+    element<HTMLButtonElement>('.jira-news__waiting button', host).click();
+    await until(() => grouped(host).startsWith('What changed: ENG-4,ENG-2,ENG-1;') && host.querySelector('.jira-news__waiting') === null, `It joins the list when asked for: ${grouped(host)}`);
+
+    button('Mark all as seen', host).click();
+    await until(() => grouped(host).startsWith('What changed: ;'), 'Everything is seen at once');
+    assert(toast()?.textContent === '3 marked as seenUndo', `And can be taken back: ${toast()?.textContent}`);
+    toast()?.querySelector('button')?.click();
+    await until(() => grouped(host).startsWith('What changed: ENG-4,ENG-2,ENG-1;'), 'Undo brings it back');
+    assert(calls.filter(call => call.operation === 'seen').length === 1, 'Jira’s reader never heard of it');
+  }
+  finally { view.dispose(); window.setInterval = every; hide(); }
+}
+
+/** Every field Jira lets the viewer change, where it stands. */
+async function changesFieldsInPlace(): Promise<void> {
+  const { calls, held } = installJira({ tickets: [ticket(1, 'Read nested types', IN_PROGRESS)], news: { 1: [change('PRIORITY', 30, { from: 'Medium', to: 'High' })] } });
+  const sent = () => calls.filter(call => call.operation === 'fields').map(call => JSON.stringify(call.args[1])).join();
+  const view = await mount('#/jira');
+  const { host } = view;
+  const value = (id: string) => element<HTMLButtonElement>('.jira-value', field(host, id));
+  const type = async (id: string, words: string) => {
+    value(id).click();
     await settle();
-    const board = element<HTMLSelectElement>('.jira-from__menu select', host);
-    board.value = '828';
-    board.dispatchEvent(new Event('change', { bubbles: true }));
-    await until(() => calls.some(call => call.operation === 'issues' && (call.args[0] as JiraQuery).boardId === 828), 'A board picks its own tickets');
-    held.tickets = [];
-    button('Refresh tickets', host).click();
-    await until(() => host.querySelector('.mw-none')?.textContent?.startsWith('No tickets for you in Connectors') === true, 'An empty board says which one');
-    button('Show everyone’s', host).click();
-    await until(() => calls.some(call => call.operation === 'issues' && !(call.args[0] as JiraQuery).mine && !(call.args[0] as JiraQuery).coassigned), 'It offers the others on that board');
+    const input = element<HTMLInputElement>('.jira-value__input', field(host, id));
+    changeInput(input, words);
+    await settle();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+  };
+  try {
+    element<HTMLButtonElement>('.jira-news__hit', ticketRow(host, 'ENG-1')).click();
+    await until(() => host.querySelectorAll('.jira-field-row').length === 5, 'The ticket leads with five fields');
+    assert([...host.querySelectorAll('.jira-field-row__name')].map(each => each.textContent).join() === 'Assignee,Priority,Sprint,Points,Due date', 'Those people change most');
+    assert([...host.querySelectorAll('.jira-fold')].map(each => each.textContent).join() === '3 more fields,2 empty fields', `The rest is folded: ${[...host.querySelectorAll('.jira-fold')].map(each => each.textContent).join()}`);
+    await until(() => value('priority').querySelector('s')?.textContent === 'Medium' && value('priority').classList.contains('is-fresh'), 'What changed since the last look keeps its old value beside it');
+
+    value('priority').click();
+    await settle();
+    picks(host, 'Medium').click();
+    await until(() => value('priority').textContent?.startsWith('Medium') === true && ticketRow(host, 'ENG-1').querySelector('.is-priority')?.textContent === 'Medium', 'A pick shows at once, in the row too');
+    await until(() => sent() === '{"priority":"3"}', `Jira gets just that field: ${sent()}`);
+    await until(() => toast()?.textContent === 'ENG-1: priority is now MediumUndo', `It says what changed: ${toast()?.textContent}`);
+
+    await type('customfield_11', '8');
+    await until(() => sent().endsWith('{"customfield_11":"8"}') && value('customfield_11').textContent === '8', `Points are typed: ${sent()}`);
+    value('customfield_10').click();
+    await until(() => host.querySelector('.jira-field-menu')?.textContent?.includes('Sprint 32') === true, 'The sprints that are not over are offered');
+    assert(host.querySelector('.jira-field-menu')?.textContent?.includes('Sprint 30') === false, 'A closed one is not');
+    picks(host, 'Sprint 32').click();
+    await until(() => calls.some(call => call.operation === 'sprint' && call.args[1] === 12), 'The ticket joins that sprint');
+
+    button('2 empty fields', host).click();
+    await settle();
+    value('fixVersions').click();
+    await settle();
+    picks(host, '1.8').click();
+    await settle();
+    picks(host, '1.9').click();
+    await until(() => sent().endsWith('{"fixVersions":["18"]},{"fixVersions":["18","19"]}'), `Several picks go one after another: ${sent()}`);
+    value('fixVersions').click();
+    await settle();
+    element<HTMLButtonElement>('.jira-field-row__pin', field(host, 'fixVersions')).click();
+    await settle();
+    assert([...host.querySelectorAll('.jira-field-row__name')].map(each => each.textContent).slice(0, 6).at(-1) === 'Fix versions', 'A pinned field joins the first ones');
+
+    // Someone else sets the same field first.
+    const update = window.bridge.updateJiraIssue;
+    let late = true;
+    window.bridge.updateJiraIssue = async (location, fields, version) => {
+      if (late) { late = false; held.values['1'].customfield_11 = [{ id: '3', name: '3' }]; throw new Error('The ticket changed in Jira. Refresh and try again.'); }
+      return update(location, fields, version);
+    };
+    await type('customfield_11', '13');
+    await until(() => field(host, 'customfield_11').querySelector('[role="alert"]')?.textContent?.includes('set 3 meanwhile. You picked 13.') === true, `Two values are both named: ${field(host, 'customfield_11').textContent}`);
+    assert(toast() === null && value('customfield_11').textContent === '3', 'Until then nothing claims to be saved');
+    button('Use 13', field(host, 'customfield_11')).click();
+    await until(() => sent().endsWith('{"customfield_11":"13"}') && value('customfield_11').textContent === '13', 'The viewer’s own wins when they say so');
+
+    window.bridge.updateJiraIssue = async () => { throw new Error('Only a lead can change this.'); };
+    await type('duedate', '2027-02-01');
+    await until(() => field(host, 'duedate').querySelector('[role="alert"]')?.textContent === 'Jira said no: Only a lead can change this.', 'A refusal says why, at the field');
+    assert(value('duedate').textContent === 'None', 'And the old value is back');
   }
   finally { view.dispose(); }
 }
 
 async function readsAndAnswersATicket(): Promise<void> {
-  const asked = ticket(7, 'Preserve partition filters', IN_PROGRESS, { latestActivity: { kind: 'COMMENTED', at: ago(7), actor: { accountId: 'sam', displayName: 'Sam Rivera', avatarUrl: null }, note: 'Should nulls match?' } as JiraIssue['latestActivity'] });
-  const { calls } = installJira({ tickets: [{ ...asked, latestActivity: undefined }], bridge: {
-    listJiraAttention: async () => [asked],
-    refreshJiraIssueByKey: async (_connection, _cloud, key) => { if (key === 'OPS-404') throw new Error('No such ticket.'); return ticket(9001, 'Elsewhere', TO_DO, { key }); },
-  } });
+  let offline = true;
+  const { calls } = installJira({ tickets: [ticket(7, 'Preserve partition filters', IN_PROGRESS)], news: { 7: [change('COMMENT', 7, { actor: SAM, text: 'Should nulls match?' }), change('STATUS', 3 * 24 * 60, { from: 'To do', to: 'In progress' })] },
+    comments: [{ id: 'c1', parentId: null, author: SAM, body: 'Should nulls match?', created: ago(7), updated: ago(7), mine: false, editableText: null }], bridge: {
+      refreshJiraIssueByKey: async (_connection, _cloud, key) => { if (key === 'OPS-404') throw new Error('No such ticket.'); return ticket(9001, 'Elsewhere', TO_DO, { key }); },
+    } });
+  const post = window.bridge.commentJiraIssue;
+  const keys: string[] = [];
+  window.bridge.commentJiraIssue = async (location, body, operationId, parentId, mentions) => { keys.push(operationId); if (offline) throw new Error('Jira could not be reached.'); return post(location, body, operationId, parentId, mentions); };
   const view = await mount('#/jira');
   const { host } = view;
+  const entries = () => [...host.querySelectorAll('.jira-activity .slate-tl-item, .jira-looked')].map(each => each.classList.contains('jira-looked') ? '—' : each.querySelector('.slate-tl-actor')?.textContent).join();
   try {
-    await until(() => ticketRow(host, 'ENG-7').querySelector('.mw-row__note')?.textContent === 'Sam Rivera Should nulls match?', 'A question on a ticket shows in its row');
-    act(ticketRow(host, 'ENG-7')).click();
-    await until(() => host.querySelector('.mw-panel .jira-comments textarea') !== null && document.activeElement === host.querySelector('.mw-panel .jira-comments textarea'), 'Reply opens the ticket with the caret in its comment box');
-    assert(host.querySelector('.jira-beside')?.textContent?.includes('Alex Chen') === true, 'The ticket shows who has it');
-    changeInput(element<HTMLTextAreaElement>('.mw-panel .jira-comments textarea', host), 'Yes, they match.');
+    await until(() => ticketRow(host, 'ENG-7').textContent?.includes('Sam Rivera Should nulls match?') === true, 'A comment on a ticket shows in its row');
+    ticketStep(host, 'ENG-7').click();
+    const box = () => element<HTMLTextAreaElement>('textarea[aria-label="Add a comment"]', host);
+    await until(() => host.querySelector('.mw-panel .slate-tl') !== null && document.activeElement === box(), 'Reply opens the ticket with the caret in its comment box');
+    await until(() => entries() === 'Sam Rivera,—,Ana Silva,Sam Rivera', `Comments and changes are one line, with where the viewer stopped reading: ${entries()}`);
+    button('Changes', element('.jira-activity', host)).click();
     await settle();
-    button('Comment', element('.mw-panel', host)).click();
-    await until(() => calls.some(call => call.operation === 'comment'), 'The answer is posted on the ticket');
-    assert(JSON.stringify(calls.find(call => call.operation === 'comment')?.args) === '["7","Yes, they match."]', 'With just those words');
+    assert(entries().startsWith('Ana Silva'), `Changes alone: ${entries()}`);
+    button('All', element('.jira-activity', host)).click();
+    changeInput(box(), 'Yes, they match.');
+    await settle();
+    button('Comment', element('.jira-composer', host)).click();
+    await until(() => host.querySelector('.jira-said__failed')?.textContent?.startsWith('Not sent. Jira could not be reached.') === true, 'A comment that fails keeps its words');
+    assert(box().value === '', 'The box is free again at once');
+    offline = false;
+    button('Try again', host).click();
+    await until(() => calls.some(call => call.operation === 'comment') && host.querySelector('.jira-said__failed') === null, 'The answer is posted on the ticket');
+    assert(JSON.stringify(calls.find(call => call.operation === 'comment')?.args) === '["7","Yes, they match."]' && new Set(keys).size === 1, 'With just those words, under one name, so it is never posted twice');
 
     await finding(host, 'OPS-404');
-    const box = element<HTMLInputElement>('.mw-find input', host);
+    const search = element<HTMLInputElement>('.mw-find input', host);
     button('Find OPS-404 in Jira', host).click();
     await until(() => host.querySelector('.mw-elsewhere [role="alert"]')?.textContent === 'No such ticket.', 'A key Jira does not know says so');
-    changeInput(box, 'https://example.atlassian.net/browse/OPS-9001');
+    changeInput(search, 'https://example.atlassian.net/browse/OPS-9001');
     await settle();
-    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await until(() => view.opens() === 1, 'A link opens its ticket wherever it is');
     window.location.hash = jiraRoute({ connectionId: 'connection', cloudId: 'site', issueId: '7' });
     await until(() => view.opens() === 2, 'So does the address of a ticket');
@@ -527,7 +709,7 @@ async function connectsAndSignsInAgain(): Promise<void> {
 
     held.connections = [{ ...jiraConnection, state: 'error' }];
     notifyJiraChanged();
-    await until(() => host.querySelector('.jira-out')?.textContent?.startsWith('Jira signed you out. Tickets are from') === true && host.querySelector('.mw-row') !== null, 'Signed out keeps the last tickets');
+    await until(() => host.querySelector('.jira-out')?.textContent?.startsWith('Jira signed you out. Tickets are from') === true && host.querySelector('.jira-news__row') !== null, 'Signed out keeps the last tickets');
     assert(statusButton(host, 'ENG-1').disabled, 'And nothing can be written');
     button('Sign in again', host).click();
     await until(() => opened.at(-1) === 'https://auth.example.com/again', 'One click signs in again');
@@ -542,54 +724,52 @@ async function connectsAndSignsInAgain(): Promise<void> {
   finally { view.dispose(); }
 }
 
-const pick = async (host: HTMLElement, name: string, value: string) => {
-  const select = [...host.querySelectorAll('.jira-from__menu label')].find(each => each.textContent?.startsWith(name))?.querySelector('select');
-  assert(select !== null && select !== undefined, `The menu has ${name}`);
-  await until(() => [...select.options].some(option => option.value === value), `${name} lists ${value}`);
-  select.value = value;
-  select.dispatchEvent(new Event('change', { bubbles: true }));
-  await settle();
-};
-const scopeButton = (host: HTMLElement) => element<HTMLButtonElement>('[aria-label="Choose the board and sprint"]', host);
+const menuButton = (host: HTMLElement, name: string) => element<HTMLButtonElement>(`.jira-list-bar [aria-label^="${name}: "]`, host);
 
-async function picksWhereTicketsComeFrom(): Promise<void> {
-  const moved: unknown[][] = [];
-  const { calls } = installJira({ tickets: [ticket(1, 'Read nested types', TO_DO)], bridge: {
-    moveJiraIssue: async (location, sprintId, boardId) => { moved.push([location.issueId, sprintId, boardId]); return jiraDetail(ticket(1, 'Read nested types', TO_DO)); },
-  } });
+async function picksWhoseTicketsAndWhichSprints(): Promise<void> {
+  const { calls } = installJira({ tickets: [ticket(1, 'Read nested types', TO_DO), ticket(2, 'Reduce metadata calls', TO_DO, { assignee: ANA }), ticket(3, 'Keep column names', TO_DO, { assignee: KENJI }), ticket(4, 'Support an upper bound', TO_DO, { assignee: null })] });
   const reads = () => calls.filter(call => call.operation === 'issues').map(call => call.args[0] as JiraQuery);
-  const scoped = (expected: string) => until(() => { const query = reads().at(-1); return query !== undefined && [query.boardId, query.sprintId, query.mine, query.coassigned].join() === expected; }, `The tickets are read for ${expected}`);
+  const asked = (expected: string) => until(() => { const query = reads().at(-1); return query !== undefined && [query.mine, query.sprints, query.sprintIds.join('+'), query.boardId, query.people.join('+'), query.team].join() === expected; }, `The tickets are read for ${expected}, not ${JSON.stringify(reads().at(-1))}`);
   let view = await mount('#/jira');
   try {
-    await scoped(',,true,false');
-    scopeButton(view.host).click();
+    await asked('true,ACTIVE,,,,');
+    button('My team', view.host).click();
+    await asked('false,ANY,11,,,');
+    await until(() => listed(view.host) === 'ENG-1,ENG-2,ENG-3', `My team is whoever has a ticket in the viewer’s sprints, and a ticket without anyone is nobody’s: ${listed(view.host)}`);
+    assert(menuButton(view.host, 'Who is on my team').textContent === '3 people', 'It says how many that is');
+    menuButton(view.host, 'Who is on my team').click();
     await settle();
-    await pick(view.host, 'Sprint', '11');
-    await scoped(',11,true,false');
-    await pick(view.host, 'Board', '828');
-    await scoped('828,11,true,false');
-    await pick(view.host, 'Board', '');
-    await scoped(',11,true,false');
-    await pick(view.host, 'Board', '828');
-    element<HTMLButtonElement>('[aria-label="Whose tickets: Assigned to me"]', view.host).click();
+    [...view.host.querySelectorAll<HTMLButtonElement>('.jira-list-menu [role="checkbox"]')].find(each => each.textContent?.startsWith('KMKenji Mori'))?.click();
+    await until(() => listed(view.host) === 'ENG-1,ENG-2' && menuButton(view.host, 'Who is on my team').textContent === '2 people', 'Someone unticked is left out');
+    changeInput(element<HTMLInputElement>('[aria-label="Add someone else"]', view.host), 'sam');
+    await until(() => [...view.host.querySelectorAll('.jira-list-menu .jira-menu__item')].some(each => each.textContent?.includes('Sam Rivera')), 'Someone else is found by name');
+    picks(view.host, 'Sam Rivera').click();
+    await asked('false,ACTIVE,,,alex+ana+sam,');
+    menuButton(view.host, 'Who is on my team').click();
     await settle();
-    picks(view.host, 'Assigned or co-assigned to me').click();
-    await scoped('828,11,true,true');
+
+    menuButton(view.host, 'Which sprints').click();
+    await settle();
+    assert(view.host.querySelector('.jira-list-menu')?.textContent === 'Active sprintsSprint 31ends in 3 daysBacklogAny sprint', `A few places to look, not every board: ${view.host.querySelector('.jira-list-menu')?.textContent}`);
+    picks(view.host, 'Backlog').click();
+    await asked('false,BACKLOG,,,alex+ana+sam,');
+    menuButton(view.host, 'Which sprints').click();
+    await settle();
+    changeInput(element<HTMLInputElement>('[aria-label="Find another sprint or board"]', view.host), 'conn');
+    await until(() => [...view.host.querySelectorAll('.jira-list-menu .jira-menu__item')].some(each => each.textContent === 'Connectors'), 'A board is found by name');
+    picks(view.host, 'Connectors').click();
+    button('Everyone', view.host).click();
+    await asked('false,ACTIVE,,828,,');
   }
   finally { view.dispose(); }
 
   calls.length = 0;
   view = await mount('#/jira', true);
   try {
-    await until(() => scopeButton(view.host).textContent === 'Connectors, Sprint 31', 'The page opens on the board and sprint last picked');
-    assert(reads().length > 0 && reads().every(query => query.boardId === 828 && query.sprintId === 11 && query.coassigned), 'It reads nothing else first');
-    element<HTMLButtonElement>('.mw-row__hit', ticketRow(view.host, 'ENG-1')).click();
-    await until(() => view.host.querySelector('select[aria-label="Sprint"]') !== null, 'The ticket shows its sprint');
-    const sprint = element<HTMLSelectElement>('select[aria-label="Sprint"]', view.host);
-    assert(sprint.value === '11', 'The one it is listed in');
-    sprint.value = 'backlog';
-    sprint.dispatchEvent(new Event('change', { bubbles: true }));
-    await until(() => JSON.stringify(moved) === '[["1",null,828]]', `It moves to the backlog of that board: ${JSON.stringify(moved)}`);
+    await until(() => menuButton(view.host, 'Which sprints').textContent === 'Connectors' && button('Everyone', view.host).getAttribute('aria-checked') === 'true', 'The page opens on what was last picked');
+    assert(reads().length > 0 && reads().every(query => query.boardId === 828 && !query.mine), 'It reads nothing else first');
+    menuButton(view.host, 'Which sprints').click();
+    await until(() => view.host.querySelector('.jira-list-menu')?.textContent?.includes('Sprint 31') === true, 'Its menu still names the active sprints');
   }
   finally { view.dispose(); }
 }
@@ -599,14 +779,18 @@ async function ignoresTheSiteLeftBehind(): Promise<void> {
   const other: JiraConnection = { ...jiraConnection, id: 'other', sites: [{ id: 'other-site', name: 'Engineering', url: 'https://another.atlassian.net' }] };
   const here = ticket(1, 'Read nested types', TO_DO);
   const there = ticket(2, 'Ticket on the other site', TO_DO, { connectionId: 'other', cloudId: 'other-site' });
-  for (const answer of ['found', 'moved', 'refused'] as const) {
+  for (const answer of ['found', 'listed'] as const) {
     const found = Promise.withResolvers<JiraIssue>();
-    const move = Promise.withResolvers<JiraIssueDetail>();
+    const late = Promise.withResolvers<void>();
+    let slow = false;
     const reads: string[] = [];
     installJira({ tickets: [here], connections: [jiraConnection, other], bridge: {
-      listJiraIssues: async query => { reads.push(query.connectionId); return { issues: [query.connectionId === 'other' ? there : here], fetchedAt: ago(1), error: null, nextPageToken: null }; },
+      listJiraIssues: async place => {
+        reads.push(place.connectionId);
+        if (place.connectionId === 'connection' && slow) { await late.promise; return jiraPage([ticket(9, 'Late', TO_DO)]); }
+        return jiraPage([place.connectionId === 'other' ? there : here]);
+      },
       refreshJiraIssueByKey: () => found.promise,
-      transitionJiraIssue: () => move.promise,
     } });
     const view = await mount('#/jira');
     const { host } = view;
@@ -618,23 +802,21 @@ async function ignoresTheSiteLeftBehind(): Promise<void> {
         await finding(host, '');
       }
       else {
-        statusButton(host, 'ENG-1').click();
-        await until(() => host.querySelector('.jira-status-menu .jira-menu__item') !== null, 'The menu lists the moves');
-        picks(host, 'In progress').click();
+        slow = true;
+        button('Check Jira now', host).click();
       }
       await settle();
-      scopeButton(host).click();
+      button('More for Jira', host).click();
       await settle();
-      await pick(host, 'Site', 'other/other-site');
-      await until(() => host.querySelector('.mw-row__ref')?.textContent === 'ENG-2', 'The other site lists its own tickets');
+      picks(host, 'another.atlassian.net').click();
+      await until(() => listed(host) === 'ENG-2', 'The other site lists its own tickets');
       await settle();
       reads.length = 0;
       if (answer === 'found') found.resolve(ticket(9, 'Late', TO_DO));
-      else if (answer === 'moved') move.resolve(jiraDetail({ ...here, status: IN_PROGRESS }));
-      else move.reject(new Error('Too late.'));
+      else late.resolve();
       await settle();
       await settle();
-      assert(view.opens() === 0 && [...host.querySelectorAll('.mw-row__ref')].map(each => each.textContent).join() === 'ENG-2' && host.querySelector('.mw-list [role="alert"]') === null, `Nothing of the old site shows once it ${answer}`);
+      assert(view.opens() === 0 && listed(host) === 'ENG-2' && host.querySelector('.mw-list [role="alert"]') === null, `Nothing of the old site shows once it is ${answer}`);
       assert(!reads.includes('connection'), 'Nor is it read again');
     }
     finally { view.dispose(); }
@@ -644,54 +826,61 @@ async function ignoresTheSiteLeftBehind(): Promise<void> {
 async function loadsMoreFinishedTickets(): Promise<void> {
   const finished = [1, 2, 3].map(number => ticket(number, `Finished ${number}`, DONE, { completedAt: ago(number) }));
   let fail = true;
-  let slow: PromiseWithResolvers<void> | null = null;
   let broken = true;
   const { held } = installJira({ tickets: [], bridge: {
-    listJiraIssues: async (query, refresh) => {
-      if (broken) { if (refresh) throw new Error('Jira could not be reached.'); return { issues: [], fetchedAt: null, error: null, nextPageToken: null }; }
-      if (!query.completed) return { issues: [ticket(7, 'Still open', TO_DO), finished[0]], fetchedAt: ago(1), error: null, nextPageToken: null };
-      if (query.nextPageToken === undefined) return { issues: finished.slice(0, 1), fetchedAt: ago(1), error: null, nextPageToken: 'next/token + value' };
-      assert(query.nextPageToken === 'next/token + value', 'The next page is asked for as Jira named it');
+    listJiraIssues: async (_place, query, refresh, nextPageToken) => {
+      if (broken) { if (refresh) throw new Error('Jira could not be reached.'); return jiraPage([], { fetchedAt: null }); }
+      if (!query.completed) return jiraPage([ticket(7, 'Still open', TO_DO), finished[0]]);
+      if (nextPageToken === undefined) return jiraPage(finished.slice(0, 2), { nextPageToken: 'next/token + value' });
+      assert(nextPageToken === 'next/token + value', 'The next page is asked for as Jira named it');
       if (fail) { fail = false; throw new Error('That page could not be loaded.'); }
-      await slow?.promise;
-      return { issues: finished, fetchedAt: ago(1), error: null, nextPageToken: null };
+      return jiraPage(finished);
     },
   } });
   const view = await mount('#/jira');
   const { host } = view;
-  const listed = () => [...host.querySelectorAll('.mw-row__ref')].map(each => each.textContent).join();
-  const done = () => filter(host, 'Status').textContent === 'Done' ? choose(host, 'Status', 'Any status') : choose(host, 'Status', 'Done');
-  const more = () => button('Load more tickets', host);
+  const done = () => element<HTMLButtonElement>('[aria-label="Done"] > .jira-news__head', host);
   try {
-    await until(() => host.querySelector('.mw-none')?.textContent?.includes('Jira could not be reached.') === true, 'A failed first read says why');
+    await until(() => host.querySelector('.jira-news__none')?.textContent?.includes('Jira could not be reached.') === true, 'A failed first read says why');
     broken = false;
     held.connections = [{ ...jiraConnection, state: 'error' }];
     notifyJiraChanged();
     await until(() => host.querySelector('.jira-out') !== null, 'The account signs out');
     held.connections = [jiraConnection];
     notifyJiraChanged();
-    await until(() => listed() === 'ENG-7' && host.querySelector('.jira-out') === null, `Signing in again reads the tickets: ${listed()}`);
+    await until(() => listed(host) === 'ENG-7' && host.querySelector('.jira-out') === null, `Signing in again reads the tickets: ${listed(host)}`);
 
-    await done();
-    await until(() => listed() === 'ENG-1' && !more().disabled, 'Done lists the newest finished tickets');
-    more().click();
+    done().click();
+    await until(() => listed(host) === 'ENG-7,ENG-1,ENG-2', `Done lists the finished tickets: ${listed(host)}`);
+    await until(() => !button('Load older ones', host).disabled, 'And offers older ones');
+    button('Load older ones', host).click();
     await until(() => host.querySelector('.mw-list > [role="alert"]')?.textContent === 'That page could not be loaded.', 'A page that fails says so');
-    assert(listed() === 'ENG-1' && !more().disabled, 'What was listed stays, to try again');
-    slow = Promise.withResolvers<void>();
-    more().click();
-    await settle();
-    assert(button('Loading…', host).disabled, 'One page is asked for once');
-    await done();
-    await until(() => listed() === 'ENG-7', 'Finished tickets fold again');
-    slow.resolve();
-    await settle();
-    await settle();
-    assert(listed() === 'ENG-7' && (await statuses(host)).includes('Done1'), 'A late page does not join a list left behind');
-    slow = null;
-    await done();
-    await until(() => host.querySelector('.mw-more') !== null && !more().disabled, 'Done starts from its first page');
-    more().click();
-    await until(() => listed() === 'ENG-1,ENG-2,ENG-3' && host.querySelector('.mw-more') === null, 'The last page ends the list');
+    assert(listed(host) === 'ENG-7,ENG-1,ENG-2', 'What was listed stays, to try again');
+    button('Load older ones', host).click();
+    await until(() => listed(host) === 'ENG-7,ENG-1,ENG-2,ENG-3' && ![...host.querySelectorAll('button')].some(each => each.textContent === 'Load older ones'), 'The last page ends the list');
+    done().click();
+    await until(() => listed(host) === 'ENG-7', 'Finished tickets fold again');
+  }
+  finally { view.dispose(); }
+}
+
+/** A check of Jira brings its first page only; the tickets loaded after it must not leave with it. */
+async function keepsWhatWasLoaded(): Promise<void> {
+  const open = [7, 8].map(number => ticket(number, `Open ${number}`, TO_DO));
+  const reads: (string | undefined)[] = [];
+  installJira({ tickets: [], bridge: { listJiraIssues: async (_place, _query, refresh, nextPageToken) => {
+    if (!refresh) return jiraPage([], { fetchedAt: null });
+    reads.push(nextPageToken);
+    return nextPageToken === undefined ? jiraPage(open.slice(0, 1), { nextPageToken: 'second' }) : jiraPage(open);
+  } } });
+  const view = await mount('#/jira');
+  try {
+    await until(() => listed(view.host) === 'ENG-7' && !button('Load more tickets', view.host).disabled, 'The first page shows');
+    button('Load more tickets', view.host).click();
+    await until(() => listed(view.host) === 'ENG-7,ENG-8', 'The second joins it');
+    button('Check Jira now', view.host).click();
+    await until(() => reads.length === 3 && !button('Check Jira now', view.host).disabled, 'Jira is asked again');
+    assert(listed(view.host) === 'ENG-7,ENG-8' && reads.join() === ',second,', `Both pages are still there: ${listed(view.host)}`);
   }
   finally { view.dispose(); }
 }
@@ -1293,9 +1482,12 @@ export function run() {
     ['moves tickets from the list', movesTicketsFromTheList],
     ['reads and answers a ticket', readsAndAnswersATicket],
     ['connects Jira and signs in again', connectsAndSignsInAgain],
-    ['picks the board, sprint and person tickets come from', picksWhereTicketsComeFrom],
+    ['says what changed on which ticket', saysWhatChanged],
+    ['changes a ticket’s fields in place', changesFieldsInPlace],
+    ['picks whose tickets and which sprints', picksWhoseTicketsAndWhichSprints],
     ['ignores answers from the site left behind', ignoresTheSiteLeftBehind],
     ['loads more finished tickets', loadsMoreFinishedTickets],
+    ['keeps the tickets loaded so far', keepsWhatWasLoaded],
     ['groups and filters by status', groupsAndFiltersByStatus],
     ['filters by when it last changed', filtersByWhenItLastChanged],
     ['merges once after its wait, with Undo', mergesOnceAfterItsWait],
@@ -1380,20 +1572,60 @@ export async function showIssue(which: 'top' | 'end' | 'pull'): Promise<void> {
 }
 
 /** The Jira tab with a ticket beside it, signed out, or before an account is connected. */
-export async function showJira(which: 'list' | 'out' | 'start'): Promise<void> {
+const PEOPLE = [MINE, ANA, KENJI, SAM];
+/** The Jira tab as someone's morning finds it: with a ticket beside it, as a team, on its own page, signed out, or before Jira is connected. */
+export async function showJira(which: 'list' | 'team' | 'page' | 'out' | 'start'): Promise<void> {
   document.body.innerHTML = '';
-  const long = 'Push down aggregations over nested columns when every partition has statistics for the projected fields';
-  installJira({
+  document.body.style.background = 'var(--background)';
+  const { held } = installJira({
     connections: which === 'start' ? [] : [{ ...jiraConnection, state: which === 'out' ? 'error' : 'connected' }],
-    tickets: [ticket(11, 'Keep column names after a rename', IN_PROGRESS, { assignee: { accountId: 'me', displayName: 'Alex Chen', avatarUrl: null } }), ticket(12, long, IN_REVIEW), ticket(13, 'Reduce repeated metadata reads', IN_REVIEW),
-      ticket(14, 'Read nested types', TO_DO), ticket(15, long, TO_DO, { type: 'Bug' }), ticket(16, 'Support an upper bound', IN_PROGRESS), ticket(17, 'Handle empty partitions', DONE, { completedAt: ago(17) })],
-    tasks: [TASKED('task-11', '11', 51, 'merged'), TASKED('task-12', '12', 52, 'open'), TASKED('task-13', '13', 53, 'open'), { ...TASKED('task-16', '16', 56, 'open'), mutationClaim: { kind: 'TURN', ownerId: 'turn', acquiredAt: ago(6) } }],
-    rows: [row(51, { state: 'merged', mergedAt: ago(3) }), row(52, { requestedReviewers: ['sam'] }), row(53, { reviewDecision: 'CHANGES_REQUESTED', latestActivity: said('riley', 'Can this read one partition at a time?', 13, 'review_thread') }), row(56)],
+    tickets: [
+      ticket(412, 'Nightly sync fails on one slow mirror', IN_PROGRESS, { type: 'Bug', updatedAt: ago(42), dueDate: '2027-01-09', body: 'One mirror answers slowly and the whole nightly sync is marked failed. Try again with a growing wait, and name the mirror in the log.', parent: { id: '300', key: 'ENG-300', title: 'Reliable sync', type: 'Epic' } }),
+      ticket(431, 'Compaction leaves empty files behind', IN_PROGRESS, { type: 'Bug', priority: { id: '3', name: 'Medium' }, updatedAt: ago(180) }),
+      ticket(447, 'Say how old a cached table list is', TO_DO, { priority: { id: '3', name: 'Medium' }, updatedAt: ago(300) }),
+      ticket(398, 'Show mirror names in the sync log', IN_REVIEW, { type: 'Task', priority: { id: '4', name: 'Low' }, updatedAt: ago(1300) }),
+      ticket(440, 'Sync stops when a mirror changes its certificate, and says nothing about it in the log or on the status page', IN_PROGRESS, { type: 'Bug', updatedAt: ago(1500) }),
+      ticket(436, 'Group small files before a compaction', IN_PROGRESS, { type: 'Task', priority: { id: '3', name: 'Medium' }, updatedAt: ago(1600) }),
+      ticket(420, 'Report the row count of each snapshot', IN_REVIEW, { priority: { id: '3', name: 'Medium' }, updatedAt: ago(1700) }),
+      ticket(451, 'Keep the last good snapshot when a refresh fails', TO_DO, { type: 'Bug', updatedAt: ago(2900) }), ticket(455, 'Warn before a dropped table name is reused', TO_DO, { type: 'Task', priority: { id: '4', name: 'Low' }, updatedAt: ago(4400) }),
+      ticket(401, 'Handle empty partitions', DONE, { completedAt: ago(5000), updatedAt: ago(5000) }),
+    ].map((each, index) => which === 'team' ? { ...each, assignee: PEOPLE[index % PEOPLE.length] } : each),
+    news: {
+      412: [change('COMMENT', 42, { actor: SAM, text: 'Support hears about this one every Monday. Is a date known?' }), change('PRIORITY', 120, { from: 'Medium', to: 'High' }), change('DUE', 121, { to: '2027-01-09' }), change('STATUS', 26 * 60, { actor: MINE, from: 'To do', to: 'In progress' }), change('SPRINT', 72 * 60, { actor: KENJI, to: 'Sprint 31' })],
+      431: [change('COMMENT', 180, { text: 'Is this the same cause as ENG-412? If so I will close mine.' })],
+      447: [change('SPRINT', 300, { actor: KENJI, to: 'Sprint 31' })],
+    },
+    comments: [{ id: 'c2', parentId: null, author: SAM, body: 'Support hears about this one every Monday. Is a date known?', created: ago(42), updated: ago(42), mine: false, editableText: null },
+      { id: 'c1', parentId: null, author: KENJI, body: 'The slow mirror does not always answer 503. Sometimes it does not answer at all.', created: ago(28 * 60), updated: ago(28 * 60), mine: false, editableText: null },
+      { id: 'c3', parentId: 'c1', author: MINE, body: 'Good to know. I will treat a timeout the same way.', created: ago(27 * 60), updated: ago(27 * 60), mine: true, editableText: 'Good to know. I will treat a timeout the same way.' }],
+    tasks: [TASKED('task-412', '412', 482, 'open'), TASKED('task-398', '398', 456, 'merged'), TASKED('task-420', '420', 460, 'open')],
+    rows: [row(482, { title: 'Retry slow mirror downloads with a capped backoff', reviewDecision: 'CHANGES_REQUESTED', updatedAt: ago(200) }), row(456, { state: 'merged', mergedAt: ago(1300) }), row(460, { requestedReviewers: ['sam'] })],
   });
+  held.looked = { 398: ago(24 * 60) };
+  if (which === 'page') {
+    held.tickets = held.tickets.map(each => each.id === '412' ? { ...each, task: { id: 'task-412', workspaceId: 'workspace-1' }, workspace: { id: 'workspace-1', name: 'repository' } } : each);
+    const read = window.bridge.getJiraIssue;
+    const related = (id: number, title: string, status: JiraIssue['status']) => ({ id: String(id), key: `ENG-${id}`, title, type: 'Subtask', status, priority: null, assignee: MINE });
+    window.bridge.getJiraIssue = async (...args) => ({ ...await read(...args), reporter: SAM, children: [related(413, 'Wait longer after each failed try', DONE), related(414, 'Name the mirror in the log', IN_REVIEW), related(415, 'Try it on the staging mirrors', TO_DO)],
+      links: [{ id: 'l1', relation: 'blocks', issue: related(460, 'Mirror health page for support', TO_DO) }, { id: 'l2', relation: 'relates to', issue: related(398, 'Show mirror names in the sync log', IN_REVIEW) }],
+      richTextFields: [{ id: 'context', name: 'Additional context', body: 'Support hears about it most Mondays, after the weekend’s full sync.' }] });
+    window.bridge.getAgentTask = async () => TASKED('task-412', '412', 482, 'open');
+    const page = createFixtureRoot();
+    page.host.className = 'browser-workspace';
+    page.host.style.cssText = 'position:fixed;inset:0;';
+    flushSync(() => page.root.render(<ZoomAsPage.Provider value><JiraTicketLayer location={{ connectionId: 'connection', cloudId: 'site', issueId: '412' }} onClose={() => {}} /></ZoomAsPage.Provider>));
+    await until(() => page.host.querySelector('.jira-activity .slate-tl') !== null, 'The ticket’s page shows');
+    await settle();
+    return;
+  }
   const view = await mount('#/jira');
+  if (which === 'team') {
+    button('My team', view.host).click();
+    await until(() => view.host.querySelector('.jira-news__kind') !== null, 'The team’s changes show');
+  }
   if (which === 'list') {
-    element<HTMLButtonElement>('.mw-row__hit', ticketRow(view.host, 'ENG-12')).click();
-    await until(() => view.host.querySelector('.mw-panel .jira-comments textarea') !== null, 'The ticket shows');
+    element<HTMLButtonElement>('.jira-news__hit', ticketRow(view.host, 'ENG-412')).click();
+    await until(() => view.host.querySelector('.mw-panel .slate-tl') !== null, 'The ticket shows');
   }
   await settle();
 }

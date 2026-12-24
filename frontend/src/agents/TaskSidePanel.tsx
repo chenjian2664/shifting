@@ -341,7 +341,7 @@ export default function TaskSidePanel({
     pages.show(target, ownView.current);
   };
   const openInput: NonNullable<PullWork['onOpenInput']> = ({ target, title }) => {
-    // A Jira ticket has its own window over the app.
+    // A Jira ticket has no tab here; it opens over the task.
     if (!beside || pageView === null || target.kind === 'jira') zoomReference(target);
     else openPage(issuePage(target, title));
   };

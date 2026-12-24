@@ -12,8 +12,11 @@
  * limitations under the License.
  */
 
-import type { JiraConnection, JiraIssue, JiraIssueDetail } from '../contracts';
+import type { JiraConnection, JiraIssue, JiraIssueDetail, JiraIssuePage } from '../contracts';
+import type { JiraTicketField } from '@shifting/jira/contracts';
 export const jiraConnection: JiraConnection = { id: 'connection', authType: 'oauth', tokenEmail: null, account: { accountId: 'alex', displayName: 'Alex Chen', email: 'alex@example.com' }, duplicateOf: null, state: 'connected', sites: [{ id: 'site', name: 'Engineering', url: 'https://example.atlassian.net' }], authorizationUrl: null, pairingCode: null, error: null };
+/** A page of tickets that Jira just told. */
+export const jiraPage = (issues: JiraIssue[], page: Partial<JiraIssuePage> = {}): JiraIssuePage => ({ issues, fetchedAt: new Date().toISOString(), error: null, nextPageToken: null, sprints: [], teams: [], ...page });
 export const jiraIssue: JiraIssue = {
   connectionId: 'connection', cloudId: 'site', id: '1007', key: 'ENG-1007', url: 'https://example.atlassian.net/browse/ENG-1007',
   title: 'Preserve predicate pushdown for partition columns', body: 'Keep partition filters in the remote query.\n\n- Verify null values.\n- Preserve case-sensitive column names.',
@@ -27,12 +30,25 @@ export function jiraDetail(issue: JiraIssue = jiraIssue): JiraIssueDetail {
     transitions: [{ id: 'start', name: 'Start progress', to: { id: 'progress', name: 'In progress', category: 'indeterminate' }, fields: [] },
       { id: 'done', name: 'Mark done', to: { id: 'done', name: 'Done', category: 'done' }, fields: [{ id: 'resolution', name: 'Resolution', required: true, schemaType: 'resolution', allowedValues: [{ id: '1', name: 'Fixed' }] }] },
       { id: 'complex', name: 'Complete with approvals', to: { id: 'done', name: 'Done', category: 'done' }, fields: [{ id: 'approvers', name: 'Approvers', required: true, schemaType: 'array', allowedValues: [] }] }],
-    editableFields: [{ id: 'summary', name: 'Summary', required: true, schemaType: 'string', allowedValues: [] }, { id: 'labels', name: 'Labels', required: false, schemaType: 'array', allowedValues: [] },
+    editableFields: [{ id: 'fixVersions', name: 'Fix versions', required: false, schemaType: 'array', allowedValues: [{ id: '18', name: '1.8' }, { id: '19', name: '1.9' }] }, { id: 'summary', name: 'Summary', required: true, schemaType: 'string', allowedValues: [] }, { id: 'labels', name: 'Labels', required: false, schemaType: 'array', allowedValues: [] },
       { id: 'assignee', name: 'Assignee', required: false, schemaType: 'user', allowedValues: [] },
       { id: 'priority', name: 'Priority', required: false, schemaType: 'priority', allowedValues: [{ id: '2', name: 'High' }, { id: '3', name: 'Medium' }] },
       { id: 'duedate', name: 'Due date', required: false, schemaType: 'date', allowedValues: [] }],
     assignees: [{ accountId: 'me', displayName: 'Alex Chen', avatarUrl: null }], fetchedAt: issue.updatedAt, error: null, commentsTruncated: false,
     hierarchyLevel: 0, children: [], childrenTruncated: false, links: [], richTextFields: [],
     project: 'Engineering', reporter: { accountId: 'reviewer', displayName: 'Sam Rivera', avatarUrl: null }, peopleFields: [{ id: 'customfield_1', name: 'Co-Assignee(s)', people: [{ accountId: 'vlad', displayName: 'Vera Lind', avatarUrl: null }] }],
-    teamFields: [{ id: 'customfield_2', name: 'Team', team: 'ENG-Platform' }] };
+    teamFields: [{ id: 'customfield_2', name: 'Team', team: 'ENG-Platform' }],
+    fieldValues: [{ id: 'created', name: 'Created', value: '2026-09-20T08:00:00Z' }], attachments: [{ id: '31', filename: 'null-partitions.log', mimeType: 'text/plain', size: 49152 }], fields: jiraFields(issue), changes: [] };
+}
+/** The ticket's fields as Jira's edit screen offers them: some hold a value, two are empty, and one only Jira's own page changes. */
+export function jiraFields(issue: JiraIssue = jiraIssue): JiraTicketField[] {
+  const field = (id: string, name: string, control: JiraTicketField['control'], ...values: string[][]): JiraTicketField => ({ id, name, control, values: values.map(([value, label = value]) => ({ id: value, name: label })), editable: true, required: false });
+  return [
+    field('assignee', 'Assignee', 'PERSON', ...issue.assignee === null ? [] : [[issue.assignee.accountId, issue.assignee.displayName]]),
+    field('priority', 'Priority', 'CHOICE', ...issue.priority === null ? [] : [[issue.priority.id, issue.priority.name]]),
+    field('customfield_10', 'Sprint', 'SPRINT', ['11', 'Sprint 31']), field('customfield_11', 'Story Points', 'NUMBER', ['5']),
+    field('duedate', 'Due date', 'DATE', ...issue.dueDate === null ? [] : [[issue.dueDate]]), field('labels', 'Labels', 'LABELS', ...issue.labels.map(label => [label])),
+    field('customfield_1', 'Co-Assignee(s)', 'PEOPLE', ['vlad', 'Vera Lind']), field('customfield_2', 'Team', 'JIRA', ['team-1', 'ENG-Platform']),
+    field('fixVersions', 'Fix versions', 'CHOICES'), field('customfield_3', 'Customer', 'TEXT'),
+  ];
 }

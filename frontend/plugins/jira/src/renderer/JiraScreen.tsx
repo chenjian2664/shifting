@@ -13,49 +13,18 @@
  */
 
 import { Button } from '@shifting/ui/slate';
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type TextareaHTMLAttributes } from 'react';
-import { ArrowUpRight, Bookmark, Bug, Check, ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, ClipboardList, Columns3, CornerDownRight, Equal, ExternalLink, FolderGit2, Link2, List, LoaderCircle, MessageSquare, Minus, Pencil, Plus, RefreshCw, Reply, Search, UserRound, UsersRound, X, Zap } from 'lucide-react';
-import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ChevronDown, Columns3, List, LoaderCircle, RefreshCw, Search } from 'lucide-react';
 import { ago, relativeTime } from '@shifting/ui/relativeTime';
 import { Card, Clickable } from '@shifting/ui/cards';
-import CopyLinkButton from '@shifting/ui/CopyLinkButton';
-import { ThinComposer } from '@shifting/ui/Composer';
-import { jiraIssueKey, jiraIssueLocation, notifyJiraChanged, type JiraComment, type JiraField, type JiraIssue, type JiraIssueDetail, type JiraIssuePage, type JiraLinkType, type JiraLocation, type JiraRelatedIssue, type JiraStatus, type JiraUser } from '../contracts';
+import { jiraIssueLocation, notifyJiraChanged, type JiraIssue, type JiraIssueDetail, type JiraIssuePage } from '../contracts';
 import JiraIcon from './JiraIcon';
-import { completedGroups, JIRA_WORKFLOW_GROUPS, jiraCommentThreads, jiraMentionMatches, jiraMentionPeople, jiraMentionQuery, jiraMentions, jiraPriorityLevel, jiraWorkflowGroup } from './presentation';
 import { useJiraHost } from './host';
+import { GROUP_TONES, JiraAvatar, JiraParent, JiraPriority, JiraTypeIcon, JiraWorkspaceBadge, MenuItem, Popover, StatusPill, message } from './parts';
+import { completedGroups, JIRA_WORKFLOW_GROUPS, jiraWorkflowGroup } from './presentation';
 import './jira.css';
 
-export const message = (error: unknown) => error instanceof Error ? error.message : String(error);
-const emptyPage: JiraIssuePage = { issues: [], fetchedAt: null, error: null, nextPageToken: null };
-const GROUP_TONES: Record<string, string> = { 'To do': 'todo', 'In progress': 'progress', 'In review': 'review', Done: 'done' };
-const PRIORITY_WORDS: Record<string, string> = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low', lowest: 'Lowest' };
-type JiraTransition = JiraIssueDetail['transitions'][number];
-
-export function useJiraDialog(covered: boolean) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    // A modal would also make the embedded browser's toolbar inert, so it waits closed until uncovered.
-    if (!covered && element) {
-      // Restore the parent first so a nested workspace chooser stays above it.
-      element.parentElement?.closest('dialog')?.showModal();
-      element.showModal();
-    }
-    return () => element?.close();
-  }, [covered]);
-  return dialog;
-}
-
-/** A menu under the control before it; an outside press or Escape closes it, never the ticket around it. */
-export function Popover({ label, className = '', onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {
-  const host = usePopoverDismiss(onClose, true);
-  return <div ref={host} className={`jira-pop ${className}`.trim()} role="dialog" aria-label={label}>{children}</div>;
-}
-
-export function MenuItem({ selected, onPick, children }: { selected?: boolean; onPick: () => void; children: ReactNode }) {
-  return <button type="button" className="jira-menu__item" aria-pressed={selected} onClick={onPick}>{children}{selected && <Check size={14} className="jira-menu__check" aria-hidden="true" />}</button>;
-}
+const emptyPage: JiraIssuePage = { issues: [], fetchedAt: null, error: null, nextPageToken: null, sprints: [], teams: [] };
 
 /** The tickets assigned to one Shifting workspace, whichever site, board or person they are on. */
 export default function JiraScreen({ workspace }: { workspace: { id: string; name: string } }) {
@@ -69,18 +38,21 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
   const [status, setStatus] = useState('');
   const [filtering, setFiltering] = useState(false);
   const [page, setPage] = useState<JiraIssuePage>(emptyPage);
-  const [selected, setSelected] = useState<JiraLocation | null>(() => host.location(window.location.hash));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [launch, setLaunch] = useState<{ issue: JiraIssue; onChanged?: (detail: JiraIssueDetail) => void } | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const covered = host.useCovered();
+  // A ticket opened over the list may have changed there; what is saved already says so.
+  const wasCovered = useRef(covered);
 
   const generation = useRef(0);
+  // A ticket's link opens it over this list.
   useEffect(() => {
-    const changed = () => setSelected(host.location(window.location.hash));
-    window.addEventListener('hashchange', changed);
-    return () => window.removeEventListener('hashchange', changed);
+    const open = () => { const ticket = host.location(window.location.hash); if (ticket !== null) host.openTicket(ticket); };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
   }, [host]);
   const reload = useCallback(async (refresh = true) => {
     const request = ++generation.current;
@@ -106,7 +78,11 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
   useLayoutEffect(() => { activeReload.current = reload; return () => { activeReload.current = null; }; }, [reload]);
   useEffect(() => { setPage(emptyPage); void reload(false); return () => { generation.current += 1; }; }, [reload]);
   useEffect(() => {
-    if (covered || selected !== null || launch !== null) return;
+    if (wasCovered.current && !covered) void reload(false);
+    wasCovered.current = covered;
+  }, [covered, reload]);
+  useEffect(() => {
+    if (covered || launch !== null) return;
     // Slash jumps to search unless someone is typing it.
     const focusSearch = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null;
@@ -116,7 +92,7 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
     };
     window.addEventListener('keydown', focusSearch);
     return () => window.removeEventListener('keydown', focusSearch);
-  }, [covered, selected, launch]);
+  }, [covered, launch]);
   const update = (detail: JiraIssueDetail, refresh = true) => {
     notifyJiraChanged();
     // A mutation can finish after navigation and still hold the previous scope's reload.
@@ -134,8 +110,8 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
     catch (cause) { if (activeReload.current === reload) setError(message(cause)); }
   };
   const chooseView = (next: 'current' | 'completed') => { setView(next); setStatus(''); };
-  const open = (issue: JiraIssue) => { window.location.hash = host.route(jiraIssueLocation(issue), workspaceId); };
-  const openParent = (issue: JiraIssue) => { window.location.hash = host.route({ ...jiraIssueLocation(issue), issueId: issue.parent?.id ?? '' }, workspaceId); };
+  const open = (issue: JiraIssue) => host.openTicket(jiraIssueLocation(issue));
+  const openParent = (issue: JiraIssue) => host.openTicket({ ...jiraIssueLocation(issue), issueId: issue.parent?.id ?? '' });
   const scopedIssues = page.issues.filter(issue => issue.workspace?.id === workspaceId);
   const needle = query.trim().toLowerCase();
   const matching = scopedIssues.filter(issue => (view === 'completed') === (issue.status.category === 'done') && `${issue.key} ${issue.title} ${issue.labels.join(' ')}`.toLowerCase().includes(needle));
@@ -147,7 +123,7 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
   const count = `${shown.length} ticket${shown.length === 1 ? '' : 's'} assigned to ${workspace.name}`;
   const card = (issue: JiraIssue, group: string) => {
     const differs = issue.status.name.toLowerCase() !== group.toLowerCase();
-    return <Card key={`${issue.cloudId}/${issue.id}`} compact selected={selected?.cloudId === issue.cloudId && selected?.issueId === issue.id} className="jira-card" label={`${issue.key}: ${issue.title}`} onOpen={() => open(issue)}>
+    return <Card key={`${issue.cloudId}/${issue.id}`} compact className="jira-card" label={`${issue.key}: ${issue.title}`} onOpen={() => open(issue)}>
       <span className="jira-card__title">{issue.title}</span>
       {(differs || issue.parent !== null || issue.labels.length > 0 || issue.workspace !== null) && <span className="jira-card__chips">
         {differs && <StatusPill status={issue.status} />}
@@ -161,7 +137,7 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
         <JiraAvatar key={issue.assignee?.accountId ?? 'unassigned'} person={issue.assignee} label={`Assignee: ${issue.assignee?.displayName ?? 'Unassigned'}`} /></span>
     </Card>;
   };
-  const row = (issue: JiraIssue) => <Clickable key={`${issue.cloudId}/${issue.id}`} className={`card-row jira-row${selected?.cloudId === issue.cloudId && selected?.issueId === issue.id ? ' is-selected' : ''}`} label={`${issue.key}: ${issue.title}`} onOpen={() => open(issue)}>
+  const row = (issue: JiraIssue) => <Clickable key={`${issue.cloudId}/${issue.id}`} className="card-row jira-row" label={`${issue.key}: ${issue.title}`} onOpen={() => open(issue)}>
     <JiraTypeIcon type={issue.type} /><span className="card-key">{issue.key}</span><span className="jira-row__title">{issue.title}</span>
     <span className="jira-row__meta">
       {view === 'current' && <StatusPill status={issue.status} />}
@@ -217,621 +193,10 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
       {shown.length === 0 && <div className="jira-empty">{loading ? <><span className="sh-spinner is-spinning"><LoaderCircle size={16} /></span> Loading tickets…</>
         : page.issues.length === 0 && error !== null ? 'Tickets could not be loaded. Refresh tickets to try again.' : 'No tickets match these filters.'}</div>}
     </div>
-    {selected && <JiraDetail key={`${selected.connectionId}/${selected.cloudId}/${selected.issueId}`} location={selected} onClose={() => { window.location.hash = host.route(undefined, workspaceId); }} onChanged={update} onStart={(issue, onChanged) => setLaunch({ issue, onChanged })} />}
     {launch && <JiraLaunch issue={launch.issue} onChanged={detail => { update(detail, false); launch.onChanged?.(detail); }} onClose={() => setLaunch(null)} />}
   </div>;
 }
 
 function GroupHead({ label, tone, count }: { label: string; tone: string; count: number }) {
   return <h2 className="jira-group-head"><span className={`jira-dot is-${tone}`} aria-hidden="true" /><span className="jira-group-head__name">{label}</span><span className="jira-group-head__count">{count}</span></h2>;
-}
-
-export function JiraWorkspaceBadge({ workspace }: { workspace: JiraIssue['workspace'] }) {
-  return workspace && <span className="jira-workspace" title={`Shifting workspace: ${workspace.name}`}><FolderGit2 size={12} aria-hidden="true" />{workspace.name}</span>;
-}
-
-function JiraParent({ parent, onOpen }: { parent: NonNullable<JiraIssue['parent']>; onOpen: () => void }) {
-  return <button type="button" className="jira-parent" title={`Parent: ${parent.key} · ${parent.title}`} onClick={event => { event.stopPropagation(); onOpen(); }}><Zap size={12} aria-hidden="true" /><span>{parent.title}</span></button>;
-}
-
-/** How far a ticket is, as a circle that fills: to do, in progress, in review, done. */
-export function JiraStatusMark({ issue }: { issue: { status: JiraStatus } }) {
-  const group = jiraWorkflowGroup(issue);
-  const share = group === 'Done' ? 1 : group === 'In review' ? 0.75 : group === 'In progress' ? 0.5 : 0;
-  // The stroke of a circle half as wide as the filled one draws the slice.
-  return <svg className={`jira-status-mark is-${GROUP_TONES[group] ?? 'other'}`} viewBox="0 0 16 16" width={16} height={16} aria-hidden="true">
-    <circle cx={8} cy={8} r={6} fill="none" stroke="currentColor" strokeWidth={1.5} />
-    {share === 0 ? <circle cx={8} cy={8} r={1.25} fill="currentColor" /> : <circle cx={8} cy={8} r={2} fill="none" stroke="currentColor" strokeWidth={4} strokeDasharray={`${share * 4 * Math.PI} ${4 * Math.PI}`} transform="rotate(-90 8 8)" />}
-  </svg>;
-}
-
-function StatusPill({ status }: { status: JiraStatus }) {
-  return <span className="jira-status"><JiraStatusMark issue={{ status }} />{status.name}</span>;
-}
-
-export function JiraTypeIcon({ type, size = 14 }: { type: string; size?: number }) {
-  const name = type.toLowerCase().replace(/[^a-z]/g, '');
-  const kind = name.includes('subtask') ? 'subtask' : ['bug', 'story', 'epic', 'task'].includes(name) ? name : 'other';
-  // Outline shapes only: a boxed tick reads as a checkbox.
-  const Icon = kind === 'bug' ? Bug : kind === 'story' ? Bookmark : kind === 'epic' ? Zap : kind === 'task' ? ClipboardList : kind === 'subtask' ? CornerDownRight : JiraIcon;
-  return <span className={`jira-type is-${kind}`} title={type} role="img" aria-label={type}><Icon size={size} aria-hidden="true" /></span>;
-}
-
-export function JiraPriority({ priority, detailed = false }: { priority: JiraIssue['priority']; detailed?: boolean }) {
-  if (priority === null) return null;
-  const level = jiraPriorityLevel(priority.name);
-  const Icon = level === 'urgent' ? ChevronsUp : level === 'high' ? ChevronUp : level === 'medium' ? Equal : level === 'low' ? ChevronDown : level === 'lowest' ? ChevronsDown : Minus;
-  // A P-number also says in words how urgent it is; a named priority already does.
-  const word = detailed && /^p\d$/i.test(priority.name.trim()) ? PRIORITY_WORDS[level] : undefined;
-  return <span className={`jira-priority is-${level}`} role="img" title={`Priority: ${priority.name}`} aria-label={`Priority: ${priority.name}`}>
-    <Icon size={12} aria-hidden="true" /><span>{priority.name}</span>{word && <span className="jira-priority__word">{word}</span>}
-  </span>;
-}
-
-export function JiraAvatar({ person, size = 20, label = person?.displayName ?? 'Unassigned' }: { person: JiraUser | null; size?: number; label?: string }) {
-  const [failedSource, setFailedSource] = useState<string | null>(null);
-  const source = person?.avatarUrl?.trim();
-  const initials = (person?.displayName ?? '').trim().split(/\s+/).map(part => part[0]).filter(Boolean);
-  return <span className="jira-avatar" title={label} role="img" aria-label={label} style={{ width: size, height: size, fontSize: size < 24 ? 'var(--font-size-sm)' : Math.max(12, Math.round(size * 0.4)) }}>
-    {source && source !== failedSource ? <img src={source} alt="" width={size} height={size} referrerPolicy="no-referrer" onError={() => setFailedSource(source)} />
-      : person ? <span>{initials.length > 1 ? `${initials[0]}${initials[initials.length - 1]}` : initials[0]}</span> : <UserRound size={Math.round(size * 0.6)} aria-hidden="true" />}
-  </span>;
-}
-
-function JiraCommentRow({ value, nested = false, children }: { value: JiraComment; nested?: boolean; children: ReactNode }) {
-  const created = new Date(value.created);
-  return <article className="jira-comment" aria-label={`${value.parentId === null ? 'Comment' : 'Reply'} by ${value.author.displayName}`}>
-    <JiraAvatar person={value.author} size={nested ? 22 : 28} />
-    <div className="jira-comment__content"><header><span className="jira-comment__author">{value.author.displayName}</span>
-      <time dateTime={value.created} title={created.toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' })}>{created.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>
-      {value.parentId !== null && !nested && <span className="jira-muted">Reply to a comment that is not loaded</span>}</header>{children}</div>
-  </article>;
-}
-
-const submitOnCommandEnter = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
-};
-
-/** A comment box that suggests people after `@` and inserts the picked one as `@Name`. */
-function JiraMentionTextarea({ people, value, onValue, textareaRef, ...props }: { people: JiraUser[]; value: string; onValue: (value: string) => void; textareaRef: RefObject<HTMLTextAreaElement | null> } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange' | 'onKeyDown'>) {
-  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
-  const [selected, setSelected] = useState(0);
-  const listId = useId();
-  const matches = mention ? jiraMentionMatches(people, mention.query) : [];
-  const active = Math.min(selected, matches.length - 1);
-  const choose = (person: JiraUser) => {
-    if (!mention) return;
-    const inserted = `@${person.displayName} `;
-    const caret = mention.start + inserted.length;
-    onValue(value.slice(0, mention.start) + inserted + value.slice(mention.start + 1 + mention.query.length));
-    setMention(null);
-    requestAnimationFrame(() => { textareaRef.current?.focus(); textareaRef.current?.setSelectionRange(caret, caret); });
-  };
-  return <>
-    <textarea ref={textareaRef} rows={1} className="agt-compose__input" {...props} value={value} aria-autocomplete="list" aria-expanded={matches.length > 0} aria-controls={matches.length > 0 ? listId : undefined}
-      aria-activedescendant={matches.length > 0 ? `${listId}-${active}` : undefined}
-      onChange={event => { onValue(event.target.value); setMention(jiraMentionQuery(event.target.value, event.target.selectionStart)); setSelected(0); }}
-      onBlur={() => setMention(null)}
-      onKeyDown={event => {
-        if (matches.length > 0 && !event.nativeEvent.isComposing) {
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setSelected((active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length); return; }
-          if ((event.key === 'Enter' && !event.metaKey && !event.ctrlKey) || event.key === 'Tab') { event.preventDefault(); choose(matches[active]); return; }
-          // Escape closes the list; the next one cancels the form.
-          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setMention(null); return; }
-        }
-        submitOnCommandEnter(event);
-      }} />
-    {matches.length > 0 && <div className="jira-mentions" id={listId} role="listbox" aria-label="Mention someone">
-      {matches.map((person, index) => <div key={person.accountId} id={`${listId}-${index}`} role="option" aria-selected={index === active} className="jira-people__option"
-        onMouseDown={event => { event.preventDefault(); choose(person); }} onMouseEnter={() => setSelected(index)}>
-        <JiraAvatar person={person} /><span className="jira-people__name">{person.displayName}</span>
-      </div>)}
-    </div>}
-  </>;
-}
-
-function JiraWorkItemRow({ item, onOpen }: { item: JiraRelatedIssue; onOpen: () => void }) {
-  return <button type="button" className="jira-work-item" aria-label={`${item.key}: ${item.title}`} title={`${item.key}: ${item.title}`} onClick={onOpen}>
-    <JiraTypeIcon type={item.type} size={12} /><span className="card-key">{item.key}</span><span className="jira-work-item__title">{item.title}</span><StatusPill status={item.status} />
-  </button>;
-}
-
-/** Subtasks, or an epic's child work items, linked work items and the parent; each row opens its ticket over this one. */
-function JiraWorkItems({ detail, location, busy, mutate }: { detail: JiraIssueDetail; location: JiraLocation; busy: boolean; mutate: (action: () => Promise<JiraIssueDetail>, success?: () => void) => Promise<void> }) {
-  const host = useJiraHost();
-  const [form, setForm] = useState<'child' | 'link' | null>(null);
-  const [linkTypes, setLinkTypes] = useState<JiraLinkType[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [summary, setSummary] = useState('');
-  const [relation, setRelation] = useState('');
-  const [key, setKey] = useState('');
-  const issue = detail.issue;
-  const epic = detail.hierarchyLevel > 0;
-  const noun = epic ? 'child work item' : 'subtask';
-  const title = epic ? 'Child work items' : 'Subtasks';
-  const target = jiraIssueKey(key);
-  const relations = (linkTypes ?? []).flatMap(type => type.inward === type.outward ? [{ value: `${type.id}:outward`, label: type.outward }]
-    : [{ value: `${type.id}:outward`, label: type.outward }, { value: `${type.id}:inward`, label: type.inward }]);
-  const relationLabel = relations.find(value => value.value === relation)?.label;
-  const linkError = key.trim() !== '' && target === null ? 'Enter a ticket key like ENG-1234 or a https://…/browse/KEY link'
-    : target === issue.key ? 'A ticket can’t link to itself'
-      : target !== null && detail.links.some(link => link.relation === relationLabel && link.issue.key === target) ? 'Already linked with this relationship' : null;
-  const open = (item: { id: string }) => host.openTicket({ ...location, issueId: item.id });
-  const show = (next: 'child' | 'link') => {
-    setForm(next); setLoadError(null);
-    // Link types come from Jira only when the form needs them.
-    if (next === 'link' && linkTypes === null) void host.bridge.listJiraLinkTypes(location.connectionId, location.cloudId).then(setLinkTypes).catch(cause => setLoadError(message(cause)));
-  };
-  // Escape closes the form, not the ticket.
-  const escape = (event: React.KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); setForm(null); } };
-  const [creatingChild, setCreatingChild] = useState(false);
-  const [childId, setChildId] = useState(() => crypto.randomUUID());
-  const create = async () => {
-    if (!summary.trim() || creatingChild) return;
-    setCreatingChild(true); setLoadError(null);
-    try {
-      const item = await host.createLocalChild(location, childId, summary.trim(), `Parent: ${issue.key} — ${issue.title}\n\n${issue.body}`);
-      setChildId(crypto.randomUUID()); setSummary(''); setForm(null);
-      host.openWorkItem(item.workspaceId, item.id);
-    }
-    catch (cause) { setLoadError(message(cause)); }
-    finally { setCreatingChild(false); }
-  };
-  const link = () => { const [id, side] = relation.split(':'); if (target && id && linkError === null) void mutate(() => host.bridge.linkJiraIssue(location, id, side === 'outward', target), () => { setKey(''); setForm(null); }); };
-  const linkNote = loadError ?? linkError;
-  return <div className="jira-work">
-    {detail.hierarchyLevel >= 0 && <section aria-label={title}>
-      <div className="jira-work__head"><h3>{title}</h3><span className="jira-count">{detail.children.length}</span>{detail.children.length === 0 && <span className="jira-muted">None yet</span>}<span className="jira-spacer" />
-        {form !== 'child' && <button type="button" className="jira-add" disabled={busy} onClick={() => show('child')}><Plus size={14} aria-hidden="true" />Add {noun}</button>}</div>
-      {detail.children.map(child => <JiraWorkItemRow key={child.id} item={child} onOpen={() => open(child)} />)}
-      {detail.childrenTruncated && <p className="jira-work__note">Only the first {detail.children.length} are shown. Open Jira to see the rest.</p>}
-      {form === 'child' && <form className="jira-work__form" onKeyDown={escape} onSubmit={event => { event.preventDefault(); void create(); }}>
-        <div className="jira-work__fields">
-          <input className="jira-field" aria-label={`New ${noun}`} placeholder={`${epic ? 'Child work item' : 'Subtask'} summary`} maxLength={255} autoFocus value={summary} onChange={event => setSummary(event.target.value)} />
-          <Button size="sm" type="submit" className="jira-btn is-primary" disabled={busy || creatingChild || !issue.workspace || !summary.trim()}>Create</Button>
-          <Button variant="outline" size="sm" type="button" className="jira-btn" disabled={busy} onClick={() => setForm(null)}>Cancel</Button>
-        </div>
-        <p className={`jira-work__hint${loadError ? ' is-error' : ''}`}>{loadError ?? (issue.workspace ? 'Creates private local work under this Epic. Publish later from Work items.' : 'Assign this ticket to a Shifting workspace first.')}</p>
-      </form>}
-    </section>}
-    <section aria-label="Linked work items">
-      <div className="jira-work__head"><h3>Linked work items</h3><span className="jira-count">{detail.links.length}</span>{detail.links.length === 0 && <span className="jira-muted">None yet</span>}<span className="jira-spacer" />
-        {form !== 'link' && <button type="button" className="jira-add" disabled={busy} onClick={() => show('link')}><Link2 size={14} aria-hidden="true" />Link ticket</button>}</div>
-      {[...new Set(detail.links.map(value => value.relation))].map(value => <Fragment key={value}><h4>{value}</h4>
-        {detail.links.filter(item => item.relation === value).map(item => <JiraWorkItemRow key={item.id} item={item.issue} onOpen={() => open(item.issue)} />)}</Fragment>)}
-      {form === 'link' && <form className="jira-work__form" onKeyDown={escape} onSubmit={event => { event.preventDefault(); link(); }}>
-        <div className="jira-work__fields">
-          <span className="jira-work__lead">This ticket</span>
-          <select className="jira-field" aria-label="Link relationship" value={relation} disabled={busy || linkTypes === null} onChange={event => setRelation(event.target.value)}>
-            <option value="" disabled>{linkTypes === null ? 'Loading…' : 'Relationship…'}</option>{relations.map(value => <option key={value.value} value={value.value}>{value.label}</option>)}</select>
-          <input className="jira-field" aria-label="Work item to link" placeholder="ENG-1234 or ticket link" autoFocus value={key} onChange={event => setKey(event.target.value)} />
-          <Button size="sm" type="submit" className="jira-btn is-primary" disabled={busy || !relation || target === null || linkError !== null}>Link</Button>
-          <Button variant="outline" size="sm" type="button" className="jira-btn" disabled={busy} onClick={() => setForm(null)}>Cancel</Button>
-        </div>
-        {relationLabel && target !== null && linkError === null && <div className="jira-work__preview"><span className="jira-work__key">{issue.key}</span><span>{relationLabel}</span><span className="jira-work__key">{target}</span><span className="jira-muted">Will be checked in Jira</span></div>}
-        <p className={`jira-work__hint${linkNote ? ' is-error' : ''}`}>{linkNote ?? 'Relationships come from Jira. ↵ to link · Esc to cancel'}</p>
-      </form>}
-    </section>
-  </div>;
-}
-
-/**
- * A ticket a link opened over its page. It has no board, so moving between sprints stays on My work's Jira tab. A start opens its development
- * composer, filled with the draft when one came with it.
- */
-export function JiraTicketLayer({ location, start = false, draft, replaces, send = false, onClose, openOnWork = false }: {
-  location: JiraLocation; start?: boolean; draft?: string; replaces?: string; onClose: () => void;
-  /** With a start, the composer sends the draft itself, as an Epic's Run asks. */
-  send?: boolean;
-  /** Opened from the Epic drawer: an Epic shows its Work tab first. */
-  openOnWork?: boolean;
-}) {
-  const host = useJiraHost();
-  const JiraLaunch = host.Launch;
-  const [launch, setLaunch] = useState<{ issue: JiraIssue; draft?: string; replaces?: string; send?: boolean; onChanged?: (detail: JiraIssueDetail) => void } | null>(null);
-  useEffect(() => {
-    if (!start) return;
-    let active = true;
-    // A ticket that already has a task reopens it, unless this is another attempt over that ended task; only a leaf ticket that is not done starts one.
-    void host.bridge.getJiraIssue(location, true).then(({ issue }) => {
-      if (!active) return;
-      if (issue.task && issue.task.id !== replaces) host.openTask(issue.task.workspaceId, issue.task.id);
-      else if (!issue.isEpic && !issue.hasChildren && issue.status.category !== 'done') setLaunch({ issue, draft, replaces, send });
-    }).catch(() => { /* The ticket view reports its own refresh failure. */ });
-    return () => { active = false; };
-  }, [draft, location, replaces, send, start, host]);
-  return <>
-    <JiraDetail location={location} onClose={onClose} onChanged={notifyJiraChanged} onStart={(issue, onChanged) => setLaunch({ issue, onChanged })}
-      openOnWork={openOnWork} />
-    {launch && <JiraLaunch issue={launch.issue} draft={launch.draft} replaces={launch.replaces} send={launch.send} onChanged={detail => { notifyJiraChanged(); launch.onChanged?.(detail); }} onClose={() => setLaunch(null)} />}
-  </>;
-}
-
-/**
- * One ticket: what is saved at once, then as Jira has it now, and again each minute while it shows. `paused` holds that off while the
- * viewer is changing it. A change is refused when the ticket moved on since it was read.
- */
-export function useJiraTicket(location: JiraLocation, paused: boolean, onChanged: (detail: JiraIssueDetail, refresh?: boolean) => void) {
-  const host = useJiraHost();
-  const covered = host.useCovered();
-  const [detail, setDetail] = useState<JiraIssueDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const onChangedRef = useRef(onChanged);
-  onChangedRef.current = onChanged;
-  // A new location object may name the same ticket.
-  const { connectionId, cloudId, issueId } = location;
-  const at = useMemo(() => ({ connectionId, cloudId, issueId }), [connectionId, cloudId, issueId]);
-  useEffect(() => {
-    let active = true;
-    let refreshed = false;
-    // Keep cached context visible when a refresh is offline, but never invent permissions from it.
-    void host.bridge.getJiraIssue(at).then(value => { if (active && !refreshed) setDetail(value); }).catch(() => {});
-    void host.bridge.getJiraIssue(at, true).then(value => { refreshed = true; if (active) { setDetail(value); setError(value.error); } })
-      .catch(cause => { if (active) setError(message(cause)); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [at, host.bridge]);
-  useEffect(() => {
-    if (busy || paused) return;
-    let active = true;
-    const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      void host.bridge.getJiraIssue(at, true, true).then(value => {
-        if (!active) return;
-        setDetail(value); onChangedRef.current(value, false);
-      }).catch(cause => { if (active) setError(`Unable to refresh ticket: ${message(cause)}`); });
-    }, 60_000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [at, busy, paused, host.bridge]);
-  const wasCovered = useRef(covered);
-  useEffect(() => {
-    if (wasCovered.current === covered) return;
-    wasCovered.current = covered;
-    if (covered) return;
-    let active = true;
-    // A view of the same ticket in a layer that was above this one may have changed it.
-    void host.bridge.getJiraIssue(at).then(value => { if (active) { setDetail(value); onChangedRef.current(value, false); } }).catch(() => {});
-    return () => { active = false; };
-  }, [at, covered, host.bridge]);
-  const mutate = async (action: () => Promise<JiraIssueDetail>, success?: () => void, acted?: (issue: JiraIssue) => void) => {
-    if (busy) return;
-    setBusy(true); setError(null);
-    try {
-      const value = await action();
-      acted?.(value.issue);
-      setDetail(value); setError(value.error); onChanged(value); success?.();
-    }
-    catch (cause) { setError(message(cause)); }
-    finally { setBusy(false); }
-  };
-  return { detail, setDetail, error, setError, busy, loading, mutate };
-}
-
-/** Changes a ticket and shows what came back; `success` runs once it is saved. */
-export type JiraMutate = (action: () => Promise<JiraIssueDetail>, success?: () => void, handled?: 'comment' | 'update' | null) => Promise<void>;
-
-/** A ticket's status, which moves it in Jira. A move that asks for something asks in the same menu. */
-export function JiraStatusMenu({ issue, detail, open, busy = false, disabled = false, className = '', onOpen, onMove }: {
-  issue: JiraIssue;
-  /** The ticket as Jira has it now, with the moves it allows; null while it loads. */
-  detail: JiraIssueDetail | null;
-  open: boolean;
-  busy?: boolean;
-  disabled?: boolean;
-  className?: string;
-  onOpen: (open: boolean) => void;
-  onMove: (transition: JiraTransition, fields: Record<string, unknown>, version: string) => void;
-}) {
-  const host = useJiraHost();
-  // The version the form opened on stays its own, so a refresh underneath cannot hide a change.
-  const [asking, setAsking] = useState<{ id: string; version: string } | null>(null);
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const back = () => { setAsking(null); setFields({}); };
-  const show = (next: boolean) => { back(); onOpen(next); };
-  const transition = detail?.transitions.find(value => value.id === asking?.id);
-  const choose = (value: JiraTransition) => {
-    const version = detail?.issue.updatedAt ?? issue.updatedAt;
-    // A transition with a screen asks for its fields first; any other one moves the ticket at once.
-    if (value.fields.some(field => field.required || supportedTransitionField(field))) { setAsking({ id: value.id, version }); setFields({}); return; }
-    show(false);
-    onMove(value, {}, version);
-  };
-  return <div className={`jira-anchor ${className}`.trim()}>
-    <button type="button" className="jira-status-button" title={`${issue.status.name}: move ${issue.key} in Jira`} aria-label={`Change status, ${issue.status.name}`} aria-haspopup="dialog" aria-expanded={open} aria-busy={busy || undefined} disabled={busy || disabled}
-      onClick={() => show(!open)}><JiraStatusMark issue={issue} /><span>{issue.status.name}</span><ChevronDown size={12} aria-hidden="true" /></button>
-    {open && <Popover label="Change status" className="jira-status-menu" onClose={() => show(false)}>{transition && asking
-      ? <form className="jira-transition-form" onSubmit={event => { event.preventDefault(); const payload = transitionPayload(transition.fields, fields); show(false); onMove(transition, payload, asking.version); }}>
-        <div className="jira-menu__title">Jira asks before {transition.to.name}</div>
-        {transition.fields.some(value => value.required && !supportedTransitionField(value)) && <p className="jira-notice">This move needs fields that must be completed in Jira. <button type="button" className="jira-link" onClick={() => { void host.openInAppBrowser(issue.url); }}>Open in Jira</button></p>}
-        {transition.fields.filter(supportedTransitionField).map(value => <TransitionField key={value.id} field={value} value={fields[value.id] ?? ''} onChange={text => setFields(current => ({ ...current, [value.id]: text }))} />)}
-        <div className="jira-form-actions"><Button variant="ghost" size="sm" type="button" className="jira-btn" onClick={back}>Back</Button>
-          <Button size="sm" type="submit" className="jira-btn is-primary" disabled={transition.fields.some(value => value.required && (!supportedTransitionField(value) || !fields[value.id]))}>{transition.name}</Button></div>
-      </form>
-      : <><div className="jira-menu__title">Move in Jira to</div>
-        {detail === null ? <p className="jira-menu__empty">Loading…</p> : detail.transitions.length === 0 ? <p className="jira-menu__empty">Jira offers no moves here.</p>
-          : detail.transitions.map(value => <MenuItem key={value.id} onPick={() => choose(value)}><StatusPill status={value.to} />{value.name !== value.to.name && <span className="jira-muted">{value.name}</span>}</MenuItem>)}</>}
-    </Popover>}
-  </div>;
-}
-
-/** A ticket's comments and the box that adds one. A hook, so words being written outlast the view that shows them. */
-export function useJiraComments({ detail, location, busy, disabled = false, mutate, onError, inputRef }: {
-  detail: JiraIssueDetail | null;
-  location: JiraLocation;
-  busy: boolean;
-  /** Nothing can be written, such as while Jira is signed out. */
-  disabled?: boolean;
-  mutate: JiraMutate;
-  onError: (error: string | null) => void;
-  inputRef?: RefObject<HTMLTextAreaElement | null>;
-}): ReactNode {
-  const host = useJiraHost();
-  const { Markdown: MarkdownBody, BetterWords: BetterWordsButton } = host;
-  const issue = detail?.issue;
-  const [comment, setComment] = useState('');
-  const [commentRevision, setCommentRevision] = useState(0);
-  const ownRef = useRef<HTMLTextAreaElement>(null);
-  const commentRef = inputRef ?? ownRef;
-  const replyRef = useRef<HTMLTextAreaElement>(null);
-  const commentEditRef = useRef<HTMLTextAreaElement>(null);
-  const commentRequest = useRef<{ body: string; id: string } | null>(null);
-  const [reply, setReply] = useState<{ threadId: string; parentId: string; to: string; body: string } | null>(null);
-  const replyRequest = useRef<{ body: string; parentId: string; id: string } | null>(null);
-  const [commentEdit, setCommentEdit] = useState<{ id: string; body: string; updated: string } | null>(null);
-  const off = busy || disabled;
-  const mentionPeople = detail ? jiraMentionPeople(detail) : [];
-  const sendComment = () => {
-    const body = comment.trim();
-    if (!body) return;
-    if (commentRequest.current?.body !== body) commentRequest.current = { body, id: crypto.randomUUID() };
-    const request = commentRequest.current;
-    void mutate(() => host.bridge.commentJiraIssue(location, request.body, request.id, undefined, jiraMentions(request.body, mentionPeople)), () => { setComment(''); setCommentRevision(value => value + 1); commentRequest.current = null; }, 'comment');
-  };
-  const onRewriteError = (failure: unknown | null) => onError(failure === null ? null : message(failure));
-  // Jira threads are one level deep: a reply to a reply still belongs to the thread's first comment.
-  const commentRow = (value: JiraComment, threadId: string, parentId: string, nested = false) => <JiraCommentRow key={value.id} value={value} nested={nested}>
-    {commentEdit?.id === value.id
-      ? <form className="jira-comment-edit" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!busy) setCommentEdit(null); } }} onSubmit={event => { event.preventDefault(); const body = commentEdit.body.trim(); if (body) void mutate(() => host.bridge.editJiraComment(location, value.id, body, commentEdit.updated, jiraMentions(body, mentionPeople)), () => setCommentEdit(null)); }}>
-        <ThinComposer field={<JiraMentionTextarea people={mentionPeople} textareaRef={commentEditRef} disabled={off} aria-label="Edit comment" autoFocus value={commentEdit.body} onValue={body => setCommentEdit({ ...commentEdit, body })} />}>
-          <Button size="sm" type="submit" className="jira-btn is-primary" disabled={off || !commentEdit.body.trim()}>Save</Button>
-          <Button variant="ghost" size="sm" type="button" className="jira-btn" disabled={off} onClick={() => setCommentEdit(null)}>Cancel</Button>
-          <BetterWordsButton text={commentEdit.body} textareaRef={commentEditRef} workspaceId={issue?.workspace?.id} disabled={off} onError={onRewriteError} />
-        </ThinComposer>
-      </form>
-      : <><MarkdownBody body={value.body} /><div className="jira-comment__actions">
-        <Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" disabled={off} aria-label={`Reply to ${value.author.displayName}`} title="Reply" onClick={() => setReply(current => ({ threadId, parentId, to: value.author.displayName, body: current?.threadId === threadId ? current.body : '' }))}><Reply size={14} /></Button>
-        {value.mine && <Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" disabled={off} aria-label={value.editableText === null ? 'Edit comment in Jira' : 'Edit comment'} title={value.editableText === null ? 'Edit in Jira: this comment has formatting Shifting cannot edit' : 'Edit'}
-          onClick={() => { if (value.editableText !== null) setCommentEdit({ id: value.id, body: value.editableText, updated: value.updated }); else if (issue) void host.openInAppBrowser(`${issue.url}?focusedCommentId=${encodeURIComponent(value.id)}`); }}><Pencil size={14} /></Button>}
-      </div></>}
-  </JiraCommentRow>;
-  if (!issue || !detail) return null;
-  return <section className="jira-comments" aria-label="Comments">
-      <h3>Comments<span className="jira-count">{detail.comments.length}</span></h3>
-      <form className="jira-composer" onSubmit={event => { event.preventDefault(); sendComment(); }}>
-        <ThinComposer destination={<><JiraIcon size={14} /><span>Comments on <b>{issue.key}</b> in Jira as you</span></>}
-          field={<JiraMentionTextarea people={mentionPeople} textareaRef={commentRef} disabled={off} aria-label="Add a comment" placeholder={`Comment on ${issue.key}`} value={comment} onValue={setComment} />}
-          end={<Button variant="ghost" size="sm" type="button" className="jira-btn" onClick={() => void host.openInAppBrowser(issue.url)}>Open in Jira<ArrowUpRight size={14} aria-hidden="true" /></Button>}>
-          <Button size="sm" type="submit" className="jira-btn is-primary" title="Comment (⌘Enter)" disabled={off || !comment.trim()}><MessageSquare size={14} aria-hidden="true" />Comment</Button>
-          <BetterWordsButton key={commentRevision} text={comment} textareaRef={commentRef} workspaceId={issue.workspace?.id} disabled={off} onError={onRewriteError} />
-        </ThinComposer>
-      </form>
-      {detail.comments.length > 0 && <div className="jira-threads">{jiraCommentThreads(detail.comments).map(({ comment: root, replies }) => {
-        // A reply whose own parent is not loaded still answers that parent.
-        const parentId = root.parentId ?? root.id;
-        const replying = reply?.threadId === root.id ? reply : null;
-        return <div className="jira-thread" key={root.id}>
-          {commentRow(root, root.id, parentId)}
-          {(replies.length > 0 || replying) && <div className="jira-comment-replies">
-            {replies.map(value => commentRow(value, root.id, parentId, true))}
-            {replying && <form className="jira-reply-form" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!busy) setReply(null); } }} onSubmit={event => { event.preventDefault(); const body = replying.body.trim(); if (!body) return; if (replyRequest.current?.body !== body || replyRequest.current.parentId !== replying.parentId) replyRequest.current = { body, parentId: replying.parentId, id: crypto.randomUUID() }; const request = replyRequest.current; void mutate(() => host.bridge.commentJiraIssue(location, request.body, request.id, request.parentId, jiraMentions(request.body, mentionPeople)), () => { setReply(null); replyRequest.current = null; }, 'comment'); }}>
-              <ThinComposer field={<JiraMentionTextarea people={mentionPeople} textareaRef={replyRef} disabled={off} aria-label={`Reply to ${replying.to}`} autoFocus placeholder={`Reply to ${replying.to}`} value={replying.body} onValue={body => setReply({ ...replying, body })} />}>
-                <Button size="sm" type="submit" className="jira-btn is-primary" title="Reply (⌘Enter)" disabled={off || !replying.body.trim()}><Reply size={14} aria-hidden="true" />Reply</Button>
-                <Button variant="ghost" size="sm" type="button" className="jira-btn" disabled={off} onClick={() => setReply(null)}>Cancel</Button>
-                <BetterWordsButton text={replying.body} textareaRef={replyRef} workspaceId={issue.workspace?.id} disabled={off} onError={onRewriteError} />
-              </ThinComposer>
-            </form>}
-          </div>}
-        </div>;
-      })}</div>}
-      {detail.commentsTruncated && <p className="jira-notice">Some comments are not loaded. Open Jira to read the full discussion.</p>}
-      {detail.comments.length === 0 && !detail.commentsTruncated && <p className="jira-muted">No comments yet.</p>}
-  </section>;
-}
-
-function JiraDetail({ location, onClose, onChanged, onStart, openOnWork }: { location: JiraLocation; onClose: () => void; onChanged: (detail: JiraIssueDetail, refresh?: boolean) => void; onStart: (issue: JiraIssue, onChanged: (detail: JiraIssueDetail) => void) => void; openOnWork?: boolean }) {
-  const host = useJiraHost();
-  const { Markdown: MarkdownBody, IssueActions: JiraIssueActions, WorkspaceDialog: JiraWorkspaceDialog, Pin } = host;
-  const covered = host.useCovered();
-  const dialog = useJiraDialog(covered);
-  const [showWork, setShowWork] = useState(openOnWork === true);
-  const [editing, setEditing] = useState(false);
-  const [assigningWorkspace, setAssigningWorkspace] = useState(false);
-  const [moving, setMoving] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const { detail, setDetail, error, setError, busy, loading, mutate: change } = useJiraTicket(location, editing || assigningWorkspace || moving, onChanged);
-  const visit = host.useTicketActivity(detail?.issue ?? null, location, covered);
-  const mutate: JiraMutate = (action, success, handled = 'update') => change(action, success, issue => { if (handled !== null) visit.onAction(handled, 1, issue); });
-  const close = () => {
-    visit.complete();
-    onClose();
-  };
-  const issue = detail?.issue;
-  const epic = host.useEpic(issue ?? null, <><JiraTypeIcon type={issue?.type ?? 'Epic'} /> Ticket</>, showWork, setShowWork);
-  const workShown = epic.available && showWork;
-  const tasks = host.useTasks(issue ? [issue] : [], detail?.fetchedAt ?? null);
-  const refresh = () => { setRefreshing(true); void mutate(() => host.bridge.getJiraIssue(location, true), undefined, null).finally(() => setRefreshing(false)); };
-  const comments = useJiraComments({ detail, location, busy, mutate, onError: setError });
-  const done = issue?.status.category === 'done';
-  // React also hands it the cancel of a dialog inside it.
-  return <dialog ref={dialog} className="jira-detail" aria-label="Ticket details" onCancel={event => { event.preventDefault(); if (!busy && event.target === event.currentTarget) close(); }}>
-    <header className="jira-detail__head">
-      <div className="jira-detail__crumbs">
-        {issue && <nav className="jira-detail__path" aria-label="Ticket location">
-          {detail?.project && <><span className="jira-detail__project">{detail.project}</span><span className="jira-detail__sep" aria-hidden="true">/</span></>}
-          {issue.parent && <><button type="button" className="jira-detail__crumb" title={`${issue.parent.key} · ${issue.parent.title}`} onClick={() => { if (issue.parent) host.openTicket({ ...location, issueId: issue.parent.id }); }}>
-            <JiraTypeIcon type={issue.parent.type ?? 'Parent'} />{issue.parent.key}</button><span className="jira-detail__sep" aria-hidden="true">/</span></>}
-          <span className="jira-detail__crumb"><JiraTypeIcon type={issue.type} /><span className="jira-detail__key">{issue.key}</span></span>
-          <CopyLinkButton value={issue.url} label="ticket link" />
-        </nav>}
-        {/* The crumbs already name the ticket, so its tab says what it shows. */}
-        {epic.tabs}
-        <span className="jira-spacer" />
-        {issue && <Pin issue={issue} />}
-        <Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Refresh ticket" title="Refresh ticket" disabled={busy || loading} onClick={refresh}><span className={`sh-spinner${loading || refreshing ? ' is-spinning' : ''}`}><RefreshCw size={16} /></span></Button>
-        <Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Close ticket" title="Close (Esc)" disabled={busy} onClick={close}><X size={16} /></Button>
-      </div>
-      {issue && detail && !workShown && <><h2>{issue.title}</h2>
-        <div className="jira-detail__bar">
-          <JiraStatusMenu className="is-boxed" issue={issue} detail={detail} open={moving} busy={busy} disabled={loading || detail.transitions.length === 0} onOpen={setMoving}
-            onMove={(transition, fields, version) => { void mutate(() => host.bridge.transitionJiraIssue(location, transition.id, fields, version)); }} />
-          <span className="jira-muted jira-detail__updated">Updated {ago(issue.updatedAt)}</span>
-          <span className="jira-spacer" />
-          <JiraIssueActions labelled issue={issue} busy={busy || loading} onAssigned={value => { setDetail(value); onChanged(value, false); }} onEpic={() => { void mutate(() => host.bridge.setJiraEpic(location, !issue.isEpic)); }} onStart={() => onStart(issue, setDetail)}
-            onUnlink={() => { if (issue.task !== null) { const taskId = issue.task.id; void mutate(() => host.bridge.unlinkJiraTask(location, taskId), undefined, null); } }} />
-          <Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label={`Open ${issue.key} in Jira`} title="Open in Jira" onClick={() => { void host.openInAppBrowser(issue.url); }}><ExternalLink size={14} /></Button>
-        </div></>}
-    </header>
-    {error && <div className="ws-error" role="alert">{error}</div>}
-    {!issue || !detail ? <div className="jira-empty">{loading ? 'Loading ticket…' : 'This ticket could not be loaded.'}</div> : workShown
-      ? <div className="jira-detail__body"><div className="jira-detail__main">
-        {epic.content}
-      </div></div> : <div className="jira-detail__body">
-      <div className="jira-detail__main">
-        {issue.hasChildren && <p className="jira-notice">This ticket has children. Start development from an individual child ticket.</p>}
-        <section className="jira-description" aria-label="Description"><h3>Description</h3><MarkdownBody body={issue.body || 'No description.'} /></section>
-        {detail.richTextFields.map(field => <section className="jira-description" key={field.id} aria-label={field.name}><h3>{field.name}</h3><MarkdownBody body={field.body} /></section>)}
-        <JiraWorkItems detail={detail} location={location} busy={busy} mutate={mutate} />
-        {comments}
-      </div>
-      <aside className="jira-side" aria-label="Ticket fields">
-        {editing ? <JiraFieldEditor detail={detail} busy={busy} onCancel={() => setEditing(false)} onSave={(fields, version) => { void mutate(() => host.bridge.updateJiraIssue(location, fields, version), () => setEditing(false)); }} />
-          : <section aria-label="Details">
-            <div className="jira-side__head"><h3>Details</h3><span className="jira-spacer" /><button type="button" className="jira-add" disabled={loading || busy || detail.editableFields.length === 0} onClick={() => setEditing(true)}>Edit fields</button></div>
-            <div className="jira-fields">
-              <span className="jira-fields__label">Assignee</span><span className="jira-fields__person"><JiraAvatar person={issue.assignee} /><span className={issue.assignee ? '' : 'jira-dim'}>{issue.assignee?.displayName ?? 'Unassigned'}</span></span>
-              {detail.peopleFields.map(field => <Fragment key={field.id}><span className="jira-fields__label">{field.name}</span><span className="jira-fields__people">{field.people.map(person =>
-                <span className="jira-fields__person" key={person.accountId}><JiraAvatar person={person} /><span>{person.displayName}</span></span>)}</span></Fragment>)}
-              <span className="jira-fields__label">Reporter</span><span className="jira-fields__person"><JiraAvatar person={detail.reporter} /><span className={detail.reporter ? '' : 'jira-dim'}>{detail.reporter?.displayName ?? 'None'}</span></span>
-              {detail.teamFields.map(field => <Fragment key={field.id}><span className="jira-fields__label">{field.name}</span><span className="jira-fields__team"><UsersRound size={14} aria-hidden="true" /><span>{field.team}</span></span></Fragment>)}
-              <span className="jira-fields__label">Priority</span>{issue.priority ? <JiraPriority priority={issue.priority} detailed /> : <span className="jira-dim">None</span>}
-              <span className="jira-fields__label">Due date</span>{issue.dueDate ? <span>{new Date(`${issue.dueDate}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span> : <span className="jira-dim">None</span>}
-              <span className="jira-fields__label">Labels</span><span className="jira-fields__labels">{issue.labels.length > 0 ? issue.labels.map(label => <span className="jira-label" key={label}>{label}</span>) : <span className="jira-dim">None</span>}</span>
-              {issue.parent && <><span className="jira-fields__label">Parent</span><JiraParent parent={issue.parent} onOpen={() => { if (issue.parent) host.openTicket({ ...location, issueId: issue.parent.id }); }} /></>}
-            </div>
-          </section>}
-        <section className="jira-side__shifting" aria-label="Shifting">
-          <div className="jira-side__head"><h3>Shifting</h3></div>
-          <div className="jira-fields">
-            <span className="jira-fields__label">Workspace</span>{issue.task
-              ? <span className="jira-fields__stack"><span>{issue.workspace?.name ?? 'Unavailable'}</span><span className="jira-muted">Set by the linked development task.</span></span>
-              : <button type="button" className={`jira-field-button${issue.workspace ? '' : ' is-empty'}`} aria-label={issue.workspace ? `Change Shifting workspace: ${issue.workspace.name}` : undefined} aria-haspopup="dialog" disabled={busy || loading} onClick={() => setAssigningWorkspace(true)}>
-                <FolderGit2 size={12} aria-hidden="true" /><span>{issue.workspace?.name ?? 'Assign workspace'}</span><ChevronDown size={12} aria-hidden="true" /></button>}
-            <span className="jira-fields__label">Task</span>{issue.task ? <>{tasks[issue.task.id]}</> : <span className="jira-dim">Not started</span>}
-            <span className="jira-fields__label">Epic</span>{issue.isEpic ? <span className="jira-fields__epic">Yes{issue.workspace ? ` · ${issue.workspace.name}` : ''}</span> : <span className="jira-dim">No</span>}
-          </div>
-          {issue.workspace === null && !done && <p className="jira-side__note">Start development and Epic ask for a workspace first.</p>}
-        </section>
-      </aside>
-      {assigningWorkspace && <JiraWorkspaceDialog issue={issue} onClose={() => setAssigningWorkspace(false)} onAssigned={value => { setDetail(value); setError(value.error); setAssigningWorkspace(false); onChanged(value, false); }} />}
-    </div>}
-  </dialog>;
-}
-
-/** Details as a form: only the fields Jira lets you edit, and only the ones you change are sent. */
-function JiraFieldEditor({ detail, busy, onCancel, onSave }: { detail: JiraIssueDetail; busy: boolean; onCancel: () => void; onSave: (fields: Record<string, unknown>, version: string) => void }) {
-  const host = useJiraHost();
-  const issue = detail.issue;
-  const editable = (id: string) => detail.editableFields.some(value => value.id === id);
-  // The ticket the form opened on stays its baseline, so a refresh underneath cannot hide a change.
-  const [base] = useState(() => ({ summary: issue.title, labels: issue.labels, assignee: issue.assignee?.accountId ?? '', priority: issue.priority?.id ?? '', dueDate: issue.dueDate ?? '', version: issue.updatedAt }));
-  const [summary, setSummary] = useState(base.summary);
-  const [labels, setLabels] = useState(base.labels);
-  const [label, setLabel] = useState('');
-  const [assignee, setAssignee] = useState(base.assignee);
-  const [priority, setPriority] = useState(base.priority);
-  const [dueDate, setDueDate] = useState(base.dueDate);
-  const [people, setPeople] = useState<{ query: string; index: number } | null>(null);
-  const peopleInput = useRef<HTMLInputElement>(null);
-  const peopleList = useId();
-  // Jira labels hold no spaces; a label still being typed counts, so Save never drops it.
-  const pending = label.trim().replace(/\s+/g, '-');
-  const allLabels = pending && !labels.includes(pending) ? [...labels, pending] : labels;
-  const changed = {
-    summary: editable('summary') && summary.trim() !== base.summary,
-    assignee: editable('assignee') && assignee !== base.assignee,
-    priority: editable('priority') && priority !== base.priority,
-    duedate: editable('duedate') && dueDate !== base.dueDate,
-    labels: editable('labels') && allLabels.join('\n') !== base.labels.join('\n'),
-  };
-  const values = { summary: summary.trim(), assignee: assignee || null, priority: priority || null, duedate: dueDate || null, labels: allLabels };
-  const fields = Object.fromEntries(Object.entries(values).filter(([id]) => changed[id as keyof typeof changed]));
-  const count = Object.keys(fields).length;
-  const canSave = count > 0 && !(changed.summary && values.summary === '') && !busy;
-  const save = () => { if (canSave) onSave(fields, base.version); };
-  const addLabel = () => { if (pending && !labels.includes(pending)) setLabels([...labels, pending]); setLabel(''); };
-  const choices = [...new Map([...(issue.assignee ? [issue.assignee] : []), ...detail.assignees].map(value => [value.accountId, value])).values()];
-  const current = choices.find(value => value.accountId === assignee) ?? null;
-  const needle = people?.query.trim().toLowerCase() ?? '';
-  const matches: (JiraUser | null)[] = [...choices.filter(value => value.displayName.toLowerCase().includes(needle)), ...('unassigned'.includes(needle) ? [null] : [])];
-  const active = Math.min(people?.index ?? 0, Math.max(matches.length - 1, 0));
-  const pick = (value: JiraUser | null) => { setAssignee(value?.accountId ?? ''); peopleInput.current?.blur(); };
-  const dot = (value: boolean) => value && <span className="jira-changed" title="Changed" />;
-  return <section className="jira-edit" aria-label="Edit fields" onKeyDown={event => {
-    if (event.key === 'Escape') { event.preventDefault(); onCancel(); }
-    else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(); }
-  }}>
-    <div className="jira-side__head"><h3>Edit fields</h3><span className="jira-spacer" /><span className="jira-muted">Esc to cancel</span></div>
-    {editable('summary') && <div className="jira-edit__field"><span className="jira-edit__label">Summary{dot(changed.summary)}</span>
-      <textarea className="jira-field" aria-label="Summary" rows={4} autoFocus value={summary} onChange={event => setSummary(event.target.value)} /></div>}
-    {editable('assignee') && <div className="jira-edit__field"><span className="jira-edit__label">Assignee{dot(changed.assignee)}</span>
-      <div className="jira-people">
-        <div className="jira-people__input"><JiraAvatar person={current} size={18} />
-          <input ref={peopleInput} role="combobox" aria-label="Assignee" aria-expanded={people !== null} aria-controls={peopleList} aria-autocomplete="list" placeholder="Search people…"
-            value={people ? people.query : current?.displayName ?? 'Unassigned'} onFocus={() => setPeople({ query: '', index: 0 })} onBlur={() => setPeople(null)} onChange={event => setPeople({ query: event.target.value, index: 0 })}
-            onKeyDown={event => {
-              if (people === null) return;
-              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setPeople({ ...people, index: Math.max(0, Math.min(active + (event.key === 'ArrowDown' ? 1 : -1), matches.length - 1)) }); }
-              else if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey) { event.preventDefault(); if (matches.length > 0) pick(matches[active]); }
-              // Escape closes the list; the next one cancels the edit.
-              else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); peopleInput.current?.blur(); }
-            }} /><Search size={14} aria-hidden="true" /></div>
-        {people && <div className="jira-pop jira-people__list" id={peopleList} role="listbox" aria-label="People">
-          {matches.map((value, index) => <div key={value?.accountId ?? ''} role="option" aria-selected={index === active} className="jira-people__option" onMouseDown={event => { event.preventDefault(); pick(value); }} onMouseEnter={() => setPeople({ ...people, index })}>
-            <JiraAvatar person={value} /><span className="jira-people__name">{value?.displayName ?? 'Unassigned'}</span>{(value?.accountId ?? '') === assignee && <Check size={14} className="jira-menu__check" aria-hidden="true" />}
-          </div>)}
-          {matches.length === 0 && <p className="jira-menu__empty">No one matches “{people.query}”</p>}
-          <p className="jira-people__hint">People assignable in {issue.key.split('-')[0]} · ↑↓ ↵</p>
-        </div>}
-      </div></div>}
-    {editable('priority') && <div className="jira-edit__field"><span className="jira-edit__label">Priority{dot(changed.priority)}</span>
-      <div className="jira-priority-grid" role="group" aria-label="Priority">{detail.editableFields.find(value => value.id === 'priority')?.allowedValues.map(value =>
-        <button type="button" key={value.id} className={`jira-priority-option is-${jiraPriorityLevel(value.name)}`} aria-pressed={priority === value.id} onClick={() => setPriority(value.id)}><JiraPriority priority={value} detailed /></button>)}</div></div>}
-    {editable('duedate') && <div className="jira-edit__field"><span className="jira-edit__label">Due date{dot(changed.duedate)}</span>
-      <div className="jira-edit__row"><input className="jira-field" type="date" aria-label="Due date" value={dueDate} onChange={event => setDueDate(event.target.value)} />{dueDate && <Button variant="outline" size="sm" type="button" className="jira-btn" title="Clear due date" onClick={() => setDueDate('')}>Clear</Button>}</div></div>}
-    {editable('labels') && <div className="jira-edit__field"><span className="jira-edit__label">Labels{dot(changed.labels)}</span>
-      <div className="jira-labels-input">{labels.map(value => <span className="jira-label-chip" key={value}><span title={value}>{value}</span><button type="button" aria-label={`Remove ${value}`} title="Remove" onClick={() => setLabels(labels.filter(item => item !== value))}><X size={14} aria-hidden="true" /></button></span>)}
-        <input aria-label="Labels" placeholder="Add label…" value={label} onChange={event => setLabel(event.target.value)} onKeyDown={event => {
-          if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addLabel(); }
-          else if (event.key === 'Backspace' && label === '' && labels.length > 0) setLabels(labels.slice(0, -1));
-        }} /></div>
-      <p className="jira-edit__hint">↵ to add · no spaces in Jira labels</p></div>}
-    <p className="jira-edit__note">Only changed fields are sent. If someone changed this ticket in Jira since you opened it, you’ll be asked to refresh first. Other fields: <button type="button" className="jira-link" onClick={() => { void host.openInAppBrowser(issue.url); }}>Open in Jira</button></p>
-    <div className="jira-edit__foot"><span className="jira-edit__count">{busy ? 'Saving…' : count > 0 ? `${count} field${count === 1 ? '' : 's'} changed` : 'No changes'}</span><span className="jira-spacer" />
-      <Button variant="outline" size="sm" type="button" className="jira-btn" disabled={busy} onClick={onCancel}>Cancel</Button><Button size="sm" type="button" className="jira-btn is-primary" disabled={!canSave} onClick={save}>Save</Button></div>
-  </section>;
-}
-
-export function supportedTransitionField(field: JiraField): boolean {
-  if (['description', 'environment', 'comment'].includes(field.id) || ['array', 'user'].includes(field.schemaType)) return false;
-  return field.allowedValues.length > 0 || ['string', 'number', 'date'].includes(field.schemaType);
-}
-export function transitionPayload(fields: JiraField[], values: Record<string, string>): Record<string, unknown> {
-  return Object.fromEntries(fields.filter(supportedTransitionField).filter(field => values[field.id]?.trim()).map(field => [field.id,
-    field.schemaType === 'number' && field.allowedValues.length === 0 ? Number(values[field.id]) : values[field.id]]));
-}
-
-function TransitionField({ field, value, onChange }: { field: JiraField; value: string; onChange: (value: string) => void }) {
-  return <label>{field.name}{field.required ? ' *' : ''}{field.allowedValues.length > 0 ? <select className="jira-field" required={field.required} value={value} onChange={event => onChange(event.target.value)}><option value="">Choose…</option>{field.allowedValues.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select>
-    : <input className="jira-field" required={field.required} value={value} type={field.schemaType === 'date' ? 'date' : field.schemaType === 'number' ? 'number' : 'text'} step={field.schemaType === 'number' ? 'any' : undefined} onChange={event => onChange(event.target.value)} />}</label>;
 }

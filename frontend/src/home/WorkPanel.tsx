@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Loader, Maximize2, X } from 'lucide-react';
+import { CodeXml, ExternalLink, Loader, Maximize2, X } from 'lucide-react';
+import { JiraTypeIcon } from '@shifting/jira/renderer';
 import { Button } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { ApprovalCard, NoticeCard } from '../assistant/Cards';
@@ -61,6 +62,9 @@ export default function WorkPanel({ row, step, fix, today, viewer, answering, ti
   const doing = step === null || row.action === 'reply' || row.action === 'answer' || stuck ? null : <StepButton step={step} />;
   // A pull request that names its row heads the details itself, with all of it under the title.
   const named = shown !== null && byPull;
+  const { task } = item;
+  const openTask = ownTicket !== null && doing === null && task !== null && task.workspaceId !== null
+    ? <Button variant="outline" size="sm" type="button" onClick={() => { if (task.workspaceId !== null) zoomReference({ kind: 'task', workspaceId: task.workspaceId, taskId: task.id }); }}><CodeXml aria-hidden="true" />Open task</Button> : null;
   const issue = !byPull && item.source === 'issue' ? item.target : null;
   const asks = item.decision !== null && <AgentAsks notice={item.decision} />;
   const running = item.running !== null && item.decision === null && (
@@ -72,21 +76,24 @@ export default function WorkPanel({ row, step, fix, today, viewer, answering, ti
     {shown !== null && <WorkPull key={`${shown.repo}#${shown.number}`} pr={shown} title={named ? row.title : null} viewer={viewer} step={stuck && step?.reads !== true ? step : null} fix={fix}
       running={named && <>{running}{next}</>} agentAsks={ownTicket === null && asks} links={body => linkLines(row, others, closedIssues(body))}
       asked={(detail, onSent) => <Asked pr={shown} detail={detail} viewer={viewer} today={today} answering={row.action === 'reply' ? answering : 0} onSent={onSent} />} />}
-    {!named && issue === null && <Linked row={row} others={others} title={ownTicket === null ? 'Linked' : 'Work on it'} />}
+    {ownTicket !== null ? <div className="mw-panel__links">{linkLines(openTask === null ? row : { ...row, item: { ...item, task: null } }, others, [])}</div> : !named && issue === null && <Linked row={row} others={others} />}
   </>;
   return (
     <aside className="mw-panel" aria-label="Details">
       <div className="mw-panel__bar">
+        {ownTicket !== null && item.ticket !== null && <JiraTypeIcon type={item.ticket.type} size={16} />}
         <span className="mw-cut">{row.ref}</span>
-        {ownTicket !== null && item.ticket !== null && <Button variant="ghost" size="sm" type="button" title="Open the ticket on Jira's site" onClick={() => { if (item.ticket !== null) void window.bridge.openInAppBrowser(item.ticket.url); }}>Open in Jira</Button>}
-        <Button variant="ghost" size="sm" type="button" title="Open the whole page" onClick={() => openTarget(rowTarget(row))}><Maximize2 aria-hidden="true" />Open</Button>
+        {ownTicket !== null && item.ticket !== null ? <>
+          <Button variant="ghost" size="icon-sm" type="button" aria-label="Open the whole page" title="Open the whole page" onClick={() => openTarget(rowTarget(row))}><Maximize2 aria-hidden="true" /></Button>
+          <Button variant="ghost" size="icon-sm" type="button" aria-label="Open in Jira" title="Open in Jira" onClick={() => { if (item.ticket !== null) void window.bridge.openInAppBrowser(item.ticket.url); }}><ExternalLink aria-hidden="true" /></Button>
+        </> : <Button variant="ghost" size="sm" type="button" title="Open the whole page" onClick={() => openTarget(rowTarget(row))}><Maximize2 aria-hidden="true" />Open</Button>}
         <Button variant="ghost" size="icon-sm" type="button" aria-label="Close the details" title="Close (Esc)" onClick={onClose}><X aria-hidden="true" /></Button>
       </div>
       <div className="mw-panel__body">
         {!named && <h2>{row.title}</h2>}
         {(ownTicket !== null || shown === null) && asks}
         {!named && running}
-        {ownTicket !== null ? ownTicket({ action: doing, answering: shown === null ? answering : 0, children: work })
+        {ownTicket !== null ? ownTicket({ action: doing ?? openTask, answering: shown === null ? answering : 0, children: work })
           : issue !== null && issue.repo !== null && issue.number !== null ? <WorkIssue repo={issue.repo} number={issue.number} workspaceId={issue.workspaceId} version={item.updatedAt} viewer={viewer}
             start={row.action === 'start' && doing} links={linkLines(row, others, [])} listed={item.prs.map(each => `${each.repo}#${each.number}`)} onSent={today.reload}>{row.action !== 'start' && next}{work}</WorkIssue>
             : <>{!named && next}{work}</>}
@@ -180,9 +187,9 @@ function linkLines({ item, byPull, group }: WorkRow, others: WorkPr[], closes: n
   </>;
 }
 
-function Linked({ row, others, title }: { row: WorkRow; others: WorkPr[]; title: string }) {
+function Linked({ row, others }: { row: WorkRow; others: WorkPr[] }) {
   const lines = linkLines(row, others, []);
-  return lines !== null && <Section title={title}>{lines}</Section>;
+  return lines !== null && <Section title="Linked">{lines}</Section>;
 }
 
 function LinkLine({ mark, title, about, onOpen }: { mark: ReactNode; title: string; about: string; onOpen: () => void }) {

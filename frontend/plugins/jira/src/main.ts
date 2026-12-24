@@ -13,7 +13,7 @@
  */
 
 import type { IpcMain } from 'electron';
-import type { JiraLocation, JiraQuery, JiraTokenRequest } from './contracts';
+import type { JiraLocation, JiraPlace, JiraQuery, JiraTokenRequest } from './contracts';
 
 export type JiraMainHost = {
   ipc: Pick<IpcMain, 'handle'>;
@@ -33,23 +33,20 @@ export function registerJiraIpc({ ipc, backend }: JiraMainHost): void {
   ipc.handle('jira:token:replace', (_event, id: string, request: JiraTokenRequest) => backend(`/api/jira/connections/${encodeURIComponent(id)}/token`, jsonInit('PUT', request)));
   ipc.handle('jira:connection:refresh', (_event, id: string) => backend(`/api/jira/connections/${encodeURIComponent(id)}/refresh`, { method: 'POST' }));
   ipc.handle('jira:disconnect', (_event, id: string) => backend(`/api/jira/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }));
-  ipc.handle('jira:boards', (_event, connectionId: string, cloudId: string, refresh: boolean) =>
-    backend(`${jiraSitePath(connectionId, cloudId)}/boards${refresh ? '/refresh' : ''}`, { method: refresh ? 'POST' : 'GET' }));
-  ipc.handle('jira:sprints', (_event, connectionId: string, cloudId: string, boardId: number | null, refresh: boolean) =>
-    backend(`${jiraSitePath(connectionId, cloudId)}/sprints${refresh ? '/refresh' : ''}${boardId === null ? '' : `?boardId=${encodeURIComponent(String(boardId))}`}`, { method: refresh ? 'POST' : 'GET' }));
-  ipc.handle('jira:issues', (_event, query: JiraQuery, refresh: boolean) => {
-    const params = new URLSearchParams({ mine: String(query.mine) });
-    if (query.boardId !== null) params.set('boardId', String(query.boardId));
-    if (query.sprintId !== null) params.set('sprintId', String(query.sprintId));
-    if (query.coassigned) params.set('coassigned', 'true');
-    if (query.completed) params.set('completed', 'true');
-    if (query.nextPageToken !== undefined) params.set('nextPageToken', query.nextPageToken);
-    return backend(`${jiraSitePath(query.connectionId, query.cloudId)}/issues${refresh ? '/refresh' : ''}?${params}`, {
-      method: refresh ? 'POST' : 'GET',
+  const jiraPath = (place: JiraPlace) => jiraSitePath(place.connectionId, place.cloudId);
+  ipc.handle('jira:boards:find', (_event, place: JiraPlace, words: string) => backend(`${jiraPath(place)}/boards?${new URLSearchParams({ name: words })}`));
+  ipc.handle('jira:people:find', (_event, place: JiraPlace, words: string) => backend(`${jiraPath(place)}/people?${new URLSearchParams({ name: words })}`));
+  ipc.handle('jira:sprints', (_event, place: JiraPlace, boardId: number | null, refresh: boolean) =>
+    backend(`${jiraPath(place)}/sprints${refresh ? '/refresh' : ''}${boardId === null ? '' : `?boardId=${encodeURIComponent(String(boardId))}`}`, { method: refresh ? 'POST' : 'GET' }));
+  ipc.handle('jira:issues', (_event, place: JiraPlace, query: JiraQuery, refresh: boolean, nextPageToken: string | undefined) =>
+    backend(`${jiraPath(place)}/issues${refresh ? '/refresh' : ''}`, {
+      ...jsonInit('POST', { query, nextPageToken: nextPageToken ?? null }),
       // A page can read custom fields, tickets, and descriptions, with OAuth token refreshes.
       ...(refresh ? { signal: AbortSignal.timeout(3 * 60_000) } : {}),
-    });
-  });
+    }));
+  ipc.handle('jira:news', (_event, place: JiraPlace, issueIds: string[], refresh: boolean) =>
+    backend(`${jiraPath(place)}/news${refresh ? '?refresh=true' : ''}`, { ...jsonInit('POST', { issueIds }), ...(refresh ? { signal: AbortSignal.timeout(3 * 60_000) } : {}) }));
+  ipc.handle('jira:looks', (_event, place: JiraPlace, issueIds: string[]) => backend(`${jiraPath(place)}/looks`, jsonInit('POST', { issueIds })));
   ipc.handle('jira:workspace:issues', (_event, workspaceId: string, refresh: boolean) =>
     backend(`/api/jira/workspaces/${encodeURIComponent(workspaceId)}/issues${refresh ? '/refresh' : ''}`, {
       method: refresh ? 'POST' : 'GET', ...(refresh ? { signal: AbortSignal.timeout(3 * 60_000) } : {}),
@@ -64,8 +61,8 @@ export function registerJiraIpc({ ipc, backend }: JiraMainHost): void {
     backend(jiraIssuePath(location), jsonInit('PATCH', { fields, expectedUpdatedAt })));
   ipc.handle('jira:issue:transition', (_event, location: JiraLocation, transitionId: string, fields: Record<string, unknown>, expectedUpdatedAt: string) =>
     backend(`${jiraIssuePath(location)}/transitions`, jsonInit('POST', { transitionId, fields, expectedUpdatedAt })));
-  ipc.handle('jira:issue:sprint', (_event, location: JiraLocation, sprintId: number | null, boardId: number, expectedUpdatedAt: string) =>
-    backend(`${jiraIssuePath(location)}/sprint`, jsonInit('POST', { sprintId, boardId, expectedUpdatedAt })));
+  ipc.handle('jira:issue:sprint', (_event, location: JiraLocation, sprintId: number | null, expectedUpdatedAt: string) =>
+    backend(`${jiraIssuePath(location)}/sprint`, jsonInit('POST', { sprintId, expectedUpdatedAt })));
   ipc.handle('jira:issue:comment', (_event, location: JiraLocation, body: string, operationId: string, parentId: string | undefined, mentions: Record<string, string>) =>
     backend(`${jiraIssuePath(location)}/comments`, jsonInit('POST', { body, mentions, operationId, parentId: parentId ?? null })));
   ipc.handle('jira:comment:edit', (_event, location: JiraLocation, commentId: string, body: string, expectedUpdated: string, mentions: Record<string, string>) =>

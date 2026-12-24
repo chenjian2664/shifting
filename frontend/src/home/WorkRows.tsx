@@ -26,7 +26,7 @@ const GROUP_MARKS: Record<WorkGroup, [LucideIcon, string]> = {
   nopr: [CircleDashed, 'quiet'], merged: [GitMerge, 'merged'], closed: [GitPullRequestClosed, 'closed'],
 };
 
-/** A group as a tab names it: tickets end in Done, whichever way their pull requests did. */
+/** A group with its mark. */
 export type GroupView = { id: WorkGroup; name: string; mark: ReactNode };
 
 export function Mark({ icon: Icon, tone, label }: { icon: LucideIcon; tone: string; label?: string }) {
@@ -35,8 +35,6 @@ export function Mark({ icon: Icon, tone, label }: { icon: LucideIcon; tone: stri
 }
 
 export const GROUPS: GroupView[] = WORK_GROUPS.map(({ id, name }) => ({ id, name, mark: <Mark icon={GROUP_MARKS[id][0]} tone={GROUP_MARKS[id][1]} /> }));
-export const TICKET_GROUPS: GroupView[] = GROUPS.filter(group => group.id !== 'closed')
-  .map(group => group.id === 'merged' ? { ...group, name: 'Done', mark: <Mark icon={CircleCheck} tone="merged" /> } : group);
 
 export function PullMark({ state }: { state: WorkPr['state'] }) {
   if (state === 'merged') return <Mark icon={GitMerge} tone="merged" label="Merged pull request" />;
@@ -72,12 +70,6 @@ type RowProps = {
   selected: string | null;
   onSelect: (row: WorkRow) => void;
   stepOf: (row: WorkRow) => RowStep | null;
-  /** What a tab shows in the state's place, such as the ticket's own status. */
-  stateOf?: (row: WorkRow) => ReactNode;
-  /** A line under the title of a row that says nothing else there. */
-  underOf?: (row: WorkRow) => ReactNode;
-  /** What went wrong with a row outside its own step, such as a status Jira refused. */
-  errorOf?: (row: WorkRow) => string | null;
 };
 
 /** The groups of one tab. A group picked as the status shows alone; ended work is folded until it is asked for. */
@@ -142,24 +134,22 @@ function EndedRows({ rows, weeks, ...props }: RowProps & { rows: WorkRow[]; week
   </>;
 }
 
-function Row({ row, selected, onSelect, stepOf, stateOf, underOf, errorOf }: RowProps & { row: WorkRow }) {
+function Row({ row, selected, onSelect, stepOf }: RowProps & { row: WorkRow }) {
   const { note, pr, state } = row;
   const step = stepOf(row);
-  const under = note === null ? underOf?.(row) ?? null : null;
-  const error = step?.error ?? errorOf?.(row) ?? null;
+  const error = step?.error ?? null;
   const people = step === null && pr?.state === 'open' ? pr.row?.requestedReviewers ?? [] : [];
   const on = selected === row.key;
   return (
-    <div className={`mw-row${note !== null || under !== null || error !== null ? ' is-loud' : ''}${on ? ' is-on' : ''}${row.group === 'draft' || row.group === 'nopr' ? ' is-calm' : ''}`} data-row={row.key}>
+    <div className={`mw-row${note !== null || error !== null ? ' is-loud' : ''}${on ? ' is-on' : ''}${row.group === 'draft' || row.group === 'nopr' ? ' is-calm' : ''}`} data-row={row.key}>
       <button type="button" className="mw-row__hit" aria-label={`${row.title}${row.ref === '' ? '' : `, ${row.ref}`}`} aria-pressed={on} onClick={() => onSelect(row)} />
       <RowMark row={row} />
       <div className="mw-row__main">
         <div className="mw-row__title"><span className="mw-cut" title={row.title}>{row.title}</span><span className="mw-row__ref">{row.ref}</span></div>
         {error !== null ? <div className="mw-row__note is-error mw-cut" role="alert" title={error}>{error}</div>
-          : note !== null ? <div className="mw-row__note mw-cut" title={`${note.who} ${note.text}`}><span className="mw-row__who">{note.who}</span> <span className={note.live ? 'slate-shimmer' : undefined}>{note.text}</span></div>
-            : under !== null && <div className="mw-row__note">{under}</div>}
+          : note !== null && <div className="mw-row__note mw-cut" title={`${note.who} ${note.text}`}><span className="mw-row__who">{note.who}</span> <span className={note.live ? 'slate-shimmer' : undefined}>{note.text}</span></div>}
       </div>
-      {stateOf === undefined || step?.says != null ? <span className={`mw-row__state mw-cut is-${step?.says == null ? state.tone : 'neutral'}`} title={step?.says ?? state.text}>{step?.says ?? state.text}</span> : <span className="mw-row__cell">{stateOf(row)}</span>}
+      <span className={`mw-row__state mw-cut is-${step?.says == null ? state.tone : 'neutral'}`} title={step?.says ?? state.text}>{step?.says ?? state.text}</span>
       <span className="mw-row__end">
         {people.slice(0, 3).map(login => <span key={login} className="mw-face" title={`${login} · review pending`}><Avatar login={login} size={20} /></span>)}
         {people.length > 3 && <span className="mw-row__others">+{people.length - 3}</span>}

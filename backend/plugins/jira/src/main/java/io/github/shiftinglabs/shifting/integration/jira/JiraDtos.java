@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.integration.jira;
 
 import com.google.common.collect.ImmutableList;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.util.List;
@@ -56,10 +57,11 @@ public final class JiraDtos
         }
     }
 
-    public record Sprint(long id, String name, String state, Optional<String> startDate, Optional<String> endDate)
+    public record Sprint(long id, String name, String state, Optional<String> startDate, Optional<String> endDate, Optional<Long> boardId)
     {
         public Sprint
         {
+            boardId = boardId == null ? Optional.empty() : boardId;
             checkArgument(id > 0, "sprint id must be positive");
             checkText(name, "name");
             checkText(state, "state");
@@ -163,22 +165,58 @@ public final class JiraDtos
         }
     }
 
+    /** How a field is changed on the ticket's page. */
+    public enum Control
+    {
+        PERSON,
+        PEOPLE,
+        CHOICE,
+        CHOICES,
+        LABELS,
+        NUMBER,
+        DATE,
+        TEXT,
+        SPRINT,
+        /** Another ticket, by its key. */
+        TICKET,
+        /** Only Jira's own page can change it. */
+        JIRA
+    }
+
+    /**
+     * A field as the ticket's page shows it: what it holds and how it is changed. What a choice can be is in the ticket's editable fields.
+     *
+     * @param values what it holds, each with the id a change names it by; empty when it holds nothing
+     */
+    public record TicketField(String id, String name, Control control, List<Choice> values, boolean editable, boolean required)
+    {
+        public TicketField
+        {
+            values = ImmutableList.copyOf(values);
+        }
+    }
+
     /** An Atlassian team field and the team it names. */
     public record TeamField(String id, String name, String team) {}
 
     /** {@code hierarchyLevel} is Jira's: subtasks are -1, standard tickets 0 and epics 1. */
+    @Builder(toBuilder = true)
     public record Detail(JiraIssue issue, List<Comment> comments, List<Transition> transitions, List<Field> editableFields,
             List<Person> assignees, Optional<Instant> fetchedAt, Optional<String> error, boolean commentsTruncated,
             int hierarchyLevel, List<RelatedIssue> children, boolean childrenTruncated, List<IssueLink> links, List<RichTextField> richTextFields,
             Optional<String> project, Optional<Person> reporter, List<PeopleField> peopleFields, List<TeamField> teamFields, List<FieldValue> fieldValues,
-            List<Attachment> attachments)
+            List<Attachment> attachments, List<TicketField> fields, List<JiraChange> changes)
     {
         public Detail
         {
-            comments = ImmutableList.copyOf(comments);
-            transitions = ImmutableList.copyOf(transitions);
-            editableFields = ImmutableList.copyOf(editableFields);
-            assignees = ImmutableList.copyOf(assignees);
+            comments = comments == null ? ImmutableList.of() : ImmutableList.copyOf(comments);
+            transitions = transitions == null ? ImmutableList.of() : ImmutableList.copyOf(transitions);
+            editableFields = editableFields == null ? ImmutableList.of() : ImmutableList.copyOf(editableFields);
+            assignees = assignees == null ? ImmutableList.of() : ImmutableList.copyOf(assignees);
+            fetchedAt = fetchedAt == null ? Optional.empty() : fetchedAt;
+            error = error == null ? Optional.empty() : error;
+            project = project == null ? Optional.empty() : project;
+            reporter = reporter == null ? Optional.empty() : reporter;
             // A detail cached before children and links were read has neither until its next refresh.
             children = children == null ? ImmutableList.of() : ImmutableList.copyOf(children);
             links = links == null ? ImmutableList.of() : ImmutableList.copyOf(links);
@@ -187,14 +225,27 @@ public final class JiraDtos
             teamFields = teamFields == null ? ImmutableList.of() : ImmutableList.copyOf(teamFields);
             fieldValues = fieldValues == null ? ImmutableList.of() : ImmutableList.copyOf(fieldValues);
             attachments = attachments == null ? ImmutableList.of() : ImmutableList.copyOf(attachments);
+            fields = fields == null ? ImmutableList.of() : ImmutableList.copyOf(fields);
+            changes = changes == null ? ImmutableList.of() : ImmutableList.copyOf(changes);
         }
     }
 
-    public record IssuePage(List<JiraIssue> issues, Optional<Instant> fetchedAt, Optional<String> error, Optional<String> nextPageToken)
+    /**
+     * @param sprints the active sprints these tickets are in
+     * @param teams the Atlassian teams they name
+     */
+    public record IssuePage(List<JiraIssue> issues, Optional<Instant> fetchedAt, Optional<String> error, Optional<String> nextPageToken, List<Sprint> sprints, List<Choice> teams)
     {
         public IssuePage
         {
             issues = ImmutableList.copyOf(issues);
+            sprints = sprints == null ? ImmutableList.of() : ImmutableList.copyOf(sprints);
+            teams = teams == null ? ImmutableList.of() : ImmutableList.copyOf(teams);
+        }
+
+        public IssuePage(List<JiraIssue> issues, Optional<Instant> fetchedAt, Optional<String> error, Optional<String> nextPageToken)
+        {
+            this(issues, fetchedAt, error, nextPageToken, ImmutableList.of(), ImmutableList.of());
         }
     }
 }

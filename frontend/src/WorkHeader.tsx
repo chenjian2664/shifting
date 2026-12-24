@@ -30,7 +30,7 @@ export type DetailsToggle = {
 };
 
 /** A choice of the header's one menu, under the heading of what it is about. */
-export type WorkChoice = MoreChoice & { section: 'Pull request' | 'Issue' | 'Task'; title?: string };
+export type WorkChoice = MoreChoice & { section: 'Pull request' | 'Issue' | 'Ticket' | 'Task'; title?: string };
 
 /**
  * The header over a pull request or an issue, which stays put while the page scrolls. On a page of its own it names the work, and the title

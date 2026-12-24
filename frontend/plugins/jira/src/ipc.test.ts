@@ -14,7 +14,7 @@
 
 import type { IpcMainInvokeEvent } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
-import type { JiraLocation } from './contracts';
+import type { JiraLocation, JiraQuery } from './contracts';
 import { registerJiraIpc, type JiraMainHost } from './main';
 import { createJiraBridge } from './preload';
 
@@ -34,7 +34,9 @@ function connect() {
 }
 
 const location: JiraLocation = { connectionId: 'account / one', cloudId: 'site?two', issueId: 'issue#3' };
-const issuePath = '/api/jira/connections/account%20%2F%20one/sites/site%3Ftwo/issues/issue%233';
+const place = { connectionId: location.connectionId, cloudId: location.cloudId };
+const sitePath = '/api/jira/connections/account%20%2F%20one/sites/site%3Ftwo';
+const issuePath = `${sitePath}/issues/issue%233`;
 
 describe('Jira desktop boundary', () => {
   it('keeps encoded identity and cache/automatic refresh semantics through preload and main', async () => {
@@ -43,13 +45,24 @@ describe('Jira desktop boundary', () => {
     expect(requests).toHaveBeenLastCalledWith(issuePath, { method: 'GET' });
     await bridge.getJiraIssue(location, true, true);
     expect(requests).toHaveBeenLastCalledWith(`${issuePath}/refresh?automatic=true`, { method: 'POST' });
-    await bridge.listJiraIssues({ ...location, boardId: 7, sprintId: null, mine: false, coassigned: true, completed: true, nextPageToken: 'a+b / c' }, true);
+    const query: JiraQuery = { boardId: 7, sprintIds: [8, 9], sprints: 'ACTIVE', mine: false, people: ['712020:dana'], team: null, completed: true };
+    await bridge.listJiraIssues(place, query, true, 'a+b / c');
     const [path, init] = requests.mock.calls[requests.mock.calls.length - 1];
-    const query = new URL(path, 'http://localhost').searchParams;
-    expect(path.split('?')[0]).toBe('/api/jira/connections/account%20%2F%20one/sites/site%3Ftwo/issues/refresh');
-    expect(Object.fromEntries(query)).toEqual({ boardId: '7', mine: 'false', coassigned: 'true', completed: 'true', nextPageToken: 'a+b / c' });
-    expect(init?.method).toBe('POST');
-    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    expect(path).toBe(`${sitePath}/issues/refresh`);
+    expect(init).toMatchObject({ method: 'POST', body: JSON.stringify({ query, nextPageToken: 'a+b / c' }), signal: expect.any(AbortSignal) });
+    await bridge.listJiraIssues(place, query);
+    expect(requests).toHaveBeenLastCalledWith(`${sitePath}/issues`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, nextPageToken: null }) });
+  });
+
+  it('reads news from what is saved unless asked to refresh, and marks tickets as seen', async () => {
+    const { bridge, requests } = connect();
+    const body = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ issueIds: ['1', '2'] }) };
+    await bridge.readJiraNews(place, ['1', '2']);
+    expect(requests).toHaveBeenLastCalledWith(`${sitePath}/news`, body);
+    await bridge.readJiraNews(place, ['1', '2'], true);
+    expect(requests).toHaveBeenLastCalledWith(`${sitePath}/news?refresh=true`, { ...body, signal: expect.any(AbortSignal) });
+    await bridge.markJiraSeen(place, ['1', '2']);
+    expect(requests).toHaveBeenLastCalledWith(`${sitePath}/looks`, body);
   });
 
   it('preserves stale-write and retry identity across comment and transition requests', async () => {
@@ -79,21 +92,15 @@ describe('Jira desktop boundary', () => {
     expect(requests).toHaveBeenLastCalledWith('/api/jira/workspaces/workspace%20%2F%20one/issues/refresh', { method: 'POST', signal: expect.any(AbortSignal) });
   });
 
-  it('omits unset board and sprint filters independently', async () => {
+  it('finds sprints, boards, people and tickets on the chosen site', async () => {
     const { bridge, requests } = connect();
-    for (const boardId of [null, 7]) {
-      for (const sprintId of [null, 11]) {
-        await bridge.listJiraIssues({ ...location, boardId, sprintId, mine: true });
-        const [path] = requests.mock.calls[requests.mock.calls.length - 1];
-        expect(Object.fromEntries(new URL(path, 'http://localhost').searchParams)).toEqual({
-          mine: 'true', ...(boardId === null ? {} : { boardId: '7' }), ...(sprintId === null ? {} : { sprintId: '11' }),
-        });
-      }
-    }
-    const sitePath = '/api/jira/connections/account%20%2F%20one/sites/site%3Ftwo';
-    await bridge.listJiraSprints(location.connectionId, location.cloudId, null);
+    await bridge.findJiraBoards(place, 'pro & co');
+    expect(requests).toHaveBeenLastCalledWith(`${sitePath}/boards?name=pro+%26+co`, undefined);
+    await bridge.findJiraPeople(place, 'dana');
+    expect(requests).toHaveBeenLastCalledWith(`${sitePath}/people?name=dana`, undefined);
+    await bridge.listJiraSprints(place, null);
     expect(requests).toHaveBeenLastCalledWith(`${sitePath}/sprints`, { method: 'GET' });
-    await bridge.listJiraSprints(location.connectionId, location.cloudId, 7, true);
+    await bridge.listJiraSprints(place, 7, true);
     expect(requests).toHaveBeenLastCalledWith(`${sitePath}/sprints/refresh?boardId=7`, { method: 'POST' });
     await bridge.refreshJiraIssueByKey(location.connectionId, location.cloudId, 'ENG-999');
     expect(requests).toHaveBeenLastCalledWith(`${sitePath}/keys/ENG-999/refresh`, { method: 'POST' });

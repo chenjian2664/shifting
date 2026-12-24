@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.jira;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
 import io.github.shiftinglabs.shifting.integration.jira.JiraActivity;
@@ -21,6 +22,8 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraActivityReader;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
+import io.github.shiftinglabs.shifting.integration.jira.JiraNews;
+import io.github.shiftinglabs.shifting.integration.jira.JiraQuery;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -53,12 +56,14 @@ public class JiraController
     private final JiraConnections connections;
     private final JiraService jira;
     private final JiraActivityReader activity;
+    private final JiraNews news;
 
-    public JiraController(JiraConnections connections, JiraService jira, JiraActivityReader activity)
+    public JiraController(JiraConnections connections, JiraService jira, JiraActivityReader activity, JiraNews news)
     {
         this.connections = requireNonNull(connections, "connections is null");
         this.jira = requireNonNull(jira, "jira is null");
         this.activity = requireNonNull(activity, "activity is null");
+        this.news = requireNonNull(news, "news is null");
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -118,15 +123,15 @@ public class JiraController
     }
 
     @GetMapping(SITE + "/boards")
-    public List<JiraDtos.Board> boards(@PathVariable String connectionId, @PathVariable String cloudId)
+    public List<JiraDtos.Board> findBoards(@PathVariable String connectionId, @PathVariable String cloudId, @RequestParam String name)
     {
-        return jira.boards(connectionId, cloudId, false);
+        return jira.findBoards(connectionId, cloudId, name);
     }
 
-    @PostMapping(SITE + "/boards/refresh")
-    public List<JiraDtos.Board> refreshBoards(@PathVariable String connectionId, @PathVariable String cloudId)
+    @GetMapping(SITE + "/people")
+    public List<JiraDtos.Person> findPeople(@PathVariable String connectionId, @PathVariable String cloudId, @RequestParam String name)
     {
-        return jira.boards(connectionId, cloudId, true);
+        return jira.findPeople(connectionId, cloudId, name);
     }
 
     @GetMapping(SITE + "/sprints")
@@ -141,12 +146,25 @@ public class JiraController
         return jira.sprints(connectionId, cloudId, boardId, true);
     }
 
-    @GetMapping(SITE + "/issues")
-    public JiraDtos.IssuePage issues(@PathVariable String connectionId, @PathVariable String cloudId, @RequestParam Optional<Long> boardId,
-            @RequestParam Optional<Long> sprintId, @RequestParam(defaultValue = "true") boolean mine, @RequestParam(defaultValue = "false") boolean coassigned,
-            @RequestParam(defaultValue = "false") boolean completed)
+    /** The tickets last read for this list. A list of people can be long, so what to list comes in the body. */
+    @PostMapping(SITE + "/issues")
+    public JiraDtos.IssuePage issues(@PathVariable String connectionId, @PathVariable String cloudId, @RequestBody Tickets request)
     {
-        return jira.issues(connectionId, cloudId, boardId, sprintId, mine, coassigned, completed, false, Optional.empty());
+        return jira.issues(connectionId, cloudId, request.query(), false, Optional.empty());
+    }
+
+    /** What changed on these tickets, from what is saved or, asked to refresh, from Jira. */
+    @PostMapping(SITE + "/news")
+    public List<JiraNews.TicketNews> news(@PathVariable String connectionId, @PathVariable String cloudId, @RequestParam(defaultValue = "false") boolean refresh,
+            @RequestBody Listed request)
+    {
+        return news.news(connectionId, cloudId, request.issueIds(), refresh);
+    }
+
+    @PostMapping(SITE + "/looks")
+    public List<JiraNews.TicketNews> looked(@PathVariable String connectionId, @PathVariable String cloudId, @RequestBody Listed request)
+    {
+        return news.looked(connectionId, cloudId, request.issueIds());
     }
 
     @GetMapping("/workspaces/{workspaceId}/issues")
@@ -162,12 +180,9 @@ public class JiraController
     }
 
     @PostMapping(SITE + "/issues/refresh")
-    public JiraDtos.IssuePage refreshIssues(@PathVariable String connectionId, @PathVariable String cloudId, @RequestParam Optional<Long> boardId,
-            @RequestParam Optional<Long> sprintId, @RequestParam(defaultValue = "true") boolean mine, @RequestParam(defaultValue = "false") boolean coassigned,
-            @RequestParam(defaultValue = "false") boolean completed,
-            @RequestParam Optional<String> nextPageToken)
+    public JiraDtos.IssuePage refreshIssues(@PathVariable String connectionId, @PathVariable String cloudId, @RequestBody Tickets request)
     {
-        return jira.issues(connectionId, cloudId, boardId, sprintId, mine, coassigned, completed, true, nextPageToken);
+        return jira.issues(connectionId, cloudId, request.query(), true, request.nextPageToken());
     }
 
     @PostMapping(SITE + "/keys/{key}/refresh")
@@ -275,6 +290,16 @@ public class JiraController
     public record Config(boolean configured) {}
 
     public record Read(int dwellSeconds) {}
+
+    public record Tickets(JiraQuery query, Optional<String> nextPageToken) {}
+
+    public record Listed(List<String> issueIds)
+    {
+        public Listed
+        {
+            issueIds = ImmutableList.copyOf(issueIds);
+        }
+    }
 
     public record Token(String siteUrl, String email, String token)
     {

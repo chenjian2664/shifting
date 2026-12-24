@@ -42,15 +42,16 @@ export function doneMove({ transitions }: Pick<JiraIssueDetail, 'transitions'>):
   return ends.find(move => /^(done|closed|resolved)$/i.test(move.to.name)) ?? (ends.length === 1 ? ends[0] : null);
 }
 
-async function finishTicket(ticket: JiraIssue): Promise<void> {
+async function finishTicket(ticket: JiraIssue): Promise<JiraIssueDetail> {
   const at = jiraIssueLocation(ticket);
-  const detail = await window.bridge.getJiraIssue(at, true);
+  let detail = await window.bridge.getJiraIssue(at, true);
   if (detail.issue.status.category !== 'done') {
     const move = doneMove(detail);
     if (move === null) throw new Error('Jira asks for more before this ticket is done. Pick its status in the details.');
-    await window.bridge.transitionJiraIssue(at, move.id, {}, detail.issue.updatedAt);
+    detail = await window.bridge.transitionJiraIssue(at, move.id, {}, detail.issue.updatedAt);
   }
   notifyJiraChanged();
+  return detail;
 }
 
 /** The commit a merge is for, read at the click, so commits pushed while it waits are refused rather than merged unseen. */
@@ -64,7 +65,12 @@ async function shownHead(pr: WorkPr): Promise<string | null> {
  * The next step of each row. What changes something waits five seconds with Undo on its own button; a reply, an answer or why it is stuck
  * opens the row's details instead.
  */
-export function useWorkSteps({ today, onDetails }: { today: TodayAgenda; onDetails: (row: WorkRow) => void }): {
+export function useWorkSteps({ today, onDetails, onTicket }: {
+  today: TodayAgenda;
+  onDetails: (row: WorkRow) => void;
+  /** A ticket a step moved, as Jira has it now. */
+  onTicket?: (detail: JiraIssueDetail) => void;
+}): {
   stepOf: (row: WorkRow) => RowStep | null;
   /** The agent's fix for a stuck pull request while Home offers one, whichever step its row leads with; both share one wait. */
   fixOf: (row: WorkRow) => RowStep | null;
@@ -84,7 +90,7 @@ export function useWorkSteps({ today, onDetails }: { today: TodayAgenda; onDetai
     const { pr, item, action } = row;
     if (action === 'done' && item.ticket !== null) {
       const { ticket } = item;
-      return { label: 'Move to Done', title: `Move ${ticket.key} to Done in Jira`, words: words('Moving to Done', 'Moved to Done', CircleCheck), begin: () => () => finishTicket(ticket) };
+      return { label: 'Move to Done', title: `Move ${ticket.key} to Done in Jira`, words: words('Moving to Done', 'Moved to Done', CircleCheck), begin: () => async () => { onTicket?.(await finishTicket(ticket)); } };
     }
     if (pr === null) return null;
     const name = `${pr.repo} #${pr.number}`;

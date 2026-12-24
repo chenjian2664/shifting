@@ -463,8 +463,6 @@ class TestTaskJiraBridgeResolver
 
     private static JiraDtos.Detail detail(JiraDtos.Status status, JiraDtos.Transition... transitions)
     {
-        return new JiraDtos.Detail(issueAt(EPOCH, status), ImmutableList.of(), ImmutableList.copyOf(transitions), ImmutableList.of(), ImmutableList.of(), Optional.of(EPOCH),
-                Optional.empty(), false, 0, ImmutableList.of(), false, ImmutableList.of(), ImmutableList.of(), Optional.empty(), Optional.empty(),
-                ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of());
+        return JiraDtos.Detail.builder().issue(issueAt(EPOCH, status)).transitions(ImmutableList.copyOf(transitions)).fetchedAt(Optional.of(EPOCH)).build();
     }
 }

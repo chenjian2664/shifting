@@ -41,9 +41,11 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
+import io.github.shiftinglabs.shifting.integration.jira.JiraQuery;
 import io.github.shiftinglabs.shifting.integration.jira.impl.DefaultJiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.impl.JiraActivityLog;
 import io.github.shiftinglabs.shifting.integration.jira.impl.JiraCache;
+import io.github.shiftinglabs.shifting.integration.jira.impl.JiraSiteFields;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,7 +97,7 @@ class TestJiraService
     private final WorkItemService workService = mock(WorkItemService.class);
     private final ObjectProvider<WorkItemService> work = mock(ObjectProvider.class);
     private final JiraIssueContextImpl context = new JiraIssueContextImpl(new JiraCache(settings, mapper), tasks, workspaces, workItems, recent);
-    private final JiraClient client = new JiraIntegrationConfiguration().jiraClient(remote, cache, new JiraActivityLog(cache), context);
+    private final JiraClient client = new JiraIntegrationConfiguration().jiraClient(remote, cache, new JiraActivityLog(cache), context, new JiraSiteFields(remote));
     private final JiraService jira = new JiraService(client, context, tasks, workspaces, settingsProvider, workItems, work, cache, remote);
     private final Map<String, String> saved = new ConcurrentHashMap<>();
 
@@ -299,7 +301,8 @@ class TestJiraService
         assertThat(jira.refreshIssue("connection", "cloud", "1001").workspace()).contains(new JiraDtos.WorkspaceLink("workspace", "Shifting"));
         JiraCache reopenedCache = new JiraCache(settings, mapper);
         JiraIssueContextImpl reopenedContext = new JiraIssueContextImpl(new JiraCache(settings, mapper), tasks, workspaces, workItems, recent);
-        try (JiraClient reopenedClient = new JiraIntegrationConfiguration().jiraClient(remote, reopenedCache, new JiraActivityLog(reopenedCache), reopenedContext)) {
+        try (JiraClient reopenedClient = new JiraIntegrationConfiguration().jiraClient(remote, reopenedCache, new JiraActivityLog(reopenedCache), reopenedContext,
+                new JiraSiteFields(remote))) {
             JiraService reopened = new JiraService(reopenedClient, reopenedContext, tasks, workspaces, settingsProvider, workItems, work, reopenedCache, remote);
             assertThat(reopened.issue("other", "cloud", "1001").workspace()).contains(new JiraDtos.WorkspaceLink("workspace", "Shifting"));
             when(workspaces.findById("workspace")).thenReturn(Optional.of(workspace("workspace", "Renamed")));
@@ -392,14 +395,13 @@ class TestJiraService
         when(remote.list()).thenReturn(ImmutableList.of(new JiraDtos.Connection("connection", "connected",
                 ImmutableList.of(new JiraDtos.Site("cloud", "Example", "https://example.atlassian.net")), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.empty(), Optional.empty(), "oauth", Optional.empty())));
-        doReturn(json("{\"values\":[],\"isLast\":true}")).when(remote)
-                .request(eq("connection"), eq("cloud"), startsWith("/rest/agile/"), eq("GET"), any());
+        doReturn(json("[]")).when(remote).request("connection", "cloud", "/rest/api/3/field", "GET", Optional.empty());
         doReturn(json("{\"issues\":[" + ticket() + "],\"isLast\":true}")).when(remote)
-                .request(eq("connection"), eq("cloud"), startsWith("/rest/software/"), eq("GET"), any());
+                .request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/search/jql"), eq("GET"), any());
         jira.poll();
-        assertThat(jira.issues("connection", "cloud", Optional.of(82L), Optional.of(9L), true, false, false, false, Optional.empty()).issues())
+        assertThat(jira.issues("connection", "cloud", JiraQuery.ALL_MINE, false, Optional.empty()).issues())
                 .extracting(JiraIssue::id).containsExactly("1001");
-        verify(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/software/"), eq("GET"), any());
+        verify(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/search/jql"), eq("GET"), any());
     }
 
     @Test
@@ -528,9 +530,7 @@ class TestJiraService
                 new JiraDtos.Status("1", "To do", "new"), Optional.empty(), ImmutableList.of(), Optional.empty(),
                 Optional.of(new JiraDtos.Parent("900", "ENG-1", "The epic", Optional.of("Epic"))), false, false, UPDATED, Optional.empty(), Optional.empty(),
                 ImmutableList.of(), false, Optional.empty(), Optional.empty());
-        JiraDtos.Detail detail = new JiraDtos.Detail(issue, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), Optional.empty(), Optional.empty(),
-                false, 0, ImmutableList.of(), false, ImmutableList.of(link("is blocked by", "ENG-2"), link("relates to", "ENG-1")), ImmutableList.of(), Optional.empty(),
-                Optional.empty(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of());
+        JiraDtos.Detail detail = JiraDtos.Detail.builder().issue(issue).links(ImmutableList.of(link("is blocked by", "ENG-2"), link("relates to", "ENG-1"))).build();
         when(keyed.detail("connection", "cloud", "1001", false)).thenReturn(detail);
         when(keyed.projects("connection", "cloud")).thenReturn(ImmutableSet.of("ENG"));
 
@@ -558,9 +558,7 @@ class TestJiraService
         JiraService service = new JiraService(keyed, context, tasks, workspaces, settingsProvider, workItems, work, cache, remote);
         JiraIssue issue = ticketIssue("connection");
         List<JiraDtos.IssueLink> links = IntStream.rangeClosed(1, 11).mapToObj(number -> link("blocks", "OTHER-" + number)).collect(toImmutableList());
-        when(keyed.detail("connection", "cloud", "1001", false)).thenReturn(new JiraDtos.Detail(issue, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
-                ImmutableList.of(), Optional.empty(), Optional.empty(), false, 0, ImmutableList.of(), false, links, ImmutableList.of(), Optional.empty(), Optional.empty(),
-                ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of()));
+        when(keyed.detail("connection", "cloud", "1001", false)).thenReturn(JiraDtos.Detail.builder().issue(issue).links(links).build());
 
         assertThat(service.linkedTickets(issue, links)).hasSize(11).endsWith(new JiraService.LinkedTicket("OTHER-11", "blocks"));
         assertThat(service.linkedTickets("connection", "cloud", "1001")).hasSize(10).endsWith(new JiraService.LinkedTicket("OTHER-10", "blocks"));

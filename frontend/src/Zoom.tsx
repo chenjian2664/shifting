@@ -75,6 +75,8 @@ export function useZoom(onClose: () => void, open = true): ZoomControls & { card
       if (event.defaultPrevented || event.key !== 'Escape') return;
       // An editor or a terminal answers Escape itself.
       if (event.target instanceof Element && event.target.closest('.cm-editor, .xterm') !== null) return;
+      // A dialog over the card closes itself, and its key still arrives here.
+      if (document.querySelector('dialog:modal') !== null) return;
       event.preventDefault();
       close();
     };

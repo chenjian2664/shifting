@@ -11,127 +11,48 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
 import { Button } from '@shifting/ui/slate';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ExternalLink, RefreshCw, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { TriangleAlert } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import CopyLinkButton from '@shifting/ui/CopyLinkButton';
-import { anyJiraConnected, jiraAccountLabel, jiraIssueLocation, jiraSiteDomain, notifyJiraChanged, type JiraConnection, type JiraIssue, type JiraIssueDetail, type JiraStatus } from '../contracts';
+import { anyJiraConnected, notifyJiraChanged, type JiraConnection, type JiraIssue } from '../contracts';
+import { JiraActivity } from './JiraActivity';
+import { JiraFields } from './JiraFields';
+import { JiraStatusButton } from './JiraStatusButton';
 import { useJiraHost } from './host';
 import JiraIcon from './JiraIcon';
-import { JiraAvatar, JiraPriority, JiraStatusMenu, MenuItem, Popover, message, useJiraComments, useJiraTicket, type JiraMutate } from './JiraScreen';
+import { message } from './parts';
+import { useJiraTicket } from './ticketStore';
 import { useJiraSignIn } from './useJiraSignIn';
-import { ASSIGNMENTS, type JiraAssignment, type JiraTickets } from './useJiraTickets';
+import type { JiraTickets } from './useJiraTickets';
 import './jira.css';
 
-/** Which board and sprint the tickets come from, and whose they are. */
-export function JiraScopeBar({ tickets }: { tickets: JiraTickets }) {
-  const host = useJiraHost();
-  const [menu, setMenu] = useState<'where' | 'who' | null>(null);
-  const close = useCallback(() => setMenu(null), []);
-  const { connections, connection, site, boards, sprints, board, sprint, assignment, fetchedAt, loading } = tickets;
-  if (connection === null || site === null) return null;
-  const sites = (connections ?? []).flatMap(each => each.sites.map(value => ({ connection: each, site: value, key: `${each.id}/${value.id}` })));
-  // The picked sprint shows even when its board no longer lists it.
-  const choices = sprint === null || sprints.some(value => value.id === sprint.id) ? sprints : [sprint, ...sprints];
-  const show = (next: 'where' | 'who') => { if (next === 'where') tickets.wantSprints(); setMenu(now => now === next ? null : next); };
-  return <div className="jira-from">
-    <div className="jira-anchor">
-      <button type="button" className="jira-chip-button" aria-label="Choose the board and sprint" aria-haspopup="dialog" aria-expanded={menu === 'where'} onClick={() => show('where')}>
-        <span className="jira-chip-button__value">{[board?.name ?? 'All boards', ...sprint === null ? [] : [sprint.name]].join(', ')}</span><ChevronDown size={14} aria-hidden="true" /></button>
-      {menu === 'where' && <Popover label="Where tickets come from" className="jira-from__menu" onClose={close}>
-        {sites.length > 1 && <label>Site<select value={`${connection.id}/${site.id}`} onChange={event => { const next = sites.find(value => value.key === event.target.value); if (next !== undefined) tickets.chooseSite(next.connection.id, next.site.id); }}>
-          {sites.map(value => <option key={value.key} value={value.key}>{jiraSiteDomain(value.site)} · {jiraAccountLabel(value.connection)}</option>)}</select></label>}
-        <label>Board<select value={board?.id ?? ''} onChange={event => tickets.filter({ boardId: event.target.value === '' ? null : Number(event.target.value) })}>
-          <option value="">All boards</option>{boards.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}</select></label>
-        <label>Sprint<select value={sprint?.id ?? ''} onChange={event => tickets.filter({ sprint: choices.find(value => String(value.id) === event.target.value) ?? null })}>
-          <option value="">All sprints</option>{choices.map(value => <option key={value.id} value={value.id}>{value.name}{value.state === 'active' ? '' : ` (${value.state})`}</option>)}</select></label>
-        {tickets.error !== null && <p className="jira-beside__error" role="alert">{tickets.error}</p>}
-        <footer className="jira-from__foot"><span className="jira-muted">{loading ? 'Updating…' : fetchedAt === null ? '' : `Updated ${relativeTime(fetchedAt)}`}</span>
-          <Button variant="ghost" size="icon-sm" type="button" aria-label="Refresh tickets" title="Refresh tickets" disabled={loading} onClick={() => { void tickets.reload(); }}><RefreshCw aria-hidden="true" /></Button>
-          {board !== null && <Button variant="ghost" size="icon-sm" type="button" aria-label="Open the board in Jira" title="Open the board in Jira" onClick={() => { void host.openInAppBrowser(`${site.url.replace(/\/$/, '')}/secure/RapidBoard.jspa?rapidView=${board.id}`); }}><ExternalLink aria-hidden="true" /></Button>}
-          <a href={host.settingsUrl}>Manage accounts</a></footer>
-      </Popover>}
-    </div>
-    <div className="jira-anchor">
-      <button type="button" className="jira-chip-button" aria-label={`Whose tickets: ${ASSIGNMENTS[assignment]}`} aria-haspopup="dialog" aria-expanded={menu === 'who'} onClick={() => show('who')}><span className="jira-chip-button__value">{ASSIGNMENTS[assignment]}</span><ChevronDown size={14} aria-hidden="true" /></button>
-      {menu === 'who' && <Popover label="Whose tickets" className="jira-from__who" onClose={close}>
-        {(Object.keys(ASSIGNMENTS) as JiraAssignment[]).map(value => <MenuItem key={value} selected={assignment === value} onPick={() => { close(); tickets.filter({ assignment: value }); }}>{ASSIGNMENTS[value]}</MenuItem>)}
-      </Popover>}
-    </div>
-  </div>;
-}
-
-/** A listed ticket's status, which moves it from the list. A move Jira refuses goes back, and says why. */
-export function JiraTicketStatus({ issue, disabled, onChanged, onRefused }: { issue: JiraIssue; disabled: boolean; onChanged: (detail: JiraIssueDetail) => void; onRefused: (reason: string | null) => void }) {
-  const host = useJiraHost();
-  const [open, setOpen] = useState(false);
-  const [detail, setDetail] = useState<JiraIssueDetail | null>(null);
-  const [next, setNext] = useState<JiraStatus | null>(null);
-  const location = jiraIssueLocation(issue);
-  const show = (wanted: boolean) => {
-    setOpen(wanted);
-    if (!wanted) return;
-    setDetail(null);
-    // Jira names the moves it allows right now; a saved ticket's may be gone.
-    void host.bridge.getJiraIssue(location, true).then(setDetail, (cause: unknown) => { setOpen(false); onRefused(message(cause)); });
-  };
-  return <JiraStatusMenu issue={next === null ? issue : { ...issue, status: next }} detail={detail} open={open} busy={next !== null} disabled={disabled} onOpen={show}
-    onMove={(transition, fields, version) => {
-      setNext(transition.to);
-      onRefused(null);
-      void host.bridge.transitionJiraIssue(location, transition.id, fields, version).then(onChanged, (cause: unknown) => onRefused(`Jira said no: ${message(cause)}`)).finally(() => setNext(null));
-    }} />;
-}
-
 /**
- * A ticket beside the list: its status, what it says, its work, its fields and its comments. Everything else about it opens whole.
+ * A ticket beside the list: what the list knows shows at once, and the rest joins it when Jira answers.
  *
- * @param tickets the scope it was picked from, which lets it move between the board's sprints; null where no board is chosen
- * @param answering changes with each Reply clicked in its row, which puts the caret in the comment box
+ * @param action its next step and task, beside the status
+ * @param answering changes each time the viewer asked to reply, which puts the caret in the comment box
+ * @param children its pull requests
  */
-export function JiraTicketPanel({ issue, tickets, action, answering, children, onChanged }: {
-  issue: JiraIssue; tickets: JiraTickets | null; action: ReactNode; answering: number; children: ReactNode; onChanged: (detail: JiraIssueDetail, refresh?: boolean) => void;
-}) {
-  const host = useJiraHost();
-  const { Markdown: MarkdownBody } = host;
-  const location = useMemo(() => ({ connectionId: issue.connectionId, cloudId: issue.cloudId, issueId: issue.id }), [issue.connectionId, issue.cloudId, issue.id]);
-  const [open, setOpen] = useState(false);
-  const { detail, error, setError, busy, loading, mutate: change } = useJiraTicket(location, open, onChanged);
-  const mutate: JiraMutate = (act, success) => change(act, success);
-  const signedOut = tickets !== null && tickets.connection?.state !== 'connected';
+export function JiraTicketPanel({ issue: listed, disabled = false, action, answering, children }: { issue: JiraIssue; disabled?: boolean; action: ReactNode; answering: number; children: ReactNode }) {
+  const { Markdown } = useJiraHost();
+  const { connectionId, cloudId, id: issueId } = listed;
+  const at = useMemo(() => ({ connectionId, cloudId, issueId }), [connectionId, cloudId, issueId]);
+  const { detail, error, lookedAt, store } = useJiraTicket(at);
+  const issue = store.issue(listed);
   const box = useRef<HTMLTextAreaElement>(null);
-  const comments = useJiraComments({ detail, location, busy, disabled: signedOut, mutate, onError: setError, inputRef: box });
   const ready = detail !== null;
+  useEffect(() => { void store.look(at); }, [at, store]);
   useEffect(() => { if (answering > 0 && ready) { box.current?.focus(); box.current?.scrollIntoView({ block: 'nearest' }); } }, [answering, ready]);
-  const shown = detail?.issue ?? issue;
-  const board = tickets?.board ?? null;
-  const listed = tickets?.issues.some(each => each.id === issue.id) === true;
-  const sprints = (tickets?.sprints ?? []).filter(value => value.state !== 'closed');
-  const sprint = listed ? tickets?.sprint ?? null : null;
   return <div className="jira-beside">
-    <div className="jira-beside__bar">
-      <JiraStatusMenu className="is-boxed" issue={shown} detail={detail} open={open} busy={busy} disabled={signedOut || loading || detail === null || detail.transitions.length === 0} onOpen={setOpen}
-        onMove={(transition, fields, version) => { void mutate(() => host.bridge.transitionJiraIssue(location, transition.id, fields, version)); }} />
-      {action}
-    </div>
+    <div className="jira-beside__bar"><JiraStatusButton boxed issue={issue} disabled={disabled} />{action}</div>
     {error !== null && <p className="jira-beside__error" role="alert">{error}</p>}
-    {shown.body.trim() !== '' && <div className="jira-beside__body"><MarkdownBody body={shown.body} /></div>}
+    {issue.body.trim() !== '' && <div className="jira-beside__body"><Markdown body={issue.body} /></div>}
     {children}
-    <section className="jira-beside__part" aria-label="Fields"><div className="jira-beside__fields">
-      <span className="jira-muted">Assignee</span><span className="jira-fields__person"><JiraAvatar person={shown.assignee} />{shown.assignee?.displayName ?? 'No one'}</span>
-      {detail?.peopleFields.map(field => <Fragment key={field.id}><span className="jira-muted">{field.name}</span><span className="jira-fields__people">{field.people.map(person => <span className="jira-fields__person" key={person.accountId}><JiraAvatar person={person} />{person.displayName}</span>)}</span></Fragment>)}
-      {shown.priority !== null && <><span className="jira-muted">Priority</span><JiraPriority priority={shown.priority} detailed /></>}
-      {board !== null && detail !== null && <><span className="jira-muted">Sprint</span>
-        <select aria-label="Sprint" value={sprint?.id ?? ''} disabled={busy || signedOut} onChange={event => {
-          const to = event.target.value === 'backlog' ? null : Number(event.target.value);
-          void mutate(() => host.bridge.moveJiraIssue(location, to, board.id, shown.updatedAt));
-        }}>
-          {sprint === null && <option value="" disabled>Move to…</option>}
-          {sprint !== null && !sprints.some(value => value.id === sprint.id) && <option value={sprint.id}>{sprint.name}</option>}
-          {sprints.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}<option value="backlog">Backlog</option></select></>}
-    </div></section>
-    {detail === null ? loading && <p className="jira-muted" role="status">Loading…</p> : <div className="jira-beside__part">{comments}</div>}
+    <JiraFields at={at} issue={issue} lookedAt={lookedAt} disabled={disabled} />
+    <JiraActivity at={at} disabled={disabled} lookedAt={lookedAt} inputRef={box} />
   </div>;
 }
 

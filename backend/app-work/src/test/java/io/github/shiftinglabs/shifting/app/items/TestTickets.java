@@ -388,8 +388,6 @@ class TestTickets
 
     private static JiraDtos.Detail bare(JiraIssue issue, Optional<Instant> fetchedAt)
     {
-        return new JiraDtos.Detail(issue, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), fetchedAt, Optional.empty(), true, 0,
-                ImmutableList.of(), true, ImmutableList.of(), ImmutableList.of(), Optional.empty(), Optional.empty(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
-                ImmutableList.of());
+        return JiraDtos.Detail.builder().issue(issue).fetchedAt(fetchedAt).commentsTruncated(true).childrenTruncated(true).build();
     }
 }

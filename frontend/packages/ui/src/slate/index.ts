@@ -21,6 +21,7 @@ export * from './item';
 export * from './label-chip';
 export * from './prose';
 export * from './question';
+export * from './segmented';
 export * from './separator';
 export * from './skeleton';
 export * from './state-badge';

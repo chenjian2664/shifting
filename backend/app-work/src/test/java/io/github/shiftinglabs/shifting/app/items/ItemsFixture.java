@@ -474,9 +474,8 @@ class ItemsFixture
 
         Ticket save()
         {
-            JiraDtos.Detail detail = new JiraDtos.Detail(issue, comments, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
-                    Optional.of(NOW.minus(Duration.ofHours(3))), Optional.empty(), false, 0, children, false, tied, ImmutableList.of(), Optional.empty(),
-                    Optional.empty(), ImmutableList.of(), ImmutableList.of(), fields, files);
+            JiraDtos.Detail detail = JiraDtos.Detail.builder().issue(issue).comments(comments).fetchedAt(Optional.of(NOW.minus(Duration.ofHours(3)))).children(children)
+                    .links(tied).fieldValues(fields).attachments(files).build();
             doReturn(detail).when(jira).detail(anyString(), eq(issue.cloudId()), eq(issue.id()), anyBoolean());
             return this;
         }

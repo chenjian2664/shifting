@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.store.JiraConnectionStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraActivityReader;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
+import io.github.shiftinglabs.shifting.integration.jira.JiraNews;
 import io.github.shiftinglabs.shifting.integration.jira.impl.DefaultJiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.impl.JiraCache;
 import io.github.shiftinglabs.shifting.integration.jira.impl.JiraHttpClient;
@@ -169,7 +170,7 @@ class TestAgentRequestFilter
         when(store.ids()).thenReturn(ImmutableList.of());
         JiraHttpClient http = mock(JiraHttpClient.class);
         JiraConnections connections = new DefaultJiraConnections(store, mock(JiraCache.class), http, "");
-        MockMvc mvc = standaloneSetup(new JiraController(connections, mock(JiraService.class), mock(JiraActivityReader.class)))
+        MockMvc mvc = standaloneSetup(new JiraController(connections, mock(JiraService.class), mock(JiraActivityReader.class), mock(JiraNews.class)))
                 .addFilters(new AgentRequestFilter(properties(SESSION), MAPPER, new AgentServingGate()))
                 .build();
 

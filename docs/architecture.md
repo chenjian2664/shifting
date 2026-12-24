@@ -802,6 +802,16 @@ HTTP authentication, task authorization, agenda coordination, local work-item
 workflows, and background refresh policy. Jira operations and task admission
 share the same issue locks across this boundary.
 
+`JiraNews` answers what others changed on a list of tickets. It asks Jira for the
+history of the tickets that moved since its last answer, in one bulk call, and for
+the comments of those same tickets, and keeps 14 days of both in the Jira cache.
+Jira's API has no read marks, so the time the user last looked at a ticket is
+Shifting's own and stays on the Mac. In the renderer, one ticket store holds every
+open view of a ticket: a change shows there at once, waits its turn behind the
+ticket's earlier ones, and goes back with the reason if Jira refuses it. Each write
+carries the version the user saw. When only other fields moved meanwhile it is sent
+again over the new version; when the same field did, the user picks which value stays.
+
 The frontend is an npm workspace. `plugins/google` and `plugins/jira` expose
 separate contracts, renderer, preload, and Electron main entry points. Each
 package builds and tests against its declared dependencies;

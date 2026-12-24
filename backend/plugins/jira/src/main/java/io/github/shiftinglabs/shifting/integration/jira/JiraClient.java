@@ -28,12 +28,16 @@ public interface JiraClient
 {
     void close();
 
-    List<JiraDtos.Board> boards(String connectionId, String cloudId, boolean refresh);
+    /** The boards whose name holds these words, asked for in Jira; a site can have hundreds. */
+    List<JiraDtos.Board> findBoards(String connectionId, String cloudId, String words);
 
+    /** The people whose name or email holds these words, asked for in Jira. */
+    List<JiraDtos.Person> findPeople(String connectionId, String cloudId, String words);
+
+    /** A board's sprints, or without one those of every board the account's own active sprints are on. The newest sprint comes first. */
     List<JiraDtos.Sprint> sprints(String connectionId, String cloudId, Optional<Long> boardId, boolean refresh);
 
-    JiraDtos.IssuePage issues(String connectionId, String cloudId, Optional<Long> boardId, Optional<Long> sprintId, boolean mine, boolean coassigned, boolean completed,
-            boolean refresh, Optional<String> nextPageToken);
+    JiraDtos.IssuePage issues(String connectionId, String cloudId, JiraQuery query, boolean refresh, Optional<String> nextPageToken);
 
     JiraIssue issue(String connectionId, String cloudId, String issueId);
 

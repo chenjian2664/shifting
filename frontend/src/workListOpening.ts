@@ -17,8 +17,8 @@ import { workspaceAgentTaskRoute, workspaceCherryPickRoute, workspaceLocationFro
 /** How a work-list row opens what it names: as the page beside the list, or as a card over the page. */
 export type WorkListOpening = 'page' | 'card';
 
-/** What can open as the page beside the work list; Jira tickets keep their card. */
-export type PageTarget = Exclude<ZoomedReference, { kind: 'jira' }>;
+/** What can open as the page beside the work list. */
+export type PageTarget = ZoomedReference;
 
 /** App's one listener shows the target as the page, as ZOOM_REFERENCE's shows a card. */
 export const OPEN_AS_PAGE = 'shifting:open-as-page';
@@ -52,7 +52,7 @@ export function taskPageRoute(target: ZoomedReference): string | null {
 export function openFromWorkList(target: ZoomedReference): void {
   const route = taskPageRoute(target);
   if (route !== null && 'workspaceId' in target && workspaceLocationFromRoute(window.location.hash)?.workspaceId === target.workspaceId) window.location.hash = route;
-  else if (readWorkListOpening() === 'page' && target.kind !== 'jira') window.dispatchEvent(new CustomEvent<PageTarget>(OPEN_AS_PAGE, { detail: target }));
+  else if (readWorkListOpening() === 'page') window.dispatchEvent(new CustomEvent<PageTarget>(OPEN_AS_PAGE, { detail: target }));
   else zoomReference(target);
 }
 

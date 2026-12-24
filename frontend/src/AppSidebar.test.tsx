@@ -276,7 +276,7 @@ describe('global pinned items', () => {
     expect(markup).toContain('<p class="slate-wnav-empty">No work yet.</p>');
   });
 
-  it('opens a pin as the page beside the list unless Card is chosen, and a ticket always as a card', () => {
+  it('opens a pin as the page beside the list unless Card is chosen', () => {
     const { dispatchEvent, values } = storage();
     const issue: PinnedItem = { key: 'owner/repository#5', title: 'Connector issue', target: { kind: 'issue', repo: 'owner/repository', number: 5, workspaceId: 'ws-2' } };
     const jira: PinnedItem = { key: 'jira:cloud:6', title: 'Connector ticket', target: { kind: 'jira', connectionId: 'connection', cloudId: 'cloud', issueId: '6' } };
@@ -291,7 +291,7 @@ describe('global pinned items', () => {
         if (restored === undefined) throw new Error('Pin was not restored');
         openPinned(restored);
         const event = dispatchEvent.mock.calls.at(-1)?.[0] as CustomEvent;
-        expect(event.type).toBe(opening === 'page' && item !== jira ? OPEN_AS_PAGE : ZOOM_REFERENCE);
+        expect(event.type).toBe(opening === 'page' ? OPEN_AS_PAGE : ZOOM_REFERENCE);
         expect(event.detail).toEqual(item.target.kind === 'jira' ? { ...item.target, start: false } : item.target);
         expect(window.location.hash).toBe('#/');
       }

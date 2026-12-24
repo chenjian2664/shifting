@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssueContext;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssueLocks;
+import io.github.shiftinglabs.shifting.integration.jira.JiraQuery;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -36,7 +37,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,12 +54,14 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Throwables.throwIfUnchecked;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.integration.jira.JiraIdentifiers.segment;
 import static io.github.shiftinglabs.shifting.integration.jira.impl.JiraMapping.nodes;
 import static java.util.Objects.requireNonNull;
@@ -72,25 +74,29 @@ public class DefaultJiraClient
     private static final String BOARD_FIELDS = "summary,issuetype,status,assignee,labels,priority,parent,subtasks,updated,duedate,resolutiondate,statuscategorychangedate";
     private static final String FIELDS = BOARD_FIELDS + ",description,issuelinks";
     private static final Map<String, Object> DETAIL_FIELDS = ImmutableMap.of("fields", "*all,-comment,-worklog", "expand", "names,schema");
+    private static final Map<String, Object> PAGE_FIELDS = ImmutableMap.of("fields", "*all,-comment,-worklog", "expand", "names,schema,changelog");
     private static final String KEY = "[A-Z][A-Z0-9_]*-[1-9][0-9]*";
     private static final Pattern ISSUE_CACHE_KEY = Pattern.compile("[A-Za-z0-9_-]+\\.([A-Za-z0-9_-]+)\\.issue\\.([A-Za-z0-9_-]+)");
     private static final int MAX_PAGES = 20;
+    private static final String WATCHED_KEY = "watched";
     private final DefaultJiraConnections connections;
     private final JiraCache cache;
     private final JiraActivityLog activity;
     private final JiraIssueContext context;
+    private final JiraSiteFields fields;
     private final ObjectMapper responses;
     private final ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<Scope, FutureTask<JiraDtos.IssuePage>> refreshes = new ConcurrentHashMap<>();
     // Which rows hold the ticket with a key. Going through every saved ticket is slow, so it happens once and each save adds its own.
     private final Supplier<Map<String, Set<String>>> rows = Suppliers.memoize(this::savedRows);
 
-    public DefaultJiraClient(DefaultJiraConnections connections, JiraCache cache, JiraActivityLog activity, JiraIssueContext context, ObjectMapper responses)
+    public DefaultJiraClient(DefaultJiraConnections connections, JiraCache cache, JiraActivityLog activity, JiraIssueContext context, JiraSiteFields fields, ObjectMapper responses)
     {
         this.connections = requireNonNull(connections, "connections is null");
         this.cache = requireNonNull(cache, "cache is null");
         this.activity = requireNonNull(activity, "activity is null");
         this.context = requireNonNull(context, "context is null");
+        this.fields = requireNonNull(fields, "fields is null");
         this.responses = requireNonNull(responses, "responses is null").copy().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     }
 
@@ -101,40 +107,53 @@ public class DefaultJiraClient
     }
 
     @Override
-    public List<JiraDtos.Board> boards(String connectionId, String cloudId, boolean refresh)
+    public List<JiraDtos.Board> findBoards(String connectionId, String cloudId, String words)
     {
-        String key = siteKey(connectionId, cloudId) + ".boards";
-        if (refresh) {
-            List<JiraDtos.Board> boards = paged(connectionId, cloudId, "/rest/agile/1.0/board", "values", ImmutableMap.of(),
-                    item -> JiraMapping.response(item, JiraDtos.Board.class, responses));
-            cache.write(key, boards);
-        }
-        return cache.read(key, JiraDtos.Board[].class).map(ImmutableList::copyOf).orElseGet(ImmutableList::of);
+        JsonNode response = get(connectionId, cloudId, query("/rest/agile/1.0/board", ImmutableMap.of("name", searched(words), "maxResults", 20)));
+        return Page.read(response, "values", item -> JiraMapping.response(item, JiraDtos.Board.class, responses)).items();
+    }
+
+    @Override
+    public List<JiraDtos.Person> findPeople(String connectionId, String cloudId, String words)
+    {
+        return nodes(get(connectionId, cloudId, query("/rest/api/3/user/search", ImmutableMap.of("query", searched(words), "maxResults", 20)))).stream()
+                .filter(user -> user.path("active").asBoolean(true) && user.path("accountType").asText("atlassian").equals("atlassian"))
+                .map(JiraMapping::person).collect(toImmutableList());
+    }
+
+    private static String searched(String words)
+    {
+        checkArgument(words != null && !words.isBlank() && words.length() <= 200, "Search for 1–200 characters");
+        return words.strip();
     }
 
     @Override
     public List<JiraDtos.Sprint> sprints(String connectionId, String cloudId, Optional<Long> boardId, boolean refresh)
     {
-        if (boardId.isPresent()) {
-            return boardSprints(connectionId, cloudId, boardId.orElseThrow(), refresh, true);
+        checkArgument(boardId.map(id -> id > 0).orElse(true), "Invalid board id");
+        JiraQuery active = new JiraQuery(Optional.empty(), ImmutableList.of(), JiraQuery.Sprints.ACTIVE, true, ImmutableList.of(), Optional.empty(), false);
+        Set<Long> boards = boardId.map(ImmutableSet::of).orElseGet(() -> page(new Scope(connectionId, cloudId, active)).sprints().stream()
+                .flatMap(sprint -> sprint.boardId().stream()).collect(toImmutableSet()));
+        List<FutureTask<List<JiraDtos.Sprint>>> pending = boards.stream().map(id -> new FutureTask<>(() -> boardSprints(connectionId, cloudId, id, refresh)))
+                .collect(toImmutableList());
+        try {
+            pending.forEach(reads::execute);
+            return pending.stream().flatMap(read -> join(read).stream()).collect(toImmutableMap(JiraDtos.Sprint::id, sprint -> sprint, (first, _) -> first)).values().stream()
+                    .sorted(Comparator.comparing((JiraDtos.Sprint sprint) -> sprint.state().equals("active") ? 0 : sprint.state().equals("future") ? 1 : 2)
+                            .thenComparing(JiraDtos.Sprint::id, Comparator.reverseOrder()))
+                    .collect(toImmutableList());
         }
-        Map<Long, JiraDtos.Sprint> result = new LinkedHashMap<>();
-        for (JiraDtos.Board board : boards(connectionId, cloudId, refresh)) {
-            if (board.type().equals("scrum")) {
-                boardSprints(connectionId, cloudId, board.id(), refresh, true).forEach(sprint -> result.put(sprint.id(), sprint));
-            }
+        finally {
+            pending.forEach(read -> read.cancel(true));
         }
-        return ImmutableList.copyOf(result.values());
     }
 
-    private List<JiraDtos.Sprint> boardSprints(String connectionId, String cloudId, long boardId, boolean refresh, boolean includeClosed)
+    private List<JiraDtos.Sprint> boardSprints(String connectionId, String cloudId, long boardId, boolean refresh)
     {
-        checkArgument(boardId > 0, "Invalid board id");
-        String key = siteKey(connectionId, cloudId) + ".sprints." + (includeClosed ? "all." : "") + boardId;
+        String key = siteKey(connectionId, cloudId) + ".sprints." + boardId;
         if (refresh) {
             try {
-                String state = includeClosed ? "active,future,closed" : "active,future";
-                cache.write(key, paged(connectionId, cloudId, "/rest/agile/1.0/board/" + boardId + "/sprint", "values", ImmutableMap.of("state", state),
+                cache.write(key, paged(connectionId, cloudId, "/rest/agile/1.0/board/" + boardId + "/sprint", "values", ImmutableMap.of("state", "active,future,closed"),
                         item -> JiraMapping.response(item, JiraDtos.Sprint.class, responses)));
             }
             catch (ResponseStatusException failure) {
@@ -149,17 +168,13 @@ public class DefaultJiraClient
     }
 
     @Override
-    public JiraDtos.IssuePage issues(String connectionId, String cloudId, Optional<Long> boardId, Optional<Long> sprintId, boolean mine, boolean coassigned, boolean completed,
-            boolean refresh, Optional<String> nextPageToken)
+    public JiraDtos.IssuePage issues(String connectionId, String cloudId, JiraQuery query, boolean refresh, Optional<String> nextPageToken)
     {
-        Scope scope = new Scope(segment(connectionId), segment(cloudId), boardId, sprintId, mine, coassigned, completed);
-        checkArgument(boardId.map(id -> id > 0).orElse(true) && sprintId.map(id -> id > 0).orElse(true), "Invalid board or sprint id");
+        Scope scope = new Scope(segment(connectionId), segment(cloudId), query);
         checkArgument(nextPageToken.map(token -> !token.isBlank() && token.length() <= 16384).orElse(true), "Invalid page token");
         checkArgument(refresh || nextPageToken.isEmpty(), "Page tokens require a refresh");
         if (refresh) {
-            if (!completed) {
-                remember(scope);
-            }
+            watch(scope.connectionId(), scope.cloudId());
             return refreshScope(scope, nextPageToken);
         }
         return page(scope);
@@ -192,36 +207,26 @@ public class DefaultJiraClient
         }
         try {
             String siteUrl = connections.site(scope.connectionId(), scope.cloudId()).url();
-            String path = scope.boardId().map(id -> "/rest/software/1.0/board/" + id
-                    + scope.sprintId().map(sprint -> "/sprint/" + sprint).orElse("") + "/issue").orElse("/rest/api/3/search/jql");
+            JiraQuery wanted = scope.query();
+            JiraSiteFields.Fields site = fields.of(scope.connectionId(), scope.cloudId());
             Map<String, Object> params = new LinkedHashMap<>();
             params.put("maxResults", 100);
-            params.put("fields", BOARD_FIELDS);
-            String assignment = assignmentQuery(scope);
-            List<String> clauses = new ArrayList<>();
-            if (scope.completed()) {
-                clauses.add("statusCategory = Done");
-            }
-            if (!assignment.isEmpty()) {
-                clauses.add(assignment);
-            }
-            if (scope.boardId().isEmpty()) {
-                scope.sprintId().ifPresent(id -> clauses.add("sprint = " + id));
-                if (clauses.isEmpty()) {
-                    // Enhanced search requires a JQL restriction even when every visible ticket is requested.
-                    clauses.add("project IS NOT EMPTY");
-                }
-            }
-            String order = scope.completed() ? "statusCategoryChangedDate DESC, resolved DESC" : "updated DESC";
-            params.put("jql", String.join(" AND ", clauses) + " ORDER BY " + order);
+            // A board returns descriptions as wiki markup, so only a search can bring them along.
+            params.put("fields", Stream.of(Stream.of(BOARD_FIELDS), wanted.boardId().isEmpty() ? Stream.of("description") : Stream.<String>empty(),
+                            site.sprint().stream(), site.team().stream())
+                    .flatMap(each -> each).collect(joining(",")));
+            params.put("jql", jql(wanted, site));
             nextPageToken.ifPresent(token -> params.put("nextPageToken", token));
-            JsonNode response = get(scope.connectionId(), scope.cloudId(), query(path, params));
+            JsonNode response = get(scope.connectionId(), scope.cloudId(),
+                    query(wanted.boardId().map(id -> "/rest/software/1.0/board/" + id + "/issue").orElse("/rest/api/3/search/jql"), params));
             Optional<String> next = response.path("isLast").asBoolean() ? Optional.empty() : JiraMapping.text(response, "nextPageToken");
             if (next.isPresent() && next.equals(nextPageToken)) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Jira repeated a page token. Refresh tickets to start again.");
             }
             List<JsonNode> items = nodes(response.path("issues"));
-            Map<String, JsonNode> descriptions = descriptions(scope.connectionId(), scope.cloudId(), items);
+            Map<String, JsonNode> descriptions = wanted.boardId().isEmpty()
+                    ? items.stream().collect(toImmutableMap(item -> item.path("id").asText(), item -> item.path("fields").path("description"), (first, _) -> first))
+                    : descriptions(scope.connectionId(), scope.cloudId(), items);
             Map<String, JiraIssue> result = new LinkedHashMap<>();
             if (nextPageToken.isPresent()) {
                 previous.issues().forEach(issue -> result.put(issue.id(), issue));
@@ -230,49 +235,70 @@ public class DefaultJiraClient
                 JiraIssue issue = JiraMapping.issue(scope.connectionId(), scope.cloudId(), siteUrl, item,
                         descriptions.getOrDefault(item.path("id").asText(), MissingNode.getInstance()));
                 JiraIssue saved = saveIssue(issue, false, true);
-                if (!scope.completed() || "done".equals(saved.status().category())) {
+                if (!wanted.completed() || "done".equals(saved.status().category())) {
                     result.put(saved.id(), saved);
                 }
                 else {
                     result.remove(saved.id());
                 }
             }
-            JiraDtos.IssuePage page = new JiraDtos.IssuePage(ImmutableList.copyOf(result.values()), Optional.of(Instant.now()), Optional.empty(), next);
+            boolean more = nextPageToken.isPresent();
+            JiraDtos.IssuePage page = new JiraDtos.IssuePage(ImmutableList.copyOf(result.values()), Optional.of(Instant.now()), Optional.empty(), next,
+                    joined(more ? previous.sprints() : ImmutableList.of(), JiraMapping.activeSprints(items, site.sprint()), JiraDtos.Sprint::id),
+                    joined(more ? previous.teams() : ImmutableList.of(), JiraMapping.teams(items, site.team()), JiraDtos.Choice::id));
             cache.write(scope.key(), page);
             return page;
         }
         catch (ResponseStatusException failure) {
             JiraDtos.IssuePage failed = new JiraDtos.IssuePage(previous.issues(), previous.fetchedAt(),
                     Optional.of("Jira refresh failed. Showing saved tickets. " + Optional.ofNullable(failure.getReason()).orElse("Refresh to try again.")),
-                    previous.nextPageToken());
+                    previous.nextPageToken(), previous.sprints(), previous.teams());
             cache.write(scope.key(), failed);
             return failed;
         }
     }
 
-    private String assignmentQuery(Scope scope)
+    private static <T, K> List<T> joined(List<T> first, List<T> second, Function<T, K> id)
+    {
+        return Stream.concat(second.stream(), first.stream()).collect(toImmutableMap(id, value -> value, (kept, _) -> kept)).values().asList();
+    }
+
+    private static String jql(JiraQuery query, JiraSiteFields.Fields site)
     {
         List<String> clauses = new ArrayList<>();
-        if (scope.mine()) {
-            clauses.add("assignee = currentUser()");
+        if (query.completed()) {
+            clauses.add("statusCategory = Done");
         }
-        if (scope.coassigned()) {
-            // Co-assignee is a site-defined user field; numeric ids avoid ambiguous or renamed JQL field names.
-            JsonNode fields = get(scope.connectionId(), scope.cloudId(), "/rest/api/3/field");
-            List<String> coassignees = nodes(fields).stream()
-                    .filter(field -> field.path("name").asText().matches("(?i)co[\\s_-]*assignees?"))
-                    .filter(field -> field.path("schema").path("type").asText().equals("user")
-                            || (field.path("schema").path("type").asText().equals("array") && field.path("schema").path("items").asText().equals("user")))
-                    .map(field -> field.path("id").asText())
-                    .filter(id -> id.matches("customfield_[0-9]+"))
-                    .map(id -> "cf[" + id.substring("customfield_".length()) + "] = currentUser()")
-                    .collect(toImmutableList());
-            if (coassignees.isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "No accessible Co-assignee user field was found on this Jira site.");
+        List<String> whose = new ArrayList<>();
+        if (query.mine()) {
+            whose.add("assignee = currentUser()");
+            // A co-assignee is a site-defined field; numeric ids avoid ambiguous or renamed JQL field names.
+            site.coassignees().forEach(id -> whose.add("cf[" + id.substring("customfield_".length()) + "] = currentUser()"));
+        }
+        if (!query.people().isEmpty()) {
+            whose.add(query.people().stream().map(id -> '"' + id + '"').collect(joining(", ", "assignee in (", ")")));
+        }
+        query.team().ifPresent(id -> whose.add("assignee in membersOf(\"id:" + id + "\")"));
+        if (!whose.isEmpty()) {
+            clauses.add(whose.size() > 1 ? "(" + String.join(" OR ", whose) + ")" : whose.getFirst());
+        }
+        // A site without sprints has no such field to search by, so there every ticket counts.
+        if (site.sprint().isPresent()) {
+            if (!query.sprintIds().isEmpty()) {
+                clauses.add(query.sprintIds().stream().map(String::valueOf).collect(joining(", ", "sprint in (", ")")));
             }
-            clauses.addAll(coassignees);
+            else if (query.sprints() == JiraQuery.Sprints.ACTIVE) {
+                clauses.add("sprint in openSprints()");
+            }
+            else if (query.sprints() == JiraQuery.Sprints.BACKLOG) {
+                clauses.add("(sprint is EMPTY OR sprint not in openSprints()) AND statusCategory != Done");
+            }
         }
-        return clauses.size() > 1 ? "(" + String.join(" OR ", clauses) + ")" : String.join("", clauses);
+        if (clauses.isEmpty()) {
+            // Enhanced search requires a JQL restriction even when every visible ticket is requested.
+            clauses.add("project IS NOT EMPTY");
+        }
+        return String.join(" AND ", clauses) + " ORDER BY " + (query.completed() ? "statusCategoryChangedDate DESC, resolved DESC" : "updated DESC");
     }
 
     private void refreshWatchedScope(Scope scope)
@@ -352,13 +378,9 @@ public class DefaultJiraClient
             return refreshDetail(connectionId, cloudId, issueId);
         }
         JiraIssue issue = issue(connectionId, cloudId, issueId);
-        return cache.read(issueKey(connectionId, cloudId, issueId) + ".detail", JiraDtos.Detail.class)
-                .map(saved -> new JiraDtos.Detail(issue, issue.comments(), saved.transitions(), saved.editableFields(), saved.assignees(), saved.fetchedAt(),
-                        saved.error(), issue.commentsTruncated(), saved.hierarchyLevel(), saved.children(), saved.childrenTruncated(), saved.links(), saved.richTextFields(),
-                        saved.project(), saved.reporter(), saved.peopleFields(), saved.teamFields(), saved.fieldValues(), saved.attachments()))
-                .orElseGet(() -> new JiraDtos.Detail(issue, issue.comments(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), Optional.empty(),
-                        Optional.empty(), issue.commentsTruncated(), 0, ImmutableList.of(), false, ImmutableList.of(), ImmutableList.of(), Optional.empty(), Optional.empty(),
-                        ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of()));
+        return cache.read(issueKey(connectionId, cloudId, issueId) + ".detail", JiraDtos.Detail.class).map(JiraDtos.Detail::toBuilder)
+                .orElseGet(JiraDtos.Detail::builder)
+                .issue(issue).comments(issue.comments()).commentsTruncated(issue.commentsTruncated()).build();
     }
 
     @Override
@@ -416,35 +438,36 @@ public class DefaultJiraClient
 
     private JiraDtos.Detail refreshDetail(String connectionId, String cloudId, String issueId)
     {
-        // Custom field ids differ per site, so the dialog asks for every field with the names and schemas that label and type them.
-        JsonNode value = get(connectionId, cloudId, query(issuePath(issueId), DETAIL_FIELDS));
-        JiraIssue issue = refreshIssue(connectionId, cloudId, value);
         String path = issuePath(issueId);
-        // These reads only need the ticket, so they run together. They must not take JiraIssueLocks: afterWrite waits for them while holding a stripe.
         String siteUrl = connections.site(connectionId, cloudId).url();
         Optional<String> account = connections.get(connectionId).account().map(JiraDtos.Account::accountId);
+        Optional<String> knownKey = cache.read(issueKey(connectionId, cloudId, issueId), JiraIssue.class).map(JiraIssue::key);
+        // None of these needs another's answer, so they run together. They must not take JiraIssueLocks: afterWrite waits for them while holding a stripe.
+        // Custom field ids differ per site, so the ticket is asked for every field with the names and schemas that label and type them.
+        FutureTask<JsonNode> ticketRead = new FutureTask<>(() -> get(connectionId, cloudId, query(path, PAGE_FIELDS)));
         FutureTask<PageItems<JiraDtos.Comment>> commentRead = new FutureTask<>(() -> pageItems(connectionId, cloudId, path + "/comment", "comments",
                 ImmutableMap.of("orderBy", "-created"), comment -> JiraMapping.comment(siteUrl, account, comment)));
         FutureTask<JsonNode> transitionRead = new FutureTask<>(() -> get(connectionId, cloudId, path + "/transitions?expand=transitions.fields"));
         FutureTask<JsonNode> fieldRead = new FutureTask<>(() -> get(connectionId, cloudId, path + "/editmeta"));
-        FutureTask<JsonNode> assigneeRead = new FutureTask<>(() -> get(connectionId, cloudId, query("/rest/api/3/user/assignable/search", ImmutableMap.of("issueKey", issue.key(),
-                "maxResults", 100))));
-        // refreshIssue already asked Jira whether a ticket without subtasks has children, so only parents need the listing.
-        FutureTask<JsonNode> childRead = new FutureTask<>(() -> issue.hasChildren() ? get(connectionId, cloudId, query("/rest/api/3/search/jql", ImmutableMap.of(
-                "jql", "parent = " + segment(issue.id()) + " ORDER BY created ASC", "maxResults", 100, "fields", "summary,issuetype,status,priority,assignee")))
-                : MissingNode.getInstance());
-        List<FutureTask<?>> pending = ImmutableList.of(commentRead, transitionRead, fieldRead, assigneeRead, childRead);
+        FutureTask<JsonNode> assigneeRead = new FutureTask<>(() -> get(connectionId, cloudId, query("/rest/api/3/user/assignable/search", ImmutableMap.of(
+                "issueKey", knownKey.orElseGet(() -> join(ticketRead).path("key").asText()), "maxResults", 100))));
+        // This listing also tells a ticket without subtasks from a parent, which the board's own ticket does not.
+        FutureTask<JsonNode> childRead = new FutureTask<>(() -> get(connectionId, cloudId, query("/rest/api/3/search/jql", ImmutableMap.of(
+                "jql", "parent = " + segment(issueId) + " ORDER BY created ASC", "maxResults", 100, "fields", "summary,issuetype,status,priority,assignee"))));
+        List<FutureTask<?>> pending = ImmutableList.of(ticketRead, commentRead, transitionRead, fieldRead, assigneeRead, childRead);
         try {
             pending.forEach(reads::execute);
+            JsonNode value = join(ticketRead);
+            JiraIssue issue = JiraMapping.issue(connectionId, cloudId, siteUrl, value);
             PageItems<JiraDtos.Comment> commentPage = join(commentRead);
             List<JiraDtos.Comment> comments = commentPage.items().stream()
                     .sorted(Comparator.comparing(JiraDtos.Comment::created)).collect(toImmutableList());
             List<JiraDtos.Transition> transitions = JiraMapping.transitions(join(transitionRead));
-            List<JiraDtos.Field> fields = ImmutableList.of();
+            JsonNode editable = MissingNode.getInstance();
             List<JiraDtos.Person> assignees = ImmutableList.of();
             Optional<String> error = Optional.empty();
             try {
-                fields = JiraMapping.fields(join(fieldRead).path("fields"));
+                editable = join(fieldRead).path("fields");
                 assignees = nodes(join(assigneeRead)).stream().map(JiraMapping::person).collect(toImmutableList());
             }
             catch (ResponseStatusException e) {
@@ -454,13 +477,19 @@ public class DefaultJiraClient
                 error = Optional.of("Some editing options are unavailable. Open in Jira for additional fields or assignees.");
             }
             JsonNode children = join(childRead);
-            JiraIssue complete = saveIssue(issue.withComments(comments, commentPage.partial()), true, false);
-            JiraDtos.Detail detail = new JiraDtos.Detail(complete, complete.comments(), transitions, fields, assignees,
-                    Optional.of(Instant.now()), error, complete.commentsTruncated(), value.path("fields").path("issuetype").path("hierarchyLevel").asInt(),
-                    nodes(children.path("issues")).stream().map(JiraMapping::related).collect(toImmutableList()), JiraMapping.text(children, "nextPageToken").isPresent(),
-                    JiraMapping.links(value.path("fields").path("issuelinks")), JiraMapping.richTextFields(siteUrl, value),
-                    JiraMapping.text(value.path("fields").path("project"), "name"), JiraMapping.reporter(value),
-                    JiraMapping.peopleFields(value), JiraMapping.teamFields(value), JiraMapping.fieldValues(siteUrl, value), JiraMapping.attachments(value));
+            List<JiraDtos.RelatedIssue> related = nodes(children.path("issues")).stream().map(JiraMapping::related).collect(toImmutableList());
+            JiraIssue complete = saveIssue(issue.withChildren(issue.hasChildren() || !related.isEmpty()).withComments(comments, commentPage.partial()), true, false);
+            JsonNode ticketFields = value.path("fields");
+            JiraDtos.Detail detail = JiraDtos.Detail.builder().issue(complete).comments(complete.comments()).commentsTruncated(complete.commentsTruncated())
+                    .transitions(transitions).editableFields(JiraMapping.fields(editable)).assignees(assignees).fetchedAt(Optional.of(Instant.now())).error(error)
+                    .hierarchyLevel(ticketFields.path("issuetype").path("hierarchyLevel").asInt()).children(related)
+                    .childrenTruncated(JiraMapping.text(children, "nextPageToken").isPresent()).links(JiraMapping.links(ticketFields.path("issuelinks")))
+                    .richTextFields(JiraMapping.richTextFields(siteUrl, value)).project(JiraMapping.text(ticketFields.path("project"), "name"))
+                    .reporter(JiraMapping.reporter(value))
+                    .peopleFields(JiraMapping.peopleFields(value)).teamFields(JiraMapping.teamFields(value)).fieldValues(JiraMapping.fieldValues(siteUrl, value))
+                    .attachments(JiraMapping.attachments(value)).fields(JiraMapping.ticketFields(value, editable))
+                    .changes(JiraMapping.changes(value.path("changelog").path("histories")))
+                    .build();
             cache.write(issueKey(connectionId, cloudId, issueId) + ".detail", detail);
             return detail;
         }
@@ -521,10 +550,12 @@ public class DefaultJiraClient
     public JiraDtos.Detail update(String connectionId, String cloudId, String issueId, Instant expected, Map<String, Object> fields)
     {
         return JiraIssueLocks.withLock(cloudId, issueId, () -> {
-            fresh(connectionId, cloudId, issueId, expected);
-            List<JiraDtos.Field> allowed = JiraMapping.fields(get(connectionId, cloudId, issuePath(issueId) + "/editmeta").path("fields"));
-            checkArgument(!fields.isEmpty() && ImmutableList.of("summary", "labels", "assignee", "priority", "duedate").containsAll(fields.keySet()), "Unsupported Jira field");
-            Map<String, Object> values = fieldValues(fields, allowed, false);
+            JsonNode editable = unchangedWhile(connectionId, cloudId, issueId, expected, issuePath(issueId) + "/editmeta").path("fields");
+            checkArgument(!fields.isEmpty(), "Nothing to change");
+            Map<String, JiraDtos.Field> allowed = JiraMapping.fields(editable).stream().collect(toImmutableMap(JiraDtos.Field::id, field -> field));
+            Map<String, Object> values = new LinkedHashMap<>();
+            fields.forEach((id, value) -> values.put(id, edited(Optional.ofNullable(allowed.get(id))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Field is not editable: " + id)), editable.path(id).path("schema"), value)));
             write(connectionId, cloudId, issuePath(issueId), "PUT", ImmutableMap.of("fields", values));
             return afterWrite(connectionId, cloudId, issueId, RecentReason.EDITED);
         });
@@ -542,8 +573,8 @@ public class DefaultJiraClient
     {
         requireNonNull(beforeWrite, "beforeWrite is null");
         return JiraIssueLocks.withLock(cloudId, issueId, () -> {
-            fresh(connectionId, cloudId, issueId, expected);
-            List<JiraDtos.Transition> workflow = JiraMapping.transitions(get(connectionId, cloudId, issuePath(issueId) + "/transitions?expand=transitions.fields"));
+            List<JiraDtos.Transition> workflow = JiraMapping.transitions(unchangedWhile(connectionId, cloudId, issueId, expected,
+                    issuePath(issueId) + "/transitions?expand=transitions.fields"));
             JiraDtos.Transition transition = workflow.stream().filter(item -> item.id().equals(transitionId)).findFirst()
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "This transition is no longer available. Refresh the ticket."));
             Map<String, Object> values = fieldValues(fields, transition.fields(), true);
@@ -557,10 +588,10 @@ public class DefaultJiraClient
     public JiraDtos.Detail move(String connectionId, String cloudId, String issueId, Instant expected, Optional<Long> sprintId)
     {
         return JiraIssueLocks.withLock(cloudId, issueId, () -> {
-            JiraIssue issue = fresh(connectionId, cloudId, issueId, expected);
+            requireUnchanged(expected, get(connectionId, cloudId, updatePath(issueId)));
             checkArgument(sprintId.map(id -> id > 0).orElse(true), "Invalid sprint id");
             String path = sprintId.map(id -> "/rest/agile/1.0/sprint/" + id + "/issue").orElse("/rest/agile/1.0/backlog/issue");
-            write(connectionId, cloudId, path, "POST", ImmutableMap.of("issues", ImmutableList.of(issue.key())));
+            write(connectionId, cloudId, path, "POST", ImmutableMap.of("issues", ImmutableList.of(issueId)));
             return afterWrite(connectionId, cloudId, issueId, RecentReason.EDITED);
         });
     }
@@ -610,10 +641,7 @@ public class DefaultJiraClient
             JiraDtos.Detail detail = afterWrite(connectionId, cloudId, issueId, RecentReason.COMMENTED);
             context.wroteOnJira(detail.issue(), created.path("id").asText(operationId), body);
             if (parentId.isPresent() && !parentId.equals(JiraMapping.text(created, "parentId"))) {
-                return new JiraDtos.Detail(detail.issue(), detail.comments(), detail.transitions(), detail.editableFields(), detail.assignees(), detail.fetchedAt(),
-                        Optional.of("Jira saved your reply as a new comment instead of a reply."), detail.commentsTruncated(), detail.hierarchyLevel(),
-                        detail.children(), detail.childrenTruncated(), detail.links(), detail.richTextFields(), detail.project(), detail.reporter(), detail.peopleFields(),
-                        detail.teamFields(), detail.fieldValues(), detail.attachments());
+                return detail.toBuilder().error(Optional.of("Jira saved your reply as a new comment instead of a reply.")).build();
             }
             return detail;
         });
@@ -742,14 +770,14 @@ public class DefaultJiraClient
         return ImmutableList.copyOf(result.values());
     }
 
-    /** Watched tickets assigned to the connected account; other people's tickets are not attention items. */
+    /** The watched sites' tickets assigned to the connected account, not those it only co-owns. */
     @Override
     public List<JiraIssue> attention()
     {
         Map<String, JiraIssue> result = new LinkedHashMap<>();
         Map<String, String> accounts = connections.list().stream().filter(connection -> connection.state().equals("connected") && connection.account().isPresent())
                 .collect(toImmutableMap(JiraDtos.Connection::id, connection -> connection.account().orElseThrow().accountId()));
-        for (Scope scope : scopes()) {
+        for (Scope scope : watched()) {
             Optional<String> account = Optional.ofNullable(accounts.get(scope.connectionId()));
             if (account.isEmpty()) {
                 continue;
@@ -764,30 +792,17 @@ public class DefaultJiraClient
     public void refreshWatched()
     {
         List<String> connected = connections.list().stream().filter(connection -> connection.state().equals("connected")).map(JiraDtos.Connection::id).collect(toImmutableList());
-        Set<String> refreshedBoards = new HashSet<>();
-        for (Scope scope : scopes()) {
-            if (scope.completed() || !connected.contains(scope.connectionId())) {
+        for (Scope scope : watched()) {
+            if (!connected.contains(scope.connectionId())) {
                 continue;
             }
             try {
-                String board = siteKey(scope.connectionId(), scope.cloudId()) + "." + scope.boardId();
-                if (scope.boardId().isPresent() && refreshedBoards.add(board)) {
-                    for (JiraDtos.Sprint sprint : boardSprints(scope.connectionId(), scope.cloudId(), scope.boardId().orElseThrow(), true, false)) {
-                        if (sprint.state().equals("active")) {
-                            Scope active = new Scope(scope.connectionId(), scope.cloudId(), scope.boardId(), Optional.of(sprint.id()), true, false, false);
-                            remember(active);
-                            if (!active.equals(scope)) {
-                                refreshWatchedScope(active);
-                            }
-                        }
-                    }
-                }
                 refreshWatchedScope(scope);
             }
             catch (RuntimeException ignored) {
                 JiraDtos.IssuePage previous = page(scope);
                 cache.write(scope.key(), new JiraDtos.IssuePage(previous.issues(), previous.fetchedAt(),
-                        Optional.of("Jira refresh failed. Showing saved tickets."), previous.nextPageToken()));
+                        Optional.of("Jira refresh failed. Showing saved tickets."), previous.nextPageToken(), previous.sprints(), previous.teams()));
             }
         }
         readNewComments();
@@ -829,22 +844,83 @@ public class DefaultJiraClient
         }
         catch (RuntimeException ignored) {
             JiraDtos.Detail saved = detail(connectionId, cloudId, issueId, false);
-            result = new JiraDtos.Detail(saved.issue(), saved.comments(), ImmutableList.of(), ImmutableList.of(), saved.assignees(), saved.fetchedAt(),
-                    Optional.of("Saved to Jira, but refreshing failed. Refresh before making another change."), saved.commentsTruncated(), saved.hierarchyLevel(),
-                    saved.children(), saved.childrenTruncated(), saved.links(), saved.richTextFields(), saved.project(), saved.reporter(), saved.peopleFields(),
-                    saved.teamFields(), saved.fieldValues(), saved.attachments());
+            result = saved.toBuilder().transitions(ImmutableList.of()).editableFields(ImmutableList.of())
+                    .error(Optional.of("Saved to Jira, but refreshing failed. Refresh before making another change.")).build();
         }
         context.jiraAction(result.issue(), reason, 0);
         return result;
     }
 
-    private JiraIssue fresh(String connectionId, String cloudId, String issueId, Instant expected)
+    /** What a change needs to know from {@code path}, read while making sure nobody changed the ticket since the user saw it. */
+    private JsonNode unchangedWhile(String connectionId, String cloudId, String issueId, Instant expected, String path)
     {
-        JiraIssue issue = refreshIssue(connectionId, cloudId, issueId);
-        if (!issue.updatedAt().equals(requireNonNull(expected, "expectedUpdatedAt is required"))) {
+        FutureTask<JsonNode> read = new FutureTask<>(() -> get(connectionId, cloudId, path));
+        try {
+            reads.execute(read);
+            requireUnchanged(expected, get(connectionId, cloudId, updatePath(issueId)));
+            return join(read);
+        }
+        finally {
+            read.cancel(true);
+        }
+    }
+
+    private static String updatePath(String issueId)
+    {
+        return query(issuePath(issueId), ImmutableMap.of("fields", "updated"));
+    }
+
+    private static void requireUnchanged(Instant expected, JsonNode ticket)
+    {
+        if (!JiraMapping.instant(ticket.path("fields").path("updated").asText()).equals(requireNonNull(expected, "expectedUpdatedAt is required"))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This ticket changed in Jira. Refresh it before editing.");
         }
-        return issue;
+    }
+
+    /** A field's new value as Jira takes it: people, choices and labels come as their ids, and nothing clears the field. */
+    private static Object edited(JiraDtos.Field field, JsonNode schema, Object value)
+    {
+        JiraDtos.Control control = field.id().equals("summary") ? JiraDtos.Control.TEXT : JiraMapping.control(field.id(), schema).orElse(JiraDtos.Control.JIRA);
+        List<?> several = value instanceof List<?> items ? items : ImmutableList.of();
+        checkArgument(several.stream().allMatch(String.class::isInstance), "Unsupported field value");
+        if (value == null || value.equals("") || value instanceof List && several.isEmpty()) {
+            if (field.required()) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Required field: " + field.name());
+            }
+            return switch (control) {
+                case PEOPLE, CHOICES, LABELS -> ImmutableList.of();
+                default -> null;
+            };
+        }
+        String text = value instanceof String || value instanceof Number ? value.toString() : "";
+        checkArgument(switch (control) {
+            case PEOPLE, CHOICES, LABELS -> value instanceof List;
+            case PERSON, CHOICE, NUMBER, DATE, TEXT, TICKET -> !text.isEmpty();
+            case SPRINT, JIRA -> false;
+        }, "%s can't be changed here", field.name());
+        return switch (control) {
+            case PERSON -> ImmutableMap.of("accountId", text);
+            case PEOPLE -> several.stream().map(id -> ImmutableMap.of("accountId", id)).collect(toImmutableList());
+            case CHOICE -> ImmutableMap.of("id", choice(field, text));
+            case CHOICES -> several.stream().map(id -> ImmutableMap.of("id", choice(field, (String) id))).collect(toImmutableList());
+            case LABELS -> {
+                checkArgument(several.stream().noneMatch(label -> ((String) label).isBlank() || ((String) label).chars().anyMatch(Character::isWhitespace)),
+                        "A Jira label holds no spaces");
+                yield ImmutableList.copyOf(several);
+            }
+            case NUMBER -> new BigDecimal(text);
+            case TICKET -> {
+                checkArgument(text.matches(KEY), "Invalid Jira issue key");
+                yield ImmutableMap.of("key", text);
+            }
+            case DATE, TEXT, SPRINT, JIRA -> text;
+        };
+    }
+
+    private static String choice(JiraDtos.Field field, String id)
+    {
+        checkArgument(field.allowedValues().stream().anyMatch(choice -> choice.id().equals(id)), "Invalid field choice");
+        return id;
     }
 
     private static Map<String, Object> fieldValues(Map<String, Object> values, List<JiraDtos.Field> allowed, boolean requireFields)
@@ -956,21 +1032,32 @@ public class DefaultJiraClient
         JiraDtos.IssuePage page = cache.read(scope.key(), JiraDtos.IssuePage.class).orElseGet(() -> new JiraDtos.IssuePage(ImmutableList.of(), Optional.empty(),
                 Optional.empty(), Optional.empty()));
         List<JiraIssue> issues = page.issues().stream().map(item -> issue(item.connectionId(), item.cloudId(), item.id()))
-                .filter(issue -> !scope.completed() || "done".equals(issue.status().category())).collect(toImmutableList());
-        return new JiraDtos.IssuePage(issues, page.fetchedAt(), page.error(), page.nextPageToken());
+                .filter(issue -> !scope.query().completed() || "done".equals(issue.status().category())).collect(toImmutableList());
+        return new JiraDtos.IssuePage(issues, page.fetchedAt(), page.error(), page.nextPageToken(), page.sprints(), page.teams());
     }
 
-    private synchronized void remember(Scope scope)
+    /**
+     * A site the user listed tickets of has all of their own tickets read on schedule from then on: Home and My work show those, whatever list is
+     * open. Other lists are read while they are open.
+     */
+    private void watch(String connectionId, String cloudId)
     {
-        List<Scope> scopes = new ArrayList<>(scopes());
-        scopes.remove(scope);
-        scopes.addFirst(scope);
-        cache.write("scopes", scopes.stream().limit(10).collect(toImmutableList()));
+        Scope mine = new Scope(connectionId, cloudId, JiraQuery.ALL_MINE);
+        synchronized (this) {
+            if (watched().contains(mine)) {
+                return;
+            }
+            cache.write(WATCHED_KEY, ImmutableList.<Scope>builder().addAll(watched()).add(mine).build());
+        }
+        reads.execute(() -> refreshScope(mine, Optional.empty()));
     }
 
-    private List<Scope> scopes()
+    private List<Scope> watched()
     {
-        return cache.read("scopes", Scope[].class).map(ImmutableList::copyOf).orElseGet(ImmutableList::of);
+        return cache.read(WATCHED_KEY, Scope[].class).map(ImmutableList::copyOf)
+                // Releases up to 0.6.8 saved each list the user opened instead; those name the same sites.
+                .orElseGet(() -> cache.read("scopes", JsonNode[].class).stream().flatMap(Stream::of)
+                        .map(list -> new Scope(list.path("connectionId").asText(), list.path("cloudId").asText(), JiraQuery.ALL_MINE)).distinct().collect(toImmutableList()));
     }
 
     private JsonNode get(String connectionId, String cloudId, String path)
@@ -1006,12 +1093,11 @@ public class DefaultJiraClient
         return siteKey(connectionId, cloudId) + ".issue." + segment(issueId);
     }
 
-    private record Scope(String connectionId, String cloudId, Optional<Long> boardId, Optional<Long> sprintId, boolean mine, boolean coassigned, boolean completed)
+    private record Scope(String connectionId, String cloudId, JiraQuery query)
     {
         String key()
         {
-            return siteKey(connectionId, cloudId) + ".scope." + boardId.map(String::valueOf).orElse("all") + "."
-                    + sprintId.map(String::valueOf).orElse("all") + "." + mine + (coassigned ? ".coassigned" : "") + (completed ? ".completed" : "");
+            return siteKey(connectionId, cloudId) + ".list." + stableId(query.toString());
         }
     }
 

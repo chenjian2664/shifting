@@ -13,14 +13,16 @@
  */
 
 import type { ComponentProps } from 'react';
-import { JiraScreen as IntegrationScreen, JiraTicketLayer as IntegrationTicketLayer } from '@shifting/jira/renderer';
+import { JiraScreen as IntegrationScreen } from '@shifting/jira/renderer';
 import { JiraIntegration } from './JiraHost';
+import TicketPage from './TicketPage';
 import type { BrowserNotes } from '../types';
 
 export default function JiraScreen(props: ComponentProps<typeof IntegrationScreen>) {
   return <JiraIntegration><IntegrationScreen {...props} /></JiraIntegration>;
 }
 
-export function JiraTicketLayer({ browserNotes, ...props }: ComponentProps<typeof IntegrationTicketLayer> & { browserNotes?: BrowserNotes }) {
-  return <JiraIntegration browserNotes={browserNotes}><IntegrationTicketLayer {...props} /></JiraIntegration>;
+/** A ticket opened from anywhere, over the page or in its place. */
+export function JiraTicketLayer({ browserNotes, ...props }: ComponentProps<typeof TicketPage> & { browserNotes?: BrowserNotes }) {
+  return <JiraIntegration browserNotes={browserNotes}><TicketPage {...props} /></JiraIntegration>;
 }

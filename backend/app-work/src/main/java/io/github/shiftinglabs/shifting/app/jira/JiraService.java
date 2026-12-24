@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssueLocks;
+import io.github.shiftinglabs.shifting.integration.jira.JiraQuery;
 import io.github.shiftinglabs.shifting.integration.jira.impl.JiraCache;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -275,9 +276,14 @@ public class JiraService
         return detail(connectionId, cloudId, issueId, !automatic || !appSettings.getObject().inQuietHours());
     }
 
-    public List<JiraDtos.Board> boards(String connectionId, String cloudId, boolean refresh)
+    public List<JiraDtos.Board> findBoards(String connectionId, String cloudId, String words)
     {
-        return client.boards(connectionId, cloudId, refresh);
+        return client.findBoards(connectionId, cloudId, words);
+    }
+
+    public List<JiraDtos.Person> findPeople(String connectionId, String cloudId, String words)
+    {
+        return client.findPeople(connectionId, cloudId, words);
     }
 
     public List<JiraDtos.Sprint> sprints(String connectionId, String cloudId, Optional<Long> boardId, boolean refresh)
@@ -285,10 +291,9 @@ public class JiraService
         return client.sprints(connectionId, cloudId, boardId, refresh);
     }
 
-    public JiraDtos.IssuePage issues(String connectionId, String cloudId, Optional<Long> boardId, Optional<Long> sprintId, boolean mine, boolean coassigned, boolean completed,
-            boolean refresh, Optional<String> nextPageToken)
+    public JiraDtos.IssuePage issues(String connectionId, String cloudId, JiraQuery query, boolean refresh, Optional<String> nextPageToken)
     {
-        return client.issues(connectionId, cloudId, boardId, sprintId, mine, coassigned, completed, refresh, nextPageToken);
+        return client.issues(connectionId, cloudId, query, refresh, nextPageToken);
     }
 
     public JiraIssue issue(String connectionId, String cloudId, String issueId)

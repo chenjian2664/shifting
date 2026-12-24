@@ -20,14 +20,18 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.integration.jira.JiraActivity;
 import io.github.shiftinglabs.shifting.integration.jira.JiraActivityReader;
+import io.github.shiftinglabs.shifting.integration.jira.JiraChange;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
+import io.github.shiftinglabs.shifting.integration.jira.JiraNews;
+import io.github.shiftinglabs.shifting.integration.jira.JiraQuery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -55,12 +59,13 @@ class TestJiraController
     private final JiraService jira = mock(JiraService.class);
     private final JiraConnections connections = mock(JiraConnections.class);
     private final JiraActivityReader activity = mock(JiraActivityReader.class);
+    private final JiraNews news = mock(JiraNews.class);
     private MockMvc mvc;
 
     @BeforeEach
     void setUp()
     {
-        mvc = standaloneSetup(new JiraController(connections, jira, activity)).setMessageConverters(new MappingJackson2HttpMessageConverter(mapper)).build();
+        mvc = standaloneSetup(new JiraController(connections, jira, activity, news)).setMessageConverters(new MappingJackson2HttpMessageConverter(mapper)).build();
     }
 
     @Test
@@ -96,16 +101,6 @@ class TestJiraController
         assertThat(list.at("/0/account/email").isNull()).isTrue();
         assertThat(list.at("/0/duplicateOf").isNull()).isTrue();
         assertThat(list.get(0).has("brokerUrl")).isFalse();
-        when(jira.boards("connection", "cloud", false)).thenReturn(ImmutableList.of(new JiraDtos.Board(7, "Product", "scrum")));
-        when(jira.boards("connection", "cloud", true)).thenReturn(ImmutableList.of());
-        mvc.perform(get(SITE + "/boards")).andExpect(status().isOk());
-        mvc.perform(post(SITE + "/boards/refresh")).andExpect(status().isOk());
-        verify(jira).boards("connection", "cloud", false);
-        verify(jira).boards("connection", "cloud", true);
-        when(jira.issues("connection", "cloud", Optional.of(7L), Optional.of(8L), true, false, false, false, Optional.empty()))
-                .thenReturn(new JiraDtos.IssuePage(ImmutableList.of(detail().issue()), Optional.of(UPDATED), Optional.empty(), Optional.empty()));
-        mvc.perform(get(SITE + "/issues").param("boardId", "7").param("sprintId", "8")).andExpect(status().isOk());
-        verify(jira).issues("connection", "cloud", Optional.of(7L), Optional.of(8L), true, false, false, false, Optional.empty());
         when(jira.detail("connection", "cloud", "10001", false)).thenReturn(detail());
         JsonNode item = mapper.readTree(mvc.perform(get(ISSUE)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(item.at("/issue/updatedAt").asText()).isEqualTo(UPDATED.toString());
@@ -123,21 +118,64 @@ class TestJiraController
     }
 
     @Test
-    void boardAndSprintFiltersAreIndependentlyOptional()
+    void aListIsAskedForInTheBodyAndReadOrRefreshed()
             throws Exception
     {
-        mvc.perform(get(SITE + "/issues")).andExpect(status().isOk());
-        verify(jira).issues("connection", "cloud", Optional.empty(), Optional.empty(), true, false, false, false, Optional.empty());
-        mvc.perform(post(SITE + "/issues/refresh").param("sprintId", "8").param("completed", "true")).andExpect(status().isOk());
-        verify(jira).issues("connection", "cloud", Optional.empty(), Optional.of(8L), true, false, true, true, Optional.empty());
+        String cursor = "next/token + value";
+        JiraQuery team = new JiraQuery(Optional.of(7L), ImmutableList.of(8L, 9L), JiraQuery.Sprints.ACTIVE, false, ImmutableList.of("712020:dana"), Optional.of("team-1"), true);
+        JiraDtos.IssuePage page = new JiraDtos.IssuePage(ImmutableList.of(detail().issue()), Optional.of(UPDATED), Optional.empty(), Optional.of("last"),
+                ImmutableList.of(new JiraDtos.Sprint(8, "Lake 31", "active", Optional.empty(), Optional.empty(), Optional.of(82L))), ImmutableList.of());
+        when(jira.issues("connection", "cloud", team, false, Optional.empty())).thenReturn(page);
+        when(jira.issues("connection", "cloud", team, true, Optional.of(cursor))).thenReturn(page);
+        // Exactly what the window sends.
+        String query = """
+                {"query":{"boardId":7,"sprintIds":[8,9],"sprints":"ACTIVE","mine":false,"people":["712020:dana"],"team":"team-1","completed":true},"nextPageToken":%s}
+                """;
+        JsonNode read = send(post(SITE + "/issues"), query.formatted("null"));
+        assertThat(read.at("/issues/0/key").asText()).isEqualTo("APP-7");
+        assertThat(read.at("/sprints/0/boardId").asLong()).isEqualTo(82);
+        assertThat(send(post(SITE + "/issues/refresh"), query.formatted('"' + cursor + '"')).path("nextPageToken").asText()).isEqualTo("last");
+        send(post(SITE + "/issues"), "{\"query\":{\"boardId\":null,\"sprintIds\":[],\"sprints\":\"ANY\",\"mine\":true,\"people\":[],\"team\":null,\"completed\":false}}");
+        verify(jira).issues("connection", "cloud", JiraQuery.ALL_MINE, false, Optional.empty());
+    }
+
+    @Test
+    void newsAreReadRefreshedAndMarkedAsSeen()
+            throws Exception
+    {
+        JiraNews.TicketNews ticket = new JiraNews.TicketNews("10001", UPDATED, ImmutableList.of(new JiraChange("7.0", JiraChange.Kind.PRIORITY, UPDATED,
+                Optional.of(new JiraDtos.Person("ana", "Ana", Optional.empty())), Optional.of("priority"), Optional.of("Medium"), Optional.of("High"), Optional.empty())));
+        when(news.news("connection", "cloud", ImmutableList.of("10001"), true)).thenReturn(ImmutableList.of(ticket));
+        when(news.looked("connection", "cloud", ImmutableList.of("10001"))).thenReturn(ImmutableList.of(ticket));
+        JsonNode read = send(post(SITE + "/news").param("refresh", "true"), "{\"issueIds\":[\"10001\"]}");
+        assertThat(read.at("/0/lookedAt").asText()).isEqualTo(UPDATED.toString());
+        assertThat(read.at("/0/changes/0/kind").asText()).isEqualTo("PRIORITY");
+        assertThat(read.at("/0/changes/0/to").asText()).isEqualTo("High");
+        send(post(SITE + "/news"), "{\"issueIds\":[\"10001\"]}");
+        verify(news).news("connection", "cloud", ImmutableList.of("10001"), false);
+        assertThat(send(post(SITE + "/looks"), "{\"issueIds\":[\"10001\"]}").at("/0/issueId").asText()).isEqualTo("10001");
+    }
+
+    @Test
+    void sprintsBoardsAndPeopleAreFoundForTheFilters()
+            throws Exception
+    {
+        when(jira.findBoards("connection", "cloud", "pro & co")).thenReturn(ImmutableList.of(new JiraDtos.Board(7, "Product", "scrum")));
+        mvc.perform(get(SITE + "/boards").param("name", "pro & co")).andExpect(status().isOk());
+        verify(jira).findBoards("connection", "cloud", "pro & co");
+        mvc.perform(get(SITE + "/people").param("name", "dana")).andExpect(status().isOk());
+        verify(jira).findPeople("connection", "cloud", "dana");
         mvc.perform(get(SITE + "/sprints")).andExpect(status().isOk());
         verify(jira).sprints("connection", "cloud", Optional.empty(), false);
-        mvc.perform(post(SITE + "/sprints/refresh")).andExpect(status().isOk());
-        verify(jira).sprints("connection", "cloud", Optional.empty(), true);
-        mvc.perform(get(SITE + "/sprints").param("boardId", "7")).andExpect(status().isOk());
-        verify(jira).sprints("connection", "cloud", Optional.of(7L), false);
         mvc.perform(post(SITE + "/sprints/refresh").param("boardId", "7")).andExpect(status().isOk());
         verify(jira).sprints("connection", "cloud", Optional.of(7L), true);
+    }
+
+    private JsonNode send(MockHttpServletRequestBuilder request, String body)
+            throws Exception
+    {
+        return mapper.readTree(mvc.perform(request.contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
     }
 
     @Test
@@ -155,36 +193,6 @@ class TestJiraController
         verify(connections).connect();
         mvc.perform(post("/api/jira/connections/connection/reconnect")).andExpect(status().isOk());
         verify(connections).reconnect("connection");
-    }
-
-    @Test
-    void coassignmentQueryReachesReadAndRefreshRoutes()
-            throws Exception
-    {
-        mvc.perform(get(SITE + "/issues").param("boardId", "7").param("mine", "false").param("coassigned", "true")).andExpect(status().isOk());
-        verify(jira).issues("connection", "cloud", Optional.of(7L), Optional.empty(), false, true, false, false, Optional.empty());
-        mvc.perform(post(SITE + "/issues/refresh").param("boardId", "7").param("coassigned", "true").param("completed", "true")).andExpect(status().isOk());
-        verify(jira).issues("connection", "cloud", Optional.of(7L), Optional.empty(), true, true, true, true, Optional.empty());
-    }
-
-    @Test
-    void completedQueryReachesBothReadAndRefreshRoutes()
-            throws Exception
-    {
-        JiraDtos.IssuePage page = new JiraDtos.IssuePage(ImmutableList.of(detail().issue()), Optional.of(UPDATED), Optional.empty(), Optional.empty());
-        when(jira.issues("connection", "cloud", Optional.of(7L), Optional.of(8L), true, false, true, false, Optional.empty())).thenReturn(page);
-        when(jira.issues("connection", "cloud", Optional.of(7L), Optional.empty(), false, false, true, true, Optional.empty())).thenReturn(page);
-        mvc.perform(get(SITE + "/issues").param("boardId", "7").param("sprintId", "8").param("completed", "true")).andExpect(status().isOk());
-        mvc.perform(post(SITE + "/issues/refresh").param("boardId", "7").param("mine", "false").param("completed", "true")).andExpect(status().isOk());
-        verify(jira).issues("connection", "cloud", Optional.of(7L), Optional.of(8L), true, false, true, false, Optional.empty());
-        verify(jira).issues("connection", "cloud", Optional.of(7L), Optional.empty(), false, false, true, true, Optional.empty());
-        String cursor = "next/token + value";
-        when(jira.issues("connection", "cloud", Optional.of(7L), Optional.empty(), false, false, true, true, Optional.of(cursor)))
-                .thenReturn(new JiraDtos.IssuePage(page.issues(), page.fetchedAt(), Optional.empty(), Optional.of("last")));
-        JsonNode next = mapper.readTree(mvc.perform(post(SITE + "/issues/refresh").param("boardId", "7").param("mine", "false")
-                .param("completed", "true").param("nextPageToken", cursor)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertThat(next.path("nextPageToken").asText()).isEqualTo("last");
-        verify(jira).issues("connection", "cloud", Optional.of(7L), Optional.empty(), false, false, true, true, Optional.of(cursor));
     }
 
     @Test
@@ -312,8 +320,6 @@ class TestJiraController
         JiraIssue issue = new JiraIssue("connection", "cloud", "10001", "APP-7", "https://example.atlassian.net/browse/APP-7", "Selection", "Body",
                 "Story", new JiraDtos.Status("3", "In progress", "indeterminate"), Optional.empty(), ImmutableList.of(), Optional.empty(), Optional.empty(), false, false,
                 UPDATED, Optional.empty(), Optional.empty(), ImmutableList.of(), false, Optional.empty(), Optional.empty());
-        return new JiraDtos.Detail(issue, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), Optional.of(UPDATED), Optional.empty(), false,
-                0, ImmutableList.of(), false, ImmutableList.of(), ImmutableList.of(), Optional.empty(), Optional.empty(), ImmutableList.of(), ImmutableList.of(),
-                        ImmutableList.of(), ImmutableList.of());
+        return JiraDtos.Detail.builder().issue(issue).fetchedAt(Optional.of(UPDATED)).build();
     }
 }

@@ -15,25 +15,24 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { createJiraBridge } from './preload';
-import { JiraPage, JiraTicketLayer, JiraHostProvider, type JiraHost } from './renderer';
-import { supportedTransitionField, transitionPayload } from './renderer/JiraScreen';
+import { JiraPage, JiraTicketPanel, JiraHostProvider, type JiraHost } from './renderer';
+import { jiraIssue } from './renderer/fixtures/jira';
+import { supportedTransitionField, transitionPayload } from './renderer/JiraStatusButton';
 
 it('renders settings and ticket surfaces using explicit host services without desktop globals', () => {
   const invoke = vi.fn();
   const host: JiraHost = {
     bridge: createJiraBridge({ invoke }),
     openExternal: vi.fn(), openInAppBrowser: vi.fn(), settingsUrl: '#/jira-settings', generalSettingsUrl: '#/general-settings',
-    route: () => '#/jira', location: () => null, openTicket: vi.fn(), openTask: vi.fn(), openWorkItem: vi.fn(),
+    route: () => '#/jira', location: () => null, openTicket: vi.fn(), openWorkItem: vi.fn(),
     createLocalChild: vi.fn(), useCovered: () => false, useTasks: () => ({}),
-    useTicketActivity: () => ({ complete: vi.fn(), onAction: vi.fn() }),
-    useEpic: () => ({ available: false, tabs: null, content: null }),
-    IssueActions: () => null, WorkspaceDialog: () => null, Launch: () => null, Pin: () => null,
+    acted: vi.fn(), IssueActions: () => null, Launch: () => null,
     Markdown: ({ body }) => <p>{body}</p>, BetterWords: () => <button type="button">Better words</button>,
   };
   const settings = renderToStaticMarkup(<JiraHostProvider host={host}><JiraPage /></JiraHostProvider>);
   expect(settings).toContain('Jira');
-  const ticket = renderToStaticMarkup(<JiraHostProvider host={host}><JiraTicketLayer location={{ connectionId: 'c', cloudId: 's', issueId: 'i' }} onClose={vi.fn()} /></JiraHostProvider>);
-  expect(ticket).toContain('Loading ticket');
+  const ticket = renderToStaticMarkup(<JiraHostProvider host={host}><JiraTicketPanel issue={jiraIssue} action={null} answering={0}>{null}</JiraTicketPanel></JiraHostProvider>);
+  expect(ticket).toContain('Keep partition filters in the remote query.');
   expect(invoke).not.toHaveBeenCalled();
 });
 

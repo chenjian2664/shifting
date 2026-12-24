@@ -12,9 +12,17 @@
  * limitations under the License.
  */
 
-export { default as JiraScreen, JiraTicketLayer, MenuItem, Popover, JiraWorkspaceBadge, useJiraDialog } from './renderer/JiraScreen';
-export { JiraConnect, JiraScopeBar, JiraSignedOut, JiraTicketPanel, JiraTicketStatus, jiraHasTickets } from './renderer/JiraTickets';
-export { ASSIGNMENTS, useJiraTickets, type JiraTickets } from './renderer/useJiraTickets';
+export { default as JiraScreen } from './renderer/JiraScreen';
+export { JiraAvatar, JiraTypeIcon, JiraWorkspaceBadge, MenuItem, Popover, useJiraDialog } from './renderer/parts';
+export { JiraConnect, JiraSignedOut, JiraTicketPanel, jiraHasTickets } from './renderer/JiraTickets';
+export { JiraListBar, JiraListTools } from './renderer/JiraListBar';
+export { JiraList, type JiraRow } from './renderer/JiraList';
+export { JiraActivity } from './renderer/JiraActivity';
+export { JiraFields } from './renderer/JiraFields';
+export { JiraStatusButton } from './renderer/JiraStatusButton';
+export { JiraLinks, JiraPart, JiraSubtasks } from './renderer/JiraWorkItems';
+export { useJiraNote, useJiraStore, useJiraTicket } from './renderer/ticketStore';
+export { useJiraTickets, type JiraTickets } from './renderer/useJiraTickets';
 export { default as JiraPage } from './renderer/JiraPage';
 export { default as JiraIcon } from './renderer/JiraIcon';
 export { JiraHostProvider, type JiraHost } from './renderer/host';

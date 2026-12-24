@@ -376,7 +376,7 @@ function useStoredDescription(item: AttentionItem): string | null | undefined {
   useEffect(() => {
     if (!reads) return;
     let current = true;
-    Promise.resolve().then(() => pull || workspaceId === null ? window.bridge.findStoredPullRequestDescription(item.repo, item.number, pullRoute({ workspaceId, accountId }))
+    Promise.resolve().then((): Promise<{ body: string | null } | null> => pull || workspaceId === null ? window.bridge.findStoredPullRequestDescription(item.repo, item.number, pullRoute({ workspaceId, accountId }))
       : window.bridge.fetchWorkspaceIssue(workspaceId, item.number))
       .then(stored => { if (current) setDescription(stored?.body ?? null); })
       .catch(() => { if (current) setDescription(null); });

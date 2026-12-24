@@ -17,7 +17,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { Flag, Play, RefreshCw, Unlink, X } from 'lucide-react';
 import { IconButton } from '@shifting/ui/cards';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { JiraHostProvider, JiraWorkspaceBadge, useJiraDialog, type JiraHost } from '@shifting/jira/renderer';
+import { JiraHostProvider, JiraWorkspaceBadge, useJiraDialog, useJiraNote, type JiraHost } from '@shifting/jira/renderer';
 import { useAgentAvailability } from '../agents/availability';
 import { TaskComposer, useAgentTaskCreation } from '../agents/AgentTasksView';
 import { StartingAgentTask } from '../agents/StartingAgentTask';
@@ -27,9 +27,9 @@ import type { AgentTaskDto, BrowserNotes, ItemStartChoice, WorkspaceDto } from '
 import { workspaceAgentTaskRoute } from '../workspaces/model';
 import { laneLabel } from '../settings/model';
 import { settingsRoute } from '../settings/routes';
+import Toast from '../Toast';
 import { LayerCovered } from '../Zoom';
 import { zoomReference } from '../githubReference';
-import PinButton from '../home/PinButton';
 import { useRecentTouch } from '../recent/useRecentTouch';
 import { completeAttentionVisit, recordAttentionAction, useAttentionVisit } from '../home/useAttentionVisit';
 import { jiraAttentionItem } from './attention';
@@ -61,39 +61,40 @@ function useJiraTasks(issues: JiraIssue[], version: string | null): Record<strin
   return tasks;
 }
 
-/** Epic and Start development: icons on a card, labelled buttons on a ticket. Without a workspace, Epic asks for one first. */
-export function JiraIssueActions({ issue, busy = false, labelled = false, onEpic, onStart, onAssigned, onUnlink }: { issue: JiraIssue; busy?: boolean; labelled?: boolean; onEpic: () => void; onStart: () => void; onAssigned?: (detail: JiraIssueDetail) => void; onUnlink?: () => void }) {
-  const availability = useAgentAvailability(issue.workspace?.id);
+/** Whether an agent can start on a ticket: only one without a task, or tickets under it, that is not done. */
+export const canDevelop = (issue: JiraIssue) => issue.task === null && !issue.isEpic && !issue.hasChildren && issue.status.category !== 'done';
+
+/** Marks or unmarks an Epic. Without a workspace it asks for one first, and an Epic with work asks before it goes. */
+export function useEpicMark(issue: JiraIssue | null, onEpic: () => void, onAssigned?: (detail: JiraIssueDetail) => void): { mark: () => void; dialog: ReactNode } {
   const [assigning, setAssigning] = useState(false);
-  const task = issue.task;
-  const done = issue.status.category === 'done';
-  const canStart = availability.any && task === null && !issue.isEpic && !issue.hasChildren && !done;
-  const epicLabel = `${issue.isEpic ? 'Unmark' : 'Mark'} ${issue.key} as Epic`;
-  const epicHint = `${epicLabel} in Shifting. Its Jira issue type stays unchanged.`;
   const unmark = useUnmarkEpic();
-  const epic = () => {
-    if (issue.isEpic) unmark.request(issue.workspace?.id ?? null, ticketEpicId(issue), onEpic);
-    else if (issue.workspace === null) setAssigning(true);
-    else onEpic();
+  return {
+    mark: () => {
+      if (issue === null) return;
+      if (issue.isEpic) unmark.request(issue.workspace?.id ?? null, ticketEpicId(issue), onEpic);
+      else if (issue.workspace === null) setAssigning(true);
+      else onEpic();
+    },
+    dialog: <>{assigning && issue !== null && <JiraWorkspaceDialog issue={issue} onClose={() => setAssigning(false)} onAssigned={detail => { setAssigning(false); onAssigned?.(detail); onEpic(); }} />}{unmark.dialog}</>,
   };
-  const viewTask = () => { if (task !== null) window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id); };
-  const flag = <Flag size={14} fill={issue.isEpic ? 'currentColor' : 'none'} className={issue.isEpic ? 'jira-epic-active' : undefined} aria-hidden="true" />;
-  return <><span className="jira-actions" role="group" aria-label={`Actions for ${issue.key}`}>{labelled ? <>
-    {(!done || issue.isEpic) && <Button variant="outline" size="sm" type="button" className={`jira-btn${issue.isEpic ? ' is-epic' : ''}`} title={epicHint} aria-pressed={issue.isEpic} disabled={busy} onClick={epic}>{flag}{issue.isEpic ? 'Epic' : 'Mark as Epic'}</Button>}
-    {task !== null ? <Button variant="outline" size="sm" type="button" className="jira-btn is-link" onClick={viewTask}><Play size={12} aria-hidden="true" />View task</Button>
-      : canStart && <Button size="sm" type="button" className="jira-btn is-primary" disabled={busy} onClick={onStart}><Play size={12} fill="currentColor" aria-hidden="true" />Start development</Button>}
-    {task !== null && onUnlink && <Button variant="outline" size="sm" type="button" className="jira-btn" disabled={busy} title="Release this ticket for another attempt. The task and its PR are kept." onClick={onUnlink}><Unlink size={12} aria-hidden="true" />Unlink task</Button>}
-  </> : <>
-    {(!done || issue.isEpic) && <IconButton label={epicLabel} title={epicHint} pressed={issue.isEpic} disabled={busy} onClick={epic}>{flag}</IconButton>}
-    {task !== null ? <IconButton tone="active" label={`View task for ${issue.key}`} title="View task" onClick={viewTask}><Play size={12} aria-hidden="true" /></IconButton>
-      : canStart && <IconButton label={`Use agent to develop ${issue.key}`} title="Start development" disabled={busy} onClick={onStart}><Play size={12} aria-hidden="true" /></IconButton>}
-    {task !== null && onUnlink && <IconButton label={`Unlink task from ${issue.key}`} title="Unlink task; keep its history and PR" disabled={busy} onClick={onUnlink}><Unlink size={12} aria-hidden="true" /></IconButton>}
-  </>}</span>
-  {/* The chooser renders inside a card, whose click would otherwise open the ticket too. */}
-  {assigning && <span className="jira-contents" onClick={event => event.stopPropagation()}><JiraWorkspaceDialog issue={issue} onClose={() => setAssigning(false)} onAssigned={detail => { setAssigning(false); onAssigned?.(detail); onEpic(); }} /></span>}
-  {unmark.dialog !== null && <span className="jira-contents" onClick={event => event.stopPropagation()}>{unmark.dialog}</span>}</>;
 }
 
+/** Epic and Start development as icons on a card. */
+export function JiraIssueActions({ issue, busy = false, onEpic, onStart, onAssigned, onUnlink }: { issue: JiraIssue; busy?: boolean; onEpic: () => void; onStart: () => void; onAssigned?: (detail: JiraIssueDetail) => void; onUnlink?: () => void }) {
+  const availability = useAgentAvailability(issue.workspace?.id);
+  const { mark, dialog } = useEpicMark(issue, onEpic, onAssigned);
+  const { task } = issue;
+  const epicLabel = `${issue.isEpic ? 'Unmark' : 'Mark'} ${issue.key} as Epic`;
+  return <><span className="jira-actions" role="group" aria-label={`Actions for ${issue.key}`}>
+    {(issue.status.category !== 'done' || issue.isEpic) && <IconButton label={epicLabel} title={`${epicLabel} in Shifting. Its Jira issue type stays unchanged.`} pressed={issue.isEpic} disabled={busy} onClick={mark}>
+      <Flag size={14} fill={issue.isEpic ? 'currentColor' : 'none'} className={issue.isEpic ? 'jira-epic-active' : undefined} aria-hidden="true" /></IconButton>}
+    {task !== null ? <IconButton tone="active" label={`View task for ${issue.key}`} title="View task" onClick={() => { window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id); }}><Play size={12} aria-hidden="true" /></IconButton>
+      : availability.any && canDevelop(issue) && <IconButton label={`Use agent to develop ${issue.key}`} title="Start development" disabled={busy} onClick={onStart}><Play size={12} aria-hidden="true" /></IconButton>}
+    {task !== null && onUnlink && <IconButton label={`Unlink task from ${issue.key}`} title="Unlink task; keep its history and PR" disabled={busy} onClick={onUnlink}><Unlink size={12} aria-hidden="true" /></IconButton>}
+  </span>
+  {/* The chooser renders inside a card, whose click would otherwise open the ticket too. */}
+  <span className="jira-contents" onClick={event => event.stopPropagation()}>{dialog}</span></>;
+}
 
 /** A linked development task as a dot and a line: its pull request once there is one, otherwise its state. */
 function JiraTaskLine({ task }: { task: AgentTaskDto | undefined }) {
@@ -110,7 +111,7 @@ function JiraTaskLine({ task }: { task: AgentTaskDto | undefined }) {
 }
 
 
-function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: JiraIssue; onClose: () => void; onAssigned: (detail: JiraIssueDetail) => void }) {
+export function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: JiraIssue; onClose: () => void; onAssigned: (detail: JiraIssueDetail) => void }) {
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
   const [workspaceId, setWorkspaceId] = useState(issue.workspace?.id ?? '');
   const [loading, setLoading] = useState(true);
@@ -149,7 +150,7 @@ function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: JiraIssue;
 // Ask belongs to the app. The Jira plugin still opens the ordinary ticket and its ordinary launch dialog.
 const AskNotes = createContext<BrowserNotes | undefined>(undefined);
 
-function JiraLaunch({ issue: initialIssue, draft, replaces, send, onClose, onChanged }: {
+export function JiraLaunch({ issue: initialIssue, draft, replaces, send, onClose, onChanged }: {
   issue: JiraIssue; draft?: string; replaces?: string; send?: boolean; onClose: () => void; onChanged: (detail: JiraIssueDetail) => void;
 }) {
   const [issue, setIssue] = useState(initialIssue);
@@ -210,16 +211,14 @@ function JiraLaunchComposer({ issue, workspaceId, launch, draft, replaces, send,
     <TaskComposer {...composer} blocker={refreshing ? 'Refreshing ticket context…' : composer.blocker} onOpenSettings={openSettings} /></>;
 }
 
-function useTicketActivity(issue: JiraIssue | null, location: JiraLocation, covered: boolean) {
-  const visit = useAttentionVisit(issue === null ? null : jiraAttentionItem(issue));
+/** Reading a ticket on its page counts as handling it once the page closes. */
+export function useTicketActivity(issue: JiraIssue | null, location: JiraLocation, covered: boolean): () => void {
+  useAttentionVisit(issue === null ? null : jiraAttentionItem(issue));
   useRecentTouch(issue && issue.id === location.issueId && !covered ? { type: 'JIRA', location } : null);
-  return {
-    complete: () => { if (issue !== null) void completeAttentionVisit(`jira:${issue.cloudId}:${issue.id}`); },
-    onAction: (action: 'comment' | 'update', count: number, next: JiraIssue) => visit.onAction(action, count, jiraAttentionItem(next)),
-  };
+  return () => { if (issue !== null) void completeAttentionVisit(`jira:${issue.cloudId}:${issue.id}`); };
 }
 
-function useEpic(issue: JiraIssue | null, source: ReactNode, showWork: boolean, onWork: (show: boolean) => void) {
+export function useEpic(issue: JiraIssue | null, source: ReactNode, showWork: boolean, onWork: (show: boolean) => void) {
   const epic = issue?.isEpic === true && issue.workspace ? { item: jiraAttentionItem(issue), workspaceId: issue.workspace.id } : null;
   const work = useWorkItems(epic?.workspaceId ?? null);
   return {
@@ -244,21 +243,25 @@ const jiraHost: JiraHost = {
   route: jiraRoute,
   location: jiraLocation,
   openTicket: location => zoomReference({ kind: 'jira', ...location }),
-  openTask: (workspaceId, taskId) => { window.location.hash = workspaceAgentTaskRoute(workspaceId, taskId); },
   createLocalChild: (location, id, title, description) => window.bridge.createLocalJiraChild(location, id, title, description),
   openWorkItem: (workspaceId, id) => { window.location.hash = workItemRoute(workspaceId, id); },
   useCovered: () => useContext(LayerCovered),
   useTasks: useTaskLines,
-  useTicketActivity,
-  useEpic,
+  acted: (action, issue) => recordAttentionAction(`jira:${issue.cloudId}:${issue.id}`, action, 1, jiraAttentionItem(issue)),
   IssueActions: JiraIssueActions,
-  WorkspaceDialog: JiraWorkspaceDialog,
   Launch: JiraLaunch,
-  Pin: ({ issue }) => <PinButton className="sh-iconbtn" item={{ key: `jira:${issue.cloudId}:${issue.id}`, title: issue.title, reference: issue.key, target: { kind: 'jira', ...jiraIssueLocation(issue) } }} />,
   Markdown: MarkdownBody,
   BetterWords: BetterWordsButton,
 };
 
+/** What the last change to a ticket did, with a way back. Only the page on top says it. */
+function TicketNote() {
+  const covered = useContext(LayerCovered);
+  const { note, dismiss } = useJiraNote();
+  // A move learns whether it can be undone once Jira has made it, and then gets the usual time for it.
+  return covered || note === null ? null : <Toast key={note.key} text={note.text} onUndo={note.undo === null ? undefined : () => { dismiss(); note.undo?.(); }} onDismiss={dismiss} durationMs={note.undo === null ? 8000 : 6000} />;
+}
+
 export function JiraIntegration({ children, browserNotes }: { children: ReactNode; browserNotes?: BrowserNotes }) {
-  return <AskNotes value={browserNotes}><JiraHostProvider host={jiraHost}>{children}</JiraHostProvider></AskNotes>;
+  return <AskNotes value={browserNotes}><JiraHostProvider host={jiraHost}>{children}<TicketNote /></JiraHostProvider></AskNotes>;
 }

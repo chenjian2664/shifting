@@ -20,7 +20,7 @@ import { saveHandled } from '../home/attention';
 import type { WorkItemDto, UnifiedWorkItem } from '../workitems/contracts';
 import { createPreviewBridge, PREVIEW_CATALOG } from '../agents/fixtures/previewBridge';
 import { jiraRoute, type JiraConnection, type JiraIssueDetail } from '../jira/contracts';
-import { jiraDetail, jiraIssue } from '../jira/fixtures/jira';
+import { jiraDetail, jiraIssue, jiraPage } from '../jira/fixtures/jira';
 import { reviewDraftFixture } from '../pulls/agent-review/fixtures/review';
 import { pr, prDetail } from '../pulls/fixtures/pullRequest';
 import { isoDay } from '../recent/model';
@@ -58,8 +58,8 @@ const posted: string[] = [];
 let toggleAssistant: () => void = () => {};
 let clickGitHubLink: Parameters<Bridge['onInAppBrowserGitHubLink']>[0] = () => {};
 
-/** The Jira page's own ticket sits in the page; a ticket opened from a link or a row is a layer beside it. */
-const ticketLayer = () => [...document.querySelectorAll<HTMLDialogElement>('dialog.jira-detail')].find(dialog => dialog.closest('.app-shell') === null) ?? null;
+/** A ticket opened over the app, on its card. */
+const ticketLayer = () => document.querySelector<HTMLElement>('.ticket-page > .zoom-card');
 
 function installBridge(overrides: Partial<Bridge> = {}) {
   opened.length = 0; lookups.length = 0; posted.length = 0;
@@ -110,9 +110,11 @@ function installBridge(overrides: Partial<Bridge> = {}) {
     fetchWorkspaceHostingAttention: async () => ({ login: (await window.bridge.getUserProfile?.().catch(() => null))?.login ?? null, pullRequests: (await window.bridge.fetchAttentionPrs?.().catch(() => null))?.prs ?? [] }),
     getUserProfile: async () => { throw new Error('No profile in this fixture'); },
     fetchPrs: async () => ({ pullRequests: [], page: 0, pageSize: 50, totalPullRequests: 0, openPullRequests: 0, hasMore: false }),
-    listJiraBoards: async () => [{ id: 828, name: 'Connectors', type: 'scrum' }],
-    listJiraSprints: async () => [{ id: 11, name: 'Connector reliability', state: 'active', startDate: null, endDate: null }],
-    listJiraIssues: async () => ({ issues: [ticket], fetchedAt: ticket.updatedAt, error: null, nextPageToken: null }),
+    findJiraBoards: async () => [{ id: 828, name: 'Connectors', type: 'scrum' }],
+    readJiraNews: async () => [],
+    markJiraSeen: async () => [],
+    listJiraSprints: async () => [{ id: 11, name: 'Connector reliability', state: 'active', startDate: null, endDate: null, boardId: 828 }],
+    listJiraIssues: async () => jiraPage([ticket]),
     recordJiraRecentTouch: async () => {},
     getJiraIssue: async () => detail(),
     commentJiraIssue: async (_location: unknown, body: string) => {
@@ -384,27 +386,20 @@ async function ticketLinksOverThePage(): Promise<void> {
   window.addEventListener(AGENDA_CHANGED, returned);
   try { await withApp(jiraRoute({ connectionId: 'connection', cloudId: 'site', issueId: ticket.id }), async () => {
     const zoomCard = () => document.querySelector('.issues-detail.zoom-card');
-    await until(() => document.querySelector('dialog.jira-detail .md-reference') !== null, 'The ticket opened with its GitHub reference');
-    const ticketDialog = document.querySelector<HTMLDialogElement>('dialog.jira-detail');
-    assert(ticketDialog !== null && ticketDialog.matches(':modal') && onTop(ticketDialog), 'The ticket starts as the top layer');
+    await until(() => ticketLayer()?.querySelector('.md-reference') != null, 'The ticket opened with its GitHub reference');
+    const first = ticketLayer();
+    assert(first !== null && onTop(first), 'The ticket starts as the top layer');
 
-    ticketDialog.querySelector<HTMLAnchorElement>('.md-reference')?.click();
+    first.querySelector<HTMLAnchorElement>('.md-reference')?.click();
     await until(() => zoomCard()?.querySelector('h1')?.textContent?.includes('Not an Avro data file') ?? false, 'The issue zoomed from the ticket');
     assert(onTop(zoomCard()), 'An issue opened from a ticket is drawn above that ticket');
-    assert(document.querySelector('dialog:modal') === null, 'The ticket no longer blocks the issue above it');
-    assert(document.querySelector('dialog.jira-detail') === ticketDialog, 'The ticket waits under the issue');
+    assert(ticketLayer() === first && !onTop(first), 'The ticket waits under the issue');
 
     zoomCard()?.querySelector<HTMLAnchorElement>(`a[href="${jiraIssue.url}"]`)?.click();
-    await until(() => ticketLayer()?.matches(':modal') ?? false, 'The Jira link opened the ticket natively');
+    await until(() => onTop(ticketLayer()), 'The Jira link brought the ticket back to the top');
     assert(lookups.join() === 'ENG-1007' && opened.length === 0, 'The link resolved its key instead of opening the web page');
-    assert(onTop(ticketLayer()) && zoomCard() !== null, 'The ticket is drawn above the issue, which stays behind it');
-    const look = (dialog: Element | null, selector: string) => {
-      const element = dialog?.querySelector(selector);
-      return element ? `${getComputedStyle(element).borderTopWidth} ${getComputedStyle(element).borderRadius}` : null;
-    };
-    // The modal can match before its ticket body renders on a busy machine.
-    await until(() => ['.sh-iconbtn', 'textarea'].every(selector => look(ticketLayer(), selector) !== null && look(ticketLayer(), selector) === look(ticketDialog, selector)),
-      'A ticket opened from a link looks like one opened from an address');
+    assert(document.querySelectorAll('.ticket-page').length === 1 && zoomCard() !== null, 'It opens once, and the issue stays behind it');
+    await until(() => ticketLayer()?.querySelector('textarea') != null, 'The ticket shows');
     const reply = ticketLayer()?.querySelector<HTMLTextAreaElement>('textarea');
     assert(reply !== null && reply !== undefined, 'The ticket layer takes comments');
     changeInput(reply, 'Tracked from the issue');
@@ -417,12 +412,8 @@ async function ticketLinksOverThePage(): Promise<void> {
     assert(onTop(document.querySelector('.inapp-browser')) && document.querySelector('dialog:modal') === null, 'The web page is drawn above every layer');
     document.querySelector<HTMLButtonElement>('.inapp-browser__back-to-app')?.click();
     await until(() => document.querySelector('.inapp-browser-overlay') === null, 'Returned from the Jira web page');
-    assert(ticketLayer()?.matches(':modal') && onTop(ticketLayer()) && zoomCard() !== null, 'Returning keeps the ticket above the issue');
+    assert(onTop(ticketLayer()) && zoomCard() !== null, 'Returning keeps the ticket above the issue');
     assert(count() === 1, `Coming back from the web page reads the agenda again: ${count()}`);
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    await settle();
-    assert(zoomCard() !== null, 'Escape is not answered by a layer under the top one');
-
     ticketLayer()?.querySelector<HTMLAnchorElement>('.md-reference')?.click();
     await until(() => onTop(zoomCard()), 'The issue came back to the top');
     assert(document.querySelectorAll('.issues-detail.zoom-card').length === 1 && document.querySelector('dialog:modal') === null,
@@ -430,28 +421,27 @@ async function ticketLinksOverThePage(): Promise<void> {
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await until(() => zoomCard() === null, 'Escape closed the issue');
-    assert(ticketLayer()?.matches(':modal') && onTop(ticketLayer()), 'Escape leaves only the top layer');
+    assert(onTop(ticketLayer()), 'Escape closes only the top layer');
     assert(count() === 2, `Closing a layer reads the agenda again, once: ${count()}`);
 
     ticketLayer()?.querySelector<HTMLButtonElement>('button[aria-label="Close ticket"]')?.click();
     await until(() => ticketLayer() === null, 'The ticket layer closed');
-    assert(document.querySelector('dialog.jira-detail') === null && onTop(document.querySelector('.mw-bar h1')), 'Closing every layer leaves My work');
+    assert(onTop(document.querySelector('.mw-bar h1')), 'Closing every layer leaves My work');
   }); }
   finally { window.removeEventListener(AGENDA_CHANGED, returned); }
 }
 
 async function assistantOverTicket(): Promise<void> {
   await withApp(jiraRoute({ connectionId: 'connection', cloudId: 'site', issueId: ticket.id }), async () => {
-    const ticketDialog = () => document.querySelector<HTMLDialogElement>('dialog.jira-detail');
     const field = () => document.querySelector<HTMLTextAreaElement>('.ask-bar__field textarea');
-    await until(() => ticketDialog()?.matches(':modal') ?? false, 'The ticket opened');
+    await until(() => onTop(ticketLayer()), 'The ticket opened');
     toggleAssistant();
     await until(() => field() !== null && document.activeElement === field(), 'Command-J put the caret in the bar over the ticket');
-    assert(onTop(field()) && document.querySelector('dialog:modal') === null, 'The bar is drawn above the ticket, which waits closed');
+    assert(onTop(field()), 'The bar is drawn above the ticket');
     // Command-J again would point at the page, so Esc puts the bar back.
     field()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await until(() => field() === null, 'Esc put the bar back');
-    assert(ticketDialog()?.matches(':modal') && onTop(ticketDialog()), 'The ticket is back on top');
+    assert(onTop(ticketLayer()), 'The ticket is back on top');
   });
 }
 
