@@ -656,7 +656,8 @@ public class BackportChainService
             chains.save(chain.withHop(index, hop.publishing(), clock.instant()));
         }
         int published = delivery.deliverChain(chain.id(), index, uncertain);
-        ownership.cameFrom(hop.route().workspaceId(), published, chain.sourceRoute(index).workspaceId(), chain.sourcePr(index).orElseThrow().number());
+        // A hop after a destination that had the change already copies the commits the user chose, and no pull request.
+        chain.sourcePr(index).ifPresent(source -> ownership.cameFrom(hop.route().workspaceId(), published, chain.sourceRoute(index).workspaceId(), source.number()));
         var current = require(chain.id());
         chains.save(current.withHop(index, current.hops().get(index).withPullRequest(
                 PullRequestRef.of(hop.route().repository().owner(), hop.route().repository().repo(), published)), clock.instant()));

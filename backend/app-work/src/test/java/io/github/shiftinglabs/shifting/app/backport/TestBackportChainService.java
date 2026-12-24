@@ -638,6 +638,30 @@ class TestBackportChainService
     }
 
     @Test
+    void aHopAfterADestinationThatHadTheChangePublishesTheCommitsTheUserChose()
+    {
+        var service = service();
+        var chain = ready(service, "p3", "p2");
+        var present = execution(chain.executionKey(0), "p3", P4_SHA, true);
+        children.put(chain.executionKey(0), present);
+        saved.put(chain.id(), current(chain).withHop(0, current(chain).hops().getFirst().withExecution(present.id().toString()), NOW));
+        service.advance(chain.id());
+        assertThat(current(chain).reason()).get().asString().contains("Already present in this destination");
+
+        when(previews.preview(any())).thenReturn(new CherryPickPreview("manual", "p2", workspace(2).monitoredRepository(), RepoRef.of("test", "p3"),
+                "p3", "origin", "main", "origin-main", BASE, P3_SHA, BASE, ImmutableList.of(commit(P3_SHA)), ImmutableList.of(), NOW, NOW.plusSeconds(300)));
+        when(git.run(any(), eq("merge-base"), eq("--is-ancestor"), eq(P3_SHA), anyString())).thenReturn(new GitCommandRunner.Result(0, "", false));
+        service.selectSource("p4", chain.id(), new BackportChainService.SelectSource(current(chain).version(), 1, P3_SHA, P3_SHA));
+        service.resume("p4", chain.id());
+        service.advance(chain.id());
+        service.advance(chain.id());
+
+        assertThat(current(chain).reason()).isEmpty();
+        assertThat(current(chain).state()).isEqualTo(State.ACTIVE);
+        assertThat(current(chain).hops().get(1).pullRequest()).contains(PullRequestRef.of("test", "p2", 2));
+    }
+
+    @Test
     void resumeDoesNotReviveStoppedCiOrPublishAnotherPr()
     {
         var service = service();
