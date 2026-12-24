@@ -14,10 +14,12 @@
 import { flushSync } from 'react-dom';
 import { FocusBreakProvider } from '../../focus/FocusBreakProvider';
 import { PasswordsPage } from '../PasswordsPages';
+import { HistoryDataCard } from '../HistoryDataCard';
 import { NameField, SaveButton, SettingsRow, Toggle } from '../primitives';
 import { useKept } from '../saves';
 import SettingsWindow from '../SettingsWindow';
 import { SitePermissionsCard } from '../SitePermissionsCard';
+import { WorkspaceAgentsPage } from '../WorkspacePages';
 import type { AgentSkillInput, AppPreferencesDto, DevelopmentAutomationDto, ModelSettingsDto, QuietHoursDto, WorkspaceSettingsDto } from '../../types';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, element, press, runScenarios, settle, until } from '../../fixtures/harness';
@@ -51,6 +53,32 @@ async function openGeneral() {
 /** The settings of a repository, for whoever watches none. */
 function RepositorySettings({ section }: { section: 'ws-repository' | 'rules' }) {
   return <SettingsWindow section={section} workspace={null} workspaces={useKept(() => window.bridge.listWorkspaces())} onWorkspacesChanged={() => {}} />;
+}
+
+/** With Reduce Motion nothing is drawn or travels, but what is said comes and goes as ever. */
+export async function runReduced() {
+  return runScenarios([
+    ['Say with Reduce Motion that a change was kept and that history was cleared', async () => {
+      const { now, row, pick, dispose } = await openGeneral();
+      try {
+        const saving = Promise.withResolvers<void>();
+        now.answer = saving.promise;
+        await pick(RUNTIME, '90 days');
+        await until(() => row(RUNTIME).querySelector('[aria-label="Saving"]') !== null, 'A slow save says so');
+        saving.resolve();
+        await until(() => row(RUNTIME).querySelector('[aria-label="Saved"]') !== null, 'and then that it was kept');
+        assert(getComputedStyle(element('.lucide-check > path', row(RUNTIME))).animationName === 'none', 'without a check that draws itself');
+        await until(() => document.querySelector('.setw-save') === null, 'and is quiet again by itself');
+        now.answer = Promise.resolve();
+        press(button('Clear…'), 'keys'); await settle();
+        assert(document.activeElement === button('Cancel'), 'With the keyboard alone, it asks with Cancel first');
+        press(button('Clear recent history'), 'keys');
+        await until(() => document.querySelector('.setw-save')?.textContent === 'Cleared', 'Cleared says so');
+        assert(document.activeElement === button('Clear…'), 'with the keyboard back on the button that asked');
+      }
+      finally { dispose(); }
+    }],
+  ]);
 }
 
 const repository = workspaceFixture();
@@ -262,7 +290,8 @@ export async function run() {
         await until(() => history()?.querySelector('[role="alert"] > span')?.textContent === 'Not cleared. The disk is full', 'The row says why, with a word of its own');
         now.answer = Promise.resolve();
         button('Try again').click();
-        await until(() => history()?.textContent === 'Clear historyClear…', 'Cleared, it asks first again');
+        await until(() => history()?.textContent === 'Clear historyClearedClear…', 'Cleared, it says so and asks first again');
+        assert(document.activeElement === button('Clear…'), `with the keyboard where it can go on: ${document.activeElement?.outerHTML.slice(0, 80)}`);
       }
       finally { dispose(); }
     }],
@@ -376,6 +405,49 @@ export async function run() {
         field('Name').dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
         await until(() => row('Name').querySelector('[role="alert"]') === null, 'The saved name typed again takes the reason away');
         assert(sent.length === 1, 'and saves nothing');
+      }
+      finally { view.dispose(); }
+    }],
+    ['Say again why a sign-in failed when another command is typed but not saved', async () => {
+      let runs = 0;
+      const view = createFixtureRoot(), nothing = async () => {}, why = () => view.host.querySelector('[role="alert"] > span')?.textContent;
+      try {
+        flushSync(() => view.root.render(<WorkspaceAgentsPage workspace={repository} settings={{ ...branch('main'), signIn: { command: './login.sh', hours: 12, signedInAt: null } }} models={null}
+          checking={false} unread={null} unchecked={null} onRead={nothing} onChoose={nothing} onUseGlobal={nothing} onCheck={nothing} onSaveSignIn={nothing}
+          onRunSignIn={async () => { runs += 1; throw new Error(`It asked for a password ${runs}`); }} />));
+        press(button('Run now'));
+        await until(() => why() === 'Not signed in. It asked for a password 1', 'The row says why');
+        changeInput(element<HTMLInputElement>('[aria-label="Sign-in command"]', view.host), './scripts/login.sh'); await settle();
+        press(button('Try again'));
+        await until(() => button('Run now').disabled && why() === 'Not signed in. It asked for a password 2', 'Another try runs the saved one, which is all there is to run');
+      }
+      finally { view.dispose(); }
+    }],
+    ['Say why browsing data was not cleared where it was asked, and say it was, once', async () => {
+      let answer: Promise<unknown> = Promise.resolve();
+      Object.defineProperty(window, 'bridge', { configurable: true, value: {
+        listBookmarks: async () => ({ items: [], lastFolder: null }), getInAppBrowserState: async () => ({ tabs: [], activeTabId: null, spaces: [], linksSpace: null }),
+        onInAppBrowserState: () => () => {}, openInAppHistory: async () => { throw new Error('The browser is still starting'); },
+        clearBrowsingData: async () => { await answer; },
+      } });
+      const view = createFixtureRoot(), dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]');
+      const mark = () => view.host.querySelector('.setw-save')?.textContent;
+      try {
+        flushSync(() => view.root.render(<HistoryDataCard />));
+        press(button('Clear…')); await settle();
+        const clearing = Promise.withResolvers<void>(); answer = clearing.promise;
+        press(button('Clear data')); await settle();
+        const history = element<HTMLInputElement>('dialog input[type="checkbox"]');
+        assert(button('Clear data').getAttribute('aria-busy') === 'true' && button('Cancel').disabled && history.matches(':disabled'), 'The pressed button waits, and the choices are off');
+        clearing.reject(new Error('The cache is in use'));
+        await until(() => dialog()?.querySelector('[role="alert"]')?.textContent === 'The cache is in use', 'The dialog says why');
+        assert(mark() === undefined && document.activeElement === button('Clear data') && !history.matches(':disabled'), 'and the page claims nothing');
+        answer = Promise.resolve();
+        press(button('Clear data'));
+        await until(() => dialog() === null && mark() === 'Cleared', 'Cleared, the row says so');
+        assert(document.activeElement === button('Clear…'), 'with the keyboard on the button that asked');
+        press(button('Open history'));
+        await until(() => view.host.querySelector('[role="alert"] > span')?.textContent === 'Not opened. The browser is still starting', 'A page that did not open says why on its row');
       }
       finally { view.dispose(); }
     }],

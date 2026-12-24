@@ -12,43 +12,40 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import ClearBrowsingData from '../ClearBrowsingData';
 import { ImportBookmarks } from '../WebBookmarks';
-import type { BrowserSpace } from '../types';
-import { SettingsCard, SettingsRow } from './primitives';
+import { KeptMark, SaveButton, SettingsCard, SettingsRow } from './primitives';
+import { useKept } from './saves';
+import { useBrowserState } from './useBrowserState';
 
 /** Settings → Browser → History and data. */
 export function HistoryDataCard() {
-  const [spaces, setSpaces] = useState<BrowserSpace[]>([]);
+  const { value: browser } = useBrowserState();
+  const { value: marks, read: countBookmarks } = useKept(() => window.bridge.listBookmarks());
+  const bookmarks = marks?.items.filter(item => item.kind === 'page').length;
   const [clearing, setClearing] = useState(false);
-  const [cleared, setCleared] = useState(false);
-  const [bookmarks, setBookmarks] = useState<number | null>(null);
+  /** How often it was cleared since that was last said. */
+  const [cleared, setCleared] = useState(0);
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState<string | null>(null);
-  const countBookmarks = () => window.bridge.listBookmarks().then(list => setBookmarks(list.items.filter(item => item.kind === 'page').length), () => {});
-  useEffect(() => {
-    let current = true;
-    void window.bridge.getInAppBrowserState().then(state => { if (current) setSpaces(state.spaces.filter(space => !space.group)); }, () => {});
-    void window.bridge.listBookmarks().then(list => { if (current) setBookmarks(list.items.filter(item => item.kind === 'page').length); }, () => {});
-    return () => { current = false; };
-  }, []);
   return <>
     <div className="setw-section"><span className="setw-section-title">History and data</span></div>
     <SettingsCard>
       <SettingsRow title="History" subtitle="Kept for 30 days on this Mac. Sign-in pages are never kept.">
-        <Button variant="outline" type="button" className="setw-btn" onClick={() => { void window.bridge.openInAppHistory(); }}>Open history</Button>
+        <SaveButton variant="outline" className="setw-btn" unsaved="Not opened." onClick={() => window.bridge.openInAppHistory()}>Open history</SaveButton>
       </SettingsRow>
-      <SettingsRow title="Bookmarks" subtitle={[imported, bookmarks === null ? 'Shared by every space.'
+      <SettingsRow title="Bookmarks" subtitle={[imported, bookmarks === undefined ? 'Shared by every space.'
         : `${bookmarks === 1 ? '1 bookmark' : `${bookmarks} bookmarks`}, shared by every space.`].filter(Boolean).join(' ')}>
         <Button variant="outline" type="button" className="setw-btn" onClick={() => setImporting(true)}>Import from…</Button>
-        <Button variant="outline" type="button" className="setw-btn" onClick={() => { void window.bridge.openInAppBookmarks(); }}>Open bookmarks</Button>
+        <SaveButton variant="outline" className="setw-btn" unsaved="Not opened." onClick={() => window.bridge.openInAppBookmarks()}>Open bookmarks</SaveButton>
       </SettingsRow>
-      <SettingsRow title="Clear browsing data" subtitle={cleared ? 'Cleared.' : 'History, site data and sign-ins, cached files.'}>
-        <Button variant="outline" type="button" className="setw-btn" onClick={() => { setCleared(false); setClearing(true); }}>Clear…</Button>
+      <SettingsRow title="Clear browsing data" subtitle="History, site data and sign-ins, cached files.">
+        {cleared > 0 && <KeptMark key={cleared} word="Cleared" seconds={4} onSeen={() => setCleared(0)} />}
+        <Button variant="outline" type="button" className="setw-btn" onClick={() => setClearing(true)}>Clear…</Button>
       </SettingsRow>
     </SettingsCard>
     {importing && <ImportBookmarks onCancel={() => setImporting(false)} onDone={note => { setImporting(false); setImported(note); void countBookmarks(); }} />}
-    {clearing && <ClearBrowsingData spaces={spaces} onCancel={() => setClearing(false)} onDone={() => { setClearing(false); setCleared(true); }} />}
+    {clearing && <ClearBrowsingData spaces={browser?.spaces.filter(space => !space.group) ?? []} onCancel={() => setClearing(false)} onDone={() => { setClearing(false); setCleared(count => count + 1); }} />}
   </>;
 }

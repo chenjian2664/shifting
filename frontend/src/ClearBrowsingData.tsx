@@ -44,7 +44,7 @@ export default function ClearBrowsingData({ spaces, onDone, onCancel }: { spaces
   </label>;
   return <ConfirmDialog title="Clear browsing data" confirmLabel="Clear data" destructive pending={busy} error={error} onConfirm={() => void clear()} onCancel={onCancel}
     confirmDisabled={!what.history && !what.siteData && !what.cache}>
-    <div className="clear-data">
+    <fieldset className="clear-data" disabled={busy}>
       <WebChoices<Range> label="From" value={range} onChange={setRange} options={[
         { value: 'hour', label: 'Last hour' }, { value: 'today', label: 'Today' }, { value: 'week', label: '7 days' }, { value: 'all', label: 'All time' },
       ]} />
@@ -57,6 +57,6 @@ export default function ClearBrowsingData({ spaces, onDone, onCancel }: { spaces
       {box('cache', 'Cached images and files', 'Pages load them again.')}
       {(what.siteData || what.cache) && range !== 'all' && <p className="clear-data__note">Site data and cached files clear for all time.</p>}
       <p className="clear-data__note">Saved passwords and passkeys stay.</p>
-    </div>
+    </fieldset>
   </ConfirmDialog>;
 }

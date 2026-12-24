@@ -27,7 +27,7 @@ import { LidClosedCard } from './LidClosedCard';
 import { PasswordsCard, PasswordsPage } from './PasswordsPages';
 import { ZOOM_STEPS, zoomLabel } from '../zoomSteps';
 import { SHORT_MEMORY_SLEEP_MINUTES, SLEEP_MINUTES, sleepLabel } from '../pageSleep';
-import { Segmented, SelectPill, SettingsCard, SettingsRow, TimePill, Toggle, useSetting } from './primitives';
+import { SaveButton, Segmented, SelectPill, SettingsCard, SettingsRow, TimePill, Toggle, useSetting } from './primitives';
 import { isClientWindow } from '../clientWindow';
 import { PartsCard, WorkPlaceCard } from './WorkPlaceCard';
 import { Unread } from './Unread';
@@ -71,7 +71,6 @@ export function GeneralPage({ preferences, quietHours, version, onChange, onClea
   onChange: (part: Partial<AppPreferencesDto>) => Promise<unknown>;
   onClearRecent: () => Promise<void>;
 }) {
-  const [confirming, setConfirming] = useState(false);
   const quiet = quietHours.value;
 
   return (
@@ -124,21 +123,23 @@ export function GeneralPage({ preferences, quietHours, version, onChange, onClea
             recentRetentionDays => onChange({ recentRetentionDays }),
           )}
         </SettingsRow>
-        <SettingsRow title="Clear history">
-          {save => confirming ? (
-            <>
-              <Button variant="destructive" type="button" className="setw-btn is-danger" onClick={() => save(() => onClearRecent().then(() => setConfirming(false)), 'Not cleared.')}>Clear recent history</Button>
-              <Button variant="outline" type="button" className="setw-btn" onClick={() => setConfirming(false)}>Cancel</Button>
-            </>
-          ) : (
-            <Button variant="destructive" type="button" className="setw-btn is-danger" onClick={() => setConfirming(true)}>Clear…</Button>
-          )}
-        </SettingsRow>
+        <SettingsRow title="Clear history"><ClearHistory onClear={onClearRecent} /></SettingsRow>
       </SettingsCard>
 
       <div className="setw-version">Shifting {version}</div>
     </div>
   );
+}
+
+/** Clears it after a second press. The keyboard goes along: to Cancel while it asks, and back to the button that asked. */
+function ClearHistory({ onClear }: { onClear: () => Promise<void> }) {
+  const [asking, setAsking] = useState<boolean | null>(null);
+  if (asking !== true) return <Button variant="outline" type="button" className="setw-btn" autoFocus={asking === false} onClick={() => setAsking(true)}>Clear…</Button>;
+  return <>
+    <SaveButton variant="destructive" className="setw-btn is-danger" unsaved="Not cleared." tells="Cleared" onClick={() => onClear().then(() => setAsking(false))}>Clear recent history</SaveButton>
+    {/* Nothing changed after all, which also takes back a try that failed. */}
+    <SaveButton variant="outline" className="setw-btn" autoFocus onClick={async () => { setAsking(false); return null; }}>Cancel</SaveButton>
+  </>;
 }
 
 export function AppearancePage({ preferences, onChange }: {
