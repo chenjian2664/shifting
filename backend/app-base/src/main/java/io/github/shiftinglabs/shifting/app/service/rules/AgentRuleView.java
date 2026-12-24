@@ -17,10 +17,8 @@ import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Set;
 
-import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.Sets.immutableEnumSet;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.CANCELLED;
@@ -37,13 +35,14 @@ import static java.util.Objects.requireNonNull;
  * @param saidNo whether it is off the list because the user said Not now twice
  * @param since when the user last decided about it, or else when it was first there; what they do by hand counts from there
  * @param builtIn whether the rule came with Shifting, so its text is fixed
+ * @param found whether Shifting found it in what the user does, as a rule that came with it kept to one place
  * @param able whether Shifting can do its job, so that it can be turned on
  * @param inRow how often in a row the user did its job by hand since
  * @param needed how often in a row it takes before Shifting asks
  * @param lately how often it did its job in the last seven days
  */
 public record AgentRuleView(String id, String text, AgentRule.Mode mode, boolean removed, boolean saidNo, Instant recordSince, Instant since, RuleDefinition rule,
-        boolean builtIn, boolean able, int inRow, int needed, int lately, long version)
+        boolean builtIn, boolean found, boolean able, int inRow, int needed, int lately, long version)
 {
     private static final Duration LATELY = Duration.ofDays(7);
     /** Where an action stands that did nothing, or nothing yet. */
@@ -59,20 +58,14 @@ public record AgentRuleView(String id, String text, AgentRule.Mode mode, boolean
         requireNonNull(rule, "rule is null");
     }
 
-    /** The rule beside all its runs, newest first. */
-    static AgentRuleView of(AgentRule saved, List<RuleRun> record, Instant now)
+    static AgentRuleView of(CountedRule counted, Instant now)
     {
+        AgentRule saved = counted.rule();
         RuleDefinition rule = RuleText.parse(saved.text());
-        int lately = (int) record.stream().filter(run -> run.occurredAt().isAfter(now.minus(LATELY)) && run.work().isPresent()
+        int lately = (int) counted.record().stream().filter(run -> run.occurredAt().isAfter(now.minus(LATELY)) && run.work().isPresent()
                 && run.outcome().filter(NOT_DONE::contains).isEmpty()).count();
         return new AgentRuleView(saved.id(), saved.text(), saved.mode(), saved.removed(), saved.saidNo(), saved.recordSince(), saved.since(), rule,
-                BuiltInRules.is(saved.id()), rule.whenOn().isPresent(), RuleCount.inRow(byHand(saved, record)).size(), RuleCount.needed(rule), lately, saved.version());
-    }
-
-    /** What the user did by hand since they last decided about the rule, or left undone, newest first. */
-    static List<RuleRun> byHand(AgentRule saved, List<RuleRun> record)
-    {
-        return record.stream().filter(run -> !run.suggestion() && run.authorization().isEmpty() && saved.counts(run.occurredAt())).collect(toImmutableList());
+                BuiltInRules.is(saved.id()), FoundRules.is(saved.id()), rule.whenOn().isPresent(), counted.inRow().size(), RuleCount.needed(rule), lately, saved.version());
     }
 
     /** Whether it does its job now, by preparing it for the user or by itself. */

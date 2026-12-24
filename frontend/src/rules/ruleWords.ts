@@ -28,43 +28,43 @@ type Offer = Job & {
   now: string;
   /** What a yes changes. */
   then: string;
-  /** What is so after a yes. */
-  yes: string;
+  /** What is so after a yes, in the place it is for. */
+  yes: (at: string) => string;
 };
 
 const OFFERS: Record<Exclude<AgentRuleAction, 'REBASE' | 'BACKPORT'>, Offer> = {
   ANSWER: { icon: MessageSquareReply, does: 'An agent makes the changes and writes the replies. You send them with one click.',
     question: 'Prepare answers to your reviewers from now on?', did: last => `You answered the ${last} yourself`,
     now: 'You make each change and write each reply.', then: 'An agent makes the changes and writes the replies. You send them with one click.',
-    yes: 'From now on an agent prepares answers to your reviewers' },
+    yes: at => `From now on an agent prepares answers to your reviewers${at}` },
   FIX: { icon: Wrench, does: 'An agent makes the fix in the pull request’s task, which asks before it pushes.',
     question: 'Fix failing checks and conflicts for you from now on?', did: last => `You fixed the ${last} yourself`,
     now: 'You start each fix yourself.', then: 'An agent makes the fix in the pull request’s task, which asks before it pushes.',
-    yes: 'From now on an agent fixes failing checks and conflicts for you' },
+    yes: at => `From now on an agent fixes failing checks and conflicts for you${at}` },
   RERUN: { icon: RefreshCw, does: 'It reads the log first. One rerun for each push.',
     question: 'Rerun checks that failed by chance from now on?', did: last => `You reran the ${last} yourself`,
     now: 'You start every rerun.', then: 'It reads the log first and reruns each push once. A failure your change caused still comes to you.',
-    yes: 'From now on Shifting reruns checks that failed by chance' },
+    yes: at => `From now on Shifting reruns checks that failed by chance${at}` },
   MERGE: { icon: GitMerge, does: 'It merges yours once they are approved and checks pass.',
     question: 'Merge your approved pull requests for you from now on?', did: last => `You merged the ${last} yourself`,
     now: 'You merge each one yourself.', then: 'It merges yours once they are approved and checks pass. A merge can’t be undone.',
-    yes: 'From now on Shifting merges yours once they are approved and checks pass' },
+    yes: at => `From now on Shifting merges yours${at} once they are approved and checks pass` },
   REVIEW: { icon: Eye, does: 'An agent reads the change before you do. Its comments stay drafts.',
     question: 'Prepare your reviews from now on?', did: last => `You reviewed the ${last} yourself`,
     now: 'You open each request and start reading.', then: 'An agent reads the change first. What it finds waits for you as drafts that only you see.',
-    yes: 'From now on an agent prepares your reviews' },
+    yes: at => `From now on an agent prepares your reviews${at}` },
   CHECK: { icon: ListTodo, does: 'It returns finished work to its task, twice at most.',
     question: 'Send back work that breaks your rules from now on?', did: last => `You sent the ${last} back yourself`,
     now: 'You ask for every change yourself.', then: 'It checks finished work against your pull request rules and returns what breaks one, twice at most.',
-    yes: 'From now on Shifting sends back work that breaks your rules' },
+    yes: at => `From now on Shifting sends back work that breaks your rules${at}` },
   TASK: { icon: CircleDot, does: 'An agent makes a first version on your Mac.',
     question: 'Start on issues assigned to you from now on?', did: last => `You started the ${last} yourself`,
     now: 'You start every task.', then: 'An agent makes a first version on your Mac. Nothing is pushed.',
-    yes: 'From now on an agent starts on issues assigned to you' },
+    yes: at => `From now on an agent starts on issues assigned to you${at}` },
   ALLOW: { icon: ShieldCheck, does: 'It allows the matching requests without asking you.',
     question: 'Allow these requests for you from now on?', did: last => `You allowed the ${last} yourself`,
     now: 'You answer every request.', then: 'It allows the requests that match the rule, without asking you.',
-    yes: 'From now on Shifting allows the requests that match the rule' },
+    yes: at => `From now on Shifting allows the requests that match the rule${at}` },
 };
 /** What a rule does, by its job; Shifting only counts the last two so far. */
 const JOBS: Record<AgentRuleAction, Job> = { ...OFFERS, REBASE: { icon: GitCompareArrows, does: 'Rebases the branch.' }, BACKPORT: { icon: GitBranch, does: 'Prepares the backport.' } };
@@ -82,20 +82,38 @@ export function runAnswer({ verdict, suggestion }: AgentRuleRunDto): string {
   }
 }
 
+/** The one repository a rule that Shifting found is for. */
+export const rulePlace = ({ found, rule }: AgentRuleDto): string | null => found ? rule.repositories[0] : null;
+
+/** What a rule is called where nothing else says which place it is for. */
+export function ruleLabel(rule: AgentRuleDto): string {
+  const place = rulePlace(rule);
+  return place === null ? rule.rule.name : `${rule.rule.name} in ${place}`;
+}
+
 /** A question about a rule in words: what Shifting asks, how it goes now and after a yes, and what it asks on. */
 export type RuleWords = { question: string; now: string; then: string; did: string; yes: string };
 
 /** The words of a question asked on `times` cases; null for a job Shifting cannot take over. */
-export function ruleWords({ builtIn, rule: { name, action } }: AgentRuleDto, times: number): RuleWords | null {
+export function ruleWords(asked: AgentRuleDto, times: number): RuleWords | null {
+  const { builtIn, rule: { name, action, authors, labels, paths } } = asked;
   const offer = (OFFERS as Partial<Record<AgentRuleAction, Offer>>)[action];
   if (offer === undefined) return null;
-  return { now: offer.now, then: offer.then, did: offer.did(`last ${times}`), ...builtIn ? { question: offer.question, yes: offer.yes }
-    : { question: `Do “${name}” for you from now on?`, yes: `From now on Shifting does “${name}” for you` } };
+  const { now, then } = offer;
+  const place = rulePlace(asked);
+  const at = place === null ? '' : ` in ${place}`;
+  // A rule for less than a repository says in its own name for whom, which label or which folder.
+  const closer = authors.length > 0 || labels.length > 0 || paths.length > 0;
+  if (place !== null && closer) return { now, then, did: offer.did(`last ${times} of these`), question: `${name}${at} from now on?`, yes: `From now on Shifting does “${name}”${at}` };
+  if (builtIn || place !== null) {
+    return { now, then, did: offer.did(place === null ? `last ${times}` : `last ${times} there`), question: offer.question.replace(' from now on?', `${at} from now on?`), yes: offer.yes(at) };
+  }
+  return { now, then, did: offer.did(`last ${times}`), question: `Do “${name}” for you from now on?`, yes: `From now on Shifting does “${name}” for you` };
 }
 
 /**
  * Whether the user looks at what a rule they wrote may do before it is turned on: one that acts by itself does so by its header alone, and
  * conditions in its notes hold nothing back.
  */
-export const lookFirst = ({ builtIn, rule }: AgentRuleDto): boolean =>
-  !builtIn && (['MERGE', 'ALLOW', 'FIX', 'CHECK', 'RERUN'].includes(rule.action) || rule.action === 'REVIEW' && rule.event === 'PULL_REQUEST_UPDATED');
+export const lookFirst = ({ builtIn, found, rule }: AgentRuleDto): boolean =>
+  !builtIn && !found && (['MERGE', 'ALLOW', 'FIX', 'CHECK', 'RERUN'].includes(rule.action) || rule.action === 'REVIEW' && rule.event === 'PULL_REQUEST_UPDATED');

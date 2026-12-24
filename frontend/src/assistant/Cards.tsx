@@ -48,7 +48,7 @@ import { effortLabel, laneLabel } from '../settings/model';
 import { ProviderIcon, providerBrand } from '../agents/ProviderIcon';
 import { taskInputs, useAgentTask } from '../agents/lineage';
 import RuleQuestion from '../rules/RuleQuestion';
-import { lookFirst, ruleJob, ruleWords } from '../rules/ruleWords';
+import { lookFirst, ruleJob, rulePlace, ruleWords } from '../rules/ruleWords';
 import { settingsRoute } from '../settings/routes';
 import type { AgentEventEnvelope } from '../agents/events';
 import type { AgendaTargetDto, AgentPendingApprovalDto, AssistantDecisionLevel, AssistantRuleActionDto, HeldReviewReplyDto } from '../types';
@@ -1212,6 +1212,7 @@ function RuleCard({ notice, onClear }: NoticeCardProps) {
   if (ask === null || words === null) return null;
   const { id, version, needed } = ask.rule;
   const { icon: Icon } = ruleJob(ask.rule);
+  const place = rulePlace(ask.rule);
   const yes: CardAction = lookFirst(ask.rule)
     ? { id: 'activate', label: 'Look at it in Settings', icon: ArrowUpRight, run: async () => { window.location.hash = `${settingsRoute('rules')}?on=${encodeURIComponent(id)}`; } }
     : { id: 'turn-on', label: 'Yes, from now on', icon: Check, run: async () => { await window.bridge.turnOnAgentRule(id, version); onClear(); return words.yes; } };
@@ -1223,11 +1224,14 @@ function RuleCard({ notice, onClear }: NoticeCardProps) {
   } };
   return (
     <div ref={sheet} className="assistant-card is-sheet is-request rule-card" data-card={notice.id} data-strip="decide" tabIndex={-1}>
-      <header className="decision-card__title">
-        <span className="decision-card__mark"><Icon size={16} aria-hidden="true" /></span>
-        <h2 className="decision-card__name">{notice.title}</h2>
-        {scope?.ask?.back}
-      </header>
+      <div className="decision-card__about">
+        <header className="decision-card__title">
+          <span className="decision-card__mark"><Icon size={16} aria-hidden="true" /></span>
+          <h2 className="decision-card__name">{ask.rule.rule.name}</h2>
+          {scope?.ask?.back}
+        </header>
+        {place !== null && <div className="decision-card__facts"><RepoName repo={place} /></div>}
+      </div>
       {scope?.failed !== undefined && <FailTile why={scope.failed} />}
       <RuleQuestion ask={ask} words={words}>
         {scope?.ask?.line}{scope?.ask?.thread}

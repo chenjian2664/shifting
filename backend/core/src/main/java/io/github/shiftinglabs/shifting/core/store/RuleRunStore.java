@@ -17,17 +17,24 @@ import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public interface RuleRunStore
 {
-    /** Adds the run, or replaces the rule's run with the same key. */
+    /** Adds the run, or replaces the rule's run with the same key, whose places stay. */
     void save(RuleRun run);
+
+    /** Adds or replaces the run, with where it happened: the header line of a rule for each person, label and folder it was about. */
+    void save(RuleRun run, List<String> places);
 
     Optional<RuleRun> find(String ruleId, String key);
 
     /** Newest first. */
     List<RuleRun> findByRule(String ruleId);
+
+    /** Where the rule's runs happened, by their keys. One whose places were never saved is left out. */
+    Map<String, List<String>> places(String ruleId);
 
     /** Recent execution records, including records whose rule has since been removed. */
     List<RuleRun> recent();

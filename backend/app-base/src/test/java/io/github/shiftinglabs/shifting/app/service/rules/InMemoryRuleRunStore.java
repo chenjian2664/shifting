@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.service.rules;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.store.RuleRunStore;
 
@@ -24,16 +25,25 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 
 public class InMemoryRuleRunStore
         implements RuleRunStore
 {
     private final Map<String, RuleRun> runs = new ConcurrentHashMap<>();
+    private final Map<String, List<String>> places = new ConcurrentHashMap<>();
 
     @Override
     public void save(RuleRun run)
     {
         runs.put(run.ruleId() + ":" + run.key(), run);
+    }
+
+    @Override
+    public void save(RuleRun run, List<String> at)
+    {
+        save(run);
+        places.put(run.ruleId() + ":" + run.key(), ImmutableList.copyOf(at));
     }
 
     @Override
@@ -47,6 +57,13 @@ public class InMemoryRuleRunStore
     {
         return runs.values().stream().filter(run -> run.ruleId().equals(ruleId)).sorted(Comparator.comparing(RuleRun::occurredAt).reversed())
                 .collect(toImmutableList());
+    }
+
+    @Override
+    public Map<String, List<String>> places(String ruleId)
+    {
+        return findByRule(ruleId).stream().filter(run -> places.containsKey(ruleId + ":" + run.key()))
+                .collect(toImmutableMap(RuleRun::key, run -> places.get(ruleId + ":" + run.key())));
     }
 
     @Override

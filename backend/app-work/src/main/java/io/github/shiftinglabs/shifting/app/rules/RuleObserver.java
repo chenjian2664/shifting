@@ -38,6 +38,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
+import io.github.shiftinglabs.shifting.app.service.rules.FoundRules;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleDefinition;
 import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
@@ -75,6 +76,7 @@ import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -209,8 +211,10 @@ public class RuleObserver
     {
         Instant now = clock.instant();
         runs.deleteBefore(now.minus(KEPT));
-        // Running failed checks again comes before every other rule about them, which waits for what that comes to.
-        List<AgentRuleView> saved = rules.list().stream().sorted(Comparator.comparing(rule -> !reruns(rule))).collect(toImmutableList());
+        // Running failed checks again comes before every other rule about them, which waits for what that comes to. Then a rule that does a job
+        // comes before those that only watch for it, and one kept to a place before the wider ones.
+        List<AgentRuleView> saved = rules.kept().stream().sorted(Comparator.comparing((AgentRuleView rule) -> !reruns(rule)).thenComparing(rule -> !rule.on())
+                .thenComparing(rule -> -rule.rule().filters())).collect(toImmutableList());
         reconcilePending(saved);
         Supplier<List<PullRequest>> candidates = Suppliers.memoize(reads::storedCandidates);
         Function<PullRequest, Optional<String>> viewers = viewers();
@@ -222,6 +226,8 @@ public class RuleObserver
         records.forEach((id, record) -> started.put(id, (int) record.stream()
                 .filter(run -> run.suggestion() && run.skipped().isEmpty() && !run.key().contains(":ready:")
                         && LocalDate.ofInstant(run.occurredAt(), ZoneId.systemDefault()).equals(today)).count()));
+        // What a rule takes care of, so that no other rule does it again or counts it as the user's own work.
+        Set<String> taken = new HashSet<>();
         for (AgentRuleView rule : saved) {
             // Read for a removed rule too, so what a state was at the last check stays current until the user brings it back.
             List<Happened> events = happened.computeIfAbsent(rule.rule().event(), type -> happened(type, candidates, viewers, now, saved));
@@ -238,13 +244,21 @@ public class RuleObserver
             boolean suggests = rule.mode() == AgentRule.Mode.SUGGEST;
             for (Happened event : events) {
                 String key = automatic ? AgentRuleService.automaticKey(event.key(), rule.version()) : event.key();
+                boolean seen = known.contains(key) || automatic && done.contains(event.key());
                 // An event first read after its time passed, as after a week away, would judge the rule by what nobody saw in time.
-                if (known.contains(key) || automatic && done.contains(event.key()) || event.at().isBefore(rule.recordSince()) || !event.at().isAfter(now.minus(within))
-                        || !matches(rule, event, viewers)) {
+                if (!seen && (event.at().isBefore(rule.recordSince()) || !event.at().isAfter(now.minus(within)) || !matches(rule, event, viewers))) {
+                    continue;
+                }
+                String job = rule.rule().action() + " " + event.key();
+                if (rule.on() ? !taken.add(job) : taken.contains(job)) {
+                    continue;
+                }
+                if (seen) {
                     continue;
                 }
                 if (!suggests && !automatic) {
-                    runs.save(RuleRun.observed(rule.id(), event.key(), event.subject(), event.title(), event.at()));
+                    runs.save(RuleRun.observed(rule.id(), event.key(), event.subject(), event.title(), event.at()),
+                            FoundRules.places(event.author(), event.labels(), areas.changedFiles(event.subject())));
                     continue;
                 }
                 // Work where the user is growing stays theirs to learn from; decided once per event, before it takes one of the day's starts.
@@ -297,13 +311,21 @@ public class RuleObserver
                 }
                 RuleRun judged = run.suggestion() ? work.judge(run) : agreed(rule.rule().agreement(), run) ? run.decide(AGREED) : run;
                 if (!judged.equals(run)) {
-                    runs.save(judged);
+                    settle(judged);
                 }
                 else if (now.isAfter(run.occurredAt().plus(within))) {
-                    runs.save(run.decide(DISAGREED));
+                    settle(run.decide(DISAGREED));
                 }
             }
         }
+    }
+
+    /** Saves what came of a run, with where it was by now: a change's files are often read only once the user opens it. */
+    private void settle(RuleRun run)
+    {
+        Optional<PullRequest> pr = run.suggestion() || !run.key().startsWith("pr:") ? Optional.empty() : pullRequest(run.key().split(":", 3));
+        pr.ifPresentOrElse(found -> runs.save(run, FoundRules.places(Optional.ofNullable(found.author()), found.labels(), areas.changedFiles(run.subject()))),
+                () -> runs.save(run));
     }
 
     private void reconcilePending(List<AgentRuleView> saved)

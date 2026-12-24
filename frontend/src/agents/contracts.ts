@@ -709,6 +709,7 @@ function parseAgentRule(value: unknown, path: string): AgentRuleDto {
     since: text(source.since, `${path}.since`),
     rule: parseAgentRuleDefinition(source.rule, `${path}.rule`),
     builtIn: flag(source.builtIn, `${path}.builtIn`),
+    found: flag(source.found, `${path}.found`),
     able: flag(source.able, `${path}.able`),
     inRow: count(source.inRow, `${path}.inRow`),
     needed: count(source.needed, `${path}.needed`),

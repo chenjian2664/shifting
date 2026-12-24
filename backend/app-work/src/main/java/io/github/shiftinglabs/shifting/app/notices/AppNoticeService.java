@@ -265,8 +265,9 @@ public class AppNoticeService
     private static AppNotice question(RuleAsk ask)
     {
         AgentRuleView rule = ask.rule();
+        String name = rule.rule().name() + (rule.found() ? " in " + rule.rule().repositories().getFirst() : "");
         return new AppNotice(RULE_NOTICE + rule.id() + ":" + rule.since().toEpochMilli(), AppNotice.Kind.QUESTION, RULE_NOTICE + rule.id(), RULES, Optional.empty(),
-                Optional.empty(), lineExcerpt(rule.rule().name(), 160), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), lineExcerpt(name, 160), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                 "You did this yourself " + ask.cases().size() + " times in a row. Do it for you from now on?", "Rules", RULES, Optional.empty(),
                 ask.cases().getFirst().occurredAt(), Optional.empty())
                 .delivered(AssistantReport.Delivery.PASSIVE, "A question about a rule is optional; work is not blocked.").asking(ask);
@@ -475,7 +476,7 @@ public class AppNoticeService
     private Map<String, Suggestion> suggestions()
     {
         Map<String, Suggestion> waiting = new HashMap<>();
-        for (AgentRuleView rule : rules.list()) {
+        for (AgentRuleView rule : rules.kept()) {
             if (rule.mode() != AgentRule.Mode.SUGGEST) {
                 continue;
             }

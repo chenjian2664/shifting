@@ -1234,7 +1234,7 @@ public class AssistantService
             reported.forEach(item -> prompt.append(line(item)).append('\n'));
         }
         prompt.append("\nActive user-authorized rules (scope remains enforced by the app):\n");
-        rules.list().stream().filter(AgentRuleView::acts).limit(20)
+        rules.kept().stream().filter(AgentRuleView::acts).limit(20)
                 .forEach(rule -> prompt.append(clip(rule.text(), 1200)).append('\n'));
         skills.userInstructions().ifPresent(text -> prompt
                 .append("\nThe user's standing instructions, their Global skills in Settings; follow them unless their message says otherwise:\n")

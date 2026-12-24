@@ -20,7 +20,7 @@ import { plural, shortDate } from '@shifting/ui/displayText';
 import type { BriefRulesDto, BuiltInRuleDto } from '../artifacts/contracts';
 import { errorMessage } from '../errorMessage';
 import AddRuleDialog, { changeStandards, FOLLOWERS, instructionName, RULE_EVENTS, RULE_KINDS, ruleLines, type RuleKind, type RuleWorkspace } from '../rules/AddRuleDialog';
-import { lookFirst, ruleJob, runAnswer } from '../rules/ruleWords';
+import { lookFirst, ruleJob, ruleLabel, rulePlace, runAnswer } from '../rules/ruleWords';
 import { useAsyncAction } from '../useAsyncAction';
 import type {
   AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentRuleVerdict, AgentSkillDto, AgentSkillInput, AgentSkillScope, AssistantDecisionLevel,
@@ -106,6 +106,14 @@ function filters(rule: AgentRuleDefinitionDto): string {
 const WATCHED = 3;
 const near = (rule: AgentRuleDto): number => rule.able ? Math.min(rule.inRow / rule.needed, 1) : -1;
 
+/** Where one of Shifting's own rules that only watches is left to count, when the same job is on for all of some repositories. */
+function elsewhere({ mode, rule }: AgentRuleDto, on: readonly AgentRuleDto[]): string | null {
+  const done = [...new Set(on.filter(({ removed, rule: other }) => !removed && other.event === rule.event && other.action === rule.action
+    && [other.paths, other.labels, other.authors].every(only => only.length === 0) && !other.ownedLines).flatMap(other => other.rule.repositories))];
+  if (mode !== 'OBSERVE' || done.length === 0) return null;
+  return `Everywhere but ${done.length > 2 ? `${done.length} repositories` : done.join(' and ')}, where it is on.`;
+}
+
 /** What a rule did lately, or since when it is on. */
 const lately = ({ lately: times, since }: AgentRuleDto): string => times > 0 ? `${times} this week`
   : `Since ${new Date(since).toDateString() === new Date().toDateString() ? 'today' : shortDate(since)}`;
@@ -190,14 +198,17 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onRu
   const on = shows.filter(rule => rule.mode !== 'OBSERVE');
   const watched = shows.filter(rule => rule.mode === 'OBSERVE').toSorted((left, right) => near(right) - near(left));
   const gone = listed.filter(rule => !shows.includes(rule));
-  const says = (rule: AgentRuleDto) => rule.builtIn ? ruleJob(rule).does
+  const says = (rule: AgentRuleDto) => rule.found ? <span className="setw-rule-place">Only in {rulePlace(rule)}
+    <span title="Shifting found this in what you do"><Badge>Found in your work</Badge></span></span>
+    : rule.builtIn ? elsewhere(rule, on) ?? ruleJob(rule).does
     : [RULE_EVENTS[rule.rule.event], filters(rule.rule), rule.able ? '' : 'Shifting can’t do this yet, it only counts'].filter(part => part !== '').join(' · ');
 
   const row = (rule: AgentRuleDto) => {
     const { id, version, rule: { name } } = rule;
+    const label = ruleLabel(rule);
     if (rule.removed) {
       return <SettingsRow key={id} icon={<Trash2 size={16} aria-hidden="true" />}
-        title={<span className="setw-rule-gone" role="status">Removed “{name}”. It won’t do this or ask again.</span>}>
+        title={<span className="setw-rule-gone" role="status">Removed “{label}”. It won’t do this or ask again.</span>}>
         <Button variant="outline" type="button" autoFocus onClick={() => change(() => window.bridge.restoreAgentRule(id))}><Undo2 aria-hidden="true" />Undo</Button>
       </SettingsRow>;
     }
@@ -207,8 +218,8 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onRu
     return <SettingsRow key={id} icon={<Icon size={16} aria-hidden="true" />} subtitle={says(rule)}
       title={<button type="button" className="setw-rule-open" aria-haspopup="dialog" onClick={() => edit(rule)}>{name}</button>}>
       {isOn ? <span className="setw-rule-far">{lately(rule)}</span> : <InRow rule={rule} />}
-      {rule.able && <Toggle on={isOn} label={name} disabled={busy} onChange={next => { if (next) turnOn(); else change(() => window.bridge.watchAgentRule(id)); }} />}
-      <Button variant="ghost" size="icon" type="button" aria-label={`Remove ${name}`} title="Remove this rule" disabled={busy}
+      {rule.able && <Toggle on={isOn} label={label} disabled={busy} onChange={next => { if (next) turnOn(); else change(() => window.bridge.watchAgentRule(id)); }} />}
+      <Button variant="ghost" size="icon" type="button" aria-label={`Remove ${label}`} title="Remove this rule" disabled={busy}
         onClick={() => { setJustRemoved(ids => [...ids, id]); change(() => window.bridge.removeAgentRule(id)); }}><Trash2 aria-hidden="true" /></Button>
     </SettingsRow>;
   };
@@ -241,8 +252,8 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onRu
           <SettingsCard>
             {gone.map(rule => {
               const { icon: Icon } = ruleJob(rule);
-              return <SettingsRow key={rule.id} icon={<Icon size={16} aria-hidden="true" />} title={rule.rule.name}
-                subtitle={rule.saidNo ? 'You said no twice.' : rule.builtIn ? 'Came with Shifting' : says(rule)}>
+              return <SettingsRow key={rule.id} icon={<Icon size={16} aria-hidden="true" />} title={ruleLabel(rule)}
+                subtitle={rule.saidNo ? 'You said no twice.' : rule.builtIn ? 'Came with Shifting' : rule.found ? 'Found in your work' : says(rule)}>
                 <Button variant="ghost" type="button" disabled={busy} onClick={() => change(() => window.bridge.watchAgentRule(rule.id))}><Undo2 aria-hidden="true" />Bring back</Button>
               </SettingsRow>;
             })}
@@ -367,14 +378,14 @@ function RuleSays({ rule }: { rule: AgentRuleDefinitionDto }) {
   </>;
 }
 
-/** One rule: what it says and its record. A built-in rule's words are Shifting's, so only the user's own opens as text to change. */
+/** One rule: what it says and its record. Only one the user wrote opens as text to change; the words of the others are Shifting's. */
 function RuleDialog({ rule, runs, onSave, onCancel }: {
   rule: AgentRuleDto | null;
   runs: AgentRuleRunDto[];
   onSave: (text: string) => Promise<void>;
   onCancel: () => void;
 }) {
-  const fixed = rule !== null && rule.builtIn;
+  const fixed = rule !== null && (rule.builtIn || rule.found);
   const [text, setText] = useState(rule?.text ?? '');
   const [checked, setChecked] = useState<AgentRuleDefinitionDto | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -393,7 +404,7 @@ function RuleDialog({ rule, runs, onSave, onCancel }: {
 
   return (
     <Dialog
-      title={fixed ? rule.rule.name : rule === null ? 'Paste a rule' : 'Edit rule'}
+      title={fixed ? ruleLabel(rule) : rule === null ? 'Paste a rule' : 'Edit rule'}
       confirmLabel={fixed ? 'Done' : 'Save rule'}
       confirmDisabled={!fixed && !ready}
       onConfirm={() => { if (fixed) onCancel(); else if (ready) void run(() => onSave(text)); }}

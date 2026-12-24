@@ -2016,6 +2016,8 @@ export type AgentRuleDto = {
   rule: AgentRuleDefinitionDto;
   /** Shifting ships it, so its text is fixed. */
   builtIn: boolean;
+  /** Whether Shifting found it in what the user does: a rule it came with, kept to one place. */
+  found: boolean;
   /** Shifting can do its job, so it can be turned on. */
   able: boolean;
   /** How often in a row the user did its job by hand since. */

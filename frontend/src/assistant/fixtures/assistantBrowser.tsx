@@ -45,7 +45,7 @@ import { useMedals } from '../useMedals';
 import { forgetCached } from '../../dataCache';
 import { settingsRoute } from '../../settings/routes';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
-import { BUILT_IN, ruleNotice } from '../../rules/fixtures/builtInRules';
+import { BUILT_IN, foundIn, ruleNotice } from '../../rules/fixtures/builtInRules';
 import { saveHandled, type AttentionItem } from '../../home/attention';
 import type { WorkItem } from '../../home/work';
 import HomeComposer from '../HomeComposer';
@@ -5752,7 +5752,7 @@ export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-
     const view = name === 'upfront-request' ? upFrontFixture({ ...fixture, waiting: [QUEUE_REVIEW, ...of(QUEUE_MERGE.item.title)] })
       : name === 'upfront-checks' ? upFrontFixture({ ...fixture, waiting: of('Expire catalog entries after their last read') })
         : upFrontFixture({ question: false, notices: [name === 'upfront-approval' ? { ...NOTICES[0], occurredAt: ago(6), expiresAt }
-          : name === 'upfront-rule' ? ruleNotice(BUILT_IN.review, 10)
+          : name === 'upfront-rule' ? ruleNotice(foundIn(BUILT_IN.review, 'harbor/mirror'), 10)
             : name === 'upfront-stuck' ? { ...notice('stuck:preview', 'STUCK', 'task-stuck', 'Close files after a failed export'), message: 'This turn has shown nothing new for 18 minutes.' }
               : delivered], results: { [delivered.id]: digestOf(delivered.id, { report: delivered.message }) } });
     const { dispose } = view;

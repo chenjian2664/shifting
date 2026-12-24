@@ -27,6 +27,7 @@ import java.util.List;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.AGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.EDITED;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
 class TestSqliteRuleRunStore
         extends AbstractTestTransactionalSqliteStore
@@ -50,6 +51,20 @@ class TestSqliteRuleRunStore
         store.deleteBefore(time.plusSeconds(1));
         assertThat(store.findByRule("rule-1")).containsExactly(second);
         assertThat(store.findByRule("rule-2")).isEmpty();
+    }
+
+    @Test
+    void keepsWhereARunHappenedWhenOnlyTheRunIsSavedAgain()
+    {
+        RuleRun run = RuleRun.observed("rule-1", "pr:7:head:1", "acme/warehouse#7", "Fix the flaky test", Instant.parse("2026-11-03T08:00:00Z"));
+        store.save(run, ImmutableList.of("authors: riley", "labels: bug"));
+        store.save(RuleRun.observed("rule-1", "pr:8:head:1", "acme/warehouse#8", "Add a cache", Instant.parse("2026-11-03T08:01:00Z")));
+        store.save(run.decide(AGREED));
+
+        assertThat(store.find("rule-1", run.key())).contains(run.decide(AGREED));
+        assertThat(store.places("rule-1")).containsExactly(entry("pr:7:head:1", ImmutableList.of("authors: riley", "labels: bug")));
+        store.save(run.decide(AGREED), ImmutableList.of());
+        assertThat(store.places("rule-1")).containsExactly(entry("pr:7:head:1", ImmutableList.of()));
     }
 
     @Test

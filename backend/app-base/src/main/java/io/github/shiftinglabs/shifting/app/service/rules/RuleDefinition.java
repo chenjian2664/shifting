@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
@@ -66,6 +67,18 @@ public record RuleDefinition(
         return event == other.event && repositories.equals(other.repositories) && paths.equals(other.paths) && labels.equals(other.labels)
                 && authors.equals(other.authors) && hosts.equals(other.hosts) && operations.equals(other.operations) && ownedLines == other.ownedLines
                 && action == other.action && agreement == other.agreement && withinDays == other.withinDays;
+    }
+
+    /** By how many kinds of place it is kept from doing its job everywhere. */
+    public int filters()
+    {
+        return (int) Stream.of(repositories, paths, labels, authors).filter(values -> !values.isEmpty()).count() + (ownedLines ? 1 : 0);
+    }
+
+    /** Whether another rule does the same job at the same event, wherever each of them does. */
+    boolean sameJob(RuleDefinition other)
+    {
+        return event == other.event && action == other.action;
     }
 
     /**

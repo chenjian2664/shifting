@@ -22,7 +22,7 @@ export const ruleOf = (name: string, event: AgentRuleEvent, action: AgentRuleAct
 /** A rule Shifting ships as the backend lists it: it only watches, and nothing was counted yet. */
 const shipped = (id: string, rule: AgentRuleDefinitionDto): AgentRuleDto => ({
   id, version: 1, text: `---\nname: ${rule.name}\n---\n${rule.body}`, mode: 'OBSERVE', removed: false, saidNo: false, recordSince: '2026-11-03T08:00:00Z', since: '2026-11-03T08:00:00Z', rule,
-  builtIn: true, able: true, inRow: 0, needed: rule.action === 'REVIEW' ? 10 : 5, lately: 0,
+  builtIn: true, found: false, able: true, inRow: 0, needed: rule.action === 'REVIEW' ? 10 : 5, lately: 0,
 });
 
 /** The rules Shifting ships, by their job. */
@@ -36,10 +36,14 @@ export const BUILT_IN = {
   issues: shipped('builtin-assigned-issues', ruleOf('Start on issues assigned to you', 'ISSUE_ASSIGNED', 'TASK', 'STARTED_TASK', { withinDays: 7 })),
 };
 
+/** One of them kept to a repository, as Shifting finds it, or to less of it when `fields` says whose, which label or which folder. */
+export const foundIn = (rule: AgentRuleDto, repository: string, fields: Partial<AgentRuleDefinitionDto> = {}): AgentRuleDto => ({ ...rule, id: `found-${rule.rule.action}-${repository}`,
+  builtIn: false, found: true, rule: { ...rule.rule, repositories: [repository], ...fields } });
+
 /** What Shifting asks once the user did a rule's job by hand `times` in a row, the newest of them last on Nov 4. */
 export const ruleNotice = (rule: AgentRuleDto, times: number): AppNotice => ({ delivery: 'PASSIVE', deliveryReason: 'You can answer this at any time.', report: null,
   id: `rule:${rule.id}:1793001600000`, kind: 'QUESTION', taskId: `rule:${rule.id}`, workspaceId: 'rules', turnId: null, reviewId: null,
-  title: rule.rule.name, pullRequest: null, pullRequestTitle: null, changes: null,
+  title: rule.found ? `${rule.rule.name} in ${rule.rule.repositories[0]}` : rule.rule.name, pullRequest: null, pullRequestTitle: null, changes: null,
   message: `You did this yourself ${times} times in a row. Do it for you from now on?`, repository: 'Rules', laneId: 'rules', occurredAt: '2026-11-04T09:00:00Z',
   ruleAsk: { rule: { ...rule, inRow: times }, step: 'TURN_ON', cases: Array.from({ length: times }, (_, at) => ({ subject: `acme/warehouse#${4530 - at}`, title: `Change ${times - at}`,
     occurredAt: new Date(Date.parse('2026-11-04T09:00:00Z') - at * 3_600_000).toISOString(), verdict: 'AGREED', suggestion: false, authorization: null, outcome: null, skipped: null })) } });

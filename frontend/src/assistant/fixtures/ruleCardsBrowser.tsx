@@ -16,7 +16,7 @@ import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import type { AppNotice } from '../../notices/contracts';
 import type { AgentRuleDto, AssistantCalendarOfferDto, AssistantItemDto, AssistantReportDto, Bridge, HeldReviewReplyDto } from '../../types';
-import { BUILT_IN, ruleNotice, ruleOf } from '../../rules/fixtures/builtInRules';
+import { BUILT_IN, foundIn, ruleNotice, ruleOf } from '../../rules/fixtures/builtInRules';
 import { NoticeCard } from '../Cards';
 import { DurableReportCard, ResultCard } from '../ResultCards';
 import { laneOf } from '../results';
@@ -468,6 +468,18 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         refused = false;
         card.dispose();
       }
+    }],
+    ['asks about a rule it found by the one place it is for, and turns it on with one click', async () => {
+      const card = render(ruleNotice(foundIn(BUILT_IN.review, 'harbor/mirror'), 10));
+      try {
+        const text = card.host.textContent ?? '';
+        assert(card.host.querySelector('h2')?.textContent === 'Prepare reviews' && card.host.querySelector('.decision-card__repo')?.textContent?.endsWith('harbor/mirror') === true
+          && text.includes('Prepare your reviews in harbor/mirror from now on?') && text.includes('You reviewed the last 10 there yourself'), `It names the place: ${text}`);
+        button('Yes, from now on', card.host).click();
+        await settle();
+        assert(calls.at(-1) === 'on found-REVIEW-harbor/mirror 1' && card.cleared() === 1, `It needs no look in Settings first: ${calls.join(' | ')}`);
+      }
+      finally { card.dispose(); }
     }],
     ['asks about a rule of the user’s own by its name, and shows in Settings what it may do before it acts by itself', async () => {
       const own: AgentRuleDto = { ...BUILT_IN.merge, id: RULE, builtIn: false, rule: ruleOf('Merge my docs changes', 'PULL_REQUEST_READY', 'MERGE', 'MERGED', { paths: ['docs/**'] }) };

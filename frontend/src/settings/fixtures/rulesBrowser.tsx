@@ -15,7 +15,7 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { BriefRulesDto } from '../../artifacts/contracts';
-import { BUILT_IN, ruleOf } from '../../rules/fixtures/builtInRules';
+import { BUILT_IN, foundIn, ruleOf } from '../../rules/fixtures/builtInRules';
 import type { AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentSkillDto, AssistantDecisionRecordDto, AssistantPermissionsDto, Bridge } from '../../types';
 import RulesPage from '../RulesPage';
 import { assert, changeInput, element, settle } from '../../fixtures/harness';
@@ -222,7 +222,9 @@ export async function showPreview(opened = false): Promise<void> {
   document.body.replaceChildren();
   const view = fixture([
     at(BUILT_IN.answer, { mode: 'SUGGEST', lately: 7 }), at(BUILT_IN.fix, { mode: 'AUTO', lately: 4 }), at(BUILT_IN.rerun, { mode: 'AUTO', lately: 2 }), at(BUILT_IN.merge, { mode: 'AUTO', since: today }),
-    at(BUILT_IN.review, { inRow: 7 }), at(BUILT_IN.check, { inRow: 2 }), at(BUILT_IN.issues, { removed: true, saidNo: true }),
+    at(foundIn(BUILT_IN.check, 'harbor/lakehouse'), { mode: 'AUTO', lately: 3 }), at(foundIn(BUILT_IN.review, 'harbor/mirror'), { inRow: 7 }),
+    at(foundIn(BUILT_IN.issues, 'harbor/lakehouse', { name: 'Start on issues labelled bug', labels: ['bug'] }), { inRow: 3 }),
+    at(BUILT_IN.review, { inRow: 1 }), at(BUILT_IN.check, { inRow: 2 }), at(BUILT_IN.issues, { removed: true, saidNo: true }),
     at(own('rule-1', RULE), { inRow: 3 }), at(own('rule-2', RULE.replace('need me', 'touch storage')), { rule: { ...read(RULE), name: 'Rebase when it falls behind', event: 'PULL_REQUEST_BEHIND', action: 'REBASE' }, able: false, inRow: 2 }),
     at(merging('rule-3', 'Merge my docs changes', { paths: ['docs/**'] }), { inRow: 1 }),
   ], [{ id: 'skill-1', name: 'Run the focused tests before you finish', instructions: 'Run the focused tests before you finish.', enabled: true, scope: 'DEVELOPMENT', builtIn: true }]);
@@ -303,6 +305,27 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       && view.rows('Watching').at(-1)?.includes('Shifting can’t do this yet, it only counts4 in a row') === true, `A job Shifting cannot do has no switch and says so: ${view.rows('Watching').at(-1)}`);
   }, [{ ...BUILT_IN.review, inRow: 12 }, { ...BUILT_IN.merge, inRow: 3 }, BUILT_IN.check, { ...own('rule-1', RULE), inRow: 2 },
     { ...own('rule-2', RULE), rule: ruleOf('Rebase when it falls behind', 'PULL_REQUEST_BEHIND', 'REBASE', 'UPDATED_BRANCH'), able: false, inRow: 4, needed: 5 }]);
+
+  await check('shows a rule it found for one place beside the wider one, which counts everywhere else', async view => {
+    assert(view.watching().join('|') === 'Send back work that breaks your rules|Send back work that breaks your rules'
+      && view.rows('Watching')[0].includes('Only in harbor/lakehouseFound in your work4 of 5') && view.rows('Watching')[1].includes('It returns finished work to its task'),
+    `It says which place it is for and where it comes from: ${view.rows('Watching').join(' | ')}`);
+    await view.open('Send back work that breaks your rules');
+    assert(view.title()?.includes('Send back work that breaks your rules in harbor/lakehouse') === true && view.dialog()?.querySelector('textarea') === null
+      && view.said()?.includes('in harbor/lakehouse') === true, `Its box says what it does there, with no text to change: ${view.said()}`);
+    await view.click('Done');
+    // The two share a name, so their switches say the place.
+    await view.turn('Send back work that breaks your rules in harbor/lakehouse');
+    assert(view.on().length === 1 && view.watching().length === 1 && view.rows('Watching')[0].includes('Everywhere but harbor/lakehouse, where it is on.'),
+      `The wider one says what is left for it: ${view.rows('Watching').join(' | ')}`);
+    await view.click('Remove Send back work that breaks your rules in harbor/lakehouse');
+    assert(view.rows('On')[0].includes('Removed “Send back work that breaks your rules in harbor/lakehouse”.') && view.rows('Watching')[0].includes('It returns finished work to its task'),
+      `Removed, it says which one went: ${view.rows('On').join(' | ')}`);
+  }, [{ ...BUILT_IN.check, inRow: 2 }, { ...foundIn(BUILT_IN.check, 'harbor/lakehouse'), inRow: 4 }]);
+
+  await check('says a wider rule is done only where one is on for a whole repository', async view => {
+    assert(view.rows('Watching')[0].includes('An agent reads the change before you do.') && view.rows('Watching')[0].includes('0 of 10'), `One for a person leaves the others there: ${view.rows('Watching')[0]}`);
+  }, [BUILT_IN.review, { ...foundIn(BUILT_IN.review, 'harbor/mirror', { name: 'Prepare reviews from riley', authors: ['riley'] }), mode: 'SUGGEST' }]);
 
   await check('removes any rule where it stands, undoes it, and brings one back later', async view => {
     await view.click('Remove Answer your reviewers');

@@ -22,9 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static java.util.Objects.requireNonNull;
 
 @Repository
@@ -42,7 +44,14 @@ public class SqliteRuleRunStore
     @Transactional
     public void save(RuleRun run)
     {
-        runs.save(RuleRunEntity.of(run));
+        runs.save(RuleRunEntity.of(run, runs.findById(run.ruleId() + ":" + run.key()).flatMap(RuleRunEntity::places)));
+    }
+
+    @Override
+    @Transactional
+    public void save(RuleRun run, List<String> places)
+    {
+        runs.save(RuleRunEntity.of(run, Optional.of(places)));
     }
 
     @Override
@@ -57,6 +66,14 @@ public class SqliteRuleRunStore
     public List<RuleRun> findByRule(String ruleId)
     {
         return runs.findByRuleIdOrderByOccurredAtDesc(ruleId).stream().map(RuleRunEntity::toDomain).collect(toImmutableList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, List<String>> places(String ruleId)
+    {
+        return runs.findByRuleIdOrderByOccurredAtDesc(ruleId).stream().filter(entity -> entity.places().isPresent())
+                .collect(toImmutableMap(entity -> entity.toDomain().key(), entity -> entity.places().orElseThrow()));
     }
 
     @Override

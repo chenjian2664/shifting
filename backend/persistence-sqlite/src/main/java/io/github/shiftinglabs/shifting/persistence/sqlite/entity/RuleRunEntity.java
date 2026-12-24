@@ -23,6 +23,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 
 @Entity
 @Table(name = "rule_run", indexes = {
@@ -47,9 +49,14 @@ public class RuleRunEntity
     @JdbcTypeCode(SqlTypes.JSON)
     private RuleRun run;
 
+    // Beside the run, whose JSON older versions of the app must still read.
+    @Column(name = "places", columnDefinition = "TEXT")
+    @JdbcTypeCode(SqlTypes.JSON)
+    private List<String> places;
+
     public RuleRunEntity() {}
 
-    public static RuleRunEntity of(RuleRun run)
+    public static RuleRunEntity of(RuleRun run, Optional<List<String>> places)
     {
         RuleRunEntity entity = new RuleRunEntity();
         entity.id = run.ruleId() + ":" + run.key();
@@ -57,11 +64,18 @@ public class RuleRunEntity
         entity.occurredAt = run.occurredAt();
         entity.needsReconciliation = run.needsReconciliation();
         entity.run = run;
+        entity.places = places.orElse(null);
         return entity;
     }
 
     public RuleRun toDomain()
     {
         return run;
+    }
+
+    /** Empty for a run saved without them. */
+    public Optional<List<String>> places()
+    {
+        return Optional.ofNullable(places);
     }
 }

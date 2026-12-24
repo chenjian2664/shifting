@@ -758,6 +758,7 @@
 .setw-rules .setw-row-controls > [data-size='icon'] { margin: 0 calc(-1 * var(--space-2)); color: var(--muted-foreground); }
 .setw-rules .setw-row-controls > [data-size='icon']:hover { color: var(--foreground); }
 .setw-rule-far { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.setw-rule-place { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .setw-rule-dots { display: inline-flex; gap: 3px; }
 .setw-rule-dots > i { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--border); }
 .setw-rule-dots > i.is-done { background: var(--foreground); }

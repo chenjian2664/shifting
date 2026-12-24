@@ -262,7 +262,7 @@ public class AssistantFinished
     /** What the rules did: an action the user authorized that happened, or work a suggestion started. A watching rule did nothing, and a failed action has a card. */
     private Stream<Did> ruleWork(Instant since, Set<TurnId> sent, Set<String> answering)
     {
-        Map<String, AgentRuleView> known = rules.list().stream().collect(toImmutableMap(AgentRuleView::id, rule -> rule));
+        Map<String, AgentRuleView> known = rules.kept().stream().collect(toImmutableMap(AgentRuleView::id, rule -> rule));
         List<RuleRun> runs = rules.recentRuns().stream().filter(run -> !run.occurredAt().isBefore(since) && did(run).isPresent())
                 // What is not done yet has a row of its own.
                 .filter(run -> run.work().filter(work -> work.startsWith(ANSWERS)).map(work -> work.split(":")[1]).filter(answering::contains).isEmpty())

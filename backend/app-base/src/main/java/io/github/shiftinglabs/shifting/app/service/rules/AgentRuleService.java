@@ -30,10 +30,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -63,16 +65,24 @@ public class AgentRuleService
         this.clock = requireNonNull(clock, "clock is null");
     }
 
+    /** The user's own rules and the ones they decided about as they were saved, then the built-in ones, then what Shifting found in the records of these. */
     public synchronized List<AgentRuleView> list()
     {
         return views(saved());
+    }
+
+    /** The rules with a record of their own, which are all but the ones only found so far. */
+    public synchronized List<AgentRuleView> kept()
+    {
+        Instant now = clock.instant();
+        return count(saved()).kept().stream().map(rule -> AgentRuleView.of(rule, now)).collect(toImmutableList());
     }
 
     /** Every run of the rule, newest first. History survives edits and removal; a count starts where the user last decided about the rule. */
     public synchronized List<RuleRun> record(String id)
     {
         checkText(id, "id");
-        return runs.findByRule(id);
+        return (FoundRules.is(id) ? found(id, saved()) : Optional.<CountedRule>empty()).map(CountedRule::record).orElseGet(() -> runs.findByRule(id));
     }
 
     public List<RuleRun> recentRuns()
@@ -120,25 +130,19 @@ public class AgentRuleService
         if (rules.stream().flatMap(rule -> rule.decidedAt().stream()).anyMatch(at -> at.isAfter(now.minus(BETWEEN_ASKS)))) {
             return ImmutableList.of();
         }
-        return rules.stream().filter(rule -> !rule.removed() && rule.mode() == AgentRule.Mode.OBSERVE).flatMap(rule -> turnOnAsk(rule, now).stream())
+        return count(rules).all().filter(rule -> !rule.rule().removed() && rule.rule().mode() == AgentRule.Mode.OBSERVE)
+                .map(rule -> new RuleAsk(AgentRuleView.of(rule, now), RuleAsk.Step.TURN_ON, rule.inRow()))
+                .filter(ask -> ask.rule().able() && ask.rule().inRow() >= ask.rule().needed())
                 .sorted(Comparator.comparing(ask -> RuleCount.reached(ask.cases(), ask.rule().needed()))).collect(toImmutableList());
-    }
-
-    private Optional<RuleAsk> turnOnAsk(AgentRule rule, Instant now)
-    {
-        List<RuleRun> record = runs.findByRule(rule.id());
-        AgentRuleView view = AgentRuleView.of(rule, record, now);
-        return view.able() && view.inRow() >= view.needed()
-                ? Optional.of(new RuleAsk(view, RuleAsk.Step.TURN_ON, RuleCount.inRow(AgentRuleView.byHand(rule, record)))) : Optional.empty();
     }
 
     /** The user has the rule do its job from now on, as the version they looked at says it. */
     public synchronized List<AgentRuleView> turnOn(String id, long expectedVersion)
     {
-        AgentRule current = rule(id);
-        checkArgument(current.version() == expectedVersion, "The rule changed; look at what it does now before you turn it on");
-        AgentRule.Mode mode = RuleText.parse(current.text()).whenOn().orElseThrow(() -> new IllegalArgumentException("Shifting cannot do this rule's job yet"));
-        return replace(id, rule -> rule.set(mode, clock.instant()));
+        return replace(id, rule -> {
+            checkArgument(rule.version() == expectedVersion, "The rule changed; look at what it does now before you turn it on");
+            return rule.set(RuleText.parse(rule.text()).whenOn().orElseThrow(() -> new IllegalArgumentException("Shifting cannot do this rule's job yet")), clock.instant());
+        });
     }
 
     /** The user does the rule's job by hand again, and Shifting counts it from zero; this also brings back a removed rule. */
@@ -229,13 +233,14 @@ public class AgentRuleService
     private List<AgentRuleView> replace(String id, UnaryOperator<AgentRule> change)
     {
         List<AgentRule> current = saved();
-        checkArgument(current.stream().anyMatch(rule -> rule.id().equals(id)), "Unknown rule: %s", id);
-        return save(current.stream().map(rule -> rule.id().equals(id) ? change.apply(rule) : rule).collect(toImmutableList()));
-    }
-
-    private AgentRule rule(String id)
-    {
-        return saved().stream().filter(rule -> rule.id().equals(id)).findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown rule: " + id));
+        if (current.stream().anyMatch(rule -> rule.id().equals(id))) {
+            return save(current.stream().map(rule -> rule.id().equals(id) ? change.apply(rule) : rule).collect(toImmutableList()));
+        }
+        // Once the user decides about a rule that was only found so far, it is kept like any other, with the cases it was found in.
+        CountedRule found = found(id, current).orElseThrow(() -> new IllegalArgumentException("Unknown rule: " + id));
+        AgentRule changed = change.apply(found.rule());
+        found.record().forEach(run -> runs.save(RuleRun.observed(id, run.key(), run.subject(), run.title(), run.occurredAt()).decide(run.verdict())));
+        return save(ImmutableList.<AgentRule>builder().addAll(current).add(changed).build());
     }
 
     private List<AgentRule> saved()
@@ -265,12 +270,42 @@ public class AgentRuleService
         }
     }
 
-    /** The user's own rules as they saved them, then the built-in ones. */
     private List<AgentRuleView> views(List<AgentRule> rules)
     {
         Instant now = clock.instant();
-        return rules.stream().sorted(Comparator.comparingInt(rule -> BuiltInRules.position(rule.id()))).map(rule -> AgentRuleView.of(rule, runs.findByRule(rule.id()), now))
-                .collect(toImmutableList());
+        return count(rules).all().map(rule -> AgentRuleView.of(rule, now)).collect(toImmutableList());
+    }
+
+    /** The rules that are kept, and the ones found in the records of these. */
+    private record Counts(List<CountedRule> kept, List<CountedRule> found)
+    {
+        Stream<CountedRule> all()
+        {
+            return Stream.concat(kept.stream(), found.stream());
+        }
+    }
+
+    private Counts count(List<AgentRule> rules)
+    {
+        ImmutableList.Builder<CountedRule> kept = ImmutableList.builder();
+        ImmutableList.Builder<CountedRule> found = ImmutableList.builder();
+        rules.stream().filter(rule -> !FoundRules.settled(rule, rules)).sorted(Comparator.comparingInt(rule -> BuiltInRules.position(rule.id()))).forEach(rule -> {
+            List<RuleRun> record = runs.findByRule(rule.id());
+            List<RuleRun> cases = record.stream().filter(run -> !run.suggestion() && run.authorization().isEmpty() && rule.counts(run.occurredAt())).collect(toImmutableList());
+            if (BuiltInRules.is(rule.id()) && !rule.removed() && rule.mode() == AgentRule.Mode.OBSERVE && !cases.isEmpty()) {
+                Map<String, List<String>> places = runs.places(rule.id());
+                cases = FoundRules.elsewhere(rule, cases, places, rules);
+                found.addAll(FoundRules.in(rule, cases, places, rules));
+            }
+            kept.add(new CountedRule(rule, record, RuleCount.inRow(cases)));
+        });
+        return new Counts(kept.build(), found.build());
+    }
+
+    /** A rule that is only found so far. */
+    private Optional<CountedRule> found(String id, List<AgentRule> rules)
+    {
+        return count(rules).found().stream().filter(rule -> rule.rule().id().equals(id)).findFirst();
     }
 
     private List<AgentRule> decode(String json)

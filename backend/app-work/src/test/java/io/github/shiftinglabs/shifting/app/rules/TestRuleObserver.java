@@ -86,6 +86,7 @@ import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.DISAGR
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.EDITED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.PENDING;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -402,6 +403,65 @@ class TestRuleObserver
         tick(Duration.ofMinutes(5));
         assertThat(rules.record(id)).extracting(RuleRun::key)
                 .containsExactly("pr:7:requested:" + SAVED.plusSeconds(600).getEpochSecond(), "pr:7:requested:0");
+    }
+
+    @Test
+    void aCaseSaysWhereItWasAndAgainOnceItIsDecided()
+    {
+        String id = rule("""
+                when: review-requested
+                does: review
+                agrees-when: reviewed
+                """);
+        PullRequest asked = pullRequest(7, "octocat", SAVED.plusSeconds(60), null, null, "clean");
+        candidates(asked);
+        when(pullRequests.findById(7)).thenReturn(Optional.of(asked));
+        tick(Duration.ofMinutes(2));
+        assertThat(runs.places(id)).containsExactly(entry("pr:7:requested:0", ImmutableList.of("authors: octocat")));
+
+        // Its files are read when the user opens it for their review.
+        when(areas.changedFiles("acme/warehouse#7")).thenReturn(ImmutableList.of("docs/guide.md"));
+        tick(Duration.ofMinutes(1));
+        assertThat(runs.places(id)).containsExactly(entry("pr:7:requested:0", ImmutableList.of("authors: octocat")));
+        PullRequest reviewed = pullRequest(7, "octocat", SAVED.plusSeconds(60), SAVED.plusSeconds(200), null, "clean");
+        candidates(reviewed);
+        when(pullRequests.findById(7)).thenReturn(Optional.of(reviewed));
+        tick(Duration.ofMinutes(5));
+        assertThat(rules.record(id)).singleElement().extracting(RuleRun::verdict).isEqualTo(AGREED);
+        assertThat(runs.places(id)).containsExactly(entry("pr:7:requested:0", ImmutableList.of("authors: octocat", "paths: docs/**")));
+    }
+
+    @Test
+    void whatOneRuleDoesIsNotDoneTwiceNorCountedAsTheUsersOwnWork()
+    {
+        String everywhere = rule("""
+                when: review-requested
+                does: review
+                agrees-when: reviewed
+                """);
+        String octocats = rule("""
+                when: review-requested
+                authors: octocat
+                does: review
+                agrees-when: reviewed
+                """);
+        turnOn(octocats);
+        when(work.starting(any())).thenReturn(true);
+        when(work.judge(any())).thenAnswer(call -> call.getArgument(0));
+        candidates(pullRequest(7, "octocat", SAVED.plusSeconds(60), null, null, "clean"), pullRequest(8, "riley", SAVED.plusSeconds(60), null, null, "clean"));
+        tick(Duration.ofMinutes(2));
+        tick(Duration.ofMinutes(1));
+        assertThat(subjects(octocats)).containsExactly("acme/warehouse#7");
+        assertThat(subjects(everywhere)).containsExactly("acme/warehouse#8");
+        assertThat(subjects("builtin-prepare-reviews")).containsExactly("acme/warehouse#8");
+
+        // Both on, the one kept to a place still goes first.
+        turnOn(everywhere);
+        candidates(pullRequest(9, "octocat", clock.instant(), null, null, "clean"), pullRequest(10, "riley", clock.instant(), null, null, "clean"));
+        tick(Duration.ofMinutes(1));
+        assertThat(subjects(octocats)).containsExactlyInAnyOrder("acme/warehouse#7", "acme/warehouse#9");
+        assertThat(subjects(everywhere)).containsExactlyInAnyOrder("acme/warehouse#8", "acme/warehouse#10");
+        assertThat(subjects("builtin-prepare-reviews")).containsExactly("acme/warehouse#8");
     }
 
     @Test
