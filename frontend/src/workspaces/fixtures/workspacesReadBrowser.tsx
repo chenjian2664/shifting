@@ -12,10 +12,11 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { assert, button, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, element, press, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { WorkspaceDto } from '../../types';
 import WorkspacesPage from '../WorkspacesPage';
+import { slowAnswers } from './slowAnswers';
 import { workspaceFixture } from './workspace';
 import '../../index.css';
 
@@ -55,6 +56,39 @@ export async function run() {
         assert(document.querySelector('.slate-state') === null && words().includes('Watched 1') && words().includes('Retired 0'), `with their counts: ${words()}`);
       }
       finally { view.dispose(); }
+    }],
+    ['Retry a clone and unwatch where they were asked for', async () => {
+      const { asked, ask } = slowAnswers();
+      const one = workspaceFixture({ id: 'one', name: 'repo', monitoredOwner: 'owner', monitoredRepo: 'repo', lastCodeSyncAt: null });
+      let watched = true;
+      Object.defineProperty(window, 'bridge', { configurable: true, value: {
+        listWorkspaces: async () => watched ? [one] : [], listRetiredWorkspaces: async () => watched ? [] : [one], listCherryPickExecutions: async () => [], onPullRequestsSynced: () => () => {},
+        fetchWorkspaceHostingAttention: async () => ({ pullRequests: [] }), gitLog: async () => ({ commits: [] }),
+        syncWorkspace: async () => { await ask('sync'); return { ...one, lastCodeSyncAt: new Date().toISOString() }; }, removeWorkspace: async () => { await ask('unwatch'); watched = false; },
+      } });
+      const view = createFixtureRoot();
+      const now = Date.now;
+      try {
+        flushSync(() => view.root.render(<WorkspacesPage onOpen={() => {}} />)); await settle(); await settle();
+        assert([...document.querySelectorAll('button')].every(each => each.textContent !== 'Retry clone'), 'A clone that just began is let go on');
+        Date.now = () => now() + 61_000;
+        for (const tab of [1, 0]) { document.querySelectorAll<HTMLButtonElement>('.ws-tabs [aria-pressed]')[tab].click(); await settle(); }
+        const retry = button('Retry clone');
+        press(retry); await settle(); press(retry); await settle();
+        assert(asked.length === 1 && retry.ariaBusy === 'true' && retry.textContent === 'Retry clone' && document.activeElement === retry, 'Retry waits in place, once');
+        asked[0].answer.reject(new Error('No room on this Mac')); await settle();
+        assert(element('.ws-card-foot__text').textContent === 'Sync failed just now: No room on this Mac' && retry.ariaBusy === null, `The card says why: ${element('.ws-card-foot__text').textContent}`);
+
+        press(button('Unwatch owner/repo')); await settle();
+        const dialog = element<HTMLDialogElement>('dialog');
+        press(button('Unwatch', dialog)); await settle();
+        assert(button('Unwatch', dialog).ariaBusy === 'true' && button('Cancel', dialog).disabled, 'The question waits');
+        asked[1].answer.reject(new Error('A task still runs')); await settle();
+        assert(element('.dialog-error', dialog).textContent === 'A task still runs' && document.querySelectorAll('[role="alert"]').length === 1, 'and says there alone why it could not be done');
+        press(button('Unwatch', dialog)); await settle(); asked[2].answer.resolve(); await settle();
+        assert(document.querySelector('dialog') === null && words().includes('Retired 1'), 'The next try moves it to Retired');
+      }
+      finally { Date.now = now; view.dispose(); }
     }],
   ]);
 }

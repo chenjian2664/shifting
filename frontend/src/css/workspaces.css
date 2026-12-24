@@ -108,7 +108,6 @@
 }
 
 .ws-card-actions button:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
-.ws-card-actions button:disabled { opacity: 0.5; cursor: default; }
 .ws-card-actions button.is-danger:hover { color: var(--destructive-text); background: var(--destructive-subtle); }
 
 .wss-delete-confirmation {
@@ -229,26 +228,9 @@
   font-size: var(--font-size-sm);
   color: var(--muted-foreground);
   max-width: calc(100% - 14px);
+  overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-
-.ws-card__retry {
-  position: relative;
-  z-index: 2;
-  flex: none;
-  min-height: var(--control-height-sm);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--fill);
-  font: var(--action-font);
-  color: var(--foreground);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.ws-card__retry:hover { background-image: linear-gradient(var(--hover) 0 0); }
-.ws-card__retry:disabled { opacity: 0.6; cursor: default; }
 
 @container repositories (width < 800px) {
   .ws-card:not(.is-retired) {

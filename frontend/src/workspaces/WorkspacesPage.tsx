@@ -22,6 +22,7 @@ import RepoAvatar from '../RepoAvatar';
 import StarButton, { workspaceCard } from '../starred/StarButton';
 import { say } from '../said';
 import type { CherryPickExecution, PullRequestDto, WorkspaceDto } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import DeleteWorkspaceDialog from './DeleteWorkspaceDialog';
 import UnwatchWorkspaceDialog from './UnwatchWorkspaceDialog';
 import {
@@ -63,7 +64,7 @@ type WorkspaceActivity = {
   runningTask: string | null;
 };
 
-type WorkspaceFailure = { at: number };
+type WorkspaceFailure = { at: number; why: string };
 
 export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: { onOpen: (workspaceId: string) => void; defaultProvider?: 'GITHUB' | 'GITLAB' }) {
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>(() => getCached<WorkspaceDto[]>(SEED.watched) ?? []);
@@ -73,7 +74,6 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
   const [read, setRead] = useState(() => getCached(SEED.watched) !== undefined);
   /** Why they could not be read; it counts only until they are. */
   const [unread, setUnread] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [prs, setPrs] = useState<Record<string, PullRequestDto[]>>({});
   const [executions, setExecutions] = useState<CherryPickExecution[]>([]);
   const [sparks, setSparks] = useState<Record<string, number[]>>({});
@@ -83,8 +83,8 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
   const [watchTarget, setWatchTarget] = useState<WorkspaceDto>();
   const [watchRepositoryId, setWatchRepositoryId] = useState<number | undefined>();
   const [deleting, setDeleting] = useState<WorkspaceDto | null>(null);
-  const [unwatching, setUnwatching] = useState<string[]>([]);
   const [unwatchTarget, setUnwatchTarget] = useState<WorkspaceDto | null>(null);
+  const unwatching = useAsyncAction();
   const firstSeen = useRef<Record<string, number>>({});
 
   const loads = useRef(0);
@@ -182,25 +182,14 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
     setShowModal(true);
   }
 
-  async function unwatch(workspace: WorkspaceDto) {
-    if (unwatching.includes(workspace.id)) return;
-    setUnwatching(previous => [...previous, workspace.id]);
-    setError(null);
-    try {
-      await window.bridge.removeWorkspace(workspace.id);
-      setUnwatchTarget(null);
-      setWorkspaces(previous => previous.filter(row => row.id !== workspace.id));
-      setRetired(previous => [workspace, ...previous.filter(row => row.id !== workspace.id)]);
-      void load();
-      say(`Moved ${workspace.monitoredOwner}/${workspace.monitoredRepo} to Retired. Local data kept.`);
-    }
-    catch (failure) {
-      setError(errorMessage(failure));
-    }
-    finally {
-      setUnwatching(previous => previous.filter(id => id !== workspace.id));
-    }
-  }
+  const unwatch = (workspace: WorkspaceDto) => unwatching.run(async () => {
+    await window.bridge.removeWorkspace(workspace.id);
+    setUnwatchTarget(null);
+    setWorkspaces(previous => previous.filter(row => row.id !== workspace.id));
+    setRetired(previous => [workspace, ...previous.filter(row => row.id !== workspace.id)]);
+    void load();
+    say(`Moved ${workspace.monitoredOwner}/${workspace.monitoredRepo} to Retired. Local data kept.`);
+  });
 
   async function retrySync(workspace: WorkspaceDto) {
     setRetrying(previous => [...previous, workspace.id]);
@@ -213,13 +202,8 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
         return next;
       });
     }
-    catch {
-      setFailures(previous => ({
-        ...previous,
-        [workspace.id]: {
-          at: Date.now(),
-        },
-      }));
+    catch (failure) {
+      setFailures(previous => ({ ...previous, [workspace.id]: { at: Date.now(), why: errorMessage(failure) } }));
     }
     finally {
       setRetrying(previous => previous.filter(id => id !== workspace.id));
@@ -270,7 +254,6 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
       {read && tab === 'watched' && workspaces.length === 0 && (
         <p className="ws-lede">No watched repositories.</p>
       )}
-      {error && <div className="ws-error" role="alert">{error}</div>}
       {!read && (unread === null ? <Loading className="my-6 p-0 text-center">Loading workspaces…</Loading>
         : <Failure title="Couldn’t load your workspaces" why={unread} onRetry={load} />)}
 
@@ -282,9 +265,8 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
         retrying={retrying}
         slow={slow}
         onRetry={workspace => { void retrySync(workspace); }}
-        onUnwatch={workspace => { setError(null); setUnwatchTarget(workspace); }}
+        onUnwatch={workspace => { unwatching.setError(null); setUnwatchTarget(workspace); }}
         onDelete={setDeleting}
-        unwatching={unwatching}
       /> : <RetiredWorkspaceCards
         workspaces={retired}
         onOpen={onOpen}
@@ -313,8 +295,8 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
 
       {unwatchTarget && <UnwatchWorkspaceDialog
         workspace={unwatchTarget}
-        pending={unwatching.includes(unwatchTarget.id)}
-        error={error}
+        pending={unwatching.busy}
+        error={unwatching.error}
         onConfirm={() => { void unwatch(unwatchTarget); }}
         onCancel={() => setUnwatchTarget(null)}
       />}
@@ -391,11 +373,10 @@ type CardsProps = {
   onRetry?: (workspace: WorkspaceDto) => void;
   onUnwatch?: (workspace: WorkspaceDto) => void;
   onDelete?: (workspace: WorkspaceDto) => void;
-  unwatching?: string[];
 };
 
 export function WorkspaceCards({
-  workspaces, onOpen, activity = {}, failures = {}, retrying = [], slow = {}, onRetry, onUnwatch, onDelete, unwatching = [],
+  workspaces, onOpen, activity = {}, failures = {}, retrying = [], slow = {}, onRetry, onUnwatch, onDelete,
 }: CardsProps) {
   const now = Date.now();
   return (
@@ -461,29 +442,19 @@ export function WorkspaceCards({
               />
               <span className="ws-card-foot__text" title={foot}>{foot}</span>
               <div className="ws-spacer" />
-              {retryable && (
-                <button
-                  className="ws-card__retry"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onRetry?.(workspace)}
-                >
-                  {busy ? 'Retrying…' : workspace.lastCodeSyncAt === null ? 'Retry clone' : 'Retry sync'}
-                </button>
-              )}
+              {retryable && <Button variant="outline" size="sm" type="button" className="relative z-2" pending={busy} onClick={() => onRetry?.(workspace)}>
+                {workspace.lastCodeSyncAt === null ? 'Retry clone' : 'Retry sync'}</Button>}
             </div>
             {(onUnwatch || onDelete) && <div className="ws-card-actions">
               {onUnwatch && <button
                 type="button"
-                disabled={unwatching.includes(workspace.id)}
                 title="Move to Retired and keep all local data"
                 aria-label={`Unwatch ${name}`}
                 onClick={() => onUnwatch(workspace)}
-              >{unwatching.includes(workspace.id) ? 'Unwatching…' : 'Unwatch'}</button>}
+              >Unwatch</button>}
               {onDelete && <button
                 type="button"
                 className="is-danger"
-                disabled={unwatching.includes(workspace.id)}
                 aria-label={`Delete ${workspace.selectedOwner}/${workspace.selectedRepo} local data`}
                 onClick={() => onDelete(workspace)}
                 title="Delete local data…"
@@ -505,7 +476,7 @@ function footLine(
 ): string {
   if (failure) {
     const when = relativeTime(failure.at);
-    return `Sync failed ${when === 'now' ? 'just now' : when}`;
+    return `Sync failed ${when === 'now' ? 'just now' : when}: ${failure.why}`;
   }
   if (codeState === 'queued') return 'Queued for sync';
   if (codeState === 'syncing') return 'Cloning repository…';

@@ -58,8 +58,8 @@ testBrowserScenarios([
     },
   },
   {
-    name: 'calls no workspace list empty before it was read, and reads it again after a failure',
-    expected: 1, timeout: 30_000,
+    name: 'calls no workspace list empty before it was read, waits where it was asked, and tries again after a failure',
+    expected: 2, timeout: 30_000,
     fixture: { prefix: 'shifting-workspaces-read-', entry: 'src/workspaces/fixtures/workspacesReadBrowser.tsx', global: 'WorkspacesReadTests', styles: true },
   },
   {
