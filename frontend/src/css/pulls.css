@@ -872,6 +872,8 @@
 .pr-thread-draft__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .pr-thread-draft__badge { border: 1px solid color-mix(in oklab, var(--warning) 40%, transparent); border-radius: var(--radius-lg); color: var(--warning-text); padding: 0 var(--space-2); font-weight: 600; line-height: 18px; white-space: nowrap; }
 .pr-thread-reply__error { color: var(--destructive); font-size: var(--ui-font-size); }
+/* It stands between a thread's two actions and wraps there, so neither of them moves. */
+.lrc__foot > .pr-thread-reply__error { flex: 1 1 0; min-width: 120px; font-size: var(--font-size-sm); line-height: 16px; text-align: right; }
 
 
 /* Loading: the detail pane wears the shape of the page it is about to show, in the

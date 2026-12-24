@@ -597,6 +597,9 @@ export function updateReviewThreadResolution(
   };
 }
 
+/** Why threads were not resolved. On a diff a thread leaves the page as it is resolved, so the card that comes back is another one, which still has to say it. */
+const refusals = new Map<number | null, string>();
+
 export function ReviewThread({ activity, viewerLogin, privateThreads, pr, workspaceId, onDetailUpdate, showCode = true, pendingReview, open, reply = false, origin, notes, takeBack }: {
   activity: Activity;
   /** Starts the thread open or folded; by default a resolved thread starts folded. */
@@ -631,7 +634,8 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
   const staging = useAsyncAction();
   const [changingResolution, setChangingResolution] = useState(false);
   const [optimisticResolved, setOptimisticResolved] = useState<boolean | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => refusals.get(activity.remoteId) ?? '');
+  useEffect(() => { refusals.delete(activity.remoteId); }, [activity.remoteId]);
   const [drafting, setDrafting] = useState(false);
   // The editor holds the agent's draft until the user chooses to post it or add it to a review.
   const [drafted, setDrafted] = useReviewDraft(`remote:${activity.remoteId}:drafted`, false);
@@ -698,7 +702,9 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
     catch (cause) {
       onDetailUpdate(pr.repo, pr.number, current => updateReviewThreadResolution(
         current, activity.remoteId, rootCommentId, previous, desired));
-      setError(cause instanceof Error ? cause.message : `Could not ${previous ? 'unresolve' : 'resolve'} thread.`);
+      const reason = `${previous ? 'Still resolved' : 'Not resolved'}. ${errorMessage(cause)}`;
+      if (thread.current === null) refusals.set(activity.remoteId, reason);
+      setError(reason);
     }
     setOptimisticResolved(null);
     resolutionInFlight.current = false;
