@@ -80,6 +80,7 @@ export async function mountPreview(values: JiraConnection[] = [connected, { ...c
     getAppPreferences: async () => ({ ...preferences }),
     saveAppPreferences: async value => { preferences = value; return { ...preferences }; },
     getQuietHours: async () => ({ ...quietHours }),
+    getLidClosed: async () => ({ mode: 'SLEEP', permitted: false, holding: false, stoppedBy: 'NONE', batteryPercent: null, runningTasks: 0 }),
     listOldWorkspaceFolders: async () => [],
     saveQuietHours: async (value: QuietHoursDto) => { quietWrites.push(value); quietHours = await nextQuietSave(value); return { ...quietHours }; },
     getGoogleStatus: async () => ({ connector: { state: 'MISSING' as const, step: 0, failure: null }, accounts: [], signIn: null }),

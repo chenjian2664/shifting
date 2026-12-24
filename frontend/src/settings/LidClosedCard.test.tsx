@@ -14,14 +14,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { LidClosedContents } from './LidClosedCard';
+import { kept } from './fixtures/kept';
 import type { LidClosedStatus } from './lidClosedModel';
 
 const sleep: LidClosedStatus = { mode: 'SLEEP', permitted: false, holding: false, stoppedBy: 'NONE', batteryPercent: null, runningTasks: 0 };
-const render = (status: LidClosedStatus) => renderToStaticMarkup(<LidClosedContents status={status} onStatus={() => {}} />);
+const render = (status: LidClosedStatus) => renderToStaticMarkup(<LidClosedContents status={status} keep={kept(status).keep} />);
 
 it('starts on Sleep with no permission row and no footer', () => {
   const html = render(sleep);
-  expect(html).toContain('Lid closed');
   expect(html).toContain('When you close the lid');
   expect(html).toMatch(/aria-checked="true"[^>]*>Sleep</);
   expect(html).toContain('Tasks pause and iPhones can’t reach this Mac until you open it.');

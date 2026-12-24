@@ -31,14 +31,15 @@ export async function run(): Promise<{ name: string }[]> {
   const decided: string[] = [];
   const renames: string[] = [];
   let refused: string | null = null;
-  let finishCheck: ((next: CompanionView) => void) | undefined;
+  let checks = 0;
+  let finishCheck: ((next: CompanionView) => void) | undefined, failCheck: ((failure: Error) => void) | undefined;
   // What main does before it has a change, and the iCloud sync its answer waits for after that. It makes one change after the other.
   let before = Promise.resolve(), sync = Promise.resolve(), last: Promise<unknown> = Promise.resolve();
   const inTurn = (change: () => Promise<CompanionView>) => { const next = last.then(change); last = next; return next; };
   const publish = (change: Partial<CompanionView>) => { value = { ...value, ...change }; receive?.(value); return value; };
   const bridge: CompanionBridge = {
     readCompanion: async () => value,
-    checkCompanion: () => new Promise(resolve => { finishCheck = resolve; }),
+    checkCompanion: () => new Promise((resolve, reject) => { checks++; finishCheck = resolve; failCheck = reject; }),
     enableCompanion: name => inTurn(async () => { await before; return publish({ enabled: true, macName: name, availability: 'ready' }); }),
     // What goes wrong comes back as a view, as from main.
     renameCompanion: name => inTurn(async () => {
@@ -54,8 +55,8 @@ export async function run(): Promise<{ name: string }[]> {
       return publish({ phones: [{ grantID: 'grant', phoneID: 'phone', name: 'My iPhone', pairedAt: Date.now(), reachedAt: null, linked: false, onServer: false }], pendingPhone: null, invitation: null });
     },
     revokeCompanion: async () => {
-      revokes++;
-      return publish({ phones: [] });
+      revokes++; await before;
+      return publish(refused === null ? { phones: [], message: null } : { availability: 'error', message: refused });
     },
     renameCompanionPhone: async (grantID, name) => publish({ phones: value.phones.map(phone => phone.grantID === grantID ? { ...phone, name } : phone) }),
     openLocalNetworkPrivacy: async () => {},
@@ -117,10 +118,10 @@ export async function run(): Promise<{ name: string }[]> {
     field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     await until(() => document.querySelector('[role="alert"] > span')?.textContent === 'Not saved. The helper on this Mac stopped.', 'A name that was not kept says why on its row');
     assert(document.querySelectorAll('[role="alert"]').length === 1 && field.closest('.setw-row')?.querySelector('[role="alert"]') !== null, 'and nowhere else');
-    assert(shown() === 'Desk Mac', 'where the saved name is back');
+    assert(shown() === 'Loft Mac' && value.macName === 'Desk Mac', 'where what was typed stays');
     refused = null;
     button('Try again')?.click();
-    await until(() => shown() === 'Loft Mac' && document.querySelector('[role="alert"]') === null, 'Another try gives it the name after all');
+    await until(() => value.macName === 'Loft Mac' && shown() === 'Loft Mac' && document.querySelector('[role="alert"]') === null, 'Another try gives it the name after all');
     publish({ availability: 'error', message: 'The helper on this Mac stopped.' }); await settle();
     assert(document.querySelector('.setw-error')?.textContent === 'The helper on this Mac stopped.', 'When the same goes wrong later on its own, the page says so');
     publish({ availability: 'ready', message: null }); await settle();
@@ -157,9 +158,19 @@ export async function run(): Promise<{ name: string }[]> {
     assert(revokes === 0 && Number(value.phones.length) === 1, 'Cancel keeps the phone');
     button('Remove')?.click();
     await until(() => button('Remove iPhone') !== undefined, 'Remove asks again');
+    const refusing = Promise.withResolvers<void>();
+    before = refusing.promise; refused = 'iCloud is not reachable.';
+    button('Remove iPhone')?.click(); await settle();
+    button('Remove iPhone')?.click(); await settle();
+    assert(Number(revokes) === 1 && button('Remove iPhone')?.getAttribute('aria-busy') === 'true' && button('Cancel')?.disabled === true, 'The pressed button waits, and takes no second press');
+    refusing.resolve();
+    await until(() => document.querySelector('dialog [role="alert"]')?.textContent === 'iCloud is not reachable.', 'A phone that was not removed says why in the question');
+    assert(document.querySelectorAll('[role="alert"]').length === 1 && document.activeElement === button('Remove iPhone') && Number(value.phones.length) === 1, 'and only there, with the keyboard on its button');
+    refused = null;
     button('Remove iPhone')?.click();
     await until(() => value.phones.length === 0 && button('Remove iPhone') === undefined, 'Remove iPhone takes the phone away');
-    assert(Number(revokes) === 1, 'One confirmed Remove revokes once');
+    assert(Number(revokes) === 2, 'One press of it revokes once');
+    publish({ availability: 'ready' }); await settle();
 
     // In its person's account it goes from there: it would go on with the other Macs, and with what it let in.
     const [studio, travel, lost, made] = ['16fd2706-8baf-433b-82eb-8c7fada847da', '0f8fad5b-d9cb-469f-a165-70867728950e', '7c9e6679-7425-40de-944b-e07fc1f90ae7', '7c9e6679-7425-40de-944b-e07fc1f90ae8'];
@@ -182,10 +193,15 @@ export async function run(): Promise<{ name: string }[]> {
     await settle();
     button('Remove iPhone')?.click();
     await until(() => decided.join() === `remove ${lost} ${made}` && dialog() === '', 'The account hears it');
-    assert(Number(revokes) === 1, 'Its pairing ends by what the account says then');
+    assert(Number(revokes) === 2, 'Its pairing ends by what the account says then');
 
     button('Check connection')?.click();
-    await until(() => finishCheck !== undefined, 'Connection check is in flight');
+    await until(() => checks === 1, 'The connection is checked');
+    assert(button('Check connection')?.getAttribute('aria-busy') === 'true' && button('Create code')?.disabled === true, 'It waits in its own button, and what stands beside it is off');
+    failCheck?.(new Error('The helper on this Mac did not answer.'));
+    await until(() => document.querySelector('[role="alert"] > span')?.textContent === 'Not checked. The helper on this Mac did not answer.', 'A check that failed says why on its row');
+    button('Try again')?.click();
+    await until(() => checks === 2 && button('Try again')?.getAttribute('aria-busy') === 'true', 'Another try is in flight');
     assert(toggle()?.disabled === false, 'An enabled Mac can still be disabled while checking');
     toggle()?.click();
     await until(() => !value.enabled && value.phones.length === 0, 'Disable removes local authority');
@@ -202,7 +218,7 @@ export async function run(): Promise<{ name: string }[]> {
     await until(() => value.enabled && value.macName === 'Studio Mac', 'A name given while access is being turned on follows it');
     await settle();
     assert(element<HTMLInputElement>('input[aria-label="Mac name"]').value === 'Studio Mac', 'and is not lost from the field');
-    return [{ name: 'Explicit pairing approval' }, { name: 'Rename with access on' }, { name: 'Say why a name was not kept' }, { name: 'Two names at once' }, { name: 'Name a paired phone' },
+    return [{ name: 'Explicit pairing approval' }, { name: 'Rename with access on' }, { name: 'Say why a name was not kept' }, { name: 'Say why a phone was not removed or iCloud not checked' }, { name: 'Two names at once' }, { name: 'Name a paired phone' },
       { name: 'Take a lost phone off the account' }, { name: 'Disable during a pending check' }, { name: 'Name the Mac while access turns on' }];
   }
   finally { dispose(); }

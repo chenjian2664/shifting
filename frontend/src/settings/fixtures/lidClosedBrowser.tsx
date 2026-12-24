@@ -36,13 +36,14 @@ export async function run(): Promise<{ name: string }[]> {
       status = { ...status, mode, permitted: true, holding: true };
       return status;
     },
-    removeLidClosedPermission: async () => { asked.push('remove'); status = { ...status, mode: 'SLEEP', permitted: false, holding: false }; return status; },
+    removeLidClosedPermission: async () => { asked.push('remove'); if (declines) throw new Error('macOS kept the permission.'); status = { ...status, mode: 'SLEEP', permitted: false, holding: false }; return status; },
   };
   window.bridge = bridge as Bridge;
   const { root, dispose } = createFixtureRoot();
   const button = (text: string) => Array.from(document.querySelectorAll('button')).find(candidate => candidate.textContent === text);
   const current = () => document.querySelector('[role="radio"][aria-checked="true"]')?.textContent;
   const dialog = () => document.querySelector('dialog[open]');
+  const why = () => dialog()?.querySelector('[role="alert"]')?.textContent;
   flushSync(() => root.render(<div className="setw-page"><LidClosedCard /></div>));
   try {
     await until(() => current() === 'Sleep', 'The setting loads on Sleep');
@@ -55,30 +56,26 @@ export async function run(): Promise<{ name: string }[]> {
     await until(() => dialog() === null, 'Cancel closes the dialog');
     assert(current() === 'Sleep' && asked.length === 0, 'Cancel keeps Sleep');
 
-    button('Stay awake')?.click();
-    await until(() => dialog() !== null, 'The dialog opens again');
-    button('Continue')?.click();
-    const row = () => [...document.querySelectorAll('.setw-row')].find(each => each.textContent?.startsWith('When you close the lid'));
-    await until(() => row()?.querySelector('[role="alert"] > span')?.textContent === "Not saved. macOS didn't change the sleep setting, so this Mac still sleeps when you close the lid.",
-      'A declined password shows the reason on the row');
-    assert(current() === 'Sleep' && Number(asked.length) === 1, 'A declined password keeps Sleep');
-
-    declines = false;
     button('Finish tasks')?.click();
     await until(() => dialog() !== null, 'Each pick without the permission asks again');
     button('Continue')?.click();
-    await until(() => asked.length === 2, 'macOS asks for the password');
-    button('Stay awake')?.click();
+    await until(() => why() === "macOS didn't change the sleep setting, so this Mac still sleeps when you close the lid.", 'A declined password shows the reason where it was asked');
+    assert(current() === 'Sleep' && Number(asked.length) === 1, 'and keeps Sleep');
+
+    declines = false;
+    button('Continue')?.click(); await settle();
+    button('Continue')?.click();
+    await until(() => asked.length === 2, 'Another try asks macOS for the password');
     await settle();
-    assert(dialog() === null && asked.join() === 'allow STAY_AWAKE,allow FINISH_TASKS', 'Another pick meanwhile asks for no second password');
+    assert(why() === undefined && button('Continue')?.ariaBusy === 'true' && button('Cancel')?.disabled === true && asked.join() === 'allow FINISH_TASKS,allow FINISH_TASKS',
+      'Meanwhile the dialog waits, and takes no second press');
     password.resolve();
-    await until(() => current() === 'Finish tasks' && button('Remove…') !== undefined, 'Allowing saves the pick and shows the permission');
-    assert(document.querySelector('[role="alert"]') === null, 'Success clears the error');
+    await until(() => dialog() === null && current() === 'Finish tasks' && button('Remove…') !== undefined, 'Allowing saves the pick and shows the permission');
     assert(document.body.textContent?.includes('No task running · sleeps when you close the lid') === true, 'Finish tasks with no task says so');
 
     button('Stay awake')?.click();
-    await until(() => current() === 'Stay awake', 'With the permission, a pick saves at once');
-    assert(saved.join() === 'STAY_AWAKE' && Number(asked.length) === 2, 'No second password once allowed');
+    await until(() => current() === 'Stay awake' && saved.join() === 'STAY_AWAKE', 'With the permission, a pick saves at once');
+    assert(dialog() === null && Number(asked.length) === 2, 'No second password once allowed');
 
     const first = Promise.withResolvers<void>();
     answer = first.promise;
@@ -92,8 +89,12 @@ export async function run(): Promise<{ name: string }[]> {
 
     button('Remove…')?.click();
     await until(() => dialog()?.textContent?.includes('Remove sleep permission?') === true, 'Remove asks first');
+    declines = true;
     button('Remove permission')?.click();
-    await until(() => current() === 'Sleep' && button('Remove…') === undefined, 'Removing goes back to Sleep');
+    await until(() => why() === 'macOS kept the permission.' && current() === 'Stay awake', 'A failure shows in the dialog, and nothing has changed');
+    declines = false;
+    button('Remove permission')?.click();
+    await until(() => dialog() === null && current() === 'Sleep' && button('Remove…') === undefined, 'Removing goes back to Sleep');
     assert(asked.at(-1) === 'remove', 'Remove asks the helper');
     assert(document.documentElement.scrollWidth <= window.innerWidth, 'The card has no sideways overflow');
     return [{ name: 'First pick asks once' }, { name: 'Declined password keeps Sleep' }, { name: 'Allowed picks save at once' }, { name: 'Remove goes back to Sleep' }];

@@ -38,6 +38,7 @@ async function openGeneral() {
     saveAppPreferences: async (next: AppPreferencesDto) => { now.writes.push(next); await now.answer; saved = next; return saved; },
     saveQuietHours: async (next: QuietHoursDto) => { now.writes.push(next); await now.answer; quiet = next; return quiet; },
     clearRecent: async () => { await now.answer; },
+    getLidClosed: async () => ({ mode: 'SLEEP', permitted: false, holding: false, stoppedBy: 'NONE', batteryPercent: null, runningTasks: 0 }),
   } });
   const view = createFixtureRoot();
   flushSync(() => view.root.render(<FocusBreakProvider><SettingsWindow section="general" workspace={null} onWorkspacesChanged={() => {}} /></FocusBreakProvider>));

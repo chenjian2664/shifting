@@ -20,8 +20,9 @@ import { RemoteAccessContents } from './RemoteAccessPage';
 const base: CompanionView = { enabled: false, availability: 'disabled', macName: null, invitation: null, pendingPhone: null,
   phones: [], localNetworkDenied: false, lastSyncedAt: null, contentBytes: null, message: null };
 function render(value: Partial<CompanionView>, now = 100, lidClosed: LidClosedStatus | null = null, busy = false) {
-  return renderToStaticMarkup(<RemoteAccessContents value={{ ...base, ...value }} busy={busy} name="Office Mac" copied={false} now={now}
-    allow={async () => {}} rename={async () => {}} renamePhone={async () => {}} act={() => {}} copy={() => {}} openLocalNetwork={() => {}} lidClosed={lidClosed} />);
+  const done = async () => {};
+  return renderToStaticMarkup(<RemoteAccessContents value={{ ...base, ...value }} busy={busy} name="Office Mac" now={now}
+    allow={done} rename={done} renamePhone={done} check={done} invite={done} approve={done} revoke={done} openLocalNetwork={done} lidClosed={lidClosed} />);
 }
 
 it('points to the lid setting only while it keeps phones from reaching a closed Mac', () => {
