@@ -99,6 +99,12 @@ public record WorkItem(
         return toBuilder().revision(revision + 1).updatedAt(at).history(ImmutableList.<WorkItemEvent>builder().addAll(history).add(event).build()).build();
     }
 
+    /** This earlier state of the work, as the revision after {@code latest}. */
+    public WorkItem after(WorkItem latest, Instant at)
+    {
+        return toBuilder().revision(latest.revision() + 1).updatedAt(at).build();
+    }
+
     public WorkItem withScope(String newTitle, String newAcceptanceCriteria, CompletionRule newCompletionRule)
     {
         return toBuilder().title(newTitle).acceptanceCriteria(newAcceptanceCriteria).completionRule(newCompletionRule).build();

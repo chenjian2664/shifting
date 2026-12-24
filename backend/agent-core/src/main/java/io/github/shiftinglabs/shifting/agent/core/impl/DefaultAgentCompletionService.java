@@ -429,11 +429,11 @@ public final class DefaultAgentCompletionService
     @Override
     public void delete(TaskId taskId)
     {
-        delete(taskId, () -> {});
+        delete(taskId, () -> () -> {});
     }
 
     @Override
-    public void delete(TaskId taskId, Runnable lastLook)
+    public void delete(TaskId taskId, Supplier<Runnable> lastLook)
     {
         requireNonNull(taskId, "taskId is null");
         requireNonNull(lastLook, "lastLook is null");
@@ -457,10 +457,11 @@ public final class DefaultAgentCompletionService
             // Refused here, not by the row delete below: by then the checkout and transcript would already be gone.
             taskStore.requireDeletable(taskId);
             AgentTask prepared = prepareIdleWorktree(task);
-            lastLook.run();
+            Runnable last = lastLook.get();
             prepared.taskWorktree().filter(ignored -> prepared.ownsWorktree()).ifPresent(worktreeService::delete);
             resourceService.delete(taskId);
             unitOfWork.execute(() -> {
+                last.run();
                 taskStore.delete(taskId);
                 return null;
             });

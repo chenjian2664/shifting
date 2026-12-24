@@ -369,6 +369,24 @@ class TestAgentTaskHttpApi
         Map<String, Object> again = new HashMap<>(issueLaunch(source));
         again.put("issueSource", ImmutableMap.of("issueId", source.issueId(), "number", source.number(), "updatedAt", source.updatedAt().toString(), "replaces", first));
         again.put("developmentAutomation", ImmutableMap.of("level", "DRAFT_PR"));
+        WorkItem finished = workItems.findByIdentity(identity).orElseThrow();
+        again.put("itemSettings", ImmutableMap.of("sourceId", identity, "revision", finished.revision(),
+                "completionRule", "MERGED_DELIVERY", "updates", ImmutableMap.of("commentOnPublish", true, "commentOnClose", false)));
+
+        // The user stops it before its agent has the message.
+        signIn.save(workspaceId, "sleep 60", 12);
+        CompletableFuture<ResponseEntity<JsonNode>> stopping = createInBackground(again);
+        await().atMost(30, TimeUnit.SECONDS)
+                .until(() -> get("/agent/tasks/" + again.get("taskId") + "/startup").getBody().required("phase").asText().equals("SIGN_IN"));
+        assertThat(workItems.findByIdentity(identity)).map(WorkItem::state).contains(WorkItem.State.WORKING);
+        assertThat(stopStart(again).required("sent").asBoolean()).isFalse();
+        assertThat(stopping.get(30, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        signIn.save(workspaceId, "", 12);
+        assertThat(get(issues + "/11").getBody().at("/developmentTask/taskId").asText()).as("the page still leads to the last task").isEqualTo(first);
+        assertThat(workItems.findByIdentity(identity).orElseThrow()).usingRecursiveComparison().ignoringFields("revision", "updatedAt").isEqualTo(finished);
+
+        again.putAll(createTaskBody("codex", "test-model", "Implement " + source.title()));
+        again.put("developmentAutomation", ImmutableMap.of("level", "DRAFT_PR"));
         again.put("itemSettings", ImmutableMap.of("sourceId", identity, "revision", workItems.findByIdentity(identity).orElseThrow().revision(),
                 "completionRule", "MERGED_DELIVERY", "updates", ImmutableMap.of("commentOnPublish", true, "commentOnClose", false)));
         ResponseEntity<JsonNode> next = post("/agent/tasks", again, null);

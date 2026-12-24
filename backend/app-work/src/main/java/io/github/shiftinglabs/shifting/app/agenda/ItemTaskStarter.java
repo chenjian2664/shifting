@@ -214,6 +214,12 @@ public class ItemTaskStarter
         return ticket.task().filter(JiraDtos.TaskLink::ended).map(JiraDtos.TaskLink::id);
     }
 
+    /** Puts the work that a task was started for back as it stood, once the start was stopped and its task is gone. */
+    public void takeBack(TaskId taskId)
+    {
+        work.takeBack(taskId.toString());
+    }
+
     /** Whether the work on an issue or ticket is finished, so that only the user's own start opens it again. */
     public boolean finished(String ref)
     {

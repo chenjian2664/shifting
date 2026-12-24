@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -46,6 +47,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -248,25 +250,60 @@ class TestDecisionTimelines
         assertThat(timelines.keptIn(task)).containsExactly(limits, more);
         verifyNoInteractions(links, origins, events);
 
-        timelines.keep(task);
+        Runnable last = timelines.keep(task);
 
         verify(links).save(first);
         verify(links).save(second);
         verify(origins).keep(task);
         // A longer text would make the delete fail.
-        verify(events).keep(id.toString(), ImmutableList.of(
+        List<DecisionEvent> kept = ImmutableList.of(
                 new DecisionEvent(PULL, WORKSPACE, dev, Optional.empty(), worked, "Raise the limit", "Worked on", "codex", NOW),
                 new DecisionEvent(PULL, WORKSPACE, dev, Optional.empty(), "request:1:1", "Limits", "You asked the dev agent", "x".repeat(65_535) + "…", NOW),
-                new DecisionEvent("pr:workspace:owner/repo#43", WORKSPACE, dev, Optional.empty(), worked, "Raise the limit", "Worked on", "codex", NOW)));
+                new DecisionEvent("pr:workspace:owner/repo#43", WORKSPACE, dev, Optional.empty(), worked, "Raise the limit", "Worked on", "codex", NOW));
+        verify(events).save(kept);
+        // The delete can fail until the task itself goes, and then the task keeps the rest.
+        verify(events, never()).keep(any(), any());
+        last.run();
+        verify(events).keep(id.toString(), kept);
+    }
+
+    @Test
+    void whatACutOffDeleteSavedStaysOnceTheConversationIsGone()
+    {
+        AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
+        TaskId id = TaskId.random();
+        when(task.id()).thenReturn(id);
+        when(task.workspaceId()).thenReturn(WORKSPACE);
+        when(task.title()).thenReturn("Raise the limit");
+        WorkLink link = new WorkLink(WorkLink.task(id.toString()), WorkLink.Kind.WORKS_ON, WorkLink.pullRequest(8, 42), "workspace", NOW, "Owner/Repo#42 Limits", Optional.empty());
+        when(ownership.workLinks(task)).thenReturn(ImmutableList.of(link));
+        when(refs.pullRequest(link.to(), Optional.empty())).thenReturn(Optional.of(WorkRef.of(WorkRef.PULL_REQUEST, "Owner/Repo#42", "Limits")));
+        Optional<String> dev = Optional.of(id.toString());
+        DecisionEvent worked = new DecisionEvent(PULL, WORKSPACE, dev, Optional.empty(), DecisionEvent.workedOn(id.toString()), "Raise the limit", "Worked on", "codex", NOW);
+        when(history.kept(task, link.to())).thenReturn(ImmutableList.of(new Entry(worked.id(), NOW, worked.label(), worked.text(), dev)));
+        DecisionEvent asked = new DecisionEvent(PULL, WORKSPACE, dev, Optional.empty(), "request:1:1", "Limits", "You asked the dev agent", "Limit to three.", NOW);
+        DecisionEvent answer = new DecisionEvent(PULL, WORKSPACE, dev, Optional.empty(), "finished:2", "Limits", "Dev agent", "Retries three times.", NOW.plusSeconds(9));
+        DecisionEvent earlier = new DecisionEvent(PULL, WORKSPACE, dev, Optional.empty(), "finished:1", "Limits", "Dev agent", "Two ways are possible.", NOW);
+        DecisionEvent talk = new DecisionEvent(PULL, WORKSPACE, dev, Optional.empty(), "talk:1", "Limits", "You asked privately", "Is it safe?", NOW);
+        DecisionEvent other = new DecisionEvent(PULL, WORKSPACE, Optional.of("other"), Optional.empty(), "request:3:1", "Limits", "You asked the dev agent", "Add a test.", NOW);
+        when(events.history(PULL)).thenReturn(ImmutableList.of(answer, talk, asked, earlier, other));
+
+        timelines.keep(task).run();
+
+        verify(events).keep(id.toString(), ImmutableList.of(worked, asked, answer));
     }
 
     @Test
     void aTaskWithoutAPullRequestLeavesNothing()
     {
         AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
+        TaskId id = TaskId.random();
+        when(task.id()).thenReturn(id);
         assertThat(timelines.keptIn(task)).isEmpty();
-        timelines.keep(task);
-        verifyNoInteractions(links, origins, events, history);
+        timelines.keep(task).run();
+        verify(events).save(ImmutableList.of());
+        verify(events).keep(id.toString(), ImmutableList.of());
+        verifyNoInteractions(links, history);
     }
 
     @Test

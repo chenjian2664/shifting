@@ -29,6 +29,8 @@ import java.time.Instant;
 public class JiraIssueTaskEntity
         extends AssignedIdEntity<String>
 {
+    private static final String FOLLOWED = ":followed";
+
     @Id
     @Getter(onMethod_ = @Override)
     private String id;
@@ -90,10 +92,35 @@ public class JiraIssueTaskEntity
         createdAt = task.createdAt();
     }
 
-    /** A retired attempt adds its own task id to the slot, so the ticket's next attempt can take it. */
-    public void retire()
+    /**
+     * A retired attempt adds its own task id to the slot, so the ticket's next attempt can take it.
+     *
+     * @param followed whether the next attempt takes it, and not the user, who unlinked this one. Then it gets the slot back when that one goes
+     */
+    public void retire(boolean followed)
     {
-        sourceSlot = JiraIssueSource.identity(cloudId, issueId) + ":" + id;
+        sourceSlot = slot() + ":" + id + (followed ? FOLLOWED : "");
+    }
+
+    public boolean current()
+    {
+        return sourceSlot.equals(slot());
+    }
+
+    public boolean followed()
+    {
+        return sourceSlot.endsWith(FOLLOWED);
+    }
+
+    /** The attempt that came after it is gone. */
+    public void restore()
+    {
+        sourceSlot = slot();
+    }
+
+    private String slot()
+    {
+        return JiraIssueSource.identity(cloudId, issueId);
     }
 
     public JiraIssueTask toDomain()

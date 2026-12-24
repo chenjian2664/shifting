@@ -234,6 +234,8 @@ class TestDecisionHistory
         assertThat(history.kept(task, pull)).containsExactly(
                 new Entry("started:" + key, NOW, "Started from", "DEMO-7 Uploads fail", dev),
                 new Entry("agent:" + task.id(), NOW, "Worked on", "codex", dev),
+                // Without a word of it, so that the user's own first message does not pass for the start.
+                new Entry("request:" + first + ":1", NOW, "Shifting asked the dev agent", "", dev),
                 new Entry("request:" + first + ":2", NOW.plusSeconds(1), "You asked the dev agent", "The first.", dev),
                 new Entry("request:" + second + ":1", NOW.plusSeconds(11), "You asked the dev agent", "Limit to three.", dev),
                 new Entry("request:" + last + ":1", NOW.plusSeconds(21), "You asked the dev agent", "Thanks. Add a test.", dev),

@@ -127,7 +127,7 @@ public class JiraService
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "This ticket's task changed. Refresh before unlinking it.");
                 }
                 context.assignWorkspace(cloudId, issueId, link.workspaceId());
-                tasks.retire(taskId);
+                tasks.retire(taskId, false);
             });
             return detail(connectionId, cloudId, issueId, false);
         });

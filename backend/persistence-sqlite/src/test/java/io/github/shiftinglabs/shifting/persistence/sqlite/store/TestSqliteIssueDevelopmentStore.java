@@ -164,6 +164,26 @@ class TestSqliteIssueDevelopmentStore
     }
 
     @Test
+    void theAttemptBeforeADeletedOneIsTheIssuesTaskAgain()
+    {
+        AgentTask first = agentTask();
+        AgentTask second = agentTask();
+        HostedIssueSource source = source(issue(9_000, "alice"));
+        tasks.insert(first);
+        store.insertTask(new IssueTask(first.id().toString(), "workspace-1", source, Optional.empty(), NOW));
+        store.retireTask(first.id().toString());
+        tasks.insert(second);
+        store.insertTask(new IssueTask(second.id().toString(), "workspace-1", source, Optional.empty(), NOW.plusSeconds(60)));
+        entityManager.flush();
+        entityManager.clear();
+
+        tasks.delete(second.id());
+        entityManager.clear();
+
+        assertThat(store.findTask(source.host(), source.issueId())).map(IssueTask::taskId).contains(first.id().toString());
+    }
+
+    @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void rollsBackTaskCreationWhenTheIssueAssociationConflicts()
     {

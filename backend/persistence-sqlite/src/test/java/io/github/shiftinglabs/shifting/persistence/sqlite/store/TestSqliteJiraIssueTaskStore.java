@@ -31,8 +31,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -88,7 +91,7 @@ class TestSqliteJiraIssueTaskStore
         JiraIssueTask secondLink = new JiraIssueTask(second.id().toString(), "workspace", SOURCE, "Another attempt", NOW.plusSeconds(60));
         tasks.insert(first);
         sources.insert(firstLink);
-        sources.retire(first.id().toString());
+        sources.retire(first.id().toString(), true);
         tasks.insert(second);
         sources.insert(secondLink);
         tasks.insert(third);
@@ -102,6 +105,36 @@ class TestSqliteJiraIssueTaskStore
         assertThatThrownBy(() -> sources.insert(new JiraIssueTask(third.id().toString(), "workspace", SOURCE, "Third", NOW)))
                 .as("the ticket still has one current attempt")
                 .isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void theAttemptBeforeADeletedOneIsTheTicketsTaskAgainUnlessTheUserUnlinkedIt()
+    {
+        List<AgentTask> attempts = IntStream.range(0, 4).mapToObj(_ -> task()).collect(toImmutableList());
+        for (int index = 0; index < attempts.size(); index++) {
+            if (index > 0) {
+                // The user unlinked the first, and each later one was followed by the next.
+                sources.retire(attempts.get(index - 1).id().toString(), index > 1);
+            }
+            tasks.insert(attempts.get(index));
+            sources.insert(new JiraIssueTask(attempts.get(index).id().toString(), "workspace", SOURCE, "Attempt", NOW.plusSeconds(index)));
+        }
+
+        delete(attempts.get(3));
+        assertThat(sources.findBySource("cloud", "10001")).map(JiraIssueTask::taskId).contains(attempts.get(2).id().toString());
+        // An earlier one goes without a change.
+        delete(attempts.get(1));
+        assertThat(sources.findBySource("cloud", "10001")).map(JiraIssueTask::taskId).contains(attempts.get(2).id().toString());
+        delete(attempts.get(2));
+        assertThat(sources.findBySource("cloud", "10001")).isEmpty();
+    }
+
+    private void delete(AgentTask task)
+    {
+        entityManager.flush();
+        entityManager.clear();
+        tasks.delete(task.id());
+        entityManager.clear();
     }
 
     @Test

@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.workitem;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
@@ -68,6 +70,9 @@ public class WorkItemService
     static final String CLOSE_DISMISSED = "close-dismissed:";
     /** Names the event that began an attempt by its task, so the work knows its newest one. */
     private static final String ATTEMPT = "attempt:";
+    /** What the events that a start saves besides are called, each with the task. */
+    private static final String AGAIN = "again:";
+    private static final String START = "start:";
     private static final String MERGED = "merged:";
 
     private final WorkItemStore items;
@@ -78,6 +83,9 @@ public class WorkItemService
     private final AgentTaskStore tasks;
     private final AgentUnitOfWork unitOfWork;
     private final Clock clock;
+
+    /** The work as it stood before the latest attempts, by their tasks, for a start that the user stops. */
+    private final Cache<String, WorkItem> attempted = CacheBuilder.newBuilder().maximumSize(100).build();
 
     public WorkItemService(WorkItemStore items, WorkspaceStore workspaces, GoalReferenceReader references, EpicSources epics, EpicStore epicRecords,
             AgentTaskStore tasks, AgentUnitOfWork unitOfWork, Clock clock)
@@ -290,7 +298,7 @@ public class WorkItemService
                         + rule.map(value -> value.mode() == CloseRule.Mode.AUTO ? " Close automatically." : " Ask before closing.").orElse("")
                         + rule.filter(CloseRule::includeUnmerged).map(value -> " Include PRs closed without merging.").orElse("");
                 Instant now = clock.instant();
-                update(configured.revised(now, new WorkItemEvent("start:" + taskId, "", CLOSE_RULE, detail, now)), item.revision());
+                update(configured.revised(now, new WorkItemEvent(START + taskId, "", CLOSE_RULE, detail, now)), item.revision());
             }
             return null;
         });
@@ -304,6 +312,7 @@ public class WorkItemService
             WorkItem item = requireItem(workspaceId, id);
             requireAttemptable(item, workspaceId);
             tasks.insert(task);
+            attempted.put(task.id().toString(), item);
             saveAttempt(item, task, ImmutableList.of(GoalReferenceReader.taskLink(task)));
             return null;
         });
@@ -343,12 +352,34 @@ public class WorkItemService
         if (found.state() == WorkItem.State.DONE) {
             Instant now = clock.instant();
             // The merge that finished the work comes before this event, so it does not finish it again.
-            item = item.revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", "REOPEN", "Started again", now));
+            item = item.revised(now, new WorkItemEvent(AGAIN + task.id(), "", "REOPEN", "Started again", now));
             update(item, found.revision());
         }
+        attempted.put(task.id().toString(), found);
         WorkItemLink taskLink = GoalReferenceReader.taskLink(task);
         WorkItemLink attempt = new WorkItemLink(taskLink.identity(), taskLink.reference(), source.issueSource(), source.jiraSource());
         saveAttempt(item, task, ImmutableList.of(source, attempt));
+    }
+
+    /**
+     * Puts the work back as it stood before an attempt whose start the user stopped, so that finished work is finished again. When something
+     * else was saved since, only the attempt's link goes.
+     */
+    public void takeBack(String taskId)
+    {
+        Optional<WorkItem> before = Optional.ofNullable(attempted.asMap().remove(taskId));
+        String identity = WorkItemLink.taskIdentity(taskId);
+        unitOfWork.execute(() -> {
+            items.findByIdentity(identity).ifPresent(item -> {
+                Set<String> own = ImmutableSet.of(AGAIN + taskId, ATTEMPT + taskId, START + taskId);
+                long saved = item.history().stream().map(WorkItemEvent::operationId).filter(own::contains).count();
+                Instant now = clock.instant();
+                update(before.filter(known -> known.id().equals(item.id()) && known.revision() + saved == item.revision()).map(known -> known.after(item, now))
+                        .orElseGet(() -> item.withLinks(item.links().stream().filter(link -> !link.identity().equals(identity)).collect(toImmutableList())).revised(now)),
+                        item.revision());
+            });
+            return null;
+        });
     }
 
     private void saveAttempt(WorkItem item, AgentTask task, List<WorkItemLink> links)
@@ -880,11 +911,11 @@ public class WorkItemService
     private static boolean readyWithoutMerge(WorkItem item, List<GoalItemView> pulls)
     {
         Optional<String> start = item.history().reversed().stream().filter(event -> event.action().equals(CLOSE_RULE)).findFirst()
-                .map(WorkItemEvent::operationId).filter(operation -> operation.startsWith("start:"));
+                .map(WorkItemEvent::operationId).filter(operation -> operation.startsWith(START));
         if (start.isEmpty()) {
             return true;
         }
-        String taskId = start.orElseThrow().substring("start:".length());
+        String taskId = start.orElseThrow().substring(START.length());
         return pulls.stream().anyMatch(pull -> item.history().stream().anyMatch(event -> event.operationId().equals(publication(taskId, pull.key()))));
     }
 

@@ -30,6 +30,10 @@ public interface JiraIssueTaskStore
 
     void insert(JiraIssueTask task);
 
-    /** Moves an attempt off its ticket, so the next attempt becomes the ticket's task; the retired one keeps its source. */
-    void retire(String taskId);
+    /**
+     * Moves an attempt off its ticket, so the next attempt becomes the ticket's task; the retired one keeps its source.
+     *
+     * @param followed whether the next attempt starts now. When that one is deleted, this one is the ticket's task again
+     */
+    void retire(String taskId, boolean followed);
 }

@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.agent.core;
 
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Completes agent tasks and performs retention-aware runtime cleanup.
@@ -104,7 +105,8 @@ public interface AgentCompletionService
     /**
      * Removes a task as {@link #delete(TaskId)} does, after a last look at it.
      *
-     * @param lastLook runs once nothing refuses the delete any more and nothing is gone yet; when it fails, the task stays whole
+     * @param lastLook runs once nothing refuses the delete any more and nothing is gone yet; when it fails, the task stays whole. What it gives
+     *         back runs in the last step, together with the delete of the rows, so it may remove what a failure before that must leave
      */
-    void delete(TaskId taskId, Runnable lastLook);
+    void delete(TaskId taskId, Supplier<Runnable> lastLook);
 }

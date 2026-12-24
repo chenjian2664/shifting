@@ -27,6 +27,8 @@ import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.AgentTaskEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.AgentTurnEntity;
+import io.github.shiftinglabs.shifting.persistence.sqlite.entity.IssueTaskEntity;
+import io.github.shiftinglabs.shifting.persistence.sqlite.entity.JiraIssueTaskEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.AgentApprovalJpaRepository;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.AgentEventOutboxJpaRepository;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.AgentInputDeliveryJpaRepository;
@@ -251,21 +253,40 @@ public class SqliteAgentTaskStore
                 .setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM PullRequestTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM PullRequestReplacementEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
-        // What stays in the history of its pull request was saved before this. Then what the task came from and worked on stays, too, but never what
-        // its agent read. Otherwise nothing stays, not even what Home saved.
+        // What stays in the history of its pull request was saved before this. Then what the task came from and worked on stays, too, but not what
+        // its agent read. Otherwise nothing stays, not even what Home saved. A memory that it saved goes no further than what it had, which only
+        // its links tell.
         boolean kept = entities.createQuery("SELECT COUNT(row) FROM DecisionEventEntity row WHERE row.eventId = :worked", Long.class)
                 .setParameter("worked", DecisionEvent.workedOn(id)).getSingleResult() > 0;
         if (!kept) {
             entities.createQuery("DELETE FROM DecisionEventEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         }
-        entities.createQuery("DELETE FROM WorkLinkEntity row WHERE (row.fromItem = :task OR row.toItem = :task)" + (kept ? " AND row.kind NOT IN ('CAME_FROM', 'WORKS_ON')" : ""))
+        boolean remembered = entities.createQuery("SELECT COUNT(row) FROM MemoryEntity row WHERE row.originTaskId = :taskId", Long.class)
+                .setParameter("taskId", id).getSingleResult() > 0;
+        String stay = (kept ? " AND row.kind NOT IN ('CAME_FROM', 'WORKS_ON')" : "") + (remembered ? " AND row.kind NOT IN ('CAME_FROM', 'NAMED', 'READ')" : "");
+        entities.createQuery("DELETE FROM WorkLinkEntity row WHERE (row.fromItem = :task OR row.toItem = :task)" + stay)
                 .setParameter("task", WorkLink.task(id)).executeUpdate();
         // A private talk about one of its answers begins with the conversation up to there.
         entities.createQuery("DELETE FROM TaskDiscussionEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM TalkShareEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM TurnSnapshotEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
+        IssueTaskEntity issue = entities.find(IssueTaskEntity.class, id);
+        JiraIssueTaskEntity ticket = entities.find(JiraIssueTaskEntity.class, id);
         entities.createQuery("DELETE FROM IssueTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM JiraIssueTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
+        // The attempt before it is the last one of the issue or ticket again.
+        if (issue != null && issue.current()) {
+            entities.createQuery("SELECT row FROM IssueTaskEntity row WHERE row.host = :host AND row.issueId = :issue AND row.id <> :taskId ORDER BY row.createdAt DESC",
+                            IssueTaskEntity.class)
+                    .setParameter("host", issue.toDomain().source().host()).setParameter("issue", issue.toDomain().source().issueId()).setParameter("taskId", id)
+                    .setMaxResults(1).getResultList().forEach(IssueTaskEntity::restore);
+        }
+        if (ticket != null && ticket.current()) {
+            entities.createQuery("SELECT row FROM JiraIssueTaskEntity row WHERE row.cloudId = :cloud AND row.issueId = :issue AND row.id <> :taskId ORDER BY row.createdAt DESC",
+                            JiraIssueTaskEntity.class)
+                    .setParameter("cloud", ticket.toDomain().source().cloudId()).setParameter("issue", ticket.toDomain().source().issueId()).setParameter("taskId", id)
+                    .setMaxResults(1).getResultList().stream().filter(JiraIssueTaskEntity::followed).forEach(JiraIssueTaskEntity::restore);
+        }
         entities.createQuery("DELETE FROM ReviewFixReplyEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM AutoMergeEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM TaskScreenTimeEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();

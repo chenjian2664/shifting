@@ -453,7 +453,7 @@ public class IssueDevelopmentService
             workItems.recordAttempt(task, GoalReferenceReader.jiraLink(source, clock.instant()));
             // Another attempt takes the ticket from the ended one, which keeps its source and stays the work item's earlier attempt.
             jiraSources.findBySource(source.cloudId(), source.issueId()).filter(previous -> !previous.taskId().equals(task.id().toString()))
-                    .ifPresent(previous -> jiraSources.retire(previous.taskId()));
+                    .ifPresent(previous -> jiraSources.retire(previous.taskId(), true));
             jiraSources.insert(new JiraIssueTask(task.id().toString(), workspaceId, source, instructions, clock.instant()));
             return null;
         });

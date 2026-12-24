@@ -294,6 +294,41 @@ class TestWorkItemService
     }
 
     @Test
+    void aStoppedStartLeavesTheWorkAsItStood()
+    {
+        WorkItemLink source = ticket();
+        WorkItemLink.PullRequestUpdates updates = new WorkItemLink.PullRequestUpdates(true, false);
+        AgentTask first = task();
+        AgentTask stopped = task();
+        String id = attempted(source, first);
+        ended(id, 40, GoalItemState.MERGED);
+        settle(closer(), id);
+        WorkItem finished = store.find(id).orElseThrow();
+        assertThat(finished.state()).isEqualTo(WorkItem.State.DONE);
+
+        service.admitConfiguredAttempt(stopped.id(), source.identity(), Optional.of(finished.revision()), WorkItem.CompletionRule.MERGED_DELIVERY, Optional.of(updates),
+                Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)), () -> service.recordAttempt(stopped, source));
+        assertThat(store.find(id).orElseThrow().state()).isEqualTo(WorkItem.State.WORKING);
+        service.takeBack(stopped.id().toString());
+
+        WorkItem back = store.find(id).orElseThrow();
+        assertThat(back.revision()).isGreaterThan(finished.revision());
+        // Its closing goes by the rule and the history from before.
+        assertThat(back).usingRecursiveComparison().ignoringFields("revision", "updatedAt").isEqualTo(finished);
+        assertThat(service.forTask(stopped.id().toString())).isEmpty();
+        assertThat(service.forTask(first.id().toString())).isPresent();
+
+        // Something else was saved meanwhile, and that stays.
+        AgentTask again = task();
+        service.recordAttempt(again, source);
+        service.receipt("workspace", id, "note", "Seen on Home");
+        service.takeBack(again.id().toString());
+        assertThat(store.find(id).orElseThrow().history()).extracting(WorkItemEvent::operationId).contains("note");
+        assertThat(service.forTask(again.id().toString())).isEmpty();
+        service.takeBack(again.id().toString());
+    }
+
+    @Test
     void anEarlierAttemptsMergeNeitherFinishesTheWorkNorClosesItsTicketWhileTheNextOneGoesOn()
     {
         WorkItemCloser closer = closer();

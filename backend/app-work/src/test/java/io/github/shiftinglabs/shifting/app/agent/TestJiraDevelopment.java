@@ -225,7 +225,7 @@ class TestJiraDevelopment
             service.persistTask(attempt, accepted, "Try again");
             return attempt;
         }, () -> {}, false)).isSameAs(attempt);
-        verify(sources).retire(taskId.toString());
+        verify(sources).retire(taskId.toString(), true);
         assertThat(linked.get().taskId()).as("the new attempt is the ticket's task").isEqualTo(next.toString());
     }
 

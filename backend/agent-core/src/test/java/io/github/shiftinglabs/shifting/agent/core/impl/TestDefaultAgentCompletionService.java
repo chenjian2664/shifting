@@ -630,7 +630,10 @@ class TestDefaultAgentCompletionService
         stores.insert(managedTask(claimed, "Claimed").claimWorktreeMutation(WorktreeMutationClaim.turn(TurnId.random(), NOW), NOW));
         DefaultAgentCompletionService service = service(Clock.fixed(NOW, ZoneOffset.UTC));
         List<TaskId> looked = new ArrayList<>();
-        assertThatThrownBy(() -> service.delete(claimed, () -> looked.add(claimed))).isInstanceOf(AgentConflictException.class);
+        assertThatThrownBy(() -> service.delete(claimed, () -> {
+            looked.add(claimed);
+            return () -> {};
+        })).isInstanceOf(AgentConflictException.class);
         assertThat(looked).isEmpty();
 
         // What it could not save would be lost.
@@ -644,8 +647,15 @@ class TestDefaultAgentCompletionService
             assertThat(resourceDeletions).isZero();
             assertThat(stores.find(taskId)).isPresent();
             looked.add(taskId);
+            return () -> {
+                // A failure before this one leaves the task, and all that is saved of it.
+                assertThat(worktrees.deleted).hasSize(1);
+                assertThat(resourceDeletions).isEqualTo(1);
+                assertThat(stores.find(taskId)).isPresent();
+                looked.add(taskId);
+            };
         });
-        assertThat(looked).containsExactly(taskId);
+        assertThat(looked).containsExactly(taskId, taskId);
         assertThat(stores.find(taskId)).isEmpty();
     }
 

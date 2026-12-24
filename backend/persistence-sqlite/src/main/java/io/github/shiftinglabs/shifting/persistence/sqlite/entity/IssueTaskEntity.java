@@ -102,6 +102,17 @@ public class IssueTaskEntity
         sourceSlot = slot(host, issueId) + ":" + id;
     }
 
+    public boolean current()
+    {
+        return sourceSlot.equals(slot(host, issueId));
+    }
+
+    /** The attempt that came after it is gone. */
+    public void restore()
+    {
+        sourceSlot = slot(host, issueId);
+    }
+
     public IssueTask toDomain()
     {
         HostedIssueSource source = new HostedIssueSource(host, issueId, repo, number, url, title, body, sourceUpdatedAt);

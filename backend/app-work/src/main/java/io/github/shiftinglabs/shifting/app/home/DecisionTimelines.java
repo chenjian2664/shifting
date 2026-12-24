@@ -46,6 +46,8 @@ import java.util.stream.Stream;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.app.home.DecisionHistory.ANSWERED;
+import static io.github.shiftinglabs.shifting.app.home.DecisionHistory.ASKED;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.ellipsize;
 import static java.util.Comparator.comparing;
@@ -148,16 +150,20 @@ public class DecisionTimelines
         return ownership.workLinks(task).stream().flatMap(link -> pullRequest(link).stream()).collect(toImmutableList());
     }
 
-    /** Saves what stays of a task that is about to be deleted. One without a pull request leaves nothing. */
-    public void keep(AgentTask task)
+    /**
+     * Saves what stays of a task that is about to be deleted. One without a pull request leaves nothing here.
+     *
+     * @return what removes the rest of its rows, once the task itself goes. Until then a delete can still fail, and the task keeps them
+     */
+    public Runnable keep(AgentTask task)
     {
         List<WorkLink> worked = ownership.workLinks(task);
-        if (worked.isEmpty()) {
-            return;
-        }
         worked.forEach(links::save);
+        // Also for a memory that the task saved, which goes no further than what the task came from.
         origins.keep(task);
-        events.keep(task.id().toString(), worked.stream().flatMap(link -> pullRequest(link).stream().flatMap(pull -> kept(task, link, pull))).collect(toImmutableList()));
+        List<DecisionEvent> kept = worked.stream().flatMap(link -> pullRequest(link).stream().flatMap(pull -> kept(task, link, pull))).collect(toImmutableList());
+        events.save(kept);
+        return () -> events.keep(task.id().toString(), kept);
     }
 
     private Optional<WorkRef> pullRequest(WorkLink link)
@@ -169,9 +175,21 @@ public class DecisionTimelines
     {
         String workspaceId = task.workspaceId().orElseThrow();
         String work = "pr:" + workspaceId + ":" + pull.name().toLowerCase(Locale.ROOT).replace('!', '#');
-        return history.kept(task, link.to()).stream().map(row -> new DecisionEvent(work, Optional.of(workspaceId), row.taskId(), Optional.empty(), row.id(),
-                // Nothing else will tell what the task was called.
-                clip(DecisionEvent.worker(row.id()).isPresent() ? task.title() : pull.title(), TITLE), row.label(), ellipsize(row.text(), TEXT), row.at()));
+        List<DecisionEvent> rows = history.kept(task, link.to()).stream()
+                .map(row -> new DecisionEvent(work, Optional.of(workspaceId), row.taskId(), Optional.empty(), row.id(),
+                        // Nothing else will tell what the task was called.
+                        clip(DecisionEvent.worker(row.id()).isPresent() ? task.title() : pull.title(), TITLE), row.label(), ellipsize(row.text(), TEXT), row.at()))
+                .collect(toImmutableList());
+        // A delete that was cut off may have taken the conversation already. Then what it saved of it is all there is.
+        return Stream.of(rows.stream(), saved(work, rows, ASKED), saved(work, rows, ANSWERED).limit(1)).flatMap(each -> each);
+    }
+
+    /** The task's saved rows of a kind, newest first, when there is none of it among these. */
+    private Stream<DecisionEvent> saved(String work, List<DecisionEvent> rows, String kind)
+    {
+        Optional<String> task = rows.getFirst().taskId();
+        return rows.stream().anyMatch(row -> row.id().startsWith(kind)) ? Stream.of()
+                : events.history(work).stream().filter(row -> row.taskId().equals(task) && row.id().startsWith(kind));
     }
 
     /**

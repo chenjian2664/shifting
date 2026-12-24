@@ -68,10 +68,10 @@ public class SqliteJiraIssueTaskStore
 
     @Override
     @Transactional
-    public void retire(String taskId)
+    public void retire(String taskId, boolean followed)
     {
         tasks.findById(taskId).ifPresent(entity -> {
-            entity.retire();
+            entity.retire(followed);
             tasks.saveAndFlush(entity);
         });
     }

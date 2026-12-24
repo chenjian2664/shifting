@@ -64,7 +64,11 @@ import static java.util.stream.Collectors.joining;
 @Service
 public class DecisionHistory
 {
+    /** What the ids of a request to a task and of its answer begin with. */
+    static final String ASKED = "request:";
+    static final String ANSWERED = "finished:";
     private static final String YOU_ASKED = "You asked the dev agent";
+    private static final String SHIFTING_ASKED = "Shifting asked the dev agent";
 
     private final TaskPullRequestOwnership ownership;
     private final WorkOrigins origins;
@@ -226,7 +230,7 @@ public class DecisionHistory
         Map<String, String> answers = new HashMap<>();
         for (Message message : messages(id)) {
             TaskRequests.Request request = message.request();
-            entries.add(new Entry(message.row(), request.at(), request.typed() ? YOU_ASKED : "Shifting asked the dev agent", request.quoted(), Optional.of(id.toString())));
+            entries.add(new Entry(message.row(), request.at(), request.typed() ? YOU_ASKED : SHIFTING_ASKED, request.quoted(), Optional.of(id.toString())));
             request.answer().ifPresent(answer -> answers.put(request.turnId(), answer));
         }
         for (AgentTurn turn : turns.list(id)) {
@@ -245,6 +249,9 @@ public class DecisionHistory
         addOrigin(WorkLink.task(id), Optional.of(task), Optional.of(pullKey), entries);
         entries.add(workedOn(task));
         List<Message> messages = messages(task.id());
+        // Without a word of what was asked, a start that nobody typed still says so. Otherwise the user's next message would pass for the start.
+        messages.stream().limit(1).filter(message -> !message.request().typed())
+                .forEach(message -> entries.add(new Entry(message.row(), message.request().at(), SHIFTING_ASKED, "", Optional.of(id))));
         messages.stream().filter(message -> message.request().typed())
                 .forEach(message -> entries.add(new Entry(message.row(), message.request().at(), YOU_ASKED, message.request().message().words().strip(), Optional.of(id))));
         lastAnswer(task, messages).ifPresent(entries::add);
@@ -264,10 +271,10 @@ public class DecisionHistory
         Map<String, String> answers = new HashMap<>();
         messages.forEach(message -> message.request().answer().ifPresent(answer -> answers.put(message.request().turnId(), answer)));
         return ended.stream().filter(turn -> answers.containsKey(turn.id().toString())).findFirst()
-                .map(turn -> new Entry("finished:" + turn.id(), turn.endedAt().orElseThrow(), "Dev agent", answers.get(turn.id().toString()), id))
+                .map(turn -> new Entry(ANSWERED + turn.id(), turn.endedAt().orElseThrow(), "Dev agent", answers.get(turn.id().toString()), id))
                 // A task whose log is gone still has its final answer.
                 .or(() -> ended.stream().findFirst().flatMap(turn -> task.summary().map(TaskSummary::finalResponse).filter(text -> !text.isBlank())
-                        .map(text -> new Entry("finished:" + turn.id(), turn.endedAt().orElseThrow(), "Dev agent", text, id))));
+                        .map(text -> new Entry(ANSWERED + turn.id(), turn.endedAt().orElseThrow(), "Dev agent", text, id))));
     }
 
     /** A message to a task's agent and the id of its row. One turn can hold several. */
@@ -278,7 +285,7 @@ public class DecisionHistory
     {
         Map<String, Integer> counts = new HashMap<>();
         try {
-            return requests.read(id).stream().map(request -> new Message("request:" + request.turnId() + ":" + counts.merge(request.turnId(), 1, Integer::sum), request))
+            return requests.read(id).stream().map(request -> new Message(ASKED + request.turnId() + ":" + counts.merge(request.turnId(), 1, Integer::sum), request))
                     .collect(toImmutableList());
         }
         catch (AgentStorageException unavailable) {
@@ -291,7 +298,7 @@ public class DecisionHistory
     {
         Optional<String> task = Optional.of(turn.taskId().toString());
         String id = turn.id().toString();
-        answer.ifPresent(text -> entries.add(new Entry("finished:" + id, at, "Dev agent", text, task)));
+        answer.ifPresent(text -> entries.add(new Entry(ANSWERED + id, at, "Dev agent", text, task)));
         if (turn.state() == TurnState.FAILED || turn.state() == TurnState.INTERRUPTED) {
             turn.terminalReason().ifPresent(reason -> entries.add(new Entry("failed:" + id, at, "Turn stopped", reason, task)));
             return;

@@ -66,6 +66,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
@@ -162,17 +163,17 @@ class TestJiraService
         when(tasks.findBySource("cloud", "1001")).thenReturn(Optional.of(link));
         when(tasks.findByTaskId("old-task")).thenReturn(Optional.of(link));
         assertThatThrownBy(() -> jira.unlinkTask("connection", "cloud", "1001", "stale-task")).hasMessageContaining("task changed");
-        verify(tasks, never()).retire(anyString());
+        verify(tasks, never()).retire(anyString(), anyBoolean());
         doAnswer(ignored -> {
             when(tasks.findBySource("cloud", "1001")).thenReturn(Optional.empty());
             return null;
-        }).when(tasks).retire("old-task");
+        }).when(tasks).retire("old-task", false);
         JiraIssue unlinked = jira.unlinkTask("connection", "cloud", "1001", "old-task").issue();
         assertThat(unlinked.task()).isEmpty();
         assertThat(unlinked.workspace()).contains(new JiraDtos.WorkspaceLink("workspace", "Workspace"));
         assertThat(tasks.findByTaskId("old-task")).contains(link);
         jira.unlinkTask("connection", "cloud", "1001", "old-task");
-        verify(tasks, times(1)).retire("old-task");
+        verify(tasks, times(1)).retire("old-task", false);
         verifyNoInteractions(remote, workService);
     }
 

@@ -124,6 +124,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -421,15 +422,16 @@ public class AgentController
     }
 
     /**
-     * Removes what a stopped start had saved. Development automation settles the cancelled turn on its own thread, which can move the
-     * task between two steps of the removal, so a refused removal is tried again. The user is back at the composer by now: a task that
-     * still cannot be removed stays in the list.
+     * Removes what a stopped start had saved, and puts the work it was for back as it stood. Development automation settles the cancelled
+     * turn on its own thread, which can move the task between two steps of the removal, so a refused removal is tried again. The user is back
+     * at the composer by now: a task that still cannot be removed stays in the list.
      */
     private void deleteStopped(TaskId taskId)
     {
         for (int attempt = 1; ; attempt++) {
             try {
-                taskService.find(taskId).ifPresent(task -> delete(task, () -> {}));
+                taskService.find(taskId).ifPresent(task -> delete(task, () -> () -> {}));
+                itemStarter.takeBack(taskId);
                 return;
             }
             catch (RuntimeException failure) {
@@ -523,7 +525,7 @@ public class AgentController
         return ResponseEntity.noContent().build();
     }
 
-    private void delete(AgentTask task, Runnable lastLook)
+    private void delete(AgentTask task, Supplier<Runnable> lastLook)
     {
         TaskId id = task.id();
         String correlationId = UUID.randomUUID().toString();

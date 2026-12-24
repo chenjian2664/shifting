@@ -105,6 +105,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.mockito.ArgumentMatchers.any;
@@ -430,11 +431,11 @@ class TestAgentHttpErrors
         order.verify(turnService).stopImpact(task.id());
         order.verify(turnService).stopRuntime(task.id(), "owner-generation");
         order.verify(ci).deleteDevelopment(task.id());
-        ArgumentCaptor<Runnable> lastLook = ArgumentCaptor.forClass(Runnable.class);
+        ArgumentCaptor<Supplier<Runnable>> lastLook = ArgumentCaptor.captor();
         order.verify(completionService).delete(eq(task.id()), lastLook.capture());
         // What stays is saved once nothing refuses the delete any more.
         verifyNoInteractions(timelines);
-        lastLook.getValue().run();
+        lastLook.getValue().get();
         verify(timelines).keep(task);
     }
 

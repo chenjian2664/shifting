@@ -77,6 +77,8 @@ import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
+import io.github.shiftinglabs.shifting.core.memory.Memory;
+import io.github.shiftinglabs.shifting.core.memory.MemorySource;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.LocalRun;
 import io.github.shiftinglabs.shifting.persistence.sqlite.NativeSql;
@@ -130,6 +132,9 @@ class TestSqliteAgentStores
 
     @Autowired
     private SqliteDecisionEventStore decisionEvents;
+
+    @Autowired
+    private SqliteMemoryStore memories;
 
     @Autowired
     private SqliteAgentTurnStore turnStore;
@@ -1080,6 +1085,28 @@ class TestSqliteAgentStores
         for (String entity : ImmutableList.of("TaskDiscussionEntity", "TalkShareEntity")) {
             assertThat(entityManager.createQuery("select count(*) from " + entity, Long.class).getSingleResult()).as(entity).isZero();
         }
+    }
+
+    @Test
+    void aMemoryKeepsTheLinksThatSayHowFarItMayGo()
+    {
+        Instant now = Instant.parse("2026-08-16T00:00:00Z");
+        AgentTask task = newTask(now);
+        String id = task.id().toString();
+        taskStore.insert(task);
+        for (WorkLink.Kind kind : WorkLink.Kind.values()) {
+            links.save(new WorkLink(WorkLink.task(id), kind, WorkLink.jira("cloud", "10042"), "workspace", now, "DEMO-7", Optional.empty()));
+        }
+        memories.save(new Memory("m1", "workspace", Memory.Kind.RULE, "Upload limits", "Read the limit from the settings.", ImmutableList.of(),
+                ImmutableList.of(MemorySource.user("the limit is a setting", now, new MemorySource.UserPart(MemorySource.Where.TASK_MESSAGE, id, "1"))),
+                new Memory.Origin(false, "Remembered in a task", Optional.of(id)), 1, Optional.empty(), 0, 0, ImmutableList.of(), now, now));
+        entityManager.flush();
+        entityManager.clear();
+
+        taskStore.delete(task.id());
+        entityManager.clear();
+
+        assertThat(links.from(WorkLink.task(id))).extracting(WorkLink::kind).containsExactlyInAnyOrder(WorkLink.Kind.CAME_FROM, WorkLink.Kind.NAMED, WorkLink.Kind.READ);
     }
 
     private void insertLocalRun(String id, String taskId)
