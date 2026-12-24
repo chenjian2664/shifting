@@ -377,6 +377,8 @@ export async function run() {
   let start: EpicStart | null = null;
   const capture = () => { start = takeEpicStart(workspace.id); };
   window.addEventListener(EPIC_START, capture);
+  const inCard = document.querySelector<HTMLElement>('.work-items__dev-row > button');
+  assert(inCard?.textContent === 'Start development' && getComputedStyle(inCard).color === getComputedStyle(document.body).color, 'Its button in the card must not look as if it were off');
   button('Start development').click();
   await confirmStart(document.body);
   window.removeEventListener(EPIC_START, capture);
@@ -435,7 +437,7 @@ export async function finishLocalWork() {
     await until(() => document.querySelector('[role="alert"]')?.textContent === 'Unable to save finished status', 'Save failures are visible');
     assert(rows().length === 1 && !button('Mark finished').disabled, 'A failed finish leaves work open and can be retried');
     button('Mark finished').click(); await settle();
-    assert(button('Mark finished').disabled && button('Close locally').disabled, 'Lifecycle actions are disabled while finishing');
+    assert(button('Mark finished').ariaBusy === 'true' && button('Close locally').disabled, 'Mark finished waits, and the other lifecycle actions are off');
     button('Mark finished').click(); await settle();
     assert(decisions.length === 2 && rows().length === 1, 'Pending clicks do not send duplicate decisions or show unsaved completion');
     assert(pending.resolve !== undefined, 'The finish request is waiting'); pending.resolve();

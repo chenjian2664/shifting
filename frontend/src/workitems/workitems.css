@@ -4,15 +4,8 @@
 .work-items > .pulls-list { flex: 1; }
 .work-items > .pull-detail { flex: 0 1 auto; min-width: 0; }
 .work-items .pull-detail__header-actions { flex: 0 1 auto; flex-wrap: wrap; }
-/* The Epic mark once it is on. */
+/* The Epic mark once it is on, and Push while its panel is open. */
 .work-items__toggle[data-slot="button"]:is([aria-pressed="true"], [aria-expanded="true"]):not(:active) { --button-layer: var(--selection-fill); }
-.pull-detail__header-actions button.work-items__header-action { font-weight: var(--font-weight-medium); cursor: pointer; }
-.pull-detail__header-actions button.work-items__header-action:enabled:is([aria-pressed="true"], [aria-expanded="true"]) {
-  border-color: var(--muted-foreground);
-  background-image: linear-gradient(var(--selection-fill) 0 0);
-}
-.pull-detail__header-actions button.work-items__header-action:enabled:active { background-image: linear-gradient(var(--press) 0 0); }
-.pull-detail__header-actions button.work-items__header-action:disabled { color: var(--muted-foreground); background: var(--background); cursor: default; }
 .work-items .pulls-list__toolbar { height: auto; min-height: 47px; flex: 0 0 auto; flex-wrap: wrap; }
 .work-items__scope { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-right: var(--space-1); }
 .pulls-toolbar-button.work-items__new { width: auto; flex: none; gap: var(--space-1); padding: 0 var(--space-2); font: inherit; font-size: var(--font-size-sm); font-weight: 500; cursor: pointer; }
@@ -33,16 +26,13 @@
 .work-items__cards { display: flex; flex-direction: column; gap: var(--space-4); }
 .work-items__subhead { margin: 0; padding: 0 var(--space-4); font-size: var(--ui-font-size); font-weight: 600; }
 .work-items__card-foot { display: flex; align-items: center; gap: var(--space-1-5); padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.work-items__plain { flex: none; min-height: 30px; padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--background); color: var(--foreground);
-  font: inherit; font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); cursor: pointer; }
-.work-items__plain:hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); }
-.work-items__plain:disabled { opacity: 0.5; cursor: default; }
 
 /* What the work is tied to: its issue or ticket, its tasks and pull requests, its Epic and what it waits on. */
 .work-items__dev-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2-5); padding: var(--card-pad-y) var(--space-4); color: var(--muted-foreground); font-size: var(--ui-font-size); }
 .work-items__dev-row + .work-items__dev-row { border-top: 1px solid var(--border); }
 .work-items__dev-row.is-empty { grid-template-columns: minmax(0, 1fr) auto; line-height: 1.5; }
 .work-items__dev-row > span { min-width: 0; color: var(--foreground); }
+.work-items__dev-row > [data-variant="outline"] { color: var(--foreground); }
 .work-items__dev-row small { display: block; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .work-items__dev-row .card-key { margin-left: var(--space-1-5); }
 .work-items__link { padding: 0; border: 0; background: none; color: var(--brand-text); font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
@@ -53,7 +43,6 @@
 .work-items__context-links { border-top: 1px solid var(--border); }
 .work-items__context-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2-5); padding: var(--space-2) var(--space-4); font-size: var(--ui-font-size); }
 .work-items__context-note { margin: 0; padding: 0 var(--space-4) var(--card-pad-y); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 1.5; }
-.work-items__context-note button { font: var(--control-font); }
 .work-items__context-picker { padding-top: var(--space-1); border-top: 1px solid var(--border); }
 .work-items__context-picker > input { box-sizing: border-box; width: calc(100% - 32px); margin: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-2-5); border: 1px solid var(--border);
   border-radius: var(--radius-md); background: var(--background); color: var(--foreground); font: inherit; font-size: var(--ui-font-size); }
@@ -72,8 +61,8 @@
 .work-items__event > .is-purple { color: var(--merged-text); }
 .work-items__event > .is-link { color: var(--brand-text); }
 .work-items__event-detail.markdown-body { margin-top: var(--space-1-5); padding: var(--space-1-5) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--fill); }
-.work-items__actions { padding-top: var(--space-4); border-top: 1px solid var(--border); }
-.work-items__actions button, .work-items__publish-actions button { display: inline-flex; align-items: center; gap: var(--space-1-5); cursor: pointer; }
+.work-items__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.work-items__actions.is-last { padding-top: var(--space-4); border-top: 1px solid var(--border); }
 
 /* New and edit. */
 .pr-overview.work-items__form { display: flex; max-width: 900px; flex-direction: column; gap: var(--space-4); }
@@ -88,7 +77,6 @@
   border-radius: var(--radius-md); outline: 0; background: var(--background); color: var(--foreground); font: inherit; font-size: var(--ui-font-size); font-weight: 400; }
 .work-items__form :is(input, select, textarea):focus, .work-items__publish :is(input, select):focus { border-color: var(--ring); }
 .work-items__form textarea { resize: vertical; padding: var(--space-3) var(--space-3); border-radius: var(--radius-md); font-family: var(--font-mono); line-height: 1.5; }
-.work-items__form .pr-description-editor__actions button { cursor: pointer; }
 
 /* Pushing to GitHub or Jira: nothing leaves this Mac before the Create button. */
 .pr-card.work-items__publish { margin-bottom: var(--space-4); border-color: var(--foreground); }
@@ -106,6 +94,6 @@
   text-transform: none; }
 .work-items__preview > strong { display: block; padding: var(--card-pad-y) var(--space-3) 0; font-size: var(--ui-font-size); font-weight: 600; }
 .work-items__preview > .markdown-body { padding: var(--space-1-5) var(--space-3) var(--card-pad-y); color: var(--muted-foreground); }
-.pr-description-editor__actions.work-items__publish-actions { flex-wrap: wrap; align-items: center; justify-content: flex-start; }
+.work-items__publish-actions { flex-wrap: wrap; align-items: center; justify-content: flex-start; }
 .work-items__publish-actions > span { margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .work-items__publish-actions > input { width: 120px; }

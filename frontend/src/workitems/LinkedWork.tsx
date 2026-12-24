@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Loading, WaitButton } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
 import { Link2, X } from 'lucide-react';
 import { useAsyncAction } from '../useAsyncAction';
@@ -74,8 +74,8 @@ export function LinkedWork({ work, onChanged }: { work: WorkItemDto; onChanged: 
           <small><span className="wi-mono">{link.kind === 'PULL_REQUEST' ? link.key : where(link)}</span></small>
         </span>
         <Pill tone={TONE[link.state]}>{link.status}</Pill>
-        <Button variant="ghost" size="icon-sm" type="button" aria-label={`Unlink ${link.title}`} title="Unlink" disabled={busy} onClick={() => void change(link.kind, link.key, true)}>
-          <X size={16} aria-hidden="true" /></Button>
+        <WaitButton variant="ghost" size="icon-sm" aria-label={`Unlink ${link.title}`} title="Unlink" busy={busy} onClick={() => change(link.kind, link.key, true)}>
+          <X size={16} aria-hidden="true" /></WaitButton>
       </div>)}
       {picking && <div className="wi-picker">
         <input type="search" className="wi-input" autoFocus aria-label="Search pull requests and tasks to link" placeholder="Search pull requests and tasks in every repository"
@@ -84,7 +84,7 @@ export function LinkedWork({ work, onChanged }: { work: WorkItemDto; onChanged: 
         {choices.slice(0, 12).map(item => <div className="wi-row" key={`${item.kind}:${item.key}`}>
           <SourceIcon source={GOAL_SOURCES[item.kind]} size={16} tinted />
           <span className="wi-row__text">{item.title}<small><span className="wi-mono">{item.kind === 'PULL_REQUEST' ? item.key : where(item)}</span> · {item.status}</small></span>
-          <Button variant="outline" size="sm" type="button" aria-label={`Link ${item.title}`} disabled={busy} onClick={() => void change(item.kind, item.key, false)}>Link</Button>
+          <WaitButton variant="outline" size="sm" aria-label={`Link ${item.title}`} busy={busy} onClick={() => change(item.kind, item.key, false)}>Link</WaitButton>
         </div>)}
         {found !== null && choices.length === 0 && <p className="wi-muted">{query.trim() ? 'Nothing matches.' : 'No pull requests or tasks to link.'}</p>}
       </div>}
@@ -135,13 +135,13 @@ export function CloseRuleCard({ work, source, onChanged }: {
       <div className="wi-close__foot">
         <span className="wi-muted" role="status">{closing === null ? `${source.label} stays open until you close it.` : closing.detail}</span>
         <div data-tabs="choice" role="radiogroup" aria-label="How to close">
-          {MODES.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={(rule?.mode ?? 'OFF') === value} disabled={busy}
-            onClick={() => { if ((rule?.mode ?? 'OFF') !== value) void save({ mode: value }); }}>{label}</button>)}
+          {MODES.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={(rule?.mode ?? 'OFF') === value} aria-disabled={busy || undefined}
+            onClick={() => { if (!busy && (rule?.mode ?? 'OFF') !== value) void save({ mode: value }); }}>{label}</button>)}
         </div>
       </div>
       {closing !== null && (closing.stage === 'FAILED' || closing.stage === 'READY' && rule?.mode === 'ASK') && <div className="wi-close__ask">
-        <Button size="sm" type="button" disabled={busy} onClick={() => void act(false)}>{closing.stage === 'FAILED' ? 'Try again' : verb}</Button>
-        {!closing.dismissed && <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => void act(true)}>Not now</Button>}
+        <WaitButton size="sm" busy={busy} onClick={() => act(false)}>{closing.stage === 'FAILED' ? 'Try again' : verb}</WaitButton>
+        {!closing.dismissed && <WaitButton variant="ghost" size="sm" busy={busy} onClick={() => act(true)}>Not now</WaitButton>}
       </div>}
     </div>
     {error && <p className="wi-error" role="alert">{error}</p>}

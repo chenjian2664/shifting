@@ -54,7 +54,7 @@ export type NewWorkDraft = {
   /** Why the last message got no answer. */
   unanswered: string | null;
   creating: boolean;
-  /** Why it was not created. */
+  /** Why the last try did not create it. */
   refused: string | null;
   /** Its local record's id, the same for every try, so a try whose answer was lost never makes a second one. */
   itemId: string;
@@ -186,7 +186,7 @@ export const readyToCreate = (draft: NewWorkDraft, workspaces: WorkspaceDto[]): 
 export async function createWork(id: string, onCreated: (itemId: string) => Promise<void>): Promise<void> {
   const draft = find(id);
   if (draft === undefined || draft.creating) return;
-  changeDraft(id, { creating: true, refused: null });
+  changeDraft(id, { creating: true });
   try {
     const saved = await save(draft);
     if (draft.destination !== 'LOCAL') {

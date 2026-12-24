@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
+import { Button, Failure, Loading, RefreshButton, WaitButton } from '@shifting/ui/slate';
 import { useUsedName } from '../lastUsed';
 import { useAsyncAction } from '../useAsyncAction';
 import { useAgentAvailability } from '../agents/availability';
@@ -26,10 +26,9 @@ import { GOAL_SOURCES, KIND_LABELS, isOpen, progressWidths, summarize, tasksOf, 
 import { GOALS_CHANGED } from './changes';
 import { zoomReference } from '../githubReference';
 import type { AttentionTone } from '../home/attention';
-import type { JiraConnection } from '../jira/contracts';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
-import { RefreshIcon } from '../pulls/PullsScreen';
+import type { JiraConnection } from '../jira/contracts';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { epicWork, localEpicId, startEpicWork, useEpicGoals, useEpicLend } from '../workspaces/epics';
 import { EpicTabs, workProgress } from '../workspaces/EpicTabs';
@@ -206,9 +205,9 @@ function WorkItemForm({ workspaceId, item, epics = [], onClose, onSaved, headerA
         <label>Context and acceptance criteria<textarea rows={12} maxLength={65536} value={body} onChange={event => setBody(event.target.value)}
           placeholder="What needs to change, why, and how to know it is done. Include the context an agent will need." /></label>
         {error && <div className="issues-error" role="alert">{error}</div>}
-        <div className="pr-description-editor__actions">
-          <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
-          <button className="is-primary" disabled={busy || !title.trim()}>{busy ? 'Saving…' : 'Save locally'}</button>
+        <div className="work-items__actions">
+          <Button variant="outline" size="sm" type="button" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button size="sm" type="submit" pending={busy} disabled={title.trim() === ''}>Save locally</Button>
         </div>
       </form>
     </div>
@@ -221,7 +220,7 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
 }) {
   const goals = useEpicGoals(workspace.id);
   const [editing, setEditing] = useState(false);
-  const { busy, error, setError, run } = useAsyncAction();
+  const { busy, error, run } = useAsyncAction();
   const availability = useAgentAvailability(item.work.workspaceId);
   const work = item.work;
   const repository = `${workspace.monitoredOwner}/${workspace.monitoredRepo}`;
@@ -267,17 +266,17 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
         onWork={shown => { setWorkShown(shown); if (shown) onPublishing(false); }} /> : undefined}>
       {remote && <Button variant="ghost" size="icon-sm" className="pull-detail__icon-action" type="button" title={`Open ${remote.label}`} aria-label={`Open ${remote.label}`} onClick={() => openLink(remote)}>
         <ExternalLink size={16} aria-hidden="true" /></Button>}
-      <Button variant="ghost" size="icon-sm" className="pull-detail__icon-action" type="button" title="Refresh" aria-label="Refresh" disabled={busy} onClick={() => { void onChanged().catch(cause => setError(errorMessage(cause))); }}>
-        <RefreshIcon /></Button>
+      <RefreshButton className="pull-detail__icon-action" title="Refresh" aria-label="Refresh" disabled={busy} onRefresh={onChanged} />
       {(open || work.isEpic) && <WaitButton variant="outline" size="sm" className="work-items__toggle" aria-label={work.isEpic ? 'Unmark as Epic' : 'Mark as Epic'} aria-pressed={work.isEpic}
         title={!work.isEpic && work.epicId ? 'Remove this item from its Epic before marking it as an Epic.' : work.isEpic ? 'Unmark as Epic' : 'Mark as Epic'}
         busy={busy} disabled={!work.isEpic && !!work.epicId} onClick={() => run(() => work.isEpic ? unmark.request(workspace.id, localEpicId(work.id), changeEpic) : changeEpic())}>
         <Flag size={14} aria-hidden="true" />{work.isEpic ? 'Epic' : 'Mark as Epic'}</WaitButton>}
-      {canPublish && <button className="work-items__header-action" type="button" aria-expanded={publishing} onClick={() => { setWorkShown(false); onPublishing(!publishing); }}><Upload size={14} aria-hidden="true" />Push to remote…</button>}
+      {canPublish && <Button variant="outline" size="sm" className="work-items__toggle" type="button" aria-expanded={publishing} onClick={() => { setWorkShown(false); onPublishing(!publishing); }}>
+        <Upload size={14} aria-hidden="true" />Push to remote…</Button>}
       {canStart && <Button size="sm" className="pull-detail__review-action" type="button" onClick={onStart}><Play size={14} aria-hidden="true" />Start development</Button>}
-      {task && <button className="work-items__header-action" type="button" onClick={onViewTask}><ListTodo size={14} aria-hidden="true" />View task</button>}
-      {work.state !== 'DONE' && <button className="work-items__header-action" type="button" disabled={busy} onClick={() => void decide({ action: 'FINISH', detail: FINISHED_BY_USER })}>
-        <CircleCheck size={14} aria-hidden="true" />Mark finished</button>}
+      {task && <Button variant="outline" size="sm" type="button" onClick={onViewTask}><ListTodo size={14} aria-hidden="true" />View task</Button>}
+      {work.state !== 'DONE' && <WaitButton variant="outline" size="sm" busy={busy} onClick={() => decide({ action: 'FINISH', detail: FINISHED_BY_USER })}>
+        <CircleCheck size={14} aria-hidden="true" />Mark finished</WaitButton>}
       {headerAction}
     </DetailHeader>
     {error && <div className="pull-detail__error" role="alert">{error}</div>}
@@ -345,7 +344,7 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
             </header>
             {development.length === 0 && <div className="work-items__dev-row is-empty">
               <span>No task yet. An agent reads this context and can deliver a pull request without creating an issue or ticket.</span>
-              {canStart && <button type="button" className="work-items__plain" onClick={onStart}>Start development</button>}
+              {canStart && <Button variant="outline" size="sm" type="button" onClick={onStart}>Start development</Button>}
             </div>}
             {work.links.filter(link => link.kind === 'ISSUE' || link.kind === 'JIRA').map(link => <div className="work-items__dev-row" key={`${link.kind}:${link.key}`}>
               <SourceIcon source={GOAL_SOURCES[link.kind]} size={16} tinted ended={link.state === 'MERGED' ? 'merged' : null} />
@@ -385,10 +384,10 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
               })}
             </div>
           </details>
-          <div className="pr-description-editor__actions work-items__actions">
+          <div className="work-items__actions is-last">
             {open
-              ? <button type="button" disabled={busy} onClick={() => void decide({ action: 'DROP', detail: CLOSED_BY_USER })}><CircleX size={14} aria-hidden="true" />Close locally</button>
-              : <button type="button" disabled={busy} onClick={() => void decide({ action: 'REOPEN', detail: REOPENED_BY_USER })}><RotateCcw size={14} aria-hidden="true" />Reopen local work</button>}
+              ? <WaitButton key="close" variant="outline" size="sm" busy={busy} onClick={() => decide({ action: 'DROP', detail: CLOSED_BY_USER })}><CircleX size={14} aria-hidden="true" />Close locally</WaitButton>
+              : <WaitButton key="reopen" variant="outline" size="sm" busy={busy} onClick={() => decide({ action: 'REOPEN', detail: REOPENED_BY_USER })}><RotateCcw size={14} aria-hidden="true" />Reopen local work</WaitButton>}
           </div>
         </div>
       </div>
@@ -448,7 +447,7 @@ function PublishWorkItem({ workspace, item, onChanged, onClose }: { workspace: W
         <label>Project key<input value={project} disabled={busy} placeholder="ENG" onChange={event => { setProject(event.target.value.toUpperCase()); setTypes([]); setType(''); }} /></label>
         {types.length > 0
           ? <label>Work type<select value={type} disabled={busy} onChange={event => setType(event.target.value)}>{types.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}</select></label>
-          : <button type="button" className="work-items__plain" disabled={busy || !site || !project} onClick={() => void loadTypes()}>Load work types</button>}
+          : <WaitButton variant="outline" busy={busy} disabled={!site || !project} onClick={loadTypes}>Load work types</WaitButton>}
       </div>}
       <div className="work-items__preview">
         <small>Preview</small>
@@ -458,15 +457,14 @@ function PublishWorkItem({ workspace, item, onChanged, onClose }: { workspace: W
       {already && <p>This item already has a {source === 'JIRA' ? 'Jira' : provider} source.</p>}
       {pending && <p role="alert">The previous publication may have succeeded. Find the existing issue or ticket and link it below; Shifting will not create another copy.</p>}
       {error && <div className="issues-error" role="alert">{error}</div>}
-      <div className="pr-description-editor__actions work-items__publish-actions">
-        <button type="button" className="is-primary" disabled={busy || already || pending || (source === 'JIRA' && !type)} onClick={() => void publish(false)}>
-          {busy ? 'Working…' : source === 'ISSUE' ? `Create ${provider} issue` : 'Create Jira ticket'}
-        </button>
-        <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
+      <div className="work-items__actions work-items__publish-actions">
+        <WaitButton size="sm" busy={busy} disabled={already || pending || source === 'JIRA' && !type} onClick={() => publish(false)}>
+          {source === 'ISSUE' ? `Create ${provider} issue` : 'Create Jira ticket'}</WaitButton>
+        <Button variant="outline" size="sm" type="button" disabled={busy} onClick={onClose}>Cancel</Button>
         <span>or link existing</span>
         <input aria-label={source === 'ISSUE' ? 'Issue number in this repository' : 'Ticket key on the selected site'} placeholder={source === 'ISSUE' ? 'Issue #' : 'ENG-123'}
           value={key} onChange={event => setKey(event.target.value)} />
-        <button type="button" disabled={busy || already || !key.trim() || (source === 'JIRA' && !site)} onClick={() => void publish(true)}><Link2 size={14} aria-hidden="true" />Link</button>
+        <WaitButton variant="outline" size="sm" busy={busy} disabled={already || !key.trim() || source === 'JIRA' && !site} onClick={() => publish(true)}><Link2 size={14} aria-hidden="true" />Link</WaitButton>
       </div>
     </div>
   </article>;

@@ -227,11 +227,11 @@ function DraftCard({ draft, workspaces, repository, change, onCreate, onRead }: 
         Ask me to close it when all linked work is done</label>}
     </div> : <div className="new-work__text"><h2>{draft.title}</h2><MarkdownBody body={draft.description} repository={repository} /></div>}
     <footer>
-      {refused !== null ? <span className="new-work__refused" role="alert"><TriangleAlert size={16} aria-hidden="true" /><span>{refused}{saved !== null && destination !== 'LOCAL' && ' It is saved on this Mac.'}</span></span>
+      {refused !== null && !creating ? <span className="new-work__refused" role="alert"><TriangleAlert size={16} aria-hidden="true" /><span>{refused}{saved !== null && destination !== 'LOCAL' && ' It is saved on this Mac.'}</span></span>
         : <span className="wi-muted">{place}</span>}
       {!editing ? <Button variant="ghost" size="sm" type="button" disabled={locked} onClick={() => change({ editing: true })}><Pencil size={16} aria-hidden="true" />Edit</Button>
         : !draft.byHand && <Button variant="ghost" size="sm" type="button" disabled={creating} onClick={done}>Done</Button>}
-      <Button size="sm" type="button" disabled={!readyToCreate(draft, workspaces)} onClick={onCreate}>{creating ? 'Creating…' : refused !== null ? 'Try again' : CREATE[destination]}</Button>
+      <Button size="sm" type="button" pending={creating} disabled={!creating && !readyToCreate(draft, workspaces)} onClick={onCreate}>{refused !== null ? 'Try again' : CREATE[destination]}</Button>
     </footer>
   </article>;
 }
