@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import Foundation
+import ShiftingRemote
 
 /// Files to and from the Remote server: over HTTPS, beside chat's connection, and in pieces, so messages go on meanwhile and a lost
 /// line costs one piece. The Mac's `chatFiles.ts` does the same by the same rules.
@@ -44,7 +45,7 @@ actor ChatFiles {
   private static let least = 16000
   private static let tries = 6
   /// The server does 12 things at once for a person, on all their devices together.
-  private static let atOnce = 6
+  private static let atOnce = WebSocketTaskSocket.requestsAtOnce
 
   private let way: @MainActor @Sendable () -> Way?
   /// Asks the server for a pass, which comes back as a frame; false when it can't now.

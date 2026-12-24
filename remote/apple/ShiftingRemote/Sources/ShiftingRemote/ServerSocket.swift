@@ -116,9 +116,15 @@ public final class WebSocketTaskSocket: ServerSocket, @unchecked Sendable {
   }
 
   #if canImport(Security)
+  /// So many requests beside a connection may run at once, each on one of its own: a request that waits for another's runs out of time
+  /// meanwhile. By Apple's documentation iOS opens only four to one server unless it's told otherwise.
+  public static let requestsAtOnce = 6
+
   /// A session for requests beside a connection, held to the same key. It keeps nothing on disk.
   static func requests(pin: String?) -> URLSession {
-    URLSession(configuration: .ephemeral, delegate: pin.map(KeyCheck.init(pin:)), delegateQueue: nil)
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpMaximumConnectionsPerHost = requestsAtOnce
+    return URLSession(configuration: configuration, delegate: pin.map(KeyCheck.init(pin:)), delegateQueue: nil)
   }
 
   /// The SHA-256 of a certificate's key as X.509 SubjectPublicKeyInfo, in hex, as the server's setup line counts it.
