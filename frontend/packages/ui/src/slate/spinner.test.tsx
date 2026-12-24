@@ -19,7 +19,7 @@ import { Spinner } from './spinner';
 
 it('speaks only where no words beside it do', () => {
   expect(renderToStaticMarkup(<Spinner />)).toMatch(/^<span class="slate-spinner" aria-hidden="true"><span><svg/);
-  expect(renderToStaticMarkup(<Spinner size={12} label="Running" className="is-info" />)).toMatch(/^<span class="slate-spinner is-info" role="img" aria-label="Running"><span><svg[^>]* width="12"/);
+  expect(renderToStaticMarkup(<Spinner size={12} label="Running" className="is-info" />)).toMatch(/^<span class="slate-spinner is-info" role="img" aria-label="Running"><span style="width:12px;height:12px"><svg[^>]* width="12"/);
 });
 
 it('turns once a second, and stands still for a reader who asked for less motion', () => {

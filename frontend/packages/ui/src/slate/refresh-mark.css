@@ -1,0 +1,27 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The box turns rather than the drawing in it, so the turn never redraws the page. */
+.slate-refresh { display: inline-grid; flex: none; }
+.slate-refresh > svg { grid-area: 1 / 1; }
+.slate-refresh.is-turns { animation: slate-spin 1s linear infinite; }
+.slate-refresh.is-failed { color: var(--destructive); }
+/* The check is there for 1.2 s, and the arrows come back as it goes. */
+.slate-refresh.is-done > .lucide-check { animation: leave var(--fade-in) 1060ms both; }
+.slate-refresh.is-done > .lucide-check > path { animation: tick-in 180ms ease-out both; }
+.slate-refresh.is-done > .lucide-refresh-cw { animation: appear var(--fade-in) 1060ms both; }
+@media (prefers-reduced-motion: reduce) {
+  .slate-refresh.is-turns { animation: skeleton-pulse 1s ease-in-out infinite; }
+  .slate-refresh.is-done > .lucide-check > path { animation: none; }
+}

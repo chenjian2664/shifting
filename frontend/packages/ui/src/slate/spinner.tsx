@@ -15,9 +15,12 @@ import { LoaderCircle } from 'lucide-react';
 import { cn } from 'cn';
 import './spinner.css';
 
-/** The one spinner, a turn a second. With Reduce Motion it stands still and the words beside it carry the wait; `label` says it where there are none. */
-export function Spinner({ size = 14, label, className }: { size?: number; label?: string; className?: string }) {
+/**
+ * The one spinner, a turn a second. With Reduce Motion it stands still and the words beside it carry the wait; `label` says it where there are none.
+ * It is 14 px, and in a button as large as the button's icons, unless `size` names its own.
+ */
+export function Spinner({ size, label, className }: { size?: number; label?: string; className?: string }) {
   return <span className={cn('slate-spinner', className)} {...label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label }}>
-    <span><LoaderCircle size={size} aria-hidden="true" /></span>
+    <span style={size === undefined ? undefined : { width: size, height: size }}><LoaderCircle size={size ?? 14} className={size === undefined ? undefined : 'size-full'} aria-hidden="true" /></span>
   </span>;
 }
