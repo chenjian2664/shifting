@@ -116,40 +116,6 @@
   padding: 0 var(--space-3) var(--card-pad-y);
 }
 
-/* Buttons the design draws: a filled primary, outlined secondaries, and a red destructive one. */
-.cpt-primary,
-.cpt-danger {
-  flex: none;
-  border-radius: var(--control-radius);
-  font: inherit;
-  font-size: var(--ui-font-size);
-  font-weight: var(--font-weight-medium);
-  min-height: var(--control-height);
-  border: 0;
-  padding: 0 var(--space-3);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.cpt-primary {
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.cpt-danger {
-  background: var(--closed);
-  color: var(--closed-foreground);
-}
-
-.cpt-primary:hover:not(:disabled) { background: color-mix(in oklab, var(--primary) 90%, transparent); }
-.cpt-danger:hover:not(:disabled) { background: color-mix(in oklab, var(--closed) 90%, transparent); }
-
-.cpt-primary:disabled,
-.cpt-danger:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 /* The right panel. */
 .cpt-panel {
   font-size: var(--ui-font-size);
@@ -218,12 +184,12 @@
 }
 
 /* Keep the explanation readable when an approval button shares the row. */
-.cpt-primary + .cpt-hint {
+.cpt-actions > [data-variant='default'] + .cpt-hint {
   order: -1;
   flex-basis: 100%;
 }
 
-.cpt-actions > .cpt-primary {
+.cpt-actions > [data-variant='default'] {
   margin-right: auto;
 }
 

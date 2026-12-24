@@ -165,13 +165,51 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await scenario('Squash waits for the user and binds to the reviewed head', async (host, calls) => {
       await until(() => button(host, 'Approve squash') !== undefined, `Approve squash must be offered: ${host.textContent}`);
       assert(host.textContent?.includes('Squash 1 fixup') === true, 'The feed asks to squash the one fixup');
+      const approve = window.bridge.approveCherryPickSquash;
+      let answer = (): void => {};
+      window.bridge.approveCherryPickSquash = async (...of) => { await new Promise<void>(resolve => { answer = resolve; }); return approve(...of); };
       button(host, 'Approve squash')?.click();
       await settle();
-      assert(calls.squash.length === 1 && calls.squash[0][0] === 'range-1' && calls.squash[0][1] === FIXUP, 'Approval names the head the user saw');
+      const pressed = [...host.querySelectorAll<HTMLButtonElement>('button')].filter(each => each.textContent?.includes('Approve squash'));
+      assert(pressed.length > 0 && pressed.every(each => each.getAttribute('aria-busy') === 'true') && button(host, 'Pause')?.disabled === true, 'The pressed button waits, and nothing else can be pressed');
+      pressed[0].click();
+      answer();
+      await until(() => pressed.every(each => each.getAttribute('aria-busy') === null), 'It can be pressed again after the answer');
+      assert(calls.squash.length === 1 && calls.squash[0][0] === 'range-1' && calls.squash[0][1] === FIXUP, 'Approval names the head the user saw, once');
       button(host, 'Review fixups')?.click();
       await settle();
       assert(host.querySelector('.cpt-row.is-fixup') !== null && host.textContent?.includes('Agent fixups · 1') === true, 'Review fixups opens the source and agent split');
     }, execution('SQUASH', true), green),
+    await scenario('A cherry-pick that can’t be read says so once there is nothing to show, and heals in silence later', async host => {
+      const read = window.bridge.getCherryPickExecution;
+      window.bridge.getCherryPickExecution = async () => { throw new Error('The backend is busy'); };
+      await new Promise(resolve => setTimeout(resolve, 3200));
+      assert(host.querySelector('[role="alert"]') === null && host.querySelector('[aria-label="Cherry-pick conversation"]') !== null, 'A later read that fails says nothing');
+      const { host: other, root, dispose } = createFixtureRoot();
+      try {
+        flushSync(() => root.render(<CherryPickTaskScreen executionId="range-1" onBack={() => {}} />));
+        await until(() => other.querySelector('[role="alert"]')?.textContent === 'Couldn’t load this cherry-pickThe backend is busyTry again', 'The first read that fails says so');
+        window.bridge.getCherryPickExecution = read;
+        button(other, 'Try again')?.click();
+        await until(() => other.querySelector('[aria-label="Cherry-pick conversation"]') !== null, 'Try again loads it');
+      }
+      finally { dispose(); }
+      [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent?.startsWith('CI checks'))?.click();
+      await until(() => host.querySelector('.cpt-ci [role="alert"]')?.textContent === 'Couldn’t load the checksPR detail unavailable in this fixtureTry again', 'So do its checks');
+      assert(!host.textContent?.includes('No checks reported yet'), 'They are not called none');
+    }, execution('CI_FIX', false), active),
+    await scenario('An answer from before the abort does not bring the cherry-pick back', async host => {
+      const answers: PromiseWithResolvers<CherryPickExecution>[] = [];
+      window.bridge.getCherryPickExecution = () => { answers.push(Promise.withResolvers()); return answers[answers.length - 1].promise; };
+      await until(() => answers.length > 0, 'It is read again');
+      button(host, 'Abort…')?.click();
+      await settle();
+      button(host, 'Abort task')?.click();
+      await until(() => host.querySelector('.cpt-hint')?.textContent === 'Task aborted', `It is aborted: ${host.querySelector('.cpt-hint')?.textContent}`);
+      answers[0].resolve(execution('CI_FIX', false));
+      await settle();
+      assert(host.querySelector('.cpt-hint')?.textContent === 'Task aborted', `And stays so: ${host.querySelector('.cpt-hint')?.textContent}`);
+    }, execution('CI_FIX', false), active),
     await scenario('Abort asks before discarding the branch', async (host, calls) => {
       await until(() => button(host, 'Abort…') !== undefined, 'Abort must be offered while the task runs');
       button(host, 'Abort…')?.click();

@@ -19,6 +19,13 @@ const GIVE_UP_MS = 15_000;
 /** How often what was given up is still tried, so that its line goes by itself once the backend is back. */
 const STILL_MS = 5_000;
 
+/** Lets a person start something over. It runs again whenever `run` changes and calls `run.settled` once it has ended, which `again` waits for. */
+export function useRestart(): [{ settled: () => void }, () => Promise<void>] {
+  const [run, setRun] = useState({ settled: () => {} });
+  const again = useCallback(() => new Promise<void>(settled => { setRun({ settled }); }), []);
+  return [run, again];
+}
+
 /**
  * Runs a read nobody asked for, and once more whenever `subject` changes. A failure stays silent while it is tried again, after 1, 2, 4 and
  * 8 s; `failure` says why once it is given up, until a later read works. `again` tries once more by hand.
@@ -28,21 +35,21 @@ export function useBackgroundRead(enabled: boolean, subject: string, read: (curr
   const failing = useRef<number | null>(null);
   const latest = useRef(read);
   latest.current = read;
-  const worked = useCallback(() => { failing.current = null; setFailure(null); }, []);
+  const [run, again] = useRestart();
   useEffect(() => {
-    if (!enabled) { worked(); return undefined; }
     let current = true, timer: ReturnType<typeof setTimeout> | undefined;
+    const worked = (): void => { failing.current = null; setFailure(null); };
     const attempt = (): void => {
       latest.current(() => current).then(() => { if (current) worked(); }, (cause: unknown) => {
         if (!current) return;
         const now = performance.now(), waited = now - (failing.current ??= now), givenUp = waited >= GIVE_UP_MS;
         if (givenUp) setFailure(errorMessage(cause));
         timer = setTimeout(attempt, givenUp ? STILL_MS : Math.max(1000, waited));
-      });
+      }).finally(run.settled);
     };
-    attempt();
-    return () => { current = false; clearTimeout(timer); };
-  }, [enabled, subject, worked]);
-  const again = useCallback(() => latest.current(() => true).then(worked, (cause: unknown) => setFailure(errorMessage(cause))), [worked]);
+    if (enabled) attempt();
+    else worked();
+    return () => { current = false; clearTimeout(timer); run.settled(); };
+  }, [enabled, run, subject]);
   return { failure, again };
 }

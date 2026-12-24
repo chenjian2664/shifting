@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Failure, Loading, useWaiting } from '@shifting/ui/slate';
+import { Failure, Loading } from '@shifting/ui/slate';
 import McpServerPicker from './McpServerPicker';
-import { Archive, ArchiveRestore, CircleCheck, CloudOff, CodeXml, FileDiff, Pin, PinOff, SquarePen } from 'lucide-react';
+import { Archive, ArchiveRestore, CircleCheck, CodeXml, FileDiff, Pin, PinOff, SquarePen } from 'lucide-react';
 import React, { useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import '../css/agents.css';
 import type { IdeUnsavedChanges } from '../ide/contracts';
@@ -51,7 +51,7 @@ import { LinkedWorkCard, LinkedWorkRequest, SplitChips, SplitWaitPills, useLinke
 import { taskInputs } from './lineage';
 import RunNumbers, { runUsage } from './RunNumbers';
 import { sameRelated, useRelatedPullRequests } from './RelatedPullRequests';
-import { TaskBar } from './TaskTopBar';
+import { LostMark, TaskBar } from './TaskTopBar';
 import { issuePage, pullPage, useOpenPages } from './useOpenPages';
 import { PullRequestChip } from '../pulls/PullRequestChip';
 import PullRequestHeader, { LineDelta, type PrivateThreadsChoice, type PullHeaderHost } from '../pulls/PullRequestHeader';
@@ -554,8 +554,6 @@ export function AgentTaskBody({
   const pin = task === null ? null : { key: `task:${task.id}`, title: task.title, reference: 'Task', target: { kind: 'task' as const, workspaceId: task.workspaceId, taskId: task.id } };
   const pinned = usePinnedItems().some(item => item.key === pin?.key);
   useUsedName(pin?.key ?? null, { type: 'TASK', title: pin?.title ?? '', repo: repository, reasonLabel: 'Task' });
-  // A short hiccup heals by itself, so it says nothing.
-  const lost = useWaiting(state.connection === 'reconnecting' || state.gap, 2000);
   /** Nothing of the task could be read, so its page has nothing else to show. */
   const unread = state.connection === 'failed' && state.historyPages.length === 0;
   const needsYou = question !== null || waiting;
@@ -573,7 +571,7 @@ export function AgentTaskBody({
     marks={<>
       <SplitChips taskId={task?.id} links={linkedWork.links} incoming={linkedWork.incoming} onShowSplits={() => showPullRequest()} />
       {attentionStatus && <span className="attention-visit-status" role="status">{attentionStatus}</span>}
-      {lost && <span className="task-bar__lost" role="img" aria-label="Reconnecting" title="No connection to this task. Shifting keeps trying, and nothing is lost."><CloudOff aria-hidden="true" /></span>}
+      <LostMark lost={state.connection === 'reconnecting' || state.gap} />
     </>} />;
   return (
     <PendingReviewComments value={{ target: taskPr, comments: pullRequestPendingComments, onChange: onPullRequestPendingCommentsChange }}>

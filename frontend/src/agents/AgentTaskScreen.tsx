@@ -85,7 +85,7 @@ import {
 import { prepareAgentInput, usePreparedAgentInput } from './preparedInput';
 import { addToDraft, behindMessage, messageDraft, splitPages } from './pageBlocks';
 import { commentFixInstructions, commentFixPrompt, requestTaskFix, type FixableComment } from './taskFix';
-import { useBackgroundRead } from './useBackgroundRead';
+import { useBackgroundRead, useRestart } from './useBackgroundRead';
 import { turnKey } from './transcript';
 
 interface AgentTaskScreenProps {
@@ -359,8 +359,7 @@ export default function AgentTaskScreen({
 
   const taskLaneId = state.task?.laneId ?? null;
   // Gives up only when the task itself can't be followed; Try again starts over and waits for how that ends.
-  const [stream, setStream] = useState({ settled: () => {} });
-  const reconnect = () => new Promise<void>(settled => { setStream({ settled }); });
+  const [stream, reconnect] = useRestart();
   useEffect(() => {
     // A link can leave several tasks underneath it. Stop their streams without unmounting drafts or interrupting a send.
     if (covered) return;

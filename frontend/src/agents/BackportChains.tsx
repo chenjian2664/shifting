@@ -129,7 +129,7 @@ export function BackportChainCard({ view, source = false }: { view: BackportChai
     {picker && <SelectRangeDialog commits={picker.commits} scope={`${repoName(picker.source)} · ${picker.source.branch}`}
       pullRequestRepo={repoName(picker.source)}
       onOpenPullRequest={number => { window.location.hash = workspacePullRequestRoute(picker.source.workspaceId, number); }}
-      onCancel={() => setPicker(null)} onApply={anchors => void saveSelection(anchors)} />}
+      pending={busy} onCancel={() => setPicker(null)} onApply={anchors => void saveSelection(anchors)} />}
     {source && (chain.requestingTaskId === null
       ? <div className="linked-work-source">Started from Commits in {current.requestingRepository}</div>
       : <div className="linked-work-source">Requested in <a href={workspaceAgentTaskRoute(chain.workspaceId, chain.requestingTaskId)}>“{current.title}”</a> in {current.requestingRepository}</div>)}

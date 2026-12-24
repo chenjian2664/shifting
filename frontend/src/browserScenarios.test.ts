@@ -16,7 +16,7 @@ import { testBrowserScenarios } from './fixtures/browserScenarios';
 testBrowserScenarios([
   {
     name: 'answers CI approvals, sends a message, approves the squash and confirms abort in a cherry-pick task in Chromium',
-    expected: 4, timeout: 20_000,
+    expected: 6, timeout: 30_000,
     fixture: {
       prefix: 'shifting-cherry-pick-task-',
       entry: 'src/commits/fixtures/cherryPickTaskBrowser.tsx',

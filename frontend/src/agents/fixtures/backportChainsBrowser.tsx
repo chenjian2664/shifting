@@ -20,7 +20,7 @@ import { AgentHomeView } from '../AgentHome';
 import { BackportChainCard, BackportChainList } from '../BackportChains';
 import type { ComposerReference } from '../composerReference';
 import type { BackportChainViewDto, BackportChainRouteDto, ComposerSuggestionDto, CreateAgentTaskRequest, LinkedWorkspaceWorkDto, ModelProviderDto } from '../../types';
-import { assert, changeInput, controlTimers, settle, element, until } from '../../fixtures/harness';
+import { assert, changeInput, controlTimers, settle, element, textButton, until } from '../../fixtures/harness';
 import '../../css/base.css';
 import '../../css/home.css';
 import '../../css/settings-window.css';
@@ -159,8 +159,14 @@ export async function runSelectionOrder() {
         for (const index of indices) { results[index].click(); await settle(); }
       }
       assert(dialog.textContent?.includes(mode === 'single' ? '1 commit in this range' : '3 commits in this range'), `${mode}: inclusive range count`);
-      element<HTMLButtonElement>('.cmt-rd-btn.is-primary', dialog, 'Select range exists').click();
+      const { selectBackportSource } = window.bridge, saved = Promise.withResolvers<void>();
+      window.bridge.selectBackportSource = async (...args) => { await saved.promise; return selectBackportSource(...args); };
+      const apply = textButton('Select range', dialog);
+      apply.click();
       await settle();
+      assert(apply.getAttribute('aria-busy') === 'true' && textButton('Cancel', dialog).disabled, `${mode}: the range waits in its button while it is saved`);
+      saved.resolve();
+      await until(() => view.host.querySelector('.cmt-rd') === null, `${mode}: the dialog goes once it is saved`);
       const selections = view.calls.filter(call => call[0] === 'p2' && call[1] === 'blocked');
       assert(JSON.stringify(selections) === JSON.stringify([['p2', 'blocked', {
         version: 1, hopIndex: 0, oldest: (mode === 'single' ? 'b' : 'c').repeat(40), newest: (mode === 'single' ? 'b' : 'a').repeat(40),

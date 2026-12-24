@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { CircleQuestionMark, ListChecks, MessagesSquare, Network, Plus, X } from 'lucide-react';
-import { Button, Spinner, WorkStatus } from '@shifting/ui/slate';
+import { CircleQuestionMark, CloudOff, ListChecks, MessagesSquare, Network, Plus, X } from 'lucide-react';
+import { Button, Spinner, useWaiting, WorkStatus } from '@shifting/ui/slate';
 import { useCallback, useState, type ReactNode } from 'react';
 import { useMenu } from '@shifting/ui/useMenu';
 import { errorMessage } from '../errorMessage';
@@ -45,6 +45,11 @@ export function TaskBar({ title, status, marks, menu = [], star, onClose, action
       {actions}
     </div>
   </header>;
+}
+
+/** Beside a task's name while it can't be reached. A short hiccup heals by itself, so it says nothing. */
+export function LostMark({ lost }: { lost: boolean }): React.JSX.Element | null {
+  return useWaiting(lost, 2000) ? <span className="task-bar__lost" role="img" aria-label="Reconnecting" title="No connection to this task. Shifting keeps trying, and nothing is lost."><CloudOff aria-hidden="true" /></span> : null;
 }
 
 export type PageTab = {

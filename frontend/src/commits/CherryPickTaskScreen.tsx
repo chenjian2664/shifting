@@ -15,12 +15,15 @@ import { moveTab } from '../tabNavigation';
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { Check, CircleAlert, CornerDownRight, Plus, RotateCw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Pill } from '@shifting/ui/cards';
 import { plural, shortDate } from '@shifting/ui/displayText';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { AgentConversation, ConversationComposer, useApprovalReads, useConversationHistory, type ApprovalDecider, type ConversationHistory } from '../agents/AgentConversation';
 import TaskPaneDivider from '../agents/TaskPaneDivider';
 import TaskHeader from '../agents/TaskHeader';
+import { LostMark } from '../agents/TaskTopBar';
+import { useRestart } from '../agents/useBackgroundRead';
 import { executionTitle } from '../agents/taskList';
 import { agentTaskReducer, historyBefore, initialAgentTaskState, startAgentConversationSession, unloadedTurnIds, type AgentTaskAction, type AgentTaskState } from '../agents/model';
 import { addToDraft } from '../agents/pageBlocks';
@@ -69,9 +72,15 @@ export default function CherryPickTaskScreen({ executionId, onBack, headerAction
   const finished = execution?.status === 'FINISHED';
   const shown = useRef(executionId);
   shown.current = executionId;
-  const read = useCallback(() => window.bridge.getCherryPickExecution(executionId).then(
-    value => { if (shown.current === executionId) { setExecution(value); setError(null); } },
-    failure => { if (shown.current === executionId) setError(errorMessage(failure)); }), [executionId]);
+  // Reads are numbered as they are asked for. One from before what shows now, such as the answer to an abort, comes too late.
+  const asked = useRef(0), told = useRef(0);
+  const read = useCallback(() => {
+    const number = ++asked.current, counts = () => shown.current === executionId && number > told.current;
+    return window.bridge.getCherryPickExecution(executionId).then(
+      value => { if (counts()) { told.current = number; setExecution(value); setError(null); } },
+      failure => { if (counts()) setError(errorMessage(failure)); });
+  }, [executionId]);
+  const change = useCallback((value: CherryPickExecution) => { told.current = asked.current; setExecution(value); }, []);
   useEffect(() => {
     void read();
     if (finished) return;
@@ -85,14 +94,18 @@ export default function CherryPickTaskScreen({ executionId, onBack, headerAction
       {error === null ? <Loading className="p-6">Loading cherry-pick…</Loading> : <Failure title="Couldn’t load this cherry-pick" why={error} onRetry={read} />}
     </section>;
   }
-  return <CherryPickTask execution={execution} onChange={setExecution} error={error} onBack={onBack} headerAction={headerAction}
+  return <CherryPickTask execution={execution} onChange={change} lost={error !== null} onBack={onBack} headerAction={headerAction}
     onOpenPullRequest={onOpenPullRequest} />;
 }
 
-function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOpenPullRequest }: {
+/** What the user has just asked of the cherry-pick, whose button waits. */
+type Act = 'send' | 'squash' | 'merge' | 'pause' | 'abort';
+
+function CherryPickTask({ execution, onChange, lost, onBack, headerAction, onOpenPullRequest }: {
   execution: CherryPickExecution;
   onChange: (execution: CherryPickExecution) => void;
-  error: string | null;
+  /** Its last read failed; the next one comes in three seconds. */
+  lost: boolean;
   onBack: () => void;
   headerAction?: ReactNode;
   onOpenPullRequest?: (number: number) => void;
@@ -101,7 +114,7 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
   const finished = execution.status === 'FINISHED';
   const rounds = useCiRounds(lifecycle.ciRunIds, !finished);
   const taskIds = [execution.agentTaskId, ...rounds.map(round => round.agentTaskId)].filter((id): id is string => typeof id === 'string');
-  const conversations = useTaskConversations(taskIds);
+  const [conversations, readAgain] = useTaskConversations(taskIds);
   const approvals = usePendingApprovals(conversations);
   const approvalReads = useApprovalReads(useMemo(() => approvals.list.map(approval => approval.approvalId), [approvals.list]));
   const turns = useMemo(() => mergedTurns(Object.values(conversations), approvalReads), [conversations, approvalReads]);
@@ -115,9 +128,7 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
   const [turnChoice, setTurnChoice] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState('');
   usePreparedAgentInput(execution.agentTaskId ?? null, text => setDraft(current => addToDraft(current, text)));
-  /** A message is on its way. The agent reads it between steps, so it waits with the others from the click on. */
-  const [sending, setSending] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [acting, setActing] = useState<Act | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('stages');
   const [commitView, setCommitView] = useState<'interleaved' | 'split'>('interleaved');
@@ -125,8 +136,8 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
   const pullNumber = execution.delivery?.pullRequestNumber ?? null;
   const pull = usePullRequestDetail(pullNumber === null ? null : { repo: execution.repository, number: pullNumber });
 
-  const act = async (action: () => Promise<CherryPickExecution | void>): Promise<void> => {
-    setBusy(true);
+  const act = async (what: Act, action: () => Promise<CherryPickExecution | void>): Promise<void> => {
+    setActing(what);
     setNotice(null);
     try {
       const next = await action();
@@ -136,7 +147,7 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
       setNotice(errorMessage(failure));
     }
     finally {
-      setBusy(false);
+      setActing(null);
     }
   };
   const send = (): void => {
@@ -144,20 +155,16 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
     if (text === '') return;
     scroll.followSend();
     setDraft('');
-    setSending(true);
-    void act(async () => {
-      try { return await window.bridge.sendCherryPickMessage(execution.executionId, text); }
-      catch (failure) {
-        setDraft(current => addToDraft(text, current));
-        throw failure;
-      }
-      finally { setSending(false); }
-    });
+    void act('send', () => window.bridge.sendCherryPickMessage(execution.executionId, text).catch((failure: unknown) => {
+      // At once: a letter typed before they are drawn would take their place.
+      flushSync(() => setDraft(current => addToDraft(text, current)));
+      throw failure;
+    }));
   };
-  const approveSquash = (): void => { void act(() => window.bridge.approveCherryPickSquash(execution.executionId, execution.currentTargetSha)); };
+  const approveSquash = (): void => { void act('squash', () => window.bridge.approveCherryPickSquash(execution.executionId, execution.currentTargetSha)); };
   const merge = (): void => {
     if (pullNumber === null) return;
-    void act(async () => {
+    void act('merge', async () => {
       await mergePull(execution.repository, pullNumber, pull.detail?.headSha ?? null);
       await pull.refresh();
     });
@@ -173,7 +180,9 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
   const paused = lifecycle.hold?.reason === 'USER';
   const latestSettings = Object.values(durableTurns).findLast(turn => turn.taskId === execution.agentTaskId)?.settings ?? null;
   const cards = milestoneCards(execution, rounds);
-  const waiting = lifecycle.notes.length + (sending ? 1 : 0);
+  // The agent reads a message between its steps, so one waits with the others from the click on.
+  const waiting = lifecycle.notes.length + (acting === 'send' ? 1 : 0);
+  const conversation = conversations[execution.agentTaskId ?? ''];
   const lastTurnId = turns.at(-1)?.turnId ?? null;
   const cardsByTurn = placeCards(turns, cards.timed);
 
@@ -182,12 +191,13 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
       <div className="agt-body">
         <section className="agt-task-column" aria-label="Cherry-pick conversation">
           <TaskHeader onBack={onBack} title={<span title={executionTitle(execution)}>{shortTitle(execution)}</span>}
-            status={<Pill tone={status.tone} spinning={status.tone === 'blue' || status.tone === 'purple'}>{status.label}</Pill>}
+            status={<><LostMark lost={lost} /><Pill tone={status.tone} spinning={status.tone === 'blue' || status.tone === 'purple'}>{status.label}</Pill></>}
             actions={headerAction} />
-          {(error !== null || notice !== null) && <div className="agt-notice" role="alert">{notice ?? error}</div>}
+          {notice !== null && <div className="agt-notice" role="alert">{notice}</div>}
           <AgentConversation label="Cherry-pick conversation" turns={turns} repository={execution.repository} durableTurns={durableTurns}
             models={models} now={now} scroll={scroll} workspaceId={execution.workspaceId}
-            connection={conversations[execution.agentTaskId ?? '']?.connection ?? 'open'} running={running} activeTurn={null}
+            connection={conversation?.connection ?? 'open'} running={running} activeTurn={null}
+            empty={conversation?.connection === 'failed' ? <Failure title="Couldn’t load the conversation" why={conversation.connectionDetail} onRetry={readAgain} /> : undefined}
             waiting={approvals.list.length > 0} pendingApprovals={approvals.list}
             activityChoice={activityChoice} turnChoice={turnChoice}
             onToggleTurn={(id, open) => setTurnChoice(choices => ({ ...choices, [id]: open }))}
@@ -198,7 +208,7 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
               {(lastTurnId === null ? cards.timed : []).map(card => <MilestoneCard key={card.key} card={card} />)}
               {cards.now.map(card => <MilestoneCard key={card.key} card={card}
                 onApprove={card.kind === 'approve' ? approveSquash : undefined}
-                onReview={card.kind === 'approve' ? () => { setTab('commits'); setCommitView('split'); } : undefined} busy={busy} />)}
+                onReview={card.kind === 'approve' ? () => { setTab('commits'); setCommitView('split'); } : undefined} acting={acting} />)}
             </>}>
             {waiting > 0 && <div className="agt-barrier" role="status">
               {waiting === 1 ? '1 message waits' : `${waiting} messages wait`} for the agent’s next step
@@ -210,22 +220,22 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
                 onClick={() => onOpenPullRequest?.(pullNumber)} />}
             </div>}
             {!finished && <ConversationComposer value={draft} onChange={setDraft} onSend={send} onStop={() => {}} onSteer={() => {}} onQueue={() => {}}
-              running={false} sending={busy} disabled={false} sendEnabled={!busy && draft.trim() !== ''} steerEnabled={false} queueEnabled={false}
+              running={false} sending={acting !== null} disabled={false} sendEnabled={acting === null && draft.trim() !== ''} steerEnabled={false} queueEnabled={false}
               models={models} model={latestSettings?.model ?? null} effort={latestSettings?.effort ?? null}
               connection="open" placeholder="Message the agent — it reads messages between steps" />}
           </AgentConversation>
         </section>
         <TaskPaneDivider pane={pane} />
         <section className="agt-panel cpt-panel" style={{ width: pane.width ?? undefined }} aria-label="Cherry-pick progress">
-          <PanelHead execution={execution} rounds={rounds} pull={pull.detail} waits={waits} held={held} busy={busy}
+          <PanelHead execution={execution} rounds={rounds} pull={pull.detail} waits={waits} held={held} acting={acting}
             tab={tab} onTab={setTab}
             onApprove={approveSquash} onMerge={merge}
-            onPause={() => { void act(() => held ? window.bridge.resumeCherryPick(execution.executionId) : window.bridge.pauseCherryPick(execution.executionId)); }}
-            onAbort={() => { void act(() => window.bridge.cancelCherryPickExecution(execution.workspaceId, execution.executionId)); }} />
+            onPause={() => { void act('pause', () => held ? window.bridge.resumeCherryPick(execution.executionId) : window.bridge.pauseCherryPick(execution.executionId)); }}
+            onAbort={() => { void act('abort', () => window.bridge.cancelCherryPickExecution(execution.workspaceId, execution.executionId)); }} />
           <div className="cpt-body">
             {tab === 'stages' && <StagesTab execution={execution} stages={cherryPickStages(execution, rounds)} />}
             {tab === 'commits' && <CommitsTab execution={execution} view={commitView} onView={setCommitView} />}
-            {tab === 'ci' && <CiTab rounds={rounds} pull={pull.detail} published={pullNumber !== null} />}
+            {tab === 'ci' && <CiTab rounds={rounds} pull={pull.detail} unread={pull.error} onReadAgain={pull.refresh} published={pullNumber !== null} />}
           </div>
         </section>
       </div>
@@ -233,13 +243,13 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
   );
 }
 
-function PanelHead({ execution, rounds, pull, waits, held, busy, tab, onTab, onApprove, onMerge, onPause, onAbort }: {
+function PanelHead({ execution, rounds, pull, waits, held, acting, tab, onTab, onApprove, onMerge, onPause, onAbort }: {
   execution: CherryPickExecution;
   rounds: CiAutofixRunDto[];
   pull: PullRequestDetailDto | null;
   waits: ReturnType<typeof cherryPickWaitsFor>;
   held: boolean;
-  busy: boolean;
+  acting: Act | null;
   tab: Tab;
   onTab: (tab: Tab) => void;
   onApprove: () => void;
@@ -277,6 +287,8 @@ function PanelHead({ execution, rounds, pull, waits, held, busy, tab, onTab, onA
       tone: lifecycle.squash?.resultHead ? 'is-green' : 'is-blue' },
     { id: 'ci', label: 'CI checks', count: checks.length === 0 ? '—' : `${passed}/${checks.length}`, tone: ciTone },
   ];
+  /** The pressed button waits, and the others can't be pressed meanwhile. */
+  const waitsFor = (what: Act) => ({ pending: acting === what, disabled: acting !== null && acting !== what });
   return (
     <div className="cpt-head">
       <div className="cpt-head__title">
@@ -287,17 +299,16 @@ function PanelHead({ execution, rounds, pull, waits, held, busy, tab, onTab, onA
         {drift !== null && <span className="cpt-drift">{rebasing && <Spinner size={12} />}{drift}</span>}
       </div>
       <div className="cpt-actions">
-        {waits === 'squash' && <button type="button" className="cpt-primary" disabled={busy} onClick={onApprove}>Approve squash</button>}
+        {waits === 'squash' && <Button size="sm" type="button" {...waitsFor('squash')} onClick={onApprove}>Approve squash</Button>}
         {lifecycle.stage === 'MERGE' && !finished && !held && (
-          <button type="button" className="cpt-primary" disabled={busy || !mergeReady} onClick={onMerge}
-            title={mergeReady ? undefined : 'Available once CI is green on the squashed head'}>
+          <Button size="sm" type="button" {...waitsFor('merge')} {...mergeReady ? {} : { disabled: true, title: 'Available once CI is green on the squashed head' }} onClick={onMerge}>
             {mergeReady ? 'Merge pull request' : 'Merge when green'}
-          </button>
+          </Button>
         )}
         <span className="cpt-hint" title={hint}>{hint}</span>
         {!finished && <>
-          <Button variant="outline" size="sm" type="button" disabled={busy} onClick={onPause}>{held ? 'Resume' : 'Pause'}</Button>
-          <Button variant="outline" size="sm" type="button" className="text-destructive" disabled={busy} aria-expanded={abortOpen} onClick={() => setAbortOpen(open => !open)}>Abort…</Button>
+          <Button variant="outline" size="sm" type="button" {...waitsFor('pause')} onClick={onPause}>{held ? 'Resume' : 'Pause'}</Button>
+          <Button variant="outline" size="sm" type="button" className="text-destructive" {...waitsFor('abort')} aria-expanded={abortOpen} onClick={() => setAbortOpen(open => !open)}>Abort…</Button>
         </>}
         {abortOpen && (
           <div className="cpt-abort slate-menu" ref={dismiss} data-soft="popover" role="dialog" aria-label="Abort and discard branch?">
@@ -308,7 +319,7 @@ function PanelHead({ execution, rounds, pull, waits, held, busy, tab, onTab, onA
             </span>
             <div className="cpt-abort__actions">
               <Button variant="outline" size="sm" type="button" onClick={() => setAbortOpen(false)}>Keep running</Button>
-              <button type="button" className="cpt-danger" onClick={() => { setAbortOpen(false); onAbort(); }}>Abort task</button>
+              <Button variant="destructive" size="sm" type="button" onClick={() => { setAbortOpen(false); onAbort(); }}>Abort task</Button>
             </div>
           </div>
         )}
@@ -420,7 +431,14 @@ const CHECK_STATE: Record<PullRequestDetailDto['checkRuns'][number]['category'],
   neutral: { label: 'neutral', tone: 'is-gray' },
 };
 
-function CiTab({ rounds, pull, published }: { rounds: CiAutofixRunDto[]; pull: PullRequestDetailDto | null; published: boolean }): React.JSX.Element {
+function CiTab({ rounds, pull, unread, onReadAgain, published }: {
+  rounds: CiAutofixRunDto[];
+  pull: PullRequestDetailDto | null;
+  /** Why the pull request could not be read. */
+  unread: string | null;
+  onReadAgain: () => Promise<unknown>;
+  published: boolean;
+}): React.JSX.Element {
   const attempts = ciAttemptRows(rounds);
   const checks = pull?.checkRuns ?? [];
   return (
@@ -442,7 +460,8 @@ function CiTab({ rounds, pull, published }: { rounds: CiAutofixRunDto[]; pull: P
               </div>
             );
           })}
-          {checks.length === 0 && <div className="cpt-empty">{published ? 'No checks reported yet' : 'CI runs after the work branch is pushed'}</div>}
+          {checks.length > 0 ? null : !published || pull !== null ? <div className="cpt-empty">{published ? 'No checks reported yet' : 'CI runs after the work branch is pushed'}</div>
+            : unread === null ? <Loading className="cpt-empty">Loading checks…</Loading> : <Failure line title="Couldn’t load the checks" why={unread} onRetry={onReadAgain} />}
         </div>
       </div>
       <div className="cpt-section">
@@ -547,11 +566,11 @@ function placeCards(turns: TranscriptTurn[], cards: Milestone[]): Map<string, Mi
   return placed;
 }
 
-function MilestoneCard({ card, onApprove, onReview, busy = false }: {
+function MilestoneCard({ card, onApprove, onReview, acting = null }: {
   card: Milestone;
   onApprove?: () => void;
   onReview?: () => void;
-  busy?: boolean;
+  acting?: Act | null;
 }): React.JSX.Element {
   const icon = card.kind === 'rebase-run' ? <Spinner /> : card.kind === 'rebase' ? <RotateCw size={14} />
     : card.kind === 'ci-fail' || card.kind === 'aborted' ? <X size={14} />
@@ -569,7 +588,7 @@ function MilestoneCard({ card, onApprove, onReview, busy = false }: {
       {card.body !== '' && <div className="cpt-card__body">{card.body}</div>}
       {(onApprove !== undefined || onReview !== undefined) && (
         <div className="cpt-card__actions">
-          {onApprove !== undefined && <button type="button" className="cpt-primary" disabled={busy} onClick={onApprove}>Approve squash</button>}
+          {onApprove !== undefined && <Button size="sm" type="button" pending={acting === 'squash'} disabled={acting !== null && acting !== 'squash'} onClick={onApprove}>Approve squash</Button>}
           {onReview !== undefined && <Button variant="outline" size="sm" type="button" onClick={onReview}>Review fixups</Button>}
         </div>
       )}
@@ -601,24 +620,24 @@ function conversationsReducer(states: Record<string, AgentTaskState>, { taskId, 
   return { ...states, [taskId]: agentTaskReducer(states[taskId] ?? initialAgentTaskState(), action) };
 }
 
-/** One bounded history and live stream per agent task, with the durable turn each message ran as. */
-function useTaskConversations(taskIds: string[]): Record<string, AgentTaskState> {
+/** One bounded history and live stream per agent task, with the durable turn each message ran as, and a way to start them over. */
+function useTaskConversations(taskIds: string[]): [Record<string, AgentTaskState>, () => Promise<void>] {
   const [states, dispatch] = useReducer(conversationsReducer, {});
+  const [run, again] = useRestart();
   const key = taskIds.join(',');
   useEffect(() => {
     if (key === '') return undefined;
     let live = true;
+    // A session that could not start says so in its own state.
     const sessions = key.split(',').map(taskId => startAgentConversationSession(window.bridge, taskId,
-      action => { if (live) dispatch({ taskId, action }); }, () => live)
-      .catch((failure: unknown) => {
-        if (live) dispatch({ taskId, action: { type: 'notice/changed', notice: errorMessage(failure) } });
-        return () => {};
-      }));
+      action => { if (live) dispatch({ taskId, action }); }, () => live).catch(() => () => {}));
+    void Promise.all(sessions).then(run.settled);
     return () => {
       live = false;
+      run.settled();
       sessions.forEach(session => { void session.then(stop => stop()); });
     };
-  }, [key]);
+  }, [key, run]);
   const unloaded = Object.values(states).flatMap(unloadedTurnIds).join(',');
   useEffect(() => {
     if (unloaded === '') return undefined;
@@ -628,7 +647,7 @@ function useTaskConversations(taskIds: string[]): Record<string, AgentTaskState>
     }, () => {});
     return () => { live = false; };
   }, [unloaded]);
-  return states;
+  return [states, again];
 }
 
 /** Approvals the live turns are waiting on; a decided one leaves on the next read. */

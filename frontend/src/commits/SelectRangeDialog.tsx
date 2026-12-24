@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Button } from '@shifting/ui/slate';
 import { ArrowRight, Flag, GitCommitHorizontal, Hash, RotateCcw, X } from 'lucide-react';
 import { useState } from 'react';
 import type { GitCommitDto } from '../types';
@@ -28,6 +29,8 @@ type SelectRangeDialogProps = {
   /** `owner/repo` the listed commits' pull requests live in. */
   pullRequestRepo?: string | null;
   onOpenPullRequest: (number: number) => void;
+  /** The range that was applied is being saved. */
+  pending?: boolean;
   onCancel: () => void;
   onApply: (anchors: [oldest: string, newest: string]) => void;
 };
@@ -37,6 +40,7 @@ export default function SelectRangeDialog({
   scope,
   pullRequestRepo = null,
   onOpenPullRequest,
+  pending = false,
   onCancel,
   onApply,
 }: SelectRangeDialogProps) {
@@ -96,7 +100,7 @@ export default function SelectRangeDialog({
   );
 
   return (
-    <dialog ref={dialog} data-soft="dialog" className="cmt-rd" onCancel={event => { event.preventDefault(); onCancel(); }} role="dialog" aria-modal="true" aria-label="Select a commit range">
+    <dialog ref={dialog} data-soft="dialog" className="cmt-rd" onCancel={event => { event.preventDefault(); if (!pending) onCancel(); }} role="dialog" aria-modal="true" aria-label="Select a commit range">
         <div className="cmt-rd-head">
           <Hash size={16} aria-hidden="true" />
           <div className="cmt-rd-head-text">
@@ -117,6 +121,7 @@ export default function SelectRangeDialog({
             className="cmt-rd-icon"
             title="Close"
             aria-label="Close"
+            disabled={pending}
             onClick={onCancel}
           >
             <X size={16} aria-hidden="true" />
@@ -162,10 +167,10 @@ export default function SelectRangeDialog({
                 : 'Pick both ends — or paste 8fd3d32…741339a'}
             </span>
             <div className="cmt-rd-gap" />
-            <button type="button" className="cmt-rd-btn" onClick={onCancel}>Cancel</button>
-            <button
+            <Button variant="outline" type="button" disabled={pending} onClick={onCancel}>Cancel</Button>
+            <Button
               type="button"
-              className="cmt-rd-btn is-primary"
+              pending={pending}
               disabled={!ready}
               onClick={() => {
                 if (!fromCommit || !toCommit) return;
@@ -174,7 +179,7 @@ export default function SelectRangeDialog({
               }}
             >
               Select range
-            </button>
+            </Button>
           </div>
         </div>
     </dialog>
