@@ -875,8 +875,8 @@ samp {
 .browser-rail:not(.is-expanded) .cloud-host-card { padding: 0; border: 0; background: none; justify-content: center; }
 .browser-rail:not(.is-expanded) .cloud-host-card__text { display: none; }
 /* What's on your server, under a short label the folded column leaves out. */
-.browser-rail__label { padding: var(--space-2) var(--space-2-5) var(--space-0-5); font-size: var(--font-size-sm); line-height: 16px; font-weight: 500; color: var(--muted-foreground); }
-.browser-rail:not(.is-expanded) .browser-rail__label { display: none; }
+.browser-rail__heading { padding: var(--space-2) var(--space-2-5) var(--space-0-5); font-size: var(--font-size-sm); line-height: 16px; font-weight: 500; color: var(--muted-foreground); }
+.browser-rail:not(.is-expanded) .browser-rail__heading { display: none; }
 .app-sidebar__nav--scroll .app-sidebar__meta {
   display: block;
   min-width: 0;

@@ -220,7 +220,7 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
       </div>}
     </>;
   };
-  return (
+  return <>
     <div id="browser-rail" ref={rail} className={`browser-rail${peek ? ' is-expanded is-peek' : ''}`}
       // Only keyboard focus names an icon: focus that came back to a clicked row, as it does when a page closes,
       // would leave the name up with no pointer here to take it down.
@@ -301,9 +301,10 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
       </button>
       {error && <div className="browser-rail__error" role="alert" title={error}><TriangleAlert size={16} />{expanded && <span>{error}</span>}</div>}
       {tools}
-      {tip && !peek && <div className="browser-rail__tip" aria-hidden="true" style={{ top: tip.top }}>
-        {tip.text.split('\n').map((line, index) => index === 0 ? line : <div key={index} className="browser-rail__tip-more">{line}</div>)}
-      </div>}
     </div>
-  );
+    {/* Beside the column, not in it: the work list is raised as high as the column while a web page is open. */}
+    {tip && !peek && <div className="browser-rail__tip" aria-hidden="true" style={{ top: tip.top }}>
+      {tip.text.split('\n').map((line, index) => index === 0 ? line : <div key={index} className="browser-rail__tip-more">{line}</div>)}
+    </div>}
+  </>;
 }

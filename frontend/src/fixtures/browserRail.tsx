@@ -695,7 +695,7 @@ async function cloudHost() {
   };
   let fixture = await show(status({ online: true }));
   try {
-    await until(() => document.querySelector('.browser-rail__label')?.textContent === 'On your server', 'The Mac names what is on its server');
+    await until(() => document.querySelector('.browser-rail__heading')?.textContent === 'On your server', 'The Mac names what is on its server');
     const row = button('Cloud host');
     assert(row.querySelector('.cloud-mark') !== null && element('.app-sidebar__meta', row).textContent === 'Online' && !row.disabled,
       'The Cloud host shows with its cloud mark, online');
@@ -710,7 +710,7 @@ async function cloudHost() {
 
     fixture = await show(status(null));
     await until(() => asked === 3, 'The rail asks the server again');
-    assert(document.querySelector('.browser-rail__label') === null && document.querySelector('.cloud-mark') === null, 'Without a host, nothing shows');
+    assert(document.querySelector('.browser-rail__heading') === null && document.querySelector('.cloud-mark') === null, 'Without a host, nothing shows');
     fixture.dispose();
 
     fixture = await show(status({ online: true }), { client: true, clientHost: { name: 'Cloud host', server: 'shifting.example.com' } });
@@ -718,7 +718,7 @@ async function cloudHost() {
     assert(card === document.querySelector('.browser-rail__places')?.firstElementChild, 'The host’s own window says whose it is at the top');
     assert(element('.cloud-host-card__name', card).textContent === 'Cloud host' && element('.cloud-host-card__server', card).textContent === 'shifting.example.com'
       && card.querySelector('.cloud-mark.is-32') !== null, 'The card shows the mark, the host and its server');
-    assert(asked === 3 && document.querySelector('.browser-rail__label') === null, 'A host’s window does not list the host again');
+    assert(asked === 3 && document.querySelector('.browser-rail__heading') === null, 'A host’s window does not list the host again');
     fixture.dispose();
 
     fixture = await show(status({ online: true }), {}, false);

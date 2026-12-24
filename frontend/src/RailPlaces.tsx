@@ -107,7 +107,7 @@ export function RailPlaces(props: PlaceProps & PlaceFlags) {
         <NavRow key={page} label={label} icon={glyph} active={props.current === page} badge={badgeOf(page)}
           title={index < 9 ? `${label} (⌘${index + 1})` : label} onClick={() => props.onNavigate(page)} />)}
       {host !== null && <>
-        <div className="browser-rail__label">On your server</div>
+        <div className="browser-rail__heading">On your server</div>
         <NavRow label={host.name} icon={<CloudMark />} meta={host.online ? 'Online' : 'Offline'} active={false} disabled={!host.online}
           title={host.online ? `Opens ${host.name}’s own window` : `${host.name} isn’t on your server now`}
           onClick={() => void window.bridge.openRemoteHost(host.deviceID).catch(failure => console.warn('Unable to open the Cloud host’s window', failure))} />
