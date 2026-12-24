@@ -87,6 +87,7 @@ jobs:
         working-directory: frontend
         env:
           SHIFTING_JIRA_AUTH_URL: ${{ vars.SHIFTING_JIRA_AUTH_URL }}
+          SHIFTING_REMOTE_SIGN_IN: ${{ vars.SHIFTING_REMOTE_SIGN_IN }}
           # The bundles build in one Node process that peaks near 4.7 GB; the runner's default
           # 2 GB heap aborts it, and Forge still exits 0 with an incomplete app.
           NODE_OPTIONS: --max-old-space-size=6144

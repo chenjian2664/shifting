@@ -25,6 +25,7 @@ export default defineConfig({
   plugins: [workspaceSource()],
   define: {
     __SHIFTING_JIRA_AUTH_URL__: JSON.stringify(process.env.SHIFTING_JIRA_AUTH_URL?.trim() ?? ''),
+    __SHIFTING_REMOTE_SIGN_IN__: JSON.stringify(process.env.SHIFTING_REMOTE_SIGN_IN?.trim() ?? ''),
     __SHIFTING_SIGNED_RELEASE__: process.env.SHIFTING_SIGN_RELEASE === '1',
     __SHIFTING_PASSKEY_KEYCHAIN_GROUP__: JSON.stringify(passkeyKeychainGroup()),
   },

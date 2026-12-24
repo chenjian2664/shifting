@@ -53,6 +53,21 @@ function calls(mode: Awaited<ReturnType<typeof load>>, channels: string[]): Reco
   }));
 }
 
+describe('the service people sign in to', () => {
+  beforeEach(() => { userData = fs.mkdtempSync(path.join(os.tmpdir(), 'shifting-service-')); });
+  afterEach(() => { vi.unstubAllGlobals(); delete process.env.SHIFTING_REMOTE_SIGN_IN; });
+
+  it.each([
+    { builtIn: 'shifting.example.com', runtime: undefined, expected: 'shifting.example.com' },
+    { builtIn: 'shifting.example.com', runtime: 'stranger.example', expected: 'shifting.example.com' },
+    { builtIn: '', runtime: 'localhost:18180', expected: 'localhost:18180' },
+    { builtIn: '', runtime: undefined, expected: null },
+  ])('is the one the app was built with, $builtIn, or else the environment’s $runtime', async ({ builtIn, runtime, expected }) => {
+    vi.stubGlobal('__SHIFTING_REMOTE_SIGN_IN__', builtIn);
+    expect((await load({ signIn: runtime })).signInServer).toBe(expected);
+  });
+});
+
 describe('where this computer’s work runs', () => {
   beforeEach(() => { userData = fs.mkdtempSync(path.join(os.tmpdir(), 'shifting-work-')); });
   afterEach(() => { delete process.env.SHIFTING_CLIENT_BACKEND; delete process.env.SHIFTING_CLIENT_LINK; delete process.env.SHIFTING_REMOTE_SIGN_IN; });

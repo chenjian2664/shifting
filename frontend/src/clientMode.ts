@@ -25,8 +25,13 @@ const address = process.env.SHIFTING_CLIENT_BACKEND ?? '';
 /** The forwarder's address on this Mac, when this process is a window onto a Cloud host. */
 export const clientBackend: string | null = /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(address) ? address : null;
 
-const named = process.env.SHIFTING_REMOTE_SIGN_IN?.trim().toLowerCase() ?? '';
-/** The server of the service people sign in to. ponytail: the environment names it until it has an address to build in. */
+declare const __SHIFTING_REMOTE_SIGN_IN__: string;
+const builtIn = typeof __SHIFTING_REMOTE_SIGN_IN__ === 'string' ? __SHIFTING_REMOTE_SIGN_IN__ : '';
+const named = (builtIn || (process.env.SHIFTING_REMOTE_SIGN_IN ?? '')).trim().toLowerCase();
+/**
+ * The server of the service people sign in to: the one this app was built with, which nothing on this Mac changes, or else the environment's.
+ * Without either, the app knows no service.
+ */
 export const signInServer: string | null = named.length <= 253 && HOST.test(named) ? named : null;
 
 const base = app.getPath('userData');
