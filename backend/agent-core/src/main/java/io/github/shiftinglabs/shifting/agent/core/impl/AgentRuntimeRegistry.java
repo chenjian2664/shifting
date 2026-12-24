@@ -34,9 +34,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -57,11 +60,13 @@ public final class AgentRuntimeRegistry
 {
     private static final Duration IDLE_RETENTION = Duration.ofMinutes(5);
     private static final int MAXIMUM_IDLE_SESSIONS = 4;
+    private static final Duration SETTLE_TIMEOUT = Duration.ofSeconds(3);
     private final ConcurrentMap<TaskId, TaskSessions.TaskSession> sessions = new ConcurrentHashMap<>();
     private final ConcurrentMap<TaskId, Optional<TaskWorktree>> sessionWorktrees = new ConcurrentHashMap<>();
     private final ConcurrentMap<TaskId, TaskSessions.TaskSession> retiring = new ConcurrentHashMap<>();
     private final ConcurrentMap<TaskId, IdleSession> idleSessions = new ConcurrentHashMap<>();
     private final ConcurrentMap<TurnId, LiveTurn> runningTurns = new ConcurrentHashMap<>();
+    private final ConcurrentMap<CompletableFuture<?>, RunningTurn> unsettledTurns = new ConcurrentHashMap<>();
     // One monitor per worktree owner for the life of the process: unrelated worktrees must not wait on each
     // other's provider launch. ponytail: never evicted, which is a few bytes per task this backend has seen.
     private final ConcurrentMap<TaskId, Object> taskLocks = new ConcurrentHashMap<>();
@@ -480,9 +485,43 @@ public final class AgentRuntimeRegistry
             }
             pending.forEach(future -> future.completeExceptionally(new AgentConflictException("Backend shut down during development automation")));
         }
-        // One session that will not close must not strand the ones behind it, but the
-        // failure still has to surface once every other session has been released.
-        runEach(sessions.keySet(), this::closeSession);
+        try {
+            // One session that will not close must not strand the ones behind it, but the
+            // failure still has to surface once every other session has been released.
+            runEach(sessions.keySet(), this::closeSession);
+        }
+        finally {
+            awaitSettledTurns();
+        }
+    }
+
+    /**
+     * A stopped turn saves its end on its session's own thread, and shutdown closes the database next. A turn that waits to try again has
+     * no end to save; the next start settles it.
+     */
+    private void awaitSettledTurns()
+    {
+        CompletableFuture<?>[] ending = unsettledTurns.entrySet().stream()
+                .filter(turn -> !(turn.getValue() instanceof RetryingTurn retrying && retrying.betweenAttempts()))
+                .map(Map.Entry::getKey)
+                .toArray(CompletableFuture<?>[]::new);
+        try {
+            CompletableFuture.allOf(ending).get(SETTLE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        catch (ExecutionException | TimeoutException unsaved) {
+            // The next start settles a turn that is still open.
+        }
+    }
+
+    /** Lets {@link #close()} wait for {@code turn}. {@code settled} completes once it has ended and all of its end is saved. */
+    void trackUntilSettled(RunningTurn turn, CompletionStage<?> settled)
+    {
+        CompletableFuture<?> end = settled.toCompletableFuture();
+        unsettledTurns.put(end, turn);
+        end.whenComplete((_, _) -> unsettledTurns.remove(end));
     }
 
     public void registerRunning(TaskId taskId, TurnId turnId, RunningTurn runningTurn)

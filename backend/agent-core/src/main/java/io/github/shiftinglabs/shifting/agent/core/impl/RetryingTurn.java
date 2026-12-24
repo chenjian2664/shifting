@@ -111,6 +111,12 @@ final class RetryingTurn
         }
     }
 
+    /** Whether the turn waits to try again, so no provider process runs whose stop would end it. */
+    synchronized boolean betweenAttempts()
+    {
+        return waiting && !restarting;
+    }
+
     /**
      * Ends the turn while it waits between attempts, when no provider process runs that a stop could reach.
      *

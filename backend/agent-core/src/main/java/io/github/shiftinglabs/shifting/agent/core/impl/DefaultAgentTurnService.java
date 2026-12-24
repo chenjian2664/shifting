@@ -2106,12 +2106,12 @@ public final class DefaultAgentTurnService
 
     private void observeCompletion(AgentTurn turn, RunningTurn runningTurn)
     {
-        runningTurn.completion().whenComplete((result, failure) -> {
+        runtimeRegistry.trackUntilSettled(runningTurn, runningTurn.completion().whenComplete((result, failure) -> {
             try {
                 finishTurn(turn, runningTurn, Optional.ofNullable(result), Optional.ofNullable(failure), true);
             }
             catch (RuntimeException settleFailure) {
-                // Nothing reads the stage whenComplete returns. The handle stays registered, so any later read of the task
+                // Shutdown waits for the stage whenComplete returns but reads no failure. The handle stays registered, so any later read of the task
                 // retries; one retry here keeps a passing storage failure from leaving the turn running until someone looks.
                 log.warn("Turn {} finished but could not be settled; retrying", turn.id(), settleFailure);
                 CompletableFuture.delayedExecutor(SETTLE_RETRY_DELAY.toMillis(), TimeUnit.MILLISECONDS, queueStarter).execute(() -> {
@@ -2123,7 +2123,7 @@ public final class DefaultAgentTurnService
                     }
                 });
             }
-        });
+        }));
     }
 
     private void finishTurn(AgentTurn observedTurn, RunningTurn runningTurn, Optional<AgentTurnResult> providerResult, Optional<Throwable> completionFailure,

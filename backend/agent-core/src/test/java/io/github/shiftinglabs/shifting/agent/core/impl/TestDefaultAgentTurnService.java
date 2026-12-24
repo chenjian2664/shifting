@@ -157,6 +157,7 @@ import java.util.function.UnaryOperator;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.util.concurrent.Uninterruptibles.awaitUninterruptibly;
+import static com.google.common.util.concurrent.Uninterruptibles.sleepUninterruptibly;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource.root;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.Decision.DENY;
@@ -2094,6 +2095,55 @@ class TestDefaultAgentTurnService
             assertThat(turn.id()).isEqualTo(accepted.id());
             assertThat(turn.state()).isEqualTo(TurnState.COMPLETED);
         });
+    }
+
+    @Test
+    void shutdownWaitsUntilATurnsEndIsSaved()
+            throws Exception
+    {
+        CountDownLatch ending = new CountDownLatch(1);
+        AtomicBoolean saved = new AtomicBoolean();
+        reviewTurnInput = new ReviewTurnInputResolver()
+        {
+            @Override
+            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message)
+            {
+                return message;
+            }
+
+            @Override
+            public void finished(AgentTask endedTask, AgentTurn turn)
+            {
+                // The last thing a turn's end saves, after its state and its log.
+                ending.countDown();
+                sleepUninterruptibly(Duration.ofMillis(300));
+                saved.set(true);
+            }
+        };
+        service.start(command("Change", "shutdown-while-ending"));
+        // A provider reports its turn's end on a thread of its own.
+        Thread provider = Thread.startVirtualThread(() -> driver.complete("Done"));
+        assertThat(ending.await(5, TimeUnit.SECONDS)).isTrue();
+
+        runtimeRegistry.close();
+
+        assertThat(saved).isTrue();
+        provider.join();
+    }
+
+    @Test
+    void shutdownDoesNotWaitForATurnThatWaitsToRetry()
+    {
+        service.retryWait((wait, retry) -> {});
+        AgentTurn turn = service.start(command("Change", "shutdown-while-waiting"));
+        driver.failTransiently("Selected model is at capacity.");
+
+        long started = System.nanoTime();
+        runtimeRegistry.close();
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+        // It stays open, so the next start settles it like every turn the app closed on.
+        assertThat(service.get(turn.id()).state()).isEqualTo(TurnState.RUNNING);
     }
 
     @Test
