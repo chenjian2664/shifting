@@ -13,7 +13,7 @@
  */
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, changeInput, element, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, element, settle, textButton, until } from '../../fixtures/harness';
 import { applyChat, CHAT_PAGE, NO_CHAT, type ChatAction, type ChatConversation, type ChatEvent, type ChatHit, type ChatMessage, type ChatPin, type ChatState, type ChatUpdate } from '@shifting/remote/contracts';
 import { prDetail, timelineActivity } from '../../pulls/fixtures/pullRequest';
 import ChatsPage from '../ChatsPage';
@@ -87,6 +87,9 @@ const inView = (id: string) => {
   return seen !== undefined && seen.top >= view.top && seen.bottom <= view.bottom;
 };
 
+/** Why the server can't be asked to search. */
+let down: string | null = null;
+
 /** The server's answer to a page of the long chat, or to a search. */
 async function serve(action: ChatAction): Promise<void> {
   did.push(action);
@@ -104,7 +107,7 @@ export async function run(): Promise<{ passed: true }> {
   Date.now = () => NOON;
   document.hasFocus = () => true;
   const bridge: Record<string, unknown> = {
-    getChat: async () => ({ number: 1, state: STATE }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; }, chat: async (action: ChatAction) => { void serve(action); },
+    getChat: async () => ({ number: 1, state: STATE }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; }, chat: async (action: ChatAction) => { if (action.kind === 'search' && down !== null) throw new Error(down); void serve(action); },
     fetchPullRequestDetailByRef: async (_repo: string, asked: number) => { if (asked !== 482) throw new Error('Not Found'); return PULL; },
     refreshPullRequestDetailByRef: async () => ({ full: true, detail: PULL, status: null }),
     fetchGitHubIssuePreview: async (_owner: string, _repo: string, asked: number) => { if (asked !== 482) throw new Error('Not Found'); return { title: PULL.title, body: '', author: 'dana-lee', labels: [], updatedAt: '2026-12-22T09:20:00', state: 'closed', pullRequest: true, htmlUrl: '', authorAvatarUrl: '' }; },
@@ -174,7 +177,12 @@ export async function unpin(): Promise<void> {
 
 export async function search(): Promise<void> {
   const field = element<HTMLInputElement>('.chat-list input');
+  down = 'Chat isn’t connected now.';
   changeInput(field, 'Back');
+  await until(() => texts('.chat-list .slate-state').join() === 'Couldn’t search your messagesChat isn’t connected now.Try again', `A search that can’t be asked says why: ${texts('.chat-list .slate-state').join()}`);
+  assert(texts('.chat-list__none').length === 0, 'And not that nothing was found');
+  down = null;
+  textButton('Try again').click();
   await until(() => texts('.chat-list__label').join() === 'Chats,Messages', 'Chats by name, then messages');
   changeInput(field, 'backoff');
   await until(() => last('search')?.query === 'backoff' && texts('.chat-list mark').length === 5, `The found words: ${texts('.chat-list mark').join()}`);

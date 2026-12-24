@@ -13,7 +13,7 @@
  */
 import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { ChevronRight, Flag, Link, ListChecks, Plus, SquarePen, UserPlus, UsersRound } from 'lucide-react';
-import { Button, ChannelAvatar, ConversationItem, Loading } from '@shifting/ui/slate';
+import { Button, ChannelAvatar, ConversationItem, Failure, Loading } from '@shifting/ui/slate';
 import { MOST_TEXT, type ChatConversation, type ChatHit } from '@shifting/remote/contracts';
 import { plural } from '@shifting/ui/displayText';
 import Avatar from '../Avatar';
@@ -59,7 +59,7 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin, onSetUp }:
   const chats = picking ? [] : chatList(state, finding ? 'all' : show, typed);
   const pinned = finding ? [] : chats.filter(({ conversation }) => conversation.pinned);
   const friends = picking || finding ? friendsWithout(picking ? { ...state, conversations: {} } : state, typed) : [];
-  const none = chats.length === 0 && friends.length === 0 && found.hits.length === 0 && !(finding && showsMemo) && !found.waiting && found.trouble === null;
+  const none = chats.length === 0 && friends.length === 0 && found.hits.length === 0 && !(finding && showsMemo) && !found.waiting && found.trouble === null && found.failed === null;
   const done = () => { setPicking(false); setTyped(''); setPicked(null); };
   const openGroup = target?.startsWith('topic/') ? state.conversations[target.slice('topic/'.length)]?.topic?.group : undefined;
   const chat = ({ conversation, name, group, latest, unread, named }: ListedChat) => {
@@ -127,6 +127,7 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin, onSetUp }:
       </>}
       {found.hits.length > 0 && <><div className="chat-list__label">Messages</div>{found.hits.map(hit)}</>}
       {found.trouble !== null && <p className="chat-list__none" role="alert">{found.trouble}</p>}
+      {found.failed !== null && <Failure title="Couldn’t search your messages" why={found.failed} onRetry={found.again} />}
       <div ref={end} />
       {/* What's open beside the list says itself why it can't be read. */}
       {none && coming !== null && (unread === null ? <Loading>Loading your chats…</Loading> : target === undefined && coming)}

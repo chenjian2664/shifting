@@ -267,7 +267,7 @@ export async function full(): Promise<void> {
   picks.dispatchEvent(new Event('change', { bubbles: true }));
   await until(() => texts('.chat-foot .chat-error').join() === 'You’ve used your 300 MB on this server. See what you sent', 'No room');
   await click(textButton('See what you sent'));
-  assert(dialog().getAttribute('aria-label') === 'What you sent', 'What takes it');
+  assert(dialog().getAttribute('aria-label') === 'What you sent' && texts('.chat-sent__files', dialog()).join() === 'Loading what you sent…', 'What takes it, once it came');
   await click(button('Close', dialog()));
   await click(button('Leave out chart.png'));
   same([texts('.chat-foot .chat-error'), waiting()], [[], []], 'Nothing waits');

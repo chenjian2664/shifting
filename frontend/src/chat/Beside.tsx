@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import type { ChatConversation, ChatHit, ChatMessage } from '@shifting/remote/contracts';
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { useChat } from './chatStore';
 import { jumpToHit, jumpToMessage } from './jump';
@@ -53,13 +53,14 @@ export function SearchPanel({ within, own, onClose }: { within: string; own?: Ch
     </header>
     <div className="chat-hits" ref={list}>
       {found.trouble !== null && <p className="chat-hits__none" role="alert">{found.trouble}</p>}
+      {found.failed !== null && <Failure title="Couldn’t search your messages" why={found.failed} onRetry={found.again} />}
       {found.hits.map(hit => {
         const where = state.conversations[hit.conversation];
         const name = own && fileFound(hit, found.query);
         return where !== undefined && <Hit key={hit.message.id} message={hit.message} own={own !== undefined} active={picked === hit.message.id} onClick={() => pick(hit, where)}
           under={name === undefined ? where.topic && `In ${topicShort(where.topic.name)}` : <Marked text={name} query={found.query} />}>{keptWords(state.people, where, hit.message) ?? <Marked text={excerpt(hit.message, found.query, 60)} query={found.query} />}</Hit>;
       })}
-      {found.query !== '' && !found.waiting && found.trouble === null && found.hits.length === 0 && <p className="chat-hits__none">{own === undefined ? 'No message has these words.' : 'No note or file has these words.'}</p>}
+      {found.query !== '' && !found.waiting && found.trouble === null && found.failed === null && found.hits.length === 0 && <p className="chat-hits__none">{own === undefined ? 'No message has these words.' : 'No note or file has these words.'}</p>}
       {own !== undefined && found.query !== '' && found.waiting && state.link === 'connected' && <Loading className="chat-hits__none">Looking through older notes…</Loading>}
       <div ref={end} />
     </div>

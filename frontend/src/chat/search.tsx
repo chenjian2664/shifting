@@ -99,7 +99,8 @@ export function useSearch(typed: string, within?: string) {
     return () => clearTimeout(timer);
   }, [query, within, ready]);
   const hits = query === '' || held === null ? [] : answered ? held.hits : held.hits.filter(({ message }) => wordsIn(query).every(word => message.text.toLowerCase().includes(word)));
-  return { query, hits, waiting: query !== '' && !answered && error === null && ready, trouble: query === '' ? null : !ready ? 'Messages can’t be searched until you’re connected.' : error,
+  return { query, hits, waiting: query !== '' && !answered && error === null && ready, trouble: query !== '' && !ready ? 'Messages can’t be searched until you’re connected.' : null,
+    /** Why they couldn't be asked for, and asking again. */ failed: query !== '' && ready ? error : null, again: () => ask(0),
     /** Changes with each page there's more after. */ more: answered && held.more ? `${query}:${held.page}` : null, next: () => void ask((held?.page ?? 0) + 1) };
 }
 
