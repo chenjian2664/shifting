@@ -57,7 +57,7 @@ function stubBridge(reads: string[]) {
         signIn: null,
       };
     },
-    setWorkspaceCommitsTarget: async (workspaceId: string, value: string) => { writes.push({ workspaceId, value }); },
+    setWorkspaceCommitsTarget: async (workspaceId: string, value: string) => { writes.push({ workspaceId, value }); return { remote: 'upstream', branch: value, overridden: true }; },
     controlWindow: async (): Promise<void> => undefined,
   };
   Object.defineProperty(window, 'bridge', { value: bridge, configurable: true });

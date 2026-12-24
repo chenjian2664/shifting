@@ -746,6 +746,11 @@
   white-space: nowrap;
 }
 
+/* A token takes the rest of its line, and what went wrong with it the next one. */
+.setw-token-row { flex-wrap: wrap; }
+.setw-token-row > input { flex: 1; min-width: 0; }
+.setw-token-row > .setw-unsaved { flex-basis: 100%; margin: calc(-1 * var(--space-1)) 0 0; }
+
 /* The daily agenda's working days: one round toggle per weekday. */
 .setw-days { display: inline-flex; gap: var(--space-1); }
 .setw-day {

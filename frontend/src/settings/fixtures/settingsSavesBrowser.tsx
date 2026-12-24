@@ -14,7 +14,7 @@
 import { flushSync } from 'react-dom';
 import { FocusBreakProvider } from '../../focus/FocusBreakProvider';
 import { PasswordsPage } from '../PasswordsPages';
-import { SaveButton, SettingsRow, Toggle } from '../primitives';
+import { NameField, SaveButton, SettingsRow, Toggle } from '../primitives';
 import { useKept } from '../saves';
 import SettingsWindow from '../SettingsWindow';
 import { SitePermissionsCard } from '../SitePermissionsCard';
@@ -128,7 +128,7 @@ export async function run() {
       Object.defineProperty(window, 'bridge', { configurable: true, value: {
         getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => preferences, getWorkspaceSettings: async () => branch(saved),
         listWorkspaces: async () => [repository], getWorkspaceRelationships: async () => ({ links: [], related: [], line: [] }),
-        setWorkspaceCommitsTarget: async (_: string, name: string) => { await saving.promise; saved = name; },
+        setWorkspaceCommitsTarget: async (_: string, name: string) => { await saving.promise; saved = name; return branch(name).commitsTarget; },
       } });
       const view = createFixtureRoot(), field = () => element<HTMLInputElement>('[aria-label="Default target branch"]', view.host);
       try {
@@ -274,6 +274,98 @@ export async function run() {
         chosen.resolve(null);
         await until(() => change.dataset.shows === 'label' && !beside.disabled, 'Answered, the row is as before');
         assert(document.querySelector('.setw-save, [role="alert"]') === null, 'and as nothing was chosen, it says nothing of it');
+      }
+      finally { view.dispose(); }
+    }],
+    ['Keep a token until GitHub took it, forget it with its form, and ask before disconnecting', async () => {
+      let token: string | null = null, answer: Promise<unknown> = Promise.resolve();
+      const asked: string[] = [];
+      Object.defineProperty(window, 'bridge', { configurable: true, value: {
+        getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => preferences, getUserProfile: async () => { throw new Error('No profile here'); },
+        getGitHubAccount: async () => ({ configured: token !== null, source: 'PERSONAL_ACCESS_TOKEN', maskedToken: token }),
+        savePat: async (next: string) => { asked.push(next); await answer; token = 'ghp_••••'; return true; },
+        deleteGitHubToken: async () => { asked.push('disconnect'); await answer; token = null; },
+      } });
+      const view = createFixtureRoot(), field = () => view.host.querySelector<HTMLInputElement>('[aria-label="GitHub personal access token"]');
+      const why = () => view.host.querySelector('[role="alert"] > span')?.textContent, says = (words: string) => view.host.textContent?.includes(words) === true;
+      const type = async (words: string) => { const input = field(); assert(input !== null, 'The form is open'); changeInput(input, words); await settle(); };
+      try {
+        const show = (section: 'github' | 'appearance') => flushSync(() => view.root.render(<SettingsWindow section={section} workspace={null} onWorkspacesChanged={() => {}} />));
+        show('github');
+        await until(() => says('Not connected'), 'There is no token yet');
+        const refusing = Promise.withResolvers<void>(); answer = refusing.promise;
+        await type('first-token'); press(button('Save')); await settle(); press(button('Save')); await settle();
+        assert(asked.join() === 'first-token' && field()?.value === 'first-token' && button('Save').ariaBusy === 'true', 'One press sends it once, and it stays in its field meanwhile');
+        refusing.reject(new Error('GitHub refused this token.'));
+        await until(() => why() === 'Not saved. GitHub refused this token.', 'The form says why it was refused');
+        assert(field()?.value === 'first-token' && says('Not connected'), 'and keeps it');
+        const taking = Promise.withResolvers<void>(); answer = taking.promise;
+        await type('second-token'); press(button('Save')); await settle();
+        show('appearance'); await settle(); show('github'); await settle();
+        assert(field()?.value === '', 'It does not stay behind on a page that was left');
+        taking.resolve();
+        await until(() => field() === null && says('ghp_••••'), 'and whoever comes back meanwhile sees that it was taken');
+        answer = Promise.resolve();
+        press(button('Update…')); await settle();
+        assert(document.activeElement === field(), 'Another one is typed right away');
+        await type('third-token'); press(button('Cancel')); await settle();
+        assert(document.activeElement === button('Update…'), 'Cancel gives the keyboard back');
+        press(button('Update…')); await settle();
+        assert(field()?.value === '', 'and forgets what was typed');
+        await type('fourth-token'); press(button('Save'));
+        await until(() => field() === null && document.activeElement === button('Update…'), 'So does another one that was taken');
+        const dialog = () => document.querySelector<HTMLDialogElement>('dialog[open]');
+        press(button('Disconnect')); await settle();
+        assert(dialog()?.querySelector('h2')?.textContent === 'Disconnect GitHub?' && asked.join() === 'first-token,second-token,fourth-token', 'Disconnect asks first');
+        answer = Promise.reject(new Error('The disk is full'));
+        press(button('Disconnect', dialog() ?? undefined));
+        await until(() => dialog()?.querySelector('[role="alert"]')?.textContent === 'The disk is full', 'The dialog says why it did not work');
+        assert(document.activeElement === button('Disconnect', dialog() ?? undefined), 'and leaves the keyboard on the button that tries again');
+        answer = Promise.resolve();
+        press(button('Disconnect', dialog() ?? undefined));
+        await until(() => dialog() === null && says('Not connected'), 'and closes once it did');
+      }
+      finally { view.dispose(); }
+    }],
+    ['Keep typed settings that were not saved, and say for a moment when they were', async () => {
+      let saved = 'main', name = 'Charts', answer: Promise<unknown> = Promise.resolve();
+      const sent: string[] = [];
+      Object.defineProperty(window, 'bridge', { configurable: true, value: {
+        getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => preferences, getWorkspaceSettings: async () => branch(saved),
+        listWorkspaces: async () => [repository], getWorkspaceRelationships: async () => ({ links: [], related: [], line: [] }),
+        setWorkspaceCommitsTarget: async (_: string, next: string) => { sent.push(next); await answer; saved = next; return branch(next).commitsTarget; },
+      } });
+      const view = createFixtureRoot();
+      const row = (label: string) => element(`[aria-label="${label}"]`).closest<HTMLElement>('.setw-row') ?? view.host;
+      const field = (label: string) => element<HTMLInputElement>(`[aria-label="${label}"]`), kept = (label: string) => row(label).querySelector('[aria-label="Saved"]') !== null;
+      try {
+        flushSync(() => view.root.render(<SettingsWindow section="ws-repository" workspace={repository} onWorkspacesChanged={() => {}} />));
+        await until(() => document.querySelector('[aria-label="Default target branch"]') !== null, 'The branch is read');
+        answer = Promise.reject(new Error('No such branch'));
+        changeInput(field('Default target branch'), 'relaese'); await settle(); press(button('Save'));
+        await until(() => row('Default target branch').querySelector('[role="alert"] > span')?.textContent === 'Not saved. No such branch', 'The row says why');
+        assert(field('Default target branch').value === 'relaese' && !button('Save').disabled, 'What was typed stays, to be put right');
+        changeInput(field('Default target branch'), 'main'); await settle(); press(button('Try again'));
+        await until(() => row('Default target branch').querySelector('[role="alert"]') === null, 'With the saved branch back in the field, another try only takes the reason away');
+        assert(sent.join() === 'relaese' && !kept('Default target branch'), `and saves nothing: ${sent.join()}`);
+        answer = Promise.resolve();
+        changeInput(field('Default target branch'), 'release'); await settle(); press(button('Save'));
+        await until(() => kept('Default target branch'), 'Saved, a check says so, also after a quick answer');
+        assert(saved === 'release' && row('Default target branch').querySelector('[role="alert"]') === null, 'and the reason is gone');
+        await until(() => !kept('Default target branch'), 'The check goes by itself');
+
+        view.root.render(<SettingsRow title="Name"><NameField aria-label="Name" name={name} onSave={async next => { sent.push(next); await answer; name = next; }} /></SettingsRow>);
+        await settle();
+        answer = Promise.reject(new Error('That name is taken')); sent.length = 0;
+        field('Name').focus(); changeInput(field('Name'), ' Tables '); await settle();
+        field('Name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await until(() => row('Name').querySelector('[role="alert"] > span')?.textContent === 'Not saved. That name is taken', 'A name says why as well');
+        field('Name').dispatchEvent(new FocusEvent('focusout', { bubbles: true })); await settle();
+        assert(field('Name').value === ' Tables ' && sent.join() === 'Tables', 'It stays, and leaving the field does not send it once more');
+        changeInput(field('Name'), 'Charts'); await settle();
+        field('Name').dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+        await until(() => row('Name').querySelector('[role="alert"]') === null, 'The saved name typed again takes the reason away');
+        assert(sent.length === 1, 'and saves nothing');
       }
       finally { view.dispose(); }
     }],

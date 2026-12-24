@@ -33,7 +33,7 @@ export default function CliAccountsCard({ providerName = 'Claude', providers, ch
   providerName?: CliProvider;
   providers: ModelProviderDto[];
   checking: boolean;
-  onCheck: () => void;
+  onCheck: () => Promise<void>;
   onSignIn?: (providerId: string) => void;
   /** Antigravity's add: a name for a new profile, which then signs in on its own. */
   onAddProfile?: (label: string) => Promise<void>;

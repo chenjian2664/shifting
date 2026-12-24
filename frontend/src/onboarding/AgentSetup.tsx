@@ -26,7 +26,7 @@ export default function AgentSetup({ models, checking, busy, onCheck, onChange, 
   models: ModelSettingsDto;
   checking: boolean;
   busy: boolean;
-  onCheck: () => void;
+  onCheck: () => Promise<void>;
   onChange: (value: ModelSettingsDto) => void;
   onError: (failure: unknown) => void;
   onBusy: (busy: boolean) => void;
@@ -90,6 +90,6 @@ export default function AgentSetup({ models, checking, busy, onCheck, onChange, 
       </form>}
     </section>}
     {signingIn !== null && <ProviderSignInDialog laneId={signingIn} providerName={providers.find(provider => provider.id === signingIn)?.label ?? signingIn}
-      bridge={window.bridge} onClose={() => { setSigningIn(null); onCheck(); }} />}
+      bridge={window.bridge} onClose={() => { setSigningIn(null); void onCheck(); }} />}
   </>;
 }

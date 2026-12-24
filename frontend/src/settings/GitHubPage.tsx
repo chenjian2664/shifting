@@ -12,40 +12,44 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ConfirmDialog } from '../ConfirmDialog';
+import { say } from '../said';
 import type { AppPreferencesDto, GitHubAccountDto } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import UserAvatar from '../UserAvatar';
-import { SelectPill, SettingsCard, SettingsRow, StatusDot } from './primitives';
+import { SaveButton, SaveState, SelectPill, SettingsCard, SettingsRow, StatusDot } from './primitives';
 import { settingsRoute } from './routes';
+import type { Kept } from './saves';
 import { Unread } from './Unread';
 
-export default function GitHubPage({
-  account, login, preferences, copied, error,
-  onRead, onSaveToken, onDisconnect, onCopy, onPreferences,
-}: {
-  account: GitHubAccountDto | null;
-  login: string | null;
+export default function GitHubPage({ account: { value: account, keep, error, read }, preferences, onPreferences }: {
+  account: Kept<GitHubAccountDto>;
   preferences: AppPreferencesDto;
-  copied: boolean;
-  error: string | null;
-  onRead: () => Promise<void>;
-  onSaveToken: (token: string) => void;
-  onDisconnect: () => void;
-  onCopy: () => void;
   onPreferences: (part: Partial<AppPreferencesDto>) => Promise<unknown>;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [token, setToken] = useState('');
-  const configured = account?.configured ?? false;
-  const showForm = !configured || editing;
+  const [login, setLogin] = useState<string | null>(null);
+  /** null until the form for another token was opened. Closed again, the keyboard goes back to the button that opened it. */
+  const [editing, setEditing] = useState<boolean | null>(null);
+  const [asking, setAsking] = useState(false);
+  const disconnect = useAsyncAction();
+  const configured = account?.configured === true, token = account?.maskedToken;
+  // Another token may be another person's.
+  useEffect(() => {
+    let current = true;
+    setLogin(null);
+    if (configured) void window.bridge.getUserProfile().then(profile => { if (current) setLogin(profile.login); }, () => {});
+    return () => { current = false; };
+  }, [configured, token]);
+  /** Changes the token, and answers with the account it then is. */
+  const change = (write: () => Promise<unknown>) => keep(async () => { await write(); return window.bridge.getGitHubAccount(); });
 
   return (
     <div className="setw-page">
       <h1>GitHub</h1>
-      {error !== null && account !== null && <div className="setw-error" role="alert">{error}</div>}
 
       <div className="setw-section"><span className="setw-section-title">Account</span></div>
-      {account === null ? <SettingsCard><Unread what="your GitHub account" error={error} read={onRead} line /></SettingsCard> : <SettingsCard>
+      {account === null ? <SettingsCard><Unread what="your GitHub account" error={error} read={read} line /></SettingsCard> : <SettingsCard>
         <SettingsRow
           title={
             <>
@@ -55,44 +59,22 @@ export default function GitHubPage({
             </>
           }
           subtitle={configured
-            ? (account?.source === 'GITHUB_CLI' ? 'GitHub CLI login' : 'Personal access token')
+            ? (account.source === 'GITHUB_CLI' ? 'GitHub CLI login' : 'Personal access token')
             : 'Paste a personal access token to connect'}
         >
           {configured && !editing && (
             <>
-              <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing(true)}>Update…</Button>
-              <Button variant="destructive" type="button" className="setw-btn is-danger" onClick={onDisconnect}>Disconnect</Button>
+              <Button variant="outline" type="button" className="setw-btn" autoFocus={editing === false} onClick={() => setEditing(true)}>Update…</Button>
+              <Button variant="destructive" type="button" className="setw-btn is-danger" onClick={() => { disconnect.setError(null); setAsking(true); }}>Disconnect</Button>
             </>
           )}
         </SettingsRow>
-        {configured && !editing && account?.maskedToken && (
-          <div className="setw-row">
-            <div className="setw-token setw-mono">{account.maskedToken}</div>
-            <Button variant="outline" type="button" className="setw-btn" onClick={onCopy}>{copied ? 'Copied' : 'Copy'}</Button>
-          </div>
-        )}
-        {showForm && (
-          <div className="setw-row">
-            <input
-              type="password"
-              value={token}
-              aria-label="GitHub personal access token"
-              placeholder="github_pat_…"
-              className="setw-input setw-mono"
-              style={{ flex: 1, minWidth: 0 }}
-              onChange={event => setToken(event.target.value)}
-            />
-            <Button
-              type="button"
-              className="setw-btn-primary"
-              disabled={token.trim() === ''}
-              onClick={() => { onSaveToken(token.trim()); setToken(''); setEditing(false); }}
-            >
-              Save
-            </Button>
-            {editing && <Button variant="outline" type="button" className="setw-btn" onClick={() => { setEditing(false); setToken(''); }}>Cancel</Button>}
-          </div>
-        )}
+        {configured && !editing && token && <SaveState>{({ failure }) => <div className="setw-row setw-token-row">
+          <div className="setw-token setw-mono">{token}</div>
+          <SaveButton variant="outline" className="setw-btn" unsaved="Not copied." onClick={() => window.bridge.copyGitHubToken().then(() => say('Token copied'))}>Copy</SaveButton>
+          {failure}
+        </div>}</SaveState>}
+        {(!configured || editing) && <TokenForm onSave={next => change(() => window.bridge.savePat(next)).then(() => setEditing(false))} onCancel={configured ? () => setEditing(false) : undefined} />}
       </SettingsCard>}
 
       <div className="setw-section"><span className="setw-section-title">Refresh</span></div>
@@ -104,6 +86,23 @@ export default function GitHubPage({
         </SettingsRow>
       </SettingsCard>
       <div className="setw-footnote">Discovers PR updates across your repositories and keeps details ready for the selected number of recent PRs per repository. Changed details refresh every 10 minutes; other PRs load when opened. Notifications are checked every minute; recent PR and issue updates every 2 minutes. <a href={settingsRoute('general')}>Manage quiet hours in General</a>.</div>
+
+      {asking && <ConfirmDialog title="Disconnect GitHub?" confirmLabel="Disconnect" destructive pending={disconnect.busy} error={disconnect.error} onCancel={() => setAsking(false)}
+        onConfirm={() => void disconnect.run(async () => { await change(() => window.bridge.deleteGitHubToken()); setAsking(false); })}>
+        Pull requests stop updating until you connect again.
+      </ConfirmDialog>}
     </div>
   );
+}
+
+/** GitHub shows a token only once, so it stays here until GitHub has taken it, and goes as soon as this form does. */
+function TokenForm({ onSave, onCancel }: { onSave: (token: string) => Promise<unknown>; onCancel?: () => void }) {
+  const [token, setToken] = useState('');
+  return <SaveState>{({ failure }) => <form className="setw-row setw-token-row" onSubmit={event => event.preventDefault()}>
+    <input type="password" value={token} aria-label="GitHub personal access token" placeholder="github_pat_…" className="setw-input setw-mono" autoFocus={onCancel !== undefined}
+      onChange={event => setToken(event.target.value)} />
+    <SaveButton type="submit" className="setw-btn-primary" disabled={token.trim() === ''} onClick={() => onSave(token.trim())}>Save</SaveButton>
+    {onCancel && <SaveButton variant="outline" className="setw-btn" onClick={onCancel}>Cancel</SaveButton>}
+    {failure}
+  </form>}</SaveState>;
 }

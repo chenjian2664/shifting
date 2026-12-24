@@ -88,7 +88,7 @@ describe('models page', () => {
     <ModelsPage
       settings={SETTINGS}
       checking={false}
-      error={null}
+      unchecked={null}
       onCheck={vi.fn()}
       onChoose={vi.fn()}
       onInherit={vi.fn()}
@@ -109,12 +109,12 @@ describe('models page', () => {
       ],
     };
     const render = (onSignIn?: (providerId: string) => void) => {
-      const props = { checking: false, error: null as string | null, onCheck: vi.fn(), onSignIn,
+      const props = { checking: false, unchecked: null, onCheck: vi.fn(), onSignIn,
         onChoose: vi.fn(), onInherit: vi.fn(), onAddKey: vi.fn(), onRemoveKey: vi.fn() };
       return renderToStaticMarkup(surface === 'global' ? <ModelsPage {...props} settings={blocked} /> : <WorkspaceAgentsPage {...props}
         workspace={{ id: 'ws-1', name: 'repository', hostingServer: { provider: 'GITHUB', webBaseUrl: 'https://github.com', apiBaseUrl: 'https://api.github.com' }, selectedOwner: 'alice', selectedRepo: 'repository', localRepositoryPath: '/repos/repository' } as WorkspaceDto}
         settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false }, agents: blocked.agents, reviewer: false, signIn: null }}
-        models={blocked} onRead={vi.fn()} onUseGlobal={vi.fn()} />);
+        models={blocked} unread={null} onRead={vi.fn()} onUseGlobal={vi.fn()} />);
     };
     const blockedMarkup = render(vi.fn());
     expect(blockedMarkup.match(/>Check all</g)).toHaveLength(1);
@@ -127,7 +127,7 @@ describe('models page', () => {
   });
 
   it('shows the repository Reviewer switch beside the models it uses', () => {
-    const render = (reviewer: boolean, onSetReviewer?: (on: boolean) => Promise<void>) => renderToStaticMarkup(<WorkspaceAgentsPage checking={false} error={null}
+    const render = (reviewer: boolean, onSetReviewer?: (on: boolean) => Promise<void>) => renderToStaticMarkup(<WorkspaceAgentsPage checking={false} unread={null} unchecked={null}
       onRead={vi.fn()} onCheck={vi.fn()} onChoose={vi.fn()} onUseGlobal={vi.fn()} models={SETTINGS} onSetReviewer={onSetReviewer}
       workspace={{ id: 'ws-1', name: 'repository', hostingServer: { provider: 'GITHUB', webBaseUrl: 'https://github.com', apiBaseUrl: 'https://api.github.com' }, selectedOwner: 'alice', selectedRepo: 'repository', localRepositoryPath: '/repos/repository' } as WorkspaceDto}
       settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false }, agents: SETTINGS.agents, reviewer, signIn: null }} />);
@@ -142,7 +142,7 @@ describe('models page', () => {
 
   it('shows the repository sign-in command with when it last signed in, and Run now once it is saved', () => {
     const render = (signIn: { command: string; hours: number; signedInAt: string | null } | null) => renderToStaticMarkup(<WorkspaceAgentsPage checking={false}
-      error={null} onRead={vi.fn()} onCheck={vi.fn()} onChoose={vi.fn()} onUseGlobal={vi.fn()} models={SETTINGS} onSaveSignIn={vi.fn()} onRunSignIn={vi.fn()}
+      unread={null} unchecked={null} onRead={vi.fn()} onCheck={vi.fn()} onChoose={vi.fn()} onUseGlobal={vi.fn()} models={SETTINGS} onSaveSignIn={vi.fn()} onRunSignIn={vi.fn()}
       workspace={{ id: 'ws-1', name: 'repository', hostingServer: { provider: 'GITHUB', webBaseUrl: 'https://github.com', apiBaseUrl: 'https://api.github.com' }, selectedOwner: 'alice', selectedRepo: 'repository', localRepositoryPath: '/repos/repository' } as WorkspaceDto}
       settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false }, agents: SETTINGS.agents, reviewer: false, signIn }} />);
     const none = render(null);
@@ -163,7 +163,7 @@ describe('models page', () => {
       { ...missing, id: 'antigravity', label: 'Antigravity' },
       { ...missing, id: 'antigravity-account-1', label: 'Work' },
     ] };
-    const html = renderToStaticMarkup(<ModelsPage settings={settings} checking={false} error={null}
+    const html = renderToStaticMarkup(<ModelsPage settings={settings} checking={false} unchecked={null}
       onCheck={vi.fn()} onChoose={vi.fn()} onInherit={vi.fn()} onAddKey={vi.fn()} onRemoveKey={vi.fn()} />);
     expect(html.match(/>Install</g)).toHaveLength(1);
     expect(html).toContain('Not installed · Install agy, then check again');
@@ -172,7 +172,7 @@ describe('models page', () => {
   it('shows the upgrade command for a CLI below the minimum, since Shifting never upgrades it', () => {
     const diagnostic = 'Codex CLI 0.150.0 is below the minimum version 0.159.3. Run npm install --global @openai/codex@0.159.3';
     const outdated = { ...SETTINGS, providers: [{ ...SETTINGS.providers[0], readiness: 'UNSUPPORTED' as const, version: '0.150.0', diagnostic }] };
-    const html = renderToStaticMarkup(<ModelsPage settings={outdated} checking={false} error={null}
+    const html = renderToStaticMarkup(<ModelsPage settings={outdated} checking={false} unchecked={null}
       onCheck={vi.fn()} onChoose={vi.fn()} onInherit={vi.fn()} onAddKey={vi.fn()} onRemoveKey={vi.fn()} />);
     expect(html).toContain('npm install --global @openai/codex@0.159.3');
   });

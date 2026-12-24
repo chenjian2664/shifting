@@ -23,7 +23,7 @@ afterEach(() => { delete (globalThis as { window?: unknown }).window; });
 
 it('leaves out why Codex can’t start while it’s still to download, and keeps other agents’ reasons', () => {
   (globalThis as { window?: unknown }).window = { bridge: {} };
-  const html = renderToStaticMarkup(<AgentSetup checking={false} busy={false} onCheck={() => {}} onChange={() => {}} onError={() => {}} onBusy={() => {}} models={{
+  const html = renderToStaticMarkup(<AgentSetup checking={false} busy={false} onCheck={async () => {}} onChange={() => {}} onError={() => {}} onBusy={() => {}} models={{
     agents: [], apiKeys: [], keyProviders: [], providers: [
       provider('codex', 'Codex', 'CLI_MISSING', 'Codex CLI is not available: Unable to start process: /Parts/Codex.bundle/Contents/Resources/codex/bin/codex'),
       provider('claude', 'Claude Code', 'AUTHENTICATION_REQUIRED', 'Claude sign-in required'),

@@ -14,8 +14,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   AgentModelSettingDto,
-  GitHubAccountDto,
   ModelSettingsDto,
+  WorkspaceCommitsTargetDto,
   WorkspaceDto,
   WorkspaceSettingsDto,
 } from '../types';
@@ -51,6 +51,7 @@ import UsagePage from '../usage/UsagePage';
 import ProfilePage from './ProfilePage';
 import ResourcesPage from '../resources/ResourcesPage';
 import { errorMessage } from '../errorMessage';
+import { useAsyncAction } from '../useAsyncAction';
 import '../css/settings-window.css';
 
 const NO_WORKSPACES: Known<WorkspaceDto[]> = { value: [], error: null, read: async () => {} };
@@ -63,7 +64,6 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
   /** Renaming, unwatching or deleting changes the list the picker shows; it settles once that is read again. */
   onWorkspacesChanged: () => unknown;
 }) {
-  const [error, setError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState<{ laneId: string; providerName: string } | null>(null);
 
   const preferences = useSettingsGroup(() => window.bridge.getAppPreferences(), next => window.bridge.saveAppPreferences(next));
@@ -76,71 +76,49 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
   modelScopeRef.current = modelWorkspaceId;
   const [modelsScope, setModelsScope] = useState<string | undefined>(undefined);
   const [models, setModels] = useState<ModelSettingsDto | null>(null);
+  /** Why the last check of them failed. One the page started by itself says so only where there is nothing to show. */
+  const [unchecked, setUnchecked] = useState<{ why: string; asked: boolean } | null>(null);
   useEffect(() => { if (models !== null) window.dispatchEvent(new Event('shifting:models-changed')); }, [models]);
   const [checking, setChecking] = useState(false);
   const modelRequest = useRef(0);
   const rules = useKept(() => window.bridge.getAgentRules(), section === 'rules');
   const skills = useKept(() => window.bridge.getAgentSkills(), section === 'rules');
-  const [account, setAccount] = useState<GitHubAccountDto | null>(null);
-  const [login, setLogin] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const github = useKept(() => window.bridge.getGitHubAccount(), section === 'github');
   const [wsSettings, setWsSettings] = useState<WorkspaceSettingsDto | null>(null);
+  const [wsUnread, setWsUnread] = useState<string | null>(null);
   const workspaceRequest = useRef(0);
-  /** The reason given when they could not be read, so that their next answer takes that one away and no other. */
-  const wsUnread = useRef<string | null>(null);
-  const [wsBusy, setWsBusy] = useState(false);
   const [unwatching, setUnwatching] = useState(false);
+  const unwatch = useAsyncAction();
   const [deleting, setDeleting] = useState(false);
 
   const workspaceRef = useRef<string | null>(null);
-
-  const report = useCallback((failure: unknown) => {
-    setError(errorMessage(failure));
-  }, []);
-
-  useEffect(() => setError(null), [section]);
 
   useEffect(() => {
     void window.bridge.getAppVersion().then(value => setVersion(value.version)).catch(() => {});
   }, []);
 
-  const loadModels = useCallback((force = false) => {
+  /** `asked` by the user, every provider is checked anew. */
+  const loadModels = useCallback(async (asked = false) => {
     const request = ++modelRequest.current;
+    const newest = () => request === modelRequest.current;
     const receive = (value: ModelSettingsDto) => {
-      if (request !== modelRequest.current) return;
+      if (!newest()) return;
       setModels(value);
       setModelsScope(modelWorkspaceId);
     };
-    setError(null);
     setChecking(true);
-    // Paint saved choices before waiting for CLI startup, authentication, or model discovery.
-    return inOrder(() => window.bridge.getModelSettings(modelWorkspaceId))
-      .then(receive)
-      .catch(failure => { if (request === modelRequest.current) report(failure); })
-      .then(() => window.bridge.refreshModelSettings(force, modelWorkspaceId))
-      .then(receive)
-      .catch(failure => { if (request === modelRequest.current) report(failure); })
-      .finally(() => { if (request === modelRequest.current) setChecking(false); });
-  }, [report, inOrder, modelWorkspaceId]);
+    try {
+      // Paint saved choices before waiting for CLI startup, authentication, or model discovery.
+      await inOrder(() => window.bridge.getModelSettings(modelWorkspaceId)).then(receive, () => {});
+      receive(await window.bridge.refreshModelSettings(asked, modelWorkspaceId));
+      if (newest()) setUnchecked(null);
+    }
+    catch (failure) { if (newest()) setUnchecked({ why: errorMessage(failure), asked }); }
+    finally { if (newest()) setChecking(false); }
+  }, [inOrder, modelWorkspaceId]);
 
   // Stable while the list is, since the Rules page reads each repository's rules again for a new one.
   const ruleWorkspaces = useMemo(() => workspaces.value?.map(each => ({ id: each.id, repo: `${each.selectedOwner}/${each.selectedRepo}` })) ?? null, [workspaces.value]);
-
-  const loadAccount = useCallback(() => window.bridge.getGitHubAccount()
-    .then(value => {
-      setAccount(value);
-      setError(null);
-      if (value.configured) {
-        window.bridge.getUserProfile().then(profile => setLogin(profile.login)).catch(() => setLogin(null));
-      }
-      else setLogin(null);
-    })
-    .catch(report), [report]);
-
-  useEffect(() => {
-    if (section !== 'github') return;
-    void loadAccount();
-  }, [section, loadAccount]);
 
   const workspaceId_ = workspace?.id ?? null;
 
@@ -153,25 +131,23 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
     const id = workspaceRef.current;
     if (id === null) return;
     const request = ++workspaceRequest.current;
-    return window.bridge.getWorkspaceSettings(id)
-      .then(value => {
-        if (workspaceRef.current !== id || request !== workspaceRequest.current) return;
-        setWsSettings(value);
-        setError(now => now === wsUnread.current ? null : now);
-        window.dispatchEvent(new Event('shifting:models-changed'));
-      })
-      .catch(failure => {
-        if (workspaceRef.current !== id || request !== workspaceRequest.current) return;
-        wsUnread.current = errorMessage(failure);
-        report(failure);
-      });
-  }, [report]);
+    const newest = () => workspaceRef.current === id && request === workspaceRequest.current;
+    try {
+      const value = await window.bridge.getWorkspaceSettings(id);
+      if (!newest()) return;
+      setWsSettings(value);
+      setWsUnread(null);
+      window.dispatchEvent(new Event('shifting:models-changed'));
+    }
+    catch (failure) { if (newest()) setWsUnread(errorMessage(failure)); }
+  }, []);
 
   useEffect(() => { workspaceRef.current = workspaceId_; }, [workspaceId_]);
 
   useEffect(() => {
     if (section !== 'models' && section !== 'ws-agents' && section !== 'workflow') return;
     let active = true;
+    setUnchecked(null);
     void loadModels().then(() => { if (active && section === 'ws-agents') void refreshWorkspaceSettings(); });
     return () => { active = false; modelRequest.current += 1; };
   }, [section, loadModels, refreshWorkspaceSettings]);
@@ -181,6 +157,7 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
   useEffect(() => {
     if (section !== 'ws-repository' && section !== 'ws-agents' || workspaceId_ === null) return;
     setWsSettings(null);
+    setWsUnread(null);
     void refreshWorkspaceSettings();
     return () => { workspaceRequest.current += 1; };
   }, [section, refreshWorkspaceSettings, workspaceId_]);
@@ -215,17 +192,20 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
     void refreshWorkspaceSettings();
   };
 
-  const saveWorkspace = async (save: (id: string) => Promise<WorkspaceSettingsDto>): Promise<void> => {
-    if (workspace === null) return;
+  const saveWorkspace = async (save: (id: string, held: WorkspaceSettingsDto) => Promise<WorkspaceSettingsDto>): Promise<void> => {
+    // A page offers it only once they are read.
+    if (workspace === null || wsSettings === null) return;
     const { id } = workspace;
     // A refresh already in flight would bring back what held before.
     const request = ++workspaceRequest.current;
     // One whose answer got lost may have been kept after all.
-    const saved = await save(id).catch(async (failure: unknown) => { await refreshWorkspaceSettings(); throw failure; });
+    const saved = await save(id, wsSettings).catch(async (failure: unknown) => { await refreshWorkspaceSettings(); throw failure; });
     if (workspaceRef.current !== id) return;
     if (request === workspaceRequest.current) setWsSettings(saved);
     else await refreshWorkspaceSettings();
   };
+
+  const saveTarget = (save: (id: string) => Promise<WorkspaceCommitsTargetDto>) => saveWorkspace(async (id, held) => ({ ...held, commitsTarget: await save(id) }));
 
   const applyAccounts = (scope: string | undefined, updated: ModelSettingsDto) => {
     if (modelScopeRef.current !== scope) return false;
@@ -239,7 +219,6 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
 
   const accountActions: CliAccountActions = provider => ({
     onAdd: async (label, login) => {
-      setError(null);
       const scope = modelWorkspaceId;
       const updated = 'email' in login
         ? await window.bridge[`add${provider}Account`](label, login.email, scope)
@@ -250,7 +229,6 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
       }
     },
     onRemove: async laneId => {
-      setError(null);
       const scope = modelWorkspaceId;
       await window.bridge[`remove${provider}Account`](laneId);
       applyAccounts(scope, await window.bridge.getModelSettings(scope));
@@ -263,7 +241,6 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
   });
 
   const addAntigravityAccount = async (label: string) => {
-    setError(null);
     const scope = modelWorkspaceId;
     const updated = await window.bridge.addAntigravityAccount(label, scope);
     if (!applyAccounts(scope, updated)) return;
@@ -272,7 +249,6 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
   };
 
   const removeAntigravityAccount = async (laneId: string) => {
-    setError(null);
     const scope = modelWorkspaceId;
     await window.bridge.removeAntigravityAccount(laneId);
     const updated = await window.bridge.getModelSettings(scope);
@@ -284,13 +260,6 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
     const scope = modelWorkspaceId;
     const updated = await window.bridge.restrictAntigravityAccount(laneId, scope);
     applyAccounts(scope, updated);
-  };
-
-  const copyToken = (copy: Promise<unknown>) => {
-    copy.then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    }).catch(report);
   };
 
   /** A page that shows nothing of its own until its settings are read. */
@@ -327,14 +296,14 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
           {section === 'remote-server' && <RemoteServerPage />}
           {section === 'chat' && <ChatSettings />}
           {section === 'shortcuts' && <ShortcutsPage />}
-          {section === 'models' && page('Models', 'your models', { error, read: () => loadModels(true) }, models !== null && modelsScope === modelWorkspaceId ? (
+          {section === 'models' && page('Models', 'your models', { error: unchecked?.why ?? null, read: () => loadModels(true) }, models !== null && modelsScope === modelWorkspaceId ? (
             <ModelsPage
               settings={models}
               accountActions={accountActions}
               onAddAntigravityAccount={addAntigravityAccount}
               onRemoveAntigravityAccount={removeAntigravityAccount}
               checking={checking}
-              error={error}
+              unchecked={unchecked?.asked === true ? unchecked.why : null}
               onCheck={() => loadModels(true)}
               onSignIn={providerId => setSigningIn({
                 laneId: providerId,
@@ -342,7 +311,7 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
               })}
               onChoose={(type, choice) => saveModels(() => window.bridge.setAgentModel(type, choice.configId, choice.model, choice.effort))}
               onInherit={type => saveModels(() => window.bridge.clearAgentModel(type))}
-              onAddKey={(provider, alias, key) => { setError(null); saveModels(() => window.bridge.addModelApiKey(provider, alias, key)).catch(report); }}
+              onAddKey={(provider, alias, key) => saveModels(() => window.bridge.addModelApiKey(provider, alias, key))}
               onRemoveKey={alias => saveModels(() => window.bridge.removeModelApiKey(alias))}
             />
           ) : null)}
@@ -364,18 +333,7 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
           {section === 'google' && <GoogleSettings />}
           {section === 'slack' && <SlackPage />}
           {section === 'github' && page('GitHub', 'your settings', preferences, preferences.value && (
-            <GitHubPage
-              account={account}
-              login={login}
-              preferences={preferences.value}
-              copied={copied}
-              error={error}
-              onRead={loadAccount}
-              onSaveToken={token => { window.bridge.savePat(token).then(loadAccount).catch(report); }}
-              onDisconnect={() => { window.bridge.deleteGitHubToken().then(loadAccount).catch(report); }}
-              onCopy={() => copyToken(window.bridge.copyGitHubToken())}
-              onPreferences={preferences.change}
-            />
+            <GitHubPage account={github} preferences={preferences.value} onPreferences={preferences.change} />
           ))}
 
           {isWorkspaceSection(section) && workspace === null && (
@@ -390,11 +348,11 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
               key={workspace.id}
               workspace={workspace}
               settings={wsSettings}
-              error={error}
+              unread={wsUnread}
               onRead={refreshWorkspaceSettings}
               onUnlinkUpstream={() => window.bridge.unlinkWorkspaceUpstream(workspace.id).then(() => Promise.all([refreshWorkspaceSettings(), onWorkspacesChanged()]))}
-              onSaveTarget={branch => window.bridge.setWorkspaceCommitsTarget(workspace.id, branch).then(refreshWorkspaceSettings)}
-              onResetTarget={() => window.bridge.clearWorkspaceCommitsTarget(workspace.id).then(refreshWorkspaceSettings)}
+              onSaveTarget={branch => saveTarget(id => window.bridge.setWorkspaceCommitsTarget(id, branch))}
+              onResetTarget={() => saveTarget(id => window.bridge.clearWorkspaceCommitsTarget(id))}
               onRename={name => window.bridge.renameWorkspace(workspace.id, name).then(onWorkspacesChanged)}
             />
           )}
@@ -405,12 +363,13 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
               settings={wsSettings}
               models={modelsScope === modelWorkspaceId ? models : null}
               checking={checking}
-              error={error}
+              unread={wsUnread ?? unchecked?.why ?? null}
+              unchecked={unchecked?.asked === true ? unchecked.why : null}
               onRead={refreshWorkspaceSettings}
               onChoose={(type, choice) => saveWorkspaceModel(id => window.bridge.setWorkspaceAgentModel(id, type, choice.configId, choice.model, choice.effort))}
               onSetReviewer={on => saveWorkspace(id => inOrder(() => window.bridge.setWorkspaceReviewer(id, on)))}
               onSaveSignIn={(command, hours) => saveWorkspace(id => window.bridge.setWorkspaceSignIn(id, command, hours))}
-              onRunSignIn={() => { setError(null); return saveWorkspace(id => window.bridge.runWorkspaceSignIn(id)).catch(report); }}
+              onRunSignIn={() => saveWorkspace(id => window.bridge.runWorkspaceSignIn(id))}
               onUseGlobal={type => saveWorkspaceModel(id => window.bridge.clearWorkspaceAgentModel(id, type))}
               onCheck={() => loadModels(true).then(refreshWorkspaceSettings)}
               onSignIn={providerId => setSigningIn({
@@ -424,27 +383,19 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
             />
           )}
           {section === 'ws-advanced' && workspace !== null && (
-            <WorkspaceAdvancedPage
-              workspace={workspace}
-              busy={wsBusy}
-              error={error}
-              onUnwatch={() => { setError(null); setUnwatching(true); }}
-              onDelete={() => setDeleting(true)}
-            />
+            <WorkspaceAdvancedPage workspace={workspace} onUnwatch={() => { unwatch.setError(null); setUnwatching(true); }} onDelete={() => setDeleting(true)} />
           )}
     </div>}
     {unwatching && workspace !== null && (
         <UnwatchWorkspaceDialog
           workspace={workspace}
-          pending={wsBusy}
-          error={error}
-          onConfirm={() => {
-            setWsBusy(true);
-            window.bridge.removeWorkspace(workspace.id)
-              .then(() => { setUnwatching(false); onWorkspacesChanged(); })
-              .catch(report)
-              .finally(() => setWsBusy(false));
-          }}
+          pending={unwatch.busy}
+          error={unwatch.error}
+          onConfirm={() => void unwatch.run(async () => {
+            await window.bridge.removeWorkspace(workspace.id);
+            setUnwatching(false);
+            onWorkspacesChanged();
+          })}
           onCancel={() => setUnwatching(false)}
         />
     )}

@@ -15,7 +15,7 @@ import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { Bridge, ModelSettingsDto, WorkspaceDto, WorkspaceSettingsDto } from '../../types';
 import { NO_AGENT_CAPABILITIES } from '../../agents/capabilities';
-import { assert, changeInput, settle, element } from '../../fixtures/harness';
+import { assert, button, changeInput, element, press, settle, until } from '../../fixtures/harness';
 import SettingsWindow from '../SettingsWindow';
 import { entryFor, type SettingsSection } from '../routes';
 import { errorMessage } from '../../errorMessage';
@@ -51,9 +51,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await settle();
       assert(view.host.querySelector('[aria-label="Development model"]')?.textContent?.includes('GPT-6 Sol') === true, 'Saved model renders while refresh is pending');
       assert(view.forces.length === 1 && view.forces[0] === false, 'Opening uses an automatic refresh');
+      const check = button('Check all', view.host);
+      assert(check.ariaBusy === 'true' && !check.disabled, 'and the button for one waits, also where nobody pressed it');
       assert(entryFor('ws-agents').label === 'Model overrides', 'Workspace navigation describes overrides');
       assert(view.host.textContent?.includes('Default models') === true, 'Global defaults have a distinct heading');
       view.finish(latest); await settle();
+      assert(check.ariaBusy !== 'true', 'until it is done');
       view.host.querySelector<HTMLButtonElement>('[aria-label="Development model"]')?.click(); await settle();
       assert(document.body.textContent?.includes('GPT-6.1 Sol') === true, 'Newly advertised model becomes selectable');
     },
@@ -369,6 +372,45 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(view.host.textContent?.includes('Codex · Work'), 'Saved gateway appears as an account');
       view.host.querySelector<HTMLButtonElement>('[aria-label="Development model"]')?.click(); await settle();
       assert([...view.host.querySelectorAll('[role="option"]')].some(option => option.textContent?.includes('Codex · Work')), 'Gateway model can be selected');
+    },
+    async 'an API key stays until it was accepted, and one question stands before it goes'(view: View) {
+      const offered = { ...saved, keyProviders: [{ name: 'DeepSeek', models: [] }] };
+      const kept = { ...offered, apiKeys: [{ id: 'key:personal', provider: 'DeepSeek', alias: 'personal', maskedKey: 'sk-…4f2a', createdAt: '2026-10-03T01:00:00Z', models: [], selectedModel: '' }] };
+      await settle(); view.finish(offered); await settle();
+      const dialog = () => view.host.querySelector('dialog');
+      const why = () => dialog()?.querySelector('[role="alert"]')?.textContent;
+      const field = (name: string) => element<HTMLInputElement>(`[aria-label="${name}"]`, view.host);
+      const calls: string[] = [];
+      let answer = Promise.withResolvers<ModelSettingsDto>();
+      window.bridge.addModelApiKey = (...args) => { calls.push(args.join('/')); return answer.promise; };
+      window.bridge.removeModelApiKey = alias => { calls.push(alias); return answer.promise; };
+      press(button('Add API key', view.host)); await settle();
+      changeInput(field('API key label'), 'personal'); changeInput(field('API key'), 'sk-test'); await settle();
+      press(button('Add key', view.host)); await settle();
+      press(button('Add key', view.host)); await settle();
+      assert(calls.join() === 'DeepSeek/personal/sk-test', `A second press adds nothing more: ${calls.join()}`);
+      assert(button('Add key', view.host).getAttribute('aria-busy') === 'true' && button('Cancel', view.host).disabled && field('API key').disabled, 'The pressed button waits, and the rest is off');
+      answer.reject(new Error('DeepSeek refused this key.'));
+      await until(() => why() === 'DeepSeek refused this key.', 'A refused key says why where it was typed');
+      assert(field('API key').value === 'sk-test' && field('API key label').value === 'personal' && document.activeElement === button('Add key', view.host), 'Its words stay, with the keyboard on the button');
+      answer = Promise.withResolvers(); press(button('Add key', view.host)); await settle();
+      assert(why() === undefined, 'Another try takes the old reason away');
+      answer.resolve(kept);
+      await until(() => dialog() === null && view.host.textContent?.includes('sk-…4f2a') === true, 'Accepted, it has its row and the form is gone');
+
+      press(button('Remove', view.host)); await settle();
+      assert(dialog()?.querySelector('h2')?.textContent === 'Remove DeepSeek · personal?' && calls.length === 2, 'Remove asks which key goes, once');
+      press(button('Cancel', view.host)); await settle();
+      assert(dialog() === null && calls.length === 2 && document.activeElement === button('Remove', view.host), 'Cancel keeps it');
+      answer = Promise.withResolvers();
+      window.bridge.getModelSettings = async () => kept;
+      press(button('Remove', view.host)); await settle(); press(button('Remove key', view.host)); await settle();
+      answer.reject(new Error('The database is busy.'));
+      await until(() => why() === 'The database is busy.', 'One that was not removed says why in the question');
+      assert(view.host.textContent?.includes('sk-…4f2a') === true, 'and keeps its row');
+      answer = Promise.withResolvers(); press(button('Remove key', view.host)); await settle(); answer.resolve(offered);
+      await until(() => dialog() === null && view.host.textContent?.includes('sk-…4f2a') === false, 'Another try takes it away');
+      assert(calls.slice(2).join() === 'personal,personal', `Only this key is removed: ${calls.join()}`);
     },
     async 'leaving models ignores a late refresh error'(view: View) {
       await settle(); view.render('browser'); await settle();

@@ -182,7 +182,7 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
         <FeaturePreview feature="development" />
       </>}
       {step === 'GITHUB' && <HostingOnboarding embedded onSaved={onConnected} />}
-      {step === 'AGENT' && <AgentSetup models={models} checking={checking} busy={busy} onBusy={setConnecting} onCheck={() => { void check(); }} onChange={value => {
+      {step === 'AGENT' && <AgentSetup models={models} checking={checking} busy={busy} onBusy={setConnecting} onCheck={() => check()} onChange={value => {
         modelRequest.current += 1; setChecking(false); receiveModels(value);
       }} onError={report} />}
       {step === 'DEFAULTS' && <>

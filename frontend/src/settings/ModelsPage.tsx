@@ -13,10 +13,12 @@
  */
 import { Button, Loading } from '@shifting/ui/slate';
 import { useState } from 'react';
+import { ConfirmDialog } from '../ConfirmDialog';
+import { useAsyncAction } from '../useAsyncAction';
 import { Plus } from 'lucide-react';
 import { ProviderIcon } from '../agents/ProviderIcon';
-import type { AgentModelSettingDto, AgentModelType, ModelSettingsDto } from '../types';
-import ProviderRow, { ProvidersHeading } from './ProviderRow';
+import type { AgentModelSettingDto, AgentModelType, ModelApiKeyDto, ModelSettingsDto } from '../types';
+import ProviderRow, { ProvidersHeading, Unchecked } from './ProviderRow';
 import CliAccountsCard, { type CliAccountActions } from './CliAccountsCard';
 import { isAntigravityAccount, isClaudeAccount, isCodexAccount, isDeepSeekKeyLane, providerStatusLabel } from './model';
 import { AddAction, Dialog, Segmented, SelectPill, SettingsCard, SettingsRow, StatusDot, dotTone, useSetting, type PillOption } from './primitives';
@@ -175,23 +177,25 @@ function AgentModelRow({ agent, subtitle, ...controls }: {
   );
 }
 
-export default function ModelsPage({ settings, checking, error, onCheck, onSignIn, onChoose, onInherit, onAddKey, onRemoveKey, accountActions,
+export default function ModelsPage({ settings, checking, unchecked, onCheck, onSignIn, onChoose, onInherit, onAddKey, onRemoveKey, accountActions,
   onAddAntigravityAccount, onRemoveAntigravityAccount }: {
   settings: ModelSettingsDto;
   checking: boolean;
-  error: string | null;
-  onCheck: () => void;
+  /** Why the check the user asked for failed. */
+  unchecked: string | null;
+  onCheck: () => Promise<void>;
   /** Opens that lane's sign-in terminal; absent where no terminal can be opened. */
   onSignIn?: (providerId: string) => void;
   onChoose: (type: AgentModelType, choice: ModelChoice) => Promise<void>;
   onInherit: (type: AgentModelType) => Promise<void>;
-  onAddKey: (provider: string, alias: string, key: string) => void;
+  onAddKey: (provider: string, alias: string, key: string) => Promise<void>;
   onRemoveKey: (alias: string) => Promise<void>;
   accountActions?: CliAccountActions;
   onAddAntigravityAccount?: (label: string) => Promise<void>;
   onRemoveAntigravityAccount?: (laneId: string) => Promise<void>;
 }) {
   const [addingKey, setAddingKey] = useState(false);
+  const [removingKey, setRemovingKey] = useState<ModelApiKeyDto | null>(null);
   const globalSettings = { ...settings, providers: settings.providers.filter(provider => provider.workspaceId == null) };
   const development = settings.agents.find(agent => agent.type === 'DEVELOPMENT');
   const review = settings.agents.find(agent => agent.type === 'REVIEW');
@@ -201,7 +205,6 @@ export default function ModelsPage({ settings, checking, error, onCheck, onSignI
   return (
     <div className="setw-page">
       <h1>Models</h1>
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
 
       <div className="setw-section"><span className="setw-section-title">Default models</span></div>
       <SettingsCard>
@@ -251,6 +254,7 @@ export default function ModelsPage({ settings, checking, error, onCheck, onSignI
 
       <ProvidersHeading checkedAt={settings.checkedAt} checking={checking} onCheck={onCheck} />
       <SettingsCard footer={<AddAction label="Add API key" onClick={() => setAddingKey(true)} />}>
+        <Unchecked why={unchecked} onCheck={onCheck} />
         {globalSettings.providers.length === 0 && (checking ? <Loading>Checking providers…</Loading> : <SettingsRow title="Providers have not been checked yet" />)}
         {globalSettings.providers.filter(provider => !isDeepSeekKeyLane(provider.id) && !isClaudeAccount(provider.id) && !isCodexAccount(provider.id)
           && !isAntigravityAccount(provider.id)).map(provider => (
@@ -270,7 +274,7 @@ export default function ModelsPage({ settings, checking, error, onCheck, onSignI
               </span>
             }
           >
-            {save => <Button variant="ghost" type="button" className="setw-btn is-quiet" onClick={() => save(() => onRemoveKey(key.alias), 'Not removed.')}>Remove</Button>}
+            <Button variant="ghost" type="button" className="setw-btn is-quiet" onClick={() => setRemovingKey(key)}>Remove</Button>
           </SettingsRow>;
         })}
       </SettingsCard>
@@ -282,26 +286,31 @@ export default function ModelsPage({ settings, checking, error, onCheck, onSignI
       <CliAccountsCard providerName="Antigravity" providers={globalSettings.providers} checking={checking} onCheck={onCheck}
         onSignIn={onSignIn} onAddProfile={onAddAntigravityAccount} onRemove={onRemoveAntigravityAccount} />
 
-      {addingKey && (
-        <AddKeyDialog
-          keyProviders={settings.keyProviders}
-          onCancel={() => setAddingKey(false)}
-          onAdd={(provider, alias, key) => { setAddingKey(false); onAddKey(provider, alias, key); }}
-        />
-      )}
+      {addingKey && <AddKeyDialog keyProviders={settings.keyProviders} onAdd={onAddKey} onClose={() => setAddingKey(false)} />}
+      {removingKey !== null && <RemoveKeyDialog apiKey={removingKey} onRemove={onRemoveKey} onClose={() => setRemovingKey(null)} />}
     </div>
   );
 }
 
-/** Alias plus secret for one provider. The secret never comes back out; only its mask does. */
-function AddKeyDialog({ keyProviders, onAdd, onCancel }: {
+/** Asks before a saved key goes: Shifting never shows it again, so adding it back takes the key itself. */
+export function RemoveKeyDialog({ apiKey: { provider, alias }, onRemove, onClose }: { apiKey: ModelApiKeyDto; onRemove: (alias: string) => Promise<void>; onClose: () => void }) {
+  const { busy, error, run } = useAsyncAction();
+  return <ConfirmDialog title={`Remove ${provider} · ${alias}?`} confirmLabel="Remove key" destructive pending={busy} error={error} onCancel={onClose}
+    onConfirm={() => void run(async () => { await onRemove(alias); onClose(); })}>
+    {provider === 'DeepSeek' ? 'Tasks that use this key can’t start another turn with it. To add it again you need the key itself.' : 'To add it again you need the key itself.'}
+  </ConfirmDialog>;
+}
+
+/** Alias plus secret for one provider. The secret never comes back out; only its mask does. It stays here until the key was accepted. */
+function AddKeyDialog({ keyProviders, onAdd, onClose }: {
   keyProviders: Array<{ name: string; models: string[] }>;
-  onAdd: (provider: string, alias: string, key: string) => void;
-  onCancel: () => void;
+  onAdd: (provider: string, alias: string, key: string) => Promise<void>;
+  onClose: () => void;
 }) {
   const [provider, setProvider] = useState(keyProviders[0]?.name ?? '');
   const [alias, setAlias] = useState('');
   const [secret, setSecret] = useState('');
+  const { busy, error, run } = useAsyncAction();
   const ready = provider !== '' && alias.trim() !== '' && secret.trim() !== '';
 
   return (
@@ -309,18 +318,21 @@ function AddKeyDialog({ keyProviders, onAdd, onCancel }: {
       title="Add API key"
       confirmLabel="Add key"
       confirmDisabled={!ready}
-      onConfirm={() => { if (ready) onAdd(provider, alias.trim(), secret.trim()); }}
-      onCancel={onCancel}
+      pending={busy}
+      error={error}
+      onConfirm={() => void run(async () => { await onAdd(provider, alias.trim(), secret.trim()); onClose(); })}
+      onCancel={onClose}
     >
       <div className="setw-field-label">Provider</div>
       <Segmented label="API key provider" value={provider}
-        options={keyProviders.map(entry => ({ value: entry.name, label: entry.name }))} onChange={setProvider} />
+        options={keyProviders.map(entry => ({ value: entry.name, label: entry.name, disabled: busy }))} onChange={setProvider} />
       <div className="setw-field-label">Label</div>
-      <input value={alias} aria-label="API key label" placeholder="personal" onChange={event => setAlias(event.target.value)} />
+      <input value={alias} disabled={busy} aria-label="API key label" placeholder="personal" onChange={event => setAlias(event.target.value)} />
       <div className="setw-field-label">Key</div>
       <input
         type="password"
         value={secret}
+        disabled={busy}
         aria-label="API key"
         className="setw-mono"
         placeholder="sk-…"

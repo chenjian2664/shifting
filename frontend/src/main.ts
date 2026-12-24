@@ -1899,13 +1899,8 @@ function registerIpc(): void {
     }
   });
   ipcMain.handle('pat:account', async () => {
-    if (!await waitForBackendReady()) return { configured: false, maskedToken: null };
-    try {
-      return await backendJson(`${backendBase()}/api/auth/github/account`);
-    }
-    catch {
-      return { configured: false, maskedToken: null };
-    }
+    await waitForBackendReady();
+    return backendJson(`${backendBase()}/api/auth/github/account`);
   });
   // The token value only ever transits main-process memory on its way to the
   // clipboard; the renderer sees a boolean.

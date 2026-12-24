@@ -24,10 +24,10 @@ import RepoAvatar from '../RepoAvatar';
 import { providerName } from '../pulls/PullRequestWorkspace';
 import { RelatedWorkspaceSettings } from '../workspaces/RelatedWorkspaces';
 import { isAntigravityAccount, isClaudeLane, isCodexAccount, isDeepSeekKeyLane } from './model';
-import ProviderRow, { ProvidersHeading } from './ProviderRow';
+import ProviderRow, { ProvidersHeading, Unchecked } from './ProviderRow';
 import CliAccountsCard, { type CliAccountActions } from './CliAccountsCard';
 import { AgentModelControls, typeLabel, type ModelChoice } from './ModelsPage';
-import { Badge, NameField, SettingsCard, SettingsRow, Toggle } from './primitives';
+import { Badge, NameField, SaveButton, SettingsCard, SettingsRow, Toggle } from './primitives';
 import { Unread } from './Unread';
 
 /** Every workspace page says under its title which workspace it edits, because the picker can point anywhere. */
@@ -40,10 +40,11 @@ function WorkspaceLine({ workspace }: { workspace: WorkspaceDto }) {
   );
 }
 
-export function WorkspaceRepositoryPage({ workspace, settings, error, onRead, onUnlinkUpstream, onSaveTarget, onResetTarget, onRename }: {
+export function WorkspaceRepositoryPage({ workspace, settings, unread, onRead, onUnlinkUpstream, onSaveTarget, onResetTarget, onRename }: {
   workspace: WorkspaceDto;
   settings: WorkspaceSettingsDto | null;
-  error: string | null;
+  /** Why they could not be read. */
+  unread: string | null;
   onRead: () => Promise<void>;
   onUnlinkUpstream: () => Promise<unknown>;
   onSaveTarget: (branch: string) => Promise<void>;
@@ -58,7 +59,6 @@ export function WorkspaceRepositoryPage({ workspace, settings, error, onRead, on
     <div className="setw-page">
       <h1>Repository</h1>
       <WorkspaceLine workspace={workspace} />
-      {error !== null && settings !== null && <div className="setw-error" role="alert">{error}</div>}
 
       <SettingsCard>
         <SettingsRow title="Name">
@@ -72,7 +72,7 @@ export function WorkspaceRepositoryPage({ workspace, settings, error, onRead, on
         {workspace.upstreamRepositoryId !== null && (
           <SettingsRow title="Linked upstream" badge={<Badge>PRs open here</Badge>}
             subtitle={<span className="setw-mono">{workspace.upstreamOwner}/{workspace.upstreamRepo}</span>}>
-            {save => <Button variant="ghost" type="button" className="setw-btn is-quiet" onClick={() => save(onUnlinkUpstream, 'Not unlinked.')}>Unlink</Button>}
+            <SaveButton variant="ghost" className="setw-btn is-quiet" unsaved="Not unlinked." onClick={onUnlinkUpstream}>Unlink</SaveButton>
           </SettingsRow>
         )}
       </SettingsCard>
@@ -81,7 +81,7 @@ export function WorkspaceRepositoryPage({ workspace, settings, error, onRead, on
 
       <div className="setw-section"><span className="setw-section-title">Commits</span></div>
       <SettingsCard>
-        {target === undefined ? <Unread what="the target branch" error={error} read={onRead} line /> : <SettingsRow
+        {target === undefined ? <Unread what="the target branch" error={unread} read={onRead} line /> : <SettingsRow
           title="Default target branch"
           badge={target.overridden ? undefined : <Badge>automatic</Badge>}
           subtitle={target.overridden
@@ -90,28 +90,18 @@ export function WorkspaceRepositoryPage({ workspace, settings, error, onRead, on
         >
           {/* The remote is not editable — it is upstream when one is linked and origin
               otherwise — so it reads as the fixed half of one field rather than a second value. */}
-          {save => <>
-            <span className="setw-branch">
-              <span className="setw-mono">{target.remote}/</span>
-              <input
-                className="setw-mono"
-                aria-label="Default target branch"
-                value={branchValue}
-                onChange={event => setBranch(event.target.value)}
-              />
-            </span>
-            <Button
-              type="button"
-              className="setw-btn-primary"
-              disabled={branchValue.trim() === '' || branchValue === target.branch}
-              onClick={() => save(() => onSaveTarget(branchValue.trim()).then(() => setBranch(now => now === branch ? null : now)))}
-            >
-              Save
-            </Button>
-            {target.overridden && (
-              <button type="button" className="setw-link" onClick={() => save(() => onResetTarget().then(() => setBranch(null)))}>Use automatic</button>
-            )}
-          </>}
+          <span className="setw-branch">
+            <span className="setw-mono">{target.remote}/</span>
+            <input
+              className="setw-mono"
+              aria-label="Default target branch"
+              value={branchValue}
+              onChange={event => setBranch(event.target.value)}
+            />
+          </span>
+          <SaveButton className="setw-btn-primary" tells disabled={branchValue.trim() === '' || branchValue === target.branch}
+            onClick={() => onSaveTarget(branchValue.trim()).then(() => setBranch(now => now === branch ? null : now))}>Save</SaveButton>
+          {target.overridden && <SaveButton variant="link" className="px-1" onClick={() => onResetTarget().then(() => setBranch(null))}>Use automatic</SaveButton>}
         </SettingsRow>}
       </SettingsCard>
     </div>
@@ -119,14 +109,17 @@ export function WorkspaceRepositoryPage({ workspace, settings, error, onRead, on
 }
 
 export function WorkspaceAgentsPage({
-  workspace, settings, models, checking, error, onRead, onChoose, onUseGlobal, onCheck, onSignIn, accountActions,
+  workspace, settings, models, checking, unread, unchecked, onRead, onChoose, onUseGlobal, onCheck, onSignIn, accountActions,
   onAddAntigravityAccount, onRemoveAntigravityAccount, onRestrictAntigravityAccount, onSetReviewer, onSaveSignIn, onRunSignIn,
 }: {
   workspace: WorkspaceDto;
   settings: WorkspaceSettingsDto | null;
   models: ModelSettingsDto | null;
   checking: boolean;
-  error: string | null;
+  /** Why the settings or the models could not be read. */
+  unread: string | null;
+  /** Why the check the user asked for failed. */
+  unchecked: string | null;
   onRead: () => Promise<void>;
   onChoose: (type: AgentModelType, choice: ModelChoice) => Promise<void>;
   onUseGlobal: (type: AgentModelType) => Promise<void>;
@@ -142,16 +135,14 @@ export function WorkspaceAgentsPage({
   onRunSignIn?: () => Promise<void>;
 }) {
   const providers = (models?.providers ?? []).filter(provider => !isClaudeLane(provider.id) && !isCodexAccount(provider.id) && !isAntigravityAccount(provider.id));
-  const unread = settings === null || models === null;
   return (
     <div className="setw-page">
       <h1>Model overrides</h1>
       <WorkspaceLine workspace={workspace} />
-      {error !== null && !unread && <div className="setw-error" role="alert">{error}</div>}
 
       <SettingsCard>
-        {unread
-          ? <Unread what="this workspace’s models" error={error} read={() => Promise.all([onRead(), models === null && onCheck()])} line />
+        {settings === null || models === null
+          ? <Unread what="this workspace’s models" error={unread} read={() => Promise.all([onRead(), models === null && onCheck()])} line />
           : settings.agents.map(agent => (
             <SettingsRow key={agent.type} title={typeLabel(agent.type)}
               subtitle={`${agent.explicit ? 'For this repository' : 'Global default'} · ${agent.label}`}>
@@ -173,6 +164,7 @@ export function WorkspaceAgentsPage({
       </>}
       <ProvidersHeading checkedAt={models?.checkedAt} checking={checking} onCheck={onCheck} />
       {(models !== null || checking) && <SettingsCard>
+        {models !== null && <Unchecked why={unchecked} onCheck={onCheck} />}
         {providers.length === 0 && (checking ? <Loading>Checking providers…</Loading> : <div className="setw-row-empty">No other providers found.</div>)}
         {providers.map(provider => (
           <ProviderRow key={provider.id} provider={provider} checking={checking}
@@ -206,7 +198,6 @@ function SignInRow({ setting, onSave, onRun }: {
 }) {
   const [command, setCommand] = useState<string | null>(null);
   const [hours, setHours] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
   const commandValue = command ?? setting?.command ?? '';
   const hoursValue = hours ?? String(setting?.hours ?? DEFAULT_SIGN_IN_HOURS);
   const parsedHours = Number(hoursValue);
@@ -217,45 +208,34 @@ function SignInRow({ setting, onSave, onRun }: {
     : setting.signedInAt === null ? 'Not signed in yet' : `Last signed in ${clock(new Date(setting.signedInAt))}`;
   return (
     <SettingsRow title="Sign in before work" subtitle={subtitle}>
-      {save => <>
-        <input
-          className="setw-input setw-mono"
-          aria-label="Sign-in command"
-          placeholder="./scripts/login.sh"
-          style={{ width: 220 }}
-          value={commandValue}
-          onChange={event => setCommand(event.target.value)}
-        />
-        <input
-          className="setw-input"
-          type="number"
-          min={1}
-          max={720}
-          aria-label="Sign in again after this many hours"
-          style={{ width: 56 }}
-          value={hoursValue}
-          onChange={event => setHours(event.target.value)}
-        />
-        <span className="setw-row-sub">hours</span>
-        <Button type="button" className="setw-btn-primary" disabled={onSave === undefined || !changed || !validHours}
-          onClick={() => save(() => onSave?.(commandValue.trim(), parsedHours).then(() => { setCommand(now => now === command ? null : now); setHours(now => now === hours ? null : now); }))}>
-          Save
-        </Button>
-        {setting !== null && onRun !== undefined && (
-          <Button variant="ghost" type="button" className="setw-btn is-quiet" disabled={running || changed}
-            onClick={() => { setRunning(true); void onRun().finally(() => setRunning(false)); }}>
-            {running ? 'Signing in…' : 'Run now'}
-          </Button>
-        )}
-      </>}
+      <input
+        className="setw-input setw-mono"
+        aria-label="Sign-in command"
+        placeholder="./scripts/login.sh"
+        style={{ width: 220 }}
+        value={commandValue}
+        onChange={event => setCommand(event.target.value)}
+      />
+      <input
+        className="setw-input"
+        type="number"
+        min={1}
+        max={720}
+        aria-label="Sign in again after this many hours"
+        style={{ width: 56 }}
+        value={hoursValue}
+        onChange={event => setHours(event.target.value)}
+      />
+      <span className="setw-row-sub">hours</span>
+      <SaveButton className="setw-btn-primary" tells disabled={onSave === undefined || !changed || !validHours}
+        onClick={() => onSave?.(commandValue.trim(), parsedHours).then(() => { setCommand(now => now === command ? null : now); setHours(now => now === hours ? null : now); })}>Save</SaveButton>
+      {setting !== null && onRun !== undefined && <SaveButton variant="ghost" className="setw-btn is-quiet" unsaved="Not signed in." busy={changed} onClick={onRun}>Run now</SaveButton>}
     </SettingsRow>
   );
 }
 
-export function WorkspaceAdvancedPage({ workspace, busy, error, onUnwatch, onDelete }: {
+export function WorkspaceAdvancedPage({ workspace, onUnwatch, onDelete }: {
   workspace: WorkspaceDto;
-  busy: boolean;
-  error: string | null;
   onUnwatch: () => void;
   onDelete: () => void;
 }) {
@@ -263,15 +243,12 @@ export function WorkspaceAdvancedPage({ workspace, busy, error, onUnwatch, onDel
     <div className="setw-page">
       <h1>Advanced</h1>
       <WorkspaceLine workspace={workspace} />
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
       <SettingsCard>
         <SettingsRow title="Unwatch workspace" subtitle="Moves it to Retired and keeps local data">
-          <Button variant="outline" type="button" className="setw-btn" disabled={busy} onClick={onUnwatch}>
-            {busy ? 'Unwatching…' : 'Unwatch'}
-          </Button>
+          <Button variant="outline" type="button" className="setw-btn" onClick={onUnwatch}>Unwatch</Button>
         </SettingsRow>
         <SettingsRow title="Delete local data" subtitle={`Keeps everything on ${providerName(workspace.hostingServer)}`}>
-          <Button variant="destructive" type="button" className="setw-btn is-danger" disabled={busy} onClick={onDelete}>Delete…</Button>
+          <Button variant="destructive" type="button" className="setw-btn is-danger" onClick={onDelete}>Delete…</Button>
         </SettingsRow>
       </SettingsCard>
     </div>
