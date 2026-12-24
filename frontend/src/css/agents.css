@@ -1501,7 +1501,7 @@ summary.agt-starting__line { cursor: pointer; }
 }
 
 .agt-act__fold:hover { color: var(--foreground); }
-.agt-act__fold > .chev { order: 1; margin-left: auto; color: inherit; }
+.agt-act__fold > .chev { order: 1; color: inherit; }
 
 .agt-act__body {
   padding-left: var(--space-5);
