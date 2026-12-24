@@ -2048,11 +2048,10 @@ function registerIpc(): void {
     await slackGroup.checkAll();
     return parseSlackCards(await backendJson(slackUrl(event, '/cards')));
   });
-  // A card's thread is read in its workspace's Slack page; the backend keeps a copy for Polish and the rest.
+  // A card's thread is read in its workspace's Slack page; the backend keeps a copy for Polish, a hand-off and the rest.
   ipcMain.handle('slack:thread', async (event, channelId: unknown, threadTs: unknown, team: unknown) => {
     const thread = await slackGroup.thread(slackTeam(team), slackId(channelId), slackTs(threadTs));
-    await backendJson(slackUrl(event, '/group/thread'), jsonInit('POST', { team, channelId: thread.channelId, threadTs: slackTs(threadTs),
-      posts: thread.posts.map(post => ({ ts: post.ts, authorId: post.authorId, authorName: post.authorName, text: post.text })) }));
+    await backendJson(slackUrl(event, '/group/thread'), jsonInit('POST', { team, threadTs: slackTs(threadTs), ...thread }));
     return thread;
   });
   ipcMain.handle('slack:pictures', (_event, shown: unknown) => slackGroup.pictures(slackFaces(shown)));

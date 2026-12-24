@@ -16,7 +16,9 @@ package io.github.shiftinglabs.shifting.app.slack;
 import com.google.common.collect.ImmutableList;
 
 import java.util.List;
+import java.util.Optional;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -27,12 +29,30 @@ import static java.util.Objects.requireNonNull;
  */
 public record SlackThread(String channelId, List<Post> posts)
 {
-    /** One message in its sender's words. */
-    public record Post(String ts, String authorId, String authorName, String text) {}
+    /** One message in its sender's words, and what Slack keeps beside them. */
+    public record Post(String ts, String authorId, String authorName, String text, SlackStructure structure)
+    {
+        /**
+         * A message as the desktop read it.
+         *
+         * @param blocks Slack's own structure of it as JSON
+         */
+        public static Post read(String ts, String authorId, String authorName, String text, Optional<String> blocks)
+        {
+            return new Post(ts, authorId, authorName, text, SlackStructure.read(blocks));
+        }
+    }
 
     public SlackThread
     {
         requireNonNull(channelId, "channelId is null");
         posts = ImmutableList.copyOf(posts);
+    }
+
+    /** The messages on a card, which are those for the user since their own last word. */
+    public static SlackThread of(SlackCards.Card card)
+    {
+        return new SlackThread(card.channelId(), card.posts().stream()
+                .map(post -> Post.read(post.ts(), post.authorId(), post.authorName(), post.text(), post.blocks())).collect(toImmutableList()));
     }
 }

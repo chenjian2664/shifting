@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.slack;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.core.store.SlackMessageStore;
 import org.springframework.stereotype.Service;
@@ -21,16 +22,18 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
-import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
 
 /**
  * The Slack thread a card stands for. The desktop reads it in the Slack group's page when the card comes up and hands a copy here for
- * Polish, Draft a reply and the rest; the copy lasts while the user works on the card.
+ * Polish, Draft a reply, a hand-off and the rest; the copy lasts while the user works on the card.
  */
 @Service
 public class SlackThreads
@@ -58,18 +61,23 @@ public class SlackThreads
         return read(messages.serverId(channelId).orElseThrow(() -> new IllegalArgumentException("This Slack conversation is not on Home")), channelId, threadTs);
     }
 
-    /** The conversation a card's key names: its thread, or a channel's catch-up, which has no thread and is its card's messages on Home. */
+    /**
+     * The conversation a card's key names: its thread with what reached the card since the thread was read, or a channel's catch-up, which has
+     * no thread and is its card's messages on Home.
+     */
     public SlackThread ofCard(String card)
     {
         checkArgument(SlackCards.isKey(card), "That is not a Slack card");
         String[] key = card.split(":");
-        if (!key[2].equals("catchup")) {
-            return read(key[1], key[2]);
+        Optional<SlackThread> onHome = cards.cards().stream().filter(found -> found.key().equals(card)).findFirst().map(SlackThread::of);
+        if (key[2].equals("catchup")) {
+            return onHome.orElseThrow(() -> new IllegalArgumentException("This catch-up is not on Home"));
         }
-        return cards.cards().stream().filter(found -> found.key().equals(card)).findFirst()
-                .map(found -> new SlackThread(found.channelId(), found.posts().stream()
-                        .map(post -> new SlackThread.Post(post.ts(), post.authorId(), post.authorName(), post.text())).collect(toImmutableList())))
-                .orElseThrow(() -> new IllegalArgumentException("This catch-up is not on Home"));
+        SlackThread thread = read(key[1], key[2]);
+        // Slack's ts are all ten digits, a dot and six, so text order is time order.
+        Map<String, SlackThread.Post> posts = new TreeMap<>();
+        Stream.concat(thread.posts().stream(), onHome.stream().flatMap(found -> found.posts().stream())).forEach(post -> posts.put(post.ts(), post));
+        return new SlackThread(thread.channelId(), ImmutableList.copyOf(posts.values()));
     }
 
     /** Keeps a Slack group's thread as the desktop read it from the group's page. */

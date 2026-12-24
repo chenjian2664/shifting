@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
 
 /** What the desktop reads from a Slack group's pages, and the group's settings. */
@@ -74,11 +75,12 @@ public class SlackGroupController
         group.checked(request.team());
     }
 
-    /** A thread the desktop read from the group's page, kept for Polish, replies drafted from an answer, and tickets. */
+    /** A thread the desktop read from the group's page, kept for Polish, hand-offs, replies drafted from an answer, and tickets. */
     @PostMapping("/thread")
     public void thread(@RequestBody ThreadRequest request)
     {
-        threads.given(request.team(), new SlackThread(request.channelId(), request.posts()), request.threadTs());
+        threads.given(request.team(), new SlackThread(request.channelId(), request.posts().stream()
+                .map(post -> SlackThread.Post.read(post.ts(), post.authorId(), post.authorName(), post.text(), post.blocks())).collect(toImmutableList())), request.threadTs());
     }
 
     @GetMapping("/settings")
@@ -120,7 +122,14 @@ public class SlackGroupController
         }
     }
 
-    public record ThreadRequest(String team, String channelId, String threadTs, List<SlackThread.Post> posts)
+    /**
+     * One message of a thread.
+     *
+     * @param blocks Slack's own structure of it as JSON, for a message that has one
+     */
+    public record ThreadPost(String ts, String authorId, String authorName, String text, Optional<String> blocks) {}
+
+    public record ThreadRequest(String team, String channelId, String threadTs, List<ThreadPost> posts)
     {
         public ThreadRequest
         {
