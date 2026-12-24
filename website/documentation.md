@@ -381,9 +381,9 @@ you. **⌘M** opens it.
   number, repository or agent.
 - Issues you opened anywhere on GitHub show when they were updated in the last
   30 days.
-- **Jira** lists your tickets with their own status and pull request. A ticket
-  also needs you when its pull request is merged but its status says otherwise.
-  See [Connect Jira](#jira). If you don't use Jira, choose **Hide this tab**.
+- **Jira** starts with what others changed on your tickets since you last looked,
+  then lists them by status. See [Follow your Jira tickets](#jira-tickets). If you
+  don't use Jira, choose **Hide this tab**.
 
 ### Set up a GitLab workspace
 
@@ -1576,7 +1576,7 @@ like `/browse/DEMO-7` when one connected account matches the site. If the
 account can't read the ticket, Ask uses the page alone.
 
 Under an answer, **Start task for DEMO-7** opens the same start dialog as
-**Start development** in Jira. Clear **Include the question and answer from
+**Start task** on the ticket. Clear **Include the question and answer from
 Ask as notes** to leave out that exchange. The task can still read the ticket.
 
 While a page is in front, **⌘T** opens another page in the same sign-in space.
@@ -2553,24 +2553,49 @@ GitLab activity comes from your watched GitLab projects.
 1. Open **Settings → Integrations → Jira → Add account** with your site, email,
    and API token.
    **My work → Jira** can also start this with **Connect Jira**.
-2. Open **My work → Jira** to see tickets assigned to you across all boards and
-   sprints, in the same groups as the rest of your work. **All boards** opens the
-   site, **Board** and **Sprint** filters, and the button beside it picks whose
-   tickets show. Each site reopens with the ones you last picked. Click **Done**
-   for finished tickets, including those from closed sprints. To open any ticket
-   on the site, type its key or paste its link and press **Enter**.
-   Click a ticket's status to move it. If Jira refuses, the status goes back and
-   the row says why.
-3. To assign a ticket before starting work, choose **Assign workspace** in
-   the ticket's **Shifting** section. The
-   workspace's **Work items → Jira** lists its assigned tickets across boards,
-   sprints, sites, and assignees, under **Open** or **Completed**.
-4. Choose **Start development** to work on a ticket. If it has no workspace,
-   choose one in **Start task**. Canceling the dialog or closing the composer
-   before sending leaves the ticket unassigned. **Refresh tickets** updates
-   the workspace's saved tickets. A failed refresh keeps them visible.
+2. Open **My work → Jira** to follow your tickets.
+3. To give a ticket a workspace before starting work, open its page and choose one
+   beside **Workspace**. The workspace's **Work items → Jira** lists its assigned
+   tickets across boards, sprints, sites, and assignees, under **Open** or
+   **Completed**.
+4. Choose **Start task** to work on a ticket. If it has no workspace, choose one
+   in the dialog. Canceling the dialog or closing the composer before sending
+   leaves the ticket unassigned.
 
-Starting development moves a **To Do** ticket to **In Progress**; stopping the
+<a id="jira-tickets"></a>
+
+### Follow your Jira tickets
+
+**What changed** comes first: who wrote, raised a priority, moved a ticket or
+changed its sprint, points or due date, on which ticket, since you last looked.
+Your own changes are left out. Click a kind, such as **Priority**, to see only
+those, or pick **today** or **in the past 7 days** instead. A blue dot marks what
+is new, and opening the ticket clears it. The double check marks everything as
+seen, with **Undo**. A merged pull request whose ticket still says otherwise shows
+here too, with **Move to Done**. While the tab is open Shifting asks Jira once a
+minute, and new changes wait behind a button so rows don't move while you read.
+
+- **Mine**, **My team** or **Everyone** picks whose tickets show. Your team starts
+  as everyone with a ticket in your active sprints: untick someone, add someone
+  else, or use a team Jira knows.
+- **Active sprints** covers every board at once. Its menu also has each active
+  sprint, the backlog, and a search for any other sprint or board.
+- Open **Done** for finished tickets. To open any ticket on the site, press **/**,
+  type its key or paste its link, and press **Enter**.
+- Change a status, priority or assignee in the row. It shows at once, with **Undo**
+  for a moment. If Jira refuses, the old value comes back and the row says why.
+
+Click a ticket for its details, or open its own page. Every field Jira lets you
+change is there: click its value. A value someone changed since your last look
+is tinted, with the old one beside it. Point at a field's name to pin it to the
+top. An arrow after a value means only Jira's own page can change that field. If
+someone sets the same field while you do, you choose whose value stays.
+
+**Activity** has comments and changes on one line, the newest first, with a line
+where you last stopped reading. Type **@** to mention someone. A comment that could
+not be sent keeps its words, with **Try again** and **Edit**.
+
+Starting a task moves a **To Do** ticket to **In Progress**; stopping the
 start doesn't move it back. If Jira requires fields or a workflow choice, change
 its status first and retry. After the task
 publishes its PR, Shifting posts a link on Jira and says the work is still
@@ -2607,10 +2632,10 @@ With several Jira sites connected, give the ticket’s full link. If you have
 several accounts on the same site, use the ticket’s linked task. That task
 can comment on and move only its original ticket, using its original account.
 
-Choose **Unlink task** beside **View task** to release the ticket for a fresh
-attempt. The old task keeps its conversation, checkout, PR and saved ticket
+On the ticket's page, choose **… → Unlink the task** to release the ticket for a
+fresh attempt. The old task keeps its conversation, checkout, PR and saved ticket
 context. It no longer counts as this ticket’s task, and its future PRs no longer
-post to this ticket. Then choose **Start development** again.
+post to this ticket. Then choose **Start task** again.
 
 **Open in Jira** handles anything Shifting doesn’t.
 
