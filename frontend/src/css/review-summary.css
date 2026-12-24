@@ -189,7 +189,9 @@
 .fc > details > summary { list-style: none; }
 .fc > details > summary::-webkit-details-marker { display: none; }
 .fc__head { display: flex; min-height: 36px; align-items: center; gap: var(--space-2); padding: var(--space-1-5) var(--space-3) 0; cursor: pointer; }
-.fc__pick { flex: none; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+/* It takes the clicks around it too, up to its neighbours, so a near miss doesn't fold the card. */
+.fc__pick { position: relative; flex: none; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.fc__pick::after { content: ''; position: absolute; inset: -7px; }
 .fc__pick:disabled { cursor: default; }
 .fc__head > :is(.sm-ib, .fc__chev):last-of-type { margin-right: calc(-1 * var(--space-1-5)); }
 .fc:not(.can-fold) > details[open] > .fc__head > .sm-ib { margin-right: calc(-1 * var(--space-1-5)); }
