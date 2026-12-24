@@ -17,7 +17,7 @@ import { assert, button, changeInput, runScenarios, until } from '../../fixtures
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
 import { runningReviewFixture } from '../../pulls/agent-review/fixtures/review';
-import { isoDay } from '../../recent/model';
+import { isoDay, shiftDay } from '../../recent/model';
 import type { AgendaDto, AgendaItemDto, AgendaTargetDto, AssistantItemDto, Bridge, CalendarFinishedDto, ReminderDraft, ReminderDto, ReportSpan, WeeklyReportDto } from '../../types';
 import CalendarPage from '../CalendarPage';
 import '../../index.css';
@@ -152,9 +152,7 @@ async function startsFromDay(): Promise<void> {
     assert(onGrid(PULL.title) !== null, 'A pick closed here keeps its place on the grid');
 
     await moveToTab(() => host, 'Day', 'End', 'Month');
-    await until(() => buttons().includes('Open day'), 'Month shows a day to open');
-    button('Open day', host).click();
-    await until(() => button('Day', host).getAttribute('aria-selected') === 'true', 'Open day goes back to the Day view');
+    await until(() => host.querySelector('.cal-tl .slate-tl-current') !== null, 'Month tells its days beside the grid, today among them');
   }
   finally {
     dispose();
@@ -196,6 +194,8 @@ async function summarizesASpan(): Promise<void> {
   try {
     flushSync(() => root.render(<CalendarPage />));
     await until(() => host.querySelector('.cal-summarize') !== null, 'Summarize sits under the day');
+    const [row, last] = ['.cal-summarize', '.cal-summarize > :last-child'].map(part => host.querySelector(part)?.getBoundingClientRect().right ?? 0);
+    assert(last <= row, `Its buttons stay inside the column: ${last} of ${row}`);
     button('This week', host).click();
     await until(() => shows('Shipped retries this week.'), 'This week drafts the week and shows its bullet points');
     assert(button('Week', host).getAttribute('aria-selected') === 'true' && writes.join() === `week:${monday}`, 'The grid moves to this week, and only it is written');
@@ -317,6 +317,63 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
     window.removeEventListener(ZOOM_REFERENCE, onZoom);
     window.bridge = previous;
     window.location.hash = hash;
+  }
+}
+
+/** Month's column runs through its days, today around now; a day picked in the grid opens whole at its stop, and Week draws the same days as its heads. */
+async function tellsTheDaysAsATimeline(): Promise<void> {
+  const today = isoDay(new Date());
+  // Yesterday may be in the month before; the page then shows that month.
+  const past = shiftDay(today, -1);
+  const change = (day: string, kind: CalendarFinishedDto['kind'], number: number, time: string): CalendarFinishedDto => ({ kind, title: `Change ${number}`, subject: `${REPO}#${number}`,
+    repository: REPO, workspaceId: WORKSPACE, author: kind === 'merged' ? 'you' : 'sam', additions: number, deletions: 0, comments: 0, changedLines: null, agent: null, minutes: null, at: `${day}T${time}:00` });
+  // Today's are done by now, whenever this runs.
+  const rows = (day: string) => [change(day, 'merged', 2, day === today ? '00:00' : '15:00'), change(day, 'approved', 3, day === today ? '00:00' : '09:00'),
+    change(day, 'merged', 1, day === today ? '00:00' : '11:00')];
+  const previous = window.bridge;
+  window.bridge = { ...previous, ...composerReads, ...CALENDAR, getWeeklyReportMarks: async () => [],
+    getCalendarDays: async () => ({ today, days: [past, today].map(day => ({ day, old: false, finished: rows(day), events: [], recap: null, commits: 3, commitsIn: { [REPO]: 3 }, tasksStarted: 0 })) }),
+    getMedals: async () => ({ medals: [{ kind: 'contrib', earned: [{ area: `${REPO}:storage`, at: `${past}T12:00:00`, subject: `${REPO}#1`, title: null, target: null }] }],
+      seen: `${today}T00:00:00Z`, stories: {} }) } as Bridge;
+  const { host, root, dispose } = createFixtureRoot();
+  host.style.height = '760px';
+  const list = () => host.querySelector<HTMLElement>('.cal-tl__days');
+  const stop = (day: string) => host.querySelector<HTMLElement>(`.cal-tl [data-day="${day}"]`);
+  const cell = (day: string) => host.querySelector<HTMLButtonElement>(`.cal-mcell__day[aria-label="${weekdayDate(day)}"]`);
+  const times = (day: string) => [...stop(day)?.querySelectorAll('.cal-tl__time') ?? []].map(each => each.textContent).join();
+  try {
+    flushSync(() => root.render(<CalendarPage />));
+    button('Month', host).click();
+    await until(() => stop(today)?.querySelector('.cal-tl__work')?.textContent === 'Change 2', 'Today is told by the biggest change that merged');
+    assert(stop(today)?.querySelector('.cal-side__now') !== null && times(today) === '', 'Today has its line at now, and only what is left under it');
+    cell(past)?.click();
+    await until(() => times(past) === '09:00,11:00,15:00', 'A day picked in the grid opens whole, in time order');
+    assert(stop(past)?.querySelector('.cal-won')?.textContent === 'Contributor storage' && cell(past)?.querySelector('.cal-medal') !== null, 'Its medal stands at its stop and on its square');
+    await until(() => {
+      const [box, line] = [list()?.getBoundingClientRect(), stop(past)?.getBoundingClientRect()];
+      return box !== undefined && line !== undefined && line.top >= box.top - 1 && line.top < box.bottom - 24;
+    }, 'The column scrolls to it');
+    cell(past)?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    await until(() => stop(past)?.classList.contains('is-near') === true, 'Pointing at a day finds it on the line');
+    cell(past)?.click();
+    await until(() => times(past) === '', 'Picked again, it closes');
+    cell(past)?.click();
+    await until(() => times(past) !== '', 'It opens again');
+    button('Week', host).click();
+    await until(() => host.querySelector('.cal-week__day.is-selected .cal-week__lead')?.textContent === 'Change 2', 'Week heads the picked day with the same change');
+    const [nodes, ends] = ['.cal-node', ':last-child'].map(part => [...host.querySelectorAll(`.cal-week__stop > ${part}`)].map(each => each.getBoundingClientRect()));
+    const gaps = ends.slice(0, 6).map((end, at) => nodes[at + 1].left - end.right);
+    assert(gaps.every(gap => gap >= 0 && gap <= 8), `One line runs from day to day: ${gaps.map(Math.round).join()}`);
+    button('Month', host).click();
+    await until(() => cell(past) !== null, 'Month comes back');
+    cell(past)?.click();
+    await until(() => host.querySelector('.cal-tl .cal-side__open') !== null, 'An opened day offers its Day');
+    host.querySelector<HTMLButtonElement>('.cal-tl .cal-side__open')?.click();
+    await until(() => button('Day', host).getAttribute('aria-selected') === 'true', 'Open day goes to the Day view');
+  }
+  finally {
+    dispose();
+    window.bridge = previous;
   }
 }
 
@@ -452,6 +509,6 @@ async function writesAndAnswersAReminder(): Promise<void> {
 
 export function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([['opens on today and starts and marks its picks', startsFromDay], ['summarizes a week and a month, and opens a week from Home', summarizesASpan],
-    ['asks the Assistant from the right column', asksTheAssistantInTheRightColumn],
+    ['asks the Assistant from the right column', asksTheAssistantInTheRightColumn], ['tells the month and the week as a timeline', tellsTheDaysAsATimeline],
     ['writes a reminder, opens it, and marks it done', writesAndAnswersAReminder]]);
 }

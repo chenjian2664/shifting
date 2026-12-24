@@ -12,13 +12,14 @@
  * limitations under the License.
  */
 
-import { GitCommitHorizontal, GitMerge } from 'lucide-react';
 import { useEffect, useRef, type RefObject } from 'react';
 import { shiftDay } from '../recent/model';
-import type { CalendarMeetingDto } from '../types';
+import type { CalendarDayDto, CalendarMeetingDto } from '../types';
 import { HOUR, coversDay } from './day';
 import { DayColumn, DayPanel, Hours, PickPopover, Problems, UntimedChips, tint, usePickPopover, type DayViewProps } from './DayView';
-import { WEEKDAY_SHORT, daysAfter, viewTitle } from './model';
+import { MedalMarks } from './DayMedals';
+import { KINDS, WEEKDAY_SHORT, daysAfter, shade, viewTitle, weekdayDate } from './model';
+import { leadOf, stopCounts, type DayMedal } from './timeline';
 
 export type WeekViewProps = DayViewProps & {
   /** The week's Monday. */
@@ -27,13 +28,14 @@ export type WeekViewProps = DayViewProps & {
   onOpenDay: (day: string) => void;
 };
 
-/** Seven days on one time grid, each headed by what it merged and committed, with the picked day beside them. */
+/** Seven days on one time grid under a line that runs from day to day through what each finished, with the picked day beside them. */
 export function WeekView(props: WeekViewProps) {
   return <>
     <main className="cal-main"><WeekGrid {...props} />{props.sheet}</main>
     {!props.folded && (
       <div className="cal-col">
-        {props.side ?? <DayPanel day={props.day} data={props.data} now={props.now} meetings={props.meetings} onOpenDay={() => props.onOpenDay(props.day)} />}{props.foot}
+        {props.side ?? <DayPanel day={props.day} data={props.data} now={props.now} meetings={props.meetings} medals={props.medals.get(props.day)}
+          onOpenDay={() => props.onOpenDay(props.day)} />}{props.foot}
       </div>
     )}
   </>;
@@ -54,7 +56,7 @@ function allDayRows(meetings: CalendarMeetingDto[], days: string[]): { meeting: 
 }
 
 function WeekGrid({ from, day: selected, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, gridRef, popover, onMark,
-  onStart, onSelect }: WeekViewProps) {
+  onStart, medals, onSelect }: WeekViewProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pick = usePickPopover(gridRef, from);
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 8 * HOUR - 8; }, [from]);
@@ -68,22 +70,9 @@ function WeekGrid({ from, day: selected, data, now, meetings, problems, showWork
       <div className="cal-week__head">
         <span />
         {days.map((day, index) => {
-          const read = daysAfter(day, data.today) <= 0 && showWork ? data.days.get(day) : undefined;
-          const merged = read?.finished.filter(row => row.kind === 'merged').length ?? 0;
-          const commits = read?.commits ?? 0;
-          return (
-            <button key={day} type="button" className={`cal-week__day${day === selected ? ' is-selected' : ''}`} aria-pressed={day === selected}
-              title={merged + commits > 0 ? `${merged} merged, ${commits} commits` : undefined} onClick={() => onSelect(day)}>
-              <span className="cal-week__date">
-                <span className="cal-muted cal-small">{WEEKDAY_SHORT[index]}</span>
-                <span className={`cal-week__number${day === data.today ? ' is-today' : ''}`}>{Number(day.slice(8))}</span>
-              </span>
-              <span className="cal-week__counts">
-                {merged > 0 && <span className="cal-ink is-purple"><GitMerge size={12} aria-hidden="true" />{merged}</span>}
-                {commits > 0 && <span><GitCommitHorizontal size={12} aria-hidden="true" />{commits}</span>}
-              </span>
-            </button>
-          );
+          const past = showWork && daysAfter(day, data.today) <= 0;
+          return <WeekStop key={day} day={day} name={WEEKDAY_SHORT[index]} today={data.today} read={past ? data.days.get(day) : undefined} viewer={data.viewer}
+            medals={past ? medals.get(day) : undefined} selected={day === selected} onSelect={onSelect} />;
         })}
       </div>
       <div className="cal-week__allday">
@@ -92,7 +81,7 @@ function WeekGrid({ from, day: selected, data, now, meetings, problems, showWork
           {allDay.map(({ meeting, first, last, row }) => (
             <button key={`${meeting.calendarKey}|${meeting.id}`} type="button" className={`cal-allday${openMeeting === meeting.id ? ' is-on' : ''}`} title={meeting.title}
               style={{ ...tint(meeting.color), gridColumn: `${first + 1} / ${last + 2}`, gridRow: row + 1 }} onClick={click => onPickMeeting(meeting, click)}>
-              {meeting.title || '(no title)'}
+              <span className="cal-cut">{meeting.title || '(no title)'}</span>
             </button>
           ))}
           {days.map((day, index) => (
@@ -111,5 +100,37 @@ function WeekGrid({ from, day: selected, data, now, meetings, problems, showWork
       <PickPopover pick={pick.pick} data={data} onClose={pick.close} onMark={onMark} onStart={onStart} />
       {popover}
     </section>
+  );
+}
+
+const COUNTS = ['merged', 'opened', 'reviewed'] as const;
+
+/** A day's head as a stop on the week's line: its counts and the change it is told by; picking it shows the day beside the grid. */
+function WeekStop({ day, name, today, read, viewer, medals, selected, onSelect }: {
+  day: string; name: string; today: string; read: CalendarDayDto | undefined; viewer: string | null; medals: DayMedal[] | undefined; selected: boolean; onSelect: (day: string) => void;
+}) {
+  const finished = read?.finished ?? [];
+  const counts = stopCounts(finished);
+  const lead = leadOf(finished, viewer);
+  const said = [...COUNTS.filter(kind => counts[kind] > 0).map(kind => `${counts[kind]} ${kind}`), (read?.commits ?? 0) > 0 && `${read?.commits} commits`].filter(Boolean);
+  return (
+    <button type="button" className={`cal-week__day${selected ? ' is-selected' : ''}${daysAfter(day, today) >= 0 ? ' is-coming' : ''}`} aria-pressed={selected}
+      aria-label={[weekdayDate(day), ...said].join(', ')} title={[lead?.title, ...said].filter(Boolean).join(' · ') || undefined} onClick={() => onSelect(day)}>
+      <span className="cal-week__stop">
+        <span className={`cal-node ${day === today ? 'is-today' : `is-h${shade(finished.length)}`}`}>{Number(day.slice(8))}</span>
+        <span className="cal-week__name">{name[0]}<span className="cal-week__rest">{name.slice(1)}</span></span>
+        <span className="cal-week__line" />
+        <MedalMarks medals={medals} />
+      </span>
+      {lead !== null && <>
+        <span className="cal-week__counts">
+          {COUNTS.filter(kind => counts[kind] > 0).map(kind => {
+            const { icon: Icon, tone } = KINDS[kind];
+            return <span key={kind} className={`is-${kind}`}><Icon size={12} className={`cal-ink is-${tone}`} aria-hidden="true" />{counts[kind]}</span>;
+          })}
+        </span>
+        <span className="cal-week__lead">{lead.title}</span>
+      </>}
+    </button>
   );
 }

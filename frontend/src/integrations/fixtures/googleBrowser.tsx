@@ -405,7 +405,7 @@ export async function run() {
     },
     async 'draws a busy week with overlaps, a week-long all-day event and an invite'() {
       await mountCalendar();
-      assert(document.querySelectorAll('.cal-week__day').length === 7 && document.querySelector('.cal-week__day .cal-muted')?.textContent === 'Mon', 'The week runs Monday to Sunday');
+      assert(document.querySelectorAll('.cal-week__day').length === 7 && document.querySelector('.cal-week__day .cal-week__name')?.textContent === 'Mon', 'The week runs Monday to Sunday');
       const week = eventButton('Release week');
       assert(week.style.gridColumn === '1 / 6', `An all-day event spans its days: ${week.style.gridColumn}`);
       const overlap = ['Release go/no-go', 'Release sync', 'Customer call'].map(title => eventButton(title).style.width);

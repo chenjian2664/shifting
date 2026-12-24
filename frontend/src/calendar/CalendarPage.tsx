@@ -23,6 +23,7 @@ import { errorMessage } from '../errorMessage';
 import { googleHost, type AskAboutGoogle } from '../integrations/google';
 import { useHandled } from '../home/useHandled';
 import { useAssistant } from '../assistant/useAssistant';
+import { useMedals } from '../assistant/useMedals';
 import { useTodayAgenda, type PickMark } from '../home/useTodayAgenda';
 import { isoDay } from '../recent/model';
 import { moveTab } from '../tabNavigation';
@@ -38,6 +39,7 @@ import { AssistantColumn, CalendarComposer } from './AssistantColumn';
 import { setCalendarScreen, setEventEditor } from './offers';
 import Sources from './Sources';
 import { SummarizeChips, SummaryPanel } from './Summary';
+import { medalDays } from './timeline';
 import { WeekView } from './WeekView';
 import '../css/calendar.css';
 import '../css/top-bar.css';
@@ -223,6 +225,8 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // Home's Report opens the page at its week with its Summary, and a reminder's alert at its day; otherwise the page opens on today.
   const [view, setView] = useState<CalendarView>(() => calendarAsk()?.report === true ? calendarAsk()?.span ?? 'week' : 'day');
   const [cursor, setCursor] = useState(() => calendarAsk()?.day ?? isoDay(new Date()));
+  // The day the month's timeline shows whole: the one picked last, until it is picked again or the page moves on.
+  const [opened, setOpened] = useState<string | null>(null);
   const [column, setColumn] = useState<Column>(() => calendarAsk()?.report === true ? 'summary' : 'day');
   const summary = column === 'summary';
   // The summary is mounted inside each grid, so switching spans replaces its focused tab.
@@ -262,6 +266,8 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const { agenda, mark, start } = useTodayAgenda();
   const handled = useHandled();
   const viewer = useViewer();
+  const { medals } = useMedals();
+  const earned = useMemo(() => medalDays(medals), [medals]);
   const now = useNow();
   const grid = useRef<HTMLElement>(null);
   const today = range?.today ?? isoDay(now);
@@ -308,7 +314,12 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     if (value !== null) setClosedHere(current => new Set(current).add(ref));
     mark(ref, value);
   };
+  const pickDay = (day: string) => {
+    setOpened(day === cursor && opened === day ? null : day);
+    setCursor(day);
+  };
   const move = (next: { view?: CalendarView; cursor?: string }) => {
+    setOpened(null);
     if (next.view !== undefined) setView(next.view);
     if (next.cursor !== undefined) setCursor(next.cursor);
     setSheet(false);
@@ -411,7 +422,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const gridProps: DayViewProps | null = data === null ? null : {
     day: cursor, data, now, meetings: meetings.meetings, problems: meetings.problems, showWork: sources.sources?.work ?? true, openMeeting: layer.open?.event.id ?? null,
     onPickMeeting: pickMeeting, gridRef: grid, onMark: markPick, onStart: start, reminders: shownReminders, openReminder: openReminder === null ? null : reminderKey(openReminder),
-    onPickReminder: (reminder, click) => reminderPop.open(reminderKey(reminder), click),
+    onPickReminder: (reminder, click) => reminderPop.open(reminderKey(reminder), click), medals: earned,
     popover: <>
       {layer.popover}
       {openReminder !== null && reminderPop.pick !== null && (
@@ -468,7 +479,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
         <Button variant="outline" size="sm" type="button" onClick={refresh}>Retry</Button>
       </div>}
       <div className="cal-body" id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${view}`}>
-        <Sources cursor={cursor} today={today} days={data?.days ?? null} sources={sources.sources} onShow={sources.show} onPick={setCursor}
+        <Sources cursor={cursor} today={today} days={data?.days ?? null} sources={sources.sources} onShow={sources.show} onPick={pickDay}
           onMonth={steps => move({ cursor: stepCursor('month', cursor, steps) })} />
         {gridProps === null ? <main className="cal-main">
           {error === null && <div className="cal-loading" role="status">Loading calendar…</div>}
@@ -478,7 +489,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
           <WeekView {...gridProps} from={from} onSelect={setCursor} onOpenDay={openDay} />
         ) : (
           // The picked day becomes the one Day and Week open on.
-          <MonthView {...gridProps} onSelect={setCursor} onOpenDay={openDay} />
+          <MonthView {...gridProps} opened={opened} onSelect={pickDay} onOpenDay={openDay} />
         )}
       </div>
       {layer.dialog}

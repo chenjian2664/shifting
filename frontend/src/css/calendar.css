@@ -61,7 +61,8 @@
 .cal-seg__item[aria-selected="true"] { background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--border); color: var(--foreground); }
 .cal-top .cal-seg__item { height: var(--control-height); }
 .cal-top .cal-seg__item > svg { display: none; }
-.cal-page :is(.cal-seg__item, .cal-step, .cal-source, .cal-mini__day, .cal-row, .cal-chip, .cal-fold__head, .cal-history__row):focus-visible {
+.cal-page :is(.cal-seg__item, .cal-step, .cal-source, .cal-mini__day, .cal-row, .cal-chip, .cal-fold__head, .cal-history__row, .cal-week__day, .cal-mcell__day, .cal-tl__head, .cal-tl__work,
+  .cal-tl__row, .cal-tl__more):focus-visible {
   outline: 2px solid var(--ring); outline-offset: 1px;
 }
 .cal-steps { display: flex; align-items: center; gap: var(--space-0-5); }
@@ -370,20 +371,43 @@ button.cal-plan__title:hover { text-decoration: underline; }
 .cal-recap__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); }
 .cal-area-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 var(--space-2); border: 1px solid var(--cal-border); border-radius: var(--radius-full); font: var(--code-font-size) var(--font-mono); }
 
-/* Week: seven days on the same hours, each headed by what it merged and committed. */
+/* A day as a stop on a timeline: its number on the shade the small month gives it, so the eye finds the same day in both. */
+.cal-node { display: grid; width: 24px; height: 24px; flex: none; place-items: center; border-radius: var(--radius-full); background: var(--muted); color: var(--foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); line-height: 1;
+  font-variant-numeric: tabular-nums; }
+.cal-node.is-h1 { background: var(--cal-h1); color: var(--cal-hf1); }
+.cal-node.is-h2 { background: var(--cal-h2); color: var(--cal-hf2); }
+.cal-node.is-h3 { background: var(--cal-h3); color: var(--cal-hf3); }
+.cal-node.is-h4 { background: var(--cal-h4); color: var(--cal-hf4); }
+.cal-page :is(.cal-node.is-today, .slate-tl-current .cal-node) { background: var(--primary); color: var(--primary-foreground); }
+/* A medal stands on the day it was earned; two overlap. */
+.cal-medal { display: inline-flex; flex: none; margin: -2px 0; }
+.cal-medal + .cal-medal { margin-left: -9px; }
+.cal-won { display: flex; min-width: 0; min-height: 28px; align-items: center; gap: var(--space-1-5); margin-left: -1px; }
+
+/* Week: seven days on the same hours. Their heads are one timeline, a line from day to day, dashed from today on. */
+.cal-week { container: calweek / inline-size; }
 .cal-week__head { flex: none; display: grid; grid-template-columns: 56px repeat(7, minmax(0, 1fr)); padding-right: var(--space-4); border-bottom: 1px solid var(--cal-border); }
-.cal-week__day { display: flex; flex-direction: column; align-items: center; gap: var(--space-0-5); min-width: 0; padding: var(--space-2) 0 var(--space-1-5); border: 0; border-radius: var(--radius-md);
-  background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.cal-week__day { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); padding: var(--space-2) 0 var(--space-2) 5px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .cal-week__day:hover { background: color-mix(in oklab, var(--cal-hover) 70%, transparent); }
-.cal-week__day.is-selected { background: var(--cal-hover); }
-.cal-week__date { display: flex; align-items: center; gap: var(--space-1-5); }
-.cal-week__number { display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 var(--space-1); box-sizing: border-box; border-radius: var(--radius-full); font-weight: 500; }
-.cal-week__number.is-today { background: var(--primary); color: var(--primary-foreground); }
-.cal-week__counts { display: flex; align-items: center; gap: var(--space-2); height: 16px; font-size: var(--font-size-sm); line-height: 16px; color: var(--cal-text2); font-variant-numeric: tabular-nums; }
-.cal-week__counts > span { display: inline-flex; align-items: center; gap: var(--space-0-5); }
+.cal-week__day.is-selected { border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--cal-hover); }
+.cal-week__stop { display: flex; height: 24px; align-items: center; gap: 5px; }
+.cal-week__name { color: var(--cal-text2); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
+.cal-week__line { height: 0; min-width: 0; flex: 1; border-top: 1px solid color-mix(in oklab, var(--muted-foreground) 50%, transparent); }
+.cal-week__day.is-coming .cal-week__line { border-top-style: dashed; }
+.cal-week__day:last-child .cal-week__line { visibility: hidden; }
+.cal-week__stop > .cal-medal:last-child { margin-right: 2px; }
+/* A count that has no room steps down out of sight; the day's name and tip still say it. */
+.cal-week__counts { display: flex; max-height: 16px; flex-wrap: wrap; gap: 0 3px; padding-left: 2px; overflow: hidden; color: var(--cal-text2); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; }
+.cal-week__counts > span { display: inline-flex; min-width: 27px; align-items: center; gap: 3px; }
+.cal-week__lead { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; padding: 0 var(--space-1) 0 2px; font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }
+/* Narrow days keep one medal, then the weekday's first letter and two counts, then the line and the counts alone. */
+@container calweek (max-width: 840px) { .cal-week__stop .cal-medal + .cal-medal { display: none; } }
+@container calweek (max-width: 718px) { .cal-week__rest, .cal-week__counts > .is-opened { display: none; } }
+@container calweek (max-width: 610px) { .cal-week__stop .cal-medal { display: none; } }
+@container calweek (max-width: 560px) { .cal-week__day { padding-left: 3px; } .cal-week__lead { display: none; } .cal-week__counts { padding: 0; } .cal-week__counts > span { min-width: 0; gap: 2px; } }
 .cal-week__allday { flex: none; display: flex; align-items: center; min-height: 34px; padding: var(--space-1) var(--space-4) var(--space-1) 0; box-sizing: border-box; border-bottom: 1px solid var(--cal-border); }
 .cal-week__chips { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: 24px; gap: var(--space-0-5) 0; }
-.cal-week__chips .cal-allday { margin: 0 var(--space-0-5); }
+.cal-week__chips .cal-allday { margin: 0 var(--space-0-5); padding: 0 var(--space-1-5); }
 .cal-week__cols { flex: 1; min-width: 0; display: flex; }
 .cal-week__cols > .cal-day__plane { flex: 1; min-width: 0; }
 .cal-day__plane.is-weekend { background: color-mix(in oklab, var(--muted) 45%, transparent); }
@@ -396,21 +420,26 @@ button.cal-plan__title:hover { text-decoration: underline; }
 .cal-side__open { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; padding: 0; border: 0; background: transparent; color: var(--cal-text2); font: var(--control-font); cursor: pointer; }
 .cal-side__open:hover { color: var(--foreground); }
 
-/* Month: each day shaded by what it finished, with its first things; the month's counts and the picked day beside it. */
+/* Month: each day shaded by what it finished, with its medals and first things; its days as a timeline beside it. */
+.cal-month { container: calmonth / inline-size; }
 .cal-month__weekdays { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); padding: var(--space-2) var(--space-3) var(--space-1); font-size: var(--font-size-sm); line-height: 16px;
   color: var(--cal-text2); }
 .cal-month__weekdays span { padding-left: var(--space-1-5); }
 .cal-month__cells { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(var(--weeks), minmax(0, 1fr)); gap: var(--space-1);
   padding: 0 var(--space-3) var(--space-3); }
-.cal-mcell { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-1) var(--space-1-5) var(--space-1-5); overflow: hidden; box-sizing: border-box;
+.cal-mcell { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-1) var(--space-1-5) var(--space-1-5); overflow: hidden; box-sizing: border-box;
   border: 1px solid var(--cal-border); border-radius: var(--radius-md); background: var(--cal-bg); }
 .cal-mcell.is-h1 { background: color-mix(in oklab, var(--success) 6%, var(--cal-bg)); }
 .cal-mcell.is-h2 { background: color-mix(in oklab, var(--success) 12%, var(--cal-bg)); }
 .cal-mcell.is-h3 { background: color-mix(in oklab, var(--success) 18%, var(--cal-bg)); }
 .cal-mcell.is-h4 { background: color-mix(in oklab, var(--success) 26%, var(--cal-bg)); }
 .cal-mcell.is-outside { opacity: 0.5; }
+.cal-mcell.is-near { box-shadow: inset 0 0 0 1px var(--muted-foreground); }
 .cal-mcell.is-picked { box-shadow: inset 0 0 0 1.5px var(--foreground); }
 .cal-mcell__day { flex: none; display: flex; align-items: center; gap: var(--space-1); height: 22px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+/* A click anywhere on a day picks it; its chips and medals keep their own. */
+.cal-mcell__day::after { position: absolute; inset: 0; content: ''; }
+.cal-mcell :is(.cal-medal, .cal-mchip, .cal-mcell__more) { position: relative; z-index: 1; }
 .cal-mcell__number { display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 var(--space-1); box-sizing: border-box; border-radius: var(--radius-full); font-size: var(--font-size-sm); font-weight: 500; }
 .cal-mcell__number.is-today { background: var(--primary); color: var(--primary-foreground); }
 .cal-mcell__merged { display: inline-flex; align-items: center; gap: var(--space-0-5); margin-left: auto; font-size: var(--font-size-sm); color: var(--merged-text); font-variant-numeric: tabular-nums; }
@@ -422,16 +451,56 @@ button.cal-plan__title:hover { text-decoration: underline; }
 .cal-mchip.is-done { opacity: 0.6; text-decoration: line-through; }
 .cal-mcell__more { align-self: flex-start; padding: 0 var(--space-1); border: 0; background: transparent; color: var(--cal-text2); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
 .cal-mcell__more:hover { color: var(--foreground); }
-.cal-side__head.is-day { align-items: center; padding: 0 var(--space-1) var(--space-1); }
-.cal-side__head.is-day h3 { font-weight: 500; }
 .cal-side__now { display: flex; align-items: center; gap: var(--space-1-5); height: 16px; padding: 0 var(--space-1); font: var(--code-font-size) var(--font-mono); color: var(--destructive); }
 .cal-side__now::after { content: ''; flex: 1; border-top: 2px solid var(--destructive); }
-.cal-peekrow { display: flex; align-items: center; gap: var(--space-2-5); width: 100%; height: 32px; padding: 0 var(--space-1); box-sizing: border-box; border: 0; border-radius: var(--radius-md);
-  background: transparent; color: inherit; font: inherit; text-align: left; }
-button.cal-peekrow { cursor: pointer; }
-button.cal-peekrow:hover { background: color-mix(in oklab, var(--cal-hover) 70%, transparent); }
-.cal-peekrow__time { width: 52px; flex: none; font: var(--code-font-size) var(--font-mono); color: var(--cal-text2); white-space: nowrap; }
-.cal-peekrow__time.is-when { width: 76px; font-family: var(--font-sans); }
+/* In a small month a day keeps one medal, and its merged count steps aside for it. */
+@container calmonth (max-width: 860px) { .cal-mcell .cal-medal + .cal-medal { display: none; } }
+@container calmonth (max-width: 680px) { .cal-mcell__day > .cal-medal ~ .cal-mcell__merged { display: none; } }
+@container calmonth (max-width: 500px) { .cal-mcell .cal-medal { display: none; } }
+
+/* The month's days as a timeline: its head stays, the days scroll under it. Slate's line, with each day's number as its node. */
+.cal-tl { gap: var(--space-3); padding-bottom: 0; overflow: hidden; }
+.cal-tl__days { flex: 1; min-height: 0; margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-4)) 0; padding: var(--space-3) var(--space-4) var(--space-4); overflow-y: auto; scrollbar-width: none; }
+.cal-tl .slate-tl-item { grid-template-columns: 24px minmax(0, 1fr); column-gap: var(--space-2); padding-bottom: var(--space-2-5); }
+.cal-tl .slate-tl-item:last-child { padding-bottom: 0; }
+.cal-tl .slate-tl-item::before { top: 27px; bottom: 3px; left: 11.5px; }
+.cal-tl .slate-tl-item.is-coming::before { width: 0; border-left: 1px dashed color-mix(in oklab, var(--muted-foreground) 50%, transparent); background: none; }
+.cal-tl .slate-tl-group { padding: 0 0 var(--space-2) 36px; }
+.cal-tl .slate-tl-group::before { top: 0; bottom: 3px; left: 11.5px; }
+.cal-tl .slate-tl-group:first-child::before { display: none; }
+.cal-tl .slate-tl-node { height: 24px; }
+.cal-tl .slate-tl-text { display: flex; color: inherit; }
+.cal-tl .slate-tl-action { flex: 1; min-width: 0; }
+.cal-tl .slate-tl-detail { display: flex; flex-direction: column; margin: 0; }
+.cal-tl .slate-tl-detail:empty { display: none; }
+.cal-tl .is-coming .cal-node { background: none; box-shadow: inset 0 0 0 1px var(--cal-border); color: var(--cal-text2); }
+.cal-tl .is-picked:not(.slate-tl-current) .cal-node { box-shadow: 0 0 0 2px var(--sidebar), 0 0 0 3.5px var(--foreground); }
+.cal-tl__head { display: grid; width: 100%; height: 24px; grid-template-columns: minmax(0, 1fr) repeat(3, 38px); align-items: center; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit;
+  text-align: left; cursor: pointer; }
+:is(.cal-tl__head:hover, .is-near .cal-tl__head) { background: var(--fill); }
+.is-coming .cal-tl__day { color: var(--cal-text2); }
+.cal-tl__count { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; color: var(--cal-text2); font-size: var(--font-size-sm); line-height: 16px; font-variant-numeric: tabular-nums; }
+.cal-tl__count.is-last { grid-column: 4; }
+.cal-tl__work { display: grid; width: 100%; box-sizing: border-box; grid-template-columns: 14px minmax(0, 1fr); gap: var(--space-2-5); padding: 2px var(--space-1); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; text-align: left; }
+.cal-tl__work > svg { margin-top: 3px; }
+.cal-tl__title { display: -webkit-box; min-width: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-wrap: pretty; }
+.cal-tl__sub { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1) 0 28px; color: var(--cal-text2); font-size: var(--font-size-sm); line-height: 16px; }
+.cal-tl__ref { min-width: 0; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.cal-tl__more { flex: none; margin-left: auto; padding: 0; border: 0; background: none; color: var(--cal-text2); font: inherit; cursor: pointer; }
+.cal-tl__more.is-rows { align-self: flex-start; margin: 0 0 var(--space-1) var(--space-1); font-size: var(--font-size-sm); line-height: 16px; }
+.cal-tl__more:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
+.cal-tl .cal-won { gap: var(--space-1); }
+.cal-tl__row { display: flex; width: 100%; min-height: 28px; box-sizing: border-box; gap: var(--space-2); padding: var(--space-1); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
+:is(button.cal-tl__work, .cal-tl__row):hover { background: var(--fill); }
+button.cal-tl__work { cursor: pointer; }
+.cal-tl__row > svg { flex: none; margin-top: 3px; }
+.cal-tl__row > .cal-dot { margin-top: 5px; }
+.cal-tl__row.is-done > .cal-tl__title { color: var(--cal-text2); text-decoration: line-through; }
+.cal-tl__time { width: 42px; flex: none; color: var(--cal-text2); font-family: var(--font-mono); font-size: var(--font-size-sm); white-space: nowrap; }
+.cal-tl__time.is-words { font-family: inherit; }
+.cal-tl .cal-side__now { margin: var(--space-1) 0; }
+.cal-tl .cal-side__open { align-self: flex-start; margin: var(--space-1) 0 2px var(--space-1); }
+.cal-tl__days .cal-side__empty { line-height: 20px; padding-block: var(--space-1); }
 .cal-dot { width: 10px; height: 10px; flex: none; margin: 0 var(--space-0-5); border-radius: 3px; background: var(--c); }
 
 /* Summary: the right column for a day, a week or a month, and the Summarize row pinned under the day's column. */
@@ -456,7 +525,8 @@ button.cal-peekrow:hover { background: color-mix(in oklab, var(--cal-hover) 70%,
 .cal-sum__more { margin-left: 0; }
 .cal-sum__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
 .cal-foot { flex: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--cal-border); background: var(--cal-bg); }
-.cal-summarize { display: flex; align-items: center; gap: var(--space-1-5); }
+.cal-summarize { display: flex; align-items: center; gap: var(--space-1); }
+.cal-summarize > .cal-chip { padding: 0 var(--space-2); }
 .cal-summarize > .cal-muted { margin-right: var(--space-0-5); }
 .cal-ask__reach { display: inline-flex; align-items: center; gap: var(--space-1); }
 

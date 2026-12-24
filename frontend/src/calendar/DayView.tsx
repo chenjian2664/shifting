@@ -27,8 +27,10 @@ import {
   type Placed, type Tone,
 } from './model';
 import { ReminderPill, reminderKey, remindersOn } from './Reminders';
+import { MedalLines } from './DayMedals';
 import { useGhosts } from './offers';
 import { Spinner } from './ReportSheet';
+import type { DayMedal } from './timeline';
 
 export type DayViewProps = {
   day: string;
@@ -52,6 +54,8 @@ export type DayViewProps = {
   popover?: ReactNode;
   onMark: (ref: string, mark: PickMark | null) => void;
   onStart: TodayAgenda['start'];
+  /** The medals worth a place on the calendar, by the day they were earned. */
+  medals: ReadonlyMap<string, DayMedal[]>;
   /** The report, open over the grid. */
   sheet?: ReactNode;
   /** The right column in place of the view's own, as the Summary is. */
@@ -221,12 +225,12 @@ export function UntimedChips({ day, data, meetings, showWork, onOpenPick, style 
     {picks.map(({ item }, index) => (
       <button key={item.ref} type="button" className="cal-allday is-pick" style={style?.(index)} title={`Today’s pick · ${duration(estimate(item))}`}
         onClick={click => onOpenPick(item.ref, click)}>
-        <Target size={12} aria-hidden="true" />{item.title}
+        <Target size={12} aria-hidden="true" /><span className="cal-cut">{item.title}</span>
       </button>
     ))}
     {dated.map((each, index) => (
       <span key={`${each.kind}:${each.subject ?? each.title}`} className="cal-allday is-back" style={style?.(picks.length + index)} title={datedVerb(each)}>
-        <RotateCcw size={12} aria-hidden="true" />{each.title}
+        <RotateCcw size={12} aria-hidden="true" /><span className="cal-cut">{each.title}</span>
       </span>
     ))}
   </>;
@@ -296,7 +300,7 @@ function DayGrid({ day, data, now, meetings, problems, showWork, openMeeting, on
         <div className="cal-day__chips">
           {allDay.map(meeting => (
             <button key={`${meeting.calendarKey}|${meeting.id}`} type="button" className={`cal-allday${openMeeting === meeting.id ? ' is-on' : ''}`} style={tint(meeting.color)}
-              title={meeting.title} onClick={click => onPickMeeting(meeting, click)}>{meeting.title || '(no title)'}</button>
+              title={meeting.title} onClick={click => onPickMeeting(meeting, click)}><span className="cal-cut">{meeting.title || '(no title)'}</span></button>
           ))}
           <UntimedChips {...column} />
         </div>
@@ -373,9 +377,9 @@ const nearName = (day: string, today: string): string => {
 
 const FINISHED_SHOWN = 6;
 
-/** Beside the grid: the day's next meeting, its work as counts, and what it finished or brings back; the week view adds Open day. */
-export function DayPanel({ day, data, now, meetings, onOpenDay }: {
-  day: string; data: CalendarData; now: Date; meetings: CalendarMeetingDto[] | null; onOpenDay?: () => void;
+/** Beside the grid: the day's next meeting, its work as counts, and what it finished or brings back; the week view adds its medals and Open day. */
+export function DayPanel({ day, data, now, meetings, medals, onOpenDay }: {
+  day: string; data: CalendarData; now: Date; meetings: CalendarMeetingDto[] | null; medals?: DayMedal[]; onOpenDay?: () => void;
 }) {
   const after = daysAfter(day, data.today);
   const isToday = after === 0;
@@ -431,6 +435,7 @@ export function DayPanel({ day, data, now, meetings, onOpenDay }: {
           ))}
         </div>
       )}
+      {medals !== undefined && medals.length > 0 && <div><MedalLines medals={medals} /></div>}
       {coming ? (
         <section aria-label="Coming back">
           <h3 className="cal-side__title">Coming back{dated.length > 0 ? ` · ${dated.length}` : ''}</h3>

@@ -575,13 +575,19 @@ much you finished each day, then lists your calendars: **My work** and
 **Reminders**, then each Google account's calendars, each with a box to show or
 hide it. Day and Week put your meetings on one time grid, with a narrow lane
 marking what you finished at its time, today's picks in the free time between
-meetings, what comes back on the days ahead, and your reminders. Each day of a
-week heads its column with its merges and commits. A month shades each day by
-how much you finished and shows its first three things. Days older than 90 days
-keep only finished work with its size, and lessons.
+meetings, what comes back on the days ahead, and your reminders. One line joins
+a week's days over the grid, each with its counts, the biggest change that
+merged, and the medals you earned that day. A month shades each day by how much
+you finished and shows its medals and first three things. Days older than 90
+days keep only finished work with its size, and lessons.
 
-Beside the grid, a day shows its next meeting with **Join**, its counts, what
-you finished, what others did on your pull requests and issues, and its recap.
+Beside Day and Week, the right column shows the day's next meeting with
+**Join**, its counts, what you finished, what others did on your pull requests
+and issues, and its recap. Beside a month it is a timeline of that month's days:
+each past day with its counts, its biggest merged change and its medals, today
+with a line at the time now and what is left, then the days ahead that hold
+something. Choose a day there or in the grid to see all of it in time order, and
+**Open day** for its Day view.
 In today's Day view, choose a pick's title to open it, use its action to start
 or review work, or choose **Done** to mark it finished.
 

@@ -109,6 +109,8 @@ export function showsToday(view: CalendarView, cursor: string, today: string): b
 
 /** "Nov 16". */
 export const shortDate = (day: string): string => `${MONTH_SHORT[parseDay(day).getMonth()]} ${parseDay(day).getDate()}`;
+/** "Monday". */
+export const weekdayName = (day: string): string => WEEKDAYS[weekday(day)];
 /** "Mon Nov 16", a month cell's tooltip lead. */
 export const weekdayDate = (day: string): string => `${WEEKDAY_SHORT[weekday(day)]} ${shortDate(day)}`;
 

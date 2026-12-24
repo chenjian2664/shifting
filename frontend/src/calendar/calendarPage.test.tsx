@@ -19,6 +19,7 @@ import { DayView, PlanPick, type DayViewProps } from './DayView';
 import { MonthView } from './MonthView';
 import { WeekView } from './WeekView';
 import type { CalendarData, Dated } from './model';
+import type { DayMedal } from './timeline';
 
 const TODAY = '2026-11-19';
 
@@ -70,9 +71,11 @@ function data(extra: Partial<CalendarData> = {}): CalendarData {
   };
 }
 
-const month = (shown: CalendarData, reminders: ReminderDto[] = []) => renderToStaticMarkup(
+const MEDALS = new Map<string, DayMedal[]>([['2026-11-16', [{ kind: 'regular', where: 'plugin/storage' }]]]);
+
+const month = (shown: CalendarData, reminders: ReminderDto[] = [], opened: string | null = null) => renderToStaticMarkup(
   <MonthView day={TODAY} data={shown} now={new Date(`${TODAY}T13:40:00`)} meetings={MEETINGS} problems={[]} showWork openMeeting={null} onPickMeeting={() => {}}
-    reminders={reminders} openReminder={null} onPickReminder={() => {}} onMark={() => {}} onStart={async () => {}} onSelect={() => {}} onOpenDay={() => {}} />);
+    reminders={reminders} openReminder={null} onPickReminder={() => {}} onMark={() => {}} onStart={async () => {}} medals={MEDALS} opened={opened} onSelect={() => {}} onOpenDay={() => {}} />);
 
 const local = (day: string, time: string) => new Date(`${day}T${time}:00`).toISOString();
 const meeting = (id: string, title: string, start: string, end: string, extra: Partial<CalendarMeetingDto> = {}): CalendarMeetingDto => ({
@@ -89,31 +92,37 @@ const REMINDERS = [reminder('notes', 'Cut release notes', '17:00'), reminder('da
 
 const day = (date: string, shown: CalendarData, extra: Partial<DayViewProps> = {}) => renderToStaticMarkup(
   <DayView day={date} data={shown} now={new Date(`${TODAY}T13:40:00`)} meetings={MEETINGS} problems={[]} showWork openMeeting={null} onPickMeeting={() => {}}
-    reminders={REMINDERS} openReminder={null} onPickReminder={() => {}} onMark={() => {}} onStart={async () => {}} {...extra} />);
+    reminders={REMINDERS} openReminder={null} onPickReminder={() => {}} onMark={() => {}} onStart={async () => {}} medals={MEDALS} {...extra} />);
 
-const week = (shown: CalendarData) => renderToStaticMarkup(
-  <WeekView from="2026-11-16" day={TODAY} data={shown} now={new Date(`${TODAY}T13:40:00`)} meetings={MEETINGS} problems={[]} showWork openMeeting={null}
-    onPickMeeting={() => {}} reminders={REMINDERS} openReminder={null} onPickReminder={() => {}} onMark={() => {}} onStart={async () => {}} onSelect={() => {}}
+const week = (shown: CalendarData, picked = TODAY) => renderToStaticMarkup(
+  <WeekView from="2026-11-16" day={picked} data={shown} now={new Date(`${TODAY}T13:40:00`)} meetings={MEETINGS} problems={[]} showWork openMeeting={null}
+    onPickMeeting={() => {}} reminders={REMINDERS} openReminder={null} onPickReminder={() => {}} onMark={() => {}} onStart={async () => {}} medals={MEDALS} onSelect={() => {}}
     onOpenDay={() => {}} />);
 
 const planPick = (item: AgendaItemDto) => renderToStaticMarkup(<PlanPick item={item} viewer="you" onMark={() => {}} onStart={async () => {}} />);
 
 describe('the Calendar page', () => {
-  it('heads each day of the week with what it merged and committed, and puts the meetings in their day', () => {
+  it('heads the week’s days as one line through what each finished, and puts the meetings in their day', () => {
     const shown = data({ days: new Map(days().map(each => [each.day, each.day === '2026-11-16' ? { ...each, commits: 9 } : each])) });
     const html = week(shown);
-    expect(html).toContain('title="1 merged, 9 commits"');
-    expect(html).toContain('cal-week__number is-today">19<');
+    expect(html).toContain('aria-label="Mon Nov 16, 1 merged, 2 reviewed, 9 commits"');
+    expect(html).toContain(`<span class="cal-week__lead">${LONG}</span>`);
+    expect(html).toContain('title="Regular · plugin/storage"');
+    expect(html).toContain('cal-node is-today">19<');
     expect(html.match(/class="cal-week__day/g)).toHaveLength(7);
+    // The line is dashed from today on.
+    expect(html.match(/class="cal-week__day[^"]* is-coming/g)).toHaveLength(4);
     expect(html.match(/cal-day__plane is-weekend/g)).toHaveLength(2);
     expect(html).toContain('aria-label="Design review: query planner, 14:00–15:00"');
     // An all-day meeting covers its own day's cell in the row above the hours.
-    expect(html).toContain('grid-column:4 / 5;grid-row:1">On call: you</button>');
+    expect(html).toContain('grid-column:4 / 5;grid-row:1"><span class="cal-cut">On call: you</span></button>');
     // Today's picks go into today's free time, and what comes back sits on its day.
     expect(html.match(/class="cal-pick"/g)).toHaveLength(2);
     expect(html).toContain('Back: Add quota headers to storage responses');
     // The picked day shows beside the week, with a way into its day.
     expect(html).toContain('Open day');
+    expect(html).not.toContain('class="cal-won"');
+    expect(week(shown, '2026-11-16')).toContain('Regular <span class="cal-muted">plugin/storage</span>');
   });
 
   it('opens a past day with its finished work down the work lane, what others did on it, and its recap', () => {
@@ -148,7 +157,7 @@ describe('the Calendar page', () => {
     expect(html).toContain('aria-label="Design review: query planner, 14:00–15:00"');
     expect(html).toContain('aria-label="Vendor pitch, 16:00–17:00, declined"');
     expect(html).toContain('class="cal-ev is-past is-short"');
-    expect(html).toContain('>On call: you</button>');
+    expect(html).toContain('>On call: you</span></button>');
     expect(html).toContain('aria-label="Now, 13:40"');
     // The 45-minute review fits before the standup; the 90-minute start waits until after it. The done pick stays off the grid.
     expect(html.match(/class="cal-pick"/g)).toHaveLength(2);
@@ -215,14 +224,32 @@ describe('the Calendar page', () => {
     expect(html).toContain('cal-mchip is-back');
   });
 
-  it('counts the month so far and lists the picked day around now, then what comes later in the month', () => {
+  it('counts the month so far over its days as a timeline: past ones in short, today around now, then what comes', () => {
     const html = month(data());
     expect(html).toContain('>November</h2><span class="cal-muted">so far');
     expect(html).toContain('title="2 pull requests merged"');
     expect(html).toContain('title="1 meeting, 0.5 h"');
-    expect(html).toContain('title="Meetings earlier today"');
-    expect(html).toContain('aria-label="Now, 13:40"');
-    expect(html).toContain('Later this month');
-    expect(html).toContain('Back: Add quota headers to storage responses');
+    const line = html.slice(html.indexOf('class="cal-tl__days"'));
+    expect([...line.matchAll(/data-day="2026-11-(\d+)"/g)].map(each => each[1])).toEqual(['16', '19', '20']);
+    // A past day is told by the user's biggest merge, with the rest a click away and its medal under it.
+    const [past, today, coming] = line.split('data-day=').slice(1);
+    expect(past).toContain(LONG);
+    expect(past).toContain('>4 more</button>');
+    expect(past).toContain('Regular <span class="cal-muted">plugin/storage</span>');
+    expect(past).not.toContain('Run the manifest migration');
+    expect(today).toContain('aria-label="Now, 13:40"');
+    expect(today).toContain('Design review: query planner');
+    expect(today).not.toContain('>Standup<');
+    expect(today).toContain('Later this month');
+    expect(coming).toContain('Back: Add quota headers to storage responses');
+  });
+
+  it('opens a day at its stop with all of it in time order, and a quiet day too', () => {
+    const line = month(data(), [], '2026-11-16').split('data-day="2026-11-16"')[1].split('data-day=')[0];
+    expect([...line.matchAll(/class="cal-tl__time">([^<]*)</g)].map(each => each[1])).toEqual(['11:02', '13:40', '15:15', '16:20', '17:45']);
+    expect(line).toContain('aria-expanded="true"');
+    expect(line).toContain('Open day');
+    expect(line).not.toContain('more</button>');
+    expect(month(data(), [], '2026-11-17').split('data-day="2026-11-17"')[1]).toContain('Nothing on this day');
   });
 });
