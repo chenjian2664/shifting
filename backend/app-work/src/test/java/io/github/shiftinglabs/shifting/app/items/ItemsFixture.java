@@ -67,6 +67,7 @@ import io.github.shiftinglabs.shifting.core.hosting.PullRequestFetch;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestReader;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
+import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.EpicStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
@@ -153,6 +154,7 @@ class ItemsFixture
     final JiraIssueTaskStore ticketStarts = mock(JiraIssueTaskStore.class);
     final PrivateItems gate = mock(PrivateItems.class);
     final SourceAccess limits = mock(SourceAccess.class);
+    final AgentReviewStore reviews = mock(AgentReviewStore.class);
     final HeldSources held;
     final AgentTurnStore turns = mock(AgentTurnStore.class);
     final TaskPullRequestLinkStore linked = mock(TaskPullRequestLinkStore.class);
@@ -209,7 +211,7 @@ class ItemsFixture
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         HostedItems hosted = new HostedItems(workspaces, hosting, connections, integrations, identities, pullRequests, details, issues, issueDetails, issueStarts, ownership, lanes,
                 clock);
-        held = new HeldSources(origins, links, tasks, workItems, limits);
+        held = new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits);
         OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links, held);
         lookUp = new LookUp(ImmutableList.of(hosted, own, new Pages(links, tasks, requests, limits),
                 new Tickets(sites, jira, tickets, jiraFiles, ticketStarts, pullRequests, identities, limits, clock)), hosted, origins, links, identities, clock);

@@ -161,7 +161,7 @@ class TestPrivateItems
     private PrivateItems items()
     {
         return new PrivateItems(tasks, reviews, approvals, requests, origins, workItems, splits, ownership, linked, links, workspaces, relationships, hosting, identities,
-                issues, connections, jira, limits, new HeldSources(origins, links, tasks, workItems, limits));
+                issues, connections, jira, limits, new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits));
     }
 
     private void jira(String state)

@@ -22,13 +22,16 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantAsk;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.AssistantPage;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.NOW;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.link;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.task;
+import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static io.github.shiftinglabs.shifting.app.service.settings.SourceLimit.Kind.JIRA;
 import static io.github.shiftinglabs.shifting.app.service.settings.SourceLimit.Kind.WEB;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
@@ -49,7 +52,7 @@ class TestHeldSources
 
     private final ItemsFixture items = new ItemsFixture(GITHUB_COM);
     private final SourceAccess access = mock(SourceAccess.class);
-    private final HeldSources held = new HeldSources(items.origins, items.links, items.tasks, items.workItems, access);
+    private final HeldSources held = new HeldSources(items.origins, items.links, items.tasks, items.workItems, items.reviews, items.ownership, access);
     private final AgentTask question = items.saved(task("workspace", "Why do uploads fail?"));
     private final AgentTask fix = items.saved(task("workspace", "Raise the limit"));
 
@@ -80,6 +83,22 @@ class TestHeldSources
         items.kept.add(link(fixing, NAMED, WorkLink.page("https://wiki.demo.example/a"), "Limits", "https://wiki.demo.example/a"));
         assertThat(held.refusal("ws2", fix)).contains("closed too");
         assertThat(held.openTasks(WIKI)).containsExactly(fix);
+    }
+
+    @Test
+    void aReviewKnowsWhatTheTasksOfItsPullRequestHad()
+    {
+        items.kept.add(link(WorkLink.task(fix.id().toString()), READ, WorkLink.jira("cloud", "7"), "DEMO-7 Uploads fail"));
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        AgentReview review = pullRequestReview("r1", "workspace", "owner/repo", 12, items.task.id().toString(), NOW);
+        when(items.reviews.findReview("r1")).thenReturn(Optional.of(review));
+        assertThat(held.refusal("ws2", "review:r1")).isEmpty();
+
+        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(fix.id().toString()));
+
+        assertThat(held.refusal("ws2", "review:r1")).contains("closed");
+        assertThat(held.refusal("ws1", "review:r1")).isEmpty();
+        assertThat(held.refusal("ws2", "review:gone")).isEmpty();
     }
 
     @Test

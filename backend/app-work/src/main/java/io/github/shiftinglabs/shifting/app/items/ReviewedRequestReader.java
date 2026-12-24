@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
 import io.github.shiftinglabs.shifting.app.review.ReviewedRequest;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.IssueTask;
@@ -100,9 +101,12 @@ class ReviewedRequestReader
     private final WorkItemStore workItems;
     private final RelatedWorkspaceWork splits;
     private final PrivateItems gate;
+    private final SourceAccess access;
+    private final HeldSources held;
 
     ReviewedRequestReader(AgentTaskStore tasks, TaskRequests requests, WorkOrigins origins, TaskPullRequestOwnership ownership, PullRequestStore pullRequests,
-            IssueDevelopmentStore issues, JiraIssueTaskStore tickets, WorkItemStore workItems, RelatedWorkspaceWork splits, PrivateItems gate)
+            IssueDevelopmentStore issues, JiraIssueTaskStore tickets, WorkItemStore workItems, RelatedWorkspaceWork splits, PrivateItems gate, SourceAccess access,
+            HeldSources held)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.requests = requireNonNull(requests, "requests is null");
@@ -114,6 +118,8 @@ class ReviewedRequestReader
         this.workItems = requireNonNull(workItems, "workItems is null");
         this.splits = requireNonNull(splits, "splits is null");
         this.gate = requireNonNull(gate, "gate is null");
+        this.access = requireNonNull(access, "access is null");
+        this.held = requireNonNull(held, "held is null");
     }
 
     /** One thing the work was started with or came from: the line that says what it is, and its text, if it has one. */
@@ -205,22 +211,29 @@ class ReviewedRequestReader
                 continue;
             }
             open.add(link.to());
-            if (seen.add(link.to())) {
+            if (seen.add(link.to()) && held.refusal(link.workspaceId(), link).isEmpty()) {
                 parts.addAll(other.map(found -> start(found, seen)).orElseGet(() -> ImmutableList.of(part(link))));
             }
         }
         return parts.build();
     }
 
-    /** What a task was started with: the user's words and the pages they attached, or the request of the agent that split it off. */
+    /**
+     * What a task was started with: the user's words and the pages they attached, or the request of the agent that split it off. When the user
+     * has closed the repository to something that the task had, only words that are surely theirs are told.
+     */
     private List<Part> start(AgentTask task, Set<String> seen)
     {
         String on = " on " + day(task.createdAt());
+        String workspaceId = task.workspaceId().orElseThrow();
         Optional<String> split = splits.splitRequest(task);
+        Optional<SentWords> first = split.isPresent() ? Optional.empty() : first(task.id());
+        if (first.flatMap(SentWords::typed).isEmpty() && held.refusal(workspaceId, task).isPresent()) {
+            return ImmutableList.of();
+        }
         if (split.isPresent()) {
             return ImmutableList.of(new Part("An agent split this work off from another task" + on + " with the request", split.orElseThrow()));
         }
-        Optional<SentWords> first = first(task.id());
         if (first.isEmpty()) {
             return ImmutableList.of(new Part("The message that started the work" + on + " is no longer kept", ""));
         }
@@ -233,7 +246,7 @@ class ReviewedRequestReader
         // Nothing else that stands beside the user's words is told, such as what Ask answered.
         LINE.matcher(message.beside()).results().filter(line -> line.group("fence") == null || line.group("end") != null).forEach(line -> {
             Matcher page = PAGE.matcher(line.group("line"));
-            if (page.matches() && seen.add(WorkLink.page(page.group(2)))) {
+            if (page.matches() && access.pageRefusal(workspaceId, page.group(2)).isEmpty() && seen.add(WorkLink.page(page.group(2)))) {
                 parts.add(new Part("Page " + quoted(page.group(1)) + " · " + clip(page.group(2), ADDRESS) + (line.group("text") == null ? ", of which only the name is here" : ""),
                         Strings.nullToEmpty(line.group("text"))));
             }

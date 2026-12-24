@@ -21,9 +21,13 @@ import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.review.AgentReview;
+import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.springframework.stereotype.Component;
@@ -50,14 +54,19 @@ public class HeldSources
     private final WorkLinkStore links;
     private final AgentTaskStore tasks;
     private final WorkItemStore workItems;
+    private final AgentReviewStore reviews;
+    private final TaskPullRequestOwnership ownership;
     private final SourceAccess access;
 
-    public HeldSources(WorkOrigins origins, WorkLinkStore links, AgentTaskStore tasks, WorkItemStore workItems, SourceAccess access)
+    public HeldSources(WorkOrigins origins, WorkLinkStore links, AgentTaskStore tasks, WorkItemStore workItems, AgentReviewStore reviews,
+            TaskPullRequestOwnership ownership, SourceAccess access)
     {
         this.origins = requireNonNull(origins, "origins is null");
         this.links = requireNonNull(links, "links is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
+        this.reviews = requireNonNull(reviews, "reviews is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
         this.access = requireNonNull(access, "access is null");
     }
 
@@ -74,22 +83,38 @@ public class HeldSources
     Optional<String> refusal(String workspaceId, String ref)
     {
         String id = AgendaRefs.id(ref);
-        Stream<String> sites = switch (AgendaRefs.kind(ref)) {
-            case JIRA -> Stream.of(id).filter(ticket -> ticket.contains(":")).map(ticket -> ticket.substring(0, ticket.lastIndexOf(':')));
-            case EPIC -> site(id).stream();
-            case WORK -> workItems.find(id).stream().flatMap(item -> Stream.concat(item.epicId().flatMap(HeldSources::site).stream(),
-                    item.links().stream().flatMap(link -> link.jiraSource().map(JiraIssueSource::cloudId).stream())));
-            default -> Stream.of();
+        return switch (AgendaRefs.kind(ref)) {
+            case JIRA -> Optional.of(id).filter(ticket -> ticket.contains(":")).flatMap(ticket -> access.refusal(workspaceId, ticket.substring(0, ticket.lastIndexOf(':'))));
+            case EPIC -> refusal(workspaceId, sites(id));
+            case WORK -> refusal(workspaceId, sites(WorkLink.work(id)));
+            case TASK -> tasks.find(TaskId.valueOf(id)).flatMap(task -> refusal(workspaceId, task));
+            case REVIEW -> reviews.findReview(id).stream().flatMap(this::reviewed).flatMap(task -> refusal(workspaceId, task).stream()).findFirst();
+            default -> Optional.empty();
         };
-        Optional<AgentTask> task = AgendaRefs.kind(ref) == AgendaRefs.Kind.TASK ? tasks.find(TaskId.valueOf(id)) : Optional.empty();
-        return sites.flatMap(site -> access.refusal(workspaceId, site).stream()).findFirst().or(() -> task.flatMap(written -> refusal(workspaceId, written)));
     }
 
     /** Why nothing that the task wrote may reach the repository; empty when it may. */
     public Optional<String> refusal(String workspaceId, AgentTask task)
     {
-        return held(task).stream().flatMap(link -> site(link.to()).flatMap(site -> access.refusal(workspaceId, site))
-                .or(() -> page(link).flatMap(address -> access.pageRefusal(workspaceId, address))).stream()).findFirst();
+        return held(task).stream().flatMap(link -> refusal(workspaceId, link).stream()).findFirst();
+    }
+
+    /** Why the repository may not have what a link leads to; empty when it may. */
+    Optional<String> refusal(String workspaceId, WorkLink link)
+    {
+        return page(link).map(address -> access.pageRefusal(workspaceId, address)).orElseGet(() -> refusal(workspaceId, sites(link.to())));
+    }
+
+    private Optional<String> refusal(String workspaceId, Stream<String> sites)
+    {
+        return sites.flatMap(site -> access.refusal(workspaceId, site).stream()).findFirst();
+    }
+
+    /** The tasks whose work a review reads. It was told what they came from. */
+    private Stream<AgentTask> reviewed(AgentReview review)
+    {
+        return (review.number().isPresent() ? ownership.taskIds(review.workspaceId(), review.number().getAsInt()).stream() : review.sourceTaskId().stream())
+                .flatMap(id -> tasks.find(TaskId.valueOf(id)).stream());
     }
 
     /** The open tasks that have something of a source. It stays in their conversations when the user limits the source. */
@@ -98,10 +123,10 @@ public class HeldSources
         return tasks.listLive().stream().filter(AgentTask::interactive).filter(task -> held(task).stream().anyMatch(link -> of(link, source))).collect(toImmutableList());
     }
 
-    private static boolean of(WorkLink link, SourceLimit source)
+    private boolean of(WorkLink link, SourceLimit source)
     {
         return switch (source.kind()) {
-            case JIRA -> site(link.to()).filter(source.id()::equals).isPresent();
+            case JIRA -> sites(link.to()).anyMatch(source.id()::equals);
             case WEB -> page(link).flatMap(SourceAccess::host).filter(source::covers).isPresent();
         };
     }
@@ -118,9 +143,17 @@ public class HeldSources
                 .distinct().collect(toImmutableList());
     }
 
-    private static Optional<String> site(String ticket)
+    /** The site of a ticket, or of the tickets that a work item is about, by its key. */
+    private Stream<String> sites(String key)
     {
-        return EpicSources.ticket(ticket).map(EpicSources.Ticket::cloudId);
+        Stream<WorkItem> items = LookUp.name(key, "").filter(name -> AgendaRefs.kind(name) == AgendaRefs.Kind.WORK).map(AgendaRefs::id).flatMap(workItems::find).stream();
+        return Stream.concat(site(key), items.flatMap(item -> Stream.concat(item.epicId().stream().flatMap(HeldSources::site),
+                item.links().stream().flatMap(link -> link.jiraSource().map(JiraIssueSource::cloudId).stream()))));
+    }
+
+    private static Stream<String> site(String ticket)
+    {
+        return EpicSources.ticket(ticket).map(EpicSources.Ticket::cloudId).stream();
     }
 
     private static Optional<String> page(WorkLink link)
