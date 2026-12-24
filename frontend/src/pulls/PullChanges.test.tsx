@@ -350,7 +350,7 @@ describe('DiffViewer', () => {
     expect(html).toContain('src="https://example.com/carol.png"');
     expect(html).not.toContain('Resolved discussion');
     expect(html).toContain('aria-label="Show 1 resolved comment on line 95"');
-    expect(html).toContain('>Resolve</button>');
+    expect(html).toContain('>Resolve</span>');
     expect(html).not.toContain('is-excerpt');
     expect(html).not.toContain('Review comments outside the visible lines');
   });

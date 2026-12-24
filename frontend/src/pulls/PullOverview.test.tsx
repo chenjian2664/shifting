@@ -18,7 +18,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InlineReviewCommentDto, PullRequestDetailDto, PullRequestDto, PullTimelineCommentDto, PullTimelinePayloadDto } from '../types';
 import MarkdownBody, { markdownBlocks } from './MarkdownBody';
 import { canSubmitReview, EMPTY_TIMELINE_PAYLOAD as emptyPayload, isReviewRequestedForViewer, remotePullRequest } from './model';
-import PullOverview, { appendQuotedReply, canUpdateComment, commentedCodeLines, CommentEditor, groupTimelineActivities, isViewerComment, ReviewThread, reviewThreadSuggestion, submitPullRequestComment, threadCodeLines, updateReviewThreadResolution } from './PullOverview';
+import { send } from './outgoing';
+import PullOverview, { appendQuotedReply, canUpdateComment, commentedCodeLines, CommentEditor, groupTimelineActivities, HomeCardActions, isViewerComment, ReviewThread, reviewThreadSuggestion, submitPullRequestComment, threadCodeLines, updateReviewThreadResolution } from './PullOverview';
 import { applyViewerReaction, nextViewerReaction, submitPullReaction } from './PullReactions';
 import { displayedMetadataPickerOptions, MAX_UNSELECTED_PEOPLE_PICKER_OPTIONS, MetadataPicker, peoplePickerCandidates } from './PullMetadata';
 import MergeButton, { checkJobId, checkTotals, hasMergeConflicts, isAutoMergeEnabled, mergeAction, mergeReady, PullChecks, unresolvedReviewCount } from './MergeBox';
@@ -593,7 +594,7 @@ describe('PullOverview', () => {
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('aria-label="Add or remove thumbs up reaction"');
     expect(html).toContain('aria-label="More actions"');
-    expect(html).toContain('Close pull request</button>');
+    expect(html).toContain('Close pull request</span>');
     expect(html).toContain('aria-label="Better words"');
     expect(html).not.toContain('pr-composer__tools');
     expect(html).toContain('>Copy link</button>');
@@ -866,7 +867,7 @@ describe('PullOverview', () => {
     expect(html).toContain('class="lrc__ask"');
     expect(html).toContain('class="lrc-message__menu"');
     expect(html).toContain('>Reply</button><button');
-    expect(html).toContain('</svg>Resolve</button>');
+    expect(html).toContain('</svg>Resolve</span>');
     expect(html).not.toContain('<strong>Reply</strong>');
   });
 
@@ -949,7 +950,7 @@ describe('PullOverview', () => {
     expect(html).not.toContain('pr-thread-row" open=""');
     expect(html).toContain('class="lrc-message pr-thread-comment"');
     expect(html).toContain('class="lrc__ask"');
-    expect(html).toContain('>Unresolve</button>');
+    expect(html).toContain('>Unresolve</span>');
   });
 
   it('only shows pending replies from the pull request being displayed', () => {
@@ -1016,6 +1017,20 @@ describe('PullOverview', () => {
     expect(isViewerComment(null, 'bob')).toBe(false);
     expect(isViewerComment('bob', undefined)).toBe(false);
     expect(isViewerComment('', '')).toBe(false);
+  });
+
+  it('puts a reply that was not sent back only into a box of the thread’s own', async () => {
+    vi.stubGlobal('window', { dispatchEvent: () => true });
+    await send(pullRequest(), { to: { kind: 'reply', thread: 61 }, body: 'It is, because', viewer: null, there: [] }, { post: async () => { throw new Error('You are offline.'); } });
+    const thread = <ReviewThread pr={pullRequest()} onDetailUpdate={() => {}} activity={timelineActivity({}, { path: 'src/Example.java', comments: [timelineComment({ remoteId: 61 })] })} />;
+    const page = renderToStaticMarkup(thread);
+    // A card of Home has it at the thread's end, and keeps its words itself.
+    const card = renderToStaticMarkup(<HomeCardActions value={{ desk: () => ({ slot: null, resolve: null }) }}>{thread}</HomeCardActions>);
+
+    expect(page).toContain('Put the words back in the box');
+    expect(card).not.toContain('Put the words back in the box');
+    expect(card).toContain('It is, because');
+    expect(card).toContain('>Try again<');
   });
 
   it('offers Edit only on the viewer\'s own review comments', () => {

@@ -54,7 +54,7 @@ export function unsentWords(place: string, id: number): DraftStorage {
   return words;
 }
 
-/** A pull request by its row, which stays when its repository moves and is another one on another server. */
+/** A pull request by its row, which stays when its repository moves and is another one on another server, or an issue by its place. */
 export type Subject = { id: number | string; number: number };
 /** The number belongs to it, since the id of a row is given out again once the row is deleted. */
 export const wordsOf = ({ id, number }: Subject): DraftStorage => unsentWords(String(id), number);

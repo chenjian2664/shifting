@@ -74,11 +74,13 @@ export function ReviewThreadCard({ title, tone = 'github', icon, badges, chip, r
   </Frame>;
 }
 
-export function ReviewThreadMessage({ avatar, author, tag, timestamp, menu, children, reactions, className = 'pr-thread-comment' }: {
+export function ReviewThreadMessage({ avatar, author, tag, timestamp, mark, menu, children, reactions, className = 'pr-thread-comment' }: {
   avatar?: ReactNode;
   author: ReactNode;
   tag?: ReactNode;
   timestamp: string | null;
+  /** What became of words that are on their way, in the place of their time and menu. */
+  mark?: ReactNode;
   menu?: ReactNode;
   children: ReactNode;
   reactions?: ReactNode;
@@ -86,8 +88,8 @@ export function ReviewThreadMessage({ avatar, author, tag, timestamp, menu, chil
 }) {
   return <div className={`lrc-message${className ? ` ${className}` : ''}`}>
     <div className="lrc-message__head">
-      {avatar}{author}{tag}<time>{relativeTime(timestamp)}</time>
-      {menu && <div className="lrc-message__menu">{menu}</div>}
+      {avatar}{author}{tag}{mark ?? <time>{relativeTime(timestamp)}</time>}
+      {!mark && menu && <div className="lrc-message__menu">{menu}</div>}
     </div>
     <div className="lrc-message__body">{children}</div>
     {reactions}

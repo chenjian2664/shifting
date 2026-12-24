@@ -112,9 +112,9 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await write(edited);
     button('Save').click(); await settle();
     assert(Number(requests.length) === 1 && requests[0][3] === edited && requests[0][4] === 'APPROVE'
-      && input().disabled && button('Cancel').disabled, 'Saving must preserve the chosen event and block edits while pending');
+      && input().readOnly && button('Cancel').disabled, 'Saving must preserve the chosen event and block edits while pending');
     completions[0](new Error('The review changed; retry.')); await settle();
-    assert(input().value === edited && !input().disabled && host.textContent?.includes('The review changed; retry.') === true,
+    assert(input().value === edited && !input().readOnly && host.textContent?.includes('The review changed; retry.') === true,
       'A failed save must keep the editor text and expose a retryable error');
     button('Save').click(); await settle();
     assert(JSON.stringify(requests[1]) === JSON.stringify(requests[0]), 'Explicit retry must use the retained summary');

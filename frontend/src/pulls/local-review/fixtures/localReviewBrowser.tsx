@@ -500,7 +500,7 @@ async function sharedReviewEditor(): Promise<void> {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       assert(submissions.length === 1 && !submissions[0].outgoing && cancellations === 1, 'Keyboard submit and cancel must retain their private callbacks');
       render(true); await settle();
-      assert(input.disabled && textButton('Cancel', editor).disabled && textButton('Ask agent', editor).disabled
+      assert(input.readOnly && textButton('Cancel', editor).disabled && textButton('Ask agent', editor).disabled
         && editor.querySelector<HTMLButtonElement>('[aria-label="Bold"]')?.disabled === true,
       'A busy request must disable editing and duplicate actions like the diff editor');
       render(false, true); await settle();

@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Fragment, type MouseEvent, type ReactNode, type RefObject, useId, useRef, useState } from 'react';
+import { Fragment, type MouseEvent, type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AtSign, Bold, Code, Eye, FileDiff, Heading, Italic, Link, List, ListOrdered, ListTodo, Lock, TextQuote, Type, type LucideIcon } from 'lucide-react';
 import Avatar from '../Avatar';
 import { TO_AGENT, textOf } from '../agents/pasted';
@@ -155,11 +156,47 @@ function MarkdownToolbar({ textareaRef, onChange, onSuggest, mentions = false, d
   );
 }
 
+const PAGES = '.review-comment-scroll, .pull-changes__scroll, .pull-detail__body';
+
+/**
+ * While the user writes, the box stays where it is on the screen. When something comes in above it, such as the words just sent from it, the page
+ * moves up instead; `onMoved` hears by how much.
+ */
+export function useStillBox(textareaRef: RefObject<HTMLTextAreaElement | null>, onMoved?: (box: HTMLTextAreaElement, by: number) => void): void {
+  const was = useRef<number | null>(null);
+  const field = textareaRef.current;
+  // Measured before what is new is on the page, which a function component can do only here.
+  was.current = field !== null && document.activeElement === field ? field.getBoundingClientRect().top : null;
+  useLayoutEffect(() => {
+    const field = textareaRef.current, page = field?.closest<HTMLElement>(PAGES), from = was.current;
+    was.current = null;
+    if (field === null || page == null || from === null) return;
+    const away = () => field.getBoundingClientRect().top - from;
+    const moved = away();
+    if (Math.abs(moved) < 1) return;
+    page.scrollTop += moved;
+    // A page that fits has nothing to scroll by, so it gets the room below that it needs: a whole view of it to move, and then no more than that took.
+    if (away() >= 1) {
+      const { clientHeight } = page;
+      page.style.paddingBottom = `${clientHeight}px`;
+      page.scrollTop += away();
+      page.style.paddingBottom = `${page.scrollTop + 2 * clientHeight - page.scrollHeight}px`;
+    }
+    onMoved?.(field, moved);
+  });
+}
+
+/** Leaves the keyboard in the box whose words are just being sent, also after a press on the button that sends them. */
+export function keepWriting(textareaRef: RefObject<HTMLTextAreaElement | null>, preview: boolean, setPreview: (preview: boolean) => void): void {
+  if (preview) flushSync(() => setPreview(false));
+  textareaRef.current?.focus({ preventScroll: true });
+}
+
 /** Applies toolbar edits at the textarea's caret and puts the selection back. */
 export function markdownEdit(textareaRef: RefObject<HTMLTextAreaElement | null>, onChange: (value: string) => void,
   change: (value: string, start: number, end: number) => { value: string; start: number; end: number }): void {
   const textarea = textareaRef.current;
-  if (textarea === null || textarea.disabled) return;
+  if (textarea === null || textarea.readOnly) return;
   const next = change(textarea.value, textarea.selectionStart, textarea.selectionEnd);
   onChange(next.value);
   requestAnimationFrame(() => {
@@ -229,7 +266,8 @@ function CommentBox({ className = '', value, repository, suggestion, preview, on
       {betterWords && <div className="comment-box__foot">{betterWords}</div>}
     </div>
     {notice}
-    {children && <div className="comment-box__actions">{children}</div>}
+    {/* The button that sends is off once the box is empty, and the second press of a double one would take the keyboard out of the box. */}
+    {children && <div className="comment-box__actions" onPointerDown={event => { if ((event.target as Element).closest('button:disabled')) event.preventDefault(); }}>{children}</div>}
   </div>;
 }
 
@@ -289,6 +327,7 @@ export default function MarkdownEditor({
   statusMessage = null,
   error = null,
   busy = false,
+  disabled = false,
   autoFocus = false,
   onSubmit,
   onCancel,
@@ -319,7 +358,10 @@ export default function MarkdownEditor({
   /** Explains disabled actions; the live region stays mounted so a changed reason is announced. */
   statusMessage?: string | null;
   error?: string | null;
+  /** The words are being saved: for that moment they stay as they are, and the caret stays in them. */
   busy?: boolean;
+  /** Nothing can be written for now, such as while an agent answers. */
+  disabled?: boolean;
   autoFocus?: boolean;
   /** Cmd/Ctrl+Enter. */
   onSubmit?: () => void;
@@ -338,11 +380,12 @@ export default function MarkdownEditor({
   const bodyRef = textareaRef ?? ownRef;
   const suggestionLines = canSuggest ? suggestion?.lines ?? null : null;
   const statusId = useId();
+  useStillBox(bodyRef);
   // A private note never reaches the provider, so nobody there could be mentioned.
   const mentions = useMentions({ repository: isPrivate ? undefined : repository, value, onChange, textareaRef: bodyRef });
 
   const composer = <MarkdownComposer className={header === undefined ? className : undefined} value={value} repository={repository} suggestion={suggestion} preview={preview}
-    onPreviewChange={setPreview} textareaRef={bodyRef} onChange={onChange} busy={busy} isPrivate={isPrivate} destination={destination} betterWords={betterWords}
+    onPreviewChange={setPreview} textareaRef={bodyRef} onChange={onChange} busy={busy || disabled} isPrivate={isPrivate} destination={destination} betterWords={betterWords}
     onSuggest={suggestionLines === null ? undefined
       : () => markdownEdit(bodyRef, onChange, (text, start, end) => insertSuggestion(text, start, end, suggestionLines))}
     field={<>
@@ -352,7 +395,9 @@ export default function MarkdownEditor({
         value={value}
         rows={1}
         hidden={preview}
-        disabled={busy}
+        readOnly={busy}
+        aria-busy={busy || undefined}
+        disabled={disabled}
         autoFocus={autoFocus}
         aria-label={ariaLabel}
         aria-describedby={statusId}

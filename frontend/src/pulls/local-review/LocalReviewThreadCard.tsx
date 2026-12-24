@@ -81,7 +81,7 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
     <MarkdownEditor value={body} onChange={next => { setReplying(true); setBody(next); }} ariaLabel="Reply to local review" placeholder="Reply privately to this thread…"
       repository={thread.repo} preview={preview} onPreviewChange={setPreview} textareaRef={textareaRef} isPrivate
       statusMessage={working ? null : disabledReason}
-      error={error} busy={busy || waitingReason !== null} autoFocus={opened} onSubmit={reply}
+      error={error} busy={busy} disabled={waitingReason !== null} autoFocus={opened} onSubmit={reply}
       // Escape must not throw away a half-written reply.
       onCancel={() => { if (!body.trim()) close(); }}
       betterWords={<BetterWordsButton text={body} textareaRef={textareaRef} repository={thread.repo} workspaceId={thread.workspaceId}

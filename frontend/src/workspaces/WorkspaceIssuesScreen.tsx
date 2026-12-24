@@ -27,6 +27,7 @@ import { SkeletonTimeline } from '../pulls/DetailSkeleton';
 import MarkdownBody, { linkIssueNumbers } from '../pulls/MarkdownBody';
 import { PullColumns, usePullDetails } from '../pulls/PullDetails';
 import { ActivityLine, CardHeader, DiscussionComposer, groupTimelineActivities, onRails, type ComposerHandle } from '../pulls/PullOverview';
+import { type Activity, outgoingActivity, OutgoingMark, send, useOutgoing } from '../pulls/outgoing';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import { useUsedName } from '../lastUsed';
 import { useViewer } from '../pulls/useViewer';
@@ -559,8 +560,13 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
                 }
                 setTimeline(current => current.some(event => event.event === created.event && event.remoteId === created.remoteId)
                   ? current : [...current, created]);
-                // Reconcile the stored history without keeping an accepted comment in "Posting…".
+                // Reconcile the stored history without keeping an accepted comment in "Sending…".
                 void loadDetail(selected.number);
+              }}
+              onLook={async () => {
+                const { timeline } = await loadWorkspaceIssueDetail(window.bridge, workspaceId, selected.number, true);
+                if (live.current.selectedId === selected.id) setTimeline(timeline);
+                return timeline;
               }} />
             </div>
           </PullColumns>
@@ -593,23 +599,24 @@ export function issueActivities(timeline: readonly WorkspaceIssueTimelineEventDt
 }
 
 /** An issue's events, oldest first: its comments as cards, the rest as lines on a rail. */
-export function IssueEvents({ groups, issue, repository, onQuote }: {
+export function IssueEvents({ groups, issue, repository, onQuote, onTakeBack }: {
   groups: ReturnType<typeof groupTimelineActivities>;
   issue: Pick<Issue, 'number' | 'htmlUrl'>;
   repository: string;
   onQuote?: (body: string) => void;
+  onTakeBack?: (words: string) => void;
 }) {
   return onRails(groups.map((group, index) => {
     const [event] = group;
-    const key = event.remoteId ?? `${event.eventType}-${index}`;
+    const key = event.remoteId ?? `${event.eventType}-${event.outgoing?.id ?? index}`;
     return event.eventType === 'commented'
-      ? { line: false, node: <IssueComment key={key} event={event} fallbackUrl={issue.htmlUrl} repository={repository} onQuote={onQuote} /> }
+      ? { line: false, node: <IssueComment key={key} event={event} fallbackUrl={issue.htmlUrl} repository={repository} onQuote={onQuote} onTakeBack={onTakeBack} /> }
       : { line: true, node: <ActivityLine key={key} issue activities={group} headRef={null} pr={{ repo: repository, number: issue.number }} /> };
   }));
 }
 
 /** An issue's page: its description, what happened to it, and the box that answers. */
-export function IssueOverview({ issue, readOnly = false, metadata, timeline, participants, repository, workspaceId, heading = null, timelineLoading, onClose, onComment }: {
+export function IssueOverview({ issue, readOnly = false, metadata, timeline, participants, repository, workspaceId, heading = null, timelineLoading, onClose, onComment, onLook }: {
   issue: Issue;
   readOnly?: boolean;
   metadata: RepositoryMetadataDto | null;
@@ -622,12 +629,18 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
   timelineLoading: boolean;
   onClose?: () => Promise<void>;
   onComment: (body: string) => Promise<void>;
+  /** Reads what happened to the issue anew, before a comment that seemed not to arrive is sent again. */
+  onLook: () => Promise<WorkspaceIssueTimelineEventDto[]>;
 }) {
   const composer = useRef<ComposerHandle>(null);
   const viewer = useViewer(!readOnly, { workspaceId, repository });
   const candidates: MentionCandidate[] = participants.map(({ login, avatarUrl }) => ({ login, avatarUrl }));
   const description = issue.body || 'No description provided.';
   const quote = (body: string) => composer.current?.quote(body);
+  // By its workspace, since another server can have the same repository, and as an issue, since GitLab counts its merge requests apart.
+  const page = { id: `${workspaceId}/issues`, number: issue.number };
+  const activities = issueActivities(timeline, metadata), said = commentsOf(timeline);
+  const outgoing = useOutgoing(page, to => to.kind === 'comment', said);
 
   return (
     <div className="pr-overview issue-overview">
@@ -639,7 +652,8 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
               actions={{ link: issue.htmlUrl, markdown: description, onQuote: () => quote(description) }} />
             <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody posted body={description} repository={repository} /></Prose>
           </article>
-          <IssueEvents groups={groupTimelineActivities(issueActivities(timeline, metadata))} issue={issue} repository={repository} onQuote={quote} />
+          <IssueEvents groups={groupTimelineActivities([...activities, ...outgoing.map(outgoingActivity)])} issue={issue} repository={repository} onQuote={quote}
+            onTakeBack={readOnly ? undefined : words => composer.current?.takeBack(words)} />
           {timelineLoading && (timeline.length === 0
             // A first read has no activity to append to, so the pane shows the shape it is about to fill.
             ? <SkeletonTimeline label="Loading activity…" />
@@ -647,29 +661,33 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
         </section>
         {!readOnly && <DiscussionComposer ref={composer} betterWords viewer={viewer} workspaceId={workspaceId}
           candidates={candidates} repository={repository} closeLabel="Close issue"
-          onClose={onClose} onSubmit={onComment} />}
+          onClose={onClose} onSend={body => send(page, { to: { kind: 'comment' }, body, viewer, there: said },
+            { post: () => onComment(body), look: async () => commentsOf(await onLook()) })} />}
       </main>
     </div>
   );
 }
 
-function IssueComment({ event, fallbackUrl, repository, onQuote }: {
-  event: Pick<WorkspaceIssueTimelineEventDto, 'actor' | 'timestamp' | 'body' | 'payload'>;
+const commentsOf = (timeline: readonly WorkspaceIssueTimelineEventDto[]) => timeline.filter(each => each.event === 'commented');
+
+function IssueComment({ event, fallbackUrl, repository, onQuote, onTakeBack }: {
+  event: Pick<Activity, 'actor' | 'timestamp' | 'body' | 'payload' | 'outgoing'>;
   fallbackUrl: string;
   repository: string;
   onQuote?: (body: string) => void;
+  onTakeBack?: (words: string) => void;
 }) {
   const actor = event.actor ?? 'github';
   const body = event.body || 'No comment provided.';
   return (
     <article className="pr-card issue-comment">
       <CardHeader actor={actor} avatarUrl={event.payload.actorAvatarUrl} bot={event.payload.actorBot}
-        timestamp={event.timestamp} actions={{
+        timestamp={event.timestamp} mark={event.outgoing && <OutgoingMark outgoing={event.outgoing} edit={onTakeBack && { take: onTakeBack }} />} actions={{
           link: event.payload.htmlUrl ?? fallbackUrl,
           markdown: body,
           onQuote: onQuote && (() => onQuote(body)),
         }} />
-      <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody posted body={body} repository={repository} /></Prose>
+      <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody posted={event.outgoing === undefined} body={body} repository={repository} /></Prose>
       <ReactionCounts reactions={event.payload.reactions} />
     </article>
   );

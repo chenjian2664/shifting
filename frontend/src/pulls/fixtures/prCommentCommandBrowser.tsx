@@ -75,7 +75,7 @@ export async function run(): Promise<string> {
   const option = () => host.querySelector<HTMLButtonElement>('[aria-label="Pull request commands"] [role="option"]');
   const render = (number?: number) => flushSync(() => root.render(<DiscussionComposer key={`discussion-${number}`}
     repository={detail.repo} pullRequestNumber={number} candidates={[{ login: 'alice', avatarUrl: null }]}
-    onSubmit={async body => { posted.push(body); }} />));
+    onSend={async body => { posted.push(body); return true; }} />));
   try {
     render(detail.number);
     for (let length = 1; length < command.length; length++) {

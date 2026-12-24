@@ -116,7 +116,7 @@ describe('WorkspaceIssuesScreen', () => {
     const participants = issueParticipants(issue, timeline);
     const html = renderToStaticMarkup(<IssueOverview issue={issue} metadata={metadata} timeline={timeline} participants={participants}
       repository="owner/repo" workspaceId="workspace-1" timelineLoading={false}
-      onClose={async () => {}} onComment={async () => {}} />);
+      onClose={async () => {}} onComment={async () => {}} onLook={async () => []} />);
 
     expect(html).toContain('class="pr-overview issue-overview"');
     expect(html).toContain('class="pr-card pr-description"');
@@ -127,7 +127,7 @@ describe('WorkspaceIssuesScreen', () => {
     expect(html).not.toContain('issue-rail');
     expect(html).not.toContain('aria-label="Add reaction"');
     expect(html).toContain('class="pr-composer"');
-    expect(html).toContain('>Close issue</button>');
+    expect(html).toContain('>Close issue</span>');
     expect(html).toMatch(/pr-better-words" type="button" disabled="" aria-busy="false" aria-label="Better words"/);
   });
 
@@ -206,7 +206,7 @@ describe('WorkspaceIssuesScreen', () => {
     const html = renderToStaticMarkup(<IssueOverview issue={issue} metadata={metadata} participants={[]}
       timeline={[...numbers.map(number => about('cross-referenced', 'alice', number, '2026-08-21T11:00:00Z')), ...numbers.map(number => about('sub_issue_added', 'alice', number, '2026-08-21T11:01:00Z')),
         about('cross-referenced', 'bob', 30, '2026-08-21T12:00:00Z'), { ...about('closed', 'bob', 1, '2026-08-21T13:00:00Z'), payload }]}
-      repository="owner/repo" workspaceId="workspace-1" timelineLoading={false} onClose={async () => {}} onComment={async () => {}} />);
+      repository="owner/repo" workspaceId="workspace-1" timelineLoading={false} onClose={async () => {}} onComment={async () => {}} onLook={async () => []} />);
 
     const lines = html.split('data-slot="timeline-item"').slice(1).map(line => line.replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
     expect(lines).toHaveLength(3);
@@ -233,7 +233,7 @@ describe('WorkspaceIssuesScreen', () => {
 
     const html = renderToStaticMarkup(<IssueOverview issue={issue} metadata={metadata} timeline={[crossReference]} participants={[]}
       repository="owner/repo" workspaceId="workspace-1" timelineLoading={false}
-      onClose={async () => {}} onComment={async () => {}} />);
+      onClose={async () => {}} onComment={async () => {}} onLook={async () => []} />);
 
     expect(html).toContain('mentioned this in <a class="md-reference is-pull"');
     expect(html).toContain('href="https://github.com/owner/repo/pull/8"');

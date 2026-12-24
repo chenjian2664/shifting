@@ -22,7 +22,7 @@ export async function run(): Promise<string> {
   const previous = window.bridge;
   Object.assign(window, { bridge: { fetchRepoUsers: async () => [] } satisfies Pick<Bridge, 'fetchRepoUsers'> });
   const posted: string[] = [];
-  let rejectPost = true;
+  let taken = false;
   let rejectClose = true;
   let closes = 0;
   const unhandled: unknown[] = [];
@@ -41,10 +41,7 @@ export async function run(): Promise<string> {
   const alert = () => host.querySelector('[role="alert"]')?.textContent;
   try {
     flushSync(() => root.render(<DiscussionComposer repository="owner/repo" pullRequestNumber={42} candidates={[{ login: 'alice', avatarUrl: null }]}
-      onSubmit={async body => {
-        if (rejectPost) throw new Error('GitHub refused this comment.');
-        posted.push(body);
-      }}
+      onSend={async body => { posted.push(body); return taken; }}
       onClose={async () => {
         closes++;
         if (rejectClose) throw new Error('GitHub refused to close this pull request.');
@@ -60,21 +57,21 @@ export async function run(): Promise<string> {
     await click('Write');
     assert([...host.querySelectorAll('[data-slot="button"]')].map(button => button.textContent).join() === 'Close with comment,Comment', 'Comment comes last, as on GitHub');
     changeInput(editor(), 'Please fix this'); await settle();
+    await click('Preview');
     await click('Comment');
-    assert(alert() === 'GitHub refused this comment.' && editor().value === 'Please fix this', 'A failed post must explain the failure and keep the draft');
+    assert(posted.join() === 'Please fix this' && editor().value === '' && document.activeElement === editor(), 'A sent comment leaves the box ready for the next one, also from its preview');
+    changeInput(editor(), 'Not this way'); await settle();
     await click('Close with comment');
-    assert(closes === 0 && posted.length === 0 && alert() === 'GitHub refused this comment.', 'A failed comment must leave the pull request open');
-    rejectPost = false;
-    await click('Comment');
-    assert(posted.join() === 'Please fix this' && editor().value === '' && alert() === undefined, 'Retrying a successful comment clears its draft and old error');
+    assert(closes === 0 && Number(posted.length) === 2 && alert() === undefined, 'A comment that was not taken must leave the pull request open, and says so itself');
+    taken = true;
 
     changeInput(editor(), 'Closing explanation'); await settle();
     await click('Close with comment');
     assert(alert() === 'GitHub refused to close this pull request.' && editor().value === '', 'A failed close must explain the failure without restoring an already posted comment');
-    assert(Number(closes) === 1 && posted.join('|') === 'Please fix this|Closing explanation', 'Close with comment must post once before closing');
+    assert(Number(closes) === 1 && posted.at(-1) === 'Closing explanation', 'Close with comment must post once before closing');
     rejectClose = false;
     await click('Close pull request');
-    assert(Number(closes) === 2 && Number(posted.length) === 2 && alert() === undefined, 'Retrying close must not post the comment again');
+    assert(Number(closes) === 2 && Number(posted.length) === 3 && alert() === undefined, 'Retrying close must not post the comment again');
     changeInput(editor(), 'Sent from the keyboard'); await settle();
     editor().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }));
     await settle();
@@ -84,8 +81,8 @@ export async function run(): Promise<string> {
     const timers = controlTimers(1200);
     const drafts: string[] = [];
     const renderDraft = (key: string) => flushSync(() => root.render(<DiscussionComposer key={key}
-      repository="owner/repo" pullRequestNumber={42} candidates={[]} onSubmit={async () => {}}
-      onDraftChange={body => drafts.push(body)} />));
+      repository="owner/repo" pullRequestNumber={42} candidates={[]} onSend={async () => true}
+      onDraftChange={() => drafts.push(editor().value)} />));
     try {
       renderDraft('first'); await settle(); timers.tick();
       assert(drafts.length === 0, 'An untouched composer must not delete a draft saved on an earlier visit');

@@ -584,6 +584,13 @@
 .pr-card__header time { color: var(--muted-foreground); }
 :is(.pr-card__header, .lrc-message__head) time:not(:empty)::before { content: '· '; }
 .pr-card__menu { display: inline-flex; align-items: center; gap: var(--space-2); margin-left: auto; color: var(--muted-foreground); }
+/* What became of words on their way, in the place of their time and menu. */
+.pr-outgoing { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--destructive); font-size: var(--font-size-sm); }
+.pr-outgoing__why { min-width: var(--space-16); flex: 1 1 0; overflow: hidden; font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
+.pr-outgoing__acts { display: inline-flex; flex: none; gap: var(--space-1); margin-left: auto; }
+.lrc-message__head:has(> .pr-outgoing) { flex-wrap: nowrap; }
+.lrc-message__head > .user-avatar-trigger { flex-shrink: 1; min-width: 0; }
+.lrc-message__head > .user-avatar-trigger > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* An open menu hangs over the edge of its card and over the cards below, until it has faded. */
 .pr-timeline > *, .pr-card, .lrc { transition: z-index 0s var(--fade-out), overflow 0s var(--fade-out); transition-behavior: allow-discrete; }
 .pr-timeline > :has(.pr-reaction-picker.is-open, .pr-card-actions.is-open) { z-index: 5; transition: none; }
@@ -903,11 +910,12 @@
   .pr-skeleton__button { animation: none; }
 }
 
-.pr-composer { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+/* What is sent rises from behind it. */
+.pr-composer { position: relative; display: grid; gap: var(--space-2); margin-top: var(--space-3); background: var(--background); }
 .pr-composer > .comment-box { max-width: none; }
 .pr-composer :is(.agt-compose__input, .pull-diff-review__preview) { min-height: 100px; }
-.pr-composer__close > svg { color: var(--closed); }
-.pr-composer__close.is-issue > svg { color: var(--merged-text); }
+.pr-composer__close .slate-wait__label > svg { color: var(--closed); }
+.pr-composer__close.is-issue .slate-wait__label > svg { color: var(--merged-text); }
 .pr-composer__input { position: relative; }
 .pr-composer__error { color: var(--destructive); font-size: var(--ui-font-size); }
 .pr-mention-list { position: absolute; z-index: 3; top: 42px; left: var(--space-3-5); width: min(300px, calc(100% - 28px)); max-height: 250px; overflow-y: auto; }
@@ -1312,7 +1320,7 @@
   background: var(--card-band);
   font-size: var(--ui-font-size);
 }
-:root .pr-card__header .user-avatar-trigger { min-width: 0; gap: var(--space-2); }
+:root .pr-card__header .user-avatar-trigger { flex-shrink: 1; min-width: 0; gap: var(--space-2); }
 :root .pr-card__header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-size); font-weight: var(--font-weight-regular); }
 :root .pr-card__header time { flex: none; font-size: var(--font-size-sm); }
 :root .pr-card__menu { gap: var(--space-1); }

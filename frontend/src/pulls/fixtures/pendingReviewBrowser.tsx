@@ -413,10 +413,10 @@ export async function runDraftCommentEdit(): Promise<string> {
     button('[aria-label="Close review dialog"]').click(); await settle();
     assert(!closed && input.value === 'Edited finding', 'Closing must not silently discard an active comment edit');
     button('.pr-review-sheet__pending .pull-diff-review [data-variant="default"]').click(); await settle();
-    assert(input.disabled && button('.pr-review-sheet__footer .is-primary').disabled && Number(edits.length) === 1,
+    assert(input.readOnly && button('.pr-review-sheet__footer .is-primary').disabled && Number(edits.length) === 1,
       'Saving must block duplicate edits and review submission');
     finishSave(); await settle();
-    assert(!input.disabled && input.value === 'Edited finding' && host.querySelector('[role="alert"]')?.textContent === saveError,
+    assert(!input.readOnly && input.value === 'Edited finding' && host.querySelector('[role="alert"]')?.textContent === saveError,
       'A failed save must retain editable text and show the error');
     saveError = null;
     button('.pr-review-sheet__pending .pull-diff-review [data-variant="default"]').click(); await settle();

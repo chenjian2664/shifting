@@ -167,12 +167,12 @@ export async function resolveFinding(projection: 'review' | 'changes'): Promise<
     button('Resolve').click(); await settle();
     await write('  This case is already covered.  ');
     button('Resolve').click(); await settle();
-    assert(Number(requests.length) === 1 && input().disabled && button('Cancel').disabled,
+    assert(Number(requests.length) === 1 && input().readOnly && button('Cancel').disabled,
       'Pending resolution must retain its reason and disable editing/cancellation');
     assert(JSON.stringify(requests[0]) === JSON.stringify([saved.id, finding.id, finding.version, 'This case is already covered.', false]),
       'Resolution must retain review/finding/version identity and trim the optional reason');
     completions[0](new Error('The review changed; try again.')); await settle();
-    assert(input().value.trim() === 'This case is already covered.' && !input().disabled
+    assert(input().value.trim() === 'This case is already covered.' && !input().readOnly
       && host.textContent?.includes('The review changed; try again.') === true, 'Failure must retain the reason and expose a retryable error');
     button('Resolve').click(); await settle();
     assert(Number(requests.length) === 2 && JSON.stringify(requests[1]) === JSON.stringify(requests[0]),

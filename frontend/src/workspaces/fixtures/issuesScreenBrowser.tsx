@@ -27,6 +27,7 @@ import { LayerCovered } from '../../Zoom';
 import { loadPinned } from '../../home/pinned';
 import { errorMessage } from '../../errorMessage';
 import { EMPTY_TIMELINE_PAYLOAD } from '../../pulls/model';
+import { wordsOf } from '../../pulls/ReviewDrafts';
 
 type Issue = RepositoryIssueSnapshotDto['issues'][number];
 
@@ -154,6 +155,7 @@ async function commentsUsePostResponse(): Promise<void> {
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host);
   const composer = () => element<HTMLTextAreaElement>('.pr-composer textarea', host);
+  const cards = () => [...host.querySelectorAll('.issue-comment')].map(card => card.textContent ?? '');
   const comments = () => [...host.querySelectorAll('.issue-comment .markdown-body')].map(comment => comment.textContent);
   const submit = async (body: string) => {
     changeInput(composer(), body); await settle();
@@ -164,17 +166,20 @@ async function commentsUsePostResponse(): Promise<void> {
     flushSync(() => root.render(<WorkspaceIssuesScreen workspaceId="workspace-1" repository="upstream/app" initialIssueNumber={7} onClose={() => {}} />));
     await settle();
     await submit(created.body ?? '');
-    assert(button('Posting…', host).disabled && composer().disabled && comments().length === 0,
-      'Posting waits for server acknowledgement without showing an unconfirmed comment');
+    await until(() => cards().length === 1 && cards()[0].includes('Sending…'), 'A comment must stand there at once, saying that it is on its way');
+    assert(comments().join() === created.body && composer().value === '' && !composer().disabled && !composer().readOnly, 'Its box is empty and ready for the next one');
     post.reject(new Error('The comment was rejected.')); await settle();
-    assert(composer().value === created.body && !composer().disabled && host.querySelector('.pr-composer [role="alert"]')?.textContent === 'The comment was rejected.',
-      'A failed post preserves the draft and permits retry');
+    assert(cards()[0].includes('Not sent') && cards()[0].includes('The comment was rejected.') && comments().join() === created.body,
+      `A failed post must keep the words, with why: ${cards().join()}`);
 
     post = Promise.withResolvers<WorkspaceIssueTimelineEventDto>();
-    button('Comment', host).click(); await settle();
+    button('Try again', host).click(); await settle();
+    assert(refreshes === 1 && writes.length === 1, 'Trying again must look first whether GitHub has it');
+    refresh.resolve(detail(7)); await until(() => writes.length === 2, 'It does not, so the comment is posted again');
+    refresh = Promise.withResolvers<WorkspaceIssueDetailDto>();
     (await headerChoice('Refresh', host)).click(); await settle();
     refresh.resolve(detail(7, [created])); await settle();
-    assert(comments().join() === created.body && button('Posting…', host).disabled,
+    assert(comments().join() === created.body && !cards()[0].includes('Sending…'),
       'A concurrent refresh may see the comment before its POST finishes');
     refresh = Promise.withResolvers<WorkspaceIssueDetailDto>();
     (await headerChoice('Refresh', host)).click(); await settle();
@@ -183,7 +188,7 @@ async function commentsUsePostResponse(): Promise<void> {
     reconcile = true;
     post.resolve(created); await settle();
     assert(composer().value === '' && !composer().disabled && comments().join() === created.body,
-      'The POST response clears the draft and displays the confirmed comment exactly once while reconciliation remains pending');
+      'The POST response leaves the confirmed comment there exactly once while reconciliation remains pending');
     assert(reads === readsBeforePost + 1 && refreshes === refreshesBeforePost && (await headerChoice('Refresh', host)).disabled,
       'The stored detail reload runs in the background without delaying the composer or starting another remote refresh');
     refresh.resolve(detail(7)); await settle();
@@ -207,8 +212,28 @@ async function commentsUsePostResponse(): Promise<void> {
     'A late POST response neither changes the selected issue nor its timeline and draft');
     assert(writes.join('|') === '7: A confirmed comment|7: A confirmed comment|7: Reply belongs to issue 7',
       'The composer sends only explicit submissions and retries');
+
+    // Closed meanwhile, an issue is only read here, and has no box that could take back what was not sent.
+    post = Promise.withResolvers<WorkspaceIssueTimelineEventDto>();
+    await submit('Not taken');
+    post.reject(new Error('The comment was rejected.')); await settle();
+    const { fetchWorkspaceIssues } = window.bridge;
+    const waysOn = async (page: string, box: boolean) => {
+      flushSync(() => root.render(<WorkspaceIssuesScreen key={page} workspaceId="workspace-1" repository="upstream/app" initialIssueNumber={8} onClose={() => {}} />));
+      await until(() => comments().join() === 'Not taken' && (host.querySelector('.pr-composer') !== null) === box, `The words stand on the ${page} issue`);
+      return [...host.querySelectorAll('.issue-comment button')].map(each => each.textContent).filter(name => name === 'Edit' || name === 'Try again').join();
+    };
+    window.bridge = { ...window.bridge, fetchWorkspaceIssues: async () => ({ ...await cachedReads.fetchWorkspaceIssues(), issues: [] }), fetchWorkspaceIssue: async () => null,
+      fetchWorkspaceIssuePreview: async () => ({ ...issues[1], state: 'closed', pullRequest: false }) } as unknown as Bridge;
+    assert(await waysOn('closed', false) === 'Try again', 'They stay where they are, and can go out again');
+    window.bridge = { ...window.bridge, fetchWorkspaceIssues };
+    assert(await waysOn('open', true) === 'Edit,Try again', 'With the box they can go back there too');
+    button('Edit', host).click(); await settle();
+    assert(composer().value === 'Not taken' && comments().length === 0, `And do: ${composer().value}`);
+    changeInput(composer(), '');
   }
-  finally { flushSync(() => root.unmount()); host.remove(); }
+  // The last one waits on its issue until that shows it, which it never does here.
+  finally { wordsOf({ id: 'workspace-1/issues', number: 7 }).write('outgoing', undefined); flushSync(() => root.unmount()); host.remove(); }
 }
 
 async function commandOnlyCommentReloadsDetail(): Promise<void> {
@@ -238,10 +263,11 @@ async function commandOnlyCommentReloadsDetail(): Promise<void> {
     await settle();
     const readsBeforePost = reads;
     changeInput(element<HTMLTextAreaElement>('.pr-composer textarea', host), '/label correctness'); await settle();
-    button('Comment', host).click(); await settle();
-    assert(reads === readsBeforePost + 1 && host.querySelector('.pr-timeline')?.textContent?.includes('Command applied')
-      && element<HTMLTextAreaElement>('.pr-composer textarea', host).value === '',
-    'A provider command without a comment ID reloads detail to display its resulting state');
+    button('Comment', host).click();
+    await until(() => host.querySelector('.pr-timeline')?.textContent?.includes('Command applied') === true, 'A provider command without a comment ID reloads detail to display its resulting state');
+    await settle();
+    assert(reads === readsBeforePost + 1 && element<HTMLTextAreaElement>('.pr-composer textarea', host).value === '' && host.querySelector('.issue-comment') === null,
+      'It must be read once, and the command itself is no comment');
   }
   finally { flushSync(() => root.unmount()); host.remove(); }
 }
