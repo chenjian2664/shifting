@@ -111,10 +111,34 @@ public class SqliteWorkItemStore
     public boolean update(WorkItem item, long expectedRevision)
     {
         checkArgument(item.revision() == expectedRevision + 1, "invalid next revision");
+        return replace(item, expectedRevision);
+    }
+
+    @Override
+    @Transactional
+    public boolean restore(WorkItem earlier, long expectedRevision)
+    {
+        return replace(earlier, expectedRevision);
+    }
+
+    private boolean replace(WorkItem item, long expectedRevision)
+    {
         if (items.replace(item.id(), item, item.revision(), expectedRevision) != 1) {
             return false;
         }
         reserve(item);
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public boolean delete(String id, long expectedRevision)
+    {
+        if (find(id).filter(item -> item.revision() == expectedRevision).isEmpty()) {
+            return false;
+        }
+        identities.deleteAll(identities.findByWorkItemId(id));
+        items.deleteById(id);
         return true;
     }
 

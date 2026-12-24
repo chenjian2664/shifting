@@ -134,6 +134,29 @@ class TestSqliteWorkItemStore
         assertThat(store.findByIdentity(first.links().getFirst().identity())).contains(second);
     }
 
+    @Test
+    void anEarlierRecordComesBackWholeAndADeletedOneLeavesItsSourceFree()
+    {
+        WorkItem before = item("work", "workspace");
+        store.insert(before);
+        WorkItemLink task = new WorkItemLink("TASK:t1", new GoalItem(GoalItemKind.TASK, "t1", "t1", "Work", NOW));
+        WorkItem started = before.withLinks(ImmutableList.<WorkItemLink>builder().addAll(before.links()).add(task).build()).revised(NOW.plusSeconds(5));
+        assertThat(store.update(started, 0)).isTrue();
+
+        assertThat(store.restore(before, 0)).as("it changed since").isFalse();
+        assertThat(store.restore(before, 1)).isTrue();
+        assertThat(store.find("work")).contains(before);
+        assertThat(store.findByIdentity("TASK:t1")).isEmpty();
+
+        assertThat(store.delete("work", 1)).as("it changed since").isFalse();
+        assertThat(store.delete("work", 0)).isTrue();
+        assertThat(store.delete("work", 0)).isFalse();
+        assertThat(store.findByIdentity(sourceIdentity)).isEmpty();
+        WorkItem elsewhere = item("next", "other");
+        store.insert(elsewhere);
+        assertThat(store.findByIdentity(sourceIdentity)).contains(elsewhere);
+    }
+
     private static WorkItem linked(String id, String workspace, WorkItem.State state, GoalItemKind kind, String key)
     {
         WorkItemLink link = new WorkItemLink(kind + ":" + key, new GoalItem(kind, key, key, "Delivery", NOW));

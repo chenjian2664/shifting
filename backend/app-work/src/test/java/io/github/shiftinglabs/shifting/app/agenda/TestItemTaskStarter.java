@@ -160,6 +160,12 @@ class TestItemTaskStarter
                 original.initialAutomation(), Optional.empty(), original.jiraSource(), Optional.empty(), ImmutableList.of(), ImmutableList.of());
         starts.startConfigured(edited, choice.itemSettings());
         verify(starter).start(eq(edited), any(), any(), any());
+        // Stopped before the agent had its message, the start leaves the ticket without a repository again.
+        starts.releaseTicket(id);
+        verify(jira, never()).releaseWorkspace(any(), any(), any());
+        starts.releaseTicket(edited.taskId());
+        starts.releaseTicket(edited.taskId());
+        verify(jira).releaseWorkspace("cloud", "7", "ws");
         when(ticket.updatedAt()).thenReturn(NOW.plusSeconds(5));
         assertThatThrownBy(() -> starts.startConfigured(edited, choice.itemSettings())).hasMessageContaining("Refresh the ticket");
 

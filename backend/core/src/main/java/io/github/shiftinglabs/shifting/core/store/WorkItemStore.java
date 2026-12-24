@@ -40,4 +40,10 @@ public interface WorkItemStore
 
     /** Atomically replaces the expected revision and reserves new source/task identities. */
     boolean update(WorkItem item, long expectedRevision);
+
+    /** Puts an earlier record back as it was, with its own revision, when the expected one is still the last. */
+    boolean restore(WorkItem earlier, long expectedRevision);
+
+    /** Removes the work with its hold on sources and tasks, when the expected revision is still the last. */
+    boolean delete(String id, long expectedRevision);
 }

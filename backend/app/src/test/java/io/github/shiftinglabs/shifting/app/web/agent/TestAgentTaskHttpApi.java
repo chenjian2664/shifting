@@ -383,12 +383,11 @@ class TestAgentTaskHttpApi
         assertThat(stopping.get(30, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         signIn.save(workspaceId, "", 12);
         assertThat(get(issues + "/11").getBody().at("/developmentTask/taskId").asText()).as("the page still leads to the last task").isEqualTo(first);
-        assertThat(workItems.findByIdentity(identity).orElseThrow()).usingRecursiveComparison().ignoringFields("revision", "updatedAt").isEqualTo(finished);
+        assertThat(workItems.findByIdentity(identity)).contains(finished);
 
+        // The words come back to the box, which sends them again with what it knew before.
         again.putAll(createTaskBody("codex", "test-model", "Implement " + source.title()));
         again.put("developmentAutomation", ImmutableMap.of("level", "DRAFT_PR"));
-        again.put("itemSettings", ImmutableMap.of("sourceId", identity, "revision", workItems.findByIdentity(identity).orElseThrow().revision(),
-                "completionRule", "MERGED_DELIVERY", "updates", ImmutableMap.of("commentOnPublish", true, "commentOnClose", false)));
         ResponseEntity<JsonNode> next = post("/agent/tasks", again, null);
         assertThat(next.getStatusCode()).as("create response: %s", next.getBody()).isEqualTo(HttpStatus.CREATED);
         String second = next.getBody().required("id").asText();
@@ -485,6 +484,27 @@ class TestAgentTaskHttpApi
         assertThat(tasks.find(TaskId.valueOf(request.get("taskId").toString()))).isEmpty();
         assertStoppedWithNothingLeft(request, start.get(30, TimeUnit.SECONDS));
         assertThat(worktree).doesNotExist();
+
+        // Nor does an issue's first start leave a work item behind, so the next one finds the issue as this one did.
+        when(credentials.resolveGitHubToken()).thenReturn("pat");
+        HostedIssueSource source = cachedIssue(workspaces.findById(workspaceId).orElseThrow(), 12);
+        String identity = WorkItemLink.issueIdentity("github.com", source.issueId());
+        Map<String, Object> issue = new HashMap<>(issueLaunch(source));
+        issue.put("developmentAutomation", ImmutableMap.of("level", "DRAFT_PR"));
+        issue.put("itemSettings", ImmutableMap.of("sourceId", identity, "completionRule", "MERGED_DELIVERY",
+                "updates", ImmutableMap.of("commentOnPublish", false, "commentOnClose", false)));
+        CompletableFuture<ResponseEntity<JsonNode>> first = createInBackground(issue);
+        await().atMost(30, TimeUnit.SECONDS)
+                .until(() -> get("/agent/tasks/" + issue.get("taskId") + "/startup").getBody().required("phase").asText().equals("SIGN_IN"));
+        assertThat(workItems.findByIdentity(identity)).isPresent();
+        stopStart(issue);
+        assertStoppedWithNothingLeft(issue, first.get(30, TimeUnit.SECONDS));
+        assertThat(workItems.findByIdentity(identity)).isEmpty();
+        signIn.save(workspaceId, "", 12);
+        issue.putAll(createTaskBody("codex", "test-model", "Implement " + source.title()));
+        issue.put("developmentAutomation", ImmutableMap.of("level", "DRAFT_PR"));
+        ResponseEntity<JsonNode> next = post("/agent/tasks", issue, null);
+        assertThat(next.getStatusCode()).as("create response: %s", next.getBody()).isEqualTo(HttpStatus.CREATED);
     }
 
     @Test

@@ -432,8 +432,8 @@ public class AgentController
     {
         for (int attempt = 1; ; attempt++) {
             try {
-                taskService.find(taskId).ifPresent(task -> delete(task, () -> () -> {}));
-                itemStarter.takeBack(taskId);
+                taskService.find(taskId).ifPresent(task -> delete(task, () -> () -> itemStarter.takeBack(taskId)));
+                itemStarter.releaseTicket(taskId);
                 return;
             }
             catch (RuntimeException failure) {

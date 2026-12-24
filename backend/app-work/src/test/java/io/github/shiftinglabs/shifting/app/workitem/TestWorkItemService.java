@@ -311,21 +311,48 @@ class TestWorkItemService
         assertThat(store.find(id).orElseThrow().state()).isEqualTo(WorkItem.State.WORKING);
         service.takeBack(stopped.id().toString());
 
-        WorkItem back = store.find(id).orElseThrow();
-        assertThat(back.revision()).isGreaterThan(finished.revision());
-        // Its closing goes by the rule and the history from before.
-        assertThat(back).usingRecursiveComparison().ignoringFields("revision", "updatedAt").isEqualTo(finished);
+        // Also with its revision, by which the words that came back are sent again.
+        assertThat(store.find(id)).contains(finished);
         assertThat(service.forTask(stopped.id().toString())).isEmpty();
         assertThat(service.forTask(first.id().toString())).isPresent();
 
-        // Something else was saved meanwhile, and that stays.
+        // Something else was saved meanwhile, and that stays. What the start changed does not, or a merge from before would close the ticket by its rule.
         AgentTask again = task();
-        service.recordAttempt(again, source);
+        service.admitConfiguredAttempt(again.id(), source.identity(), Optional.of(finished.revision()), WorkItem.CompletionRule.MERGED_DELIVERY, Optional.of(updates),
+                Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)), () -> service.recordAttempt(again, source));
         service.receipt("workspace", id, "note", "Seen on Home");
         service.takeBack(again.id().toString());
-        assertThat(store.find(id).orElseThrow().history()).extracting(WorkItemEvent::operationId).contains("note");
+        WorkItem left = store.find(id).orElseThrow();
+        assertThat(left.history()).last().extracting(WorkItemEvent::operationId).isEqualTo("note");
+        assertThat(left.history().subList(0, finished.history().size())).isEqualTo(finished.history());
+        assertThat(left.history()).hasSize(finished.history().size() + 1);
+        assertThat(left).usingRecursiveComparison().ignoringFields("revision", "updatedAt", "history").isEqualTo(finished);
+        assertThat(left.revision()).isGreaterThan(finished.revision());
         assertThat(service.forTask(again.id().toString())).isEmpty();
         service.takeBack(again.id().toString());
+        assertThat(store.find(id)).contains(left);
+    }
+
+    @Test
+    void workThatAStoppedStartMadeIsGoneAgainSoAnyRepositoryCanStartIt()
+    {
+        WorkItemLink source = ticket();
+        AgentTask stopped = task();
+        service.recordAttempt(stopped, source);
+        service.takeBack(stopped.id().toString());
+        assertThat(store.findByIdentity(source.identity())).isEmpty();
+        assertThat(service.forTask(stopped.id().toString())).isEmpty();
+
+        // The user did something with it meanwhile.
+        AgentTask again = task();
+        String id = attempted(source, again);
+        service.receipt("workspace", id, "note", "Seen on Home");
+        service.takeBack(again.id().toString());
+        assertThat(store.find(id)).hasValueSatisfying(left -> {
+            assertThat(left.state()).isEqualTo(WorkItem.State.PLANNED);
+            assertThat(left.links()).containsExactly(source);
+            assertThat(left.history()).extracting(WorkItemEvent::action).containsExactly("CREATED", left.history().getLast().action());
+        });
     }
 
     @Test

@@ -99,10 +99,25 @@ public record WorkItem(
         return toBuilder().revision(revision + 1).updatedAt(at).history(ImmutableList.<WorkItemEvent>builder().addAll(history).add(event).build()).build();
     }
 
-    /** This earlier state of the work, as the revision after {@code latest}. */
-    public WorkItem after(WorkItem latest, Instant at)
+    /**
+     * The next revision without what a start changed. What was changed since stays.
+     *
+     * @param before how the start found the work
+     * @param after how the start left it
+     */
+    public WorkItem withoutStart(WorkItem before, WorkItem after, Instant at)
     {
-        return toBuilder().revision(latest.revision() + 1).updatedAt(at).build();
+        return revised(at).toBuilder()
+                .links(links.stream().filter(link -> !after.isLinked(link.identity()) || before.isLinked(link.identity())).collect(ImmutableList.toImmutableList()))
+                .history(history.stream().filter(event -> !after.history.contains(event) || before.history.contains(event)).collect(ImmutableList.toImmutableList()))
+                .state(state == after.state ? before.state : state)
+                .completionRule(completionRule == after.completionRule ? before.completionRule : completionRule)
+                .closeRule(closeRule.equals(after.closeRule) ? before.closeRule : closeRule).build();
+    }
+
+    private boolean isLinked(String identity)
+    {
+        return links.stream().map(WorkItemLink::identity).anyMatch(identity::equals);
     }
 
     public WorkItem withScope(String newTitle, String newAcceptanceCriteria, CompletionRule newCompletionRule)

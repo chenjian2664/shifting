@@ -93,4 +93,16 @@ final class InMemoryWorkItemStore
         items.put(item.id(), item);
         return true;
     }
+
+    @Override
+    public boolean restore(WorkItem earlier, long expectedRevision)
+    {
+        return update(earlier, expectedRevision);
+    }
+
+    @Override
+    public boolean delete(String id, long expectedRevision)
+    {
+        return items.values().removeIf(item -> item.id().equals(id) && item.revision() == expectedRevision);
+    }
 }

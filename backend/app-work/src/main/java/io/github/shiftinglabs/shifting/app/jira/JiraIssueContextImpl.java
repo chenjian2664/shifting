@@ -97,6 +97,16 @@ public class JiraIssueContextImpl
         cache.write("workspace." + segment(cloudId) + "." + segment(issueId), workspaceId);
     }
 
+    /** The ticket has no workspace again, unless it has work or a task by now, or another workspace. */
+    public void releaseWorkspace(String cloudId, String issueId, String workspaceId)
+    {
+        String key = "workspace." + segment(cloudId) + "." + segment(issueId);
+        if (tasks.findBySource(cloudId, issueId).isEmpty() && workItems.findByIdentity(WorkItemLink.jiraIdentity(cloudId, issueId)).isEmpty()
+                && cache.read(key, String.class).filter(workspaceId::equals).isPresent()) {
+            cache.delete(key);
+        }
+    }
+
     public void recordRead(JiraIssue issue, int dwellSeconds)
     {
         recordRecent(issue, item -> recent.read(item, dwellSeconds));

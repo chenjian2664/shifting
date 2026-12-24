@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.agenda;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
@@ -88,6 +90,11 @@ public class ItemTaskStarter
     private final JiraService jira;
     private final WorkItemService work;
     private final IssueDevelopmentService development;
+
+    /** The tickets that the latest starts gave their repository, by their tasks, for one that the user stops. */
+    private final Cache<TaskId, Assigned> assigned = CacheBuilder.newBuilder().maximumSize(100).build();
+
+    private record Assigned(String cloudId, String issueId, String workspaceId) {}
 
     public ItemTaskStarter(
             InteractiveAgentTaskStarter starter,
@@ -214,10 +221,16 @@ public class ItemTaskStarter
         return ticket.task().filter(JiraDtos.TaskLink::ended).map(JiraDtos.TaskLink::id);
     }
 
-    /** Puts the work that a task was started for back as it stood, once the start was stopped and its task is gone. */
+    /** Puts the work that a task was started for back as it stood, when the start was stopped and its task goes. */
     public void takeBack(TaskId taskId)
     {
         work.takeBack(taskId.toString());
+    }
+
+    /** Takes back the repository that a stopped start gave its ticket. Its task is gone by now, or was never saved. */
+    public void releaseTicket(TaskId taskId)
+    {
+        Optional.ofNullable(assigned.asMap().remove(taskId)).ifPresent(ticket -> jira.releaseWorkspace(ticket.cloudId(), ticket.issueId(), ticket.workspaceId()));
     }
 
     /** Whether the work on an issue or ticket is finished, so that only the user's own start opens it again. */
@@ -365,6 +378,9 @@ public class ItemTaskStarter
         request.jiraSource().ifPresent(source -> JiraIssueLocks.withLock(source.cloudId(), source.issueId(), () -> {
             JiraIssue ticket = ticket(ref);
             checkArgument(ticket.connectionId().equals(source.connectionId()) && ticket.updatedAt().equals(source.updatedAt()), "Refresh the ticket before starting");
+            if (ticket.workspace().isEmpty()) {
+                assigned.put(request.taskId(), new Assigned(ticket.cloudId(), ticket.id(), workspaceId));
+            }
             return item(ref, Optional.of(workspaceId));
         }));
         return admit(request, item);

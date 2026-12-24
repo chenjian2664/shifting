@@ -282,6 +282,15 @@ public class JiraService
         });
     }
 
+    /** Takes back the workspace that a stopped start gave the ticket. */
+    public void releaseWorkspace(String cloudId, String issueId, String workspaceId)
+    {
+        JiraIssueLocks.withLock(cloudId, issueId, () -> {
+            context.releaseWorkspace(cloudId, issueId, workspaceId);
+            return null;
+        });
+    }
+
     public WorkItemView createLocalChild(String connectionId, String cloudId, String issueId, String id, String title, String description)
     {
         JiraIssue parent = issue(connectionId, cloudId, issueId);

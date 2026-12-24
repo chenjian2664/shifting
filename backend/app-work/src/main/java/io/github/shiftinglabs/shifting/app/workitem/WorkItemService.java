@@ -52,6 +52,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
@@ -84,8 +85,15 @@ public class WorkItemService
     private final AgentUnitOfWork unitOfWork;
     private final Clock clock;
 
-    /** The work as it stood before the latest attempts, by their tasks, for a start that the user stops. */
-    private final Cache<String, WorkItem> attempted = CacheBuilder.newBuilder().maximumSize(100).build();
+    /** What the latest starts changed, by their tasks, for one that the user stops. */
+    private final Cache<String, Attempted> attempted = CacheBuilder.newBuilder().maximumSize(100).build();
+
+    /**
+     * @param before the work as the start found it, or made it
+     * @param made whether the start made it
+     * @param after the work as the start left it
+     */
+    private record Attempted(WorkItem before, boolean made, WorkItem after) {}
 
     public WorkItemService(WorkItemStore items, WorkspaceStore workspaces, GoalReferenceReader references, EpicSources epics, EpicStore epicRecords,
             AgentTaskStore tasks, AgentUnitOfWork unitOfWork, Clock clock)
@@ -298,7 +306,9 @@ public class WorkItemService
                         + rule.map(value -> value.mode() == CloseRule.Mode.AUTO ? " Close automatically." : " Ask before closing.").orElse("")
                         + rule.filter(CloseRule::includeUnmerged).map(value -> " Include PRs closed without merging.").orElse("");
                 Instant now = clock.instant();
-                update(configured.revised(now, new WorkItemEvent(START + taskId, "", CLOSE_RULE, detail, now)), item.revision());
+                WorkItem saved = configured.revised(now, new WorkItemEvent(START + taskId, "", CLOSE_RULE, detail, now));
+                update(saved, item.revision());
+                attempted.asMap().computeIfPresent(taskId.toString(), (_, start) -> new Attempted(start.before(), start.made(), saved));
             }
             return null;
         });
@@ -312,8 +322,7 @@ public class WorkItemService
             WorkItem item = requireItem(workspaceId, id);
             requireAttemptable(item, workspaceId);
             tasks.insert(task);
-            attempted.put(task.id().toString(), item);
-            saveAttempt(item, task, ImmutableList.of(GoalReferenceReader.taskLink(task)));
+            attempted.put(task.id().toString(), new Attempted(item, false, saveAttempt(item, task, ImmutableList.of(GoalReferenceReader.taskLink(task)))));
             return null;
         });
     }
@@ -346,7 +355,8 @@ public class WorkItemService
     public void recordAttempt(AgentTask task, WorkItemLink source)
     {
         String workspaceId = task.workspaceId().orElseThrow();
-        WorkItem found = items.findByIdentity(source.identity()).orElseGet(() -> newLinked(workspaceId, source));
+        Optional<WorkItem> known = items.findByIdentity(source.identity());
+        WorkItem found = known.orElseGet(() -> newLinked(workspaceId, source));
         WorkItem item = openedAgain(found);
         requireStartable(item, workspaceId);
         if (found.state() == WorkItem.State.DONE) {
@@ -355,26 +365,28 @@ public class WorkItemService
             item = item.revised(now, new WorkItemEvent(AGAIN + task.id(), "", "REOPEN", "Started again", now));
             update(item, found.revision());
         }
-        attempted.put(task.id().toString(), found);
         WorkItemLink taskLink = GoalReferenceReader.taskLink(task);
         WorkItemLink attempt = new WorkItemLink(taskLink.identity(), taskLink.reference(), source.issueSource(), source.jiraSource());
-        saveAttempt(item, task, ImmutableList.of(source, attempt));
+        attempted.put(task.id().toString(), new Attempted(found, known.isEmpty(), saveAttempt(item, task, ImmutableList.of(source, attempt))));
     }
 
     /**
-     * Puts the work back as it stood before an attempt whose start the user stopped, so that finished work is finished again. When something
-     * else was saved since, only the attempt's link goes.
+     * Puts the work back as it stood before an attempt whose start the user stopped, so that finished work is finished again and one that the
+     * start made is gone. When something else was saved since, only what the start changed is undone.
      */
     public void takeBack(String taskId)
     {
-        Optional<WorkItem> before = Optional.ofNullable(attempted.asMap().remove(taskId));
         String identity = WorkItemLink.taskIdentity(taskId);
         unitOfWork.execute(() -> {
             items.findByIdentity(identity).ifPresent(item -> {
-                Set<String> own = ImmutableSet.of(AGAIN + taskId, ATTEMPT + taskId, START + taskId);
-                long saved = item.history().stream().map(WorkItemEvent::operationId).filter(own::contains).count();
+                Optional<Attempted> start = Optional.ofNullable(attempted.getIfPresent(taskId)).filter(known -> known.after().id().equals(item.id()));
+                if (start.filter(known -> known.after().revision() == item.revision()).isPresent()) {
+                    Attempted known = start.orElseThrow();
+                    checkState(known.made() ? items.delete(item.id(), item.revision()) : items.restore(known.before(), item.revision()), "The work changed");
+                    return;
+                }
                 Instant now = clock.instant();
-                update(before.filter(known -> known.id().equals(item.id()) && known.revision() + saved == item.revision()).map(known -> known.after(item, now))
+                update(start.map(known -> item.withoutStart(known.before(), known.after(), now))
                         .orElseGet(() -> item.withLinks(item.links().stream().filter(link -> !link.identity().equals(identity)).collect(toImmutableList())).revised(now)),
                         item.revision());
             });
@@ -382,9 +394,9 @@ public class WorkItemService
         });
     }
 
-    private void saveAttempt(WorkItem item, AgentTask task, List<WorkItemLink> links)
+    private WorkItem saveAttempt(WorkItem item, AgentTask task, List<WorkItemLink> links)
     {
-        saveLinks(item, item.epicId(), links, ATTEMPT + task.id(), "Execution attempt started");
+        return saveLinks(item, item.epicId(), links, ATTEMPT + task.id(), "Execution attempt started");
     }
 
     /** The task of the work's newest attempt; empty for work that was only ever linked to one, or started before attempts were named. */
