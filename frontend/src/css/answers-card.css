@@ -1,0 +1,74 @@
+/*
+ * Answers to reviewers that wait for a click (assistant/ReviewAnswers.tsx): what the click sends on one line, then a comment a row, which opens to
+ * its change, the reply's field and a way to ask for another change. All of it lines up with the question over it.
+ */
+.answers__facts { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding-left: 28px; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.request-body > .answers__facts:first-child, .answers__decision:first-child > .answers__facts:first-child { margin-top: calc(-1 * var(--space-2)); }
+.answers__facts > span:not(.slate-diffstat) { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1-5); overflow-wrap: anywhere; }
+.answers__facts svg { flex: none; }
+.answers__facts code { font-family: var(--font-mono); font-size: var(--font-size-sm); }
+.answers__facts .answers__line { min-width: 0; overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: pre; }
+.answers__facts > .answers__more { color: var(--foreground); }
+:is(.answers__facts, .answer-row__note) .is-good { color: var(--success-text); }
+:is(.answers__facts, .answer-row__note) .is-needs { color: var(--warning-text); }
+:is(.answers__facts, .answer-row__note) .is-bad { color: var(--destructive); }
+:is(.answers__facts, .answer-row__place) > .slate-diffstat { gap: var(--space-1-5); font-weight: var(--font-weight-regular); }
+
+.answers__decision { display: flex; min-width: 0; flex-direction: column; gap: var(--space-3); }
+.answers__question { display: flex; align-items: flex-start; gap: var(--space-3); margin: 0; line-height: 22px; overflow-wrap: anywhere; }
+.answers__question > svg { flex: none; margin-top: 3px; color: var(--warning-text); }
+.answers__decision .slate-choice-title { font-weight: var(--font-weight-regular); }
+
+/* An open row is a tinted panel a little wider than the closed ones, so its words keep their place. */
+.answers__rows { display: flex; min-width: 0; flex-direction: column; gap: var(--space-1); margin: 0 calc(-1 * var(--space-2)); padding: 0; list-style: none; }
+.answer-row { min-width: 0; border-radius: var(--radius-lg); }
+.answer-row.is-open { background: var(--muted); }
+.answer-row__head { display: grid; width: 100%; box-sizing: border-box; grid-template-columns: 16px minmax(0, 1fr) auto 14px; align-items: start; gap: var(--space-3); margin: 0; padding: var(--space-1) var(--space-2);
+  border: 0; border-radius: var(--radius-lg); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--ui-font-size); line-height: 22px; text-align: start; }
+button.answer-row__head { cursor: pointer; }
+button.answer-row__head:hover .answer-row__comment { color: var(--foreground); }
+button.answer-row__head:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.answer-row__icon { display: inline-flex; height: 22px; align-items: center; }
+.answer-row__icon.is-good { color: var(--success-text); }
+.answer-row__icon.is-running > svg { animation: slate-spin 1s linear infinite; }
+.answer-row__words { display: flex; min-width: 0; flex-direction: column; }
+.answer-row__comment { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.answer-row.is-open .answer-row__comment { color: var(--foreground); overflow-wrap: anywhere; white-space: normal; }
+.answer-row__reply { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); color: var(--foreground); }
+.answer-row__reply > svg { flex: none; color: var(--muted-foreground); }
+.answer-row__reply > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.answer-row__place { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+.answer-row__place > code { font-family: var(--font-mono); font-size: var(--font-size-sm); }
+.answer-row__chevron { margin-top: 4px; }
+
+.answer-row__more { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2-5); padding: var(--space-1) var(--space-2) var(--space-2-5) calc(16px + var(--space-3) + var(--space-2)); }
+.answer-row__code { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: var(--space-1-5); }
+.answer-row__code > .slate-coderef { background: var(--card); }
+.answer-row__code > .comment-excerpt { width: 100%; min-height: 0; max-height: 320px; background: var(--card); }
+.answer-row__note { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.answer-row__note > svg { flex: none; }
+.answer-row__note > code { min-width: 0; font-family: var(--font-mono); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+
+/* The reply's field says what it is on the line the words start. */
+.answer-row__reply-field { position: relative; min-width: 0; }
+.answer-row__reply-field > span { position: absolute; z-index: 1; top: 10px; left: var(--space-3-5); color: var(--muted-foreground); font-size: 13px; line-height: 20px; pointer-events: none; }
+.answer-row__reply-field > .answer-field > textarea { padding-left: calc(var(--space-3-5) + 72px); }
+.answer-row__ask { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); }
+.answer-row__ask > .answer-field { flex: 1; }
+.answer-row__acts { display: flex; margin-left: calc(-1 * var(--space-2)); }
+
+/* In a small card the question starts at the edge, its fields are lower, and a comment's words need the room of its place. */
+.small-card .answers__facts { padding-left: 0; }
+.small-card .answer-row__reply-field > span { top: 8px; left: var(--space-3); }
+.small-card .answer-row__reply-field > .answer-field > textarea { padding-left: calc(var(--space-3) + 72px); }
+.small-card .answer-row__place > code { display: none; }
+
+/* On the pull request's page: who wrote, then the same box, or what its click did. */
+.answers-page { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2-5); margin-bottom: var(--space-4); }
+.answers-page > .decision-card__ask { margin: 0; }
+.answers-page > .decision-timeline { margin: 0; padding: 0; }
+.answers-page > .decision-timeline > .slate-tl-item.decision-box { margin: 0; }
+.answers-page > .decision-timeline::before { content: none; }
+
+@media (prefers-reduced-motion: reduce) { .answer-row__icon.is-running > svg { animation: none; } }
+@container upfront (width < 560px) { .answer-row__place > code { display: none; } }

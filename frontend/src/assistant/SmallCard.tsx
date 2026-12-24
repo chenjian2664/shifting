@@ -44,20 +44,28 @@ function useSmallCards(): Shared {
 /** A notice's own action, until it no longer says where the notice stands. */
 const heldFor = (holds: readonly Held[], { id, occurredAt }: AppNotice): Held | undefined => holds.find(each => each.key === id && !holdOver(each, occurredAt));
 
-/** Draws a notice's card small. What the user clicks on it waits five seconds with Undo, as on Home. */
-export function SmallCard({ notice, place, children }: { notice: AppNotice; place: 'panel' | 'corner'; children: ReactNode }) {
+/** A notice's own action off Home, and the scope its card's buttons act in: what the user clicks waits five seconds with Undo, as on Home. */
+export function useNoticeHold(notice: AppNotice): { held: Held | undefined; scope: HoldScope } {
   const { holds, hold, undo } = useSmallCards();
   const held = heldFor(holds, notice);
   const now = useNow(held?.phase === 'held');
-  // The notice goes with the next read, and until then it must not ask again.
-  if (held?.phase === 'done') return <div className="small-card" role="status"><p className="small-card__line"><Check aria-hidden="true" />{held.done}</p></div>;
-  const acting = held === undefined || held.phase === 'failed' ? undefined : actingOf(held, now, undo);
-  const scope: HoldScope = {
-    small: place, acting, fyi: !inDecision(notice), failed: held?.phase === 'failed' ? held.error ?? undefined : undefined,
+  const acting = held === undefined || held.phase === 'failed' || held.phase === 'done' ? undefined : actingOf(held, now, undo);
+  return { held, scope: {
+    acting, fyi: !inDecision(notice), failed: held?.phase === 'failed' ? held.error ?? undefined : undefined,
     clear: () => void window.bridge.removeAppNotice(notice.id, true),
     hold: (words, run, subject) => { if (acting === undefined) hold(notice.id, words, { verdict: notice.title, itemKey: notice.id, by: '', ...subject }, run); },
-  };
-  return <HoldContext.Provider value={scope}>{children}</HoldContext.Provider>;
+  } };
+}
+
+/** What a notice's action did, until the notice goes with the next read: it must not ask again. */
+export const HeldDone = ({ held }: { held: Held }) =>
+  <div className="small-card" role="status"><p className="small-card__line"><Check aria-hidden="true" />{held.done}</p></div>;
+
+/** Draws a notice's card small. */
+export function SmallCard({ notice, place, children }: { notice: AppNotice; place: 'panel' | 'corner'; children: ReactNode }) {
+  const { held, scope } = useNoticeHold(notice);
+  if (held?.phase === 'done') return <HeldDone held={held} />;
+  return <HoldContext.Provider value={{ ...scope, small: place }}>{children}</HoldContext.Provider>;
 }
 
 /** Says that the details show this notice's question, so the task's own card sends the user there instead of asking twice. */

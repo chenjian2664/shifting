@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { afterEach, expect, it, vi } from 'vitest';
-import { NOTICE_KINDS, approvalTimeLeft, parseNotices, shownAlert, type AppNotice } from './contracts';
+import { NOTICE_KINDS, approvalTimeLeft, noticeAction, noticeLabel, parseNotices, shownAlert, type AppNotice } from './contracts';
 import { NoticeStore } from './store';
 
 const now = Date.parse('2026-09-27T10:00:00Z');
@@ -149,6 +149,16 @@ it('alerts held review replies when ready and again for their countdown, with no
   expect(store.update([countdown], now + 1_200_000)).toEqual([]);
   expect(store.snapshot(false).popupIds).toEqual([countdown.id]);
   expect(store.update([countdown], now + 1_470_000)).toEqual([]);
+});
+
+it('alerts answers to reviewers when they are ready, and again when they changed', () => {
+  const store = new NoticeStore(); store.update([], now);
+  const ready = notice('answers:task-1:READY:1', 'APPROVAL');
+  store.update([ready], now);
+  expect(store.snapshot(false).popupIds).toEqual([ready.id]);
+  expect([noticeLabel(ready), noticeAction(ready), noticeLabel({ ...ready, id: 'answers:task-1:MOVED:2' })]).toEqual(['Answers ready', 'Review', 'Answers not ready']);
+  store.update([{ ...ready, id: 'answers:task-1:MOVED:2' }], now + 5_000);
+  expect(store.snapshot(false).popupIds).toEqual(['answers:task-1:MOVED:2']);
 });
 
 it('says how long an approval has left, to the nearest minute, and nothing once it expired', () => {

@@ -75,7 +75,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       followers: 0, following: 0, bio: null, location: null, company: null, email: null }),
     saveRecentDraft: async () => {},
     onChat: () => () => undefined, getChat: async () => ({ number: 0, state: NO_CHAT }),
-  } satisfies Pick<Bridge, 'getRepositoryAvatar' | 'listWorkspaces' | 'getUserProfile' | 'getWorkspaceHostingViewer' | 'fetchWorkspaceHostingAttention' | 'saveRecentDraft' | 'onChat' | 'getChat'>;
+    onAppNotices: () => () => undefined, readAppNotices: async () => ({ notices: [], popupIds: [], viewedIds: [], active: true, maxHeight: 0 }),
+  } satisfies Pick<Bridge, 'getRepositoryAvatar' | 'listWorkspaces' | 'getUserProfile' | 'getWorkspaceHostingViewer' | 'fetchWorkspaceHostingAttention' | 'saveRecentDraft' | 'onChat' | 'getChat' | 'onAppNotices' | 'readAppNotices'>;
   Object.defineProperty(window, 'bridge', { configurable: true, value: new Proxy(bridge, {
     get(target, property) {
       if (property in target) return Reflect.get(target, property);

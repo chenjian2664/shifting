@@ -14,7 +14,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AssistantLine, { minutesText, splitWeek } from './AssistantLine';
-import type { AgendaTargetDto, AssistantDidDto, AssistantQuietDto } from '../types';
+import type { AgendaTargetDto, AssistantAnsweringDto, AssistantDidDto, AssistantQuietDto } from '../types';
 
 const NOW = Date.parse('2026-12-23T12:00:00Z');
 const hoursAgo = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
@@ -30,8 +30,10 @@ const bot = (number: number, hours: number) => quiet(`pr:owner/repo#${number}`, 
   target: target('PULL', { repo: 'owner/repo', number }), bots: true });
 
 const words = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-const line = (rows: { did?: AssistantDidDto[]; quiet?: AssistantQuietDto[] }, free = false) =>
-  renderToStaticMarkup(<AssistantLine {...splitWeek({ did: rows.did ?? [], quiet: rows.quiet ?? [] }, NOW)} now={NOW} free={free} />);
+const answering = (fields: Partial<AssistantAnsweringDto> = {}): AssistantAnsweringDto => ({ taskId: 'task-9', workspaceId: 'ws1', title: 'Cap the backoff', key: 'owner/repo#9', comments: '3 comments by riley',
+  stopped: false, sending: false, at: hoursAgo(1), target: target('PULL', { repo: 'owner/repo', number: 9 }), ...fields });
+const line = (rows: { did?: AssistantDidDto[]; quiet?: AssistantQuietDto[]; answering?: AssistantAnsweringDto[] }, free = false) =>
+  renderToStaticMarkup(<AssistantLine answering={rows.answering ?? []} {...splitWeek({ did: rows.did ?? [], quiet: rows.quiet ?? [] }, NOW)} now={NOW} free={free} />);
 
 describe('The Assistant’s line on Home', () => {
   it('counts the last day and names the first with its reason', () => {
@@ -52,6 +54,18 @@ describe('The Assistant’s line on Home', () => {
     // What the bots wrote, and the days before, show once opened.
     expect(text).not.toContain('Coverage of 31');
     expect(text).not.toContain('Task old');
+  });
+
+  it('starts with the answers an agent is still at, each with a way to stop it, and never counts a stopped one as in progress', () => {
+    expect(words(line({ answering: [answering()], did: [did()] }))).toBe('Assistant 1 in progress 1 done for you Cap the backoff : answering 3 comments by riley Show');
+    const open = words(line({ answering: [answering(), answering({ taskId: 'task-10', title: 'Read the footer once', comments: '1 comment by sam', stopped: true })], did: [did()] }, true));
+    expect(open).toContain('Assistant 1 in progress 1 done for you');
+    expect(open).toContain('Cap the backoff repo #9 Stop');
+    expect(open).toContain('Answering 3 comments by riley. You get one card when they are ready.');
+    expect(open).toContain('Read the footer once repo #9 Start again');
+    expect(open).toContain('You stopped it and nothing was sent. Still to answer: 1 comment by sam.');
+    expect(words(line({ answering: [answering({ sending: true })] }, true))).toContain('Making the change you picked. When its tests pass, it pushes and answers 3 comments by riley.');
+    expect(words(line({ answering: [answering({ stopped: true })] }))).toBe('Assistant Cap the backoff : you stopped it Show');
   });
 
   it('says a wait in minutes, or hours and minutes', () => {

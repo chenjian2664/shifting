@@ -41,6 +41,7 @@ import type {
   AgentTaskSummaryDto,
   AgentTurnDto,
   AgentTurnSettingsDto,
+  AnswerChangeDto,
   AutoMergeSummaryDto,
   AutomationLevel,
   DevelopmentAutomationDto,
@@ -51,9 +52,12 @@ import type {
   ModelProviderDto,
   ModelSettingsDto,
   PullRequestTaskLink,
+  ReviewAnswerDto,
+  ReviewAnswersDto,
   ReviewFixSummaryDto,
   ReviewRoundSummaryDto,
   RuleAuthorization,
+  SentAnswersDto,
   TokenUsageDto,
   TurnStartDto,
   UsageAccountDto,
@@ -664,9 +668,9 @@ export function parseAgentSkills(value: unknown): AgentSkillDto[] {
 }
 
 const RULE_EVENTS = ['REVIEW_REQUESTED', 'PULL_REQUEST_UPDATED', 'ISSUE_ASSIGNED', 'PULL_REQUEST_BEHIND', 'PULL_REQUEST_MERGED', 'PERMISSION_REQUESTED', 'PULL_REQUEST_READY',
-  'CHORE_WAITING', 'CHECKS_FAILED', 'TASK_READY'] as const;
-const RULE_ACTIONS = ['REVIEW', 'TASK', 'REBASE', 'BACKPORT', 'ALLOW', 'MERGE', 'FIX', 'CHECK', 'RERUN'] as const;
-const RULE_AGREEMENTS = ['REVIEWED', 'STARTED_TASK', 'UPDATED_BRANCH', 'OPENED_BACKPORT', 'ALLOWED', 'MERGED', 'ASKED_FOR_CHANGES', 'RERAN_CHECKS'] as const;
+  'CHORE_WAITING', 'CHECKS_FAILED', 'TASK_READY', 'REVIEWER_COMMENTED'] as const;
+const RULE_ACTIONS = ['REVIEW', 'TASK', 'REBASE', 'BACKPORT', 'ALLOW', 'MERGE', 'FIX', 'CHECK', 'RERUN', 'ANSWER'] as const;
+const RULE_AGREEMENTS = ['REVIEWED', 'STARTED_TASK', 'UPDATED_BRANCH', 'OPENED_BACKPORT', 'ALLOWED', 'MERGED', 'ASKED_FOR_CHANGES', 'RERAN_CHECKS', 'SENT_ANSWERS'] as const;
 const RULE_MODES = ['OBSERVE', 'SUGGEST', 'AUTO'] as const;
 const RULE_VERDICTS = ['PENDING', 'AGREED', 'EDITED', 'DISAGREED'] as const;
 
@@ -830,6 +834,61 @@ export function parseHeldReviewReplies(value: unknown): HeldReviewReplyDto[] {
       postAt: text(source.postAt, `${path}.postAt`),
     };
   });
+}
+
+const ANSWERS_STATES = ['WORKING', 'READY', 'MOVED', 'FAILED', 'STOPPED'] as const;
+const TEST_RESULTS = ['PASSED', 'FAILED', 'NOT_RUN'] as const;
+
+function answerChange(value: unknown, path: string): AnswerChangeDto {
+  const source = object(value, path);
+  return { path: text(source.path, `${path}.path`), additions: count(source.additions, `${path}.additions`), deletions: count(source.deletions, `${path}.deletions`),
+    patch: text(source.patch, `${path}.patch`), cut: flag(source.cut, `${path}.cut`) };
+}
+
+function answerDecision(value: unknown, path: string): NonNullable<ReviewAnswerDto['decision']> {
+  const source = object(value, path);
+  return { question: text(source.question, `${path}.question`), choices: list(source.choices, `${path}.choices`).map((item, index) => {
+    const at = `${path}.choices[${index}]`;
+    const choice = object(item, at);
+    return { label: text(choice.label, `${at}.label`), reason: text(choice.reason, `${at}.reason`), reply: text(choice.reply, `${at}.reply`), change: flag(choice.change, `${at}.change`) };
+  }) };
+}
+
+/** The answers to reviewers a task holds; null when none wait any more. */
+export function parseReviewAnswers(value: unknown): ReviewAnswersDto | null {
+  if (value === null) return null;
+  const path = 'answers';
+  const source = object(value, path);
+  const tests = source.tests == null ? null : object(source.tests, `${path}.tests`);
+  const moved = source.moved == null ? null : object(source.moved, `${path}.moved`);
+  return {
+    taskId: text(source.taskId, `${path}.taskId`), workspaceId: text(source.workspaceId, `${path}.workspaceId`), repo: text(source.repo, `${path}.repo`),
+    number: count(source.number, `${path}.number`), url: text(source.url, `${path}.url`), state: enumText(source.state, ANSWERS_STATES, `${path}.state`),
+    since: text(source.since, `${path}.since`), head: optionalText(source.head, `${path}.head`), commits: count(source.commits, `${path}.commits`),
+    additions: count(source.additions, `${path}.additions`), deletions: count(source.deletions, `${path}.deletions`),
+    tests: tests === null ? null : { result: enumText(tests.result, TEST_RESULTS, `${path}.tests.result`), failing: optionalText(tests.failing, `${path}.tests.failing`) },
+    problem: optionalText(source.problem, `${path}.problem`),
+    moved: moved === null ? null : { by: optionalText(moved.by, `${path}.moved.by`), commits: count(moved.commits, `${path}.moved.commits`) },
+    answers: list(source.answers, `${path}.answers`).map((item, index) => {
+      const at = `${path}.answers[${index}]`;
+      const answer = object(item, at);
+      return {
+        commentId: count(answer.commentId, `${at}.commentId`), threadId: count(answer.threadId, `${at}.threadId`), author: text(answer.author, `${at}.author`),
+        comment: text(answer.comment, `${at}.comment`), at: optionalText(answer.at, `${at}.at`), url: optionalText(answer.url, `${at}.url`),
+        path: optionalText(answer.path, `${at}.path`), line: optionalCount(answer.line, `${at}.line`), code: optionalText(answer.code, `${at}.code`),
+        ready: flag(answer.ready, `${at}.ready`), reply: optionalText(answer.reply, `${at}.reply`), changed: flag(answer.changed, `${at}.changed`),
+        test: optionalText(answer.test, `${at}.test`), change: answer.change == null ? null : answerChange(answer.change, `${at}.change`),
+        decision: answer.decision == null ? null : answerDecision(answer.decision, `${at}.decision`),
+      };
+    }),
+    otherFiles: list(source.otherFiles, `${path}.otherFiles`).map((item, index) => answerChange(item, `${path}.otherFiles[${index}]`)),
+  };
+}
+
+export function parseSentAnswers(value: unknown): SentAnswersDto {
+  const source = object(value, 'sentAnswers');
+  return { commits: count(source.commits, 'sentAnswers.commits'), replies: count(source.replies, 'sentAnswers.replies'), failed: count(source.failed, 'sentAnswers.failed'),
+    changing: flag(source.changing, 'sentAnswers.changing') };
 }
 
 const STARTUP_PHASES: readonly AgentTaskStartupPhase[] = ['PROVIDER', 'REPOSITORY', 'NAMING', 'WORKTREE', 'ATTACHMENTS', 'SIGN_IN', 'SESSION'];

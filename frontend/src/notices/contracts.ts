@@ -74,6 +74,8 @@ export const QUESTION_NOTICE = 'question:';
  * with a deadline, counts down the last minutes. The user asked for those two, so neither gets the last-minute nudge.
  */
 export const REPLIES_NOTICE = 'replies:';
+/** Answers to a pull request's reviewers that an agent prepared, which the user sends from their card; the id goes on with how they stand. */
+export const ANSWERS_NOTICE = 'answers:';
 /** A reminder whose alarm went off, `reminder:<id>:<when it rang>`; its `taskId` is the reminder's id. A snooze rings again under a new id. */
 export const REMINDER_NOTICE = 'reminder:';
 
@@ -120,12 +122,13 @@ export const noticeLabel = (notice: AppNotice): string => notice.id.startsWith(R
   : notice.id.startsWith(RULE_RESULT_NOTICE) ? 'Check suggestion'
     : notice.kind === 'FAILURE' && notice.taskId.startsWith(RULE_NOTICE) ? failedRule(notice)
     : notice.id.startsWith(REPLIES_NOTICE) ? notice.expiresAt === undefined ? 'Replies ready' : 'Posting replies'
+    : notice.id.startsWith(ANSWERS_NOTICE) ? notice.id.includes(':READY:') ? 'Answers ready' : 'Answers not ready'
     : notice.reviewId === null ? toldFinish(notice) ? 'Task finished' : NOTICE_LABELS[unreadFinish(notice) ? 'RECOVERY' : notice.kind]
       : notice.kind === 'TURN_FINISHED' ? 'Review finished' : notice.kind === 'FAILURE' ? 'Review failed' : NOTICE_LABELS[notice.kind];
 /** What an alert's button says: a card answered in Decide says Answer; a rule's finished work and what a rule did open. */
 export const noticeAction = (notice: AppNotice): string => notice.id.startsWith(APPROVAL_NOTICE) || notice.id.startsWith(RULE_NOTICE)
   || notice.id.startsWith(DECIDE_NOTICE) ? 'Answer'
-  : notice.id.startsWith(RULE_RESULT_NOTICE) || notice.taskId.startsWith(RULE_NOTICE) ? 'Open' : notice.id.startsWith(REPLIES_NOTICE) ? 'Review' : NOTICE_ACTIONS[notice.kind];
+  : notice.id.startsWith(RULE_RESULT_NOTICE) || notice.taskId.startsWith(RULE_NOTICE) ? 'Open' : notice.id.startsWith(REPLIES_NOTICE) || notice.id.startsWith(ANSWERS_NOTICE) ? 'Review' : NOTICE_ACTIONS[notice.kind];
 /** An unanswered approval's alert comes back once, this long before the agent stops waiting. */
 export const APPROVAL_NUDGE_MS = 60_000;
 /** An approval's time left as its card, the Decision pill and its alert say it; null once it has expired. */

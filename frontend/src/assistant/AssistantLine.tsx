@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bell, BellRing, Check, ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleDot, CodeXml, MessageCircleQuestion, Undo2 } from 'lucide-react';
+import { ArrowUpRight, Bell, BellRing, Check, ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleDot, CodeXml, Loader, MessageCircleQuestion, Undo2 } from 'lucide-react';
 import { Button } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import BotFace from '../BotFace';
@@ -31,7 +31,7 @@ import type { WorkPr } from '../home/work';
 import { useStoredPullRequest } from '../pulls/PullRequestStateIcon';
 import { repoShort } from '../reviews/model';
 import { settingsRoute } from '../settings/routes';
-import type { AgendaTargetDto, AssistantDidDto, AssistantQuietDto, AssistantWeekDto } from '../types';
+import type { AgendaTargetDto, AssistantAnsweringDto, AssistantDidDto, AssistantQuietDto, AssistantWeekDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import '../css/my-work.css';
 import '../css/reviews.css';
@@ -42,8 +42,11 @@ const DAY = 24 * 60 * 60_000;
 /** How many rows of the days before show until the rest is asked for. */
 const EARLIER = 3;
 
+/** What the Assistant is done with. */
+export type Handled = Pick<AssistantWeekDto, 'did' | 'quiet'>;
+
 /** The last day's part of the week, and the days before it. */
-export function splitWeek({ did, quiet }: AssistantWeekDto, now: number): { day: AssistantWeekDto; earlier: AssistantWeekDto } {
+export function splitWeek({ did, quiet }: Handled, now: number): { day: Handled; earlier: Handled } {
   const fresh = ({ at }: { at: string }) => now - Date.parse(at) < DAY;
   const older = (row: { at: string }) => !fresh(row);
   return { day: { did: did.filter(fresh), quiet: quiet.filter(fresh) }, earlier: { did: did.filter(older), quiet: quiet.filter(older) } };
@@ -223,19 +226,42 @@ function BotsRow({ rows, now }: { rows: readonly AssistantQuietDto[]; now: numbe
   );
 }
 
+/** Answers to reviewers that an agent is still at: Stop keeps everything on this Mac, and Start again goes on with the same comments. */
+function AnsweringRow({ row, now, onStopped }: { row: AssistantAnsweringDto; now: number; onStopped: (stopped: boolean) => void }) {
+  const { busy, error, run } = useAsyncAction();
+  const { stopped } = row;
+  const change = () => void run(async () => {
+    await (stopped ? window.bridge.againReviewAnswers : window.bridge.stopReviewAnswers)(row.taskId, row.workspaceId);
+    onStopped(!stopped);
+  });
+  return (
+    <div role="listitem" className="handled__item">
+      <div className="handled__row is-working">
+        <span className="handled__icon">{stopped ? <CircleDashed size={16} role="img" aria-label="Stopped" /> : <span className="slate-spin" role="img" aria-label="In progress"><Loader size={16} aria-hidden="true" /></span>}</span>
+        <span className="handled__title"><button type="button" className="handled__open" title={row.title} onClick={() => openTarget(row.target)}>{row.title}</button> <small>{where(row.key)}</small></span>
+        <span className="handled__bell"><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={change}>{stopped ? 'Start again' : 'Stop'}</Button></span>
+        <time dateTime={row.at} title={new Date(row.at).toLocaleString()}>{relativeTime(row.at, { now, suffix: false })}</time>
+        <span className="handled__why">{stopped ? `You stopped it and nothing was sent. Still to answer: ${row.comments}.`
+          : row.sending ? `Making the change you picked. When its tests pass, it pushes and answers ${row.comments}.` : `Answering ${row.comments}. You get one card when they are ready.`}</span>
+      </div>
+      {error !== null && <div className="handled__more"><p className="handled__error" role="alert">{error}</p></div>}
+    </div>
+  );
+}
+
 /** What the Assistant did first, then what needed nothing, each newest first; what only bots wrote shares a row where its newest is. */
-function rowsOf({ did, quiet }: AssistantWeekDto, now: number): ReactNode[] {
+function rowsOf({ did, quiet }: Handled, now: number): ReactNode[] {
   const bots = quiet.filter(row => row.bots);
   return [...did.map(row => <DidRow key={`did:${row.id}`} row={row} now={now} />),
     ...quiet.flatMap(row => !row.bots ? [<QuietRow key={row.id} row={row} now={now} />] : row === bots[0] ? [<BotsRow key="bots" rows={bots} now={now} />] : [])];
 }
 
 /** The rows of what the Assistant handled in the last day. */
-export function AssistantRows({ day, now }: { day: AssistantWeekDto; now: number }) {
+export function AssistantRows({ day, now }: { day: Handled; now: number }) {
   return <div role="list" aria-label="Handled by the Assistant in the last 24 hours">{rowsOf(day, now)}</div>;
 }
 
-function Earlier({ week, now }: { week: AssistantWeekDto; now: number }) {
+function Earlier({ week, now }: { week: Handled; now: number }) {
   const [all, setAll] = useState(false);
   const rows = rowsOf(week, now);
   return <div role="list" aria-label="Handled by the Assistant earlier this week">
@@ -245,13 +271,21 @@ function Earlier({ week, now }: { week: AssistantWeekDto; now: number }) {
 }
 
 /**
- * Home's one line on what the Assistant handled in the last day: how much it did, how much needed nothing from the user, and the first of
- * them with its reason. It opens in place to a row each, and stays the way it was left; while nothing waits on the user it is open already.
+ * Home's one line on what the Assistant handled in the last day: what it is still at, how much it did, how much needed nothing from the user,
+ * and the first of them with its reason. It opens in place to a row each, and stays the way it was left; while nothing waits on the user it
+ * is open already.
  */
-export default function AssistantLine({ day, earlier, now, free }: { day: AssistantWeekDto; earlier: AssistantWeekDto; now: number; /** Nothing waits on the user. */ free: boolean }) {
+export default function AssistantLine({ answering, day, earlier, now, free }: {
+  answering: readonly AssistantAnsweringDto[]; day: Handled; earlier: Handled; now: number; /** Nothing waits on the user. */ free: boolean;
+}) {
   const [shown, setShown] = useFold('assistant-line', 'open');
   const [hidden, setHidden] = useFold('assistant-line', 'hidden');
-  const [first] = [...day.did, ...day.quiet];
+  // What the user stopped or started again here, by task, until the next read says how each stands.
+  const [clicked, setClicked] = useState<{ read: readonly AssistantAnsweringDto[]; stopped: Record<string, boolean> }>({ read: answering, stopped: {} });
+  const since = clicked.read === answering ? clicked.stopped : {};
+  const rows = answering.map(row => ({ ...row, stopped: since[row.taskId] ?? row.stopped }));
+  const working = rows.filter(row => !row.stopped);
+  const [first] = [...working.map(({ title, comments }) => ({ title, why: `answering ${comments}` })), ...day.did, ...day.quiet, ...rows.map(({ title }) => ({ title, why: 'you stopped it' }))];
   if (first === undefined) return null;
   const open = free ? !hidden : shown;
   const toggle = () => { if (free) setHidden(open); else setShown(!open); };
@@ -260,6 +294,7 @@ export default function AssistantLine({ day, earlier, now, free }: { day: Assist
     <section className={`rv-box handled${open ? '' : ' is-folded'}`} aria-label="What the Assistant handled">
       <div className="mw-home__line rv-line handled__line">
         <span className="handled__from"><BotFace who="assistant" />Assistant</span>
+        {working.length > 0 && <span title="What the Assistant is working on now"><b>{working.length}</b>in progress</span>}
         {day.did.length > 0 && <span title="What the Assistant did by itself in the last 24 hours"><b>{day.did.length}</b>done for you</span>}
         {day.quiet.length > 0 && <span title="What it read in the last 24 hours and did not tell you, because nothing was asked of you"><b>{day.quiet.length}</b>needed nothing from you</span>}
         {open ? <small>last 24 hours</small>
@@ -267,6 +302,8 @@ export default function AssistantLine({ day, earlier, now, free }: { day: Assist
         <button type="button" className="rv-line__fold" aria-expanded={open} onClick={toggle}>{open ? 'Hide' : 'Show'}<Chevron size={14} aria-hidden="true" /></button>
       </div>
       {open && <>
+        {rows.length > 0 && <div role="list" aria-label="What the Assistant is still at">{rows.map(row => <AnsweringRow key={row.taskId} row={row} now={now}
+          onStopped={stopped => setClicked({ read: answering, stopped: { ...since, [row.taskId]: stopped } })} />)}</div>}
         <AssistantRows day={day} now={now} />
         <Fold item="assistant-line" name="earlier" label="Earlier this week" count={earlier.did.length + earlier.quiet.length}>{() => <Earlier week={earlier} now={now} />}</Fold>
       </>}

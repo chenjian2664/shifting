@@ -22,6 +22,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import type { TaskDiscussionDto } from '../agents/discussions/contracts';
 import { PullSplitMarks } from '../agents/LinkedWorkspaceWork';
+import { AnswersOnPage } from './AnswersOnPage';
 import { parseUnifiedDiff, type DiffRow } from '../diffParse';
 import { openWebLink } from '../githubReference';
 import { pullRequestAttentionKey } from '../home/attention';
@@ -154,6 +155,7 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
           Some sections are temporarily unavailable: {detail.unavailableSections.join(', ')}.
         </div>
       )}
+      <AnswersOnPage repo={detail.repo} number={detail.number} />
       {lead}
 
       <section className="pr-timeline" aria-label="Pull request activity">

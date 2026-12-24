@@ -1003,6 +1003,65 @@ export type HeldReviewReplyDto = {
   postAt: string;
 };
 
+/** The answers to a pull request's reviewers that an agent prepared on this Mac, as their card draws them. Nothing is sent before the user clicks. */
+export type ReviewAnswersDto = {
+  taskId: string;
+  workspaceId: string;
+  repo: string;
+  number: number;
+  url: string;
+  /** A click sends the ready ones. Commits by someone else on the branch, or an agent that ended without them, leave nothing to send. */
+  state: 'WORKING' | 'READY' | 'MOVED' | 'FAILED' | 'STOPPED';
+  since: string;
+  /** The commit a click sends with every ready answer; null while none is ready. */
+  head: string | null;
+  commits: number;
+  additions: number;
+  deletions: number;
+  /** How the tests of the change ended, as the agent ran them here; null when it said nothing of them. */
+  tests: { result: 'PASSED' | 'FAILED' | 'NOT_RUN'; failing: string | null } | null;
+  /** Why the agent could not finish. */
+  problem: string | null;
+  /** What someone else pushed meanwhile; `by` is null when it only brought the base branch in, or came from this Mac. */
+  moved: { by: string | null; commits: number } | null;
+  answers: ReviewAnswerDto[];
+  /** What a click sends besides the changes the answers show, such as their tests. */
+  otherFiles: AnswerChangeDto[];
+};
+
+export type ReviewAnswerDto = {
+  commentId: number;
+  /** The comment that opened its thread. */
+  threadId: number;
+  author: string;
+  comment: string;
+  at: string | null;
+  url: string | null;
+  path: string | null;
+  line: number | null;
+  /** The line of code the comment is on. */
+  code: string | null;
+  /** A click sends it; the agent still works on one that is not. */
+  ready: boolean;
+  reply: string | null;
+  /** The agent changed the code for it. */
+  changed: boolean;
+  /** The test the agent added for it. */
+  test: string | null;
+  change: AnswerChangeDto | null;
+  /** What only the user can answer: what the reviewer asks and the two answers to pick from, the recommended one first. */
+  decision: { question: string; choices: { label: string; reason: string; reply: string; change: boolean }[] } | null;
+};
+
+/** What a click changes in one file, as the diff's hunks; `cut` when they leave out the end of a long change. */
+export type AnswerChangeDto = { path: string; additions: number; deletions: number; patch: string; cut: boolean };
+
+/** What the user clicked: the commit their card showed, each reply as it stands on it, and which answer they picked, both by comment. */
+export type AnswersClickDto = { head: string; replies: Record<number, string>; picked: Record<number, number> };
+
+/** What a click sent. `failed` replies may not be on the pull request; `changing` when the agent first makes the change they picked. */
+export type SentAnswersDto = { commits: number; replies: number; failed: number; changing: boolean };
+
 export type ReviewFixSummaryDto = {
   /** Asked of the agent and not yet answered or posted. */
   waiting: number;
@@ -1918,11 +1977,11 @@ export type AgentSkillDto = AgentSkillInput & {
 };
 
 export type AgentRuleEvent = 'REVIEW_REQUESTED' | 'PULL_REQUEST_UPDATED' | 'ISSUE_ASSIGNED' | 'PULL_REQUEST_BEHIND' | 'PULL_REQUEST_MERGED' | 'PERMISSION_REQUESTED' | 'PULL_REQUEST_READY'
-  | 'CHORE_WAITING' | 'CHECKS_FAILED' | 'TASK_READY';
-export type AgentRuleAction = 'REVIEW' | 'TASK' | 'REBASE' | 'BACKPORT' | 'ALLOW' | 'MERGE' | 'FIX' | 'CHECK' | 'RERUN';
+  | 'CHORE_WAITING' | 'CHECKS_FAILED' | 'TASK_READY' | 'REVIEWER_COMMENTED';
+export type AgentRuleAction = 'REVIEW' | 'TASK' | 'REBASE' | 'BACKPORT' | 'ALLOW' | 'MERGE' | 'FIX' | 'CHECK' | 'RERUN' | 'ANSWER';
 export type AgentRuleLevel = 'OFF' | 'WATCH' | 'SUGGEST';
 export type AgentRuleAgreement = 'REVIEWED' | 'STARTED_TASK' | 'UPDATED_BRANCH' | 'OPENED_BACKPORT' | 'ALLOWED' | 'MERGED' | 'ASKED_FOR_CHANGES'
-  | 'RERAN_CHECKS';
+  | 'RERAN_CHECKS' | 'SENT_ANSWERS';
 export type AgentRuleMode = 'OBSERVE' | 'SUGGEST' | 'AUTO';
 
 /** What a rule file says, as the backend reads it. */
@@ -2730,8 +2789,20 @@ export type AssistantDecisionRecordDto = {
   /** The user's last five answers since they last moved this kind agreed, and it can move up. */
   ready: boolean;
 };
-/** What the Assistant handled in the last week, each list newest first. */
-export type AssistantWeekDto = { did: AssistantDidDto[]; quiet: AssistantQuietDto[] };
+/** What the Assistant handled in the last week, each list newest first, and what it is still at. */
+export type AssistantWeekDto = { did: AssistantDidDto[]; quiet: AssistantQuietDto[]; answering: AssistantAnsweringDto[] };
+/** The answers to a pull request's reviewers that an agent is still preparing, or the user stopped. */
+export type AssistantAnsweringDto = {
+  taskId: string; workspaceId: string; title: string;
+  /** The pull request, as "owner/repo#number". */
+  key: string;
+  /** What it answers, such as "3 comments by kenji-mori". */
+  comments: string;
+  stopped: boolean;
+  /** The user approved them already: it pushes and replies once the change they picked is ready. */
+  sending: boolean;
+  at: string; target: AgendaTargetDto;
+};
 /** One thing the Assistant did without being asked, under Decide for me or a rule. A card Decide for me answered can be marked wrong by its id. */
 export type AssistantDidDto = {
   id: string; title: string;
@@ -3853,6 +3924,18 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   postHeldReviewReplies: (taskId: string, workspaceId: string) => Promise<HeldReviewReplyDto[]>;
   /** Keeps the held replies off the pull request; returns those still held. */
   keepHeldReviewReplies: (taskId: string, workspaceId: string) => Promise<HeldReviewReplyDto[]>;
+  /** The answers to reviewers an agent prepared in the task; null once they were sent, given up or settled on the pull request. */
+  readReviewAnswers: (taskId: string, workspaceId: string) => Promise<ReviewAnswersDto | null>;
+  /** Pushes the commit the card showed and posts the replies on it, or first has the agent make the change the user picked. */
+  sendReviewAnswers: (taskId: string, workspaceId: string, click: AnswersClickDto) => Promise<SentAnswersDto>;
+  /** Sends none of them; the commits stay in the task. */
+  keepReviewAnswers: (taskId: string, workspaceId: string) => Promise<void>;
+  /** Tells the agent what to change about the answer to one comment; the card comes back once it is ready. */
+  changeReviewAnswer: (taskId: string, workspaceId: string, commentId: number, said: string) => Promise<void>;
+  /** Stops the agent that prepares them; the comments wait until the user starts it again. */
+  stopReviewAnswers: (taskId: string, workspaceId: string) => Promise<void>;
+  /** Has the agent go on after a stop, a failed test, or a push by someone else. */
+  againReviewAnswers: (taskId: string, workspaceId: string) => Promise<void>;
   getAgentRuntimeStopImpact: (taskId: string, workspaceId: string) => Promise<AgentRuntimeStopImpactDto>;
   /** Stops only this task's provider runtime; the generation is the one the user confirmed. */
   stopAgentRuntime: (taskId: string, workspaceId: string, generation: string) => Promise<AgentTaskDto>;

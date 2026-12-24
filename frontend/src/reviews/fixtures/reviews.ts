@@ -152,7 +152,7 @@ export function reviewsBridge({ late = false, reading = true }: { /** The first 
     getWorkspace: async (id: string) => workspaces.find(each => each.id === id) ?? workspaces[0],
     fetchRecent: async () => ({ day: null, rows: [], nextCursor: null, endOfWindow: true, activeDays: [], retentionDays: 14 }),
     getUserProfile: async () => ({ login: VIEWER, name: 'Jordan Lee', avatarUrl: null }) as unknown as UserProfileDto, getWorkspaceHostingViewer: async () => VIEWER, getRepositoryAvatar: async () => null,
-    getAgendaToday: async () => agenda(), pullDecisions: async () => [], homeDecisions: async () => [], assistantFinished: async () => ({ did: [], quiet: [] }), decisionTimeline: async () => [], decisionTimelines: async () => [],
+    getAgendaToday: async () => agenda(), pullDecisions: async () => [], homeDecisions: async () => [], assistantFinished: async () => ({ did: [], quiet: [], answering: [] }), decisionTimeline: async () => [], decisionTimelines: async () => [],
     saveDecisionEvents: async () => {}, recordHomeDecision: async () => {}, fetchAuthoredIssues: async () => [], listWorkItems: async () => [], fetchWorkspaceIssueAttention: async () => ({ etag: null, snapshot: null }),
     fetchAttentionPrs: async () => ({ etag: null, prs: [...rows.values()] }), readAppNotices: async () => ({ notices: [NOTICE], popupIds: [], viewedIds: [], active: true, maxHeight: 0 }),
     readNoticeDigests: async (asked: { noticeId: string }[]) => asked.some(each => each.noticeId === NOTICE.id) ? [DIGEST] : [], listRunningTasks: async () => tasks,

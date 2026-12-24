@@ -1622,7 +1622,7 @@ async function enterTalk(host: HTMLElement): Promise<void> {
  * @param login who the user is
  * @param pulls which request of each pull request reaches the user
  */
-function upFrontFixture({ waiting = [], id = 'question:turn-up', reads = {}, question = true, loading = false, week = { did: [], quiet: [] }, notices = [], items = AGENDA.items,
+function upFrontFixture({ waiting = [], id = 'question:turn-up', reads = {}, question = true, loading = false, week = { did: [], quiet: [], answering: [] }, notices = [], items = AGENDA.items,
   running = [], work = [], recap = null, lately = null, attention = [], results = {}, enabled = true, login = null,
   pulls = async () => [] }: {
   pulls?: Bridge['pullDecisions'];
@@ -2304,6 +2304,7 @@ const HANDLED: AssistantWeekDto = {
     quietPull(4021, 'Waits in Decide', 320),
     ...[1, 2, 3, 4].map(day => quietPull(4040 + day, `Earlier change ${day}`, day * 24 * 60 + 60)),
   ],
+  answering: [],
 };
 
 /** Decide over what the Assistant handled, with every change it asks for written down; `waiting` puts a question and a merge in Decide. */
@@ -2474,7 +2475,7 @@ async function keepsWatchedPullRequestsInUpdates(): Promise<void> {
     : { ...item, pr: { ...item.pr, monitoredAt: minutesAgo(600) } });
   const base = window.bridge;
   window.bridge = { ...base, ...STORED_ROWS } as unknown as Bridge;
-  const view = upFrontFixture({ question: false, attention: [watched, other], login: 'alex', week: { did: [], quiet: [watched, other].map(item => quietPull(item.number, item.title, 1)) } });
+  const view = upFrontFixture({ question: false, attention: [watched, other], login: 'alex', week: { did: [], quiet: [watched, other].map(item => quietPull(item.number, item.title, 1)), answering: [] } });
   try {
     await settle();
     element<HTMLButtonElement>('.upfront__tab.is-updates', view.host, 'The window has an Updates tab').click();

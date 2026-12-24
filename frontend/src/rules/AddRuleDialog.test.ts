@@ -37,6 +37,11 @@ describe('Add a rule', () => {
       'Fix what makes each rule fail, then finish. If a rule does not fit this work, say why instead of changing it.'].join('\n'));
   });
 
+  it('writes answers to reviewers, which the user sends', () => {
+    expect(ruleText({ ...FORM, event: 'REVIEWER_COMMENTED', job: 'ANSWER', repositories: 'acme/api' })).toBe(['---', 'name: Prepare the answers when a reviewer comments on your pull request',
+      'when: reviewer-commented', 'repositories: [acme/api]', 'does: answer', 'agrees-when: sent-answers', '---', 'Make the change each comment asks for, and nothing else.'].join('\n'));
+  });
+
   it('reads a list one rule a line, without blanks or repeats', () => {
     expect(ruleLines(' All CI checks pass \n\nAll CI checks pass\nUnder 500 changed lines')).toEqual(['All CI checks pass', 'Under 500 changed lines']);
   });

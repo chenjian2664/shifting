@@ -70,6 +70,7 @@ function shipped(id: string, name: string, event: AgentRuleEvent, action: AgentR
 
 const BUILT_INS = [
   shipped('builtin-prepare-reviews', 'Prepare reviews', 'REVIEW_REQUESTED', 'REVIEW', 'REVIEWED'),
+  { ...shipped('builtin-answer-reviewers', 'Answer reviewers', 'REVIEWER_COMMENTED', 'ANSWER', 'SENT_ANSWERS'), suggestable: true },
   shipped('builtin-assigned-issues', 'Start on assigned issues', 'ISSUE_ASSIGNED', 'TASK', 'STARTED_TASK'),
   shipped('builtin-merge-when-ready', 'Merge when ready', 'PULL_REQUEST_READY', 'MERGE', 'MERGED'),
   shipped('builtin-rerun-checks', 'Rerun failed checks', 'CHECKS_FAILED', 'RERUN', 'RERAN_CHECKS'),
@@ -372,19 +373,20 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
 
   await check('lists the built-in rules first, each with a drop-down that turns it off and on again', async view => {
     const rows = view.builtIns();
-    assert(rows.length === 11 && rows[0].startsWith('Today’s picksBuilt inEach morning') && rows[1].startsWith('Read what people askBuilt in')
+    assert(rows.length === 12 && rows[0].startsWith('Today’s picksBuilt inEach morning') && rows[1].startsWith('Read what people askBuilt in')
       && rows[2].startsWith('Decide for meBuilt in') && rows[3].startsWith('Pushes') && rows[4].startsWith('Quiet finishesBuilt in')
       && rows[5].includes('Prepare reviewsBuilt inA review is requested from you · prepares a review, drafts only')
-      && rows[7].includes('Merge when readyBuilt inYour pull request is approved and checks pass · merges it')
-      && rows[8].includes('Rerun failed checksBuilt inChecks fail on your pull request · reads the logs, then reruns them once if that can help')
-      && rows[9].includes('Hand off choresBuilt inYour pull request has failing checks or a conflict · hands the fix to its task')
-      && rows[10].includes('Check finished tasksBuilt inA task says its work is ready · sends back what breaks your rules')
-      && ['Prepare reviews', 'Start on assigned issues', 'Merge when ready', 'Rerun failed checks', 'Hand off chores', 'Check finished tasks'].every(name => view.level(`${name} level`) === 'Watch'),
+      && rows[6].includes('Answer reviewersBuilt inA reviewer comments on your pull request · makes the changes and drafts the replies')
+      && rows[8].includes('Merge when readyBuilt inYour pull request is approved and checks pass · merges it')
+      && rows[9].includes('Rerun failed checksBuilt inChecks fail on your pull request · reads the logs, then reruns them once if that can help')
+      && rows[10].includes('Hand off choresBuilt inYour pull request has failing checks or a conflict · hands the fix to its task')
+      && rows[11].includes('Check finished tasksBuilt inA task says its work is ready · sends back what breaks your rules')
+      && ['Prepare reviews', 'Answer reviewers', 'Start on assigned issues', 'Merge when ready', 'Rerun failed checks', 'Hand off chores', 'Check finished tasks'].every(name => view.level(`${name} level`) === 'Watch'),
     `The Assistant's own rules come first, then the rule files: ${rows.join(' | ')}`);
     assert(view.rows().length === 0, `Your own sections list none of them: ${view.rows().join(' | ')}`);
-    // Each offers only the levels it can reach: an issue's task never acts, and a merge or a hand-off has nothing to prepare.
+    // Each offers only the levels it can reach: an issue's task and answers to reviewers never act, and a merge or a hand-off has nothing to prepare.
     const names = async (label: string) => (await view.options(label)).map(([name]) => name).join('|');
-    assert(await names('Start on assigned issues level') === 'Off|Watch|Suggest' && await names('Merge when ready level') === 'Off|Watch|Act'
+    assert(await names('Start on assigned issues level') === 'Off|Watch|Suggest' && await names('Answer reviewers level') === 'Off|Watch|Suggest' && await names('Merge when ready level') === 'Off|Watch|Act'
       && await names('Rerun failed checks level') === 'Off|Watch|Act' && await names('Hand off chores level') === 'Off|Watch|Act'
       && await names('Check finished tasks level') === 'Off|Watch|Act', 'Each rule offers the levels it can reach');
     await view.pick('Run Quiet finishes', 'Off');
@@ -422,6 +424,11 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(!(dialog?.textContent ?? '').includes('Remove rule') && !(dialog?.textContent ?? '').includes('Check rule'), 'Nothing removes or rechecks it');
     await view.click('Done');
     assert(view.dialog() === null, 'Done closes the box');
+    await view.pick('Answer reviewers level', 'Suggest');
+    assert(view.level('Answer reviewers level') === 'Suggest', 'Answers to reviewers go to Suggest without a record, since the user sends each of them');
+    await view.click('View Answer reviewers');
+    assert(view.said()?.includes('You send them.') === true && view.said()?.includes('at most 3 times a day') === true, `It says who sends the answers and how often it starts: ${view.said()}`);
+    await view.click('Done');
   }, BUILT_INS);
 
   await check('adds an Assistant rule from the form: a suggestion fills it, the job follows the event, and it saves at Watch', async view => {

@@ -13,7 +13,7 @@
  */
 import { app, ipcMain, Notification, shell, WebContentsView, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import path from 'node:path';
-import { APPROVAL_NOTICE, DECIDE_NOTICE, NOTICE_WIDTH, QUESTION_NOTICE, REPLIES_NOTICE, RULE_NOTICE, RULE_RESULT_NOTICE, announces, interrupts, isDecision, noticeLabel, parseNotices,
+import { ANSWERS_NOTICE, APPROVAL_NOTICE, DECIDE_NOTICE, NOTICE_WIDTH, QUESTION_NOTICE, REPLIES_NOTICE, RULE_NOTICE, RULE_RESULT_NOTICE, announces, interrupts, isDecision, noticeLabel, parseNotices,
   type AppNotice, type NoticeSnapshot } from './contracts';
 import { NoticeStore } from './store';
 import { appPage } from '../appPage';
@@ -151,7 +151,7 @@ export class NoticeHost {
     const window = this.window();
     // An alert's Answer, Reply or Review opens Home's Decide at the card, whose own buttons answer it. A rule's own card, its move up or
     // what it did on a pull request, has no task to open, so it always opens at its card.
-    const answered = [APPROVAL_NOTICE, REPLIES_NOTICE, QUESTION_NOTICE].some(prefix => notice.id.startsWith(prefix));
+    const answered = [APPROVAL_NOTICE, REPLIES_NOTICE, ANSWERS_NOTICE, QUESTION_NOTICE].some(prefix => notice.id.startsWith(prefix));
     const taskless = notice.taskId.startsWith(RULE_NOTICE) || notice.id.startsWith(DECIDE_NOTICE);
     if ((fromAlert && answered || taskless) && window && !window.isDestroyed()) {
       window.webContents.focus();

@@ -14,7 +14,7 @@
 import { Button, TimelineItem, WorkLineage } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FolderPen, GitCommitHorizontal, Globe, ListChecks, ListTodo, LoaderCircle, MessageCircle,
+  Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListChecks, ListTodo, LoaderCircle, MessageCircle,
   MessageCircleQuestion, MessageSquareReply, Search, Send, ShieldAlert, ShieldCheck, ShieldOff, Sparkle, Square, SquareTerminal, Terminal, TriangleAlert, Undo2, Upload, X, XCircle,
   type LucideIcon,
 } from 'lucide-react';
@@ -23,7 +23,9 @@ import { ActivitySection, AnswerField, Answers, AskLine, DecisionHead, DecisionN
   type CardKind, type DecisionAsk } from '../home/HomeCard';
 import { MoreMenu, type MoreChoice } from '../home/MoreMenu';
 import { CoversLine, withAlso } from '../home/PullCovers';
+import type { PinnedRequest } from '../home/DecisionTimeline';
 import { HOLD_MS, Stopped, useHoldScope, useKept, type Acting, type HoldSubject, type HoldWords, type Holding } from '../home/hold';
+import { zoomReference } from '../githubReference';
 import { clock, plural } from '@shifting/ui/displayText';
 import { ago, relativeTime } from '@shifting/ui/relativeTime';
 import { latestStep, newestSteps, PendingApprovalCard, shellCommand, type ApprovalDecider, type TaskStep } from '../agents/AgentConversation';
@@ -39,7 +41,7 @@ import { ThinComposer } from '../Composer';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { plainLine, renderMarkdown } from '../agents/markdown';
 import { pollVisible } from '../ide/pollVisible';
-import { APPROVAL_NOTICE, ARTIFACT_NOTICE, DECIDE_NOTICE, NOTICE_ACTIONS, REPLIES_NOTICE, RULE_NOTICE, noticeLabel, noticeWorkspace, type AppNotice } from '../notices/contracts';
+import { ANSWERS_NOTICE, APPROVAL_NOTICE, ARTIFACT_NOTICE, DECIDE_NOTICE, NOTICE_ACTIONS, REPLIES_NOTICE, RULE_NOTICE, noticeLabel, noticeWorkspace, type AppNotice } from '../notices/contracts';
 import { errorMessage } from '../errorMessage';
 import { StoredPullRequestIcon } from '../pulls/PullRequestStateIcon';
 import { effortLabel, laneLabel } from '../settings/model';
@@ -52,6 +54,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import { useNow, useTimeLeft } from '../useNow';
 import { firstSentence, type ResultDigest } from './results';
 import { ruleAsk } from './ruleAsk';
+import { useReviewAnswers } from './ReviewAnswers';
 import { SmallAsk } from './SmallCard';
 import { clearLater, clearingTitle, receiptOf, settle, undoClear, useSettled, type Receipt } from './settled';
 import { usePointTarget } from './pointTargets';
@@ -171,14 +174,20 @@ export type AgentRequest = {
   facts?: ReactNode;
   ask: DecisionAsk;
   needs?: string;
-  event: { icon: LucideIcon; actor?: string; action: ReactNode; at: string; body?: ReactNode };
+  /** The people its words name. */
+  people?: readonly string[];
+  /** The review threads it shows itself, which leave only a line in the history. */
+  shown?: PinnedRequest['shown'];
+  event: { icon: LucideIcon; actor?: string; action: ReactNode; at: string; body?: ReactNode;
+    /** `action` is the question the answer is to, so no time follows it. */
+    asks?: boolean };
 };
 
 /** The event a request card ends in: in its box while it waits on the user, its content, then the answer. */
 function RequestEvent({ event, waits, children }: { event: AgentRequest['event']; waits: boolean; children: ReactNode }) {
   const now = useNow(waits);
   const Icon = event.icon;
-  const says = { icon: <Icon />, actor: event.actor, action: event.action, time: eventTime(event.at),
+  const says = { icon: <Icon />, actor: event.actor, action: event.action, time: event.asks === true ? undefined : eventTime(event.at),
     dateTime: event.at, children: <div className="request-body">{event.body}{children}</div> };
   return waits ? <WaitingItem {...says} since={event.at} now={now} /> : <TimelineItem {...says} />;
 }
@@ -288,11 +297,13 @@ export function CardRow({ strip, state, tip, verdict, source, agent, rule, subje
   const aside = side === undefined && expiresAt === undefined ? null
     : <span className="assistant-card__side">{side}{expiresAt !== undefined && <DeadlineTimer expiresAt={expiresAt} />}</span>;
   if (scope?.small !== undefined && (decision !== undefined || request !== undefined)) {
+    // The question leads, and what it is about stands over it with its own time.
+    const asks = request?.event.asks === true;
     const says = request === undefined
       ? { icon: CircleQuestionMark, tone: 'needs' as const, who: decision?.who, action: 'needs your decision', at: decision?.at ?? '', text: verdict, needs: decision?.needs, body: decision?.folds, answered: decision?.answered }
-      : { icon: request.event.icon, tone: request.ask.tone, who: request.event.actor, action: request.event.action, at: request.event.at, text: request.ask.text, needs: request.needs, body: request.event.body };
+      : { icon: request.event.icon, tone: request.ask.tone, who: request.event.actor, action: asks ? request.ask.text : request.event.action, at: request.event.at, text: asks ? verdict : request.ask.text, needs: request.needs, body: request.event.body };
     return <SmallAsk {...says} id={id} text={plainLine(says.text)} waits={strip !== 'fyi'} actions={actions}
-      side={expiresAt === undefined ? <time dateTime={says.at} title={new Date(says.at).toLocaleString()}>{eventTime(says.at)}</time> : <DeadlineTimer expiresAt={expiresAt} />}>{children}</SmallAsk>;
+      side={asks ? null : expiresAt === undefined ? <time dateTime={says.at} title={new Date(says.at).toLocaleString()}>{eventTime(says.at)}</time> : <DeadlineTimer expiresAt={expiresAt} />}>{children}</SmallAsk>;
   }
   // On Home a card is a decision card, an agent's question, or a request, which ends in the event that waits on the user.
   if (scope !== null && decision !== undefined) {
@@ -337,10 +348,10 @@ export function CardRow({ strip, state, tip, verdict, source, agent, rule, subje
         data-card={id} data-strip={strip} tabIndex={id === undefined ? undefined : -1}>
         <DecisionHead mark={request.mark} kind={request.kind} yours={request.yours} title={request.title} tip={tip ?? source} open={request.open}
           side={<>{rule !== undefined && <RuleSource history={rule} />}{expiresAt !== undefined && <DeadlineTimer expiresAt={expiresAt} />}{ask?.back}</>}
-          facts={request.facts} ask={request.ask} needs={request.needs} />
+          facts={request.facts} ask={request.ask} needs={request.needs} people={request.people} />
         {failed !== undefined && <FailTile why={failed} />}
         <div className="assistant-card__main">
-          {scope.timeline?.(undefined, { item: () => pinned }) ?? <ActivitySection pinned={pinned} />}
+          {scope.timeline?.(undefined, { shown: request.shown, item: () => pinned }) ?? <ActivitySection pinned={pinned} />}
         </div>
         {answer.jump(strip === 'fyi' ? undefined : request.ask)}
       </div>
@@ -1112,8 +1123,26 @@ export function NoticeCard(props: NoticeCardProps) {
   if (props.notice.id.startsWith(RULE_NOTICE)) return <RuleCard {...props} />;
   if (props.notice.id.startsWith(DECIDE_NOTICE)) return <DecideCard {...props} />;
   if (props.notice.id.startsWith(REPLIES_NOTICE)) return <RepliesCard {...props} />;
+  if (props.notice.id.startsWith(ANSWERS_NOTICE)) return <AnswersCard {...props} />;
   if (props.notice.kind === 'REMINDER') return <ReminderCard {...props} />;
   return <Settled notice={props.notice}><TaskNoticeCard {...props} /></Settled>;
+}
+
+/** The answers to a pull request's reviewers that an agent prepared on this Mac, which go out with one click. */
+function AnswersCard({ notice, onOpen, onClear }: NoticeCardProps) {
+  const { said, people, threads, icon, question, since, body, actions } = useReviewAnswers(notice, { onOpen, onClear });
+  const scope = useHoldScope();
+  const pull = pullOf(notice);
+  return (
+    <CardRow strip="decide" id={notice.id} verdict={question} source={decisionSource(notice)} agent={notice.laneId} subject={<NoticeSubject notice={notice} />}
+      state={<StatePill text={noticeLabel(notice)} />} actions={<ActionRow {...actions} />}
+      request={{ mark: GitPullRequest, kind: 'Pull request', yours: true, title: heading(notice), facts: scope?.pullFacts, people, shown: threads,
+        open: pull === null ? { label: 'Open task', run: onOpen }
+          : { label: `Open #${pull.number}`, run: () => zoomReference({ kind: 'pull', ...pull, workspaceId: noticeWorkspace(notice) ?? undefined }) },
+        ask: { icon: FileDiff, tone: 'needs', text: said }, event: { icon, action: question, asks: true, at: since, body } }}>
+      {scope === null && body}
+    </CardRow>
+  );
 }
 
 /** Replies Auto-Review fix holds before they post: each under the comment it answers, then post them now or keep them back. */

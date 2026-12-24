@@ -30,6 +30,9 @@ export const BACK_MS = 10000;
 /** What a held action says: while held ("Approving"), once done ("Approved"), and its icon. */
 export type HoldWords = { pending: string; done: string; icon: LucideIcon; tone?: 'success' | 'muted' | 'link'; returns?: boolean };
 
+/** A held action. It may resolve to what it did, which then stands in place of its `done` words. */
+export type HeldRun = () => Promise<string | void>;
+
 /** What the card was, kept so its row reads the same after its notice or pick is gone. */
 export type HoldSubject = {
   event?: DecisionEventDto;
@@ -117,7 +120,7 @@ export function forgetKept(card: string): void {
 /** Holds of one window: each action waits HOLD_MS, then runs; Undo inside the hold cancels it with no side effect. */
 export function useHolds(): {
   holds: Held[];
-  hold: (key: string, words: HoldWords, subject: HoldSubject, run: () => Promise<void>) => void;
+  hold: (key: string, words: HoldWords, subject: HoldSubject, run: HeldRun) => void;
   undo: (key: string) => void;
   toggle: (key: string) => void;
   /** A card's own action while it waits out its hold: the card stays at the head of its queue and says so. */
@@ -127,7 +130,7 @@ export function useHolds(): {
 } {
   const [holds, setHolds] = useState<Held[]>([]);
   // The action of each hold still waiting; it leaves when it runs or is undone.
-  const runs = useRef(new Map<string, () => Promise<void>>());
+  const runs = useRef(new Map<string, HeldRun>());
   const patch = useCallback((key: string, change: (held: Held) => Held | null) => setHolds(current => current.flatMap(held => {
     if (held.key !== key) return [held];
     const next = change(held);
@@ -147,13 +150,13 @@ export function useHolds(): {
       runs.current.delete(key);
       patch(key, held => ({ ...held, phase: 'running' }));
       void run().then(
-        () => { forgetKept(key); patch(key, held => ({ ...held, phase: 'done', doneAt: Date.now() })); },
+        did => { forgetKept(key); patch(key, held => ({ ...held, done: did ?? held.done, phase: 'done', doneAt: Date.now() })); },
         (cause: unknown) => patch(key, held => ({ ...held, phase: 'failed', doneAt: Date.now(), error: cause instanceof Error ? cause.message : String(cause),
           stopped: cause instanceof Stopped })));
     }, at + HOLD_MS - Date.now()));
     return () => { if (!left.current) timers.forEach(timer => clearTimeout(timer)); };
   }, [holds, patch]);
-  const hold = useCallback((key: string, words: HoldWords, subject: HoldSubject, run: () => Promise<void>) => {
+  const hold = useCallback((key: string, words: HoldWords, subject: HoldSubject, run: HeldRun) => {
     runs.current.set(key, run);
     setHolds(current => [...current.filter(held => held.key !== key),
       { ...words, ...subject, key, at: Date.now(), phase: 'held', doneAt: null, error: null, open: false }]);
@@ -190,7 +193,7 @@ export type Acting = { label: string; left: number | null; onUndo: () => void };
  * such as its linked items. Outside the window there is no scope and actions run at once.
  */
 export type HoldScope = {
-  hold: (words: HoldWords, run: () => Promise<void>, subject?: Partial<HoldSubject>) => void;
+  hold: (words: HoldWords, run: HeldRun, subject?: Partial<HoldSubject>) => void;
   /**
    * Drawn small, with one question and its answer and none of its history: in the details beside My work, or in the card of a task beside the
    * Assistant's bar, whose own arrow opens the task.

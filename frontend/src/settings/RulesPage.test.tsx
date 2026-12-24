@@ -30,6 +30,15 @@ describe('Decide for me on the Rules page', () => {
     expect(ruleLevels(check).map(level => level.label)).toEqual(['Off', 'Watch', 'Act']);
   });
 
+  it('offers answers to reviewers Suggest at once, and never Act, since the user sends every one of them', () => {
+    const answers: AgentRuleDto = {
+      id: 'builtin-answer-reviewers', version: 1, text: '', mode: 'OBSERVE', paused: false, recordSince: '2026-12-24T08:00:00Z', runs: 0, agreed: 0, edited: 0, disagreed: 0,
+      builtIn: true, suggestable: true, answeredSince: 0, rule: { name: 'Answer reviewers', event: 'REVIEWER_COMMENTED', repositories: [], paths: [], labels: [], authors: [],
+        hosts: [], operations: [], ownedLines: false, action: 'ANSWER', agreement: 'SENT_ANSWERS', withinDays: 3, body: 'Make the change each comment asks for.' },
+    };
+    expect(ruleLevels(answers).map(level => [level.label, level.disabled === true])).toEqual([['Off', false], ['Watch', false], ['Suggest', false]]);
+  });
+
   it('counts what happened for a kind, with the sentence on hover, and hides what did not', () => {
     const record = { kind: 'PUSH', level: 'ACT' as const, cap: 'ACT' as const, compared: 0, agreed: 0, acted: 0, wrong: 0, ready: false };
     expect(decisionCounts(record)).toEqual([]);

@@ -1,0 +1,258 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import type { ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { createFixtureRoot } from '../../fixtures/reactFixture';
+import { assert, button, changeInput, controlTimers, element, runScenarios, settle, showPage, until } from '../../fixtures/harness';
+import { HOLD_MS } from '../../home/hold';
+import type { AppNotice } from '../../notices/contracts';
+import type { AnswersClickDto, Bridge, ReviewAnswerDto, ReviewAnswersDto } from '../../types';
+import { AnswersOnPage } from '../../pulls/AnswersOnPage';
+import { NoticeCard } from '../Cards';
+import { SmallCard, SmallCards } from '../SmallCard';
+import '../../index.css';
+import '../../css/assistant.css';
+
+const answer = (commentId: number, comment: string, reply: string, fields: Partial<ReviewAnswerDto> = {}): ReviewAnswerDto => ({ commentId, threadId: commentId, author: 'riley', comment,
+  at: '2026-11-04T08:00:00Z', url: `https://github.com/acme/warehouse/pull/482#discussion_r${commentId}`, path: 'src/main/java/mirror/Backoff.java', line: 41,
+  code: '    return base.multipliedBy(1L << attempt);', ready: true, reply, changed: false, test: null, change: null, decision: null, ...fields });
+
+const CHANGED = answer(11, 'Can the wait stop at 30 seconds?', 'done', { changed: true, test: 'stopsAtThirtySeconds', change: { path: 'src/main/java/mirror/Backoff.java', additions: 1, deletions: 1, cut: false,
+  patch: '@@ -41,1 +41,1 @@\n-    return base.multipliedBy(1L << attempt);\n+    return LIMIT;' } });
+const ANSWERED = answer(12, 'Why not use the client’s own retry?', 'it can’t cap the wait');
+const ASKS = answer(13, 'Should we retry a 404 too?', 'no, a 404 means the file is gone', { decision: { question: 'should we retry a 404 too?', choices: [
+  { label: 'No, only reply', reason: 'A 404 means the file is gone.', reply: 'no, a 404 means the file is gone', change: false },
+  { label: 'Yes, retry it once', reason: 'Some mirrors answer 404 while they sync.', reply: 'yes, it tries a 404 once more now', change: true }] } });
+
+const view = (taskId: string, fields: Partial<ReviewAnswersDto> = {}): ReviewAnswersDto => ({ taskId, workspaceId: 'ws1', repo: 'acme/warehouse', number: 482, url: 'https://github.com/acme/warehouse/pull/482',
+  state: 'READY', since: '2026-11-04T08:30:00Z', head: 'abc1234', commits: 1, additions: 7, deletions: 1, tests: { result: 'PASSED', failing: null }, problem: null, moved: null, answers: [CHANGED, ANSWERED],
+  otherFiles: [{ path: 'src/test/java/mirror/TestBackoff.java', additions: 6, deletions: 0, patch: '@@ -60,0 +61,1 @@\n+    void stopsAtThirtySeconds()', cut: false }], ...fields });
+
+const notice = (taskId: string, state: ReviewAnswersDto['state'] = 'READY'): AppNotice => ({ delivery: 'INTERRUPT', deliveryReason: 'A decision needs your attention.', report: null,
+  id: `answers:${taskId}:${state}:1793001600000`, kind: 'APPROVAL', taskId, workspaceId: 'ws1', turnId: 'turn-9', reviewId: null, title: 'Cap the backoff', pullRequest: 'acme/warehouse#482',
+  pullRequestTitle: 'Cap the backoff', changes: null, message: '2 answers to reviewers are ready. Nothing is sent before you click.', repository: 'acme/warehouse', laneId: 'codex', occurredAt: '2026-11-04T08:30:00Z' });
+
+/** The bridge of one card, with every write written down. */
+function stub(read: () => ReviewAnswersDto | null, shown: AppNotice[] = []): { calls: string[]; clicks: AnswersClickDto[] } {
+  const calls: string[] = [];
+  const clicks: AnswersClickDto[] = [];
+  const write = (name: string) => async (taskId: string) => { calls.push(`${name} ${taskId}`); };
+  window.bridge = {
+    readReviewAnswers: async () => read(), keepReviewAnswers: write('keep'), stopReviewAnswers: write('stop'), againReviewAnswers: write('again'),
+    sendReviewAnswers: async (taskId: string, _workspaceId: string, click: AnswersClickDto) => { calls.push(`send ${taskId}`); clicks.push(click); return { commits: 1, replies: 2, failed: 0, changing: false }; },
+    changeReviewAnswer: async (taskId: string, _workspaceId: string, commentId: number, said: string) => { calls.push(`change ${taskId} ${commentId} ${said}`); },
+    readAppNotices: async () => ({ notices: shown, popupIds: [], viewedIds: [], active: true, maxHeight: 0 }), onAppNotices: () => () => {},
+    removeAppNotice: async (id: string) => { calls.push(`remove ${id}`); }, openAppNotice: async (id: string) => { calls.push(`open ${id}`); }, accountViewer: async () => null, findStoredPullRequest: async () => null, onPullRequestsSynced: () => () => {},
+  } as unknown as Bridge;
+  return { calls, clicks };
+}
+
+async function render(node: ReactNode) {
+  const { host, root, dispose } = createFixtureRoot();
+  flushSync(() => root.render(node));
+  await settle();
+  const text = () => host.textContent ?? '';
+  return { host, text, dispose, labels: () => [...host.querySelectorAll('button')].map(each => (each.getAttribute('aria-label') ?? each.textContent ?? '').trim()),
+    reply: (author: string, index = 0) => host.querySelectorAll<HTMLTextAreaElement>(`textarea[aria-label="Your reply to ${author}"]`)[index],
+    /** Opens the row whose comment starts so. */
+    open: async (comment: string) => {
+      const row = [...host.querySelectorAll<HTMLButtonElement>('.answer-row__head')].find(each => each.textContent?.includes(comment));
+      assert(row !== undefined, `A row shows “${comment}”: ${text()}`);
+      row.click();
+      await settle();
+      return element<HTMLElement>('.answer-row.is-open', host, 'The row opens');
+    } };
+}
+
+const card = (id: string, read: ReviewAnswersDto | null, state?: ReviewAnswersDto['state']) => {
+  let cleared = 0;
+  const sent = stub(() => read);
+  return render(<NoticeCard notice={notice(id, state)} onOpen={() => {}} onClear={() => { cleared++; }} />).then(shown => ({ ...shown, ...sent, cleared: () => cleared }));
+};
+
+async function sendsWhatTheCardShows(): Promise<void> {
+  const shown = await card('task-send', view('task-send'));
+  try {
+    assert(shown.text().includes('Push 1 commit and reply to riley?') && shown.text().includes('Tests pass') && shown.text().includes('Only on this Mac'), `The question is what its button answers: ${shown.text()}`);
+    assert(shown.text().includes('1 more file in this commit'), 'What else a click pushes is said');
+    const row = await shown.open('Can the wait stop');
+    assert(row.querySelector('.comment-excerpt')?.textContent?.includes('return LIMIT;') === true && row.textContent?.includes('New test passes: stopsAtThirtySeconds') === true,
+      `An open row shows its change and its test: ${row.textContent}`);
+    changeInput(shown.reply('riley'), ' done, 30 seconds ');
+    await settle();
+    button('Push and reply', shown.host).click();
+    await settle();
+    assert(JSON.stringify(shown.clicks) === JSON.stringify([{ head: 'abc1234', replies: { 11: 'done, 30 seconds', 12: 'it can’t cap the wait' }, picked: {} }]),
+      `A click sends the commit the card showed and each reply as it stands: ${JSON.stringify(shown.clicks)}`);
+    assert(shown.cleared() === 1, 'The card goes with its answers');
+  }
+  finally { shown.dispose(); }
+}
+
+async function holdsAnEmptyReplyBack(): Promise<void> {
+  const shown = await card('task-empty', view('task-empty', { answers: [ANSWERED], commits: 0, tests: null, otherFiles: [] }));
+  try {
+    assert(shown.text().includes('Reply to riley?') && !shown.text().includes('Tests') && shown.labels().includes('Post reply'), `Without a change there is nothing to push: ${shown.text()}`);
+    await shown.open('Why not use');
+    changeInput(shown.reply('riley'), '  ');
+    await settle();
+    assert(button('Post reply', shown.host).disabled, 'An empty reply is not sent');
+  }
+  finally { shown.dispose(); }
+}
+
+async function asksWhatOnlyTheUserCanAnswer(): Promise<void> {
+  const shown = await card('task-asks', view('task-asks', { answers: [ASKS, CHANGED] }));
+  try {
+    assert(shown.text().includes('riley asks: should we retry a 404 too?') && shown.text().includes('1 more is ready'), `Its question leads and the others follow: ${shown.text()}`);
+    assert(shown.reply('riley').value === 'no, a 404 means the file is gone' && shown.labels().includes('Push and reply'), 'The recommended answer is picked, with its reply');
+    const second = [...shown.host.querySelectorAll<HTMLElement>('[role="radio"]')][1];
+    second.click();
+    await settle();
+    assert(shown.reply('riley').value === 'yes, it tries a 404 once more now' && shown.labels().includes('Change, push and reply'), `The other answer has its own reply and says it changes the code: ${shown.labels().join('|')}`);
+    button('Change, push and reply', shown.host).click();
+    await settle();
+    assert(shown.clicks[0]?.picked[13] === 1 && shown.clicks[0]?.replies[13] === 'yes, it tries a 404 once more now', `The pick goes with the click: ${JSON.stringify(shown.clicks)}`);
+  }
+  finally { shown.dispose(); }
+}
+
+async function asksForAnotherChange(): Promise<void> {
+  const shown = await card('task-change', view('task-change'));
+  try {
+    await shown.open('Can the wait stop');
+    changeInput(shown.reply('riley'), 'my own words');
+    await settle();
+    button('Ask for a change', shown.host).click();
+    await settle();
+    changeInput(element<HTMLTextAreaElement>('textarea[aria-label="What should change?"]', shown.host, 'The field for the change opens'), 'make it 20 seconds');
+    await settle();
+    button('Tell the agent', shown.host).click();
+    await settle();
+    assert(shown.calls.join('|') === 'change task-change 11 make it 20 seconds', `The agent gets the user’s words, and nothing is sent: ${shown.calls.join('|')}`);
+    assert(shown.reply('riley').value === 'done', 'The reply is the agent’s again, since it writes a new one');
+  }
+  finally { shown.dispose(); }
+}
+
+/** Neither a failed test nor a push by someone else leaves anything a click could send. */
+async function offersNoPushWhileNothingFits(): Promise<void> {
+  const failed = await card('task-failed', view('task-failed', { state: 'FAILED', head: null, tests: { result: 'FAILED', failing: 'TestMirrorClient.retriesOnce' } }), 'FAILED');
+  try {
+    assert(failed.text().includes('A test fails after the change. Try again?') && failed.text().includes('TestMirrorClient.retriesOnce'), `It says which test: ${failed.text()}`);
+    assert(!failed.labels().some(label => /push|reply/i.test(label)), `Nothing pushes: ${failed.labels().join('|')}`);
+    button('Try again', failed.host).click();
+    await settle();
+    assert(failed.calls.join('|') === 'again task-failed', `The agent starts again: ${failed.calls.join('|')}`);
+  }
+  finally { failed.dispose(); }
+  const moved = await card('task-moved', view('task-moved', { state: 'MOVED', head: null, moved: { by: 'ana', commits: 2 } }), 'MOVED');
+  try {
+    assert(moved.text().includes('ana pushed to this branch. Prepare the answers again?') && moved.text().includes('2 new commits') && !moved.labels().some(label => /push|reply/i.test(label)),
+      `Someone else’s commits stop the push: ${moved.text()}`);
+    button('Don’t send', moved.host).click();
+    await settle();
+    assert(moved.calls.join('|') === 'keep task-moved', `Don’t send gives the answers up: ${moved.calls.join('|')}`);
+  }
+  finally { moved.dispose(); }
+}
+
+/** While the agent answers a newer comment, what is ready can go out, but nothing more is asked of the agent. */
+async function asksNothingMoreOfABusyAgent(): Promise<void> {
+  const newer = answer(14, 'And the docs?', '', { ready: false, reply: null });
+  const shown = await card('task-busy', view('task-busy', { answers: [ASKS, CHANGED, newer] }));
+  try {
+    assert(shown.text().includes('Being answered, ready in a few minutes') && !button('Push and reply', shown.host).disabled, `What is ready can go out: ${shown.text()}`);
+    await shown.open('Can the wait stop');
+    assert(button('Ask for a change', shown.host).disabled, 'Another change waits');
+    [...shown.host.querySelectorAll<HTMLElement>('[role="radio"]')][1].click();
+    await settle();
+    assert(button('Change, push and reply', shown.host).disabled, 'So does the answer that needs one');
+  }
+  finally { shown.dispose(); }
+}
+
+async function saysWhenTheyNoLongerWait(): Promise<void> {
+  for (const read of [null, view('task-gone', { state: 'WORKING', head: null, answers: [{ ...CHANGED, ready: false }] })]) {
+    const shown = await card('task-gone', read);
+    try {
+      assert(shown.text().includes('These answers no longer wait for you.') && !shown.labels().some(label => /push|reply/i.test(label)), `Answers settled elsewhere leave nothing to send: ${shown.text()}`);
+    }
+    finally { shown.dispose(); }
+  }
+}
+
+/** Beside My work and under a task's pill, the question leads and a comment's words have the room of its place. */
+async function leadsWithTheQuestionInASmallCard(): Promise<void> {
+  stub(() => view('task-small'));
+  const small = notice('task-small');
+  const shown = await render(<SmallCards><SmallCard notice={small} place="panel"><NoticeCard notice={small} onOpen={() => {}} onClear={() => {}} /></SmallCard></SmallCards>);
+  try {
+    await until(() => shown.labels().includes('Push and reply'), 'The small card shows');
+    assert(shown.host.querySelector('.small-card__words')?.textContent === 'Push 1 commit and reply to riley?' && shown.host.querySelector('.small-card__line')?.textContent?.startsWith('riley left 2 comments') === true,
+      `The question leads, under what it is about: ${shown.text()}`);
+    assert(getComputedStyle(element('.answer-row__place > code', shown.host, 'A row knows its place')).display === 'none', 'The place gives way to the comment');
+  }
+  finally { shown.dispose(); }
+}
+
+/** On the pull request’s own page a click waits five seconds with Undo, and what it sent shows although its notice is gone. */
+async function holdsTheClickOnThePage(): Promise<void> {
+  const { calls } = stub(() => view('task-page'), [notice('task-page')]);
+  const other = await render(<SmallCards><AnswersOnPage repo="acme/warehouse" number={483} /></SmallCards>);
+  assert(other.text() === '', 'Another pull request shows nothing');
+  other.dispose();
+  const clock = Date.now;
+  const now = clock();
+  Date.now = () => now;
+  const timers = controlTimers(HOLD_MS);
+  const shown = await render(<SmallCards><AnswersOnPage repo="Acme/Warehouse" number={482} /></SmallCards>);
+  try {
+    await until(() => shown.labels().includes('Push and reply'), 'The box shows on its pull request');
+    button('Push and reply', shown.host).click();
+    await settle();
+    assert(calls.length === 0 && shown.text().includes('Pushing 1 commit and posting 2 replies'), `Nothing is sent yet: ${calls.join('|')}`);
+    element<HTMLButtonElement>('.hold-status__undo', shown.host, 'Undo shows').click();
+    await settle();
+    assert(timers.tick() === 0 && calls.length === 0 && !shown.text().includes('Pushing'), 'Undo sends nothing');
+    button('Push and reply', shown.host).click();
+    await settle();
+    assert(timers.tick() === 1, 'The click goes out after five seconds');
+    await until(() => shown.text().includes('1 commit pushed and 2 replies posted'), 'What was sent is said');
+    assert(calls.join('|') === `send task-page|remove ${notice('task-page').id}`, `One click sends once: ${calls.join('|')}`);
+  }
+  finally {
+    shown.dispose();
+    timers.restore();
+    Date.now = clock;
+  }
+}
+
+const SCENARIOS: Parameters<typeof runScenarios>[0] = [
+  ['a click sends the commit the card showed and each reply as the user left it', sendsWhatTheCardShows],
+  ['an empty reply is held back', holdsAnEmptyReplyBack],
+  ['a question only the user can answer leads, and its answers each have their own reply', asksWhatOnlyTheUserCanAnswer],
+  ['another change goes to the agent in the user’s words', asksForAnotherChange],
+  ['a failed test or a push by someone else leaves nothing to push', offersNoPushWhileNothingFits],
+  ['while the agent answers a newer comment, nothing more is asked of it', asksNothingMoreOfABusyAgent],
+  ['answers settled elsewhere say so', saysWhenTheyNoLongerWait],
+  ['a small card leads with the question', leadsWithTheQuestionInASmallCard],
+  ['on the pull request’s page a click waits with Undo and then says what it sent', holdsTheClickOnThePage],
+];
+
+export async function run(): Promise<{ name: string; error?: string }[]> {
+  const restore = showPage();
+  try { return await runScenarios(SCENARIOS); }
+  finally { restore(); }
+}

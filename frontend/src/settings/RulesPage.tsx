@@ -36,6 +36,7 @@ const RULE_ACTIONS: Record<AgentRuleAction, string> = {
   FIX: 'Sends the fix to your pull request’s task',
   CHECK: 'Checks the task’s work against your rules and sends back what fails',
   RERUN: 'Reruns the failed checks, once for each push',
+  ANSWER: 'Changes the code and drafts the replies on this Mac. You send them.',
 };
 
 /** What a built-in rule's row says it does, shorter than the Activate dialog's words. */
@@ -46,6 +47,7 @@ const BUILT_IN_DOES: Partial<Record<AgentRuleAction, string>> = {
   FIX: 'hands the fix to its task',
   CHECK: 'sends back what breaks your rules',
   RERUN: 'reads the logs, then reruns them once if that can help',
+  ANSWER: 'makes the changes and drafts the replies',
 };
 
 /** The built-in rules that are Shifting's own behavior rather than rule files, in the order the page lists them. */
@@ -85,6 +87,7 @@ const RULE_AGREEMENTS: Record<AgentRuleAgreement, string> = {
   MERGED: 'you merge the pull request',
   ASKED_FOR_CHANGES: 'you ask it for changes',
   RERAN_CHECKS: 'you rerun the checks',
+  SENT_ANSWERS: 'you send them',
 };
 
 /** A rule's level as its drop-down offers it, with what each means; the same levels Decide for me uses, so every rule reads alike. */
@@ -104,7 +107,7 @@ const MOVE_UP_RUNS = 5;
  * Suggest opens once its record earns it, and until then says how far along it is.
  */
 export function ruleLevels(rule: AgentRuleDto): PillOption[] {
-  const suggests = rule.rule.action === 'REVIEW' || rule.rule.action === 'TASK' && rule.rule.event === 'ISSUE_ASSIGNED';
+  const suggests = rule.rule.action === 'REVIEW' || rule.rule.action === 'ANSWER' || rule.rule.action === 'TASK' && rule.rule.event === 'ISSUE_ASSIGNED';
   const levels: RuleLevel[] = ['OFF', 'OBSERVE', ...suggests ? ['SUGGEST' as const] : [], ...ACTIVATABLE.includes(rule.rule.action) ? ['AUTO' as const] : []];
   const answered = rule.agreed + rule.edited + rule.disagreed;
   const progress = rule.answeredSince < MOVE_UP_RUNS ? `${rule.answeredSince} of ${MOVE_UP_RUNS} so far` : `${Math.round(rule.agreed * 100 / Math.max(answered, 1))}% agree so far`;
@@ -418,6 +421,7 @@ function RuleDialog({ rule, runs, onCheck, onSave, onCancel, onRemove }: {
           <div>When: {RULE_EVENTS[checked.event]}{filters(checked) === '' ? '' : ` · ${filters(checked)}`}</div>
           <div>Does: {RULE_ACTIONS[checked.action]}</div>
           <div>Agrees when {RULE_AGREEMENTS[checked.agreement]} within {checked.withinDays} days</div>
+          {checked.action === 'ANSWER' && <div>Starts 5 minutes after the last comment on the code by someone who can push, at most 3 times a day.</div>}
         </div>
       )}
       {rule !== null && runs.length > 0 && (

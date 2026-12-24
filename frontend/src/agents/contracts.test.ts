@@ -42,6 +42,8 @@ import {
   parseAgentTurn,
   parseDevelopmentResult,
   parseModelSettings,
+  parseReviewAnswers,
+  parseSentAnswers,
 } from './contracts';
 
 const capabilities = {
@@ -88,6 +90,23 @@ describe('rule authorization bridge contract', () => {
     expect(parseRuleAuthorization({ ruleId: 'decide-for-me', ruleName: 'Decide for me', ruleVersion: 1, reason: 'You asked to rebase onto the merged fix.' }))
       .toEqual({ ruleId: 'decide-for-me', ruleName: 'Decide for me', ruleVersion: 1, reason: 'You asked to rebase onto the merged fix.' });
     expect(parseRuleAuthorization(authorization)).toEqual(authorization);
+  });
+
+  it('reads the answers to reviewers whole, none once nothing waits, and refuses a state it does not know', () => {
+    const change = { path: 'src/Backoff.java', additions: 1, deletions: 0, patch: '@@ -1 +1 @@\n+x', cut: false };
+    const choice = { label: 'No', reason: 'It is gone.', reply: 'no', change: false };
+    const answer = { commentId: 11, threadId: 10, author: 'riley', comment: '', at: '2026-12-24T08:00:00Z', url: null, path: 'src/Backoff.java', line: 41, code: 'return 1;', ready: true, reply: 'done',
+      changed: true, test: 'stops', change, decision: { question: 'retry it?', choices: [choice, { ...choice, change: true }] } };
+    const answers = { taskId: 'task-1', workspaceId: 'ws1', repo: 'owner/repo', number: 9, url: 'https://github.com/owner/repo/pull/9', state: 'READY', since: '2026-12-24T08:10:00Z', head: 'abc1234', commits: 1,
+      additions: 1, deletions: 0, tests: { result: 'PASSED', failing: null }, problem: null, moved: { by: null, commits: 0 }, answers: [answer], otherFiles: [change] };
+    expect(parseReviewAnswers(answers)).toEqual(answers);
+    expect(parseReviewAnswers({ ...answers, tests: null, moved: null, answers: [{ ...answer, line: null, change: null, decision: null }] }))
+      .toMatchObject({ tests: null, moved: null, answers: [{ line: null, change: null, decision: null }] });
+    expect(parseReviewAnswers(null)).toBeNull();
+    expect(() => parseReviewAnswers({ ...answers, state: 'SENT' })).toThrow(/state/);
+    expect(() => parseReviewAnswers({ ...answers, answers: [{ ...answer, ready: 'yes' }] })).toThrow(/ready/);
+    expect(parseSentAnswers({ commits: 1, replies: 2, failed: 0, changing: false })).toEqual({ commits: 1, replies: 2, failed: 0, changing: false });
+    expect(() => parseSentAnswers({ commits: 1, replies: 2, failed: 0 })).toThrow(/changing/);
   });
 
   it('retains the displayed revision and exact permission scope', () => {

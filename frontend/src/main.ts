@@ -83,6 +83,8 @@ import {
   parseAgentSkills,
   parseAgentTask,
   parseHeldReviewReplies,
+  parseReviewAnswers,
+  parseSentAnswers,
   parsePullRequestTaskLink,
   parseAgentTaskActivity,
   parseAgentTaskChanges,
@@ -145,6 +147,7 @@ import type {
   LidClosedStatus,
   AgentAttachmentDto,
   AgentDraftAttachmentDto,
+  AnswersClickDto,
   CherryPickExecutionRequest,
   CherryPickPreviewRequest,
   CherryPickPullRequestPreviewRequest,
@@ -1505,6 +1508,19 @@ function registerIpc(): void {
   for (const step of ['post', 'keep'] as const) {
     ipcMain.handle(`agent:task:review-replies:${step}`, (_event, taskId: string, workspaceId: string) =>
       backendJson(taskUrl(taskId, `/review-replies/${step}`, { workspaceId }), { method: 'POST' }).then(parseHeldReviewReplies));
+  }
+  ipcMain.handle('agent:task:answers', (_event, taskId: string, workspaceId: string) =>
+    backendJson(taskUrl(taskId, '/answers', { workspaceId })).then(parseReviewAnswers));
+  ipcMain.handle('agent:task:answers:send', (_event, taskId: string, workspaceId: string, click: AnswersClickDto) =>
+    // A push and its replies take as long as GitHub does.
+    backendJson(taskUrl(taskId, '/answers/send', { workspaceId }), { ...jsonInit('POST', click), signal: AbortSignal.timeout(5 * 60_000) }).then(parseSentAnswers));
+  ipcMain.handle('agent:task:answers:change', async (_event, taskId: string, workspaceId: string, commentId: number, said: string) => {
+    await backendJson(taskUrl(taskId, '/answers/change', { workspaceId }), jsonInit('POST', { commentId, said }));
+  });
+  for (const step of ['keep', 'stop', 'again'] as const) {
+    ipcMain.handle(`agent:task:answers:${step}`, async (_event, taskId: string, workspaceId: string) => {
+      await backendJson(taskUrl(taskId, `/answers/${step}`, { workspaceId }), { method: 'POST' });
+    });
   }
   ipcMain.handle('agent:task:stop-impact', (_event, taskId: string, workspaceId: string) =>
     backendJson(taskUrl(taskId, '/runtime/stop-impact', { workspaceId }))

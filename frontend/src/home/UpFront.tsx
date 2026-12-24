@@ -30,7 +30,7 @@ import { decisionOrder, waitingCards, type WaitingCard } from '../assistant/mode
 import { headMoved } from '../assistant/results';
 import { IconButton } from '../cards/Card';
 import { RuleHistoryPanel, type RuleHistory } from '../cards/RuleSource';
-import AssistantLine, { AssistantRows, splitWeek } from '../assistant/AssistantLine';
+import AssistantLine, { AssistantRows, splitWeek, type Handled } from '../assistant/AssistantLine';
 import { useDigests } from '../assistant/useDigests';
 import { APPROVAL_NOTICE, noticeLabel, toldFinish, type AppNotice } from '../notices/contracts';
 import type {
@@ -410,7 +410,7 @@ function useDecisions(): FinishedDecision[] {
   return useMemo(() => rows.filter(row => !row.card.startsWith('pick:')).map(finishedOf), [rows]);
 }
 
-const NO_WEEK: AssistantWeekDto = { did: [], quiet: [] };
+const NO_WEEK: AssistantWeekDto = { did: [], quiet: [], answering: [] };
 
 /** What the Assistant handled in the last week, for its line under the card and for Finished. */
 function useAssistantWeek(): AssistantWeekDto {
@@ -418,7 +418,8 @@ function useAssistantWeek(): AssistantWeekDto {
   const load = useCallback(async () => {
     const read = window.bridge.assistantFinished;
     if (read === undefined) return;
-    try { setWeek(await read()); }
+    // The app's own program can be older than this page until it restarts, and then it leaves out what it does not know.
+    try { setWeek({ ...NO_WEEK, ...await read() }); }
     catch { /* The rows on screen stay until the next read. */ }
   }, []);
   useEffect(() => pollVisible(load, 60_000), [load]);
@@ -665,7 +666,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   // user's last answer here (answered elsewhere, closed by the reads, taken by an agent), so an empty Decide hands over to Today too. With
   // something the Assistant handled to look at, it stays.
   const free = loaded && queue.length === 0 && !state.settling && !decisionInProgress;
-  const empty = tab === 'decide' && free && day.did.length + day.quiet.length === 0;
+  const empty = tab === 'decide' && free && week.answering.length + day.did.length + day.quiet.length === 0;
   useEffect(() => {
     if (!empty) return;
     const timer = window.setTimeout(() => setState(current => ({ ...current, tab: current.tab === 'decide' ? null : current.tab })), 1400);
@@ -675,7 +676,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     if (count !== 1) return;
     setState(current => ({ ...current, settling: true }));
   }, [count]);
-  const holdCard = useCallback((card: NoticeItem, refs: RefItem[]) => (words: HoldWords, run: () => Promise<void>, subject?: Partial<HoldSubject>) => {
+  const holdCard = useCallback((card: NoticeItem, refs: RefItem[]): HoldScope['hold'] => (words, run, subject) => {
     hold(card.key, words, { ...holdSubject(card, refs), ...subject }, run);
     settle();
   }, [hold, settle]);
@@ -873,7 +874,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
           async () => { await window.bridge.writeReport('week', week); })} />}
       </div>
       </div>
-      {tab === 'decide' && <AssistantLine day={day} earlier={earlier} now={clock} free={free} />}
+      {tab === 'decide' && <AssistantLine answering={week.answering} day={day} earlier={earlier} now={clock} free={free} />}
       {update !== null && <StartItemDialog itemRef={update.key} title={update.title} onCancel={() => setUpdate(null)} onStart={choice => {
         setUpdate(null);
         hold(`${UPDATE_START}${update.key}`, { pending: 'Starting task', done: 'Task started', icon: Bot, tone: 'link' },
@@ -1573,7 +1574,7 @@ function useFinishedRows(today: TodayAgenda, cards: WaitingCard[]): { picks: Age
 }
 
 /** Updates' last fold: what was finished in the last day, counted when folded and listed when open; nothing when there is none. */
-function FinishedFold({ today, cards, day }: { today: TodayAgenda; cards: WaitingCard[]; day: AssistantWeekDto }) {
+function FinishedFold({ today, cards, day }: { today: TodayAgenda; cards: WaitingCard[]; day: Handled }) {
   const rows = useFinishedRows(today, cards);
   const [open, setOpen] = useState(false);
   const count = rows.picks.length + rows.decisions.length + day.did.length + day.quiet.length;
@@ -1592,7 +1593,7 @@ function FinishedFold({ today, cards, day }: { today: TodayAgenda; cards: Waitin
  * Finished: today's picks the user handled, newest first, then the decisions of the last day, then what the Assistant handled; each row
  * opens to what it was.
  */
-function Finished({ picks, decisions, day, now }: { picks: AgendaItemDto[]; decisions: FinishedDecision[]; day: AssistantWeekDto; now: number }) {
+function Finished({ picks, decisions, day, now }: { picks: AgendaItemDto[]; decisions: FinishedDecision[]; day: Handled; now: number }) {
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const flip = (key: string) => setOpen(current => {

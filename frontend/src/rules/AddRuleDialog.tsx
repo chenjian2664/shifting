@@ -45,6 +45,7 @@ export const RULE_EVENTS: Record<AgentRuleEvent, string> = {
   CHORE_WAITING: 'Your pull request has failing checks or a conflict',
   CHECKS_FAILED: 'Checks fail on your pull request',
   TASK_READY: 'A task says its work is ready',
+  REVIEWER_COMMENTED: 'A reviewer comments on your pull request',
 };
 
 type Job = Exclude<AgentRuleAction, 'ALLOW'>;
@@ -60,6 +61,7 @@ const EVENTS: { event: AgentRuleEvent; jobs: Job[]; agrees: AgentRuleAgreement; 
   { event: 'CHORE_WAITING', jobs: ['FIX'], agrees: 'UPDATED_BRANCH', pullRequest: true },
   { event: 'CHECKS_FAILED', jobs: ['RERUN'], agrees: 'RERAN_CHECKS', pullRequest: true },
   { event: 'TASK_READY', jobs: ['CHECK'], agrees: 'ASKED_FOR_CHANGES', pullRequest: false },
+  { event: 'REVIEWER_COMMENTED', jobs: ['ANSWER'], agrees: 'SENT_ANSWERS', pullRequest: true },
 ];
 
 /** What each job is called in the form, and the instructions a rule gets when its own are left blank. */
@@ -71,6 +73,7 @@ const JOBS: Record<Job, { label: string; how: string }> = {
   MERGE: { label: 'Merge it', how: 'Merge it once it is approved and its checks pass.' },
   FIX: { label: 'Send the fix to its task', how: 'Change only what the fix needs.' },
   RERUN: { label: 'Rerun the failed checks', how: 'Run a failed check again unless its log says the same code would fail again.' },
+  ANSWER: { label: 'Prepare the answers', how: 'Make the change each comment asks for, and nothing else.' },
   CHECK: { label: 'Check it against your rules', how: 'Fix what makes each rule fail, then finish. If a rule does not fit this work, say why instead of changing it.' },
 };
 
