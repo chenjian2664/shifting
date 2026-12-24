@@ -55,6 +55,12 @@ public interface ReviewTurnInputResolver
      */
     default void checkMessage(AgentTask task, SentWords message) {}
 
+    /** The same for a message that the agent gets now, so from then on the task has what it brings along. */
+    default void acceptMessage(AgentTask task, SentWords message)
+    {
+        checkMessage(task, message);
+    }
+
     /**
      * Refuses words that the running turn may not get, before they are saved or sent.
      *

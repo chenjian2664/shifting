@@ -1141,8 +1141,11 @@ public final class DefaultAgentTurnService
     {
         List<AgentAttachmentReference> attachments = references(input.attachments());
         requireUserMessageFits(task.id(), input.message(), attachments);
-        reviewTurnInput.checkMessage(task, new SentWords(input.message(), typed));
-        reviewTurnInput.checkSteer(task, new SentWords(input.message(), typed));
+        SentWords message = new SentWords(input.message(), typed);
+        // What may not go to the task at all is said first, since it would not run next either.
+        reviewTurnInput.checkMessage(task, message);
+        reviewTurnInput.checkSteer(task, message);
+        reviewTurnInput.acceptMessage(task, message);
         Instant acceptedAt = Instant.now(clock);
         BlobRef messageBlob = logStore.writeText(task.id(), input.message());
         InputDeliveryId deliveryId = InputDeliveryId.random();
@@ -1499,8 +1502,9 @@ public final class DefaultAgentTurnService
         String text = logStore.readText(task.id(), head.textBlob());
         if (head.messageEventId().isEmpty()) {
             requireUserMessageFits(task.id(), text, head.settings().attachments());
-            reviewTurnInput.checkMessage(task, new SentWords(text, head.typed()));
         }
+        // On every attempt: a page in it can be kept out of the repository since.
+        reviewTurnInput.acceptMessage(task, new SentWords(text, head.typed()));
         List<AgentAttachment> attachments = readAttachments(task.id(), head.settings().attachments());
         TurnId turnId = TurnId.random();
         Instant acceptedAt = Instant.now(clock);
@@ -1669,7 +1673,7 @@ public final class DefaultAgentTurnService
 
     private TurnAcceptance acceptTurnLocked(AgentTask task, StartAgentTurnCommand command)
     {
-        reviewTurnInput.checkMessage(task, command.message());
+        reviewTurnInput.acceptMessage(task, command.message());
         return acceptTurnLocked(task, command.idempotencyKey(), command.message(), command.attachments(),
                 turnSettings(task, references(command.attachments()), command.developmentAutomation())
                         .withRepositoryContext(command.useRepositoryContext().orElse(true)), Optional.empty());

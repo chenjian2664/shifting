@@ -4801,6 +4801,49 @@ class TestDefaultAgentTurnService
     }
 
     @Test
+    void aMessageThatWasTakenBackBroughtNothingAndOneThatIsTriedAgainIsCheckedAgain()
+    {
+        AtomicBoolean closed = new AtomicBoolean();
+        List<String> accepted = new ArrayList<>();
+        reviewTurnInput = new ReviewTurnInputResolver()
+        {
+            @Override
+            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message, String words)
+            {
+                return message;
+            }
+
+            @Override
+            public void acceptMessage(AgentTask acceptedTask, SentWords message)
+            {
+                checkArgument(!closed.get(), "demo.example is not allowed in owner/repo");
+                accepted.add(message.text());
+            }
+        };
+        FailOnceDrainEventService failingEvents = new FailOnceDrainEventService(events, eventId -> stores.find(eventId)
+                .map(entry -> entry.payload() instanceof AgentEventOutboxPayload.UserMessageBlob blob && blob.deliveryKind() == AgentEventPayload.DeliveryKind.QUEUED)
+                .orElse(false), "blocked event log", true);
+        service = service(driver, new AgentRuntimeRegistry(stores, ignored -> {}, ignored -> false, true), failingEvents);
+        service.start(command("first", "key-1"));
+        QueuedAgentInput removed = service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("the wiki page"), ImmutableList.of(),
+                "queue-1", Optional.empty()));
+        service.removeQueued(task.id(), removed.id());
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("the other page"), ImmutableList.of(), "queue-2", Optional.empty()));
+        assertThat(accepted).containsExactly("first");
+
+        driver.complete("first response");
+        assertThat(service.queued(task.id())).singleElement().satisfies(waiting -> assertThat(waiting.state()).isEqualTo(QueuedAgentInput.State.PAUSED));
+        // The user closes the source before they try again.
+        closed.set(true);
+        assertThatThrownBy(() -> service.resumeQueued(task.id())).hasMessageContaining("demo.example is not allowed in owner/repo");
+        assertThat(driver.commands()).hasSize(1);
+        closed.set(false);
+        service.resumeQueued(task.id());
+        assertThat(accepted).containsExactly("first", "the other page", "the other page");
+        driver.complete("second response");
+    }
+
+    @Test
     void pausesTheQueueHeadWhenItsOwnStartFailsBeforeSendingAndRetriesWithoutASecondMessage()
     {
         FailOnceDrainEventService failingEvents = new FailOnceDrainEventService(events, eventId -> stores.find(eventId)
@@ -4854,6 +4897,13 @@ class TestDefaultAgentTurnService
             public void checkMessage(AgentTask acceptedTask, SentWords message)
             {
                 checkArgument(!closed.get() || !message.text().contains("the page"), "demo.example is not allowed in owner/repo");
+            }
+
+            @Override
+            public void checkSteer(AgentTask acceptedTask, SentWords words)
+            {
+                // It would not run next either, so that is not what the user is told.
+                throw new AgentConflictException("This is private and the repository is public. Let it run next instead.");
             }
         };
         assertThatThrownBy(() -> service.start(command("Do what the page says", "key-1"))).hasMessage("demo.example is not allowed in owner/repo");
@@ -5022,6 +5072,18 @@ class TestDefaultAgentTurnService
                     public void checkMessage(AgentTask acceptedTask, SentWords message)
                     {
                         reviewTurnInput.checkMessage(acceptedTask, message);
+                    }
+
+                    @Override
+                    public void acceptMessage(AgentTask acceptedTask, SentWords message)
+                    {
+                        reviewTurnInput.acceptMessage(acceptedTask, message);
+                    }
+
+                    @Override
+                    public void checkSteer(AgentTask acceptedTask, SentWords words)
+                    {
+                        reviewTurnInput.checkSteer(acceptedTask, words);
                     }
 
                     @Override
