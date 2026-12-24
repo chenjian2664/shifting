@@ -426,6 +426,29 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { fixture.dispose(); window.bridge = previous; }
     }],
+    ['lets go of the words a task took, and of none written meanwhile', async () => {
+      const fixture = createFixtureRoot(), taken = Promise.withResolvers<void>(), sent: string[] = [];
+      const show = () => flushSync(() => fixture.root.render(<DurableReportCard report={quietReport()} text="Cache invalidation updated" onOpen={() => {}}
+        onReply={words => { sent.push(words); return taken.promise; }} />));
+      const box = () => element<HTMLTextAreaElement>('.assistant-reply-to textarea', fixture.host);
+      const reply = async () => { button('Continue this work', fixture.host).click(); await settle(); };
+      try {
+        show();
+        await reply();
+        changeInput(box(), 'Add a test for the cache'); await settle();
+        button('Send', fixture.host).click(); await settle();
+        flushSync(() => fixture.root.render(null));
+        show();
+        await reply();
+        changeInput(box(), 'And say why it expires'); await settle();
+        taken.resolve(); await settle();
+        assert(sent.join() === 'Add a test for the cache' && box().value === 'And say why it expires', `The task has the first words, and the next ones wait: ${box().value}`);
+        button('Send', fixture.host).click(); await settle(); await settle();
+        await reply();
+        assert(sent.length === 2 && box().value === '', `Those leave the box once they went: ${box().value}`);
+      }
+      finally { fixture.dispose(); }
+    }],
     ['shows pending interpretation passively and keeps its source openable', async () => {
       const report = { ...quietReport(), state: 'PROGRESS' as const, assessment: null };
       const card = render({ ...RESULT, id: 'finished:source-turn', kind: 'TURN_FINISHED', message: 'Reviewing the result in the background', delivery: 'PASSIVE', deliveryReason: report.deliveryReason, report }, true);

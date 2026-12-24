@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, Loading, Spinner, TimelineItem, WorkLineage } from '@shifting/ui/slate';
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import {
   Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListChecks, ListTodo, MessageCircle,
   MessageCircleQuestion, MessageSquareReply, Search, Send, ShieldAlert, ShieldCheck, ShieldOff, Sparkle, Square, SquareTerminal, Terminal, TriangleAlert, Undo2, Upload, X, XCircle,
@@ -61,6 +61,7 @@ import { firstSentence, type ResultDigest } from './results';
 import { useReviewAnswers } from './ReviewAnswers';
 import { SmallAsk } from './SmallCard';
 import { clearLater, clearingTitle, receiptOf, settle, undoClear, useSettled, type Receipt } from './settled';
+import { keepUnsentWords, keyOf, letGo, useUnsentWords } from './unsent';
 import { usePointTarget } from './pointTargets';
 
 const STEP_POLL_MS = 2000;
@@ -851,26 +852,28 @@ function useTaskAnswer(notice: AppNotice, told: boolean): { anyway: boolean; sen
   } };
 }
 
-/** A reply box that goes to the task: Enter sends, Escape puts it away. */
-export function ReplyBox({ onSend, onCancel }: { onSend: (text: string, key: string) => Promise<void>; onCancel: () => void }) {
-  const [text, setText] = useState('');
-  const [key, setKey] = useState(() => crypto.randomUUID());
+/**
+ * A reply box that goes to the task: Enter sends, Escape puts it away. Its words stay with the task until they went. Whoever opens it puts
+ * the caret in it, since a box that comes back by itself must not take it.
+ */
+export function ReplyBox({ taskId, inputRef, onSend, onCancel }: {
+  taskId: string;
+  inputRef?: Ref<HTMLTextAreaElement>;
+  onSend: (text: string, key: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const text = useUnsentWords(taskId);
   const { busy, error, run } = useAsyncAction();
-  const input = useRef<HTMLTextAreaElement>(null);
-  // Once, as it opens: a card drawn again, such as on every keystroke in the Assistant's composer, must not take the focus back.
-  useEffect(() => { input.current?.focus(); }, []);
   const send = () => {
     const words = text.trim();
     if (words === '' || busy) return;
     void run(async () => {
-      await onSend(words, key);
-      setText('');
-      setKey(crypto.randomUUID());
+      await onSend(words, keyOf(taskId, words));
+      letGo(taskId, words);
     });
   };
-  return <ThinComposer className="assistant-reply-to" field={<textarea {...TO_AGENT} ref={input} className="agt-compose__input" aria-label="Continue this work" placeholder="Describe the next change"
-    rows={1}
-    maxLength={16 * 1024} value={text} disabled={busy} onChange={event => setText(event.target.value)}
+  return <ThinComposer className="assistant-reply-to" field={<textarea {...TO_AGENT} ref={inputRef} className="agt-compose__input" aria-label="Continue this work" placeholder="Describe the next change" rows={1}
+    maxLength={16 * 1024} value={text} readOnly={busy} onChange={event => keepUnsentWords(taskId, event.target.value)}
     onKeyDown={event => {
       if (event.key === 'Escape') {
         event.preventDefault();

@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Spinner } from '@shifting/ui/slate';
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, TriangleAlert, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, CircleStop, TriangleAlert, X } from 'lucide-react';
 import AssistantNotes from '../agents/AssistantNotes';
 import type { RunningTask } from '../agents/runningTaskModel';
 import { taskTarget, useRunningTasks } from '../agents/RunningTasks';
@@ -32,8 +32,9 @@ import { useNow } from '../useNow';
 import { ApprovalCard, NoticeCard, ReplyBox, StopButton, SubjectIcon, sendToTask, useLive } from './Cards';
 import { taskPills, type PillState, type TaskPill } from './model';
 import { ResultCard, type CardHost } from './ResultCards';
-import { inDecision, laneOf } from './results';
+import { inDecision, laneOf, takesWords } from './results';
 import { SmallCard, UnlessBeside } from './SmallCard';
+import { useUnsentWords } from './unsent';
 import { useDigests } from './useDigests';
 import '../css/assistant.css';
 
@@ -51,13 +52,14 @@ export function clockLength(ms: number): string {
   return hours > 0 ? `${hours}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}` : `${Math.floor(seconds / 60)}:${pad(seconds % 60)}`;
 }
 
-const STATE_WORDS: Record<PillState, string> = { working: 'Working', waiting: 'Waiting on you', done: 'Done', failed: 'Failed' };
+const STATE_WORDS: Record<PillState, string> = { working: 'Working', waiting: 'Waiting on you', done: 'Done', stopped: 'Stopped', failed: 'Failed' };
 
 function StateIcon({ state, size = 14 }: { state: PillState; size?: number }) {
   switch (state) {
     case 'working': return <Spinner size={size} />;
     case 'waiting': return <CircleHelp size={size} aria-hidden="true" />;
     case 'done': return <Check size={size} aria-hidden="true" />;
+    case 'stopped': return <CircleStop size={size} aria-hidden="true" />;
     case 'failed': return <TriangleAlert size={size} aria-hidden="true" />;
   }
 }
@@ -78,14 +80,21 @@ export default function TaskPills({ notices, onActive }: {
   onActive: (active: boolean) => void;
 }) {
   const tasks = useRunningTasks();
-  const pills = useMemo(() => taskPills(tasks, notices), [notices, tasks]);
+  // The task whose card is open, as it was last listed, or 'more' for the list of the folded ones.
+  const [opened, setOpened] = useState<RunningTask | 'more' | null>(null);
+  const task = opened === 'more' ? null : opened;
+  const pills = useMemo(() => taskPills(tasks, notices, task), [notices, task, tasks]);
   const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => true);
   const shown = wide ? pills.slice(0, SHOWN) : [];
   const rest = wide ? pills.slice(SHOWN) : pills;
-  // A task id, 'more' for the folded ones, or nothing.
-  const [openId, setOpenId] = useState<string | null>(null);
-  const open = pills.find(pill => pill.task.id === openId) ?? null;
-  const showing = open !== null || (openId === 'more' && rest.length > 0);
+  const open = pills.find(pill => pill.task.id === task?.id);
+  const listed = tasks.find(each => each.id === task?.id);
+  if (listed !== undefined && listed !== task) setOpened(listed);
+  // A list that ran empty is closed, so the next task to start does not open it again.
+  if (opened === 'more' && rest.length === 0) setOpened(null);
+  const showing = opened !== null;
+  // Whether the user opened the card, so it takes the keyboard: one that opens or changes by itself must not catch what is typed elsewhere.
+  const taken = useRef(false);
   const root = useRef<HTMLDivElement>(null);
 
   // Page top bars leave the pills their room beside the bar's.
@@ -99,30 +108,29 @@ export default function TaskPills({ notices, onActive }: {
   }, []);
 
   useLayoutEffect(() => onActive(showing), [onActive, showing]);
-  const menu = useMenu(() => setOpenId(null), true);
+  const menu = useMenu(() => setOpened(null), true);
 
-  if (pills.length === 0) return <div ref={root} className="task-pills" />;
-  const toggle = (id: string) => setOpenId(current => current === id ? null : id);
+  const show = (each: RunningTask) => { taken.current = true; setOpened(each); };
   return (
     <div ref={root} className="task-pills" role="group" aria-label="Tasks">
       {shown.map(pill => (
-        <button key={pill.task.id} type="button" className={`task-pill is-${pill.state}`} aria-expanded={openId === pill.task.id}
-          title={`${STATE_WORDS[pill.state]} · ${pill.task.title} · ${pill.task.repository}`} onClick={() => toggle(pill.task.id)}>
+        <button key={pill.task.id} type="button" className={`task-pill is-${pill.state}`} aria-expanded={pill === open}
+          title={`${STATE_WORDS[pill.state]} · ${pill.task.title} · ${pill.task.repository}`} onClick={() => pill === open ? setOpened(null) : show(pill.task)}>
           <StateIcon state={pill.state} />
           <span className="task-pill__title">{pill.task.title}</span>
-          {pill.notice !== null && (pill.state === 'done' || pill.state === 'failed') && <span className="task-pill__dot" aria-label="Report not read yet" />}
+          {pill.notice !== null && pill.state !== 'working' && pill.state !== 'waiting' && <span className="task-pill__dot" aria-label="Report not read yet" />}
         </button>
       ))}
       {rest.length > 0 && (
-        <button type="button" className={`task-pill is-count${rest.some(pill => pill.state === 'waiting') ? ' is-waiting' : ''}`} aria-expanded={openId === 'more'}
-          aria-label={`${rest.length} ${shown.length > 0 ? 'more ' : ''}${rest.length === 1 ? 'task' : 'tasks'}`} title={rest.map(pill => `${pill.task.title}: ${STATE_WORDS[pill.state]}`).join('\n')} onClick={() => toggle('more')}>
+        <button type="button" className={`task-pill is-count${rest.some(pill => pill.state === 'waiting') ? ' is-waiting' : ''}`} aria-expanded={opened === 'more'}
+          aria-label={`${rest.length} ${shown.length > 0 ? 'more ' : ''}${rest.length === 1 ? 'task' : 'tasks'}`} title={rest.map(pill => `${pill.task.title}: ${STATE_WORDS[pill.state]}`).join('\n')} onClick={() => setOpened(opened === 'more' ? null : 'more')}>
           {wide ? `+${rest.length}` : rest.length}
         </button>
       )}
-      {openId === 'more' && rest.length > 0 && (
+      {opened === 'more' && (
         <section ref={menu} className="task-pop is-list slate-menu" data-soft="menu" aria-label="More tasks">
           {rest.map(pill => (
-            <button key={pill.task.id} type="button" className={`slate-menu__item is-${pill.state}`} title={`${pill.task.title} · ${pill.task.repository}`} onClick={() => setOpenId(pill.task.id)}>
+            <button key={pill.task.id} type="button" className={`slate-menu__item is-${pill.state}`} title={`${pill.task.title} · ${pill.task.repository}`} onClick={() => show(pill.task)}>
               <StateIcon state={pill.state} size={16} />
               <span className="slate-menu__label">{pill.task.title}</span>
               <span className="slate-menu__note">{STATE_WORDS[pill.state]}</span>
@@ -130,7 +138,7 @@ export default function TaskPills({ notices, onActive }: {
           ))}
         </section>
       )}
-      {open !== null && <TaskPopover key={open.task.id} pill={open} onClose={() => setOpenId(null)} />}
+      {open !== undefined && <TaskPopover key={open.task.id} pill={open} taken={taken} onClose={() => setOpened(null)} />}
     </div>
   );
 }
@@ -144,8 +152,14 @@ function TaskPlace({ task: { repository, workspaceId, pullRequestNumber, issueNu
   return <><SubjectIcon subject={{ kind, repo: repository, number, workspaceId, accountId: null }} />{kind === 'JIRA' ? jiraKey : `${repoName(repository)} #${number}`}</>;
 }
 
-/** One task under its pill: what it reported or asks, its newest steps, Stop, and a box for its next turn. */
-function TaskPopover({ pill, onClose }: { pill: TaskPill; onClose: () => void }) {
+/** Words for the task's next turn while its card has no box for them. */
+function NotSent({ taskId }: { taskId: string }) {
+  const words = useUnsentWords(taskId).trim();
+  return words === '' ? null : <p className="task-pop__unsent">Not sent: {words}</p>;
+}
+
+/** One task under its pill: what it reported or asks, its newest steps, Stop, and one box for its next turn. */
+function TaskPopover({ pill, taken, onClose }: { pill: TaskPill; taken: RefObject<boolean>; onClose: () => void }) {
   const { task, state, notice } = pill;
   const { steps, turnId, brief } = useLive(task.id);
   const [stepsOpen, setStepsOpen] = useState(state === 'working');
@@ -164,10 +178,33 @@ function TaskPopover({ pill, onClose }: { pill: TaskPill; onClose: () => void })
   };
   const digest = notice === null ? undefined : digests.get(notice.id);
   const type = KINDS[task.kind];
+  // What it asks or reports has a box of its own.
+  const replies = notice === null && task.kind === 'TASK';
+  const card = useRef<HTMLElement>(null);
+  const dismiss = usePopoverDismiss<HTMLElement>(onClose, true);
+  useLayoutEffect(() => card.current === null ? undefined : dismiss(card.current), [dismiss]);
+  // The keyboard goes to the box for the task's next words, after those there, or else to the card itself: a question's box is not for them.
+  const enter = () => {
+    const field = replies || notice !== null && takesWords(notice) ? card.current?.querySelector('textarea') : null;
+    (field ?? card.current)?.focus();
+    field?.setSelectionRange(field.value.length, field.value.length);
+  };
+  useEffect(() => {
+    if (!taken.current) return;
+    // A task later, so the key that opened it is not typed in its box. A report with nothing in its box is there to be read.
+    const timer = window.setTimeout(() => {
+      if (replies || card.current?.querySelector('textarea')?.value) enter();
+      else card.current?.focus();
+    });
+    return () => window.clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, as it opens
+  // What has the keyboard can go while the card stays, such as a box whose words were sent or whose task now asks something.
+  const inside = card.current?.contains(document.activeElement) === true;
+  useLayoutEffect(() => { if (inside && document.activeElement === document.body) enter(); });
   const about = [notice === null ? null : laneLabel(notice.laneId), state === 'working' ? clockLength(now - Date.parse(task.startedAt))
     : notice === null ? STATE_WORDS[state] : state === 'waiting' ? null : `${STATE_WORDS[state].toLowerCase()} ${ago(notice.occurredAt)}`].filter(part => part !== null);
   return (
-    <section ref={usePopoverDismiss(onClose, true)} className="task-pop slate-menu" data-soft="popover" aria-label={task.title}>
+    <section ref={card} className="task-pop slate-menu" data-soft="popover" aria-label={task.title} tabIndex={-1}>
       <header className="task-pop__head">
         <span className="task-pop__type" role="img" aria-label={`${TASK_TYPES[type].label} task`} title={`${TASK_TYPES[type].label} task`}><TaskTypeIcon type={type} size={16} /></span>
         <span className="task-pop__title" title={task.title}>{task.title}</span>
@@ -182,6 +219,7 @@ function TaskPopover({ pill, onClose }: { pill: TaskPill; onClose: () => void })
               : <ResultCard notice={notice} lane={laneOf(notice, digest)} digest={digest} host={host} />}
         </SmallCard>
       </UnlessBeside>}
+      {notice !== null && !takesWords(notice) && <NotSent taskId={task.id} />}
       {steps.length > 0 && (
         <div className="task-pop__steps">
           <button type="button" className="task-pop__fold" aria-expanded={stepsOpen} onClick={() => setStepsOpen(value => !value)}>
@@ -201,7 +239,7 @@ function TaskPopover({ pill, onClose }: { pill: TaskPill; onClose: () => void })
       )}
       {brief !== null && <AssistantNotes notes={brief} />}
       {state === 'working' && task.kind === 'TASK' && turnId !== null && <div className="task-pop__stop"><StopButton turnId={turnId} /></div>}
-      {notice === null && task.kind === 'TASK' && <ReplyBox onSend={async (text, key) => { await sendToTask(task.id, text, key); }} onCancel={onClose} />}
+      {replies && <ReplyBox taskId={task.id} onSend={async (text, key) => { await sendToTask(task.id, text, key); }} onCancel={onClose} />}
     </section>
   );
 }

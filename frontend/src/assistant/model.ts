@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import type { AppPage } from '../AppSidebar';
-import type { RunningTask } from '../agents/runningTaskModel';
+import { isLive, type RunningTask } from '../agents/runningTaskModel';
 import { pullRequestFromRoute, type ZoomedReference } from '../githubReference';
 import { reviewFromRoute } from '../reviews/route';
 import { issueAttentionKey } from '../home/attention';
@@ -177,21 +177,24 @@ export function localDay(at: string | number): string {
 }
 
 /** How a task shows beside the bar: at work, waiting on the user, or ended with a report not read yet. */
-export type PillState = 'working' | 'waiting' | 'done' | 'failed';
+export type PillState = 'working' | 'waiting' | 'done' | 'stopped' | 'failed';
 export type TaskPill = { task: RunningTask; state: PillState; notice: AppNotice | null };
 
 /**
- * The tasks shown as pills, in Running's order: those at work or waiting on the user, and those that ended with a report the user has not
- * read, which is the task's notice while it lasts. A task's decision comes before its other notices, then its newest.
+ * The tasks shown as pills, in Running's order: those at work or waiting on the user, those that ended with a report the user has not
+ * read, which is the task's notice while it lasts, and the one whose card is `open`, until the user closes it. A task's decision comes
+ * before its other notices, then its newest.
  */
-export function taskPills(tasks: RunningTask[], notices: AppNotice[]): TaskPill[] {
-  return tasks.flatMap((task): TaskPill[] => {
+export function taskPills(tasks: RunningTask[], notices: AppNotice[], open: RunningTask | null = null): TaskPill[] {
+  // One that left the list is over, whatever it was last listed as.
+  const left: RunningTask[] = open === null || tasks.some(task => task.id === open.id) ? [] : [isLive(open) ? { ...open, status: 'COMPLETED' } : open];
+  return [...tasks, ...left].flatMap((task): TaskPill[] => {
     const own = notices.filter(notice => notice.taskId === task.id).toSorted((left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt));
     const notice = own.find(isDecision) ?? own[0] ?? null;
     if (task.status === 'WAITING' || task.status === 'BLOCKED' || (notice !== null && isDecision(notice))) return [{ task, state: 'waiting', notice }];
     if (task.status === 'RUNNING') return [{ task, state: 'working', notice }];
-    if (notice === null) return [];
-    return [{ task, state: task.status === 'FAILED' || notice.kind === 'FAILURE' ? 'failed' : 'done', notice }];
+    if (notice === null && task.id !== open?.id) return [];
+    return [{ task, state: task.status === 'FAILED' || notice?.kind === 'FAILURE' ? 'failed' : task.status === 'STOPPED' ? 'stopped' : 'done', notice }];
   });
 }
 

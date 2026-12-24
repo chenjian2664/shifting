@@ -324,6 +324,15 @@ describe('task pills', () => {
       ['t1', 'working', null], ['t2', 'waiting', 'approval:a'], ['t3', 'waiting', null], ['t4', 'done', 'finished:t4'], ['t6', 'failed', 'failed:t6'],
     ]);
   });
+
+  it('keeps the task whose card is open, however it ended and also once it left the list', () => {
+    const states = (tasks: RunningTask[], open: RunningTask) => taskPills(tasks, [], open).map(pill => [pill.task.id, pill.state]);
+    const open = task('t1', 'RUNNING');
+    expect(states([task('t1', 'COMPLETED'), task('t2', 'COMPLETED')], open)).toEqual([['t1', 'done']]);
+    expect(states([task('t1', 'STOPPED')], open)).toEqual([['t1', 'stopped']]);
+    expect(states([task('t2', 'RUNNING')], open)).toEqual([['t2', 'working'], ['t1', 'done']]);
+    expect(states([], task('t1', 'FAILED'))).toEqual([['t1', 'failed']]);
+  });
 });
 
 describe('the bar\'s choices', () => {

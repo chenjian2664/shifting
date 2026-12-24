@@ -17,16 +17,36 @@ import { createListeners } from '../listeners';
 import type { MessageFile } from './MessageFiles';
 import { comeBack } from './model';
 
-/** Words for a conversation that were not sent yet, kept on this Mac; the bar and the conversation's own page share them. */
+/**
+ * Words not sent yet, kept on this Mac under what they are for: a conversation, a task whose next turn they start, or NEW. Every box for it
+ * shares them.
+ */
 const words = keptMap('shifting.assistant-drafts', 50, (value): value is string => typeof value === 'string');
 /** What the bar's field holds, for a conversation that has no id yet. */
 export const NEW = 'new';
 
-export const useUnsentWords = (conversation: string): string => useSyncExternalStore(words.subscribe, () => words.get(conversation) ?? '', () => '');
+export const useUnsentWords = (id: string): string => useSyncExternalStore(words.subscribe, () => words.get(id) ?? '', () => '');
 
-export function keepUnsentWords(conversation: string, text: string): void {
-  if (text === '') words.delete(conversation);
-  else words.set(conversation, text);
+export function keepUnsentWords(id: string, text: string): void {
+  if (text !== '') { words.set(id, text); return; }
+  words.delete(id);
+  keys.delete(id);
+}
+
+const keys = new Map<string, { text: string; key: string }>();
+/** What a task's words go under: the same key until they went, so a send repeated after its answer was lost arrives once. */
+export function keyOf(task: string, text: string): string {
+  const last = keys.get(task);
+  if (last?.text === text) return last.key;
+  const key = crypto.randomUUID();
+  keys.set(task, { text, key });
+  return key;
+}
+
+/** A task took these words: they leave its box, unless others stand there by now, and said again they are a new message. */
+export function letGo(task: string, sent: string): void {
+  if (keys.get(task)?.text === sent) keys.delete(task);
+  if (words.get(task)?.trim() === sent) words.delete(task);
 }
 
 // ponytail: files left in a conversation that is never opened again wait in main until the app reloads; let go of them if they pile up.
@@ -43,7 +63,7 @@ export function keepUnsentFiles(conversation: string, change: (now: readonly Mes
 }
 
 /** Words that could not go, with their files, back in their box above what was put there since. */
-export function giveBack(conversation: string, text: string, added: readonly MessageFile[] = []): void {
-  keepUnsentWords(conversation, comeBack(text, words.get(conversation) ?? ''));
-  if (added.length > 0) keepUnsentFiles(conversation, now => [...added, ...now]);
+export function giveBack(id: string, text: string, added: readonly MessageFile[] = []): void {
+  keepUnsentWords(id, comeBack(text, words.get(id) ?? ''));
+  if (added.length > 0) keepUnsentFiles(id, now => [...added, ...now]);
 }

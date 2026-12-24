@@ -168,6 +168,10 @@ function mergeReady(pull: DigestPull): boolean {
 /** A failed turn leaves its task open for another; a failed task, whose notice is keyed by the task, or an ended one's result takes none. */
 export const taskEnded = (notice: AppNotice): boolean => notice.id === `failed:${notice.taskId}` || notice.report?.state === 'COMPLETED';
 
+/** Whether the small card of a notice has the box for what its task does next. A question, a review, a rule's own report and a task that is over have none. */
+export const takesWords = (notice: AppNotice): boolean => !inDecision(notice) && notice.kind !== 'NEXT_WORK' && notice.reviewId === null
+  && !notice.id.startsWith(RULE_RESULT_NOTICE) && !notice.taskId.startsWith(RULE_NOTICE) && !taskEnded(notice);
+
 export function recommend(notice: AppNotice, digest: ResultDigest | undefined): ActionId | null {
   if (notice.id.startsWith(RULE_RESULT_NOTICE) || notice.taskId.startsWith('rule:')) return null;
   if (notice.kind === 'FAILURE') return notice.reviewId !== null ? 're-review' : taskEnded(notice) ? 'open-task' : 'retry';

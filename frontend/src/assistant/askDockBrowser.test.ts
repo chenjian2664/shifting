@@ -14,9 +14,9 @@
 import { expect, it } from 'vitest';
 import { deadline, runBrowserFixture, type ScenarioResult } from '../fixtures/browserFixture';
 
-it('asks from the bar in front of the reader', async () => {
+it('asks from the bar in front of the reader, and keeps a task’s card beside it', async () => {
   const results = await runBrowserFixture<ScenarioResult[]>({ prefix: 'shifting-ask-dock-', entry: 'src/assistant/fixtures/askDockBrowser.tsx', global: 'AskDock',
     styles: true, width: 1100, height: 640 });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(8);
+  expect(results).toHaveLength(11);
 }, deadline(40_000));

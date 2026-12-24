@@ -12,12 +12,13 @@
  * limitations under the License.
  */
 import { Button, TimelineQuote } from '@shifting/ui/slate';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, BellOff, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, CircleX, EyeOff, FileSearch, FlaskConical, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListChecks, ListTodo, LoaderCircle, MessageCircleQuestion, MessageSquare, MessageSquareReply, PackageCheck, RotateCw, ShieldCheck, ShieldX, Terminal, TriangleAlert, Wrench, X, type LucideIcon } from 'lucide-react';
 import { renderMarkdown } from '../agents/markdown';
 import { AnswerField, Delivered, FailedChecks, MergeFacts, RepoName, type DecisionAsk } from '../home/HomeCard';
 import { ItemFacts } from '../home/RefChips';
+import { caretAtEnd } from '../home/ReplyBox';
 import { requestTaskFix } from '../agents/taskFix';
 import { RULE_RESULT_NOTICE, noticeLabel, noticeWorkspace, toldFinish, type AppNotice } from '../notices/contracts';
 import { PullRequestWorkspaceProvider, routedPullRequestBridge } from '../pulls/PullRequestWorkspace';
@@ -48,10 +49,11 @@ import { localDay, type WaitingCard } from './model';
 import { approvePull, mergePull } from './pullActions';
 import { ResultDiscussion, askable } from './ResultDiscussion';
 import {
-  askSuggestions, checkCounts, findingPlace, firstSentence, headMoved, openFindings, recommend, SEVERITIES, sentences, severityCounts, shortCommand, taskEnded, waitsOnUser, walkthroughSections,
+  askSuggestions, checkCounts, findingPlace, firstSentence, headMoved, openFindings, recommend, SEVERITIES, sentences, severityCounts, shortCommand, takesWords, taskEnded, waitsOnUser, walkthroughSections,
   type ActionId, type DigestCommand, type DigestFinding, type DigestPull, type DigestReview, type Lane, type ResultDigest,
 } from './results';
 import { settledToday, useSettled } from './settled';
+import { keepUnsentWords, keyOf, letGo, useUnsentWords } from './unsent';
 import { useHoldScope, useKept } from '../home/hold';
 import { withAlso } from '../home/PullCovers';
 import { PrivateComments, useFullReview } from '../home/PrivateComments';
@@ -621,6 +623,22 @@ function FindingBox({ finding, full, acts, onOpenAt, repository, workspaceId }: 
   </div>;
 }
 
+/** A small card's one field for what the task does next, and the button that sends its words, in place of the card's own, once it has some. */
+function useNextChange(notice: AppNotice, host: CardHost): { more: CardAction | null; field: ReactNode } {
+  const scope = useHoldScope();
+  const who = useAgentName(notice);
+  const next = useUnsentWords(notice.taskId);
+  if (scope?.small === undefined || !takesWords(notice)) return { more: null, field: null };
+  const words = next.trim();
+  const more: CardAction | null = words === '' ? null : { id: 'send', label: 'Send', icon: MessageSquareReply, run: async () => {
+    await sendToTask(notice.taskId, words, keyOf(notice.taskId, words));
+    letGo(notice.taskId, words);
+    settleCard({ noticeId: notice.id, icon: MessageSquareReply, lead: 'Sent your words', rest: `${notice.title} · now in Running`, link: { label: 'Open task', open: () => host.openNotice(notice.id) } });
+  } };
+  return { more, field: <AnswerField toAgent value={next} label={`What should ${who} do next?`} placeholder="Ask for the next change" maxLength={16 * 1024} onChange={text => keepUnsentWords(notice.taskId, text)}
+    onEnter={() => { if (more !== null) scope.hold(heldWords(more), more.run); }} /> };
+}
+
 /**
  * A development task's result: the agent's own outcome, shortened, with the whole report on expand; its pull request as chips; then the
  * one click the state recommends, such as Mark ready, Merge, Let Shifting fix CI or push it.
@@ -629,10 +647,11 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
   const scope = useHoldScope();
   const home = scope !== null;
   const small = scope?.small !== undefined;
-  const [next, setNext] = useKept(notice.id, 'next', '');
+  const { more, field } = useNextChange(notice, host);
   const quote = scope?.ask?.quote;
   const send = (text: string, key: string) => sendToTask(notice.taskId, withAlso(text, scope?.merged?.also), key);
   const [replying, setReplying] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
   const pull = digest?.pull ?? null;
   const recommended = recommend(notice, digest);
   const commits = useTaskCommits(notice, recommended === 'push');
@@ -646,7 +665,7 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
   const openTask: CardAction = { id: 'open-task', label: 'Open task', run: async () => host.openNotice(notice.id) };
   const openPull: CardAction = { id: 'open-pr', label: 'Open PR', run: async () => { if (target !== null) host.show(target); } };
   const openChecks: CardAction = { ...openPull, id: 'open-checks', label: 'Open checks' };
-  const continueWork: CardAction = { id: 'continue', label: 'Continue this work', icon: MessageSquareReply, run: async () => setReplying(value => !value) };
+  const continueWork: CardAction = { id: 'continue', label: 'Continue this work', icon: MessageSquareReply, run: async () => { setReplying(value => !value); caretAtEnd(box); } };
   const words = (text: string, lead: string) => async () => {
     await send(text, crypto.randomUUID());
     settleCard({ noticeId: notice.id, icon: lead === 'Fixing CI' ? Wrench : MessageSquareReply, lead, rest: `${notice.title} · now in Running`, link: { label: 'Open task', open: () => host.openNotice(notice.id) } });
@@ -681,8 +700,6 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
   const secondary = recommended === 'merge' ? [openPull, ended ? openTask : continueWork] : recommended === 'fix-ci' ? [openChecks, continueWork] : ended ? [openTask]
     : [continueWork, openTask];
   // On Home a result with no step of its own goes on with the work, or opens its pull request once the task ended; Open task ends the row.
-  // A small card has the box for more work in it, and the words in it are what its button sends.
-  const more: CardAction | null = next.trim() === '' ? null : { id: 'send', label: 'Send', icon: MessageSquareReply, run: words(next.trim(), 'Sent your words') };
   const main = small ? more ?? primary : primary ?? (!ended ? continueWork : pull !== null ? openPull : null);
   // One the user only asked to hear of asks nothing, so reading it is enough.
   const told = home && !small && toldFinish(notice);
@@ -745,9 +762,8 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
         {failing.map(check => <button key={check.name} type="button" className="assistant-check" title="Open this check"
           onClick={() => check.url === null ? target !== null && host.show(target) : host.openUrl(check.url)}><X size={12} aria-hidden="true" />{check.name}</button>)}
       </div>}
-      {small && !ended && <AnswerField toAgent value={next} label={`What should ${who} do next?`} placeholder="Ask for the next change" maxLength={4000} onChange={setNext}
-        onEnter={() => { if (more !== null) scope.hold(heldWords(more), more.run); }} />}
-      {replying && <ReplyBox onCancel={() => setReplying(false)}
+      {field}
+      {replying && <ReplyBox taskId={notice.taskId} inputRef={box} onCancel={() => setReplying(false)}
         onSend={async (text, key) => {
           const { queued } = await send(text, key);
           settleCard({ noticeId: notice.id, icon: MessageSquareReply, lead: queued ? 'Queued your words' : 'Sent your words', rest: notice.title,
@@ -778,6 +794,7 @@ function FailureCard({ notice, lane, host, children }: CardProps) {
   const home = scope !== null;
   // A small card's first line already says who stopped.
   const small = scope?.small !== undefined;
+  const { more, field } = useNextChange(notice, host);
   const name = useAgentName(notice);
   const who = review ? 'Reviewer' : name;
   // The Assistant's read says why it stopped; without one, how it stopped does.
@@ -793,8 +810,9 @@ function FailureCard({ notice, lane, host, children }: CardProps) {
     <CardRow strip={lane === 'next' ? 'failed' : STRIPS[lane]} verdict={verdict} request={request}
       source={review ? reviewSource(notice, null, null) : taskSource(notice)} agent={notice.laneId} subject={<NoticeSubject notice={notice} />}
       state={<StatePill text="Failed" tone="danger" />} side={<Age at={notice.occurredAt} />}
-      actions={<ActionBar primary={primary} secondary={secondary} onClear={() => clearCard(notice)} />}>
+      actions={<ActionBar primary={more ?? primary} secondary={secondary} onClear={() => clearCard(notice)} />}>
       {children}
+      {field}
       {!home && !rule && notice.message !== '' && <EvidenceLine icon={Terminal}>{notice.message}</EvidenceLine>}
       {!home && <RuleReceipt notice={notice} />}
     </CardRow>
@@ -981,14 +999,16 @@ export function DurableReportCard({ report, text, onOpen, onReply, onOffer }: {
   const [replying, setReplying] = useState(false);
   const [asking, setAsking] = useState(false);
   const [offered, setOffered] = useState(false);
-  const reply = replying && onReply !== undefined && <ReplyBox onCancel={() => setReplying(false)}
+  const box = useRef<HTMLTextAreaElement>(null);
+  const toggleReply = () => { setReplying(value => !value); caretAtEnd(box); };
+  const reply = replying && onReply !== undefined && <ReplyBox taskId={report.target.id ?? report.noticeId} inputRef={box} onCancel={() => setReplying(false)}
     onSend={async (words, key) => { await onReply(words, key); setReplying(false); }} />;
   const outcomes: Record<string, string> = { ANSWERED: 'Answered', ALLOWED: 'Allowed', DENIED: 'Denied', EXPIRED: 'Expired', CANCELLED: 'Cancelled' };
   const Receipt = report.outcome === 'DENIED' || report.outcome === 'EXPIRED' || report.outcome === 'CANCELLED' ? ShieldX : ShieldCheck;
   if (report.outcome !== null && report.outcome in outcomes) {
     return <div className="assistant-report-resolved">
       <ReceiptRow receipt={{ noticeId: report.noticeId, icon: Receipt, lead: outcomes[report.outcome] ?? report.outcome, rest: text, at: 0, link: { label: 'Open work', open: onOpen } }}
-        extra={onReply !== undefined && <Button variant="outline" size="sm" type="button" className="assistant-button" aria-expanded={replying} onClick={() => setReplying(value => !value)}>
+        extra={onReply !== undefined && <Button variant="outline" size="sm" type="button" className="assistant-button" aria-expanded={replying} onClick={toggleReply}>
           <MessageSquareReply size={12} aria-hidden="true" />Continue this work
         </Button>}>
         {reply}
@@ -1001,7 +1021,7 @@ export function DurableReportCard({ report, text, onOpen, onReply, onOffer }: {
   const primary: CardAction | null = offer === null || onOffer === undefined ? null : { id: offer.toLowerCase(), label: OFFERED[offer].label, icon: OFFERED[offer].icon,
     run: async () => { await onOffer(OFFERED[offer].words); setOffered(true); } };
   const openWork: CardAction = { id: 'open', label: 'Open work', run: async () => onOpen() };
-  const continueWork: CardAction = { id: 'continue', label: 'Continue this work', icon: MessageSquareReply, run: async () => setReplying(value => !value) };
+  const continueWork: CardAction = { id: 'continue', label: 'Continue this work', icon: MessageSquareReply, run: async () => toggleReply() };
   return <CardRow state={done ? <StatePill text="Done" tone="success" /> : <StatePill text="Result" tone="accent" />} verdict={text} source={report.target.repo ?? ''}
     actions={<ActionBar primary={primary} secondary={onReply === undefined ? [openWork] : [continueWork, openWork]} asking={asking}
       onAsk={askable(report) ? () => setAsking(value => !value) : undefined} />}>
