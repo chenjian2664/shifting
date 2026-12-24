@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.remote.server;
 
+import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.json.JsonWriteFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
@@ -109,6 +110,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -170,6 +172,15 @@ public class ServerSocket
     static final AtomicLong UNSENT = new AtomicLong();
     private static final Logger log = LoggerFactory.getLogger(ServerSocket.class);
     private static final ObjectMapper MAPPER = JsonContracts.mapper();
+    /** The parts one message may have, of which the list of the chats a device has takes six for each: a part takes thirty times its size to read. */
+    static final int MOST_PARTS = 200_000;
+
+    static {
+        MAPPER.getFactory().setStreamReadConstraints(StreamReadConstraints.builder().maxTokenCount(MOST_PARTS).build());
+    }
+
+    /** Held while a long message is read, which takes several times its size: there's never more than one. */
+    private static final Object READING = new Object();
     /** In ASCII: Linux's Foundation hands a device a frame in pieces, and stops the device's process on a piece that splits a character. */
     private static final ObjectWriter WRITER = MAPPER.writerFor(ServerFrame.class).with(JsonWriteFeature.ESCAPE_NON_ASCII);
 
@@ -287,6 +298,8 @@ public class ServerSocket
         /** The pieces of a message still coming in, and since when; 0 with none. */
         private volatile StringBuilder gathered = new StringBuilder();
         private volatile long gatheringSince;
+        /** The characters of the message that came in whole and is being dealt with. */
+        private volatile int taking;
         /** Documents it passed on while waiting. */
         private final AtomicInteger exchanges = new AtomicInteger();
         /** Phones whose pairing this Mac said ended: a note for one after that is from a new pairing. */
@@ -294,7 +307,7 @@ public class ServerSocket
         /** Its hello listed chat, so it hears its person's chat. */
         private volatile boolean chat;
         /** What it last asked to catch up on in chat, which takes the place of what it asked before. */
-        private volatile CatchingUp catchingUp;
+        private final AtomicReference<CatchingUp> catchingUp = new AtomicReference<>();
         /** Its account, for an admin's device the people, and its person's chat, as it last heard them, so it hears only changes. */
         private final Map<Class<?>, String> heard = new HashMap<>();
 
@@ -383,20 +396,26 @@ public class ServerSocket
         connection.gathered.append(piece);
         if (last) {
             String text = connection.gathered.toString();
+            connection.taking = text.length();
             connection.gathered = new StringBuilder();
             connection.gatheringSince = 0;
-            receive(connection, text);
+            try {
+                receive(connection, text);
+            }
+            finally {
+                connection.taking = 0;
+            }
         }
     }
 
-    /** Whether so much more of an unfinished message fits: each waits whole in memory, so an account has its share, and everyone's have theirs. */
+    /** Whether so much more of an unfinished message fits: each is whole in memory until it's done with, so an account has its share, and everyone's have theirs. */
     private boolean roomFor(Connection connection, int more)
     {
         String account = connection.device.accountId();
         long ofAccount = more;
         long inAll = more;
         for (Connection other : admitted.values()) {
-            int unfinished = other.gathered.length();
+            int unfinished = other.gathered.length() + other.taking;
             inAll += unfinished;
             if (other.device.accountId().equals(account)) {
                 ofAccount += unfinished;
@@ -835,10 +854,13 @@ public class ServerSocket
                 handled = chats.meet(accountId);
             }
             told(sender, frame, 0, handled);
-            Map<UUID, Long> seen = asked.seen().stream().collect(toImmutableMap(ChatFrame.CatchUp.Seen::conversation, ChatFrame.CatchUp.Seen::change, Math::max));
             chats.toCatchUp(accountId).ifPresent(ids -> {
+                // Only of chats they're in: the rest would wait here for nothing.
+                Set<UUID> theirs = ImmutableSet.copyOf(ids);
+                Map<UUID, Long> seen = asked.seen().stream().filter(chat -> theirs.contains(chat.conversation()))
+                        .collect(toImmutableMap(ChatFrame.CatchUp.Seen::conversation, ChatFrame.CatchUp.Seen::change, Math::max));
                 CatchingUp all = new CatchingUp(accountId, ids.iterator(), seen, true);
-                connection.catchingUp = all;
+                connection.catchingUp.set(all);
                 connection.outgoing.execute(() -> catchUp(connection, all));
             });
             return;
@@ -921,11 +943,12 @@ public class ServerSocket
      */
     private void catchUp(Connection connection, CatchingUp chats)
     {
-        if (connection.closing || chats.asked() && connection.catchingUp != chats) {
+        if (connection.closing || chats.asked() && connection.catchingUp.get() != chats) {
             return;
         }
         if (!chats.left().hasNext()) {
             if (chats.asked()) {
+                connection.catchingUp.compareAndSet(chats, null);
                 send(connection, new Chat(new ChatFrame.CaughtUp()));
             }
             return;
@@ -1240,6 +1263,16 @@ public class ServerSocket
     }
 
     private static ServerFrame read(String text, CloseCode refusal)
+    {
+        if (text.length() <= MAX_HELLO_BYTES) {
+            return parse(text, refusal);
+        }
+        synchronized (READING) {
+            return parse(text, refusal);
+        }
+    }
+
+    private static ServerFrame parse(String text, CloseCode refusal)
     {
         try {
             return MAPPER.readValue(text, ServerFrame.class);

@@ -160,9 +160,17 @@ final class TestDevice
     int refused(int port, String address)
             throws Exception
     {
+        return refused(port, address, "X-Forwarded-Proto", "https");
+    }
+
+    /** The same with one more header. */
+    int refused(int port, String address, String header, String value)
+            throws Exception
+    {
         try {
             CLIENT.newWebSocketBuilder()
                     .header("X-Forwarded-For", address)
+                    .header(header, value)
                     .buildAsync(URI.create("ws://localhost:" + port + "/v1/connect"), this)
                     .get(5, TimeUnit.SECONDS);
             throw new AssertionError("It opened");

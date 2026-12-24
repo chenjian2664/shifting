@@ -2001,16 +2001,20 @@ class TestServerSocket
         assertThat(told(kept, jane, ChatFrame.Conversation.class).getLast().pinned()).isTrue();
         assertThat(told(kept, sam, ChatFrame.class)).isEmpty();
 
-        // One deleted is pinned no more; what someone Sam blocked pins stays from him.
+        // One deleted is pinned no more. Someone Sam blocked pins nothing here, and leaves him what he pinned.
         chats.handle(jane, new ChatFrame.Delete(first.id()));
         assertThat(only(caughtUp(sam), ChatFrame.Pins.class).pins()).isEmpty();
         ChatFrame.Send second = send(conversation, "Release notes are up");
         chats.handle(sam, second);
+        chats.handle(sam, new ChatFrame.Pin(second.id(), true));
+        ChatFrame.Send third = send(conversation, "And the notes for 1.9");
+        chats.handle(sam, third);
         chats.handle(sam, new ChatFrame.Block(JANE_GITHUB.id()));
-        Chats.Handled unheard = chats.handle(jane, new ChatFrame.Pin(second.id(), true));
-        assertThat(told(unheard, jane, ChatFrame.Pins.class).getLast().pins()).hasSize(1);
-        assertThat(told(unheard, sam, ChatFrame.Pins.class).getLast().pins()).isEmpty();
-        assertThat(told(unheard, sam, ChatFrame.Messages.class)).isEmpty();
+        assertThat(chats.handle(jane, new ChatFrame.Pin(second.id(), false)).tells()).isEmpty();
+        assertThat(chats.handle(jane, new ChatFrame.Pin(third.id(), true)).tells()).isEmpty();
+        assertThat(only(caughtUp(sam), ChatFrame.Pins.class).pins()).extracting(known -> known.message().id()).containsExactly(second.id());
+        // Nor does he pin anything for her.
+        assertThat(chats.handle(sam, new ChatFrame.Pin(third.id(), true)).tells()).isEmpty();
 
         // In a group too, whoever is in it: someone new hears the pins, and a topic that comes back to a list brings them. A thread's reply can't be one.
         chats.handle(sam, new ChatFrame.Unblock(JANE_GITHUB.id()));

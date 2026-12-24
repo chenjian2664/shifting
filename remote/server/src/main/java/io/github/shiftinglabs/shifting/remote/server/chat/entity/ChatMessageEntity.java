@@ -39,6 +39,8 @@ import static java.util.Objects.requireNonNull;
         @Index(name = "ux_chat_message_number", columnList = "conversation_id, number", unique = true),
         @Index(name = "ix_chat_message_change", columnList = "conversation_id, change_number"),
         @Index(name = "ix_chat_message_thread", columnList = "thread, number"),
+        // A page of what's outside threads: with the numbers alone it went through every reply between them, which stopped everyone's chat for a while.
+        @Index(name = "ix_chat_message_outside", columnList = "conversation_id, thread, number"),
         @Index(name = "ix_chat_message_pinned", columnList = "conversation_id, pinned_at")})
 @Getter
 public class ChatMessageEntity

@@ -73,6 +73,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -519,6 +520,12 @@ class TestOpenSignUp
         }
         // One customer has the whole /64, and the next one has its own.
         assertThat(new TestDevice().refused(port, "2001:db8:1:2:3::1")).isEqualTo(429);
+        // What another site's page does in someone's browser isn't theirs, so it isn't counted: it asks for the address, or names itself.
+        for (int index = 0; index <= Limits.STRANGERS_A_MINUTE; index++) {
+            assertThat(get("/v1/connect", "2001:db8:1:4::1").statusCode()).isEqualTo(403);
+        }
+        assertThat(new TestDevice().refused(port, "2001:db8:1:4::1", "Origin", "https://elsewhere.example")).isEqualTo(403);
+        new TestDevice().connect(port, "2001:db8:1:4::1");
         new TestDevice().connect(port, "2001:db8:1:3::1");
         clock.advance(Duration.ofMinutes(1));
         new TestDevice().connect(port, "2001:db8:1:2::1");
@@ -533,6 +540,21 @@ class TestOpenSignUp
         assertThat(get(page, "203.0.113.8").statusCode()).isEqualTo(302);
         // Looking at the page starts nothing, so it isn't counted.
         assertThat(get(page(mac), "10.0.0.2, 203.0.113.7").statusCode()).isEqualTo(200);
+
+        // Made-up answers would use up what GitHub answers this server, and nobody could sign in with it.
+        List<String> states = new ArrayList<>();
+        for (int index = 0; index <= Limits.TURNED_DOWN_AN_HOUR + 1; index++) {
+            states.add(start(mac, "github").get("state"));
+        }
+        google.picked.set(JANE);
+        assertThat(get("/sign-in/github?code=4/0Ab&state=" + states.removeFirst(), "203.0.113.9").statusCode()).isEqualTo(200);
+        google.picked.set(null);
+        for (int index = 0; index < Limits.TURNED_DOWN_AN_HOUR; index++) {
+            assertThat(get("/sign-in/github?code=made-up&state=" + states.removeFirst(), "203.0.113.9").statusCode()).isEqualTo(502);
+        }
+        int asked = google.verifiers.size();
+        assertThat(get("/sign-in/github?code=made-up&state=" + states.getFirst(), "203.0.113.9").statusCode()).isEqualTo(429);
+        assertThat(google.verifiers).hasSize(asked);
     }
 
     @Test

@@ -56,10 +56,13 @@ public class Limits
     /** Connections from one address that no device's hello, join or ask has made good yet: an office's Macs come back together. */
     static final int STRANGERS_A_MINUTE = 100;
     static final int SIGN_INS_AN_HOUR = 60;
+    /** Those of them Google or GitHub may turn down: GitHub answers for so many of a server's an hour, right or wrong, and then for nobody's. */
+    static final int TURNED_DOWN_AN_HOUR = 10;
     /** Approvals, removals, keys, tokens and the like from one device. */
     static final int CHANGES_A_MINUTE = 300;
     /** What a person's devices together may do in chat, each far past what a person does. */
     static final int CHAT_WRITES_A_MINUTE = 120;
+    static final int CHAT_WRITES_A_DAY = 5_000;
     static final int CHAT_LOOKUPS_A_MINUTE = 300;
     static final int CHAT_SEARCHES_A_MINUTE = 60;
     static final int CATCH_UPS_A_MINUTE = 30;
@@ -98,8 +101,10 @@ public class Limits
     private final Tally returns = new Tally(Duration.ofMinutes(1));
     private final Tally strangers = new Tally(Duration.ofMinutes(1));
     private final Tally signIns = new Tally(Duration.ofHours(1));
+    private final Tally turnedDown = new Tally(Duration.ofHours(1));
     private final Tally changes = new Tally(Duration.ofMinutes(1));
     private final Tally chatWrites = new Tally(Duration.ofMinutes(1));
+    private final Tally chatWritesToday = new Tally(Duration.ofDays(1));
     private final Tally chatLookups = new Tally(Duration.ofMinutes(1));
     private final Tally chatSearches = new Tally(Duration.ofMinutes(1));
     private final Tally catchUps = new Tally(Duration.ofMinutes(1));
@@ -229,6 +234,7 @@ public class Limits
             case ChatFrame.ListFiles ignored -> mayLookUp(share(accountId, frame));
             case ChatFrame.Pass ignored -> mayLookUp(accountId);
             default -> mayBeTold(accountId) && within(chatWrites, accountId, 1, CHAT_WRITES_A_MINUTE, "writes in chat too often") &&
+                    within(chatWritesToday, accountId, 1, CHAT_WRITES_A_DAY, "wrote too often in chat today") &&
                     within(chatBytes, accountId, size, CHAT_BYTES_A_DAY, "wrote too much in chat today");
         };
     }
@@ -254,10 +260,10 @@ public class Limits
         within(worked, share, time.toNanos(), CHAT_WORK_A_MINUTE.toNanos(), "kept the server busy in chat");
     }
 
-    /** Counts a chat that comes to a device because of a person; false when it has to wait for their next minute. */
+    /** Counts a chat that comes to a device because of a person; false when it has to wait for their next minute, as so many came, or so much with them. */
     public boolean mayCatchUp(String accountId)
     {
-        return chatsCaughtUp.add(accountId, 1) <= CHATS_CAUGHT_UP_A_MINUTE;
+        return mayBeTold(accountId) && chatsCaughtUp.add(accountId, 1) <= CHATS_CAUGHT_UP_A_MINUTE;
     }
 
     /** Counts the characters that went out because of what a person did in chat, against their {@link #share}. */
@@ -346,6 +352,17 @@ public class Limits
     public boolean maySignIn(Optional<String> address)
     {
         return address.map(from -> signIns.add(network(from), 1) <= SIGN_INS_AN_HOUR).orElse(true);
+    }
+
+    /** Counts asking Google or GitHub about someone who came back, as turned down until they {@link #vouchedFor vouch} for them; false when that's too many. */
+    public boolean mayAskAbout(Optional<String> address)
+    {
+        return address.map(from -> turnedDown.add(network(from), 1) <= TURNED_DOWN_AN_HOUR).orElse(true);
+    }
+
+    public void vouchedFor(Optional<String> address)
+    {
+        address.ifPresent(from -> turnedDown.add(network(from), -1));
     }
 
     /** The address a request comes from, behind the proxy: the last one it forwarded, which the proxy itself wrote. */

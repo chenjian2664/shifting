@@ -41,6 +41,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpHeaders;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.context.ServletContextAware;
 
@@ -51,6 +52,7 @@ import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
+import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.TOO_MANY_REQUESTS;
 
 /**
@@ -92,12 +94,19 @@ public class SocketConfiguration
         }
     }
 
-    /** Before the endpoint's own filter, so a connection past the limits never opens. */
+    /**
+     * Before the endpoint's own filter, so a connection past the limits never opens. What a web page sends isn't even counted: a browser names the
+     * page it's from, or asks without wanting a connection, which no app does. Another site could keep its visitors' networks out that way.
+     */
     @Bean
     public FilterRegistrationBean<Filter> connecting()
     {
-        FilterRegistrationBean<Filter> filter = new FilterRegistrationBean<>((request, response, chain) -> {
-            if (socket.mayOpen(address(Collections.list(((HttpServletRequest) request).getHeaders("X-Forwarded-For"))))) {
+        FilterRegistrationBean<Filter> filter = new FilterRegistrationBean<>((asked, response, chain) -> {
+            HttpServletRequest request = (HttpServletRequest) asked;
+            if (request.getHeader(HttpHeaders.ORIGIN) != null || !"websocket".equalsIgnoreCase(request.getHeader(HttpHeaders.UPGRADE))) {
+                ((HttpServletResponse) response).setStatus(FORBIDDEN.value());
+            }
+            else if (socket.mayOpen(address(Collections.list(request.getHeaders("X-Forwarded-For"))))) {
                 chain.doFilter(request, response);
             }
             else {

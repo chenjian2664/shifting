@@ -62,6 +62,7 @@ import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -247,6 +248,17 @@ class TestHostileDevices
     }
 
     @Test
+    void aMessageOfCountlessPartsIsntRead()
+            throws Exception
+    {
+        TestDevice jane = chatter(JANE, "jane-example", 1002);
+        // A list of chats like any other, but reading one takes thirty times its size: two of the longest at once filled the server's memory.
+        String chat = "{\"conversation\":\"%s\",\"change\":1}".formatted(UUID.randomUUID());
+        jane.sendText("{\"frame\":{\"seen\":[" + String.join(",", Collections.nCopies(ServerSocket.MOST_PARTS / 6, chat)) + "],\"kind\":\"catchUp\"},\"type\":\"chat\"}");
+        assertThat(jane.closeCode()).isEqualTo(4400);
+    }
+
+    @Test
     void devicesThatReadNothingHaveOnlySoMuchWaitingTogether()
             throws Exception
     {
@@ -427,6 +439,33 @@ class TestHostileDevices
     }
 
     @Test
+    void aProgramThatNeverStopsWritingIsStoppedForTheDay()
+    {
+        clock.advance(Duration.ofMillis(86_400_000 - clock.millis() % 86_400_000));
+        ChatFrame message = send(1003, "Hi");
+        for (int index = 0; index < Limits.CHAT_WRITES_A_DAY; index++) {
+            if (index % Limits.CHAT_WRITES_A_MINUTE == 0) {
+                clock.advance(Duration.ofMinutes(1));
+            }
+            assertThat(limits.mayChat(JANE, message, 100)).isTrue();
+        }
+        clock.advance(Duration.ofMinutes(1));
+        assertThat(limits.mayChat(JANE, message, 100)).isFalse();
+        assertThat(limits.mayChat(JANE, new ChatFrame.Read(UUID.randomUUID(), 1), 100)).isTrue();
+        assertThat(limits.mayChat(SAM, message, 100)).isTrue();
+        clock.advance(Duration.ofDays(1));
+        assertThat(limits.mayChat(JANE, message, 100)).isTrue();
+    }
+
+    @Test
+    void aPageGoesPastALongThreadAtOnce()
+    {
+        // By the numbers alone it went through each of a thread's replies: 100 ms for 300,000 of them, while everyone else's chat waited.
+        assertThat(jdbc.queryForList("EXPLAIN QUERY PLAN SELECT * FROM chat_message WHERE conversation_id = '' AND number < 100 AND thread IS NULL ORDER BY number DESC LIMIT 50"))
+                .singleElement().asString().contains("(conversation_id=? AND thread=? AND number<?)");
+    }
+
+    @Test
     void aPersonsDevicesTakeTurnsInChatAndShareItsTime()
             throws Exception
     {
@@ -471,7 +510,10 @@ class TestHostileDevices
         jane.send(new Chat(new ChatFrame.CatchUp(IntStream.range(0, 5_000).mapToObj(index -> new ChatFrame.CatchUp.Seen(UUID.randomUUID(), 1)).toList())));
         assertThat(jane.talk(ChatFrame.CaughtUp.class, any -> true)).isNotNull();
 
-        // More of them than a person's devices may hear in a minute wait until it's over.
+        // So many with so much in them, or more of them than a person's devices may hear in a minute, wait until it's over.
+        limits.toldInChat(account(1002), Limits.CHAT_TOLD_A_MINUTE);
+        assertThat(limits.mayCatchUp(account(1002))).isFalse();
+        aMinutePasses(jane, sam);
         IntStream.range(0, Limits.CHATS_CAUGHT_UP_A_MINUTE).forEach(ignored -> limits.mayCatchUp(account(1002)));
         jane.send(new Chat(new ChatFrame.CatchUp(ImmutableList.of())));
         assertThat(jane.pollTalk(300)).isNull();

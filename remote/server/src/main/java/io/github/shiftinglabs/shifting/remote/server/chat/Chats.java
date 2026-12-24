@@ -718,23 +718,20 @@ public class Chats
                 .ifPresent(message -> change(message, () -> {}, out));
     }
 
-    /**
-     * Pins a message for both, or unpins it, in a conversation open to them; a line there says who pinned it. Someone who blocked them
-     * hears neither.
-     */
+    /** Pins a message for both, or unpins it, whoever pinned it, unless either blocked the other; a line there says who pinned it. */
     private void pin(String accountId, Pin pin, long now, Out out)
     {
         messages.findById(pin.id().toString())
                 .filter(message -> !message.isDeleted() && message.getEvent().isEmpty() && (!message.isWithheld() || message.getFromId().equals(accountId)))
+                .filter(message -> mayTouch(accountId, message))
                 .ifPresent(message -> seat(message.getConversationId(), accountId)
                         .filter(seat -> status(seat) == Status.OPEN && !talk.blocked(accountId, seat.theirs().getAccountId()))
                         .filter(seat -> talk.pin(message, accountId, pin.pinned(), now))
                         .ifPresent(seat -> {
                             if (pin.pinned()) {
-                                boolean withheld = message.isWithheld() || talk.blocked(seat.theirs().getAccountId(), accountId);
                                 ChatConversationEntity conversation = seat.conversation();
                                 tellMessage(seat, messages.save(ChatMessageEntity.event(conversation.getId(), conversation.nextNumber(), conversation.nextChange(), accountId,
-                                        Event.PINNED, "", Optional.of(pin.id()), now, withheld)), out);
+                                        Event.PINNED, "", Optional.of(pin.id()), now, message.isWithheld())), out);
                             }
                             tellPins(seat, out);
                             tellPins(seat.flipped(), out);

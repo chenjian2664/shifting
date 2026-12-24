@@ -353,8 +353,12 @@ public class SignInController
         if (code.isEmpty()) {
             return page(HttpStatus.OK, pages.cancelled(purpose.cancelled(), purpose.again()));
         }
+        if (!limits.mayAskAbout(address(request))) {
+            return page(HttpStatus.TOO_MANY_REQUESTS, pages.tooMany());
+        }
         if (purpose instanceof Name || purpose instanceof NameForMac) {
             Optional<GitHubUser> user = github.user(code.get(), signIn.get().verifier(), returnAddress(with));
+            user.ifPresent(_ -> limits.vouchedFor(address(request)));
             return user.isEmpty() ? page(HttpStatus.BAD_GATEWAY, pages.unnamed(purpose.again()))
                     : purpose instanceof NameForMac(String secretHash) ? named(user.get(), secretHash) : named(user.get(), request);
         }
@@ -362,6 +366,7 @@ public class SignInController
         if (person.isEmpty()) {
             return page(HttpStatus.BAD_GATEWAY, pages.unconfirmed(provider, purpose.again()));
         }
+        limits.vouchedFor(address(request));
         return purpose instanceof Register registers ? register(person.get(), registers, request) : signedIn(person.get(), ((SignIn) purpose).keyHash(), request);
     }
 
