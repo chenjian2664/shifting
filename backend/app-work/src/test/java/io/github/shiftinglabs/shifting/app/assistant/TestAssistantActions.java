@@ -1096,8 +1096,7 @@ class TestAssistantActions
         act(message("start the snapshot id one with codex", ImmutableList.of()), ImmutableMap.of("work:w22", SERVED),
                 "{\"op\":\"start_task\",\"from\":\"work:w22\",\"agent\":\"codex\",\"words\":\"start the snapshot id one\"}");
         InteractiveTaskStart work = started();
-        assertThat(work.message()).isEqualTo(new SentWords("Develop this work item: Expose snapshot id in metadata\n\nCall read_issue_context before starting to read this "
-                + "item's full context, linked work items, and its parent Epic, if any. Deliver only this work item.\n\n"
+        assertThat(work.message()).isEqualTo(new SentWords("Develop this work item: Expose snapshot id in metadata\n\nDeliver only this work item.\n\n"
                 + "Note from the user, in their words to the assistant: “", "start the snapshot id one", "”"));
         assertThat(work.workItemId()).contains("w22");
         assertThat(work.laneId()).isEqualTo(new AgentLaneId("codex"));

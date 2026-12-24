@@ -535,23 +535,7 @@ class TestPrivateItems
         PrTimelineEvent note = new PrTimelineEvent(4L, "commented", "ana", NOW, "Contoso hit this", PrTimelinePayload.builder().state(PrTimelinePayload.INTERNAL).build(),
                 Optional.empty());
 
-        assertThat(items.tellable(task, ImmutableList.of(comment, hidden, open, note))).containsExactly(comment, open);
         assertThat(items.everyones(ImmutableList.of(comment, hidden, open, note))).containsExactly(comment, open);
-        assertThat(items.tellable(task("private"), ImmutableList.of(comment, hidden, open, note))).containsExactly(comment, hidden, open, note);
-    }
-
-    @Test
-    void onGitLabASavedTimelineTellsAPublicTaskNothingThatAnybodyWrote()
-    {
-        Workspace project = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
-        when(project.server()).thenReturn(new HostingServer(HostingProvider.GITLAB, URI.create("https://gitlab.com"), URI.create("https://gitlab.com/api/v4")));
-        when(workspaces.findById("public")).thenReturn(Optional.of(project));
-        PrTimelineEvent closed = new PrTimelineEvent(1L, "closed", "ana", NOW, null, PrTimelinePayload.empty(), Optional.empty());
-        // It may be for members only, which a note that an older version saved does not say.
-        PrTimelineEvent note = new PrTimelineEvent(2L, "commented", "ana", NOW, "Contoso hit this", PrTimelinePayload.empty(), Optional.empty());
-        PrTimelineEvent mention = new PrTimelineEvent(3L, "system", "ana", NOW, "mentioned in issue owner/takeover#5", PrTimelinePayload.empty(), Optional.empty());
-
-        assertThat(items.tellable(task, ImmutableList.of(closed, note, mention))).containsExactly(closed);
     }
 
     @Test

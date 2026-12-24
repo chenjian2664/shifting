@@ -108,6 +108,12 @@ public class LookUpBridgeResolver
         return items.getObject().open(viewer(taskId), query.item(), query.part(), query.file(), query.offset());
     }
 
+    /** The key by which saved links and work items know what a name means; empty for what is no name. */
+    public Optional<String> key(TaskId taskId, String name)
+    {
+        return items.getObject().key(viewer(taskId), name);
+    }
+
     /** The task as it asks in its running turn. */
     public Viewer viewer(TaskId taskId)
     {

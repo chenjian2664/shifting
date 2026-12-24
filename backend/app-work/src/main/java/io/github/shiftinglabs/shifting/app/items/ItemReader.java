@@ -57,6 +57,15 @@ interface ItemReader
      */
     Item read(Viewer viewer, String name);
 
+    /**
+     * What the task was started from, as it was accepted then, when it goes by this name. It is the task's assignment, so it is there also when
+     * nothing else can be read.
+     */
+    default Optional<Item> accepted(Viewer viewer, String asked)
+    {
+        return Optional.empty();
+    }
+
     /** One of its files as text. */
     default String file(Viewer viewer, Item item, String id)
     {

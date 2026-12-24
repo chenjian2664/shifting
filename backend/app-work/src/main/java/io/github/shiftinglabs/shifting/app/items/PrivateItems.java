@@ -236,20 +236,7 @@ public class PrivateItems
                 .anyMatch(repository -> issues.find(repository.id(), number).map(RepositoryIssue::confidential).orElse(host.provider() == GITLAB)));
     }
 
-    /**
-     * What is saved of an issue's or a pull request's timeline, as the task may read it. On GitLab a note may be for members only, and a
-     * saved one need not say so, so there a task that everyone reads gets nothing that anybody wrote. {@code look_up} asks the host.
-     */
-    public List<PrTimelineEvent> tellable(AgentTask task, List<PrTimelineEvent> timeline)
-    {
-        if (!publicTask(task)) {
-            return timeline;
-        }
-        boolean unsure = task.workspaceId().flatMap(workspaces::findById).filter(workspace -> workspace.server().provider() == GITLAB).isPresent();
-        return everyones(timeline).stream().filter(event -> !unsure || Strings.isNullOrEmpty(event.body()) && event.payload().comments().isEmpty()).collect(toImmutableList());
-    }
-
-    /** What everyone reads of it: no note for members only, and nothing of another repository that is not public. */
+    /** What everyone reads of a saved timeline: no note for members only, and nothing of another repository that is not public. */
     List<PrTimelineEvent> everyones(List<PrTimelineEvent> timeline)
     {
         return timeline.stream().filter(event -> !event.payload().internal())

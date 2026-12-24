@@ -35,7 +35,6 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentApprovalHandler;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
-import io.github.shiftinglabs.shifting.agent.spi.IssueContextBridge;
 import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import org.junit.jupiter.api.Test;
@@ -124,7 +123,7 @@ class TestAgentSessionPolicy
         assertThat(options.deniedReads()).contains(Path.of("/home/ana/.config/gh"), Path.of("/home/ana/.config/glab-cli"), Path.of("/home/ana/.ssh"));
 
         // A task from an issue publishes through Shifting too, and its commands stay as they are.
-        AgentSessionContext issue = context(AgentTaskFixtures.toolCatalog().issueContexts(_ -> Optional.of(new IssueContextBridge(() -> "{}", "Read the issue."))).build(), task);
+        AgentSessionContext issue = context(AgentTaskFixtures.toolCatalog().issueBound(_ -> true).build(), task);
         assertThat(issue.scope().publicationProtected()).isTrue();
         assertThat(issue.scope().holdsPrivate()).isFalse();
         assertThat(issue.scope().reviewSandboxedCommands()).isFalse();

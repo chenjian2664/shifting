@@ -17,7 +17,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
-import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventSource;
@@ -38,7 +37,6 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
-import io.github.shiftinglabs.shifting.app.jira.JiraContextReader;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
@@ -103,11 +101,10 @@ class TestTaskJiraBridgeResolver
     private final JiraIssueTaskStore sources = mock(JiraIssueTaskStore.class);
     private final JiraClient jira = mock(JiraClient.class);
     private final JiraConnections connections = mock(JiraConnections.class);
-    private final JiraContextReader reader = mock(JiraContextReader.class);
     private final ObjectMapper mapper = new ObjectMapper();
     private final TaskTurnWords words = new TaskTurnWords(turns, logs, mock(IssueDevelopmentStore.class), sources, mock(PullRequestTaskStore.class));
     private final PrivateItems privateItems = mock(PrivateItems.class);
-    private final TaskJiraBridgeResolver resolver = new TaskJiraBridgeResolver(provider, turns, sources, jira, connections, reader, words, provider(privateItems),
+    private final TaskJiraBridgeResolver resolver = new TaskJiraBridgeResolver(provider, turns, sources, jira, connections, words, provider(privateItems),
             mapper);
 
     @BeforeEach
@@ -138,7 +135,7 @@ class TestTaskJiraBridgeResolver
         when(turns.findActive(id)).thenReturn(Optional.of(turn));
         when(sources.findBySource("cloud", "1001")).thenReturn(Optional.empty());
         assertThat(resolver.resolve(id.toString())).isEmpty();
-        verifyNoInteractions(jira, connections, reader);
+        verifyNoInteractions(jira, connections);
     }
 
     @Test
@@ -173,7 +170,6 @@ class TestTaskJiraBridgeResolver
         assertThat(comment.execute().get()).isEqualTo("Comment posted on DEMO-7.");
         verify(publications, times(3)).requireTask(id, turn.id());
         verify(jira, never()).transition(any(), any(), any(), any(), any(), any(), any());
-        verifyNoInteractions(reader);
     }
 
     @Test
@@ -237,7 +233,6 @@ class TestTaskJiraBridgeResolver
         assertThat(result.path("status").path("name").asText()).isEqualTo("In Progress");
         assertThat(result.at("/transitions/0/transitionId").asText()).isEqualTo("31");
         assertThat(answer).doesNotContain("Current description", "comments", "private@example.com");
-        verifyNoInteractions(reader);
     }
 
     @Test
@@ -286,28 +281,6 @@ class TestTaskJiraBridgeResolver
     private TaskJiraBridge.Named named()
     {
         return (TaskJiraBridge.Named) resolver.resolve(id.toString()).orElseThrow();
-    }
-
-    @Test
-    void ticketReadsAreBoundToTheOriginalConnectionAndCurrentTurn()
-            throws Exception
-    {
-        AgentLaneId lane = new AgentLaneId("claude-account-work");
-        when(turns.findActive(id)).thenReturn(Optional.of(AgentTurn.accepted(turn.id(), id, "second", SETTINGS.withLaneId(lane), EPOCH)));
-        when(reader.tools(eq("connection"), eq("cloud"), eq("1001"), eq(lane), eq(SETTINGS.model()), eq(task.workspaceId()), any(), any())).thenAnswer(call -> {
-            Runnable requireCurrent = call.getArgument(6);
-            return ImmutableList.of(Tool.withSchema("read_work_item", "Read the ticket", "{\"type\":\"object\"}", _ -> {
-                requireCurrent.run();
-                return "Current description";
-            }));
-        });
-        Tool read = bridge().readTools().getFirst();
-        assertThat(read.call("{}")).isEqualTo("Current description");
-        verify(publications).requireTask(id, turn.id());
-        when(sources.findBySource("cloud", "1001")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> read.call("{}")).hasMessageContaining("no longer linked");
-        when(publications.requireTask(id, turn.id())).thenThrow(new IllegalStateException("The user turn ended"));
-        assertThatThrownBy(() -> read.call("{}")).hasMessageContaining("turn ended");
     }
 
     @Test

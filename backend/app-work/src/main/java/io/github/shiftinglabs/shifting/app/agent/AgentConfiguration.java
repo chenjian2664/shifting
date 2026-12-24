@@ -52,12 +52,10 @@ import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
-import io.github.shiftinglabs.shifting.agent.spi.IssueContextBridge;
 import io.github.shiftinglabs.shifting.agent.spi.LocalReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge;
 import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestCiBridge;
-import io.github.shiftinglabs.shifting.agent.spi.PullRequestContextBridge;
 import io.github.shiftinglabs.shifting.agent.spi.RelatedWorkspaceBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
@@ -78,6 +76,7 @@ import io.github.shiftinglabs.shifting.app.ci.DevelopmentCiOwnership;
 import io.github.shiftinglabs.shifting.app.context.RepositoryGuidelineReader;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.items.StartList;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.memory.MemoryDelivery;
 import io.github.shiftinglabs.shifting.app.memory.RecipeChecks;
@@ -260,8 +259,6 @@ public class AgentConfiguration
             ObjectProvider<CiAutofixService> ciAutofix,
             DevelopmentCiOwnership ciOwnership,
             BridgeResolver<ReviewBridge> reviewBridges,
-            BridgeResolver<IssueContextBridge> issueContexts,
-            BridgeResolver<PullRequestContextBridge> pullRequestContexts,
             BridgeResolver<LookUpBridge> lookUps,
             BridgeResolver<WorkItemBridge> workItems,
             McpServerRegistry mcpServers,
@@ -278,6 +275,7 @@ public class AgentConfiguration
             BridgeResolver<DevelopmentResultBridge> developmentResults,
             RepositorySignIn signIn,
             ObjectProvider<PrivateItems> privateItems,
+            ObjectProvider<WorkOrigins> workOrigins,
             ObjectProvider<StartList> startLists,
             ClosedFiles closedFiles,
             @Qualifier(IO_EXECUTOR) Executor ioExecutor)
@@ -301,11 +299,10 @@ public class AgentConfiguration
                         + pullRequestTasks.findByTaskId(task.id().toString()).map(PullRequestTaskService::instructions).orElse(""),
                 TaskToolCatalog.builder()
                         .reviews(reviewBridges)
-                        .issueContexts(issueContexts)
-                        .pullRequestContexts(pullRequestContexts)
                         .lookUps(lookUps)
                         .workItems(workItems)
                         .mcpServers(task -> mcpServers.sessionServers(task.workspaceId().orElseThrow(), task.defaults().mcpServerIds()))
+                        .issueBound(taskId -> workOrigins.getObject().bound(taskId))
                         .privateGiven(task -> privateItems.getObject().given(task))
                         .pullRequestChecks(pullRequestChecks)
                         .ciMemory((taskId, query) -> ciMemory.getObject().read(TaskId.valueOf(taskId), query))

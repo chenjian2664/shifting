@@ -18,8 +18,10 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.core.domain.ClosingPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssuePreview;
+import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.IssueStanding;
 import io.github.shiftinglabs.shifting.core.domain.IssueStatus;
+import io.github.shiftinglabs.shifting.core.domain.IssueTask;
 import io.github.shiftinglabs.shifting.core.domain.LinkedIssue;
 import io.github.shiftinglabs.shifting.core.domain.PrReviewState;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
@@ -428,6 +430,21 @@ class TestHostedItems
         items.pull(9, "owner/service", 5, "A secret plan", "plan", "");
         items.publicWith(WorkLink.pullRequest(service.id(), 5));
         assertThat(items.open("owner/service#5")).startsWith("owner/service#5 “A secret plan”");
+    }
+
+    @Test
+    void theTaskThatStartedFromAnIssueKeepsWhatItAccepted()
+    {
+        items.hostIssue(items.target(), 31, "Blank error on a large upload", "Shows a blank page and a log line.");
+        when(items.issueStarts.findByTaskId(items.task.id().toString())).thenReturn(Optional.of(new IssueTask(items.task.id().toString(), "workspace",
+                new HostedIssueSource("github.com", 7031, "owner/repo", 31, "https://github.com/owner/repo/issues/31", "Blank error on a large upload", "Shows a blank page.", NOW),
+                Optional.empty(), NOW)));
+        assertThat(items.open("#31")).contains("its title or text changed since", "Shows a blank page and a log line.",
+                "Accepted on 23 Dec 2026: “Blank error on a large upload”\nShows a blank page.");
+
+        when(items.hostIssues.preview(any(), eq(31))).thenThrow(new HostingFailure(HostingFailure.Kind.AUTHENTICATION_REQUIRED, "Bad credentials"));
+        assertThat(items.open("owner/repo#31")).startsWith("owner/repo#31 “Blank error on a large upload” · issue · as this task accepted it on 23 Dec 2026; "
+                + "reading it again failed: sign-in ended\n").contains("Shows a blank page.");
     }
 
     @Test

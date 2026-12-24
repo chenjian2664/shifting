@@ -32,6 +32,8 @@ import io.github.shiftinglabs.shifting.core.domain.Epic;
 import io.github.shiftinglabs.shifting.core.domain.EpicChild;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
+import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemContextLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
@@ -201,9 +203,23 @@ class OwnItems
         };
     }
 
+    /** The work item that the task delivers. */
+    Optional<WorkItem> work(Viewer viewer)
+    {
+        return workItems.findByIdentity(WorkLink.task(viewer.task().id().toString())).filter(item -> item.workspaceId().equals(viewer.workspaceId()));
+    }
+
+    /** Whether it says more than the issue or ticket that it stands for: it has a text of the user's own, or is a part of an Epic. */
+    static boolean saysMore(WorkItem item)
+    {
+        return item.epicId().isPresent() || !item.acceptanceCriteria().isBlank() && item.links().stream()
+                .flatMap(link -> Stream.concat(link.issueSource().map(HostedIssueSource::body).stream(), link.jiraSource().map(JiraIssueSource::body).stream()))
+                .noneMatch(body -> body.strip().equals(item.acceptanceCriteria().strip()));
+    }
+
     private boolean own(Viewer viewer, String id)
     {
-        return workItems.findByIdentity(WorkLink.task(viewer.task().id().toString())).filter(item -> item.id().equals(id) || item.epicId().equals(Optional.of(id))
+        return work(viewer).filter(item -> item.id().equals(id) || item.epicId().equals(Optional.of(id))
                 || item.epicId().isPresent() && work(viewer, id).filter(other -> other.epicId().equals(item.epicId())).isPresent()).isPresent();
     }
 
@@ -282,7 +298,8 @@ class OwnItems
         Optional<Epic> epic = epics.find(epicId).filter(known -> known.workspaceId().equals(viewer.workspaceId()));
         workItems.list(viewer.workspaceId()).stream().filter(item -> item.epicId().equals(Optional.of(epicId)))
                 .sorted(Comparator.comparingLong(WorkItem::epicRank).thenComparing(WorkItem::createdAt)).forEach(item -> found.add(new Item.Link("Work, in order",
-                        AgendaRefs.work(item.id()))));
+                        AgendaRefs.work(item.id()), work(viewer).filter(item::equals)
+                                .map(_ -> ref(viewer, AgendaRefs.work(item.id()), item.title(), state(item) + ", which this task delivers")))));
         epic.stream().flatMap(known -> known.unsynced().stream()).forEach(child -> found.add(new Item.Link("Parts without work here",
                 child.kind() == GoalItemKind.JIRA ? child.label() : child.key(),
                 Optional.of(part(child))
@@ -292,7 +309,9 @@ class OwnItems
         return new Item("EPIC:" + epicId, ref(viewer, name, source.title(), epic.flatMap(Epic::concludedAt).map(at -> "concluded " + day(at)).orElse("")), "read now",
                 // Anyone may have written an issue.
                 source.target().kind() != AgendaTarget.Kind.ISSUE && local.filter(item -> byAgent(item.id())).isEmpty(), ImmutableSet.of(), Optional.of(viewer.repository()),
-                epic.filter(Epic::childrenTruncated).map(_ -> "It has more parts than are here").stream().collect(toImmutableList()),
+                Stream.of(epic.filter(Epic::childrenTruncated).map(_ -> "It has more parts than are here"),
+                                epic.map(Epic::outcome).filter(outcome -> !outcome.isBlank()).map(outcome -> "Its outcome: " + quoted(outcome)))
+                        .flatMap(Optional::stream).collect(toImmutableList()),
                 local.map(WorkItem::acceptanceCriteria).orElse(""), ImmutableList.of(), found.build(), ImmutableList.of());
     }
 

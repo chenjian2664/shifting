@@ -19,7 +19,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
@@ -28,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.agent.LookUpBridgeResolver;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicService;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
@@ -42,16 +42,12 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
-import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
-import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
@@ -68,11 +64,13 @@ public class WorkItemBridgeResolver
     private final WorkItemStore items;
     private final WorkLinkStore links;
     private final ObjectProvider<PrivateItems> privateItems;
+    private final ObjectProvider<LookUpBridgeResolver> names;
     private final ObjectMapper mapper;
     private final Clock clock;
 
     public WorkItemBridgeResolver(AgentTaskStore tasks, ObjectProvider<WorkItemCatalog> catalog, ObjectProvider<WorkItemService> work, ObjectProvider<EpicService> epics,
-            WorkItemStore items, WorkLinkStore links, ObjectProvider<PrivateItems> privateItems, ObjectMapper mapper, Clock clock)
+            WorkItemStore items, WorkLinkStore links, ObjectProvider<PrivateItems> privateItems, ObjectProvider<LookUpBridgeResolver> names, ObjectMapper mapper,
+            Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.catalog = requireNonNull(catalog, "catalog is null");
@@ -81,6 +79,7 @@ public class WorkItemBridgeResolver
         this.items = requireNonNull(items, "items is null");
         this.links = requireNonNull(links, "links is null");
         this.privateItems = requireNonNull(privateItems, "privateItems is null");
+        this.names = requireNonNull(names, "names is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
@@ -107,15 +106,14 @@ public class WorkItemBridgeResolver
             checkArgument(args != null && args.isObject(), "Expected an object");
             String action = text(args, "action", 20);
             Set<String> allowed = switch (action) {
-                case "LIST" -> ImmutableSet.of("action", "query", "offset");
-                case "READ" -> ImmutableSet.of("action", "id");
                 case "CREATE" -> ImmutableSet.of("action", "operationKey", "title", "description", "epicId");
                 case "MARK_EPIC" -> ImmutableSet.of("action", "id");
                 case "ASSIGN_EPIC" -> ImmutableSet.of("action", "id", "epicId");
                 case "LINK_CONTEXT", "UNLINK_CONTEXT" -> ImmutableSet.of("action", "id", "targetId");
-                default -> throw new IllegalArgumentException("action must be LIST, READ, CREATE, MARK_EPIC, ASSIGN_EPIC, LINK_CONTEXT or UNLINK_CONTEXT");
+                default -> throw new IllegalArgumentException("action must be CREATE, MARK_EPIC, ASSIGN_EPIC, LINK_CONTEXT or UNLINK_CONTEXT; look_up reads and finds work items");
             };
             args.fieldNames().forEachRemaining(key -> checkArgument(allowed.contains(key), "Unknown field: %s", key));
+            Stream.of("id", "epicId", "targetId").filter(args::has).forEach(key -> ((ObjectNode) args).put(key, id(task, text(args, key, 200), key.equals("epicId"))));
             boolean publicTask = privateItems.getObject().publicTask(task);
             if (publicTask) {
                 // What a link is removed from may be gone by now, and removing it tells nothing.
@@ -127,31 +125,6 @@ public class WorkItemBridgeResolver
                         });
             }
             Object result = switch (action) {
-                case "LIST" -> {
-                    String query = args.has("query") ? text(args, "query", 500).toLowerCase(Locale.ROOT) : "";
-                    checkArgument(!args.has("offset") || args.get("offset").isIntegralNumber() && args.get("offset").canConvertToInt(), "offset must be an integer");
-                    int offset = args.path("offset").asInt();
-                    checkArgument(offset >= 0, "offset must be nonnegative");
-                    Predicate<Collection<String>> brought = privateItems.getObject().brought(task);
-                    boolean closed = privateItems.getObject().closed(task);
-                    List<UnifiedWorkItem> found = catalog.getObject().list(workspaceId).stream()
-                            .filter(item -> (item.title() + " " + item.id()).toLowerCase(Locale.ROOT).contains(query)).collect(toImmutableList());
-                    List<UnifiedWorkItem> told = found.stream().filter(item -> !publicTask || !isPrivate(task, item) || near(task, item) || brought.test(names(item)))
-                            .collect(toImmutableList());
-                    List<Entry> shown = told.stream().skip(offset).limit(50)
-                            .map(item -> closed || !isPrivate(task, item) || near(task, item)
-                                    ? new Entry(item.id(), item.source(), item.title(), item.status(), item.work().map(WorkItemView::isEpic).orElse(false))
-                                    : new Entry(item.id(), item.source(), name(item), "private: opens with the user's next message", false))
-                            .collect(toImmutableList());
-                    yield told.size() == found.size() ? shown : ImmutableMap.of("items", shown, "leftOut",
-                            (found.size() - told.size()) + " private items, since this repository is public. If the user means one, ask them to pick or name it.");
-                }
-                case "READ" -> {
-                    String id = args.has("id") ? text(args, "id", 200) : items.findByIdentity(WorkItemLink.taskIdentity(taskId))
-                            .filter(item -> item.workspaceId().equals(workspaceId)).map(WorkItem::id)
-                            .orElseThrow(() -> new IllegalArgumentException("This task has no work item; LIST then READ an id"));
-                    yield read(task, publicTask, id);
-                }
                 case "CREATE" -> {
                     String operation = text(args, "operationKey", 100);
                     String id = stableId("agent-work:" + taskId + ":" + operation).toString();
@@ -196,6 +169,16 @@ public class WorkItemBridgeResolver
         catch (JsonProcessingException failure) {
             throw new IllegalArgumentException("Invalid work item JSON", failure);
         }
+    }
+
+    /** The id behind a name of {@code look_up}. An id stays as it is. */
+    private String id(AgentTask task, String name, boolean epic)
+    {
+        return switch (AgendaRefs.kind(name)) {
+            case WORK -> epic ? EpicSources.localEpicId(AgendaRefs.id(name)) : AgendaRefs.id(name);
+            case EPIC -> AgendaRefs.id(name);
+            default -> names.getObject().key(task.id(), name).orElse(name);
+        };
     }
 
     /** An issue is as public as its repository, unless its host shows it to members only. */
@@ -250,6 +233,4 @@ public class WorkItemBridgeResolver
         checkArgument(value.isTextual() && !value.asText().isBlank() && value.asText().length() <= limit, "%s must contain 1–%s characters", key, limit);
         return value.asText();
     }
-
-    private record Entry(String id, UnifiedWorkItem.Source source, String title, String status, boolean isEpic) {}
 }

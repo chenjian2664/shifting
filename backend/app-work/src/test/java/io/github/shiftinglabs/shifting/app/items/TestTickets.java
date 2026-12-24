@@ -16,6 +16,8 @@ package io.github.shiftinglabs.shifting.app.items;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequest;
@@ -95,6 +97,35 @@ class TestTickets
                 .doesNotContain("UTF-8 “");
         verify(items.links).save(link(WorkLink.task(items.task.id().toString()), READ, ticket.key(), "DEMO-7 Uploads fail over 10 MB", "https://demo.atlassian.net/browse/DEMO-7"));
         assertThat(items.open(asked, COMMENTS, 0)).containsSubsequence("Comments, newest first", "Ana · 2 Dec 2026", "Newest", "Ana · 1 Dec 2026", "Oldest");
+    }
+
+    @Test
+    void theTaskThatStartedFromItLearnsWhetherItsTextChanged()
+    {
+        items.ticket("10042", "DEMO-7", "Uploads fail over 10 MB", "At most 10 MB\\.");
+        when(items.ticketStarts.findByTaskId(items.task.id().toString())).thenReturn(accepted("Uploads fail over 10 MB", "At most 10 MB\\."));
+        assertThat(items.open("DEMO-7")).contains("This task started from it on 23 Dec 2026; its title and text are the same\n").doesNotContain("Accepted on");
+
+        when(items.ticketStarts.findByTaskId(items.task.id().toString())).thenReturn(accepted("Uploads fail", "At most 5 MB\\."));
+        assertThat(items.open("DEMO-7")).contains("its title or text changed since, and what the task accepted stands below\n",
+                "At most 10 MB.", "Accepted on 23 Dec 2026: “Uploads fail”\nAt most 5 MB.");
+    }
+
+    @Test
+    void aTaskKeepsItsAssignmentWhenNothingElseCanBeRead()
+    {
+        items.signInEnded("https://demo.atlassian.net");
+        when(items.ticketStarts.findByTaskId(items.task.id().toString())).thenReturn(accepted("Uploads fail over 10 MB", "At most 10 MB\\."));
+
+        assertThat(items.open("DEMO-7")).startsWith("DEMO-7 “Uploads fail over 10 MB” · ticket · as this task accepted it on 23 Dec 2026; reading it again failed: sign-in ended\n")
+                .contains("At most 10 MB.");
+        assertThat(items.open("DEMO-8")).isEqualTo("DEMO-8 could not be read: sign-in ended");
+    }
+
+    private Optional<JiraIssueTask> accepted(String title, String text)
+    {
+        return Optional.of(new JiraIssueTask(items.task.id().toString(), "workspace", new JiraIssueSource("connection-https://demo.atlassian.net", CLOUD, "10042", "DEMO-7",
+                "https://demo.atlassian.net/browse/DEMO-7", title, text, NOW), "Implement DEMO-7", NOW));
     }
 
     @Test

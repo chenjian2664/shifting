@@ -72,8 +72,7 @@ public class ItemTaskStarter
     /** The kinds of ref a task starts from. */
     public static final Set<Kind> SOURCES = ImmutableSet.of(Kind.WORK, Kind.ISSUE, Kind.JIRA);
     // Twins of the composer's own first messages, in WorkItemsScreen.tsx and AgentTasksView.tsx; change them together.
-    private static final String WORK_ITEM_START = "Develop this work item: %s\n\nCall read_issue_context before starting to read this item's full context, "
-            + "linked work items, and its parent Epic, if any. Deliver only this work item.";
+    private static final String WORK_ITEM_START = "Develop this work item: %s\n\nDeliver only this work item.";
     private static final String ISSUE_START = "Implement %s";
     private static final String JIRA_START = "Implement %s: %s";
 

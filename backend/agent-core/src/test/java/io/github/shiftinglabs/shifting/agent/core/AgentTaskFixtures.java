@@ -29,7 +29,7 @@ public final class AgentTaskFixtures
     /** A catalog whose bridges find nothing; a test sets the ones it uses. */
     public static TaskToolCatalogBuilder toolCatalog()
     {
-        return TaskToolCatalog.builder().privateGiven(_ -> false).reviews(_ -> Optional.empty()).issueContexts(_ -> Optional.empty()).pullRequestContexts(_ -> Optional.empty())
+        return TaskToolCatalog.builder().issueBound(_ -> false).privateGiven(_ -> false).reviews(_ -> Optional.empty())
                 .lookUps(_ -> Optional.empty()).workItems(_ -> Optional.empty()).pullRequestChecks(_ -> Optional.empty()).ciMemory((taskId, query) -> "")
                 .localReviews(_ -> Optional.empty()).memories(_ -> Optional.empty()).relatedWork(_ -> Optional.empty()).pullRequestReplacements(_ -> Optional.empty())
                 .taskJira(_ -> Optional.empty()).taskMail(_ -> Optional.empty()).taskPublications(_ -> Optional.empty()).pullRequestEdits(_ -> Optional.empty())

@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.PullRequestRequest;
 import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.ThreadAnswer;
 import io.github.shiftinglabs.shifting.agent.spi.TaskPullRequestEditBridge.Edit;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.ai.AgentAttribution;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
@@ -450,7 +451,8 @@ public class TaskPublicationService
         String workspaceId = requireTask(id, turnId).workspaceId().orElseThrow(() -> new IllegalStateException("This task has no workspace"));
         WorkspaceHostingRead own = hosting.captureRead(workspaceId);
         if (request.workItemId().isPresent()) {
-            WorkItem item = workItems.requirePublishable(workspaceId, request.workItemId().orElseThrow(), UnifiedWorkItem.Source.ISSUE);
+            WorkItem item = workItems.requirePublishable(workspaceId, request.workItemId().map(name -> AgendaRefs.kind(name) == AgendaRefs.Kind.WORK ? AgendaRefs.id(name) : name)
+                    .orElseThrow(), UnifiedWorkItem.Source.ISSUE);
             return new IssuePlan(workspaceId, own, true, item.title(), item.acceptanceCriteria(), Optional.of(item));
         }
         WorkspaceHostingRead destination = request.repository().filter(path -> !path.equalsIgnoreCase(own.repository().fullPath()))

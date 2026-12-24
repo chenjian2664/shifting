@@ -18,20 +18,16 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
-import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
-import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
-import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
-import io.github.shiftinglabs.shifting.app.jira.JiraContextReader;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
@@ -67,13 +63,12 @@ public class TaskJiraBridgeResolver
     private final JiraIssueTaskStore sources;
     private final JiraClient jira;
     private final JiraConnections connections;
-    private final JiraContextReader reader;
     private final TaskTurnWords words;
     private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectMapper mapper;
 
     public TaskJiraBridgeResolver(ObjectProvider<TaskPublicationService> publications, AgentTurnStore turns, JiraIssueTaskStore sources,
-            JiraClient jira, JiraConnections connections, JiraContextReader reader, TaskTurnWords words,
+            JiraClient jira, JiraConnections connections, TaskTurnWords words,
             ObjectProvider<PrivateItems> privateItems, ObjectMapper mapper)
     {
         this.publications = requireNonNull(publications, "publications is null");
@@ -81,7 +76,6 @@ public class TaskJiraBridgeResolver
         this.sources = requireNonNull(sources, "sources is null");
         this.jira = requireNonNull(jira, "jira is null");
         this.connections = requireNonNull(connections, "connections is null");
-        this.reader = requireNonNull(reader, "reader is null");
         this.words = requireNonNull(words, "words is null");
         this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
@@ -103,7 +97,7 @@ public class TaskJiraBridgeResolver
         Optional<JiraIssueTask> source = sources.findByTaskId(task.toString());
         if (source.isPresent()) {
             return source.filter(link -> link.workspaceId().equals(workspace) && current(link))
-                    .map(link -> linked(selected, activeTurn, link));
+                    .map(link -> linked(task, turn, link));
         }
         if (!JiraTicketReference.available(connections)) {
             return Optional.empty();
@@ -125,21 +119,15 @@ public class TaskJiraBridgeResolver
         }));
     }
 
-    private TaskJiraBridge linked(AgentTask selected, AgentTurn activeTurn, JiraIssueTask link)
+    private TaskJiraBridge linked(TaskId task, TurnId turn, JiraIssueTask link)
     {
-        TaskId task = selected.id();
-        TurnId turn = activeTurn.id();
         JiraIssueSource source = link.source();
-        Optional<AgentTurnSettings> settings = activeTurn.settings();
-        AgentLaneId lane = settings.flatMap(AgentTurnSettings::laneId).orElse(selected.laneId());
-        Optional<String> model = settings.map(AgentTurnSettings::model).orElseGet(() -> selected.defaults().model());
         Runnable requireCurrent = () -> {
             AgentTask active = publications.getObject().requireTask(task, turn);
             checkState(active.workspaceId().filter(link.workspaceId()::equals).isPresent() && current(link), "This task is no longer linked to the Jira ticket");
         };
-        List<Tool> reads = reader.tools(source.connectionId(), source.cloudId(), source.issueId(), lane, model, selected.workspaceId(), requireCurrent, _ -> {});
         Ticket ticket = new Ticket(task, turn, source.connectionId(), source.cloudId(), source.issueId(), true, requireCurrent);
-        return new TaskJiraBridge.Linked(reads, new TaskJiraBridge.Operations(ticket::workflow, ticket::transition, ticket::comment));
+        return new TaskJiraBridge.Linked(new TaskJiraBridge.Operations(ticket::workflow, ticket::transition, ticket::comment));
     }
 
     private boolean current(JiraIssueTask link)

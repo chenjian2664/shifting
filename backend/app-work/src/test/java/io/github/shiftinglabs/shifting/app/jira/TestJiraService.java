@@ -56,14 +56,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.IntStream;
 
-import static com.google.common.collect.ImmutableList.toImmutableList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -530,38 +527,15 @@ class TestJiraService
                 new JiraDtos.Status("1", "To do", "new"), Optional.empty(), ImmutableList.of(), Optional.empty(),
                 Optional.of(new JiraDtos.Parent("900", "ENG-1", "The epic", Optional.of("Epic"))), false, false, UPDATED, Optional.empty(), Optional.empty(),
                 ImmutableList.of(), false, Optional.empty(), Optional.empty());
-        JiraDtos.Detail detail = JiraDtos.Detail.builder().issue(issue).links(ImmutableList.of(link("is blocked by", "ENG-2"), link("relates to", "ENG-1"))).build();
-        when(keyed.detail("connection", "cloud", "1001", false)).thenReturn(detail);
         when(keyed.projects("connection", "cloud")).thenReturn(ImmutableSet.of("ENG"));
 
         // ENG-5 is on another site, UTF is no project here, and ENG-7 is the ticket itself.
-        assertThat(service.linkedTickets("connection", "cloud", "1001")).containsExactly(
+        assertThat(service.linkedTickets(issue, ImmutableList.of(link("is blocked by", "ENG-2"), link("relates to", "ENG-1")))).containsExactly(
                 new JiraService.LinkedTicket("ENG-1", "parent"),
                 new JiraService.LinkedTicket("ENG-2", "is blocked by"),
                 new JiraService.LinkedTicket("ENG-3", "mentioned in description"),
                 new JiraService.LinkedTicket("OPS-4", "mentioned in description"));
-
-        when(keyed.refreshIssueByKey("connection", "cloud", "ENG-2")).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Issue does not exist"));
-        service.readLinkedTickets("connection", "cloud", "1001");
-        verify(keyed).detail("connection", "cloud", "1001", true);
-        for (String key : ImmutableList.of("ENG-1", "ENG-2", "ENG-3", "OPS-4")) {
-            verify(keyed).refreshIssueByKey("connection", "cloud", key);
-        }
-        verify(keyed, never()).refreshIssueByKey("connection", "cloud", "ENG-5");
-        verify(keyed, never()).searchableCachedIssues();
-    }
-
-    @Test
-    void onlyTheLocalTaskPrefetchLimitsDirectLinks()
-    {
-        JiraClient keyed = mock(JiraClient.class);
-        JiraService service = new JiraService(keyed, context, tasks, workspaces, settingsProvider, workItems, work, cache, remote);
-        JiraIssue issue = ticketIssue("connection");
-        List<JiraDtos.IssueLink> links = IntStream.rangeClosed(1, 11).mapToObj(number -> link("blocks", "OTHER-" + number)).collect(toImmutableList());
-        when(keyed.detail("connection", "cloud", "1001", false)).thenReturn(JiraDtos.Detail.builder().issue(issue).links(links).build());
-
-        assertThat(service.linkedTickets(issue, links)).hasSize(11).endsWith(new JiraService.LinkedTicket("OTHER-11", "blocks"));
-        assertThat(service.linkedTickets("connection", "cloud", "1001")).hasSize(10).endsWith(new JiraService.LinkedTicket("OTHER-10", "blocks"));
+        verify(keyed, never()).refreshIssueByKey(any(), any(), any());
     }
 
     private static JiraDtos.IssueLink link(String relation, String key)

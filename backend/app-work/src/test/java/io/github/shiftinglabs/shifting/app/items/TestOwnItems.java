@@ -186,6 +186,9 @@ class TestOwnItems
                 "Work, in order: work:w1 “Measure the limit” · work item, done; work:w2 “Raise the limit” · work item, planned\n",
                 "Parts without work here: DEMO-9 “Blank error” · ticket, Open\n",
                 "Text: none.");
+        // Its own task knows which part is its own.
+        when(items.workItems.findByIdentity(WorkLink.task(items.task.id().toString()))).thenReturn(Optional.of(second));
+        assertThat(items.open("epic:" + EPIC)).contains("work:w2 “Raise the limit” · work item, planned, which this task delivers\n");
     }
 
     @Test

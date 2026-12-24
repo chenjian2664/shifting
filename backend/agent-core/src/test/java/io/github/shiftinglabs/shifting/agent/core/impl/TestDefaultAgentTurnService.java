@@ -107,7 +107,6 @@ import io.github.shiftinglabs.shifting.agent.spi.CodeQueryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
-import io.github.shiftinglabs.shifting.agent.spi.IssueContextBridge;
 import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
@@ -359,8 +358,7 @@ class TestDefaultAgentTurnService
         // The user attends their own task's turn, so the agent may ask them; its builds may download dependencies.
         assertThat(context.options().questions().isPresent()).isTrue();
         assertThat(context.options().network()).isTrue();
-        assertThat(context.options().tools()).extracting(Tool::name).containsExactly(IssueContextBridge.TOOL_NAME, CodeQueryBridge.TOOL_NAME);
-        assertThat(context.options().instructions().orElse("")).contains("\n\nRead the issue first");
+        assertThat(context.options().instructions().orElse("")).contains("Request publication\nthrough Shifting, including when the user asks you to push");
     }
 
     @Test
@@ -4961,8 +4959,7 @@ class TestDefaultAgentTurnService
                         .reviews(taskId -> reviewTasks.contains(taskId) ? Optional.of(new ReviewBridge(contextlessReviewTasks.contains(taskId) ? ImmutableList.of()
                                 : ImmutableList.of(ReviewTool.of("review_get_context", "Read the review", ImmutableMap.of("type", "object"), arguments -> "diff").forSubagents()),
                                 "Review privately")) : Optional.empty())
-                        .issueContexts(taskId -> issueBoundTasks.contains(taskId)
-                                ? Optional.of(new IssueContextBridge(() -> "Fix the reported crash", "Read the issue first")) : Optional.empty())
+                        .issueBound(issueBoundTasks::contains)
                         .memories(taskId -> memoryTasks.contains(taskId) ? Optional.of(new MemoryBridge(arguments -> "memory")) : Optional.empty())
                         .build(),
                 new ReviewTurnInputResolver()

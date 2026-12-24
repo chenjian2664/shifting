@@ -27,8 +27,10 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.domain.ClosingPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssuePreview;
+import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.IssueStanding;
 import io.github.shiftinglabs.shifting.core.domain.IssueStatus;
+import io.github.shiftinglabs.shifting.core.domain.IssueTask;
 import io.github.shiftinglabs.shifting.core.domain.LinkedIssue;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PrReviewState;
@@ -417,7 +419,7 @@ class HostedItems
         links.addAll(mentions(viewer, repository, told));
         String state = detail.standing().map(standing -> state(standing.status())).filter(_ -> issue.state().equals("closed")).orElse(issue.state());
         Set<String> tasks = viewer.own(repository.fullPath()) ? ImmutableSet.copyOf(starts.findTaskIds(viewer.server().host(), issue.id())) : ImmutableSet.of();
-        return new Item(WorkItemLink.issueIdentity(viewer.server().host(), issue.id()), ref(viewer, ISSUE, name, issue.title(), state),
+        Item item = new Item(WorkItemLink.issueIdentity(viewer.server().host(), issue.id()), ref(viewer, ISSUE, name, issue.title(), state),
                 age + unread(detail.standing().isPresent() ? "" : "its parent, sub-issues and closing pull requests"),
                 // Anyone can file an issue for members only.
                 !open(viewer, repository), tasks, Optional.of(repository.fullPath()),
@@ -425,6 +427,26 @@ class HostedItems
                         detail.standing().filter(standing -> standing.children().size() >= SUB_ISSUES).map(_ -> "It may have more sub-issues than are here").orElse(""),
                         leftOut(detail.timeline().size() - told.size())),
                 issue.body(), Discussion.told(told), links.build(), ImmutableList.of());
+        return start(viewer).filter(start -> start.source().issueId() == issue.id())
+                .map(start -> item.startedFrom(start.createdAt(), start.source().title(), start.source().body(),
+                        start.source().title().strip().equals(issue.title().strip()) && start.source().body().strip().equals(issue.body().strip()))).orElse(item);
+    }
+
+    private Optional<IssueTask> start(Viewer viewer)
+    {
+        return starts.findByTaskId(viewer.task().id().toString()).filter(start -> start.source().host().equals(viewer.server().host()));
+    }
+
+    @Override
+    public Optional<Item> accepted(Viewer viewer, String asked)
+    {
+        return start(viewer).filter(start -> asked.equalsIgnoreCase(start.source().repo() + "#" + start.source().number()) || asked.equalsIgnoreCase(start.source().url()))
+                .map(start -> {
+                    HostedIssueSource source = start.source();
+                    return new Item(WorkItemLink.issueIdentity(source.host(), source.issueId()), new WorkRef(ISSUE, source.repo() + "#" + source.number(), source.title(), "", "",
+                            Optional.of(source.url()), Optional.empty()), "as this task accepted it on " + day(start.createdAt()), false, ImmutableSet.of(),
+                            Optional.of(source.repo()), ImmutableList.of(source.url()), source.body(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of());
+                });
     }
 
     private static String unread(String parts)

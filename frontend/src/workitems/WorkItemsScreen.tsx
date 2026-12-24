@@ -260,7 +260,7 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
       : <StartItemDialog itemRef={`work:${work.id}`} title={work.title} allowEdit onCancel={() => setStarting(false)} onStart={(launch, send) => {
         setStarting(false);
         startEpicWork({ workspaceId: workspace.id, itemId: work.id, launch, send,
-          draft: `Develop this work item: ${work.title}\n\nCall read_issue_context before starting to read this item's full context, linked work items, and its parent Epic, if any. Deliver only this work item.` });
+          draft: `Develop this work item: ${work.title}\n\nDeliver only this work item.` });
       }} />)}
     <DetailHeader label={remote ? `Work item · on ${item.source === 'JIRA' ? 'Jira' : provider} ${remote.label}` : 'Work item'}
       tabs={work.isEpic ? <EpicTabs source={<><LocalBadge /> Context</>} progress={workProgress(all, localEpicId(work.id))} work={workShown && !publishing}

@@ -142,8 +142,7 @@ public class LookUp
         String wanted = asked.map(String::strip).orElseGet(() -> AgendaRefs.task(asking.task().id().toString()));
         Part shown = part.orElse(asked.isEmpty() ? Part.LINKS : Part.TEXT);
         try {
-            Found found = find(viewer, wanted).orElseThrow(() -> new ItemUnavailableException(UNKNOWN));
-            Item item = item(viewer, found, shown == Part.TEXT && offset == 0);
+            Item item = item(viewer, wanted, shown == Part.TEXT && offset == 0);
             if (!item.key().equals(task)) {
                 save(viewer, READ, item);
             }
@@ -153,7 +152,7 @@ public class LookUp
                 case TEXT -> (offset == 0 ? head(viewer, item, linked) : "") + page("Text", item.text(), offset);
                 case COMMENTS -> page("Comments, newest first", String.join("\n\n", item.comments()), offset);
                 case LINKS -> list(viewer, linked, offset);
-                case FILE -> file.map(id -> file(viewer, found.reader(), item, id, offset))
+                case FILE -> file.map(id -> file(viewer, item, id, offset))
                         .orElseGet(() -> page("Files, of which part=file with file=<id> reads one", String.join("\n", item.files()), offset));
             };
         }
@@ -174,9 +173,15 @@ public class LookUp
     Opened opened(Viewer asking, String asked)
     {
         Viewer viewer = asking.following(reached.getUnchecked(asking.task().id()));
-        Found found = find(viewer, asked).orElseThrow(() -> new ItemUnavailableException(UNKNOWN));
-        Item item = viewer.local() ? found.reader().read(viewer, found.name()) : item(viewer, found, false);
+        Item item = item(viewer, asked, false);
         return new Opened(item, links(viewer, item, false).shown());
+    }
+
+    /** The key by which saved links and work items know what a name means; empty for what is no name. */
+    public Optional<String> key(Viewer viewer, String asked)
+    {
+        return called(viewer, asked).map(name -> item(viewer.saved(), name, false).key()).map(key -> key.startsWith("WORK:") || key.startsWith("EPIC:")
+                ? key.substring("WORK:".length()) : key);
     }
 
     /** The usual name of something Shifting can open; empty for any other name or address. */
@@ -230,7 +235,8 @@ public class LookUp
     /** What the other things of saved links are called, each as it opens now. */
     List<String> names(Viewer viewer, List<WorkLink> saved)
     {
-        return saved.stream().map(link -> name(viewer, link.to(), link.title())).filter(name -> called(viewer, name).isPresent()).distinct().collect(toImmutableList());
+        return saved.stream().map(link -> name(viewer, link.to(), link.title())).filter(name -> called(viewer, name).or(() -> accepted(viewer, name).map(Item::name)).isPresent())
+                .distinct().collect(toImmutableList());
     }
 
     /** What a name of a pull or merge request says; empty for any other name. */
@@ -267,25 +273,45 @@ public class LookUp
         return readers.stream().flatMap(reader -> reader.name(viewer, asked).map(name -> new Found(reader, name)).stream()).findFirst();
     }
 
-    private Item item(Viewer viewer, Found found, boolean again)
+    /**
+     * The thing as it reads now, or as it was read a moment ago.
+     *
+     * @throws ItemUnavailableException with the reason when the task cannot read it now
+     */
+    private Item item(Viewer viewer, String asked, boolean again)
     {
-        Key key = new Key(viewer.task().id(), viewer.attended(), found.name());
-        Optional<Item> kept = Optional.ofNullable(again ? null : recent.getIfPresent(key));
-        if (kept.isPresent()) {
-            return kept.orElseThrow().again();
+        try {
+            Found found = find(viewer, asked).orElseThrow(() -> new ItemUnavailableException(UNKNOWN));
+            if (viewer.local()) {
+                return found.reader().read(viewer, found.name());
+            }
+            Key key = new Key(viewer.task().id(), viewer.attended(), found.name());
+            Optional<Item> kept = Optional.ofNullable(again ? null : recent.getIfPresent(key));
+            if (kept.isPresent()) {
+                return kept.orElseThrow().again();
+            }
+            Item item = found.reader().read(viewer, found.name());
+            recent.put(key, item);
+            return item;
         }
-        Item item = found.reader().read(viewer, found.name());
-        recent.put(key, item);
-        return item;
+        catch (ItemUnavailableException unavailable) {
+            // A task never loses its assignment, whatever became of the sign-in or the copy.
+            return accepted(viewer, asked).map(item -> item.failed(unavailable.getMessage())).orElseThrow(() -> unavailable);
+        }
     }
 
-    private String file(Viewer viewer, ItemReader reader, Item item, String id, int offset)
+    private Optional<Item> accepted(Viewer viewer, String asked)
+    {
+        return readers.stream().flatMap(reader -> reader.accepted(viewer, asked).stream()).findFirst();
+    }
+
+    private String file(Viewer viewer, Item item, String id, int offset)
     {
         Key key = new Key(viewer.task().id(), viewer.attended(), item.name() + " " + id);
         String text = files.getIfPresent(key);
         if (text == null) {
             try {
-                text = reader.file(viewer, item, id);
+                text = find(viewer, item.name()).orElseThrow(() -> new ItemUnavailableException(UNKNOWN)).reader().file(viewer, item, id);
             }
             catch (RuntimeException failure) {
                 // What Shifting itself refuses says how to go on. An address may hold a key.

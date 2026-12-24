@@ -51,8 +51,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -371,13 +369,6 @@ public class JiraService
     /** A ticket another one points to, and how: its Jira link's relation, "parent", or "mentioned in description". */
     public record LinkedTicket(String key, String relation) {}
 
-    /** The first ten references from the saved ticket, for the task's local context and bounded prefetch. */
-    public List<LinkedTicket> linkedTickets(String connectionId, String cloudId, String issueId)
-    {
-        JiraDtos.Detail detail = client.detail(connectionId, cloudId, issueId, false);
-        return linkedTickets(detail.issue(), detail.links()).stream().limit(LINKED_TICKETS).collect(toImmutableList());
-    }
-
     /**
      * Direct references in order: parent, Jira links either way, then tickets mentioned on the same site.
      * A bare key counts only for a project known to this connection so "UTF-8" is no ticket.
@@ -396,25 +387,6 @@ public class JiraService
                 .forEach(key -> linked.putIfAbsent(key, "mentioned in description"));
         linked.remove(issue.key());
         return linked.entrySet().stream().map(entry -> new LinkedTicket(entry.getKey(), entry.getValue())).collect(toImmutableList());
-    }
-
-    /**
-     * Reads a ticket again, then the tickets {@link #linkedTickets} names, from Jira, saving each so a task's agent can read them from what
-     * Shifting saved. A linked ticket that can't be read is left out.
-     */
-    public void readLinkedTickets(String connectionId, String cloudId, String issueId)
-    {
-        client.detail(connectionId, cloudId, issueId, true);
-        try (ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor()) {
-            linkedTickets(connectionId, cloudId, issueId).forEach(ticket -> reads.execute(() -> {
-                try {
-                    client.refreshIssueByKey(connectionId, cloudId, ticket.key());
-                }
-                catch (RuntimeException failure) {
-                    log.debug("Linked Jira ticket {} not read: {}", ticket.key(), failure.toString());
-                }
-            }));
-        }
     }
 
     private static String project(String key)

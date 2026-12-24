@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.jira.JiraContextReader;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
+import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
@@ -50,6 +51,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.ago;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.day;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.labels;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.said;
@@ -259,7 +261,7 @@ class Tickets
         naming(viewer, ImmutableSet.of(issue.key(), ticket.key())).forEach(request -> links.add(new Item.Link(LookUp.NAMED_BY,
                 HostedItems.name(viewer, path(request), true, request.number()))));
         String fields = detail.fieldValues().stream().map(field -> field.name() + ": " + field.value()).collect(joining("\n"));
-        return new Item(WorkLink.jira(issue.cloudId(), issue.id()), ref(name(ticket, issue.url()), issue.title(),
+        Item item = new Item(WorkLink.jira(issue.cloudId(), issue.id()), ref(name(ticket, issue.url()), issue.title(),
                 issue.status().name() + (issue.key().equals(ticket.key()) ? "" : ", moved from " + ticket.key()), issue.url()), age, true,
                 ImmutableSet.copyOf(starts.findTaskIds(issue.cloudId(), issue.id())), Optional.empty(),
                 Stream.of(issue.type() + " · for " + issue.assignee().map(person -> quoted(person.displayName())).orElse("nobody")
@@ -272,6 +274,24 @@ class Tickets
                 links.build(),
                 detail.attachments().stream().map(file -> file.id() + " · " + file.filename() + " · " + file.mimeType() + " · " + Math.max(1, file.size() / 1024) + " KB")
                         .collect(toImmutableList()));
+        return start(viewer).filter(start -> WorkLink.jira(start.source().cloudId(), start.source().issueId()).equals(item.key()))
+                .map(start -> item.startedFrom(start.createdAt(), start.source().title(), unescape(start.source().body()),
+                        start.source().title().equals(issue.title()) && start.source().body().equals(issue.body()))).orElse(item);
+    }
+
+    private Optional<JiraIssueTask> start(Viewer viewer)
+    {
+        return starts.findByTaskId(viewer.task().id().toString());
+    }
+
+    @Override
+    public Optional<Item> accepted(Viewer viewer, String asked)
+    {
+        return start(viewer).filter(start -> Stream.of(start.source().key(), start.source().url(), AgendaRefs.jira(start.source().cloudId(), start.source().issueId()))
+                .anyMatch(asked::equalsIgnoreCase)).map(start -> new Item(WorkLink.jira(start.source().cloudId(), start.source().issueId()),
+                        ref(start.source().key(), start.source().title(), "", start.source().url()), "as this task accepted it on " + day(start.createdAt()), true,
+                        ImmutableSet.of(), Optional.empty(), ImmutableList.of(start.source().url()), unescape(start.source().body()), ImmutableList.of(), ImmutableList.of(),
+                        ImmutableList.of()));
     }
 
     private WorkRef related(JiraTicketReference near, String site, JiraDtos.RelatedIssue other)

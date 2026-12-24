@@ -15,8 +15,11 @@ package io.github.shiftinglabs.shifting.app.items;
 
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
+import io.github.shiftinglabs.shifting.agent.core.TitleSource;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -125,6 +128,42 @@ class TestWorkOrigins
         // The user linked the task to the item, or put it in an Epic, once it was at work.
         when(workItems.findByIdentity(key)).thenReturn(Optional.of(item(task, task.createdAt().plusSeconds(600))));
         assertThat(origins.of(key, Optional.empty())).isEmpty();
+    }
+
+    @Test
+    void aRepairCameFromTheTaskWhoseCheckoutItWorksIn()
+    {
+        AgentTask developer = task("Raise the limit");
+        TaskId id = TaskId.random();
+        when(tasks.find(id)).thenReturn(Optional.of(created(id, false, "Repair the checks", TitleSource.USER, AgentLaneId.CODEX_CLI, new TaskWorktree(developer.id(), "ws1",
+                new RepositoryIdentity("owner", "repo"), Path.of("/tmp", developer.id().toString()), "shifting/task/" + developer.id(), "a".repeat(40)),
+                AgentTaskDefaults.forPermission(AgentPermissionPolicy.CI_AUTOFIX), NOW)));
+        when(tickets.findByTaskId(developer.id().toString())).thenReturn(Optional.of(new JiraIssueTask(developer.id().toString(), "ws1", new JiraIssueSource("connection", "cloud",
+                "10042", "DEMO-7", "https://demo.atlassian.net/browse/DEMO-7", "Uploads fail over 10 MB", "", NOW), "Implement DEMO-7", NOW)));
+
+        assertThat(origins.of(WorkLink.task(id.toString()), Optional.empty())).extracting(WorkLink::title)
+                .containsExactly("task “Raise the limit”", "DEMO-7 Uploads fail over 10 MB");
+        // Its own turns cannot publish anyway.
+        assertThat(origins.bound(id.toString())).isFalse();
+    }
+
+    @Test
+    void anOpenTaskOfAnIssueATicketOrAWorkItemIsBoundToIt()
+    {
+        AgentTask task = task("Raise the limit");
+        String id = task.id().toString();
+        assertThat(origins.bound(id)).isFalse();
+        // Tied to it later, by hand.
+        when(workItems.findByIdentity(WorkLink.task(id))).thenReturn(Optional.of(item(task, NOW.plusSeconds(600))));
+        assertThat(origins.bound(id)).isTrue();
+        when(workItems.findByIdentity(WorkLink.task(id))).thenReturn(Optional.empty());
+        when(issues.findByTaskId(id)).thenReturn(Optional.of(new IssueTask(id, "ws1", new HostedIssueSource("github.com", 7001, "owner/repo", 31,
+                "https://github.com/owner/repo/issues/31", "Blank error", "", NOW), Optional.empty(), NOW)));
+        assertThat(origins.bound(id)).isTrue();
+        when(issues.findByTaskId(id)).thenReturn(Optional.of(new IssueTask(id, "another", new HostedIssueSource("github.com", 7001, "owner/repo", 31,
+                "https://github.com/owner/repo/issues/31", "Blank error", "", NOW), Optional.empty(), NOW)));
+        assertThat(origins.bound(id)).isFalse();
+        assertThat(origins.bound(TaskId.random().toString())).isFalse();
     }
 
     @Test

@@ -185,6 +185,8 @@ public class StartList
         // A start from a ticket has just read it, and holds it until this turn has begun.
         items.names(asking, origins.of(WorkLink.task(viewer.task().id().toString()), Optional.empty()).stream()
                 .filter(link -> link.workspaceId().equals(viewer.workspaceId())).collect(toImmutableList())).forEach(name -> came.put(name, asking.unattended()));
+        // An issue or a ticket has a work item beside it, which alone holds the user's own text and the Epic.
+        own.work(asking).filter(OwnItems::saysMore).map(item -> AgendaRefs.work(item.id())).ifPresent(name -> came.putIfAbsent(name, asking));
         pages.stream().flatMap(page -> items.called(asking, page.address()).stream()).forEach(name -> came.putIfAbsent(name, asking));
         Map<String, Viewer> words = new LinkedHashMap<>();
         if (first || again) {
@@ -208,7 +210,7 @@ public class StartList
         }
         Set<String> seen = Sets.newHashSet(lower(AgendaRefs.task(viewer.task().id().toString())));
         Stream.concat(from.stream(), named.stream()).forEach(entry -> seen.add(lower(entry.ref().name())));
-        List<String> mine = mine(asking, seen);
+        List<String> mine = Stream.concat(part(asking), mine(asking, seen).stream()).collect(toImmutableList());
         List<Item.Link> around = told.stream().flatMap(entry -> entry.opened().stream()).flatMap(opened -> opened.links().stream())
                 .filter(link -> !ASIDE.contains(link.how()) && seen.add(lower(link.name()))).collect(toImmutableList());
         List<Item.Link> linksTo = around.stream().filter(link -> AgendaRefs.kind(link.name()) != AgendaRefs.Kind.TASK).collect(toImmutableList());
@@ -398,6 +400,13 @@ public class StartList
             return saved.stream().anyMatch(other -> other.kind() == READ && other.title().startsWith(name + " ")) ? Optional.<WorkRef>empty()
                     : Optional.of(items.unread(viewer, name, link.title().substring(name.length() + 1)));
         }).flatMap(Optional::stream);
+    }
+
+    /** What of an Epic is this task's. */
+    private Stream<String> part(Viewer viewer)
+    {
+        return own.work(viewer).stream().flatMap(item -> item.epicId().stream().map(epic -> "this task delivers only " + AgendaRefs.work(item.id()) + "; the other work of "
+                + StartText.line(items.ref(viewer, new Item.Link("", AgendaRefs.epic(epic)))) + " belongs to tasks of its own"));
     }
 
     /** The task's own pull request as Shifting last saved it, and those that the user linked to the task by hand. */

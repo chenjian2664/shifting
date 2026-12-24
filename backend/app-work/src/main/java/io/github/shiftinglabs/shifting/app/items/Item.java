@@ -17,10 +17,13 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import static io.github.shiftinglabs.shifting.app.items.ItemText.day;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -71,6 +74,19 @@ record Item(String key, WorkRef ref, String age, Optional<String> failure, boole
     {
         return new Item(key, ref, age.replace("read now", "read less than 2 min ago, part=text without offset reads it again"), failure, restricted, tasks, home, facts,
                 text, comments, links, files);
+    }
+
+    /**
+     * The same for the task that was started from it.
+     *
+     * @param same whether its title and text are still those that the task accepted
+     */
+    Item startedFrom(Instant at, String acceptedTitle, String acceptedText, boolean same)
+    {
+        String line = "This task started from it on " + day(at)
+                + (same ? "; its title and text are the same" : "; its title or text changed since, and what the task accepted stands below");
+        return new Item(key, ref, age, failure, restricted, tasks, home, ImmutableList.<String>builder().addAll(facts).add(line).build(),
+                same ? text : text + "\n\nAccepted on " + day(at) + ": " + quoted(acceptedTitle) + "\n" + acceptedText, comments, links, files);
     }
 
     /** The saved copy, when reading it again failed. */

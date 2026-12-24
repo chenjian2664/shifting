@@ -620,10 +620,10 @@ async function localDevelopmentThroughWorkspace(): Promise<void> {
     await settle(); await settle();
     assert(f.created.length === 1 && f.created[0].itemSettings?.completionRule === 'ACCEPTED_RESULT' && f.created[0].itemSettings.updates === null
       && f.created[0].workItemId === item.id && f.created[0].message.includes(item.title)
-      && f.created[0].message.includes('read_issue_context') && f.created[0].message.includes('parent Epic'),
-      `Start development binds the work and requests its parent context without a composer step: ${JSON.stringify(f.created)} ${failures.join(' | ')}`);
+      && f.created[0].message.includes('Deliver only this work item'),
+      `Start development binds the work without a composer step: ${JSON.stringify(f.created)} ${failures.join(' | ')}`);
     const card = host.querySelector<HTMLElement>('.agt-work-request');
-    assert(card !== null && card.innerText.includes(item.title) && card.innerText.includes(epic.title) && !card.innerText.includes('read_issue_context'),
+    assert(card !== null && card.innerText.includes(item.title) && card.innerText.includes(epic.title) && !card.innerText.includes('Deliver only this work item'),
       'Startup shows the work title and parent Epic while keeping the generated instructions folded');
     assert(host.querySelector('.agt-bottom .agt-issue-attachment')?.textContent?.includes(item.title),
       'The waiting composer identifies the work item that started the task');
@@ -659,7 +659,7 @@ async function localDevelopmentThroughWorkspace(): Promise<void> {
       'Replayed first turn retains its work card and parent link');
     assert(host.querySelector('.agt-user__bubble')?.textContent?.includes('Explain the result'), 'Follow-up messages remain ordinary messages');
     const request = host.querySelector('.agt-work-request')?.textContent ?? '';
-    assert(!request.includes('read_issue_context') && request.includes('flow.png'), 'The card hides the sent prompt and keeps its image attachments');
+    assert(!request.includes('Deliver only this work item') && request.includes('flow.png'), 'The card hides the sent prompt and keeps its image attachments');
     host.querySelector<HTMLAnchorElement>('.agt-work-request__title')?.click();
     const openedWork = opened.at(-1);
     assert(openedWork?.kind === 'work' && openedWork.itemId === item.id, 'The title opens its local work item');
@@ -697,7 +697,7 @@ async function localDevelopmentThroughWorkspace(): Promise<void> {
       'Standalone work keeps its card without an invented parent');
     window.bridge.listUnifiedWorkItems = async () => { throw new Error('Work items unavailable'); };
     replay('unavailable'); await settle(); await settle();
-    assert(host.querySelector('.agt-work-request, .agt-issue-attachment') === null && host.querySelector('.agt-user__bubble')?.textContent?.includes('read_issue_context'),
+    assert(host.querySelector('.agt-work-request, .agt-issue-attachment') === null && host.querySelector('.agt-user__bubble')?.textContent?.includes('Deliver only this work item'),
       'An unavailable work relationship leaves the original message readable');
     assert(failures.length === 0, `The workspace rendered without errors: ${failures.join(' | ')}`);
   }

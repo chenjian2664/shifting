@@ -26,10 +26,13 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaReader;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests.Request;
+import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import org.junit.jupiter.api.Test;
@@ -130,6 +133,31 @@ class TestStartList
         // The start holds the ticket, and has just read it.
         verify(items.jira, never()).detail(anyString(), anyString(), anyString(), eq(true));
         assertThat(items.kept).extracting(WorkLink::kind).containsExactly(CAME_FROM);
+    }
+
+    @Test
+    void aPartOfAnEpicKnowsWhichPartItIs()
+    {
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "At most 10 MB");
+        cameFrom(ticket.key(), "DEMO-7 Uploads fail over 10 MB");
+        when(items.workItems.find("w2")).thenReturn(Optional.of(part()));
+        when(items.workItems.findByIdentity(WorkLink.task(task.id().toString()))).thenReturn(Optional.of(part()));
+        when(items.agenda.epicSource(items.workspace, "LOCAL:w1")).thenReturn(Optional.of(new AgendaReader.EpicSource("Bigger uploads",
+                AgendaTarget.of(AgendaTarget.Kind.WORK, "workspace", "w1"))));
+
+        Reference start = sent(SentWords.untyped("Implement DEMO-7: Uploads fail over 10 MB"));
+
+        assertThat(read(start)).contains("- DEMO-7 “Uploads fail over 10 MB”", "- work:w2 “Uploads fail over 10 MB” · work item, planned · read now\n",
+                "Links to\n- epic:LOCAL:w1 “Bigger uploads” · Epic\n",
+                "Where the work stands\n- this task delivers only work:w2; the other work of epic:LOCAL:w1 “Bigger uploads” · Epic belongs to tasks of its own\n",
+                "work:w2, its text:\n[mark begins]\nKeep the old limit for guests\n[mark ends]");
+    }
+
+    private static WorkItem part()
+    {
+        return new WorkItem("w2", "workspace", "Uploads fail over 10 MB", WorkItem.Kind.DEVELOP, "Keep the old limit for guests", WorkItem.CompletionRule.MERGED_DELIVERY,
+                WorkItem.State.PLANNED, 0, ImmutableList.of(), ImmutableList.of(), NOW, NOW, WorkItem.Priority.NORMAL, ImmutableList.of(), Optional.of("LOCAL:w1"), 0,
+                ImmutableList.of(), Optional.empty());
     }
 
     @Test

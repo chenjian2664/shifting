@@ -16,13 +16,16 @@ package io.github.shiftinglabs.shifting.app.items;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.IssueTask;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
@@ -95,6 +98,19 @@ public class WorkOrigins
             });
         }
         return found.build();
+    }
+
+    /**
+     * Whether an open task belongs to an issue, a ticket or a work item, also one that it was tied to later. What such a task did is published
+     * by Shifting alone.
+     */
+    public boolean bound(String taskId)
+    {
+        return tasks.find(TaskId.valueOf(taskId)).filter(task -> task.interactive() && task.state() == TaskState.OPEN && task.worktreeRemovedAt().isEmpty())
+                .flatMap(AgentTask::workspaceId)
+                .filter(workspace -> Stream.of(issues.findByTaskId(taskId).map(IssueTask::workspaceId), tickets.findByTaskId(taskId).map(JiraIssueTask::workspaceId),
+                        workItems.findByIdentity(WorkLink.task(taskId)).map(WorkItem::workspaceId)).anyMatch(Optional.of(workspace)::equals))
+                .isPresent();
     }
 
     /** A deleted task leaves the line, also when a version without saved links deleted it. */
