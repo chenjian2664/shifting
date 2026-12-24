@@ -225,14 +225,18 @@ Deleting a task removes its conversation, what Home saved of it, the private tal
 about it and its links. When the task has a pull request, four things stay in
 `decision_event`, under that pull request: what the task came from, that it worked
 there, the user's own words of each message without what stood beside them, and its
-last answer. They are saved once nothing refuses the delete any more and before
-anything is gone, and they take the place of everything else that Home saved of the
-task. The links that say what the task came from and what it worked on stay with them,
-also for a start that is otherwise kept in a table of its own. So a task that goes on
-from the deleted one, and `look_up` on the pull request, still lead back to the first
-thing. What its agent read goes, and nothing offers to open the task. A start the user
-stopped leaves nothing. Deleting a workspace removes these rows and links with the
-rest.
+last answer. A start that nobody typed keeps its place among them without its words.
+All are saved once nothing refuses the delete any more and before anything is gone.
+The rest of what Home saved of the task goes in the last step, together with the task,
+so a delete that fails before that takes nothing away. The links that say what the
+task came from and what it worked on stay with them, also for a start that is
+otherwise kept in a table of its own. So a task that goes on from the deleted one, and
+`look_up` on the pull request, still lead back to the first thing. What its agent read
+goes, unless a memory is in the task's words, which goes no further than that; and
+nothing offers to open the task. The attempt before a deleted one is the issue's or
+ticket's last task again, unless the user had unlinked it. A start the user stopped
+leaves nothing, and the work it was for stands as it did before. Deleting a workspace
+removes these rows and links with the rest.
 
 `look_up` is the one tool that opens what a task's work touches and shows what that
 links to. `LookUp` asks its readers: `HostedItems` for issues and requests on the
@@ -276,18 +280,22 @@ The user can keep a Jira site, or a website with everything under it, out of
 repositories. `SourceAccess` keeps one line for each source in the settings: all
 repositories, or the chosen ones. Without a line every repository may use it. For an
 address the line of the Jira site it is on decides, else that of the closest domain
-above it. A line for all repositories also makes a website's pages public. Readers ask
-before any cache and before anything is read, so a changed limit holds from the next
-read, and a closed thing keeps only the name that a text already has. A start on a
-ticket, an attached page and a picked item are refused with the reason, whichever way
-the message comes, and one that waits in line pauses. What a task wrote is as closed
-as what it came from, what the user named in it and what its agent opened, and as the
-same of the tasks before it. `HeldSources` tells that for another task's answer, for a
-memory, and for the Assistant's notes, which then stay out of the task it starts. Work
-that a task hands to such a repository waits on its card until the user has read the
-request and sent it. A list of limits that cannot be read closes every source.
-Settings name the open tasks that have something of a source already, because that
-stays in their conversations.
+above it. A line for all repositories also makes a website's pages public; what is on
+a Jira site stays private. Readers ask before any cache and before anything is read,
+so a changed limit holds from the next read, and a closed thing keeps only the name
+that a text already has. A start on a ticket, an attached page and a picked item are
+refused with the reason, whichever way the message comes, and one that waits in line
+pauses. What a task wrote is as closed as what it came from, what the user named in it
+and what its agent opened, and as the same of the tasks before it, of those whose
+answers it read, and for a reviewer of those whose work it reads. `HeldSources` tells
+that from saved links for another task's answer, for a memory by the task that wrote
+its words last, and for what the Assistant writes, by everything its conversation was
+handed, asked about or heard from. The Assistant's notes and questions then stay out
+of the task it starts, and a CI repair gets only the words of the development task
+that are surely the user's. Work that a task hands to such a repository waits on its
+card until the user has read the request and sent it. A list of limits that cannot be
+read closes every source. Settings name the open tasks that have something of a source
+already, because that stays in their conversations.
 
 Answering a root agent's question retires its provisional question in the
 same transaction while preserving the delivery hold. Home and the task
@@ -1605,14 +1613,16 @@ and link previews named below it. A file's contents open only in a page that is 
 in to Slack, so the task gets its name, type and address. Of a message the brief holds
 2,000 characters, of the whole 8,000: its first message, which is often the question,
 and the newest ones, with how many are left out between them. Once a card has left
-Home and no copy is kept, the brief says that the messages are gone. One row per card
-keeps the task's id, the branch, the questions and a suggested short reply; its status
-is read from the task, its latest turn, its pending approvals and its plan each time
-the cards are read, every five seconds while one works. Later words on the card go to
-that task while it can take more. The card stays through the user's replies until the
-agent's turn ends. Use as reply and Draft Jira ticket are turns with no tools that get
-the thread and the answer as data; Create in Jira makes the ticket as the user with
-the words they approved, then sets its labels and assignee, and the row keeps its key.
+Home and no copy is kept, the brief says that the messages are gone. The Assistant's
+list of questions stays out of it where the repository may not have what the
+conversation read. One row per card keeps the task's id, the branch, the questions and
+a suggested short reply; its status is read from the task, its latest turn, its
+pending approvals and its plan each time the cards are read, every five seconds while
+one works. Later words on the card go to that task while it can take more. The card
+stays through the user's replies until the agent's turn ends. Use as reply and Draft
+Jira ticket are turns with no tools that get the thread and the answer as data; Create
+in Jira makes the ticket as the user with the words they approved, then sets its
+labels and assignee, and the row keeps its key.
 
 When the user asks about their meetings, the Assistant can list events on
 the calendars the user keeps shown. The backend limits `assistant_calendar`
