@@ -37,7 +37,7 @@ const question: AppNotice = {
     assessment: 'To agree it brings those commits in first.' },
 } as unknown as AppNotice;
 
-const digest = (options: string[]): ResultDigest => ({ noticeId: question.id, host: 'GitHub', pull: null, review: null, report: null, options, asked: null,
+const digest = (options: string[]): ResultDigest => ({ noticeId: question.id, host: 'GitHub', pull: null, review: null, report: null, options, asked: null, message: null,
   answer: 'How should Dev agent go on? Publication was refused: the branch moved.' });
 
 const onHome = (options: string[]) => renderToStaticMarkup(<HoldContext.Provider value={{ hold: () => {} }}>

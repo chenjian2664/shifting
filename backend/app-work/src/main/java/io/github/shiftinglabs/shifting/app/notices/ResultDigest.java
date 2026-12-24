@@ -28,10 +28,11 @@ import static java.util.Objects.requireNonNull;
  * @param host the hosting provider's name, GitHub or GitLab, for the receipt's link
  * @param options the answers a not-ready turn's question offers, which the card gives as buttons
  * @param asked a question's task as the user, or the Assistant on their words, first asked it, which may hold the messages it is about
+ * @param message the user's own last message to the turn a question is about; none when Shifting, a rule or another agent started it
  * @param answer the agent's final answer in the turn a question is about, which holds what it found and anything it drafted
  */
 public record ResultDigest(String noticeId, String host, Optional<Pull> pull, Optional<Review> review, Optional<String> report, List<String> options,
-        Optional<String> asked, Optional<String> answer)
+        Optional<String> asked, Optional<String> message, Optional<String> answer)
 {
     public ResultDigest
     {
@@ -42,6 +43,7 @@ public record ResultDigest(String noticeId, String host, Optional<Pull> pull, Op
         requireNonNull(report, "report is null");
         options = ImmutableList.copyOf(options);
         requireNonNull(asked, "asked is null");
+        requireNonNull(message, "message is null");
         requireNonNull(answer, "answer is null");
     }
 

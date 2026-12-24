@@ -41,7 +41,7 @@ const finding = (id: string, severity: string | null, fields: Partial<DigestRevi
 });
 
 const digest = (fields: Partial<ResultDigest> = {}): ResultDigest => ({ noticeId: 'finished:turn', host: 'GitHub', pull: null, review: null, report: null, options: [],
-  asked: null, answer: null, ...fields });
+  asked: null, message: null, answer: null, ...fields });
 const reviewNotice = notice({ id: 'finished:review', reviewId: 'r1', message: '2 open findings' });
 
 describe('Decision or Results', () => {
@@ -181,8 +181,9 @@ describe('what a card says', () => {
     expect(read.pull?.checks).toEqual([{ name: 'test', state: 'failing', url: null }]);
     expect(read.options).toEqual([]);
     expect(parseDigests([{ noticeId: 'q', host: 'GitHub', options: ['Keep it', 'Remove it'] }])[0].options).toEqual(['Keep it', 'Remove it']);
-    expect(parseDigests([{ noticeId: 'q', host: 'GitHub', options: [], asked: 'Draft my reply', answer: 'Draft: thanks' }])[0]).toMatchObject({ asked: 'Draft my reply', answer: 'Draft: thanks' });
-    expect(read).toMatchObject({ asked: null, answer: null });
+    expect(parseDigests([{ noticeId: 'q', host: 'GitHub', options: [], asked: 'Draft my reply', message: 'Shorter', answer: 'Draft: thanks' }])[0])
+      .toMatchObject({ asked: 'Draft my reply', message: 'Shorter', answer: 'Draft: thanks' });
+    expect(read).toMatchObject({ asked: null, message: null, answer: null });
     expect(() => parseDigests([{ noticeId: 'n', host: 'GitHub', pull: { ...pull(), state: 'opened' } }])).toThrow();
   });
 });

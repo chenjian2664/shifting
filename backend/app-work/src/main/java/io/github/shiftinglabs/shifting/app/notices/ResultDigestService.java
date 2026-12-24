@@ -121,10 +121,11 @@ public class ResultDigestService
         // A question is decided from what the task was asked and what the agent answered, not only its short report.
         List<TaskRequests.Request> asked = turn.filter(_ -> request.noticeId().startsWith("question:")).map(this::retainedRequests)
                 .orElse(ImmutableList.of());
-        Optional<String> answer = turn.flatMap(found -> asked.stream().filter(each -> each.turnId().equals(found.id().toString())).findFirst())
-                .flatMap(TaskRequests.Request::answer);
+        List<TaskRequests.Request> own = asked.stream().filter(each -> request.turnId().filter(each.turnId()::equals).isPresent()).collect(toImmutableList());
+        Optional<String> message = own.stream().filter(TaskRequests.Request::typed).reduce((_, last) -> last).map(TaskRequests.Request::quoted);
+        Optional<String> answer = own.stream().findFirst().flatMap(TaskRequests.Request::answer);
         return new ResultDigest(request.noticeId(), host, request.pullRequest().flatMap(this::pull), review.flatMap(this::review), report, options,
-                asked.stream().findFirst().map(first -> SentWords.shown(first.message().text())), answer);
+                asked.stream().findFirst().map(first -> SentWords.shown(first.message().text())), message, answer);
     }
 
     private List<TaskRequests.Request> retainedRequests(AgentTurn turn)

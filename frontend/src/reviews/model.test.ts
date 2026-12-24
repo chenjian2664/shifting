@@ -34,7 +34,7 @@ const notice = (id: string, number: number, fields: Partial<AppNotice> = {}): Ap
   title: 'Review', pullRequest: `Owner/repo#${number}`, pullRequestTitle: null, changes: null, message: '', repository: 'owner/repo', laneId: 'claude', occurredAt: hoursAgo(1),
   delivery: 'INTERRUPT', deliveryReason: '', report: null, ...fields });
 const finding = (id: string, outdated = false) => ({ id, outdated }) as DigestReview['findings'][number];
-const digest = (id: string, review: Partial<DigestReview>): ResultDigest => ({ noticeId: id, host: 'GitHub', pull: null, report: null, options: [], asked: null, answer: null,
+const digest = (id: string, review: Partial<DigestReview>): ResultDigest => ({ noticeId: id, host: 'GitHub', pull: null, report: null, options: [], asked: null, message: null, answer: null,
   review: { reviewedHead: 'a', currentHead: 'a', filesRead: 1, filesChanged: 1, complete: true, omissions: [], warnings: [], commands: [], findings: [], handled: 0, fixTask: null, ...review } });
 const cardsOf = (...found: [AppNotice, ResultDigest?][]) => waitingCards(found.map(([each]) => each), [], new Map(found.flatMap(([each, read]) => read === undefined ? [] : [[each.id, read]])));
 const reviews = (input: Partial<Parameters<typeof reviewsOf>[0]>) => reviewsOf({ waiting: [], prs: [], cards: [], tasks: [], viewer: 'you', now: NOW, ...input });

@@ -107,7 +107,7 @@ export const reviewOf503 = (): AgentReviewDto => {
 };
 const NOTICE: AppNotice = { delivery: 'INTERRUPT', deliveryReason: '', report: null, id: 'review-result:503', kind: 'TURN_FINISHED', taskId: 'task-503', workspaceId: 'ws-mirror', turnId: 'turn-503', reviewId: 'review-503',
   title: 'Review', pullRequest: 'harbor/mirror#503', pullRequestTitle: CHANGES[0].title, changes: null, message: 'Three comments.', repository: 'harbor/mirror', laneId: 'claude', occurredAt: hoursAgo(28) };
-const DIGEST: ResultDigest = { noticeId: NOTICE.id, host: 'GitHub', pull: null, report: null, options: [], asked: null, answer: null,
+const DIGEST: ResultDigest = { noticeId: NOTICE.id, host: 'GitHub', pull: null, report: null, options: [], asked: null, message: null, answer: null,
   review: { reviewedHead: 'head-503', currentHead: 'head-503', filesRead: 6, filesChanged: 6, complete: true, omissions: [], warnings: [], commands: [], handled: 0, fixTask: null, submittedAt: null,
     findings: FINDINGS.map(each => ({ id: each.id, label: each.label, title: each.title, body: each.body, severity: each.severity, path: each.path, line: each.startLine, outdated: false, version: 0, revision: 1, ran: null })) } };
 export const readingTask = (repo: string, number: number): RunningTask => ({ id: `task-${number}`, workspaceId: workspaceOf(repo), title: 'Review', repository: repo, kind: 'REVIEW', targetId: `review-${number}`, status: 'RUNNING',

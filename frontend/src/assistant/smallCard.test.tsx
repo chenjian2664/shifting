@@ -24,8 +24,8 @@ const notice = (message: string, assessment: string | null = null): AppNotice =>
   pullRequest: 'owner/repository#47', pullRequestTitle: null, changes: null, laneId: 'claude', occurredAt: '2026-12-18T18:38:00Z', repository: 'owner/repository', message, report: { assessment, options: [] },
 } as unknown as AppNotice);
 
-const card = (asks: AppNotice, options: string[], answer: string | null = null, place: 'panel' | 'corner' = 'panel') => {
-  const digest: ResultDigest = { noticeId: asks.id, host: 'GitHub', pull: null, review: null, report: null, options, asked: null, answer };
+const card = (asks: AppNotice, options: string[], answer: string | null = null, place: 'panel' | 'corner' = 'panel', said: Partial<ResultDigest> = {}) => {
+  const digest: ResultDigest = { noticeId: asks.id, host: 'GitHub', pull: null, review: null, report: null, options, asked: null, message: null, answer, ...said };
   const html = renderToStaticMarkup(<SmallCards><SmallCard notice={asks} place={place}><NoticeCard notice={asks} digest={digest} onOpen={() => {}} onClear={() => {}} /></SmallCard></SmallCards>);
   return { html, words: [...html.matchAll(/<p(?: class="small-card__why")?>(.*?)<\/p>/g)].map(match => match[1]) };
 };
@@ -44,6 +44,16 @@ describe('A small question card', () => {
     expect(words[0]).toBe('Keep the old name for one more release?');
     expect(html).toMatch(/decision-proposal__words"><span>Keep it<\/span>/);
     expect(html).toContain('Go ahead');
+  });
+
+  it('folds the user’s message it follows, and never the task’s first request in its place', () => {
+    const asked = 'Stop doubling the retry wait.';
+    const follows = card(notice('Which key?'), ['One', 'Two'], null, 'corner', { asked, message: 'What did riley ask for?' }).html;
+    expect(follows).toMatch(/Your last message<\/span><span class="assistant-drawer__peek">What did riley ask for\?/);
+    expect(follows).not.toContain(asked);
+    const started = card(notice('Which key?'), ['One', 'Two'], null, 'corner', { asked }).html;
+    expect(started).not.toContain('Your last message');
+    expect(started).not.toContain(asked);
   });
 
   it('opens the task from the details, and leaves that to the arrow in the corner', () => {

@@ -131,7 +131,7 @@ const facts = (fields: Partial<DigestPull> = {}): DigestPull => ({
 });
 const passing = (name: string) => ({ name, state: 'successful' as const, url: null });
 const digestOf = (noticeId: string, fields: Partial<ResultDigest> = {}): ResultDigest => ({ noticeId, host: 'GitHub', pull: null, review: null, report: null, options: [],
-  asked: null, answer: null, ...fields });
+  asked: null, message: null, answer: null, ...fields });
 /** What the backend tells of each result, by notice: the draft is ready to mark ready once its checks passed. */
 const DIGESTS: Record<string, ResultDigest> = {
   'finished:turn-2': digestOf('finished:turn-2', { pull: facts({ checks: [passing('test'), passing('lint')] }),

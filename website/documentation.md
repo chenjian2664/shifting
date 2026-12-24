@@ -372,10 +372,10 @@ you. **⌘M** opens it.
   leaves the list, and its details stay so you can open it again. An issue of a
   repository you do not watch can only be read; **Open** shows it on GitHub.
 - When an agent waits on you, its question is there too, in an amber box: what
-  it asks and why, with **You asked** and **Its answer** to open. When it
-  proposes one step, **Go ahead** agrees to it. Otherwise pick an answer, or type
-  your own. Your answer waits five seconds with **Undo**, and it still goes out
-  if you close the details.
+  it asks and why, with **Its answer** to open, and **Your last message** when
+  that is what the agent was working on. When it proposes one step, **Go ahead**
+  agrees to it. Otherwise pick an answer, or type your own. Your answer waits
+  five seconds with **Undo**, and it still goes out if you close the details.
 - The tabs show one kind of work: **Pull requests**, **Issues**, **Jira** or
   **Local**. Click the magnifier or press **/** to find something by its title,
   number, repository or agent.

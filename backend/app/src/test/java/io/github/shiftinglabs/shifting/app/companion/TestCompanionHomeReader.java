@@ -213,7 +213,7 @@ class TestCompanionHomeReader
         when(agenda.today(Optional.empty())).thenReturn(day(ImmutableList.of(), ImmutableMap.of()));
         when(recaps.recap(any())).thenReturn(new AgendaRecaps.Recap(Optional.empty(), new AgendaRecaps.Week("2026-11-09", "2026-11-13"), ImmutableMap.of()));
         when(digests.digest(any())).thenAnswer(call -> new ResultDigest("notice", "GitHub", Optional.empty(), Optional.empty(), Optional.empty(), ImmutableList.of(),
-                Optional.empty(), Optional.empty()));
+                Optional.empty(), Optional.empty(), Optional.empty()));
         when(tasks.find(TaskId.valueOf(TASK))).thenReturn(Optional.of(task()));
         when(turn.state()).thenReturn(TurnState.RUNNING);
         when(turn.id()).thenReturn(TurnId.valueOf(TURN));
@@ -474,7 +474,7 @@ class TestCompanionHomeReader
                 Optional.empty(), NOW, Optional.empty()).delivered(AssistantReport.Delivery.ANNOUNCE, "The turn delivered its work.");
         when(digests.digest(any())).thenAnswer(call -> new ResultDigest("notice", "GitHub", Optional.of(pull(52, false, ImmutableList.of(
                 new ResultDigest.Check("ManifestReaderIT", "failing", Optional.of("https://ci.example.com/1")), new ResultDigest.Check("lint", "successful", Optional.empty())))),
-                Optional.empty(), Optional.empty(), ImmutableList.of(), Optional.empty(), Optional.empty()));
+                Optional.empty(), Optional.empty(), ImmutableList.of(), Optional.empty(), Optional.empty(), Optional.empty()));
         when(notices.alerts()).thenReturn(ImmutableList.of(failed, finished));
 
         Home home = reader.home();
@@ -502,7 +502,7 @@ class TestCompanionHomeReader
                 Optional.empty(), NOW, Optional.empty()).delivered(AssistantReport.Delivery.ANNOUNCE, "The turn delivered its work.");
         when(digests.digest(any())).thenAnswer(call -> new ResultDigest("notice", "GitHub", Optional.of(pull(52, false, ImmutableList.of(
                 new ResultDigest.Check("ManifestReaderIT", "failing", Optional.empty())))), Optional.empty(), Optional.empty(), ImmutableList.of(),
-                Optional.empty(), Optional.empty()));
+                Optional.empty(), Optional.empty(), Optional.empty()));
         when(notices.alerts()).thenReturn(ImmutableList.of(failed, finished));
         when(pullRequests.findIdByRepoAndNumber("owner/repo", 52)).thenReturn(Optional.of(52L));
         when(details.findMetadata(52)).thenReturn(Optional.of(metadata(420, 30, 6, Optional.of(3))));
@@ -535,7 +535,8 @@ class TestCompanionHomeReader
                 Optional.of("owner/repo#58"), Optional.empty(), Optional.empty(), Optional.empty(), "Draft PR #58 · checks passing", "owner/repo", "codex", Optional.empty(), NOW,
                 Optional.empty()).delivered(AssistantReport.Delivery.ANNOUNCE, "The turn delivered its work.");
         when(digests.digest(any())).thenAnswer(call -> new ResultDigest("notice", "GitHub", Optional.of(pull(58, true, ImmutableList.of(
-                new ResultDigest.Check("test", "successful", Optional.empty())))), Optional.empty(), Optional.empty(), ImmutableList.of(), Optional.empty(), Optional.empty()));
+                new ResultDigest.Check("test", "successful", Optional.empty())))), Optional.empty(), Optional.empty(), ImmutableList.of(),
+                Optional.empty(), Optional.empty(), Optional.empty()));
         when(notices.alerts()).thenReturn(ImmutableList.of(finished));
 
         Home home = reader.home();
@@ -562,7 +563,8 @@ class TestCompanionHomeReader
                 Optional.of("owner/repo#58"), Optional.empty(), Optional.empty(), Optional.empty(), "PR #58 · checks passing", "owner/repo", "codex", Optional.empty(), NOW,
                 Optional.empty()).delivered(AssistantReport.Delivery.ANNOUNCE, "The turn delivered its work.");
         when(digests.digest(any())).thenAnswer(call -> new ResultDigest("notice", "GitHub", Optional.of(pull(58, false, ImmutableList.of(
-                new ResultDigest.Check("test", "successful", Optional.empty())))), Optional.empty(), Optional.empty(), ImmutableList.of(), Optional.empty(), Optional.empty()));
+                new ResultDigest.Check("test", "successful", Optional.empty())))), Optional.empty(), Optional.empty(), ImmutableList.of(),
+                Optional.empty(), Optional.empty(), Optional.empty()));
         when(notices.alerts()).thenReturn(ImmutableList.of(finished));
         when(credentials.cachedLogin()).thenReturn(Optional.of("sample-user"));
         PullRequest ready = stored(58, false, "clean");
@@ -671,7 +673,7 @@ class TestCompanionHomeReader
                 Optional.of("main"), 0, 0, 0, ImmutableList.of(), ImmutableList.of(), false, false, Optional.of(true), true);
         ResultDigest moved = new ResultDigest("notice", "GitHub", Optional.of(theirs), Optional.of(new ResultDigest.Review("a".repeat(40), Optional.of("b".repeat(40)), 6, 6,
                 true, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), 0, Optional.empty(), Optional.empty())), Optional.empty(),
-                ImmutableList.of(), Optional.empty(), Optional.empty());
+                ImmutableList.of(), Optional.empty(), Optional.empty(), Optional.empty());
         when(digests.digest(any())).thenReturn(moved);
         when(notices.alerts()).thenReturn(ImmutableList.of(finished));
         AgendaView.Item ask = item("pr:owner/repo#52", "asked", "re_review", AgendaTarget.pull(8, "owner/repo", 52, Optional.of("workspace")), "open", Optional.empty());
@@ -713,7 +715,8 @@ class TestCompanionHomeReader
     private static ResultDigest reviewDigest(ResultDigest.Pull pull, List<ResultDigest.Finding> findings, String currentHead, Optional<Instant> submittedAt)
     {
         return new ResultDigest("notice", "GitHub", Optional.of(pull), Optional.of(new ResultDigest.Review("a".repeat(40), Optional.of(currentHead), 6, 6, true, ImmutableList.of(),
-                ImmutableList.of(), ImmutableList.of(), findings, 0, Optional.of(TASK), submittedAt)), Optional.empty(), ImmutableList.of(), Optional.empty(), Optional.empty());
+                ImmutableList.of(), ImmutableList.of(), findings, 0, Optional.of(TASK), submittedAt)), Optional.empty(),
+                ImmutableList.of(), Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     /** Decide holds the Mac's waiting queue, people before the user's own work; Today keeps the Mac's picks, an item the queue holds left out. */

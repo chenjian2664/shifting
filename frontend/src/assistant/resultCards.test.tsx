@@ -33,7 +33,7 @@ const pull = (fields: Partial<DigestPull> = {}): DigestPull => ({
 });
 
 const digest = (fields: Partial<ResultDigest> = {}): ResultDigest => ({ noticeId: 'finished:turn', host: 'GitHub', pull: null, review: null, report: null, options: [],
-  asked: null, answer: null, ...fields });
+  asked: null, message: null, answer: null, ...fields });
 
 const finding = (id: string, severity: string | null): DigestFinding => ({ id, label: `F${id}`, title: `Finding ${id}`, body: 'Why it matters.', severity, path: 'src/a.ts',
   line: 3, outdated: false, version: 1, revision: 1, ran: null });

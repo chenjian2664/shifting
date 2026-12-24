@@ -358,7 +358,7 @@ class TestPullDecisions
 
     private static ResultDigest digest(List<String> options)
     {
-        return new ResultDigest("notice", "GitHub", Optional.empty(), Optional.empty(), Optional.empty(), options, Optional.empty(), Optional.empty());
+        return new ResultDigest("notice", "GitHub", Optional.empty(), Optional.empty(), Optional.empty(), options, Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     /** The user's own pull request #41, where riley left a review. */

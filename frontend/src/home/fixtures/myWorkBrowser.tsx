@@ -1321,7 +1321,7 @@ function installAsk(notice: AppNotice, options: string[], bridge: Partial<Bridge
   const calls: { operation: string; args: unknown[] }[] = [];
   installBridge([row(47, { title: 'Stop doubling the retry wait', additions: 64, deletions: 9 })], { tasks: [TASK_47], notices: [notice], bridge: {
     listRunningTasks: async () => [RUNS],
-    readNoticeDigests: async () => [{ noticeId: notice.id, host: 'GitHub', pull: null, review: null, options, asked: 'Fix what riley asked for, then tell me what is left.',
+    readNoticeDigests: async () => [{ noticeId: notice.id, host: 'GitHub', pull: null, review: null, options, asked: 'Stop doubling the retry wait.', message: 'Fix what riley asked for, then tell me what is left.',
       report: 'The wait now stops at 30 seconds, and the log names the client.\n\nThe tests pass.', answer: 'The wait now stops at 30 seconds, and the log names the client.\n\nThe tests pass.' }],
     readAgentHistory: async () => ({ events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0 }),
     readAgentPendingApprovals: async () => [{ approvalId: 'a1', taskId: 'task-47', turnId: 'turn-1', occurredAt: ago(1), expiresAt: new Date(Date.now() + 12 * 60_000).toISOString(), title: 'Pull a test image',
@@ -1367,6 +1367,8 @@ async function answersAnAgentInTheDetails(): Promise<void> {
     assert(document.activeElement === card().querySelector('textarea'), 'Answer puts the caret in its field');
     assert(card().querySelector('.small-card__line')?.textContent === 'Claude needs your decision18m ago', `It says who asks since when: ${card().querySelector('.small-card__line')?.textContent}`);
     assert(said47(card()) === 'Ask riley to review #47 again? | Riley’s comment is fixed and answered.', `The step it proposes is the question: ${said47(card())}`);
+    const message = element('.assistant-drawer', card()).textContent ?? '';
+    assert(message.startsWith('Your last message') && message.includes('Fix what riley asked for'), `Its first fold is the message it follows: ${message}`);
     assert(card().getBoundingClientRect().top > element('.mw-facts', host).getBoundingClientRect().bottom, 'It is under where the pull request stands');
     const fold = [...card().querySelectorAll<HTMLButtonElement>('.assistant-drawer__head')][1];
     const [label, arrow] = [element('.assistant-drawer__label', fold), element<SVGElement>('.assistant-drawer__chevron', fold)].map(each => each.getBoundingClientRect());

@@ -153,7 +153,7 @@ export type Decision = {
   answered?: { answer: string; own: boolean; recommended: boolean };
   /** The people its words may name, such as the pull request's author; never the user. */
   people?: readonly string[];
-  /** On a small card: what the task was asked and what it answered, each folded. */
+  /** On a small card: the user's message it follows and what the task answered, each folded. */
   folds?: ReactNode;
 };
 
@@ -1278,7 +1278,8 @@ function TaskNoticeCard({ notice, digest, onOpen, onClear }: NoticeCardProps) {
     : notice.kind === 'RECOVERY' ? Search : undefined, run: async () => onOpen() };
   if (asked) {
     // The notice asks the agent's decision itself, or starts its report when it named none: a long one shows its first sentence as the
-    // headline. What the task was asked and the agent's answer, or else its whole report, fold under it.
+    // headline. What the task was asked, on a small card the user's message this turn follows, and the agent's answer, or else its whole
+    // report, fold under it.
     const verdict = notice.message.length <= LONG_MESSAGE ? notice.message : firstSentence(notice.message, HEADLINE);
     const agentAnswer = digest?.answer ?? null;
     const details = agentAnswer ?? digest?.report ?? notice.message;
@@ -1309,8 +1310,9 @@ function TaskNoticeCard({ notice, digest, onOpen, onClear }: NoticeCardProps) {
     const proposed = small && options.length === 1 && !/\?\s*$/.test(verdict) ? `${options[0].replace(/[.!?…\s]+$/, '')}?` : null;
     // What the card already says over its folds.
     const said = proposed !== null && assessment !== '' ? '' : verdict;
+    const request = (small ? digest?.message : digest?.asked) ?? null;
     const drawers = <>
-      {digest?.asked != null && <ContextDrawer label={small ? 'You asked' : 'Request'} text={digest.asked} headline="" repository={notice.repository} />}
+      {request !== null && <ContextDrawer label={small ? 'Your last message' : 'Request'} text={request} headline="" repository={notice.repository} />}
       {details.trim() !== said.trim() && <ContextDrawer label={small ? 'Its answer' : agentAnswer === null ? 'Context' : 'Answer'} text={details} headline={said} repository={notice.repository} />}
     </>;
     // The question heads the card, so the words leave it out.

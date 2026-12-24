@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
@@ -54,6 +55,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.MockMakers.INLINE;
@@ -244,6 +246,7 @@ class TestResultDigestService
                 "question:" + turnId, "workspace", Optional.empty(), Optional.empty(), Optional.of(turnId.toString())));
 
         assertThat(digest.asked()).isEmpty();
+        assertThat(digest.message()).isEmpty();
         assertThat(digest.report()).contains("Two callers still read the old setting name.");
         assertThat(digest.options()).containsExactly("Keep it", "Remove it");
     }
@@ -260,16 +263,39 @@ class TestResultDigestService
         when(turns.find(turnId)).thenReturn(Optional.of(turn));
         when(requests.read(task)).thenReturn(ImmutableList.of(
                 new TaskRequests.Request("first", NOW, typed("Why does this UPDATE fail? Draft my reply."), Optional.of("It fails because the column is varchar.")),
-                new TaskRequests.Request(turnId.toString(), NOW, typed("Add the error to the draft"), Optional.of("The draft, with the error: …"))));
+                new TaskRequests.Request(turnId.toString(), NOW, typed("Add the error to the draft"), Optional.of("The draft, with the error: …")),
+                new TaskRequests.Request(turnId.toString(), NOW, new SentWords("sam wrote: is it urgent?", " Keep it short", ""), Optional.of("The draft, with the error: …")),
+                new TaskRequests.Request(turnId.toString(), NOW, untyped("Another agent finished"), Optional.of("The draft, with the error: …"))));
 
         ResultDigest asked = service.digest(new ResultDigestService.Request("question:" + turnId, "workspace", Optional.empty(), Optional.empty(), Optional.of(turnId.toString())));
 
         assertThat(asked.asked()).contains("Why does this UPDATE fail? Draft my reply.");
+        // The user's last words to this turn, with what stood beside them as a quote; what another agent sent after them is not the user's.
+        assertThat(asked.message()).contains("Keep it short\n\n> sam wrote: is it urgent?");
         assertThat(asked.answer()).contains("The draft, with the error: …");
         assertThat(asked.report()).contains("Investigation only; nothing to publish.");
         ResultDigest finished = service.digest(request(Optional.empty(), Optional.empty(), Optional.of(turnId.toString())));
         assertThat(finished.asked()).isEmpty();
+        assertThat(finished.message()).isEmpty();
         assertThat(finished.answer()).isEmpty();
+    }
+
+    @Test
+    void aQuestionInATurnTheUserDidNotStartHasNoMessageOfTheirs()
+    {
+        TaskId task = TaskId.random();
+        TurnId turnId = TurnId.random();
+        AgentTurn turn = mock(AgentTurn.class, withSettings().mockMaker(INLINE));
+        when(turn.id()).thenReturn(turnId);
+        when(turn.taskId()).thenReturn(task);
+        when(turns.find(turnId)).thenReturn(Optional.of(turn));
+        when(requests.read(task)).thenReturn(ImmutableList.of(new TaskRequests.Request("first", NOW, typed("Fix the retry wait"), Optional.of("Fixed."))));
+
+        ResultDigest digest = service.digest(new ResultDigestService.Request(
+                "question:" + turnId, "workspace", Optional.empty(), Optional.empty(), Optional.of(turnId.toString())));
+
+        assertThat(digest.asked()).contains("Fix the retry wait");
+        assertThat(digest.message()).isEmpty();
     }
 
     private static ResultDigestService.Request request(Optional<String> reviewId, Optional<String> pullRequest, Optional<String> turnId)
