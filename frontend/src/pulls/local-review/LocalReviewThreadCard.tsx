@@ -58,7 +58,8 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
   const range = start === thread.line ? `${prefix}${thread.line}` : `${prefix}${start}–${prefix}${thread.line}`;
   const { lead, answer } = agentAnswer(working ? 'Answering' : queued ? 'Queued' : null, thread.messages.at(-1));
   const learningSha = learning?.cardId.startsWith('commit:') ? learning.cardId.slice('commit:'.length) : undefined;
-  const close = () => { setReplying(false); setBody(''); setPreview(false); setError(null); };
+  /** Lets these words go, but none that were written since they were sent. */
+  const close = () => { setReplying(false); setBody(now => now === body ? '' : now); setPreview(false); setError(null); };
   const mutate = async (action: string, operation: () => Promise<void>) => {
     if (inFlight.current) return;
     inFlight.current = true;

@@ -547,7 +547,7 @@ async function sharedCardLayout(): Promise<void> {
       </ReviewThreadCard>
       <LocalReviewThreadCard thread={thread} showCode={false} onReply={noAction} onResolve={noAction} onRetry={noAction} />
       <PendingReviewCard comment={{ path: thread.path, side: 'RIGHT', line: 2, startLine: null, startSide: null, commitId: null, body: thread.messages[0].body }}
-        repository={thread.repo} editBody={null} onEdit={() => {}} onSave={() => {}} onDiscard={() => {}} />
+        repository={thread.repo} onChange={() => {}} />
       <div className="resolved-card">
         <ReviewThreadCard title={<span className="lrc__title">{thread.path}:R2</span>} resolved controls={null}>
           <ReviewThreadMessage timestamp={thread.createdAt} author={<strong>You</strong>}>

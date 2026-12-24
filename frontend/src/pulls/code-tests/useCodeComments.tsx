@@ -15,7 +15,7 @@ import { usePullRequestBridge } from '../PullRequestWorkspace';
 import { findingInResults } from '../agent-review/model';
 import { useRef, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { usePendingCommentEditor, useReviewDraft, type PendingReviewCommentChange } from '../ReviewDrafts';
+import { useReviewDraft, type PendingReviewCommentChange } from '../ReviewDrafts';
 import type { InlineReviewCommentDto, PullRequestDetailDto, PullRequestViewer } from '../../types';
 import type { AgentReviewDto, ReviewFindingDto } from '../agent-review/contracts';
 import ReviewFindingCard, { type FindingActions } from '../agent-review/ReviewFindingCard';
@@ -116,7 +116,6 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
   const [error, setError] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   const [sending, setSending] = useState(false);
-  const pendingEditor = usePendingCommentEditor('codeComment:pendingEdit');
   // Made on the first Comment now and kept as long as the box's text, so a retry is never a second comment.
   const [commentKey, setCommentKey] = useReviewDraft<string | null>('codeComment:key', null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -214,7 +213,7 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
     const codeLines = inline ? undefined : item.codeLines?.length ? item.codeLines : matchingPatchLines(item);
     return <PendingReviewCard comment={item} viewer={options.viewer} repository={options.repo} showLocation={!inline}
       codeLines={codeLines} suggestion={inline ? { startLine: start, lines: lines.slice(start - 1, item.line) } : undefined}
-      {...pendingEditor(item, options.onPendingChange)} />;
+      onChange={options.onPendingChange} />;
   };
 
   const cards: LineCard[] = [

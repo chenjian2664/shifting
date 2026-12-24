@@ -718,7 +718,8 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
     } });
     discard();
   };
-  const discard = () => { setReplying(false); setBody(''); setPreview(false); setError(''); setDrafted(false); };
+  /** Lets these words go, but none that were written since they went to the review. */
+  const discard = () => { setReplying(false); setBody(now => now === body ? '' : now); setPreview(false); setError(''); setDrafted(false); };
   const openDesk = desk?.onOpen;
   const controls = desk !== undefined ? desk.slot ?? (
     <footer className="lrc__foot">

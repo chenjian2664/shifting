@@ -31,6 +31,7 @@ import {
   type DiffViewerProps,
 } from './PullChanges';
 import { captureReviewCodeLines } from './reviewCommentDiff';
+import { draftStorage, ReviewDraftStorage } from './ReviewDrafts';
 
 const commits: DiffCommitDto[] = [
   { sha: '1111111', parentSha: '0000000', message: 'First', author: 'alice', authoredAt: '2026-08-25T10:00:00Z' },
@@ -609,8 +610,7 @@ describe('pending review comments', () => {
 
   it('shows the signed-in avatar and edit/discard controls on the pending card', () => {
     const html = renderToStaticMarkup(<table><tbody><PendingReviewCommentRow
-      comment={reviewComment({ body: '**Pending feedback**' })} rowKind="add" viewer={viewer} repository="owner/repo"
-      editBody={null} onEdit={() => {}} onSave={() => {}} onDiscard={() => {}}
+      comment={reviewComment({ body: '**Pending feedback**' })} rowKind="add" viewer={viewer} repository="owner/repo" onChange={() => {}}
     /></tbody></table>);
 
     expect(html).toContain('src="https://example.com/alice.png" alt="alice"');
@@ -624,10 +624,12 @@ describe('pending review comments', () => {
     { body: 'Updated feedback', disabled: false },
     { body: ' \n\t ', disabled: true },
   ])('offers cancel and guards saving an editor with body "$body"', ({ body, disabled }) => {
-    const html = renderToStaticMarkup(<table><tbody><PendingReviewCommentRow
-      comment={reviewComment()} rowKind="add" viewer={viewer} repository="owner/repo"
-      editBody={body} onEdit={() => {}} onSave={() => {}} onDiscard={() => {}}
-    /></tbody></table>);
+    const comment = reviewComment({ draftItemId: 'item-2' });
+    const drafts = draftStorage();
+    drafts.write('pending:item-2:edit', { comment, body });
+    const html = renderToStaticMarkup(<ReviewDraftStorage value={drafts}><table><tbody><PendingReviewCommentRow
+      comment={comment} rowKind="add" viewer={viewer} repository="owner/repo" onChange={() => {}}
+    /></tbody></table></ReviewDraftStorage>);
 
     expect(html).toContain('aria-label="Edit pending review comment"');
     expect(html).toContain('>Cancel</button>');

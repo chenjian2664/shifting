@@ -62,7 +62,7 @@ import { useViewer } from './useViewer';
 import type { PullDetailUpdater } from './pullDetail';
 import { errorMessage } from '../errorMessage';
 import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
-import { usePendingCommentEditor, type PendingReviewCommentChange } from './ReviewDrafts';
+import { usePendingCommentEdit, type PendingReviewCommentChange } from './ReviewDrafts';
 import { captureReviewCodeLines, reviewCommentDiffLines, useReviewCommentDiff, type ReviewCommentDiff } from './reviewCommentDiff';
 import { MAXIMUM_EXCERPT, pullRef, usePointTarget } from '../assistant/pointTargets';
 
@@ -1079,7 +1079,6 @@ function DiffFileCard({
   // Made on the first Comment now and kept until the box closes, so a retry is never a second comment.
   const commentKey = useRef<string | null>(null);
   const submitting = posting || sendingToAgent;
-  const pendingEditor = usePendingCommentEditor('diff:pendingEdit');
   const oldLines = useMemo(() => sourceLines(content?.oldContent), [content?.oldContent]);
   const newLines = useMemo(() => sourceLines(content?.newContent), [content?.newContent]);
   const sideLines = useMemo(() => patchLineReader(hunks, oldLines, newLines), [hunks, oldLines, newLines]);
@@ -1434,7 +1433,7 @@ function DiffFileCard({
               startLine: comment.startLine ?? comment.line,
               lines: sideLines('RIGHT', comment.startLine ?? comment.line, comment.line),
             } : undefined}
-            {...pendingEditor(comment, review.onPendingCommentsChange)}
+            onChange={review.onPendingCommentsChange}
           />
         ))}
         {composerAfter && !selectingRange && (
@@ -1724,10 +1723,7 @@ type PendingReviewCardProps = {
   showLocation?: boolean;
   codeLines?: ReviewCommentLine[];
   delivery?: 'RESERVED' | 'UNCERTAIN';
-  editBody: string | null;
-  onEdit: (body: string | null) => void;
-  onSave: () => void | Promise<void>;
-  onDiscard: () => void | Promise<void>;
+  onChange: PendingReviewCommentChange;
 };
 
 export function PendingReviewCommentRow({ rowKind, ...card }: PendingReviewCardProps & { rowKind: DisplayRow['kind'] }) {
@@ -1740,9 +1736,10 @@ export function PendingReviewCommentRow({ rowKind, ...card }: PendingReviewCardP
   );
 }
 
-export function PendingReviewCard({ comment, viewer, repository, suggestion, showLocation, codeLines = [], delivery, editBody, onEdit, onSave, onDiscard }: PendingReviewCardProps) {
+export function PendingReviewCard({ comment, viewer, repository, suggestion, showLocation, codeLines = [], delivery, onChange }: PendingReviewCardProps) {
   const { busy, error, run } = useAsyncAction();
-  const save = () => { void run(async () => { await onSave(); }); };
+  const edit = usePendingCommentEdit(comment, onChange);
+  const save = () => { void run(edit.save); };
   const endLabel = `${comment.side === 'RIGHT' ? 'R' : 'L'}${comment.line}`;
   const isRange = comment.startLine !== null && comment.startLine !== comment.line;
   const startSide = comment.startSide ?? comment.side;
@@ -1760,19 +1757,19 @@ export function PendingReviewCard({ comment, viewer, repository, suggestion, sho
     <ReviewThreadCard className="pull-diff-pending" resolved={false} title={title}
       code={hasCode && <CodeExcerpt path={comment.path} lines={codeLines} />}
       badges={<span className="pull-diff-pending__badge">{delivery === 'RESERVED' ? 'Sending…' : delivery === 'UNCERTAIN' ? 'Delivery unconfirmed' : 'Pending'}</span>}
-      controls={editBody === null && delivery === undefined && <footer className="lrc__foot pull-diff-pending__actions">
-        <button type="button" className="lrc__action" disabled={busy} onClick={() => onEdit(comment.body)}>Edit</button>
-        <button type="button" className="lrc__action is-destructive" disabled={busy} onClick={() => { void run(async () => { await onDiscard(); }); }}>Discard</button>
+      controls={edit.body === null && delivery === undefined && <footer className="lrc__foot pull-diff-pending__actions">
+        <button type="button" className="lrc__action" disabled={busy} onClick={() => edit.write(comment.body)}>Edit</button>
+        <button type="button" className="lrc__action is-destructive" disabled={busy} onClick={() => { void run(edit.discard); }}>Discard</button>
         {error && <span role="alert">{error}</span>}
       </footer>}>
       <ReviewThreadMessage timestamp={null} author={<strong>{viewer?.login || 'You'}</strong>}
         avatar={<Avatar login={viewer?.login ?? ''} avatarUrl={viewer?.avatarUrl} size={22} />}>
-        {editBody === null || delivery !== undefined ? <MarkdownBody body={comment.body} repository={repository} suggestion={suggestionBase} />
-          : <MarkdownEditor value={editBody} onChange={onEdit} repository={repository} suggestion={suggestionBase}
+        {edit.body === null || delivery !== undefined ? <MarkdownBody body={comment.body} repository={repository} suggestion={suggestionBase} />
+          : <MarkdownEditor value={edit.body} onChange={edit.write} repository={repository} suggestion={suggestionBase}
             autoFocus ariaLabel="Edit pending review comment" busy={busy} error={error}
-            onSubmit={() => { if (editBody.trim()) save(); }}>
-            <Button variant="ghost" type="button" disabled={busy} onClick={() => onEdit(null)}>Cancel</Button>
-            <Button type="button" disabled={busy || !editBody.trim()} onClick={save}>Save</Button>
+            onSubmit={() => { if (edit.body?.trim()) save(); }}>
+            <Button variant="ghost" type="button" disabled={busy} onClick={() => edit.write(null)}>Cancel</Button>
+            <Button type="button" disabled={busy || !edit.body.trim()} onClick={save}>Save</Button>
           </MarkdownEditor>}
       </ReviewThreadMessage>
     </ReviewThreadCard>
@@ -1793,7 +1790,6 @@ export function PendingReviewCards({ items, repository, number, route, diff, vie
   viewer?: PullRequestViewer | null;
   onChange: PendingReviewCommentChange;
 }) {
-  const pendingEditor = usePendingCommentEditor('cards:pendingEdit');
   const pending = pendingManualComments(items);
   const uncapturedHeads = diff === undefined ? pending.flatMap(item =>
     item.commitId !== null && item.replyToCommentId == null && item.side === 'RIGHT' && !item.codeLines?.length ? [item.commitId] : []) : [];
@@ -1805,8 +1801,7 @@ export function PendingReviewCards({ items, repository, number, route, diff, vie
       const state = item.publication?.state;
       const delivery = state === 'RESERVED' || state === 'UNCERTAIN' ? state : undefined;
       return <PendingReviewCard key={item.id} comment={comment} repository={repository} viewer={viewer} showLocation delivery={delivery}
-        codeLines={reviewCommentDiffLines(diff ?? storedDiff, comment)}
-        {...pendingEditor(comment, onChange)} />;
+        codeLines={reviewCommentDiffLines(diff ?? storedDiff, comment)} onChange={onChange} />;
     })}
   </section>;
 }

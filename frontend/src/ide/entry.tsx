@@ -24,7 +24,7 @@ import type { ReviewCodeFileDto, ReviewCodeFilesDto } from '../pulls/code-tests/
 import type { IdeConnection, IdeContext, HistoryComparison } from './contracts';
 import { startWorkbench } from './startup';
 import { resolveIdeTheme, type IdeRuntime } from './runtime';
-import { ReviewDraftStorage } from '../pulls/ReviewDrafts';
+import { draftStorage, ReviewDraftStorage } from '../pulls/ReviewDrafts';
 import { restoreSourceDrafts, trackSourceDrafts, restoreNavigation, trackNavigation, discardRecoveredDraft, type SourceDraft } from './drafts';
 import TestRuns from './TestRuns';
 import TerminalView from '../pulls/code-tests/TerminalView';
@@ -384,14 +384,14 @@ function Workbench({ runtime, context, connection }: { runtime: IdeRuntime; cont
 
 function DraftWorkbench(props: Parameters<typeof Workbench>[0]) {
   const [error, setError] = useState<string | null>(null);
-  const draftStorage = useMemo(() => ({
+  const drafts = useMemo(() => draftStorage({
     read: (key: string): unknown => { const value = localStorage.getItem(`shifting.ide.reviewDraft:${key}`); return value === null ? undefined : JSON.parse(value); },
     write: (key: string, value: unknown) => {
       try { if (value === undefined) localStorage.removeItem(`shifting.ide.reviewDraft:${key}`); else localStorage.setItem(`shifting.ide.reviewDraft:${key}`, JSON.stringify(value)); }
       catch { setError('Review draft storage is full. Keep this editor open until your reply is saved.'); }
     },
   }), []);
-  return <ReviewDraftStorage.Provider value={draftStorage}>
+  return <ReviewDraftStorage.Provider value={drafts}>
     {error && <div className="ide-notice" role="alert">{error}</div>}
     <Workbench {...props} />
   </ReviewDraftStorage.Provider>;
