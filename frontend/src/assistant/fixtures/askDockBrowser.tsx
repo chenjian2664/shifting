@@ -13,11 +13,12 @@
  */
 import { flushSync } from 'react-dom';
 import { composerReads } from '../../fixtures/composerReads';
-import { assert, button, changeInput, element, press as pressOn, runScenarios, settle, showPage, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, press as pressOn, runScenarios, settle, showPage, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { AssistantSummaryDto, Bridge } from '../../types';
 import { refreshRunningTasks } from '../../agents/RunningTasks';
 import type { RunningTask } from '../../agents/runningTaskModel';
+import { HOLD_MS } from '../../home/hold';
 import type { AppNotice } from '../../notices/contracts';
 import AskBar, { focusAskBar } from '../AskBar';
 import { SmallCards } from '../SmallCard';
@@ -281,9 +282,9 @@ const ROW = '.task-pop.is-list .slate-menu__item';
 async function openPills() {
   let tasks = [TASK];
   const sent: { text: string; key: string }[] = [];
-  const net = { refusal: null as string | null };
+  const net = { refusal: null as string | null, slow: false };
   window.bridge = { ...composerReads,
-    listRunningTasks: async () => tasks,
+    listRunningTasks: () => net.slow ? new Promise(() => {}) : Promise.resolve(tasks),
     listAgentTaskChanges: async () => ({}),
     readAgentHistory: async () => ({ events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0 }),
     readNoticeDigests: async (notices: AppNotice[]) => notices.map(each => ({ noticeId: each.id, host: 'GitHub', pull: null, review: null, options: [], asked: null, message: null, report: null, answer: null })),
@@ -308,6 +309,8 @@ async function openPills() {
     page: () => element<HTMLInputElement>('[aria-label="Page"]', host),
     /** The next reads of what runs and of what it says. */
     now: async (next: RunningTask[], notices: AppNotice[] = []) => { tasks = next; refreshRunningTasks(); await settle(); draw(notices); await settle(); },
+    /** The next read of what they say comes alone. */
+    says: async (notices: AppNotice[]) => { draw(notices); await settle(); },
     open: async () => {
       await until(() => host.querySelector('.task-pill') !== null, 'The task has its pill');
       pressOn(element('.task-pill', host));
@@ -421,6 +424,126 @@ async function handsTheWordsOver(): Promise<void> {
   finally { view.dispose(); }
 }
 
+async function followsTheAnswer(): Promise<void> {
+  // The five seconds of Undo pass when the test says so.
+  const timers = controlTimers(HOLD_MS);
+  const clock = Date.now;
+  const at = clock();
+  Date.now = () => at;
+  const view = await openPills();
+  const count = () => element('.task-pill.is-count', view.host);
+  const asks = async () => { await view.now([{ ...TASK, status: 'WAITING' }], [QUESTION]); };
+  const answer = async (words: string) => {
+    await view.open();
+    changeInput(view.boxes()[0], words);
+    enter(view.boxes()[0]);
+    await until(() => view.card()?.textContent?.includes('Undo') === true, 'The answer waits with Undo');
+  };
+  try {
+    await asks();
+    assert(count().classList.contains('is-waiting') && count().title === 'Cap the retry delay: Waiting on you', `A task asks: ${count().title}`);
+    await answer('Keep it');
+    assert(!count().classList.contains('is-waiting') && count().title === 'Cap the retry delay: Your answer goes in 5s', `Answered, it asks for nothing: ${count().title}`);
+    assert(document.activeElement === view.card(), `The keyboard stays in the card without its box: ${document.activeElement?.className}`);
+    button('Undo · 5s').click();
+    await settle();
+    assert(count().classList.contains('is-waiting') && view.sent.length === 0, 'Undo brings the question back');
+
+    enter(view.boxes()[0]);
+    await settle();
+    press(element('.task-pop', view.host), 'Escape');
+    await settle();
+    count().click();
+    await settle();
+    assert(element(ROW, view.host).className === 'slate-menu__item is-working' && element(`${ROW} > .slate-menu__note`, view.host).textContent === 'Your answer goes in 5s', 'The list says the same');
+    press(element('.task-pop', view.host), 'Escape');
+    await settle();
+    view.page().focus();
+    view.net.refusal = 'The task is being moved';
+    timers.tick();
+    await until(() => view.card() !== null, 'It could not go, so its card opens');
+    assert(view.card()?.querySelector('[role="alert"]')?.textContent === 'The task is being moved' && view.boxes()[0].value === 'Keep it' && document.activeElement === view.page(),
+      `With the reason and the words, and the caret stays where it was: ${view.card()?.textContent}`);
+    assert(count().classList.contains('is-waiting'), 'The task asks again');
+    press(element('.task-pop', view.host), 'Escape');
+    await asks();
+    assert(view.card() === null, 'Closed, it stays closed');
+
+    view.net.refusal = null;
+    await view.open();
+    view.net.slow = true;
+    element<HTMLButtonElement>('.task-pop .assistant-button.is-primary', view.host).click();
+    await settle();
+    timers.tick();
+    await until(() => count().title === 'Cap the retry delay: Sent: Keep it', `Sent, it says so until the task goes on: ${count().title}`);
+    assert(!count().classList.contains('is-waiting'), 'And asks for nothing');
+    await view.says([]);
+    assert(count().title === 'Cap the retry delay: Working', `Which it does, also while its question went and the tasks are still read: ${count().title}`);
+  }
+  finally { Date.now = clock; timers.restore(); view.dispose(); }
+}
+
+async function sendsAReportsWordsAgain(): Promise<void> {
+  const timers = controlTimers(HOLD_MS);
+  const clock = Date.now;
+  const at = clock();
+  Date.now = () => at;
+  const view = await openPills();
+  const send = async () => { enter(view.boxes()[0]); await settle(); timers.tick(); await settle(); };
+  try {
+    await view.now([{ ...TASK, status: 'COMPLETED' }], [{ ...REPORT, id: 'finished:turn-6' }]);
+    await view.open();
+    changeInput(view.boxes()[0], 'Now name it in the log');
+    view.net.refusal = 'The backend is busy';
+    await send();
+    await until(() => view.card()?.querySelector('[role="alert"]')?.textContent === 'The backend is busy', 'They could not go');
+    press(element('.task-pop', view.host), 'Escape');
+    await settle();
+    await view.open();
+    assert(view.boxes()[0].value === 'Now name it in the log', `They wait in the box: ${view.boxes()[0].value}`);
+    view.net.refusal = null;
+    await send();
+    await until(() => view.sent.length === 2, 'Sent again');
+    assert(view.sent[0].key === view.sent[1].key, 'They arrive once');
+  }
+  finally { Date.now = clock; timers.restore(); view.dispose(); }
+}
+
+async function saysEachFailure(): Promise<void> {
+  const timers = controlTimers(HOLD_MS);
+  const clock = Date.now;
+  const at = clock();
+  Date.now = () => at;
+  const view = await openPills();
+  const second = { ...TASK, id: 'task-2', targetId: 'task-2', title: 'Name the setting', status: 'WAITING' as const };
+  try {
+    await view.now([{ ...TASK, status: 'WAITING' }, second],
+      [{ ...QUESTION, id: 'question:turn-4' }, { ...QUESTION, id: 'question:turn-5', taskId: 'task-2', title: 'Name the setting', message: 'Which name?' }]);
+    for (const [title, answer] of [['Cap the retry delay', 'Keep it'], ['Name the setting', 'retry.limit']]) {
+      element<HTMLButtonElement>('.task-pill', view.host).click();
+      await settle();
+      [...view.host.querySelectorAll<HTMLButtonElement>(ROW)].find(row => row.textContent?.includes(title))?.click();
+      await until(() => view.card()?.textContent?.includes(title) === true, title);
+      changeInput(view.boxes()[0], answer);
+      enter(view.boxes()[0]);
+      await settle();
+      press(element('.task-pop', view.host), 'Escape');
+      await settle();
+    }
+    view.net.refusal = 'The task is being moved';
+    assert(timers.tick() === 2, 'Both go at once');
+    await until(() => view.card()?.querySelector('[role="alert"]') != null, 'Neither could');
+    assert(view.boxes()[0].value === 'Keep it', `The first says so: ${view.card()?.textContent}`);
+    press(element('.task-pop', view.host), 'Escape');
+    await until(() => view.boxes()[0]?.value === 'retry.limit', 'And the second once that one is closed');
+    press(element('.task-pop', view.host), 'Escape');
+    await settle();
+    await settle();
+    assert(view.card() === null, 'Each once');
+  }
+  finally { Date.now = clock; timers.restore(); view.dispose(); }
+}
+
 async function opensNoListByItself(): Promise<void> {
   const view = await openPills();
   const list = () => view.host.querySelector('.task-pop.is-list');
@@ -447,5 +570,8 @@ export const run = () => runScenarios([
   ['A half-written follow-up stays with its answer', keepsAFollowUpWithItsAnswer],
   ['A task’s card stays until it is closed, with its words', keepsATasksCard],
   ['Words for a task go on in its report, never in a question', handsTheWordsOver],
+  ['A pill asks for nothing once its card is answered', followsTheAnswer],
+  ['A report’s words that could not go are sent again as the same ones', sendsAReportsWordsAgain],
+  ['Two answers that could not go each say so', saysEachFailure],
   ['The list of tasks never opens by itself', opensNoListByItself],
 ]);

@@ -33,6 +33,7 @@ import { DECIDE_FOR_ME } from '../agents/contracts';
 import { useAssistantSuggestion } from '../agents/assistantSuggestion';
 import { approvalDecisions, approvalQuestions } from '../agents/model';
 import { TO_AGENT } from '../agents/pasted';
+import { taskAnswered } from '../agents/RunningTasks';
 import { TaskTypeIcon } from '../agents/TaskListCards';
 import { TASK_TYPES, type TaskType } from '../agents/taskList';
 import { currentPlan, projectTranscript, type PlanStep, type TranscriptTurn } from '../agents/transcript';
@@ -831,6 +832,7 @@ export function StopButton({ turnId, stop: plain = false }: {
 export async function sendToTask(taskId: string, text: string, key: string, asked?: string): Promise<{ queued: boolean }> {
   const sent = await window.bridge.sendWordsToTask(taskId, text, key, asked);
   if (sent.moved != null) throw new Stopped(`${sent.moved}. Nothing was sent.`);
+  taskAnswered(taskId);
   return sent;
 }
 
@@ -1009,9 +1011,9 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
     <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={onOpen}>Open task</Button>
   </div>;
   const resolve = (id: string, decision: Parameters<ApprovalDecider>[1], answers?: Parameters<ApprovalDecider>[2]): Promise<void> => {
-    const resolved = reviewId === null
+    const resolved = (reviewId === null
       ? window.bridge.resolveAgentApproval(id, decision, answers)
-      : window.bridge.resolveAgentReviewApproval(reviewId, id, decision, answers);
+      : window.bridge.resolveAgentReviewApproval(reviewId, id, decision, answers)).then(() => taskAnswered(taskId));
     // The answer stands whether or not its receipt is kept, so a lost receipt never brings the card back.
     return resolved.then(() => conversation === null ? undefined : window.bridge.recordAssistantAnswer(conversation, id).catch((): void => undefined)).then(onAnswered);
   };

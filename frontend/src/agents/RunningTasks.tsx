@@ -39,9 +39,17 @@ let latest: RunningTask[] | null = null;
 let stopReading: (() => void) | null = null;
 let readNow: (() => void) | null = null;
 
+const tell = (tasks: RunningTask[]) => { latest = tasks; listeners.forEach(listener => listener(tasks)); };
+
 /** Reads again now, after the sidebar itself changed a task. */
 export function refreshRunningTasks(): void {
   readNow?.();
+}
+
+/** The user's answer has reached a task, so it waits on them no more. Its question goes at once, before the next read knows. */
+export function taskAnswered(id: string): void {
+  if (latest !== null) tell(latest.map(task => task.id === id && task.status === 'WAITING' ? { ...task, status: 'RUNNING' } : task));
+  refreshRunningTasks();
 }
 
 /**
@@ -72,10 +80,7 @@ function startReading(): () => void {
       const ids = pins.flatMap(({ target }) => target.kind === 'task' ? [target.taskId] : []);
       const pulls = pins.flatMap(({ target }) => target.kind === 'pull' ? [pullKey(target.repo, target.number)] : []);
       const found = await window.bridge.listRunningTasks(ids, pulls);
-      if (active) {
-        latest = found;
-        listeners.forEach(listener => listener(found));
-      }
+      if (active) tell(found);
     }
     catch { /* Keep the last snapshot through a failed read; completion deadlines still expire. */ }
     finally { pending = false; }

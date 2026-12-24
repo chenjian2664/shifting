@@ -42,8 +42,15 @@ function useSmallCards(): Shared {
   return shared;
 }
 
-/** A notice's own action, until it no longer says where the notice stands. */
-const heldFor = (holds: readonly Held[], { id, occurredAt }: AppNotice): Held | undefined => holds.find(each => each.key === id && !holdOver(each, occurredAt));
+/** The action taken on a notice, on its own card or on one that stands for it, until it no longer says where the notice stands. */
+const heldFor = (holds: readonly Held[], { id, occurredAt }: AppNotice): Held | undefined =>
+  holds.find(each => (each.key === id || each.covers?.includes(id) === true) && !holdOver(each, occurredAt));
+
+/** For what else shows that a notice waits: the action taken on it, and the notice the details beside My work show. */
+export function useActions(): { heldFor: (notice: AppNotice | null) => Held | undefined; beside: string | null } {
+  const { holds, beside } = useSmallCards();
+  return { heldFor: notice => notice === null ? undefined : heldFor(holds, notice), beside };
+}
 
 /** A notice's own action off Home, and the scope its card's buttons act in: what the user clicks waits five seconds with Undo, as on Home. */
 export function useNoticeHold(notice: AppNotice): { held: Held | undefined; scope: HoldScope } {
