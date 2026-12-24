@@ -711,7 +711,9 @@ export function useRemoteServer() {
   useEffect(() => { if (signsIn !== null) remember(signsIn); }, [signsIn]);
   const service = signsIn ?? signInServer;
   // Whoever signs in has chat at once, as their account comes with it, unless GitHub has to say who they are first.
-  const arrived = arriving && status?.state === 'connected';
+  // The server says whose account it is, which decides this, only after it let this Mac in.
+  const letIn = arriving && status?.state === 'connected';
+  const arrived = letIn && status.account !== undefined;
   useEffect(() => {
     if (!arrived) return;
     const chats = signsIn !== null && status.hasChat !== false && status.account?.connectsGitHub !== true && status.chat !== true;
@@ -733,7 +735,7 @@ export function useRemoteServer() {
     : `${client ? 'This computer' : 'This Mac'} is on ${on.host === service ? serverName(on.host, ours) : addressText(on)} already. To ${
       link === null ? 'join with the invite' : `sign in to ${serverName(link, ours)}`}, ${on.host === service ? 'sign out' : 'remove it'} first.`);
   // Takes a moment, as opposed to a server that can't be reached.
-  const connecting = arrived || status?.state === 'connecting' && status.nextTryAt === undefined && !retrying;
+  const connecting = letIn || status?.state === 'connecting' && status.nextTryAt === undefined && !retrying;
   return { status, now, name, busy, retrying, connecting, act, error, invite: on === null ? invite : null, usedInvite, signInServer: service };
 }
 

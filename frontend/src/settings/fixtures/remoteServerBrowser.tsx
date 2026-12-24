@@ -37,6 +37,8 @@ type Helper = {
 let root: Root | null = null;
 let status: RemoteServerStatus | null;
 let calls: string[];
+/** How often the page asked where this Mac stands. */
+let reads = 0;
 /** Invite links clicked in other apps, as the main process keeps them, and the page's ear for a new one. */
 let invites: string[] = [];
 let inviteHeard: (() => void) | null = null;
@@ -77,7 +79,7 @@ async function show(helper: Partial<Helper> = {}, macName: string | null = 'Stud
     readCompanion: async () => ({ macName }) as Awaited<ReturnType<Bridge['readCompanion']>>,
     computerName: async () => 'Travel Mac',
     openInAppBrowser: async url => { calls.push(`open ${url}`); },
-    getRemoteServer: answer,
+    getRemoteServer: async () => { reads++; return answer(); },
     setRemoteServer: async join => { calls.push(join === null ? 'leave' : `join ${JSON.stringify(join)}`); status = join === null ? null : helper.join?.(join) ?? null; return answer(); },
     retryRemoteServer: async () => { calls.push('retry'); return answer(); },
     checkRemoteCode: async code => {
@@ -246,7 +248,7 @@ export async function run() {
       const account: RemoteAccount = { email: 'sam@example.com', admin: false, mostDevices: 10, github: GITHUB[2], waiting: [], devices: [] };
       const check = () => ({ email: account.email, admin: false, expiresAt: Date.now() + 300_000 });
       const join = (made: RemoteServerJoin): RemoteServerStatus => ({ ...server, ...made, email: '', joining: 'code', state: 'connecting' });
-      const connect = async (mine: RemoteAccount, more: Partial<RemoteServerStatus> = {}, service: string | null = server.host) => {
+      const connect = async (mine: RemoteAccount, more: Partial<RemoteServerStatus> = {}, service: string | null = server.host, early = false) => {
         await mount(null, { check, join }, 'Studio Mac', service);
         clicked(`shifting://join?server=${server.host}&invite=${SIGNED_IN}`);
         const yes = service === null ? 'Join' : 'Connect';
@@ -254,11 +256,18 @@ export async function run() {
         button(yes).click();
         await until(() => text().includes('Connecting…'), 'It connects');
         assert(!calls.some(call => call.startsWith('chat')), 'Not before the server lets this Mac in');
-        status = connected(mine, { hasChat: true, ...more });
-        await until(() => !text().includes('Connecting…'), 'Connected');
+        const letIn = connected(mine, { hasChat: true, ...more });
+        if (early) {
+          status = { ...letIn, account: undefined };
+          const before = reads;
+          await until(() => reads > before + 1, 'It looks before the server says whose account it is');
+        }
+        status = letIn;
+        await until(() => !text().includes('Connecting…') && (!early || text().includes('sam-example')), 'Connected');
         await settle(); await settle();
         return calls.filter(call => call.startsWith('chat')).join();
       };
+      assert(await connect(account, {}, server.host, true) === 'chat on', 'Chat is on however late the server says whose account it is');
       assert(await connect(account) === 'chat on', 'Chat is on by itself');
       assert(text().includes('Shifting Cloud On · sam-example · sam@example.com Sign out'), `And it says whose account it is: ${text()}`);
       assert(await connect(account, { chat: true }) === '', 'It was on already');
