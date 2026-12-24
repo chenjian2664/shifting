@@ -974,7 +974,7 @@ function AppContent() {
   useEffect(() => {
     if (!ready) return;
     const open = () => navigateTo(settingsRoute('remote-server'), 'push');
-    void window.bridge.remoteInviteWaiting?.().then(waiting => { if (waiting !== null) open(); }).catch(() => undefined);
+    void window.bridge.remoteInviteWaiting?.().then(waiting => { if (waiting) open(); }).catch(() => undefined);
     return window.bridge.onRemoteInvite?.(open);
   }, [navigateTo, ready]);
 
