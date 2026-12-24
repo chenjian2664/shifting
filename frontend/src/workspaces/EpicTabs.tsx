@@ -19,9 +19,9 @@ import { EpicGlyph } from './EpicDrawer';
 import { epicWork } from './epics';
 import '../css/epic-view.css';
 
-/** The Work tab's done/total, as the drawer card counts it; null before the Epic has work. */
-export function workProgress(work: WorkItemDto[], epicId: string): string | null {
-  const summary = summarize({ items: epicWork(work, epicId) });
+/** The Work tab's done/total, as the drawer card counts it; null before the Epic has work, or that is known. */
+export function workProgress(work: WorkItemDto[] | null, epicId: string): string | null {
+  const summary = summarize({ items: epicWork(work ?? [], epicId) });
   return summary.total === 0 ? null : `${summary.finished}/${summary.total}`;
 }
 

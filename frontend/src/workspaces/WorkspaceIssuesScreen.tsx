@@ -484,7 +484,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
         : link !== null && <Button variant="outline" size="sm" type="button" onClick={showTask}>
           {taskRow?.status === 'running' ? <i className="task-buttons__mark is-running issue-task-mark" aria-hidden="true" /> : <CodeXml aria-hidden="true" />}{taskRow?.status === 'running' ? 'Working' : 'Open task'}</Button>}
       details={workShown ? undefined : details}
-      views={epic !== null && <div className="pull-detail__views"><EpicTabs source="Overview" progress={workProgress(work, epicIdentity(epic))} work={workShown}
+      views={epic !== null && <div className="pull-detail__views"><EpicTabs source="Overview" progress={workProgress(work.value, epicIdentity(epic))} work={workShown}
         onWork={shown => setWorkFor(shown ? issue.number : null)} /></div>}
       actions={<>
         {beside && !workShown && <DetailsButton shown={details.shown} onToggle={details.onToggle} />}

@@ -22,7 +22,7 @@ import type { Bridge, ItemStartChoice } from '../types';
 import { workspaceRoute } from './model';
 import { createListeners } from '../listeners';
 import { errorMessage } from '../errorMessage';
-import { useInOrder } from '../settings/saves';
+import { useInOrder, useKept, type Known } from '../settings/saves';
 
 export type EpicBridge = Pick<Bridge, 'joinEpic' | 'assignWorkItemEpic' | 'orderEpicWork' | 'removeFromEpic'>;
 export type EpicRecordBridge = Pick<Bridge, 'getEpic' | 'refreshEpicChildren' | 'syncEpicChildren' | 'dismissEpicChildren' | 'concludeEpic' | 'listConcludedEpics'
@@ -131,6 +131,9 @@ export function useEpicOrder(work: WorkItemDto[], save: (ids: string[]) => Promi
  */
 export function useEpicRecord(workspaceId: string, epicId: string, connectionId: string | null, bridge: () => EpicRecordBridge = windowRecordBridge): {
   record: EpicRecordDto | null;
+  /** Why it could not be read; it counts only until it was. */
+  unread: string | null;
+  read: () => Promise<void>;
   sync: () => Promise<void>;
   dismiss: () => Promise<void>;
   conclude: (outcome: string) => Promise<void>;
@@ -139,13 +142,21 @@ export function useEpicRecord(workspaceId: string, epicId: string, connectionId:
   dismissProposals: (ids: string[]) => Promise<void>;
 } {
   const [record, setRecord] = useState<EpicRecordDto | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const again = useRef(async () => {});
   useEffect(() => {
     let active = true;
     let refreshed = false;
-    // A bridge without these reads leaves the strip out instead of breaking the view.
-    void Promise.resolve().then(() => bridge().getEpic(workspaceId, epicId)).then((read) => { if (active && !refreshed) setRecord(read); }, () => {});
-    void Promise.resolve().then(() => bridge().refreshEpicChildren(workspaceId, epicId, connectionId))
-      .then((read) => { refreshed = true; if (active) setRecord(read); }, () => {});
+    const read = again.current = async (): Promise<void> => {
+      void Promise.resolve().then(() => bridge().refreshEpicChildren(workspaceId, epicId, connectionId))
+        .then((fresh) => { refreshed = true; if (active) setRecord(fresh); }, () => {});
+      try {
+        const kept = await bridge().getEpic(workspaceId, epicId);
+        if (active && !refreshed) setRecord(kept);
+      }
+      catch (failure) { if (active) setUnread(errorMessage(failure)); }
+    };
+    void read();
     return () => { active = false; };
   }, [bridge, connectionId, epicId, workspaceId]);
   const sync = useCallback(async () => {
@@ -178,7 +189,7 @@ export function useEpicRecord(workspaceId: string, epicId: string, connectionId:
     finally { changed(workspaceId); }
   };
   const dismissProposals = (ids: string[]): Promise<void> => settle(ids, (id) => bridge().dismissEpicProposal(workspaceId, epicId, id));
-  return { record, sync, dismiss, conclude, propose, acceptProposals, dismissProposals };
+  return { record, unread, read: () => again.current(), sync, dismiss, conclude, propose, acceptProposals, dismissProposals };
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -211,21 +222,19 @@ type WorkBridge = Pick<Bridge, 'listWorkItems' | 'createWorkItem' | 'decideWorkI
 const windowWorkBridge = (): WorkBridge => window.bridge;
 // As often as Goals read their work, so an Epic's issue shows the same work wherever it is open.
 const WORK_POLL_MS = 15_000;
-const NO_WORK: WorkItemDto[] = [];
 
 /** The workspace's work items for an Epic's issue or ticket, read again whenever a view changes them; null reads nothing. */
-export function useWorkItems(workspaceId: string | null, bridge: () => WorkBridge = windowWorkBridge): WorkItemDto[] {
-  const [items, setItems] = useState<{ workspaceId: string; items: WorkItemDto[] } | null>(null);
+export function useWorkItems(workspaceId: string | null, bridge: () => WorkBridge = windowWorkBridge): Known<WorkItemDto[]> {
+  // Kept with its workspace, since one page may go from an Epic to one of another workspace. The poll makes the first read too, once the window shows.
+  const { value, error, read } = useKept(async () => ({ workspaceId, items: workspaceId === null ? [] : await bridge().listWorkItems(workspaceId) }), false);
   useEffect(() => {
     if (workspaceId === null) return;
-    let active = true;
-    const read = () => Promise.resolve().then(() => bridge().listWorkItems(workspaceId)).then((found) => { if (active) setItems({ workspaceId, items: found }); }, () => {});
     const onChange = (event: Event): void => { if ((event as CustomEvent<string>).detail === workspaceId) void read(); };
     window.addEventListener(GOALS_CHANGED, onChange);
     const stop = pollVisible(read, WORK_POLL_MS);
-    return () => { active = false; window.removeEventListener(GOALS_CHANGED, onChange); stop(); };
-  }, [bridge, workspaceId]);
-  return items === null || items.workspaceId !== workspaceId ? NO_WORK : items.items;
+    return () => { window.removeEventListener(GOALS_CHANGED, onChange); stop(); };
+  }, [read, workspaceId]);
+  return { value: value?.workspaceId === workspaceId ? value.items : null, error, read };
 }
 
 /** The Work tab's changes to the workspace's work, each announced so every view of the work reads it again. */

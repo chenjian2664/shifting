@@ -283,7 +283,7 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
     {error && <div className="pull-detail__error" role="alert">{error}</div>}
     {work.isEpic && workShown && !publishing
       ? <div className="pull-detail__body">
-        <EpicWork epic={work} workspaceId={workspace.id} repository={repository} work={all} onShowSource={() => setWorkShown(false)} />
+        <EpicWork epic={work} workspaceId={workspace.id} repository={repository} work={{ value: all, error: null, read: onChanged }} onShowSource={() => setWorkShown(false)} />
       </div>
       : <div className="pull-detail__body">
       <div className="pr-overview work-items__overview">

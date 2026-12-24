@@ -14,7 +14,7 @@
 
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import EpicView from '../EpicView';
+import EpicView, { EpicWork } from '../EpicView';
 import { useUnmarkEpic } from '../useUnmarkEpic';
 import { GOALS_CHANGED } from '../../workitems/changes';
 import type { CreateWorkItem, EpicChildDto, EpicRecordDto, WorkItemDecision, WorkItemDto, GoalItemDto } from '../../workitems/contracts';
@@ -550,6 +550,44 @@ export async function answers(): Promise<boolean> {
     refuse = false;
     button('Unmark').click(); await settle();
     assert(document.querySelector('dialog') === null, 'The next try unmarks it');
+    return true;
+  }
+  finally { dispose(); }
+}
+
+export async function reads(): Promise<boolean> {
+  const { root, dispose } = createFixtureRoot();
+  const REFUSED = 'The helper does not answer';
+  let offline = true;
+  const answer = async <T,>(value: T): Promise<T> => { if (offline) throw new Error(REFUSED); return value; };
+  window.bridge = { getEpic: () => answer(RECORD), refreshEpicChildren: () => answer(RECORD), searchGoalCandidates: () => answer([CANDIDATE]) } as unknown as Bridge;
+  let tries = 0;
+  const show = (value: WorkItemDto[] | null, error: string | null): void => flushSync(() => root.render(<EpicWork epic={epic} workspaceId="workspace" repository="owner/repository"
+    work={{ value, error, read: async () => { tries++; } }} onShowSource={() => {}} />));
+  const failure = (): string | null | undefined => document.querySelector('.slate-state')?.textContent;
+  try {
+    show(null, null);
+    assert(element('.slate-loading').textContent === 'Loading the Epic’s work…' && document.querySelector('.item-list, .epic-view__none') === null, 'Work that was not read yet is not called missing');
+    show(null, REFUSED); await settle();
+    assert(failure() === `Couldn’t load the Epic’s work${REFUSED}Try again`, `Work that could not be read says why: ${failure()}`);
+    button('Try again').click(); await settle();
+    assert(tries === 1, 'Try again reads it again');
+
+    // The work is there, but not what the Epic keeps beside it.
+    show(WORK, null); await settle();
+    assert(rows().length === 4 && failure() === `Couldn’t load the rest of this Epic${REFUSED}Try again`, `The work shows, with what is missing: ${failure()}`);
+    offline = false;
+    button('Try again').click(); await settle();
+    assert(document.querySelector('.slate-state') === null, 'It goes once the rest is read');
+
+    offline = true;
+    button('Add existing').click();
+    await until(() => failure() !== undefined, 'A search that fails says so');
+    assert(failure() === `Couldn’t search${REFUSED}Try again` && document.querySelector('.epic-view__none') === null, `It never says that nothing matches: ${failure()}`);
+    offline = false;
+    button('Try again').click();
+    await until(() => document.querySelector('.goal-result') !== null, 'Try again finds it');
+    assert(document.querySelector('.slate-state') === null, 'The failure goes with it');
     return true;
   }
   finally { dispose(); }

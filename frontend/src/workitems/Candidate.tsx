@@ -12,27 +12,11 @@
  * limitations under the License.
  */
 
-import { useEffect, useState } from 'react';
 import { Button } from '@shifting/ui/slate';
 import { SourceIcon } from '../cards/Card';
-import type { GoalItemDto, WorkItemDto } from './contracts';
-import { addable, GOAL_SOURCES } from './model';
+import type { GoalItemDto } from './contracts';
+import { GOAL_SOURCES } from './model';
 import '../css/epic-view.css';
-
-/** Stored pull requests, issues, tickets and tasks to add, searched as the user types. */
-export function useCandidates(goal: { items: WorkItemDto[] }, search: (query: string) => Promise<GoalItemDto[]>, open: boolean): { query: string; setQuery: (query: string) => void; results: GoalItemDto[] } {
-  const [query, setQuery] = useState('');
-  const [found, setFound] = useState<GoalItemDto[]>([]);
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    const timer = window.setTimeout(() => {
-      void search(query).then((results) => { if (active) setFound(results); }, () => { if (active) setFound([]); });
-    }, 150);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [open, query, search]);
-  return { query, setQuery, results: addable(found, goal) };
-}
 
 /** Something stored that can be added: a pull request, an issue, a ticket or a task. */
 export function Candidate({ item, onAdd, sub, action = 'Add', pending, disabled }: {

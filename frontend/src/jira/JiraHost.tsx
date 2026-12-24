@@ -255,7 +255,7 @@ export function useEpic(issue: JiraIssue | null, source: ReactNode, showWork: bo
   const work = useWorkItems(epic?.workspaceId ?? null);
   return {
     available: epic !== null,
-    tabs: epic === null ? null : <EpicTabs source={source} progress={workProgress(work, epicIdentity(epic.item))} work={showWork} onWork={onWork} />,
+    tabs: epic === null ? null : <EpicTabs source={source} progress={workProgress(work.value, epicIdentity(epic.item))} work={showWork} onWork={onWork} />,
     content: epic === null ? null : <EpicWork epic={epic.item} workspaceId={epic.workspaceId} repository={null} work={work} onShowSource={() => onWork(false)} />,
   };
 }

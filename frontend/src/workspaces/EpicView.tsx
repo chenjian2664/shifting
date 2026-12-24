@@ -15,7 +15,7 @@
 import { useAgentAvailability } from '../agents/availability';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useListMotion } from '@shifting/ui/lists';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronRight, Circle, CircleCheck, CircleDotDashed, CircleSlash, ListTree, LockKeyhole, Play, Plus,
   RotateCcw, Search, Sparkle, SquareTerminal, X } from 'lucide-react';
 import { StoryButton } from '../artifacts/StoryButton';
@@ -23,8 +23,8 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { CardActions, CardAge, IconButton, ItemRow, LinkKey, LocalBadge, Pill, SourceIcon } from '../cards/Card';
 import type { EpicChildDto, EpicJoinDto, EpicProposalDto, EpicRecordDto, WorkItemDecision, WorkItemDto, GoalItemDto, GoalItemKind } from '../workitems/contracts';
 import { openGoalItem, startTicket } from '../workitems/open';
-import { Candidate, useCandidates } from '../workitems/Candidate';
-import { GOAL_SOURCES, goalRef, isOpen, itemNeedsYou, progressWidths, refKey, summarize, tasksOf, waitingOn } from '../workitems/model';
+import { Candidate } from '../workitems/Candidate';
+import { addable, GOAL_SOURCES, goalRef, isOpen, itemNeedsYou, progressWidths, refKey, summarize, tasksOf, waitingOn } from '../workitems/model';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import type { AttentionTone } from '../home/attention';
@@ -33,7 +33,9 @@ import { assignWorkItemEpic, epicIdentity, epicWork, joinEpic, orderEpic, remove
   type EpicItem } from './epics';
 import { notifyIssueDevelopmentChanged } from './issueDevelopment';
 import { zoomReference } from '../githubReference';
+import type { Known } from '../settings/saves';
 import { useAsyncAction } from '../useAsyncAction';
+import { useSearch } from '../useSearch';
 import '../css/epic-view.css';
 
 type Decision = Omit<WorkItemDecision, 'operationId' | 'expectedRevision'>;
@@ -80,12 +82,17 @@ export function EpicWork({ epic, workspaceId, repository, work, onShowSource }: 
   workspaceId: string;
   /** "owner/repo" the workspace's issue composer starts tasks in, when the host knows it. */
   repository: string | null;
-  work: WorkItemDto[];
+  /** The workspace's work items. */
+  work: Known<WorkItemDto[]>;
   onShowSource: () => void;
 }): React.JSX.Element {
   const lend = useEpicLend(workspaceId);
   const goals = useEpicGoals(workspaceId);
-  return <EpicView epic={epic} workspaceId={workspaceId} repository={repository ?? lend.repository ?? ''} work={work} needsYou={lend.needsYou} goals={goals}
+  if (work.value === null) {
+    return <section className="epic-view" aria-label={`Epic: ${epic.title}`}>{work.error === null ? <Loading className="p-0">Loading the Epic’s work…</Loading>
+      : <Failure title="Couldn’t load the Epic’s work" why={work.error} onRetry={work.read} />}</section>;
+  }
+  return <EpicView epic={epic} workspaceId={workspaceId} repository={repository ?? lend.repository ?? ''} work={work.value} needsYou={lend.needsYou} goals={goals}
     epicTitle={(epicId) => lend.epicTitles.get(epicId) ?? null}
     onOpenTask={(taskId) => zoomReference({ kind: 'task', workspaceId, taskId })}
     onStartIssue={(issue, instruction, replaces) => startEpicWork({ workspaceId, issue, instruction, replaces, send: true })}
@@ -141,14 +148,14 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
   const [concluding, setConcluding] = useState(false);
   const [outcome, setOutcome] = useState('');
   const own = source === null ? null : goalRef(source);
-  const search = goals.search;
+  const findStored = goals.search;
   // Narrowed before the results are cut to the few shown, so a kind with matches never comes back empty.
-  const find = useCallback((query: string) => search(query).then((results) => results.filter((item) => finding === 'ALL' || item.kind === finding)), [finding, search]);
-  const candidates = useCandidates({ items }, find, adding);
-  const found = candidates.results.filter((item) => (own === null || refKey(item) !== refKey(own))
+  const find = useCallback((query: string) => findStored(query).then((results) => results.filter((item) => finding === 'ALL' || item.kind === finding)), [finding, findStored]);
+  const search = useSearch(find, adding);
+  const found = addable(search.found ?? [], { items }).filter((item) => (own === null || refKey(item) !== refKey(own))
     && !local?.links.some(link => refKey(link) === refKey(item)));
   const localFound = finding !== 'ALL' && finding !== 'LOCAL' ? [] : work.filter(item => !item.isEpic && item.id !== local?.id && item.epicId !== epicId
-    && sourceOfWork(item) === undefined && `${item.title} ${item.acceptanceCriteria}`.toLowerCase().includes(candidates.query.trim().toLowerCase())).slice(0, 20);
+    && sourceOfWork(item) === undefined && `${item.title} ${item.acceptanceCriteria}`.toLowerCase().includes(search.query.trim().toLowerCase())).slice(0, 20);
   /** The other Epic whose work the candidate already is; adding it moves it here. */
   const elsewhere = (candidate: GoalItemDto): string | null => work.find((item) => item.epicId != null && item.epicId !== epicId
     && item.links.some((link) => refKey(link) === refKey(candidate)))?.epicId ?? null;
@@ -323,12 +330,13 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
           </Button>
         )}
       </div>
+      {record === null && children.unread !== null && <Failure line title="Couldn’t load the rest of this Epic" why={children.unread} onRetry={children.read} />}
       {adding && (
         <div className="goal-search epic-view__search">
           <label className="goal-search__field">
             <Search size={14} aria-hidden="true" />
             <input autoFocus aria-label="Find local work, an issue, ticket, pull request or task" placeholder="Find local work, an issue, ticket, pull request or task"
-              value={candidates.query} onChange={(event) => candidates.setQuery(event.target.value)} />
+              value={search.query} onChange={(event) => search.setQuery(event.target.value)} />
             <IconButton label="Close Add existing" title="Close" onClick={() => setAdding(false)}><X size={14} /></IconButton>
           </label>
           <div className="epic-view__kinds" data-tabs="page" data-size="sm" role="group" aria-label="Kind of work to find">
@@ -349,8 +357,9 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
               return <Candidate key={refKey(item)} item={item} sub={other === null ? item.status : `In ${epicTitle(other) ?? 'another Epic'}`} action={other === null ? 'Add' : 'Move here'}
                 {...waits(`add ${refKey(item)}`)} onAdd={() => add(`add ${refKey(item)}`, () => joinEpic(workspaceId, epicId, item))} />;
             })}
-            {found.length === 0 && localFound.length === 0 && (candidates.query.trim() !== '' || finding !== 'ALL')
-              && <div className="epic-view__none">Nothing matches. New work you type below is created as Local.</div>}
+            {search.error !== null ? <Failure line title="Couldn’t search" why={search.error} onRetry={search.again} />
+              : found.length === 0 && localFound.length === 0 && (search.searching ? <Loading className="text-xs">Searching…</Loading>
+                : (search.query.trim() !== '' || finding !== 'ALL') && <div className="epic-view__none">Nothing matches. New work you type below is created as Local.</div>)}
           </div>
         </div>
       )}

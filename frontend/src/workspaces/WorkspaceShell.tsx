@@ -24,6 +24,7 @@ import ArtifactsPage from '../artifacts/ArtifactsPage';
 import CommitsTab, { type CommitSourceSelection } from '../commits/CommitsTab';
 import CherryPickTaskScreen from '../commits/CherryPickTaskScreen';
 import { zoomReference } from '../githubReference';
+import type { WorkItemDto } from '../workitems/contracts';
 import { needsYouKeys } from '../workitems/model';
 import { visibleAttention } from '../home/attention';
 import JiraScreen from '../jira/JiraScreen';
@@ -56,6 +57,7 @@ import '../css/workspaces.css';
 type TaskPage = { kind: 'cherry-pick' | 'review' | 'task'; id: string };
 // ponytail: the open task page and the two before it stay mounted; raise it if switching among more tasks matters more than their memory.
 const KEPT_TASK_PAGES = 3;
+const NO_WORK: WorkItemDto[] = [];
 
 type Props = {
   workspace: WorkspaceDto;
@@ -125,7 +127,7 @@ function WorkspaceContent({ mcpServerId, mcpAbout, onMcpLaunchTaken, workspace, 
     setKeptTaskPages(pages => [openTaskPage, ...pages.filter(page => page.kind !== openTaskPage.kind || page.id !== openTaskPage.id)].slice(0, KEPT_TASK_PAGES));
   }
   const attention = useWorkspaceAttention(workspace.id, monitoredRepository, taskAttention);
-  const workItems = useWorkItems(workspace.id);
+  const workItems = useWorkItems(workspace.id).value ?? NO_WORK;
   const workByTask = useMemo(() => workItemsByTask(workItems), [workItems]);
   const needsYou = needsYouKeys(visibleAttention(attention.candidates, attention.handled, Date.now()));
   const epics = [...attention.candidates.filter(item => item.isEpic === true), ...workItems.filter(item => item.isEpic)];
