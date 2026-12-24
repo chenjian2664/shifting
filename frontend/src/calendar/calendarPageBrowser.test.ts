@@ -25,8 +25,8 @@ testBrowserScenarios([
     fixture: { prefix: 'shifting-calendar-reads-', entry: 'src/calendar/fixtures/calendarReadsBrowser.tsx', global: 'CalendarReadsTests', styles: true, width: 1280, height: 820 },
   },
   {
-    name: 'opens and closes its cards under the user’s own hands in Chromium',
-    expected: 3, timeout: 30_000,
+    name: 'opens and closes its cards and forms under the user’s own hands in Chromium',
+    expected: 5, timeout: 40_000,
     fixture: {
       prefix: 'shifting-calendar-cards-', entry: 'src/calendar/fixtures/calendarCardsBrowser.tsx', global: 'CalendarCardsTests', styles: true, width: 1280, height: 820,
       preload: `const { contextBridge, ipcRenderer } = require('electron');

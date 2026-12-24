@@ -20,6 +20,7 @@ export type { GoogleHost, GoogleSubject } from './renderer/host';
 export { GoogleHostProvider } from './renderer/host';
 export { useEventLayer } from './renderer/EventLayer';
 export { useGridCard } from './renderer/useGridCard';
+export { onePress, useLeave } from './renderer/useLeave';
 export { default as GoogleMark } from './renderer/GoogleMark';
 export { googleWorking, useGoogle } from './renderer/useGoogle';
 

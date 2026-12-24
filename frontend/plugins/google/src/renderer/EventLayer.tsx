@@ -14,13 +14,14 @@
 
 import { Button, Loading, Spinner, Textarea } from '@shifting/ui/slate';
 import { AlignLeft, Check, CircleHelp, Clock, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
-import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, useRef, type FormEvent, type KeyboardEvent } from 'react';
 import type { GoogleAccount, GoogleCalendar, GoogleEvent, GoogleEventDetail, GoogleEventDraft, GoogleReply } from '../contracts';
 import { clockOf, instant, isoDay, shiftDay, when } from './calendarFormat';
 import { useGoogleHost } from './host';
 import { People } from './MailComposer';
 import PersonMark from './PersonMark';
 import { useGridCard } from './useGridCard';
+import { onePress, useLeave } from './useLeave';
 
 /** An event on a calendar grid: the account it was read with, and its calendar's colour and name. */
 export type EventItem = { profile: string; event: GoogleEvent; color: string; calendar: string };
@@ -217,6 +218,17 @@ function EventPopover({ open, covered, onClose, onReview, onReply, onDelete, onE
   </div>;
 }
 
+/** Tab goes round in a dialog over one page, which the browser sees to by itself only in one over the whole window. */
+function goRound(event: KeyboardEvent<HTMLElement>) {
+  const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea')].filter(each => !each.matches(':disabled') && each.checkVisibility());
+  const [first, last, at] = [stops.at(0), stops.at(-1), document.activeElement];
+  // A press between the fields leaves the keyboard on the dialog itself, which stands before its first stop.
+  if (event.shiftKey ? at !== first && at !== event.currentTarget : at !== last) return;
+  event.preventDefault();
+  (event.shiftKey ? last : first)?.focus();
+}
+
+/** It covers its own page only, which that page keeps out of reach meanwhile; what is beside the page can still be used. */
 function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }: {
   dialog: Dialog; accounts: GoogleAccount[]; calendars: Record<string, GoogleCalendar[]>;
   onChange: (dialog: Dialog) => void; onSave: () => void; onClose: () => void;
@@ -233,12 +245,33 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
   const title = dialog.review ? (editing ? 'Review the change' : 'Review the new event') : editing ? 'Edit event' : 'New event';
   const { start, end } = draftOf(form);
   const preview: GoogleEvent = { id: '', calendarId: form.calendarId, title: form.title, allDay: form.allDay, myReply: null, mine: true, start, end };
-  return <div data-soft="dialog" className="gw-scrim">
-    <form className="gw-dialog" aria-label={title} onSubmit={submit => { submit.preventDefault(); if (dialog.review) onSave(); else if (valid) onChange({ ...dialog, review: true }); }}>
+  const written = JSON.stringify(form);
+  const [before] = useState(() => ({ written, focus: document.activeElement }));
+  // Each step takes the keyboard where it begins: the title, or the way back to it.
+  const first = useRef<HTMLElement>(null);
+  const begins = (element: HTMLElement | null) => { first.current = element; };
+  useEffect(() => { first.current?.focus(); }, [dialog.review]);
+  useEffect(() => () => { if (before.focus instanceof HTMLElement) before.focus.focus(); }, [before]);
+  const { leave, question } = useLeave({ ask: editing ? 'Discard your changes?' : 'Discard this event?', first, onClose,
+    unsaved: written !== before.written && [form.title, form.description, ...form.guests].some(text => text.trim() !== '') });
+  const edit = () => onChange({ ...dialog, review: false, error: null });
+  const keys = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Tab') goRound(event);
+    // The month open in it hears the key after the form, and closes alone.
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.currentTarget.querySelector('[data-soft]:not([data-leaving])') !== null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (dialog.saving) return;
+    if (dialog.review && !question) edit(); else leave();
+  };
+  const submit = (event: FormEvent) => { event.preventDefault(); if (dialog.review) onSave(); else if (valid) onChange({ ...dialog, review: true }); };
+  // A press on the scrim does nothing, so the keyboard stays where it is.
+  return <div className="gw-scrim" data-soft="dialog" onMouseDown={press => { if (press.target === press.currentTarget) press.preventDefault(); }}>
+    <dialog open className="gw-dialog" aria-label={title} tabIndex={-1} onKeyDown={keys}><form onSubmit={submit}>
       <div className="gw-dialog-head"><h3>{title}</h3>
-        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Close" onClick={onClose}><X aria-hidden="true" /></Button></div>
+        <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Close" disabled={dialog.saving} onClick={leave}><X aria-hidden="true" /></Button></div>
       {!dialog.review ? <div className="gw-dialog-body">
-        <label className="gw-label"><span>Title</span><input className="gw-input" aria-label="Title" value={form.title} autoFocus onChange={change => set({ title: change.target.value })} /></label>
+        <label className="gw-label"><span>Title</span><input ref={begins} className="gw-input" aria-label="Title" value={form.title} autoFocus onChange={change => set({ title: change.target.value })} /></label>
         <div className="gw-when">
           <div className="gw-label gw-grow"><label htmlFor="gw-event-day">Date</label><DayField id="gw-event-day" value={form.day} onChange={day => set({ day })} /></div>
           {!form.allDay && <>
@@ -273,16 +306,16 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
         {dialog.error && <div className="gw-line gw-top" role="alert"><span className="gw-tile is-bad"><XCircle aria-hidden="true" /></span>
           <span className="gw-stack-2"><span>Not saved.</span><span className="gw-sub gw-wrap">{dialog.error}</span></span></div>}
       </div>}
-      <div className="gw-dialog-foot">
-        {dialog.review ? <>
-          <Button variant="outline" size="sm" type="button" disabled={dialog.saving} onClick={() => onChange({ ...dialog, review: false, error: null })}>Edit</Button>
+      <div className="gw-dialog-foot" onClickCapture={onePress}>
+        {question || (dialog.review ? <>
+          <Button ref={begins} variant="outline" size="sm" type="button" disabled={dialog.saving} onClick={edit}>Edit</Button>
           <Button size="sm" type="submit" disabled={dialog.saving}>{dialog.saving && <Spinner />}
             {editing ? 'Save' : form.guests.length ? 'Save and invite' : 'Save'}</Button>
         </> : <>
-          <Button variant="ghost" size="sm" type="button" className="gw-quiet" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" size="sm" type="button" className="gw-quiet" onClick={leave}>Cancel</Button>
           <Button size="sm" type="submit" disabled={!valid}>Review</Button>
-        </>}
+        </>)}
       </div>
-    </form>
+    </form></dialog>
   </div>;
 }

@@ -12,14 +12,16 @@
  * limitations under the License.
  */
 
+import { onePress, useLeave } from '@shifting/google/renderer';
 import { Button } from '@shifting/ui/slate';
 import { AlarmClock, Bell, Check, Link2, Monitor, Repeat, Smartphone, Trash2, X } from 'lucide-react';
-import { useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { useContext, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { errorMessage } from '../errorMessage';
 import { ringsAt } from '../notices/contracts';
 import { isoDay } from '../recent/model';
-import { useModalDialog } from '../useModalDialog';
 import type { ReminderDraft, ReminderDto, ReminderRepeat } from '../types';
+import { useModalDialog } from '../useModalDialog';
+import { LayerCovered } from '../Zoom';
 import { HOUR, clock24, hoursOf } from './day';
 import { DayField, TimeField } from './DayTimeFields';
 import { GridCard } from './GridCard';
@@ -125,7 +127,12 @@ export function ReminderForm({ reminder, day, now, onClose, onSaved }: {
   const [phone, setPhone] = useState(reminder?.notifyPhone ?? true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const dialog = useModalDialog();
+  const first = useRef<HTMLInputElement>(null);
+  const dialog = useModalDialog(first, !useContext(LayerCovered));
+  const written = JSON.stringify([title.trim(), note.trim(), link, date, time, alarm, repeat, mac, phone]);
+  const [before] = useState(written);
+  const { leave, question } = useLeave({ ask: reminder === null ? 'Discard this reminder?' : 'Discard your changes?', first, onClose,
+    unsaved: written !== before && (title.trim() !== '' || note.trim() !== '') });
   const at = new Date(`${date}T${time}`);
   const ready = title.trim() !== '' && !Number.isNaN(at.getTime());
   const save = (event: FormEvent) => {
@@ -137,17 +144,16 @@ export function ReminderForm({ reminder, day, now, onClose, onSaved }: {
     window.bridge.saveReminder(draft, reminder?.id).then(() => { onSaved(); onClose(); }, (failure: unknown) => { setError(errorMessage(failure)); setSaving(false); });
   };
   return (
-    <dialog ref={dialog} data-soft="dialog" className="cal-dialog" aria-labelledby="cal-rem-heading" onCancel={event => { event.preventDefault(); onClose(); }}
-      onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <dialog ref={dialog} data-soft="dialog" className="cal-dialog" aria-labelledby="cal-rem-heading" onCancel={event => { event.preventDefault(); if (!saving) leave(); }}>
       <form onSubmit={save}>
         <div className="cal-dialog__head">
           <AlarmClock size={16} className="cal-ink is-yellow" aria-hidden="true" />
           <h2 id="cal-rem-heading">{reminder === null ? 'New reminder' : 'Edit reminder'}</h2>
-          <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" onClick={onClose}><X size={14} aria-hidden="true" /></button>
+          <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" onClick={leave}><X size={14} aria-hidden="true" /></button>
         </div>
         <label className="cal-field">
           <span className="cal-field__label">What</span>
-          <input className="cal-input" value={title} maxLength={300} onChange={event => setTitle(event.target.value)} />
+          <input ref={first} className="cal-input" value={title} maxLength={300} onChange={event => setTitle(event.target.value)} />
         </label>
         <label className="cal-field">
           <span className="cal-field__label">Note</span>
@@ -180,9 +186,11 @@ export function ReminderForm({ reminder, day, now, onClose, onSaved }: {
           <Toggle icon={<Smartphone size={16} aria-hidden="true" />} name="iPhone" on={phone} onChange={setPhone} />
         </div>
         {error !== null && <p className="cal-note" role="alert">{error}</p>}
-        <div className="cal-dialog__actions">
-          <Button variant="ghost" size="sm" type="button" onClick={onClose}>Cancel</Button>
-          <Button size="sm" type="submit" disabled={!ready || saving}><Bell size={14} aria-hidden="true" />{saving ? 'Saving…' : 'Save reminder'}</Button>
+        <div className="cal-dialog__actions" onClickCapture={onePress}>
+          {question || <>
+            <Button variant="ghost" size="sm" type="button" disabled={saving} onClick={leave}>Cancel</Button>
+            <Button size="sm" type="submit" disabled={!ready || saving}><Bell size={14} aria-hidden="true" />{saving ? 'Saving…' : 'Save reminder'}</Button>
+          </>}
         </div>
       </form>
     </dialog>

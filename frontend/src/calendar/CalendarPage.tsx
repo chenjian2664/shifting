@@ -393,9 +393,11 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
         error={askError ?? (talking ? assistant.error : null)} inputRef={composer} onDraft={setDraft} onSend={askAssistant} />}
     </div>,
   };
+  // The event's form covers this page alone, so the page itself keeps what is under it out of reach.
+  const under = layer.dialog !== null;
   return (
     <div className="cal-page">
-      <header className="cal-top">
+      <header className="cal-top" inert={under}>
         <h1>Calendar</h1>
         {/* The kit's buttons set their display as !important, so a narrow page hides these through their box. */}
         <span className="cal-wide"><StarButton card={{ target: { kind: 'page', page: 'calendar' }, title: 'Calendar', meta: `${VIEWS.find(each => each.view === view)?.label ?? 'Day'} view` }} /></span>
@@ -432,7 +434,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
       </header>
       {(storyError ?? reportError) !== null && <div className="cal-note" role="alert">{storyError ?? reportError}</div>}
       {failure !== null && <Failure line title={`Couldn’t ${sources.sources === null || reads.some(each => each.value === undefined) ? 'load' : 'refresh'} the calendar`} why={failure} onRetry={refresh} />}
-      <div className="cal-body" data-late={late.unread} id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${view}`}>
+      <div className="cal-body" inert={under} data-late={late.unread} id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${view}`}>
         <Sources cursor={cursor} today={today} days={data.known ? data.days : null} sources={sources.sources} onShow={sources.show} onPick={pickDay}
           onMonth={steps => move({ cursor: stepCursor('month', cursor, steps) })} />
         {view === 'day' ? (

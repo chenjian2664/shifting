@@ -13,7 +13,7 @@
  */
 import { composerReads } from '../../fixtures/composerReads';
 import { flushSync } from 'react-dom';
-import { arrived, assert, button, changeInput, closeMenu, element, press, runScenarios, settle, until } from '../../fixtures/harness';
+import { arrived, assert, button, changeInput, closeMenu, element, press, runScenarios, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
 import { runningReviewFixture } from '../../pulls/agent-review/fixtures/review';
@@ -487,16 +487,6 @@ async function writesAndAnswersAReminder(): Promise<void> {
     button('Edit', host).click();
     await until(() => host.querySelector('.cal-dialog h2')?.textContent === 'Edit reminder' && field('What')?.value === 'Reply on retry backoff',
       'Edit opens the form with the reminder’s values');
-    const pressOn = (at: Element | null) => at?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    pressOn(host.querySelector('.cal-dialog > form'));
-    await settle();
-    assert(host.querySelector('.cal-dialog') !== null, 'A press between its fields leaves the form open');
-    pressOn(host.querySelector('.cal-dialog'));
-    await until(() => host.querySelector('.cal-dialog') === null, 'A press beside the form closes it');
-    pill()?.click();
-    await until(() => host.querySelector('.cal-rempop') !== null, 'The card opens again');
-    button('Edit', host).click();
-    await until(() => field('What')?.value === 'Reply on retry backoff', 'The form opens again');
     changeInput(field('What') as HTMLInputElement, 'Reply to Dana on retry backoff');
     button('Save reminder', host).click();
     await until(() => saved.length === 2 && host.querySelector('.cal-dialog') === null, 'Edit saves');

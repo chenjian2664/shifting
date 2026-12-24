@@ -14,7 +14,7 @@
 import type { GoogleEventDetail } from '@shifting/google/contracts';
 import { flushSync } from 'react-dom';
 import { composerReads } from '../../fixtures/composerReads';
-import { assert, button, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { isoDay } from '../../recent/model';
 import type { AgendaDto, AgendaItemDto, Bridge, CalendarMeetingDto, ReminderDto } from '../../types';
@@ -59,16 +59,20 @@ async function open() {
     readGoogleEvent: async (_profile, _calendar, id) => { await answer; return detail(id); },
     answerGoogleInvite: (_profile, _calendar, id, reply) => send(`answer ${id} ${reply}`),
     deleteReminder: id => send(`delete ${id}`),
+    saveReminder: async draft => { await send(`save ${draft.title}`); return { ...REMINDER, ...draft }; },
   } as Partial<Bridge> as Bridge;
   const { host, root, dispose } = createFixtureRoot();
-  host.style.height = '760px';
-  /** The page, with the Assistant drawn above it or not. */
-  const draw = (covered: boolean) => flushSync(() => root.render(<LayerCovered.Provider value={covered}><CalendarPage /></LayerCovered.Provider>));
+  host.style.cssText = 'display: grid; height: 760px; grid-template-columns: 80px minmax(0, 1fr)';
+  /** The page beside something of the rest of the app, which may draw the Assistant above it. */
+  const draw = (covered: boolean) => flushSync(() => root.render(<><button type="button">Beside</button><LayerCovered.Provider value={covered}><CalendarPage /></LayerCovered.Provider></>));
   draw(false);
   const on = (title: string) => [...host.querySelectorAll<HTMLElement>('.cal-day__plane button')].find(each => each.textContent?.includes(title)) as HTMLElement;
   await until(() => ['Planning', 'Retro', PICK.title, REMINDER.title].every(title => on(title) !== undefined), 'The day shows its events, its pick and its reminder');
   return {
     host, calls, on, cover: draw,
+    /** The form over the page. */
+    form: () => host.querySelector<HTMLDialogElement>('dialog[open]'),
+    said: () => host.querySelector('dialog[open] [role="alert"]')?.textContent ?? null,
     card: () => host.querySelector<HTMLElement>('.cal-day > [role="dialog"]'),
     named: () => host.querySelector('.cal-day > [role="dialog"]')?.getAttribute('aria-label') ?? null,
     scroller: element('.cal-day__scroll', host),
@@ -203,6 +207,119 @@ async function holdsAQuestion(): Promise<void> {
   finally { page.dispose(); }
 }
 
+const field = (form: HTMLElement | null, label: string) => element<HTMLInputElement>(`[aria-label="${label}"]`, form ?? document);
+const focused = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent;
+
+async function keepsTheWordsOfAReminder(): Promise<void> {
+  const page = await open();
+  const [title, note] = ['.cal-dialog input', '.cal-dialog textarea'].map(part => () => element<HTMLInputElement>(part, page.host));
+  try {
+    await page.press(button('Reminder', page.host));
+    assert(page.form()?.matches(':modal') === true && document.activeElement === title(), 'New reminder opens over the window with the caret in its first field');
+    for (let presses = 0; presses < 24; presses++) {
+      await page.key('Tab', presses > 14);
+      assert(page.form()?.contains(document.activeElement) === true || document.activeElement === document.body, `Tab stays in the form: ${document.activeElement?.outerHTML.slice(0, 80)}`);
+    }
+    await page.key('Escape');
+    await page.key('Escape');
+    assert(page.form() === null && document.activeElement === button('Reminder', page.host), 'With nothing written Escape closes it and gives the keyboard back');
+
+    await page.press(button('Reminder', page.host));
+    changeInput(title(), 'Call the bank');
+    title().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true }));
+    await settle();
+    assert(page.said() === null, 'Escape that only ends a word being composed asks nothing');
+    await page.press(note());
+    await page.key('Escape');
+    assert(page.said() === 'Discard this reminder?' && focused() === 'Keep', `With words in it, it asks first: ${page.said()}, ${focused()}`);
+    for (let presses = 0; presses < 5; presses++) await page.key('Escape');
+    assert(page.said() === null && title().value === 'Call the bank' && document.activeElement === note(), 'However often Escape is pressed, the words stay, and the caret where it was');
+    await hands.press(20, 400);
+    await settle();
+    assert(page.form() !== null && page.said() === null && title().value === 'Call the bank', 'A press beside the form does nothing');
+    await page.key('Escape');
+    await page.press(button('Keep', page.host), 2);
+    assert(page.form() !== null && page.said() === null && page.calls.length === 0, `A double press on Keep does not reach Save under it: ${page.calls.join()}`);
+    await page.press(element('#cal-rem-time', page.host));
+    await until(() => page.host.querySelector('#cal-rem-time-list') !== null, 'The time field lists its times');
+    await page.key('Escape');
+    assert(page.host.querySelector('#cal-rem-time-list') === null && page.form() !== null && page.said() === null, 'Escape closes the list alone');
+
+    page.cover(true);
+    await settle();
+    assert(document.querySelector(':modal') === null, 'The form gives way to what is drawn above its page');
+    page.cover(false);
+    await settle();
+    assert(page.form()?.matches(':modal') === true && title().value === 'Call the bank', 'and comes back with its words');
+    await page.press(button('Cancel', page.host));
+    await page.press(button('Discard', page.host));
+    assert(page.form() === null && document.activeElement === button('Reminder', page.host), 'Discard closes it and gives the keyboard back');
+    await page.press(button('Reminder', page.host));
+    assert(title().value === '', 'The next one starts empty');
+  }
+  finally { page.dispose(); }
+}
+
+async function keepsTheWordsOfAnEvent(): Promise<void> {
+  const page = await open();
+  const title = () => field(page.form(), 'Title');
+  try {
+    await page.press(button('Event', page.host));
+    assert(page.form() !== null && !page.form()?.matches(':modal') && document.activeElement === title(), 'New event opens with the caret in its title');
+    for (const [shift, stop] of [[true, 'Close'], [true, 'Cancel'], [false, 'Close'], [false, 'Title']] as const) {
+      await page.key('Tab', shift);
+      assert(focused() === stop, `Tab goes round in the form: ${focused()} for ${stop}`);
+    }
+    page.form()?.focus();
+    await page.key('Tab', true);
+    assert(focused() === 'Cancel', `also from the form itself, which a press between its fields leaves with the keyboard: ${focused()}`);
+    await page.press(button('Beside', page.host));
+    assert(focused() === 'Beside' && page.form() !== null, 'It covers its own page only, so what is beside that can be used');
+    await page.press(title());
+    changeInput(title(), 'Plan the release');
+    const scrim = element('.gw-scrim', page.host).getBoundingClientRect();
+    await hands.press(scrim.left + 10, scrim.bottom - 10);
+    await settle();
+    assert(page.said() === null && document.activeElement === title(), 'A press on the page under it does nothing');
+    const day = () => element<HTMLButtonElement>('.cal-drop__button', page.form() ?? document);
+    for (const step of ['on its button', 'among the days']) {
+      await page.press(day());
+      if (step !== 'on its button') await page.key('Tab');
+      await page.key('Escape');
+      assert(day().ariaExpanded === 'false' && document.activeElement === day() && page.said() === null, `With the keyboard ${step}, Escape closes the open month alone: ${focused()}, ${page.said()}`);
+    }
+    await page.key('Escape');
+    assert(page.said() === 'Discard this event?', 'With words in it, it asks first');
+    await page.key('Escape');
+    assert(page.said() === null && document.activeElement === title() && title().value === 'Plan the release', 'and a second Escape keeps them');
+    await page.press(button('Review', page.host));
+    assert(focused() === 'Edit', `The review takes the keyboard: ${focused()}`);
+    await page.key('Escape');
+    assert(button('Review', page.host) !== null && document.activeElement === title(), 'Escape goes back from it to the form');
+    await page.key('Escape');
+    await page.press(button('Discard', page.host));
+    assert(page.form() === null && document.activeElement === button('Event', page.host), 'Discard closes it and gives the keyboard back');
+
+    await page.press(button('Event', page.host));
+    await page.press(field(page.form(), 'Add guests'));
+    changeInput(field(page.form(), 'Add guests'), 'dana@example.com');
+    await page.key('Escape');
+    assert(page.said() === null && page.form()?.querySelector('.gw-chip')?.textContent === 'dana@example.com', 'Escape in the guests keeps the address that was being typed');
+    await page.key('Escape');
+    assert(page.said() === 'Discard this event?', 'and the next one asks');
+    await page.press(button('Discard', page.host));
+
+    await page.press(page.on('Planning'));
+    await until(() => page.host.querySelector('[aria-label="Edit event"]') !== null, 'An event of the user’s own can be edited');
+    await page.press(button('Edit event', page.host));
+    assert(title().value === 'Planning', 'Edit opens the form over the card');
+    await page.key('Escape');
+    assert(page.form() === null && page.named() === 'Planning' && focused() === 'Edit event', 'Escape closes the untouched form and leaves the card as it was');
+  }
+  finally { page.dispose(); }
+}
+
 export function run(): Promise<{ name: string; error?: string }[]> {
-  return runScenarios([['lets go of a card with Escape or a press beside it', letsGoOfACard], ['moves a card with the grid', followsTheGrid], ['holds a card that asks or sends', holdsAQuestion]]);
+  return runScenarios([['lets go of a card with Escape or a press beside it', letsGoOfACard], ['moves a card with the grid', followsTheGrid], ['holds a card that asks or sends', holdsAQuestion],
+    ['keeps the words of a reminder', keepsTheWordsOfAReminder], ['keeps the words of an event', keepsTheWordsOfAnEvent]]);
 }

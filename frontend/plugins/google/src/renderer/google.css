@@ -237,12 +237,16 @@ button.gw-dots:hover { background: var(--hover); color: var(--foreground); }
 .gw-picked { border-color: var(--foreground); background: var(--selection-fill); }
 .gw-ask { padding: 0 var(--space-2); color: var(--foreground); }
 .gw-scrim { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: var(--space-6); }
-.gw-dialog { display: flex; flex-direction: column; width: 520px; max-width: 100%; max-height: 100%; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-xl);
-  background: var(--background); box-shadow: var(--shadow-lg); }
+.gw-dialog { position: static; width: 520px; max-width: 100%; max-height: 100%; margin: 0; padding: 0; overflow-y: auto; border: 1px solid var(--border);
+  border-radius: var(--radius-xl); background: var(--background); color: inherit; box-shadow: var(--shadow-lg); }
+.gw-dialog > form { display: flex; flex-direction: column; }
+.gw-dialog:focus-visible { outline: none; }
+/* The question before a form with words in it closes, in the place of its buttons. */
+.gw-leave { margin-right: auto; }
 .gw-dialog-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-4) var(--space-1) var(--space-5); }
 .gw-dialog-head h3 { flex: 1; font-size: var(--font-size-xl); line-height: 24px; font-weight: var(--font-weight-semibold); }
 .gw-dialog-body { display: flex; flex-direction: column; gap: var(--space-3-5); padding: var(--space-3) var(--space-5) var(--space-5); }
-.gw-dialog-foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border); }
+.gw-dialog-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border); }
 .gw-label { display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; font-size: var(--font-size-sm); line-height: 16px; }
 .gw-label > span, .gw-label > label { font-size: var(--ui-font-size); line-height: 20px; font-weight: var(--font-weight-medium); }
 .gw-input { height: var(--control-height); min-width: 0; padding: 0 var(--space-2-5); border: 1px solid var(--input); border-radius: var(--control-radius);

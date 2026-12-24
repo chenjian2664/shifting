@@ -30,6 +30,8 @@ export function People({ label, people, onChange }: { label: string; people: str
   };
   const key = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); commit(); }
+    // Half an address is something written too: the form around it closes only on the next Escape, which asks.
+    else if (event.key === 'Escape' && !event.nativeEvent.isComposing && typed.trim() !== '') { event.preventDefault(); event.stopPropagation(); commit(); }
     else if (event.key === 'Backspace' && typed === '' && people.length) onChange(people.slice(0, -1));
   };
   return <div className="gw-field">
