@@ -30,6 +30,11 @@
 html {
   scroll-behavior: smooth;
 }
+/* The hero's glow reaches past the page's edge. */
+html,
+body {
+  overflow-x: clip;
+}
 body {
   margin: 0;
   background: var(--paper);
@@ -260,6 +265,116 @@ p {
 .plan {
   max-width: 460px;
 }
+/* The way of a message: three places with the two ways between them. On a phone they stack. */
+.flow {
+  --way: 128px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--way) minmax(0, 1fr) var(--way) minmax(0, 1fr);
+}
+.flow-title {
+  margin: 64px 0 24px;
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+}
+.flow .ours {
+  border-color: var(--accent);
+}
+.flow ul {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.flow li {
+  display: flex;
+  gap: 12px;
+}
+.flow li .step {
+  line-height: 1.25rem;
+}
+.flow b {
+  font-weight: 500;
+}
+.ways {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 32px;
+  padding: 0 12px;
+}
+.way {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--accent-text);
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.way svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.way:not(.back)::after,
+.way:is(.back, .both)::before,
+.around::before,
+.around::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: solid var(--accent-text);
+  border-width: 1px 1px 0 0;
+}
+.way::after {
+  right: 0;
+  bottom: -4.5px;
+  rotate: 45deg;
+}
+.way::before {
+  left: 0;
+  bottom: -4.5px;
+  rotate: -135deg;
+}
+/* The way past us runs from the middle of the first place to the middle of the last. */
+.around {
+  position: relative;
+  grid-column: 1 / -1;
+  margin: 0 calc((100% - 2 * var(--way)) / 6);
+  padding: 32px 24px 16px;
+  border: 1px dashed oklch(1 0 0 / 24%);
+  border-top: 0;
+  border-radius: 0 0 14px 14px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+.around b {
+  color: var(--ink);
+}
+.around::before,
+.around::after {
+  top: 4px;
+  left: -4.5px;
+  border-color: var(--muted);
+  rotate: -45deg;
+}
+.around::after {
+  left: auto;
+  right: -4.5px;
+}
 .step {
   font: 500 0.75rem/1rem var(--mono);
   color: var(--accent-text);
@@ -447,6 +562,47 @@ p {
   border-top: 1px solid var(--line);
   font-size: 0.875rem;
   line-height: 1.25rem;
+}
+@media (max-width: 960px) {
+  .flow {
+    display: block;
+  }
+  .ways {
+    flex-direction: row;
+    gap: 48px;
+    padding: 8px 0;
+  }
+  .way {
+    padding: 12px 0 12px 12px;
+    border-bottom: 0;
+    border-left: 1px solid var(--accent-text);
+  }
+  .way:not(.back)::after {
+    right: auto;
+    bottom: 0;
+    left: -4.5px;
+    rotate: 135deg;
+  }
+  .way:is(.back, .both)::before {
+    top: 0;
+    bottom: auto;
+    left: -4.5px;
+    rotate: -45deg;
+  }
+  .around {
+    margin: 24px 0 0;
+    padding: 16px;
+    border-top: 1px dashed oklch(1 0 0 / 24%);
+    border-radius: 14px;
+    text-align: left;
+  }
+  .around::before,
+  .around::after {
+    display: none;
+  }
+  .around p + p {
+    margin-top: 8px;
+  }
 }
 @media (max-width: 760px) {
   .wrap {

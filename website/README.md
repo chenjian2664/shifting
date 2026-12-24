@@ -43,8 +43,10 @@ pages are whole addresses. The site also answers at `cloud.html`, which only
 leads into the folder. A part people can't use yet says "Work in progress",
 and a promise names what it covers: what runs on our computers, we can read.
 Its layout is `cloud.css`, with `style.css`'s colors, type and accent, labels
-in capitals, and the iPhone screenshot in a phone frame. Until the service
-opens, its sign-up button is off and it shows no price.
+in capitals, and the iPhone screenshot in a phone frame. The drawing of how a
+message travels is plain HTML and CSS, so its words stay text and it stacks in
+a narrow window. Until the service opens, its sign-up button is off and it
+shows no price.
 
 ## Publish with GitHub Pages
 
