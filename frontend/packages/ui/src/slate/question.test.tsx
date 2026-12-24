@@ -26,6 +26,13 @@ it('shows the five latest steps before the question, its earlier ones behind a p
   expect(html).toBe('Latest steps 6 earlier steps 10:08 g 10:10 h 10:15 i 10:19 j 10:21 k');
 });
 
+it('starts as one closed line on a page that shows the same just above', () => {
+  const html = renderToStaticMarkup(<QuestionContext folded log={log} last={{ text: 'Publishing was refused.' }} />);
+  expect(words(html)).toBe('Latest steps');
+  expect(html).toContain('aria-expanded="false"');
+  expect(renderToStaticMarkup(<QuestionContext folded log={[]} />)).toBe('');
+});
+
 it('ends in the agent’s last message, then what others did while it waited, with what they wrote under each', () => {
   const html = words(renderToStaticMarkup(<QuestionContext log={log.slice(-2)}
     last={{ text: 'Publishing was refused.', time: '10:20', dateTime: '2026-12-18T10:20:00Z' }}

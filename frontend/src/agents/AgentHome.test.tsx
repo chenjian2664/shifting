@@ -161,11 +161,11 @@ describe('agent home on a return visit', () => {
     const task = { ...previewTask('workspace-windows', 'window-1'), title: 'Audit storage' };
     const windows = () => renderToStaticMarkup(
       <TaskWindows tasks={[task]} providers={[]} width={250} bridge={() => createPreviewBridge('workspace-windows')} onOpen={() => {}} />);
-    expect(windows()).not.toContain('class="agt-turn"');
+    expect(windows()).not.toContain('class="agt-turn');
 
     setCached('task-window:window-1', { ...initialAgentTaskState(), task, events: parseAgentEventSequence(fixture.events) });
     const seeded = windows();
-    expect(seeded).toContain('class="agt-turn"');
+    expect(seeded).toContain('class="agt-turn');
     expect(seeded).toContain('I found one authentication regression.');
   });
 });

@@ -36,6 +36,7 @@ declare global {
 const TASK = 'live-task', WORKSPACE = 'workspace-1', AT = '2026-09-06T16:03:00Z', ENDED = '2026-09-06T16:03:44Z';
 const QUESTION: Partial<AgentPendingApprovalDto> = { title: 'Allow Claude AskUserQuestion', approvalKind: 'OTHER', scope: ['AskUserQuestion'],
   detail: JSON.stringify({ questions: [{ question: 'Which limit?', header: '', multiSelect: false, options: [{ label: 'The smaller one' }, { label: 'The larger one' }] }] }) };
+const REQUEST = { title: 'Allow a command', detail: 'mvn test', approvalKind: 'COMMAND', scope: [] as string[], sandboxed: false, availableDecisions: ['ALLOW_ONCE', 'DENY'], actionable: true };
 const outside: Pick<Bridge, 'getLinkedWorkspaceWork' | 'getRelatedWorkspaceRequest' | 'getBackportChains'> = {
   getLinkedWorkspaceWork: async () => [], getRelatedWorkspaceRequest: async () => null, getBackportChains: async () => [],
 };
@@ -93,7 +94,7 @@ async function liveTask(turns: AgentTurnDto[] = [running()]) {
     ask(approvalId: string, what: Partial<AgentPendingApprovalDto> = {}): () => void {
       const request: AgentPendingApprovalDto = { approvalId, taskId: TASK, turnId: current().id, occurredAt: ENDED, expiresAt: '2027-09-06T16:03:00Z',
         source: { providerThreadId: 'root', providerTurnId: current().id, providerItemId: approvalId, providerEventId: null, parentProviderThreadId: null, logicalAgentPath: '/' },
-        title: 'Allow a command', detail: 'mvn test', approvalKind: 'COMMAND', scope: [], sandboxed: false, availableDecisions: ['ALLOW_ONCE', 'DENY'], actionable: true, ...what };
+        ...REQUEST, ...what };
       asked.push(request);
       const { source, title, detail, approvalKind, scope, sandboxed, availableDecisions, actionable } = request;
       return () => {
@@ -492,6 +493,37 @@ async function openedStepStays(): Promise<void> {
   finally { task.dispose(); }
 }
 
+async function wordsInTheLogStay(): Promise<void> {
+  const task = await liveTask([finished()]);
+  try {
+    task.append('user_message', { text: 'Compare the two plans', attachments: [], deliveryKind: 'TURN' });
+    task.append('assistant_message', { text: 'The second plan reads fewer files.', messageKind: 'ANSWER', phase: 'FINAL' });
+    task.begin(running(), 'Then measure them');
+    for (let line = 0; line < 6; line++) task.append('assistant_message', { text: `Measuring ${line}.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.open();
+    const log = element('.agt-transcript', task.host), answer = element('.agt-answer .agt-md', task.host);
+    getSelection()?.selectAllChildren(element('p', answer));
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    await until(() => task.host.querySelector('.agt-disc-pill') !== null, 'A passage of the answer can be asked about');
+    await press(element('.agt-disc-pill', task.host));
+    const box = element<HTMLTextAreaElement>('[aria-label="Ask about this passage"]', task.host), held = box.getBoundingClientRect().top;
+    assert(document.activeElement === box, 'The keyboard should be in its box');
+    for (let line = 0; line < 8; line++) task.append('assistant_message', { text: `Then line ${line}.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.tell();
+    await until(() => log.textContent?.includes('Then line 7.') === true, 'The agent should work on');
+    assert(Math.abs(box.getBoundingClientRect().top - held) <= 1, `New lines should not carry off the box someone writes in: ${box.getBoundingClientRect().top - held}px`);
+    // Latest leads on, also with the keyboard still in that box.
+    await until(() => element('.agt-latest', task.host).checkVisibility({ visibilityProperty: true }), 'The way to them should show');
+    await press(button('Latest', task.host));
+    const end = () => log.scrollHeight - log.scrollTop - log.clientHeight;
+    await until(() => end() <= 1 && document.activeElement === box, 'Latest should lead to the end');
+    for (let line = 0; line < 12; line++) task.append('assistant_message', { text: `At last ${line}.`, messageKind: 'COMMENTARY', phase: 'FINAL' });
+    await task.tell();
+    await until(() => log.textContent?.includes('At last 11.') === true && end() <= 1, 'And it should be followed again');
+  }
+  finally { task.dispose(); }
+}
+
 async function turnFoldsSoftly(): Promise<void> {
   const task = await readingBack();
   try {
@@ -722,6 +754,55 @@ async function lateAnswerGoesToTheBox(): Promise<void> {
   }
 }
 
+async function questionShowsFromItsTop(): Promise<void> {
+  const task = await readingBack();
+  try {
+    const log = task.log, fromTop = () => element('.agt-ask .slate-dreq-q', task.host).getBoundingClientRect().top - log.getBoundingClientRect().top;
+    task.host.style.height = '420px';
+    await settle();
+    task.ask('question', QUESTION)();
+    await task.tell();
+    await until(() => task.host.querySelector('.agt-ask') !== null, 'The question should come');
+    assert(!task.atEnd() && fromTop() >= 16 && fromTop() <= 40, `A question that is taller than the view should show from its top, not from ${Math.round(fromTop())}px`);
+    const stood = fromTop(), step = async (text: string) => {
+      task.append('approval_requested', { ...REQUEST, approvalId: text, title: text });
+      task.append('approval_resolved', { approvalId: text, outcome: 'ALLOWED', forTask: false });
+      await task.tell();
+      await until(() => log.textContent?.includes('Allowed once') === true, 'The agent should work on');
+      await settle();
+    };
+    await step('one');
+    assert(Math.abs(fromTop() - stood) <= 1, 'What the agent does meanwhile should not push the question off');
+    // On the way down to its answer nothing pulls the reader back up.
+    for (let turn = 0; !task.atEnd() && turn < 10; turn++) await wheel(log, 200);
+    await until(() => task.atEnd() && !task.shown(), 'The end of the question should be reached');
+    const top = fromTop();
+    await step('two');
+    assert(Math.abs(fromTop() - top) <= 1, `The reader should stay with the answer, not ${Math.round(fromTop() - top)}px off`);
+
+    // One that fits is on screen whole, and what stands just above it starts as one closed line.
+    task.host.style.height = '640px';
+    await until(() => task.atEnd() && fromTop() >= 16, 'A question that fits should be on screen whole');
+    const context = button('Latest steps', task.host), line = context.getBoundingClientRect().top;
+    assert(context.getAttribute('aria-expanded') === 'false' && task.host.querySelector('.slate-qctx-entries') === null, 'The context should be closed');
+    context.click();
+    await settle();
+    // Everything the task did, and last what the agent said before it asked.
+    const entries = element('.slate-qctx-entries', task.host), last = element('[data-part="last"]', task.host);
+    assert(entries.children.length > 40 && task.host.querySelector('.slate-tl-pill') === null, 'Opened, the line should hold all of it');
+    assert(last.textContent?.includes('Line 39 of the first plan.') === true && entries.compareDocumentPosition(last) === Node.DOCUMENT_POSITION_FOLLOWING, 'The last message should follow the steps');
+    assert(Math.abs(context.getBoundingClientRect().top - line) <= 1, 'The line should stay where it was pressed');
+
+    // In a narrow page a long name in it goes on in the next line instead of past the edge.
+    task.host.style.width = '360px';
+    task.ask('long', { ...QUESTION, detail: QUESTION.detail?.replace('Which limit?', `Which limit of ${'PriorityLane'.repeat(8)}?`).replace('The larger one', 'PriorityLane'.repeat(8)) })();
+    await task.tell();
+    await until(() => task.host.querySelectorAll('.agt-ask').length === 2, 'The second question should come');
+    assert(log.scrollWidth <= log.clientWidth, `Nothing should stand past the edge: ${log.scrollWidth} in ${log.clientWidth}`);
+  }
+  finally { task.dispose(); }
+}
+
 async function denialIsNoFailure(): Promise<void> {
   const task = await liveTask();
   try {
@@ -771,6 +852,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['leads back to the end from further up, and stops on the way at a turn of the wheel', latestLeadsBack],
     ['says that the agent asks to someone who reads further up', latestSaysThatTheAgentAsks],
     ['keeps an opened step in front of the reader', openedStepStays],
+    ['keeps a box in the log in front of someone who writes in it', wordsInTheLogStay],
     ['folds a finished turn softly, and never under a reader', turnFoldsSoftly],
     ['folds the part of a turn a steer ends softly, and never under a reader', steerEndsAPartSoftly],
     ['lets what the agent got come in under the message without a jump', whatTheAgentGotArrives],
@@ -778,6 +860,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['shows a turn that ended long ago as it is', oldTurnsAreSimplyThere],
     ['keeps a half-written answer, sends it once and ends in one line', answerCounts],
     ['denies without red, and leaves a request settled elsewhere to the log', denialIsNoFailure],
+    ['shows a question that is taller than the view from its top', questionShowsFromItsTop],
     ['gives the words of an answer to the box when its time runs out', lateAnswerGoesToTheBox],
     ['answers a press on Stop at once and ends in one gray line', stopShowsAtThePress],
   ]);

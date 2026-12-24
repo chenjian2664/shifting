@@ -31,11 +31,15 @@ button.slate-coderef { cursor: pointer; }
 .slate-qctx-steps > .slate-tl-pill { justify-self: start; }
 :is(.slate-qctx-steps, .slate-qctx-say) .slate-tl-pill { background: var(--card); }
 .slate-qctx-part { display: grid; gap: var(--space-2); }
-.slate-qctx > * + :is(.slate-qctx-part, .slate-qctx-steps) { padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.slate-qctx > :not(button) + :is(.slate-qctx-part, .slate-qctx-steps) { padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .slate-qctx-head { display: flex; min-width: 0; align-items: center; gap: var(--space-2); margin: 0; color: var(--foreground); font-size: 13px;
   font-weight: var(--font-weight-medium); line-height: 20px; }
 .slate-qctx-head > svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--muted-foreground); }
 .slate-qctx-head > span:not(.slate-qctx-meta) { flex-shrink: 0; white-space: nowrap; }
+/* The one line of a folded panel, where it stays once it is open. */
+.slate-qctx[data-folded] { padding-block: var(--space-2-5); }
+button.slate-qctx-head { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; font-family: inherit; text-align: left; cursor: pointer; }
+button.slate-qctx-head[aria-expanded='true'] > .lucide-chevron-right { rotate: 90deg; }
 .slate-qctx-meta { min-width: 0; margin-left: auto; padding-left: var(--space-3); overflow: hidden; color: var(--muted-foreground); font-weight: var(--font-weight-regular);
   font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .slate-qctx-entries { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
@@ -65,7 +69,7 @@ button.slate-coderef { cursor: pointer; }
   :is(.slate-qctx-entry, .slate-qctx-wline) > .slate-qctx-time, .slate-qctx-entry .slate-qctx-result { display: none; }
 }
 
-.slate-dreq { display: grid; gap: var(--space-4); }
+.slate-dreq { display: grid; gap: var(--space-4); overflow-wrap: anywhere; }
 .slate-dreq-q { margin: 0; color: var(--foreground); font-size: 15px; font-weight: var(--font-weight-semibold); line-height: 22px; text-wrap: pretty; }
 .slate-dreq-answer { display: grid; gap: var(--space-3); }
 .slate-dreq-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

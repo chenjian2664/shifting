@@ -16,7 +16,7 @@
 // task's history folded so the question stays on screen. Ported from the design system's bundle with the same class names and markup.
 import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from 'cn';
-import { CircleCheck, CircleX, FileCode, FilePen, FileText, FlaskConical, History, MessageSquare, MessageSquareText, Search,
+import { ChevronRight, CircleCheck, CircleX, FileCode, FilePen, FileText, FlaskConical, History, MessageSquare, MessageSquareText, Search,
   SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
 import { plural } from '../displayText';
 import { DiffStat, MorePill, TimelineGroup, TimelineMore } from './activity';
@@ -85,8 +85,9 @@ function Words({ part, icon, title, words }: { part: 'asked' | 'last'; icon: Rea
  * The context of an open question, oldest first: what the user `asked` that led to it, its latest steps, the rest behind a link above them,
  * then the agent's `last` message, then what others did on the work `since` it asked.
  * A time shows only where it changes. Built when shown; never saved with the answer.
+ * `folded`, for a page that shows the same just above, it starts as one closed line and holds all of it once opened.
  */
-export function QuestionContext({ asked, log = [], last, since, logTitle, empty, 'aria-label': label, className }: {
+export function QuestionContext({ asked, log = [], last, since, logTitle, empty, folded = false, 'aria-label': label, className }: {
     /** The user's own message that started the turn that asked; none when something else did. */
     asked?: ContextWords;
     log?: ContextLogLine[];
@@ -94,9 +95,9 @@ export function QuestionContext({ asked, log = [], last, since, logTitle, empty,
     last?: ContextWords;
     /** Others' events on the work while it waited, under their own heading, such as "On #1663 while it waited". */
     since?: { icon?: ReactNode; title: ReactNode; meta?: ReactNode; events: ContextEvent[] };
-    logTitle?: ReactNode; empty?: ReactNode; 'aria-label'?: string; className?: string }) {
+    logTitle?: ReactNode; empty?: ReactNode; folded?: boolean; 'aria-label'?: string; className?: string }) {
   const [all, setAll] = useState(false);
-  const earlier = Math.max(0, log.length - LATEST_STEPS);
+  const earlier = folded ? log.length : Math.max(0, log.length - LATEST_STEPS);
   let previous: string | null = null;
   const rows = (all ? log : log.slice(earlier)).map((line, index) => {
     const row = <Entry key={index} line={line} showTime={line.time !== previous} />;
@@ -116,21 +117,25 @@ export function QuestionContext({ asked, log = [], last, since, logTitle, empty,
     </li>;
   }) ?? [];
   // Nothing led to it, such as a task whose steps aren't read: no empty box.
-  if (rows.length === 0 && (empty === undefined || empty === null) && asked === undefined && last === undefined && events.length === 0) return null;
-  return <section aria-label={label ?? 'What led to this question'} data-slot="question-context" className={cn('slate-qctx', className)}>
-    {asked !== undefined && <Words part="asked" icon={<MessageSquare />} title="Your last message" words={asked} />}
-    {rows.length > 0
-      ? <div className="slate-qctx-steps">
-        <p className="slate-qctx-head"><History /><span>{logTitle ?? 'Latest steps'}</span></p>
-        {earlier > 0 && <MorePill open={all} onClick={() => setAll(!all)}>{all ? 'Hide earlier steps' : plural(earlier, 'earlier step')}</MorePill>}
-        <ol className="slate-qctx-entries" aria-label="Latest steps">{rows}</ol>
-      </div>
-      : empty !== undefined && empty !== null && <p className="slate-qctx-empty">{empty}</p>}
-    {last !== undefined && <Words part="last" icon={<MessageSquareText />} title="Its last message" words={last} />}
-    {events.length > 0 && <div className="slate-qctx-part" data-part="since">
-      <p className="slate-qctx-head">{since?.icon}<span>{since?.title}</span>{since?.meta !== undefined && <span className="slate-qctx-meta">{since.meta}</span>}</p>
-      <ol className="slate-qctx-waited">{events}</ol>
-    </div>}
+  if (log.length === 0 && (empty === undefined || empty === null) && asked === undefined && last === undefined && events.length === 0) return null;
+  const title = <><History /><span>{logTitle ?? 'Latest steps'}</span></>;
+  return <section aria-label={label ?? 'What led to this question'} data-slot="question-context" data-folded={folded ? '' : undefined} className={cn('slate-qctx', className)}>
+    {folded && <button type="button" className="slate-qctx-head" aria-expanded={all} onClick={() => setAll(!all)}>{title}<ChevronRight /></button>}
+    {(all || !folded) && <>
+      {asked !== undefined && <Words part="asked" icon={<MessageSquare />} title="Your last message" words={asked} />}
+      {rows.length > 0
+        ? <div className="slate-qctx-steps">
+          {!folded && <p className="slate-qctx-head">{title}</p>}
+          {!folded && earlier > 0 && <MorePill open={all} onClick={() => setAll(!all)}>{all ? 'Hide earlier steps' : plural(earlier, 'earlier step')}</MorePill>}
+          <ol className="slate-qctx-entries" aria-label="Latest steps">{rows}</ol>
+        </div>
+        : empty !== undefined && empty !== null && <p className="slate-qctx-empty">{empty}</p>}
+      {last !== undefined && <Words part="last" icon={<MessageSquareText />} title="Its last message" words={last} />}
+      {events.length > 0 && <div className="slate-qctx-part" data-part="since">
+        <p className="slate-qctx-head">{since?.icon}<span>{since?.title}</span>{since?.meta !== undefined && <span className="slate-qctx-meta">{since.meta}</span>}</p>
+        <ol className="slate-qctx-waited">{events}</ol>
+      </div>}
+    </>}
   </section>;
 }
 

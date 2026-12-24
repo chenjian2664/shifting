@@ -641,7 +641,7 @@ function QuestionView({ block, questions, allow, deny, suggestion, sent, failure
     <div className="agt-appr agt-ask" role="group" aria-label={`Question: ${first.question}`}>
       <DecisionRequest
         question={single ? first.question : who === undefined ? undefined : `${who} has ${plural(questions.length, 'question')} before it goes on.`}
-        context={asking !== null && <QuestionContext log={asking.log}
+        context={asking !== null && <QuestionContext folded log={asking.log}
           last={words === null ? undefined : { text: words, time: stepTime(block.at), dateTime: block.at }} />}
         actions={<>
           <Button size="sm" type="button" pending={sent === allow} disabled={sent === deny || questions.some((question) => answers[question.question] === undefined)}
@@ -1170,7 +1170,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
     );
   };
   return (
-    <section className={`agt-turn${latest ? ' is-latest' : ''}`} data-history-anchor={turnKey(turn.turnId)} aria-label={turn.ordinal > 0 ? `Turn ${turn.ordinal}` : 'Turn'}>
+    <section className={`agt-turn${latest ? ' is-latest' : ''}${waiting ? ' is-asking' : ''}`} data-history-anchor={turnKey(turn.turnId)} aria-label={turn.ordinal > 0 ? `Turn ${turn.ordinal}` : 'Turn'}>
       {sections.map((section, sectionIndex) => {
         const next = sections[sectionIndex + 1];
         const current = next === undefined;
@@ -1333,14 +1333,30 @@ export type ConversationHistory = {
   onFollow: (following: boolean) => void;
 };
 
-/** Follows the bottom; a glide still under way is retargeted rather than cut short by a jump. */
+/** The open question at the end of the log, in the last turn or after it. */
+function openQuestion(log: HTMLElement): Element | null {
+  const tail = log.lastElementChild, turn = tail?.previousElementSibling;
+  return (turn?.classList.contains('is-asking') === true ? turn : tail)?.querySelector('.agt-settle__card:not([inert])') ?? null;
+}
+
+/** Whether `field` is one in the log itself, for a reply or for what someone asks about a passage. The answer the log waits for at its end is another matter. */
+const writesIn = (log: HTMLElement, field: Element | null): boolean =>
+  field !== null && log.contains(field) && field.matches('input, textarea, [contenteditable]') && openQuestion(log)?.contains(field) !== true;
+
+/**
+ * Follows the bottom; a glide still under way is retargeted rather than cut short by a jump. A question that is taller than the view is
+ * shown from its top instead, and wherever its reader is between that and the bottom, they stay.
+ */
 function pinBottom(container: HTMLElement, glide: React.RefObject<boolean>): void {
-  if (glide.current && container.scrollHeight - container.scrollTop - container.clientHeight > 1) {
-    container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+  const question = openQuestion(container), end = container.scrollHeight - container.clientHeight;
+  const from = question === null ? end : Math.min(end, container.scrollTop + question.getBoundingClientRect().top - container.getBoundingClientRect().top - 16);
+  if (glide.current && from - container.scrollTop > 1) {
+    container.scrollTo({ top: from, behavior: 'smooth' });
     return;
   }
   glide.current = false;
-  container.scrollTop = container.scrollHeight;
+  if (from === end) container.scrollTop = container.scrollHeight;
+  else if (container.scrollTop < from) container.scrollTop = from;
 }
 
 /** Keeps what the durable approval reads have said; `open` names the requests of the latest one. */
@@ -1370,12 +1386,15 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
   const [sends, setSends] = useState(0);
   // On the way down by hand; the end reached that way is followed again, also when the browser scrolls on after the key or the wheel.
   const downward = useRef(false);
+  // What had the keyboard when the end was last followed. Someone who went on from a field in the log has left it, though it may have it still.
+  const left = useRef<Element | null>(null);
   useOutputWheel(transcriptRef, scrollIntent);
   const pendingHistory = useRef<{ events: AgentEventEnvelope[]; anchors: HistoryScrollAnchor[]; direction: 'older' | 'newer' } | null>(null);
   const followingChange = useRef<(next: boolean) => void>(() => {});
   const { before, after, loading, onLoad, onFollow } = history;
   const changeFollowing = (next: boolean): void => {
     follow.current = next;
+    left.current = document.activeElement;
     if (!next && glide.current) {
       glide.current = false;
       // The browser glides on past a step of the wheel unless it is told to stop where it is.
@@ -1398,7 +1417,10 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
   /** Glides when the end is within a screen, so you see where you went, and jumps over anything longer. */
   const toLatest = (): void => {
     const container = transcriptRef.current;
-    resume(container !== null && after === null && container.scrollHeight - container.scrollTop <= 2 * container.clientHeight);
+    const near = container !== null && after === null && container.scrollHeight - container.scrollTop <= 2 * container.clientHeight;
+    resume(near);
+    // From inside a tall question the way on is to its answer.
+    if (near) container.scrollTo({ top: container.scrollHeight, behavior: still() ? 'instant' : 'smooth' });
   };
   /**
    * A row that opens or folds keeps its place, and the log stops running on under someone who reads it, unless its end is still in sight.
@@ -1418,8 +1440,14 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
     });
   };
   followingChange.current = changeFollowing;
-  /** Keeps the end in sight when something else than the log's own lines has moved it. */
-  const pin = useCallback((): void => { if (follow.current && transcriptRef.current !== null) pinBottom(transcriptRef.current, glide); }, []);
+  /** Keeps the end in sight. Under someone who writes in the log it runs on instead, and Latest leads there. */
+  const pin = useCallback((): void => {
+    const container = transcriptRef.current;
+    if (!follow.current || container === null) return;
+    const field = document.activeElement;
+    if (field !== left.current && writesIn(container, field)) followingChange.current(false);
+    else pinBottom(container, glide);
+  }, []);
   useEffect(() => {
     // A conversation opens at its end, which its parent has to know too. A page that was kept while another was on screen comes back as it was left.
     followingChange.current(follow.current);
@@ -1448,9 +1476,9 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
       pendingHistory.current = null;
       if (pending.direction === 'newer' && after === null && container.scrollHeight - container.scrollTop - container.clientHeight <= 1) followingChange.current(true);
     }
-    else if (follow.current) pinBottom(container, glide);
+    else if (follow.current) pin();
     else if (pending === null && after === null && container.scrollHeight <= container.clientHeight) followingChange.current(true);
-  }, [events, after, endedAt, sends]);
+  }, [events, after, endedAt, pin, sends]);
   useEffect(() => {
     // An immediate failure can batch loading=true/false into one render.
     if (!loading) pendingHistory.current = null;

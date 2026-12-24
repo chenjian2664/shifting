@@ -1678,11 +1678,10 @@ describe('agent task detail', () => {
 
     // The options are the decision, so the raw tool input and its bare allow never appear.
     expect(markup).toContain('<p class="slate-dreq-q">Which issue should I work on?</p>');
-    // Then what the task did just before, and its last words before it asked.
+    // What the task did just before stands above the card, so the card holds it in one closed line.
     const context = markup.match(/<section aria-label="What led to this question"[^]*?<\/section>/)?.[0] ?? '';
-    expect(context).toContain('<code>npm test</code>');
-    expect(context).toMatch(/Its last message[^]*Two issues match the report\./);
-    expect(context.indexOf('npm test')).toBeLessThan(context.indexOf('Its last message'));
+    expect(context).toMatch(/<button[^>]*aria-expanded="false">[^]*Latest steps/);
+    expect(context).not.toContain('Two issues match the report.');
     // Claude's own recommendation is marked as one rather than left in its label.
     expect(markup).toContain('<span class="slate-choice-title">Both</span><span class="slate-choice-desc">Fix them together.</span>');
     expect(markup).toMatch(/<span class="slate-choice-badge"><svg[^>]*>[^]*?<\/svg>Recommended<\/span>/);
