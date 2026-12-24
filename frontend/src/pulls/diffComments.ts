@@ -11,12 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { PullRequestDetailDto } from '../types';
 import type { AgentReviewDto, ReviewFindingDto } from './agent-review/contracts';
 import { draftItemFor, findingInResults, firstLine } from './agent-review/model';
 import type { LocalReviewThreadDto } from './local-review/types';
-
-type Activity = PullRequestDetailDto['recentActivity'][number];
+import type { Activity } from './outgoing';
 
 /** One comment on the Changes page, as its list, stepper and counts see it. */
 export type DiffComment = {
@@ -41,7 +39,7 @@ export function threadRootId(activity: Activity): number | null {
   return (comments.find(comment => comment.inReplyToId === null) ?? comments[0])?.remoteId ?? null;
 }
 
-export const threadKey = (activity: Activity) => `thread:${activity.remoteId ?? threadRootId(activity)}`;
+export const threadKey = (activity: Activity) => activity.outgoing === undefined ? `thread:${activity.remoteId ?? threadRootId(activity)}` : `sent:${activity.outgoing.id}`;
 export const findingKey = (finding: ReviewFindingDto) => `finding:${finding.id}`;
 export const localKey = (thread: LocalReviewThreadDto) => `local:${thread.id}`;
 

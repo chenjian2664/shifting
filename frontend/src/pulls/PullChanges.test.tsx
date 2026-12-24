@@ -27,7 +27,7 @@ import {
   PendingReviewCommentRow,
   PendingReviewCards,
   reviewTarget,
-  submitInlineReviewComment,
+  sendLineComment,
   type DiffViewerProps,
 } from './PullChanges';
 import { captureReviewCodeLines } from './reviewCommentDiff';
@@ -574,8 +574,8 @@ describe('DiffViewer', () => {
     const postPrReviewComment = vi.fn(async () => updated);
     const onDetailChange = vi.fn();
 
-    await submitInlineReviewComment(
-      { postPrReviewComment }, 'owner/repo', 42, comment, 'comment-box-key', onDetailChange);
+    expect(await sendLineComment({ postPrReviewComment }, { repo: 'owner/repo', number: 42, onDetailChange }, comment,
+      { patch: file.patch, key: 'comment-box-key', threads: undefined })).toBe(true);
 
     expect(postPrReviewComment).toHaveBeenCalledWith('owner/repo', 42, comment, 'comment-box-key');
     expect(onDetailChange).toHaveBeenCalledWith(updated);

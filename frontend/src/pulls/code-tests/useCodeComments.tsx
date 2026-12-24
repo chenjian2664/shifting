@@ -13,7 +13,7 @@
  */
 import { usePullRequestBridge } from '../PullRequestWorkspace';
 import { findingInResults } from '../agent-review/model';
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useReviewDraft, type PendingReviewCommentChange } from '../ReviewDrafts';
 import type { InlineReviewCommentDto, PullRequestDetailDto, PullRequestViewer } from '../../types';
@@ -25,11 +25,13 @@ import {
   PendingReviewCard,
   PLACEHOLDER_REVIEW,
   ReviewLineComposer,
-  submitInlineReviewComment,
+  sendLineComment,
   type DiffAgentComment,
   type ReviewThreads,
 } from '../PullChanges';
 import { ReviewThread } from '../PullOverview';
+import { threadKey } from '../diffComments';
+import { useOutgoingThreads } from '../outgoing';
 import { captureReviewCodeLines } from '../reviewCommentDiff';
 import { errorMessage } from '../../errorMessage';
 import { inlineReviewComment, NO_RANGE_SELECTION, rangeHeading, rangeSelectionReducer } from '../lineRangeSelection';
@@ -115,9 +117,8 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
   const [body, setBody] = useReviewDraft('codeComment:body', '');
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [posting, setPosting] = useState(false);
   const [sending, setSending] = useState(false);
-  // Made on the first Comment now and kept as long as the box's text, so a retry is never a second comment.
+  // Words that come back to the box keep their key, so sent again they are never a second comment.
   const [commentKey, setCommentKey] = useReviewDraft<string | null>('codeComment:key', null);
   // The box keeps what was pasted into it beside its words, and it goes with them.
   const [, setPasted] = useReviewDraft('codeComment:pasted', NOTHING_PASTED);
@@ -130,6 +131,7 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
   });
 
   const findingActions = findingOverride ?? defaultFindingActions;
+  const threads = useOutgoingThreads(options?.threads, path => path === context?.path ? context.prPatch : null);
 
   if (options === undefined || context === null) return { onComment: undefined, commentRange: null, cards: [] as LineCard[], renderCard: undefined, unplaced: null };
   const { path, text } = context;
@@ -161,7 +163,7 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
       if (gesture.type === 'finish') dispatchRange({ type: 'finish' });
       else if (gesture.type === 'cancel') dispatchRange({ type: 'clear' });
       else if (gesture.type === 'drag') dispatchRange({ type: 'drag', oldLine: null, newLine: gesture.line });
-      else if (!posting && !sending) {
+      else if (!sending) {
         setError(null);
         setRangePath(path);
         // A range only extends within the file it was started in.
@@ -194,11 +196,13 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
   });
   const askReason = context.askBlocked ?? (context.draft ? 'Save or revert your edits to send them to the agent' : null);
 
-  const threadsHere = options.threads.activities.filter(activity => activity.eventType === 'review_thread' && activity.payload.path === path);
+  const threadsHere = (threads?.activities ?? []).filter(activity => activity.eventType === 'review_thread' && activity.payload.path === path);
   const threadRoots = new Set(threadsHere.map(activity => (
     activity.payload.comments.find(comment => comment.inReplyToId === null) ?? activity.payload.comments[0]
   )?.remoteId));
-  const pendingHere = options.pending.filter(item => item.path === path && (item.replyToCommentId == null || !threadRoots.has(item.replyToCommentId)));
+  const sentKeys = new Set(threadsHere.flatMap(({ outgoing }) => outgoing?.to.kind === 'line' ? [outgoing.to.key] : []));
+  const pendingHere = options.pending.filter(item => item.path === path && (item.replyToCommentId == null || !threadRoots.has(item.replyToCommentId))
+    && (item.draftItemId === undefined || !sentKeys.has(item.draftItemId)));
   const placedPending = clean ? pendingHere.filter(item =>
     item.replyToCommentId == null && item.side === 'RIGHT' && item.commitId === context.sourceHead && item.line <= lines.length) : [];
   const placedThreads = clean && atHead
@@ -228,20 +232,34 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
 
   const cards: LineCard[] = [
     ...placedFindings.map(finding => ({ key: `finding:${finding.id}`, line: finding.endLine })),
-    ...placedThreads.map(activity => ({ key: `thread:${activity.remoteId}`, line: activity.payload.line ?? 0 })),
+    ...placedThreads.map(activity => ({ key: threadKey(activity), line: activity.payload.line ?? 0 })),
     ...placedLocal.map(thread => ({ key: `local:${thread.id}`, line: thread.line })),
     ...placedPending.map((item, index) => ({ key: `pending:${index}`, line: item.line })),
     ...(active === null || selecting ? [] : [{ key: `composer:${active.start}-${active.end}`, line: active.end }]),
   ];
+
+  const takeBack: ComponentProps<typeof ReviewThread>['takeBack'] = {
+    take: (words, to) => {
+      if (to.kind !== 'line') return;
+      const { line, startLine } = to.comment;
+      setRangePath(path);
+      setRange({ selection: { side: 'RIGHT', start: startLine ?? line, end: line }, anchor: null });
+      setBody(words);
+      setPreview(false);
+      setCommentKey(to.key);
+    },
+    blocked: body.trim() === '' ? null : 'Send or cancel the comment you are writing first.',
+  };
 
   const renderCard = (key: string): ReactNode => {
     if (key.startsWith('finding:')) {
       const finding = placedFindings.find(item => `finding:${item.id}` === key);
       return finding === undefined ? null : findingCard(finding);
     }
-    if (key.startsWith('thread:')) {
-      const activity = placedThreads.find(item => `thread:${item.remoteId}` === key);
-      return activity === undefined ? null : <ReviewThread pendingReview={{ target: options, comments: options.pending, onChange: options.onPendingChange }} {...options.threads} activity={activity} viewerLogin={options.viewer?.login} showCode={false} />;
+    const activity = placedThreads.find(item => threadKey(item) === key);
+    if (activity !== undefined) {
+      return <ReviewThread pendingReview={{ target: options, comments: options.pending, onChange: options.onPendingChange }} {...options.threads} activity={activity} viewerLogin={options.viewer?.login} showCode={false}
+        takeBack={takeBack} />;
     }
     if (key.startsWith('local:')) {
       const thread = placedLocal.find(item => `local:${item.id}` === key);
@@ -251,7 +269,8 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
       const item = placedPending[Number(key.slice('pending:'.length))];
       return item === undefined ? null : pendingCard(item, true);
     }
-    if (active === null) return null;
+    // The editor still asks for the card of a comment that has just become a thread of its own. The box is never drawn in its place.
+    if (active === null || !key.startsWith('composer:')) return null;
     return (
       <ReviewLineComposer
         heading={rangeHeading(active)}
@@ -268,8 +287,6 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
         onError={setError}
         bodyRef={bodyRef}
         suggestion={blocker === null ? { startLine: active.start, lines: lines.slice(active.start - 1, active.end) } : undefined}
-        submitting={posting || sending}
-        posting={posting}
         askAgent={options.onAskAgent === undefined ? undefined : {
           sending,
           disabledReason: askReason,
@@ -296,14 +313,10 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
         onPostNow={() => {
           const value = comment(context.sourceHead);
           if (value === null || blocker !== null) return;
-          setPosting(true);
+          void sendLineComment(bridge, options, value, { patch: context.prPatch, key: commentKey ?? undefined, viewer: options.viewer, threads });
           setError(null);
-          const key = commentKey ?? crypto.randomUUID();
-          setCommentKey(key);
-          void submitInlineReviewComment(bridge, options.repo, options.number, value, key, options.onDetailChange)
-            .then(() => close())
-            .catch(failure => setError(errorMessage(failure)))
-            .finally(() => setPosting(false));
+          setBody('');
+          setCommentKey(null);
         }} />
     );
   };
@@ -326,8 +339,8 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
         </div>
       ))}
       {unplacedThreads.map(activity => (
-        <div key={activity.remoteId} className="ct-unplaced__card">
-          <ReviewThread pendingReview={{ target: options, comments: options.pending, onChange: options.onPendingChange }} {...options.threads} activity={activity} viewerLogin={options.viewer?.login} />
+        <div key={threadKey(activity)} className="ct-unplaced__card">
+          <ReviewThread pendingReview={{ target: options, comments: options.pending, onChange: options.onPendingChange }} {...options.threads} activity={activity} viewerLogin={options.viewer?.login} takeBack={takeBack} />
         </div>
       ))}
       {unplacedLocal.map(thread => (

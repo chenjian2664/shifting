@@ -14,10 +14,13 @@
 import type { IdeRuntime } from './runtime';
 import type { IdeStateReport } from './contracts';
 import type { TextDocument } from 'vscode';
+import { unsentCount } from '../pulls/outgoing';
 
 /** Shared by the visible workbench and agent-created query runtimes without a mounted workbench. */
 export function idleState(runtime: IdeRuntime, restoring = false, isDirty = (document: TextDocument) => runtime.saves.isDirty(document.uri)): IdeStateReport {
-  const drafts = [...document.querySelectorAll('textarea')].filter(node => !node.classList.contains('inputarea') && !node.readOnly && node.value.trim()).length;
+  // Words that are being saved, sent, or were not taken are the user's too.
+  const drafts = unsentCount() + [...document.querySelectorAll('textarea')].filter(node => !node.classList.contains('inputarea')
+    && (!node.readOnly || node.ariaBusy === 'true') && node.value.trim()).length;
   const files = [...new Set(runtime.api.workspace.textDocuments.filter(isDirty).map(document => {
     const { uri } = document;
     return uri.scheme === 'vscode-remote' && uri.path.startsWith(runtime.workspace.path + '/')

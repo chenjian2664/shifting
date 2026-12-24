@@ -104,8 +104,8 @@ export function useLineKeys(rows: readonly DiffRow[]): readonly number[] {
   return held.current.keys;
 }
 
-/** The file as it was when the words were written, whose line numbers `range` counts in. */
-type LineWords = { patch: string | null; headSha: string | null; range: RangeSelection; body: string };
+/** The file as it was when the words were written, whose line numbers `range` counts in. `key` names words that came back from being sent. */
+type LineWords = { patch: string | null; headSha: string | null; range: RangeSelection; body: string; key?: string };
 
 const LINE = 'line:';
 const wordsKey = (path: string) => `${LINE}${path}`;
@@ -151,9 +151,19 @@ export function useLineWords(path: string, patch: string | null, headSha: string
     selecting: words !== null && words.range.anchor !== null,
     adrift,
     body: words?.body ?? '',
+    key: words?.key,
     write: useCallback((body: string) => { setOpened(true); keep(current => current && { ...current, body }); }, [keep]),
     opened,
     dispatch,
-    close: useCallback(() => { setOpened(false); keep(null); }, [keep]),
+    /** Puts the box away. Once its words were `sent`, what was written since stays. */
+    close: useCallback((sent?: string) => { setOpened(false); keep(current => sent === undefined || current?.body === sent ? null : current); }, [keep]),
+    /** The words were sent, and the box stands ready for more about the same lines. */
+    empty: useCallback(() => keep(current => current && { ...current, body: '', key: undefined }), [keep]),
+    /** Puts words that were not sent back at the lines they are about. */
+    restore: useCallback((sent: Omit<LineWords, 'range'> & { selection: LineSelection }) => {
+      const { selection, ...words } = sent;
+      setOpened(true);
+      keep({ ...words, range: { selection, anchor: null } });
+    }, [keep]),
   };
 }

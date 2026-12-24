@@ -125,6 +125,9 @@ describe('IDE action boundary', () => {
     expect(() => validateIdeAction('github.reply', ['owner/repo', 1, 21, 'Reply'], current, true)).toThrow('current thread');
     expect(() => validateIdeAction('github.edit', ['owner/repo', 1, 'review_comment', 21, 'Edit'], current, true)).toThrow('Only your');
     expect(() => validateIdeAction('github.react', ['owner/repo', 1, 'issue_comment', 20, '+1', true], current, true)).toThrow('Invalid');
+    expect(() => validateIdeAction('github.refresh', ['owner/repo', 1], current, true)).not.toThrow();
+    expect(() => validateIdeAction('github.refresh', ['owner/repo', 1], current, false)).toThrow('user click');
+    expect(() => validateIdeAction('github.refresh', ['foreign/repo', 1], current, true)).toThrow('Different');
   });
 
   it('posts a new comment only with the key its comment box keeps for retries', () => {

@@ -142,12 +142,15 @@ export async function runArchivedCodeScenarios(): Promise<{ name: string; error?
     pending = placed; render(); await settle();
     await compose(4, 'My immediate comment');
     button('Comment now').click(); await settle();
-    button('Comment now').click(); await settle();
+    assert([...host.querySelectorAll('.ct-inline-card')].some(card => card.textContent?.includes('Not sent') && card.textContent.includes('My immediate comment')) && !button('Cancel').disabled,
+      'A comment that was not confirmed says so at its line, and the box is ready for the next');
+    button('Cancel').click(); await settle();
+    button('Try again').click(); await settle();
     assert(Number(posts.length) === 1 && posts[0].commitId === head && posts[0].line === 4 && posts[0].body === 'My immediate comment',
       'Comment now sends exactly once against the displayed PR commit');
     assert(posts[0].codeLines === undefined, 'Staging captures excerpts while immediate posts retain their existing payload');
     assert(keys.length === 2 && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(keys[0]) && keys[1] === keys[0],
-      'A retry from the same comment box sends its key again, so the backend cannot post it twice');
+      'Trying again sends the same key, so the backend cannot post it twice');
     await compose(5, 'Keep this draft');
     for (const movedHead of ['c'.repeat(40), null]) {
       observedHead = movedHead; render(); await settle();

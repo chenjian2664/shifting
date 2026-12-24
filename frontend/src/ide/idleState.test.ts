@@ -42,16 +42,16 @@ it('keeps startup restoration, silent native shells, execution preparation and w
 });
 
 it('names changed documents separately from text drafts, including temporarily disabled drafts', () => {
-  const textarea = (value: string, options: { editor?: boolean; readOnly?: boolean; disabled?: boolean } = {}) => ({
-    value, readOnly: options.readOnly ?? false, disabled: options.disabled ?? false, classList: { contains: () => options.editor ?? false },
+  const textarea = (value: string, options: { editor?: boolean; readOnly?: boolean; ariaBusy?: 'true'; disabled?: boolean } = {}) => ({
+    value, readOnly: options.readOnly ?? false, ariaBusy: options.ariaBusy ?? null, disabled: options.disabled ?? false, classList: { contains: () => options.editor ?? false },
   });
   vi.stubGlobal('document', { querySelectorAll: () => [textarea('Comment'), textarea('Another draft'), textarea('  '),
-    textarea('Editor contents', { editor: true }), textarea('Read only diff', { readOnly: true }), textarea('Disabled', { disabled: true })] });
+    textarea('Editor contents', { editor: true }), textarea('Read only diff', { readOnly: true }), textarea('Being saved', { readOnly: true, ariaBusy: 'true' }), textarea('Disabled', { disabled: true })] });
   const runtime = { api: { workspace: { textDocuments: [
     { uri: { scheme: 'vscode-remote', path: '/task/src/main.go' } },
     { uri: { scheme: 'vscode-remote', path: '/task/src/main.go' } },
     { uri: { scheme: 'untitled', path: 'Untitled-1' } },
   ] }, debug: {} }, workspace: { path: '/task' }, saves: { pending: false, isDirty: () => true },
   executions: { starting: false, run: null }, terminals: { instances: [] }, tests: { results: [] } } as unknown as IdeRuntime;
-  expect(idleState(runtime)).toEqual({ unsaved: { files: ['src/main.go', 'Untitled-1'], drafts: 3 }, busy: false });
+  expect(idleState(runtime)).toEqual({ unsaved: { files: ['src/main.go', 'Untitled-1'], drafts: 4 }, busy: false });
 });

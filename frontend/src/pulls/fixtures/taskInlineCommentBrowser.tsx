@@ -232,20 +232,22 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
       const post = button(host, 'Comment now');
       assert(!post.disabled && githubWrites === 0, 'A published line must allow posting without writing before the explicit action');
       post.click(); await settle();
-      assert(host.querySelector('.pull-diff-file .pull-diff-review [role="alert"]')?.textContent?.includes('may have been posted') === true,
-        'A send with an unknown outcome must keep its composer and say so');
-      button(host, 'Comment now').click(); await settle();
+      const sent = () => host.querySelector('.pull-diff-file .is-review-thread');
+      assert(sent()?.textContent?.includes('Please cover this implementation with a test') === true && sent()?.querySelector('[role="alert"]')?.textContent === 'Not sent'
+        && sent()?.textContent?.includes('may have been posted') === true, 'A send with an unknown outcome must keep its words at the line and say so');
+      button(host, 'Try again').click(); await settle();
       const [request, retry] = posted;
       assert(posted.length === 2 && request[0] === detail.repo && request[1] === detail.number
         && request[2].path === file.filename && request[2].side === 'RIGHT' && request[2].line === 1 && request[2].startLine === null
         && request[2].commitId === '2222222' && request[2].body === 'Please cover this implementation with a test',
       'Comment now must publish to the displayed PR revision and selected line');
       assert(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(request[3]) && retry[3] === request[3],
-        'A retry from the same comment box must send its key again, so the backend cannot post it twice');
+        'Trying again must send the same key, so the backend cannot post it twice');
+      button(fixtureElement('.is-review-composer', host), 'Cancel').click(); await settle();
       assert(host.querySelector('.pull-diff-file .pull-diff-review') === null && composer.value === 'Keep my unrelated draft'
         && host.querySelector('[aria-label="Remove image draft.png"]') !== null && requests.length === 0
         && !bridge.commands.some(command => ['startAgentTurn', 'queueAgentInput', 'steerAgentTurn'].includes(command.name)),
-      'Posting a review comment must close its composer while preserving the task draft and avoiding agent dispatch');
+      'Posting a review comment must leave the task draft alone and dispatch nothing to the agent');
       return;
     }
     const choice = fixtureElement<HTMLInputElement>('[aria-label="Select 2222222: Second"]', host, 'Task must show its real commit picker');

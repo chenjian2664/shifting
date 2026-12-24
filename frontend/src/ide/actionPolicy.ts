@@ -20,7 +20,7 @@ import { reviewForCodeHost } from '../pulls/code-tests/codeModel';
 import { TEST_IDENTIFIER } from '../pulls/code-tests/runModel';
 
 const READ_METHODS = new Set(['getRepositoryAvatar', 'getGitHubUserProfile', 'fetchGitHubCodeSnippet', 'listCodeFiles', 'readCodeFile', 'readCodeBlame', 'readCodeHistory', 'readHistoryCommit', 'readHistorySnapshot', 'listCodeRuns', 'readCodeRunOutput', 'readWorktreeChanges', 'getAgentReview', 'getAgentTask']);
-const PRIVATE_METHODS = new Set(['run.ask', 'run.agent', 'catchUpWorkingCopy', 'stopCodeRun', 'openInAppBrowser', 'github.post', 'github.reply', 'github.resolve', 'github.edit', 'github.react', 'comments.ask', 'comments.reply', 'comments.resolve', 'comments.retry', 'comments.finding', 'comments.refresh', 'comments.pending', 'comments.detail', 'review.changed', 'askAgentReview', 'resolveAgentReviewFinding', 'reopenAgentReviewFinding', 'betterWords', 'finding.ask', 'finding.resolve', 'finding.reopen', 'finding.add', 'finding.post', 'finding.editDraft', 'finding.remove', 'finding.fix']);
+const PRIVATE_METHODS = new Set(['run.ask', 'run.agent', 'catchUpWorkingCopy', 'stopCodeRun', 'openInAppBrowser', 'github.post', 'github.reply', 'github.resolve', 'github.edit', 'github.react', 'github.refresh', 'comments.ask', 'comments.reply', 'comments.resolve', 'comments.retry', 'comments.finding', 'comments.refresh', 'comments.pending', 'comments.detail', 'review.changed', 'askAgentReview', 'resolveAgentReviewFinding', 'reopenAgentReviewFinding', 'betterWords', 'finding.ask', 'finding.resolve', 'finding.reopen', 'finding.add', 'finding.post', 'finding.editDraft', 'finding.remove', 'finding.fix']);
 
 function text(value: unknown, limit = 30_000): asserts value is string {
   if (typeof value !== 'string' || value.length > limit || value.includes('\0')) throw new Error('Invalid IDE action text');
@@ -188,6 +188,7 @@ export function validateIdeAction(method: unknown, args: unknown, context: IdeCo
       if (review && comment.commitId !== review.observedHeadSha) throw new Error('The pull request head changed');
       return;
     }
+    if (method === 'github.refresh') { count(args, 2); return; }
     const target = method === 'github.edit' || method === 'github.react' ? args[3] : args[2];
     const thread = comments.threads.activities.find(activity => activity.eventType === 'review_thread' && activity.payload.comments.some(comment => comment.remoteId === target));
     const comment = thread?.payload.comments.find(comment => comment.remoteId === target);

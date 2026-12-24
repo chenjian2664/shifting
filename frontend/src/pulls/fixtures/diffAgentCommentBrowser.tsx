@@ -494,7 +494,9 @@ async function keyboardShortcuts(): Promise<void> {
     await press({ key: 'Escape' });
     assert(input()?.value === 'Keep this comment', 'Escape must not discard a written comment');
     await press({ key: 'Enter', metaKey: true });
-    assert(posts === 1 && sent.length === 0 && input() === null, 'Cmd+Enter must post now when the viewer can review');
+    assert(posts === 1 && sent.length === 0 && input()?.value === '', 'Cmd+Enter must post now when the viewer can review, and leave the box ready for more');
+    await press({ key: 'Escape' });
+    assert(input() === null, 'Escape must close the box again');
     render(false, 'The agent is reconnecting.');
     await selectLine(host, 'new', 1);
     await writeComment(host, 'Ask the agent');

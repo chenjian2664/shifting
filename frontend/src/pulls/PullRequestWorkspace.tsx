@@ -14,6 +14,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Bridge, HostingCapabilitiesDto, HostingConnectionDto, HostingServerDto, PullRequestRoute, PullRequestViewer } from '../types';
+import { postLineComment } from './postLineComment';
 import { reviewDraftChanged } from './reviewDraftUpdates';
 import type { ReviewDraftDto } from './agent-review/contracts';
 
@@ -131,7 +132,7 @@ export function routedPullRequestBridge(bridge: Bridge, route: PullRequestRoute 
   const routeArgs: [PullRequestRoute?] = route === undefined ? [] : [route];
   const reviewBridge: Bridge = {
     ...bridge,
-    postPrReviewComment: (repo, number, comment, key) => bridge.postPrReviewComment(repo, number, comment, key, ...routeArgs)
+    postPrReviewComment: (repo, number, comment, key) => postLineComment(bridge, routeArgs, repo, number, comment, key)
       .finally(() => reviewDraftChanged(bridge, { repo, number, route })),
     getReviewDraft: (repo, number) => bridge.getReviewDraft(repo, number, ...routeArgs),
     checkReviewDraftDelivery: async (repo, number, version, id, restore, head) => {

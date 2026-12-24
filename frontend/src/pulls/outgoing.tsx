@@ -29,8 +29,9 @@ export type Destination =
   | { kind: 'edit'; target: PullCommentTarget; commentId: number }
   | { kind: 'review'; state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' };
 
-/** What the host shows in such a place. */
-type Shown = Pick<PullTimelineCommentDto, 'remoteId' | 'actor' | 'body'>;
+/** What the host shows in such a place, and of a comment on lines which ones it was written on. */
+type Shown = Pick<PullTimelineCommentDto, 'remoteId' | 'actor' | 'body'> & { lines?: string };
+const linesOf = (path: string | null, side: string | null, line: number | null) => `${path}:${side}:${line}`;
 
 /** Words on their way to the host. They stand where they will be until the host shows them there itself. */
 export type Outgoing = {
@@ -60,9 +61,13 @@ let last = 0;
 
 const same = (left: string | null, right: string) => (left ?? '').replaceAll('\r\n', '\n').trim() === right.trim();
 
-/** Whether this is what became of the words. Once the host has taken them, whatever new there is of their writer's is, however it is spelled. */
-const became = ({ body, viewer, known, state }: Outgoing, { remoteId, actor, body: shown }: Shown) => !known.has(remoteId)
-  && (viewer === null || actor?.toLowerCase() === viewer.login.toLowerCase()) && (state === 'sent' || same(shown, body));
+/**
+ * Whether this is what became of the words. Once the host has taken them, whatever new there is of their writer's is, however it is spelled.
+ * Before, it has to be in the same words, and on the same lines, since one may say "Same here" on many.
+ */
+const became = ({ to, body, viewer, known, state }: Outgoing, { remoteId, actor, body: shown, lines }: Shown) => !known.has(remoteId)
+  && (viewer === null || actor?.toLowerCase() === viewer.login.toLowerCase())
+  && (state === 'sent' || same(shown, body) && (to.kind !== 'line' || lines === linesOf(to.comment.path, to.comment.side, to.comment.line)));
 
 /**
  * Sends words to a pull request's or an issue's page. How it went, they say themselves where they stand, and the answer is whether the host took
@@ -147,7 +152,8 @@ const NOWHERE: Subject = { id: '', number: 0 };
  * along with its lines into the file as `patchOf` has it by now.
  */
 export function useOutgoingThreads<T extends { pr: Subject; activities: Activity[] }>(threads: T | undefined, patchOf: (path: string) => string | null | undefined): T | undefined {
-  const outgoing = useOutgoing(threads?.pr ?? NOWHERE, to => to.kind === 'line', (threads?.activities ?? []).flatMap(each => each.payload.comments));
+  const outgoing = useOutgoing(threads?.pr ?? NOWHERE, to => to.kind === 'line', (threads?.activities ?? []).flatMap(({ payload: { path, side, line, originalLine, comments } }) =>
+    comments.map(comment => ({ ...comment, lines: linesOf(path, side, originalLine ?? line) }))));
   if (threads === undefined || outgoing.length === 0) return threads;
   return { ...threads, activities: [...threads.activities, ...outgoing.map(outgoingActivity).map(activity => {
     const { path, side, originalLine, originalStartLine, diffHunk } = activity.payload;

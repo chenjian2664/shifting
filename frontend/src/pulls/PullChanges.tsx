@@ -15,7 +15,7 @@ import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useHostingPresentation, usePullRequestBridge } from './PullRequestWorkspace';
 import { plural, shortSha } from '@shifting/ui/displayText';
 import { Bot, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, FileDiff, Folder, GitCommitHorizontal, Lock, MessageSquare, PanelLeft } from 'lucide-react';
-import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { quotePastes } from '../agents/pasted';
 import Avatar from '../Avatar';
@@ -56,7 +56,8 @@ import { useLineKeys, useLineWords, writtenFiles } from './lineWords';
 import LocalReviewThreadCard, { localReviewMatchesRevision } from './local-review/LocalReviewThreadCard';
 import type { LocalReviewThreadDto, LocalReviewThreads } from './local-review/types';
 import MarkdownBody, { type SuggestionBase } from './MarkdownBody';
-import MarkdownEditor, { CommentHeading } from './MarkdownEditor';
+import MarkdownEditor, { CommentHeading, keepWriting } from './MarkdownEditor';
+import { type Activity, send, useOutgoingThreads } from './outgoing';
 import { commentedCodeLines, ReviewThread, threadCommentedLines } from './PullOverview';
 import { useNearView } from './useNearView';
 import { useViewer } from './useViewer';
@@ -138,7 +139,7 @@ function bring(view: HTMLElement | null, target: Element | null | undefined, gap
 }
 
 export type ReviewThreads = {
-  activities: PullRequestDetailDto['recentActivity'];
+  activities: Activity[];
   pr: PullRequestDto;
   workspaceId?: string;
   unavailable: boolean;
@@ -279,7 +280,7 @@ export function DiffViewer({
   toolbarVisible = true,
   defaultTreeOpen = false,
   onCommitRangeChange,
-  review,
+  review: hostReview,
   reviewThreads: remoteThreads,
   agentReview,
   localReview,
@@ -287,7 +288,8 @@ export function DiffViewer({
   onAskAgentDisabled,
   loadFileContent,
 }: DiffViewerProps) {
-  const reviewThreads = placedThreads(remoteThreads, commits, behind);
+  const reviewThreads = useOutgoingThreads(placedThreads(remoteThreads, commits, behind), path => files.find(file => file.filename === path)?.patch);
+  const review = withoutSent(hostReview, reviewThreads);
   const viewer = useViewer(Boolean(review?.canReview || review?.pendingComments.length || reviewThreads));
   const [treeOpenByMode, setTreeOpenByMode] = useState<{ compact?: boolean; expanded?: boolean }>({});
   const treeMode = defaultTreeOpen ? 'expanded' : 'compact';
@@ -618,6 +620,14 @@ export function DiffViewer({
       </div>
     </div>
   );
+}
+
+/** A comment that is sent waits in the review's draft under its key until it is known to be there. It shows as the thread it opens, so not once more as a pending one. */
+function withoutSent(review: ReviewOptions | undefined, threads: ReviewThreads | undefined): ReviewOptions | undefined {
+  const keys = new Set(threads?.activities.flatMap(({ outgoing }) => outgoing?.to.kind === 'line' ? [outgoing.to.key] : []));
+  if (review === undefined || keys.size === 0) return review;
+  return { ...review, pendingComments: review.pendingComments.filter(({ draftItemId }) => draftItemId === undefined || !keys.has(draftItemId)),
+    reviewDraft: review.reviewDraft && { ...review.reviewDraft, items: review.reviewDraft.items.filter(({ id }) => !keys.has(id)) } };
 }
 
 type ThreadPlace = Pick<ReviewThreads['activities'][number]['payload'], 'line' | 'startLine' | 'outdated'>;
@@ -1032,8 +1042,6 @@ export type ReviewLineComposerProps = {
   onError: (error: string | null) => void;
   bodyRef: RefObject<HTMLTextAreaElement | null>;
   suggestion?: SuggestionBase;
-  submitting: boolean;
-  posting: boolean;
   /** Gets the words for the agent, which are not those for people where some of them were pasted. */
   askAgent?: { sending: boolean; disabledReason?: string | null; onSend: (words: string) => void };
   /** Whether it takes the keyboard as it opens; words that come back from where they were kept do not. */
@@ -1046,6 +1054,8 @@ export type ReviewLineComposerProps = {
 /** What was pasted into a line's box, for the words as it last had them. */
 type Pasted = { body: string; parts: readonly string[] };
 export const NOTHING_PASTED: Pasted = { body: '', parts: [] };
+/** The same for each comment that was sent while the app runs, by its words, which come back when they were not taken. */
+const sentPastes = new Map<string, readonly string[]>();
 
 /** The line review-comment card; its state is owned by the caller so a host can keep a half-written comment. */
 export function ReviewLineComposer({
@@ -1063,8 +1073,6 @@ export function ReviewLineComposer({
   onError,
   bodyRef,
   suggestion,
-  submitting: parentSubmitting,
-  posting,
   askAgent,
   autoFocus = true,
   onCancel,
@@ -1077,17 +1085,22 @@ export function ReviewLineComposer({
     const field = bodyRef.current;
     if (field?.value && document.activeElement === field) field.setSelectionRange(field.value.length, field.value.length);
   }, [bodyRef]);
-  const submitting = parentSubmitting || staging.busy;
   const error = parentError ?? staging.error;
   const [pasted, setPasted] = useReviewDraft(`${place}:pasted`, NOTHING_PASTED);
   // Of words that did not come through this box nobody knows what is pasted.
-  const partsOf = (had: Pasted) => had.body === body ? had.parts : body.trim() === '' ? [] : [body];
+  const partsOf = (had: Pasted) => had.body === body ? had.parts : body.trim() === '' ? [] : sentPastes.get(body.trim()) ?? [body];
   const parts = partsOf(pasted);
   /** Whether words of others ever stood here. ⌘Z can bring them back, also into a box that was emptied. */
   const mixed = useRef(false);
   mixed.current ||= parts.length > 0;
   const ask = () => askAgent?.onSend(quotePastes(body, parts));
   if (askAgent?.sending) return <p className="pr-local-review__note" role="status">Sending…</p>;
+  const postNow = () => {
+    keepWriting(bodyRef, preview, onPreviewChange);
+    sentPastes.set(body.trim(), parts);
+    setPasted(NOTHING_PASTED);
+    onPostNow();
+  };
 
   return (
     <MarkdownEditor
@@ -1109,12 +1122,12 @@ export function ReviewLineComposer({
       onPasted={(text, back) => { if (!back || mixed.current) setPasted(had => ({ body, parts: [...partsOf(had), text] })); }}
       statusMessage={[askAgent?.disabledReason, canReview ? reviewDisabledReason : null].filter(Boolean).join(' ')}
       error={error}
-      busy={submitting}
+      busy={staging.busy}
       autoFocus={autoFocus}
       onSubmit={() => {
         if (!body.trim()) return;
         if (canReview) {
-          if (reviewDisabledReason === null) onPostNow();
+          if (reviewDisabledReason === null) postNow();
         }
         else if (askAgent && !askAgent.disabledReason) ask();
       }}
@@ -1122,20 +1135,20 @@ export function ReviewLineComposer({
       onCancel={() => { if (!body.trim()) onCancel(); }}
       betterWords={review && <BetterWordsButton text={body} textareaRef={bodyRef} repository={review.repo}
         workspaceId={review.workspaceId}
-        disabled={preview || submitting}
+        disabled={preview || staging.busy}
         onError={failure => onError(failure === null ? null : errorMessage(failure))} />}>
       {canReview ? <>
-        <Button variant="outline" type="button" disabled={submitting} onClick={onCancel}>Cancel</Button>
-        {askAgent && <Button variant="outline" type="button" disabled={!body.trim() || submitting || Boolean(askAgent.disabledReason)}
+        <Button variant="outline" type="button" disabled={staging.busy} onClick={onCancel}>Cancel</Button>
+        {askAgent && <Button variant="outline" type="button" disabled={!body.trim() || staging.busy || Boolean(askAgent.disabledReason)}
           title={askAgent.disabledReason ?? 'Ask the agent privately'} onClick={ask}><Bot aria-hidden="true" />Send to agent</Button>}
-        <Button variant="outline" type="button" disabled={!body.trim() || submitting || reviewDisabledReason !== null} title={reviewDisabledReason ?? undefined}
+        <Button variant="outline" type="button" pending={staging.busy} disabled={!body.trim() || reviewDisabledReason !== null} title={reviewDisabledReason ?? undefined}
           onClick={() => { void staging.run(async () => { await onAddPending(); }); }}>Add to review</Button>
-        <Button type="button" disabled={!body.trim() || submitting || reviewDisabledReason !== null} aria-keyshortcuts="Meta+Enter Control+Enter"
-          title={reviewDisabledReason ?? 'Publish this comment immediately (⌘Enter)'} onClick={onPostNow}>{posting ? 'Posting…' : 'Comment now'}</Button>
+        <Button type="button" disabled={!body.trim() || staging.busy || reviewDisabledReason !== null} aria-keyshortcuts="Meta+Enter Control+Enter"
+          title={reviewDisabledReason ?? 'Publish this comment immediately (⌘Enter)'} onClick={postNow}>Comment now</Button>
       </> : <>
-        {askAgent && <Button size="sm" type="button" disabled={!body.trim() || submitting || Boolean(askAgent.disabledReason)} aria-keyshortcuts="Meta+Enter Control+Enter"
+        {askAgent && <Button size="sm" type="button" disabled={!body.trim() || Boolean(askAgent.disabledReason)} aria-keyshortcuts="Meta+Enter Control+Enter"
           title={askAgent.disabledReason ?? 'Ask the agent privately (⌘Enter)'} onClick={ask}><Bot aria-hidden="true" />Send to agent</Button>}
-        <Button variant="ghost" size="sm" type="button" disabled={submitting} onClick={onCancel}>Cancel</Button>
+        <Button variant="ghost" size="sm" type="button" onClick={onCancel}>Cancel</Button>
       </>}
     </MarkdownEditor>
   );
@@ -1256,12 +1269,8 @@ function DiffFileCard({
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
-  const [posting, setPosting] = useState(false);
   const [sendingToAgent, setSendingToAgent] = useState(false);
   const submissionInFlight = useRef(false);
-  // Made on the first Comment now and kept until the box closes, so a retry is never a second comment.
-  const commentKey = useRef<string | null>(null);
-  const submitting = posting || sendingToAgent;
   const oldLines = useMemo(() => sourceLines(content?.oldContent), [content?.oldContent]);
   const newLines = useMemo(() => sourceLines(content?.newContent), [content?.newContent]);
   const sideLines = useMemo(() => patchLineReader(hunks, oldLines, newLines), [hunks, oldLines, newLines]);
@@ -1430,7 +1439,7 @@ function DiffFileCard({
   };
 
   const selectLine = (side: ReviewSide, line: number, extend: boolean) => {
-    if (submitting) return;
+    if (sendingToAgent) return;
     setReviewError(null);
     dispatchRange({ type: 'select', side, line, extend: extend && multiLine });
   };
@@ -1442,7 +1451,7 @@ function DiffFileCard({
     oldLine: number | null,
     newLine: number | null,
   ) => {
-    if (submitting) return;
+    if (sendingToAgent) return;
     setReviewError(null);
     pressPoint.current = { x: press.clientX, y: press.clientY };
     dispatchRange({ type: 'start', side, line, extend: press.shiftKey && multiLine, oldLine, newLine });
@@ -1459,7 +1468,6 @@ function DiffFileCard({
   const closeComposer = () => {
     words.close();
     setPreview(false);
-    commentKey.current = null;
   };
 
   const addPending = async () => {
@@ -1470,25 +1478,23 @@ function DiffFileCard({
     closeComposer();
   };
 
-  const postNow = async () => {
+  const postNow = () => {
     const value = comment();
-    if (value === null || !review?.canReview || reviewBlocker !== null || submissionInFlight.current) return;
-    submissionInFlight.current = true;
-    setPosting(true);
+    if (value === null || !review?.canReview || reviewBlocker !== null) return;
+    // Words that come back to the box keep their key, so sent again they are never a second comment.
+    void sendLineComment(bridge, review, value, { patch: writtenOn, key: words.key, viewer, threads: reviewThreads });
     setReviewError(null);
-    commentKey.current ??= crypto.randomUUID();
-    try {
-      await submitInlineReviewComment(
-        bridge, review.repo, review.number, value, commentKey.current, review.onDetailChange);
-      closeComposer();
-    }
-    catch (error) {
-      setReviewError(errorMessage(error));
-    }
-    finally {
-      submissionInFlight.current = false;
-      setPosting(false);
-    }
+    if (adrift === null) words.empty();
+    else closeComposer();
+  };
+  const takeBack: ComponentProps<typeof ReviewThread>['takeBack'] = {
+    take: (body, to) => {
+      if (to.kind !== 'line') return;
+      const { side, line, startLine, commitId } = to.comment;
+      words.restore({ patch: to.patch, headSha: commitId, selection: { side, start: startLine ?? line, end: line }, body, key: to.key });
+      setPreview(false);
+    },
+    blocked: reviewBody.trim() === '' ? null : 'Send or cancel the comment you are writing in this file first.',
   };
 
   const askAgent = async (text: string) => {
@@ -1531,8 +1537,6 @@ function DiffFileCard({
     onError={setReviewError}
     bodyRef={bodyRef}
     suggestion={selection?.side === 'RIGHT' ? { startLine: selection.start, lines: suggestionLines } : undefined}
-    submitting={submitting}
-    posting={posting}
     askAgent={onAskAgent === undefined ? undefined : {
       sending: sendingToAgent,
       disabledReason: onAskAgentDisabled,
@@ -1541,7 +1545,7 @@ function DiffFileCard({
     autoFocus={words.opened && adrift === null}
     onCancel={closeComposer}
     onAddPending={addPending}
-    onPostNow={() => { void postNow(); }} />;
+    onPostNow={postNow} />;
 
   // The rows from the first chosen line to the last are chosen, also those of the other side between them.
   let choosing = false, composerPlaced = false;
@@ -1595,7 +1599,7 @@ function DiffFileCard({
           onClick={() => reveal(resolvedHere, !resolvedShown)}><CircleCheck size={12} aria-hidden="true" /></button>}
         {line !== null && canComment && (
           <button type="button"
-            disabled={submitting}
+            disabled={sendingToAgent}
             aria-label={`Select ${side === 'LEFT' ? 'old' : 'new'} line ${line}`}
             {...lineSelection(side, line)}>{line}</button>
         )}
@@ -1615,7 +1619,7 @@ function DiffFileCard({
           <td className="is-source">
             {canComment && target !== null && (
               <button type="button" className="pull-diff-code__add-comment"
-                disabled={submitting}
+                disabled={sendingToAgent}
                 aria-label={`Add a comment on ${target.side === 'RIGHT' ? 'new' : 'old'} line ${target.line}`}
                 {...lineSelection(target.side, target.line)}
                 onClick={event => {
@@ -1632,10 +1636,10 @@ function DiffFileCard({
           </CommentCells></tr>
         ))}
         {reviewThreads && rowThreads.filter(threadShown).map(activity => (
-          <tr className={`is-review-thread is-${displayRow.kind}${current(threadKey(activity))}`} key={`thread:${activity.remoteId}`}
+          <tr className={`is-review-thread is-${displayRow.kind}${current(threadKey(activity))}`} key={threadKey(activity)}
             data-comment-key={threadKey(activity)} data-finding-id={findingOf(activity)?.id}><CommentCells>
             <DiffReviewThread reviewThreads={reviewThreads} activity={activity} viewer={viewer} review={review} agentReview={agentReview}
-              finding={findingOf(activity)} showCode={false} open={activity.payload.resolved || undefined} />
+              finding={findingOf(activity)} showCode={false} open={activity.payload.resolved || undefined} takeBack={takeBack} />
           </CommentCells></tr>
         ))}
         {localReview && rowLocalThreads.filter(localShown).map(thread => <tr className={`is-review-thread is-local-review-thread${current(localKey(thread))}`}
@@ -1799,7 +1803,7 @@ function DiffFileCard({
       </section>}
       {drawn && reviewThreads && <UnplacedReviewThreads focusKey={focusKey}
         draw={activity => <DiffReviewThread reviewThreads={reviewThreads} activity={activity} viewer={viewer} review={review}
-          agentReview={agentReview} finding={findingOf(activity)} open={activity.payload.resolved || undefined} />}
+          agentReview={agentReview} finding={findingOf(activity)} open={activity.payload.resolved || undefined} takeBack={takeBack} />}
         activities={fileThreads.filter(activity => !placedThreads.has(activity) && threadShown(activity))}
         label={fullDiff ? 'Review comments outside the visible lines' : 'Review comments on the full pull request'}
       />}
@@ -1870,32 +1874,33 @@ function UnplacedLocalReviewThreads({ localReview, threads, baseSha, headSha, fo
 }
 
 function UnplacedReviewThreads({ activities, label, draw, focusKey }: {
-  activities: PullRequestDetailDto['recentActivity'];
+  activities: Activity[];
   label: string;
-  draw: (activity: PullRequestDetailDto['recentActivity'][number]) => ReactNode;
+  draw: (activity: Activity) => ReactNode;
   focusKey: string | null;
 }) {
   if (activities.length === 0) return null;
   return <section className="pull-diff-threads" aria-label={label}>
     <p>{label}</p>
-    {activities.map(activity => <div key={activity.remoteId} data-comment-key={threadKey(activity)}
+    {activities.map(activity => <div key={threadKey(activity)} data-comment-key={threadKey(activity)}
       className={threadKey(activity) === focusKey ? 'is-current-comment' : undefined}>{draw(activity)}</div>)}
   </section>;
 }
 
 /** A GitHub thread on the diff; one posted from the viewer's review carries its finding, whose private notes stay with the viewer. */
-function DiffReviewThread({ reviewThreads, activity, viewer, review, agentReview, finding, showCode, open }: {
+function DiffReviewThread({ reviewThreads, activity, viewer, review, agentReview, finding, showCode, open, takeBack }: {
   reviewThreads: ReviewThreads;
-  activity: PullRequestDetailDto['recentActivity'][number];
+  activity: Activity;
   viewer?: PullRequestViewer | null;
   review?: ReviewOptions;
   agentReview?: AgentReviewProjection;
   finding?: ReviewFindingDto;
   showCode?: boolean;
   open?: boolean;
+  takeBack?: ComponentProps<typeof ReviewThread>['takeBack'];
 }) {
   const origin = finding !== undefined && agentReview !== undefined;
-  return <ReviewThread {...reviewThreads} activity={activity} viewerLogin={viewer?.login} showCode={showCode} open={open}
+  return <ReviewThread {...reviewThreads} activity={activity} viewerLogin={viewer?.login} showCode={showCode} open={open} takeBack={takeBack}
     pendingReview={review === undefined ? undefined : { target: review, comments: review.pendingComments, onChange: review.onPendingCommentsChange }}
     origin={origin && <button type="button" className="pull-diff-origin" title="Your reviewer found this, and you posted it. Opens it in Agent review."
       // Inside the thread's summary; the click opens the finding without folding the thread.
@@ -2014,17 +2019,14 @@ export function PendingReviewCards({ items, repository, number, route, diff, vie
   </section>;
 }
 
-export async function submitInlineReviewComment(
-  bridge: Pick<Bridge, 'postPrReviewComment'>,
-  repo: string,
-  number: number,
-  comment: InlineReviewCommentDto,
-  key: string,
-  onDetailChange: (detail: PullRequestDetailDto) => void,
-) {
-  const detail = await bridge.postPrReviewComment(repo, number, comment, key);
-  onDetailChange(detail);
-  recordAttentionAction(pullRequestAttentionKey(detail), 'comment');
+/** Publishes a comment on lines at once, apart from a review being written. The host takes each `key` once, however often it is sent. */
+export function sendLineComment(bridge: Pick<Bridge, 'postPrReviewComment'>, { repo, number, onDetailChange }: Pick<ReviewOptions, 'repo' | 'number' | 'onDetailChange'>, comment: InlineReviewCommentDto,
+  { patch, key = crypto.randomUUID(), viewer = null, threads }: { patch: string | null; key?: string; viewer?: PullRequestViewer | null; threads: ReviewThreads | undefined }): Promise<boolean> {
+  return send(threads?.pr ?? { id: repo, number }, { to: { kind: 'line', comment, patch, key }, body: comment.body, viewer, there: (threads?.activities ?? []).flatMap(each => each.payload.comments) }, { post: async () => {
+    const detail = await bridge.postPrReviewComment(repo, number, comment, key);
+    onDetailChange(detail);
+    recordAttentionAction(pullRequestAttentionKey(detail), 'comment');
+  } });
 }
 
 /** Stands in while a file card has no review; its actions are unreachable without one. */

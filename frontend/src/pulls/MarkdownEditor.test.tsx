@@ -86,7 +86,7 @@ describe('the Private label', () => {
   const PILL = '<span class="pull-diff-review__private"';
   const lineComposer = (canReview: boolean, askAgent: boolean) => renderToStaticMarkup(<ReviewLineComposer heading="Add a comment on line R1" place="words:Example.java"
     canReview={canReview} reviewDisabledReason="Outside this diff" body="" onBodyChange={() => {}} preview={false} onPreviewChange={() => {}}
-    error={null} onError={() => {}} bodyRef={{ current: null }} submitting={false} posting={false}
+    error={null} onError={() => {}} bodyRef={{ current: null }}
     askAgent={askAgent ? { sending: false, disabledReason: 'The agent is reconnecting.', onSend: () => {} } : undefined}
     onCancel={() => {}} onAddPending={() => {}} onPostNow={() => {}} />);
   const reviewComposer = (outgoing: string | null) => renderToStaticMarkup(<ReviewComposer repository="owner/repo" value=""
@@ -101,7 +101,7 @@ describe('the Private label', () => {
   });
 
   it('writes what posts in a comment box and what stays private in the thin composer', () => {
-    const order = (markup: string) => [...markup.matchAll(/data-slot="button"[^>]*>(?:<svg[^]*?<\/svg>)?([^<]+)</g)].map(match => match[1]);
+    const order = (markup: string) => [...markup.matchAll(/data-slot="button"[^>]*>(?:<span class="slate-wait__label">)?(?:<svg[^]*?<\/svg>)?([^<]+)</g)].map(match => match[1]);
     const posts = lineComposer(true, true);
     expect(posts).toContain('comment-box');
     expect(posts).not.toContain('is-thin');
@@ -127,7 +127,7 @@ describe('the Private label', () => {
     expect(statusId).toBeDefined();
     expect(markup.match(/role="status"/g)).toHaveLength(1);
     expect(markup).toMatch(/title="The agent is reconnecting\."[^>]*><svg[^]*?<\/svg>Send to agent<\/button>/);
-    expect(markup).toMatch(/title="Outside this diff"[^>]*>Add to review<\/button>/);
+    expect(markup).toMatch(/title="Outside this diff"[^>]*><span class="slate-wait__label">Add to review</);
     expect(markup).toMatch(new RegExp(`<textarea[^>]* aria-label="Add a comment on line R1" aria-describedby="${statusId}"`));
     expect(reviewComposer(null)).toMatch(/<p id="[^"]+" class="sr-only" role="status"><\/p>/);
   });

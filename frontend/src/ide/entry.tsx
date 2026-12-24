@@ -58,7 +58,7 @@ import './workbench.css';
 
 const request = window.ideWorkbench.request;
 // Shared review components see only these scoped capabilities, never the full desktop preload.
-const privateBridge: Pick<Bridge, 'getRepositoryAvatar' | 'getGitHubUserProfile' | 'fetchGitHubCodeSnippet' | 'openInAppBrowser' | 'getAgentReview' | 'getAgentTask' | 'askAgentReview' | 'resolveAgentReviewFinding' | 'reopenAgentReviewFinding' | 'betterWords' | 'postPrReviewComment' | 'replyToReviewComment' | 'setReviewThreadResolved' | 'editPrComment' | 'setPrReaction'> = {
+const privateBridge: Pick<Bridge, 'getRepositoryAvatar' | 'getGitHubUserProfile' | 'fetchGitHubCodeSnippet' | 'openInAppBrowser' | 'getAgentReview' | 'getAgentTask' | 'askAgentReview' | 'resolveAgentReviewFinding' | 'reopenAgentReviewFinding' | 'betterWords' | 'postPrReviewComment' | 'replyToReviewComment' | 'setReviewThreadResolved' | 'editPrComment' | 'setPrReaction' | 'refreshAllPullRequestDetailByRef'> = {
   getRepositoryAvatar: (...args) => request('getRepositoryAvatar', ...args) as ReturnType<Bridge['getRepositoryAvatar']>,
   getGitHubUserProfile: (...args) => request('getGitHubUserProfile', ...args) as ReturnType<Bridge['getGitHubUserProfile']>,
   fetchGitHubCodeSnippet: (...args) => request('fetchGitHubCodeSnippet', ...args) as ReturnType<Bridge['fetchGitHubCodeSnippet']>,
@@ -68,6 +68,7 @@ const privateBridge: Pick<Bridge, 'getRepositoryAvatar' | 'getGitHubUserProfile'
   setReviewThreadResolved: (...args) => request('github.resolve', ...args) as ReturnType<Bridge['setReviewThreadResolved']>,
   editPrComment: (...args) => request('github.edit', ...args) as ReturnType<Bridge['editPrComment']>,
   setPrReaction: (...args) => request('github.react', ...args) as ReturnType<Bridge['setPrReaction']>,
+  refreshAllPullRequestDetailByRef: (...args) => request('github.refresh', ...args) as ReturnType<Bridge['refreshAllPullRequestDetailByRef']>,
   getAgentReview: (...args) => request('getAgentReview', ...args) as ReturnType<Bridge['getAgentReview']>,
   getAgentTask: (...args) => request('getAgentTask', ...args) as ReturnType<Bridge['getAgentTask']>,
   askAgentReview: (...args) => request('askAgentReview', ...args) as ReturnType<Bridge['askAgentReview']>,
