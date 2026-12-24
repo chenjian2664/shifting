@@ -13,19 +13,19 @@
  */
 import { Button, Spinner } from '@shifting/ui/slate';
 import { Check, CircleDashed, CircleQuestionMark, CircleX, ListEnd } from 'lucide-react';
-import { useEffect, useState, type CSSProperties, type JSX, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type JSX, type ReactNode } from 'react';
 import { Chevron } from '../Chevron';
 import Composer, { StopButton } from '../Composer';
 import { laneLabel } from '../settings/model';
 import type { AgentTaskDto, AgentTaskStartupPhase, ModelOptionDto, ModelProviderDto } from '../types';
 import { useNow } from '../useNow';
-import { ConversationQueue, Glyph } from './AgentConversation';
+import { ConversationQueue, Glyph, RemovedFromQueue } from './AgentConversation';
 import type { DraftImage, TaskModelSelection } from './AgentTasksView';
 import ComposerModelControls from './ComposerModelControls';
 import { shownPicks } from './composerPicks';
 import { ImageAttachment } from './ImageAttachment';
 import type { AgentBridgePort } from './model';
-import { splitPages, startWords } from './pageBlocks';
+import { addToDraft, splitPages, startWords } from './pageBlocks';
 import PageChips from './PageChips';
 import PickedText from './PickedText';
 import { prepareAgentInput } from './preparedInput';
@@ -188,6 +188,11 @@ export function StartingAgentTask({ start, given = null, draft, images = [], lan
     {shownImages.map(image => <ImageAttachment key={image.id} url={image.url} name={image.name} />)}
   </div>;
   const title = workItem?.work.title ?? (shownPicks(words).text || 'New task');
+  // A message has no id before its task has one, and two can have the same words.
+  const queue = early.messages.map((message, index) => ({ id: `${early.messages.slice(0, index).filter(each => each === message).length} ${message}`, preview: message, state: 'QUEUED' as const }));
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [removed, setRemoved] = useState<{ words: string; key: number }[]>([]);
+  const withdraw = (key: number): void => setRemoved(current => current.filter(each => each.key !== key));
   const lineUp = (): void => onEarlyChange({ messages: [...early.messages, early.draft.trim()], draft: '' });
   return (
     <div className="agt-screen">
@@ -210,11 +215,17 @@ export function StartingAgentTask({ start, given = null, draft, images = [], lan
       </div>
       <div className="agt-bottom">
         {sourceAttachment}
-        <ConversationQueue queue={early.messages.map((message, index) => ({ id: String(index), preview: message, state: 'QUEUED' }))}
-          running idle={false} resumeBlocked={false}
-          onRemove={id => onEarlyChange({ ...early, messages: early.messages.filter((_, index) => String(index) !== id) })} />
+        <ConversationQueue queue={queue} running idle={false} resumeBlocked={false}
+          onRemove={id => {
+            const index = queue.findIndex(each => each.id === id);
+            setRemoved(current => [...current, { words: early.messages[index], key: (current.at(-1)?.key ?? 0) + 1 }]);
+            onEarlyChange({ ...early, messages: early.messages.toSpliced(index, 1) });
+            box.current?.focus();
+          }} />
+        {removed.map(message => <RemovedFromQueue key={message.key} onDismiss={() => withdraw(message.key)}
+          onUndo={() => { withdraw(message.key); onEarlyChange({ ...early, draft: addToDraft(message.words, early.draft) }); box.current?.focus(); }} />)}
         <div className="agt-compose-dock is-task">
-          <Composer variant="thin" autoFocus aria-label="Message the agent" placeholder="Line up the next message" value={early.draft}
+          <Composer inputRef={box} variant="thin" autoFocus aria-label="Message the agent" placeholder="Line up the next message" value={early.draft}
             onChange={event => onEarlyChange({ ...early, draft: event.target.value })} onSubmit={lineUp} submitEnabled={early.draft.trim() !== ''}
             submitContent={<><ListEnd size={14} aria-hidden="true" />Run next</>} submitLabel="Run next" submitTitle="Runs after the first turn finishes"
             trailingActions={!trouble?.over && <StopButton variant="thin" label="Stop starting this task" title="Stops the start and brings your message back"

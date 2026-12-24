@@ -31,6 +31,7 @@ import type {
   AgentCapabilitiesDto,
   AgentInputDeliveryDto,
   AgentPendingApprovalDto,
+  AgentQueuedInputDraftDto,
   AgentProviderStatus,
   AgentProviderUnavailableDto,
   AgentQueuedInputDto,
@@ -45,7 +46,7 @@ import type {
 } from '../types';
 import { useNow } from '../useNow';
 import { LayerCovered, useLeavePage } from '../Zoom';
-import type { ApprovalDecider, AttachmentPreview } from './AgentConversation';
+import { RemovedFromQueue, type ApprovalDecider, type AttachmentPreview } from './AgentConversation';
 import { AgentTaskBody } from './AgentTaskBody';
 import type { ReviewCardFocus } from './InstructionCard';
 import ProviderSignInDialog from './ProviderSignInDialog';
@@ -992,12 +993,56 @@ export default function AgentTaskScreen({
     return 'sent' as const;
   }, [attentionAction, live, refreshProjection, taskId, workspaceId]);
 
+  /** Gives back what a queued message held, with its settings. */
+  const takeBack = async (queuedInputId: string, draft: AgentQueuedInputDraftDto): Promise<void> => {
+    const { attachments, latestTurnId: turnId } = stateRef.current;
+    removeQueuedInput(queuedInputId);
+    giveBack(messageDraft(draft.message, draft.typed), draft.attachments);
+    attentionAction('update');
+    submissions.draftChanged(taskId, composer.read(), [...attachments, ...draft.attachments].map(attachment => attachment.id));
+    const { model, effort, serviceTier, permissionPolicy, developmentAutomation } = draft.settings;
+    const defaults = { model, effort, serviceTier, permissionPolicy, developmentAutomation };
+    const task = await live().getAgentTask(taskId, workspaceId);
+    if (task.defaults.model !== model || task.defaults.effort !== effort || (task.defaults.serviceTier ?? null) !== (serviceTier ?? null)
+      || task.defaults.permissionPolicy !== permissionPolicy || JSON.stringify(task.defaults.developmentAutomation) !== JSON.stringify(developmentAutomation)) {
+      applyTask(await live().updateAgentTaskDefaults(taskId, workspaceId, task.version, defaults));
+    }
+    await refreshProjection(turnId);
+  };
+
+  /** The rows removed here. They leave at the click, and come back only if the removal fails. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  /** Those that can still come back, each with an offer of its own. */
+  const [removed, setRemoved] = useState<{ id: string; done: Promise<unknown> }[]>([]);
+  const withdraw = (queuedInputId: string) => setRemoved(current => current.filter(({ id }) => id !== queuedInputId));
+  /** Several can go or come back at once, so each has a request of its own and says itself what went wrong. */
   const removeQueued = (queuedInputId: string) => run(async () => {
-    await live().removeAgentQueuedInput(taskId, workspaceId, queuedInputId);
+    const row = stateRef.current.queue.find(({ id }) => id === queuedInputId);
+    const done = live().removeAgentQueuedInput(taskId, workspaceId, queuedInputId);
+    setGone(current => new Set(current).add(queuedInputId));
+    // One that may have reached the agent is given up for good.
+    if (row?.state !== 'UNCERTAIN') setRemoved(current => [...current, { id: queuedInputId, done }]);
+    composerRef.current?.focus();
+    try { await done; }
+    catch (failure) {
+      setGone(current => new Set([...current].filter(id => id !== queuedInputId)));
+      withdraw(queuedInputId);
+      throw failure;
+    }
     attentionAction('update');
     removeQueuedInput(queuedInputId);
-    await refreshProjection(state.latestTurnId);
-  });
+    await refreshProjection(stateRef.current.latestTurnId);
+  }, { current: null });
+
+  const undoRemove = (message: typeof removed[number]) => run(async () => {
+    takesKeyboard.current = taskId;
+    withdraw(message.id);
+    await message.done;
+    await takeBack(message.id, await live().editAgentQueuedInput(taskId, workspaceId, message.id).catch((failure: unknown) => {
+      setRemoved(current => [...current, message]);
+      throw failure;
+    }));
+  }, { current: null });
 
   const editQueued = (queuedInputId: string) => run(async () => {
     const current = stateRef.current;
@@ -1006,23 +1051,7 @@ export default function AgentTaskScreen({
       || current.task === null || input === undefined || input.turnId !== null || !['QUEUED', 'PAUSED'].includes(input.state)) return;
     editingQueuedRef.current = true;
     dispatch({ type: 'composer/sending', sending: true });
-    try {
-      const draft = await live().editAgentQueuedInput(taskId, workspaceId, queuedInputId);
-      removeQueuedInput(queuedInputId);
-      const message = messageDraft(draft.message, draft.typed);
-      composer.write(addToDraft(message, composer.read()));
-      dispatch({ type: 'attachments/added', attachments: draft.attachments });
-      attentionAction('update');
-      const { model, effort, serviceTier, permissionPolicy, developmentAutomation } = draft.settings;
-      const defaults = { model, effort, serviceTier, permissionPolicy, developmentAutomation };
-      submissions.draftChanged(taskId, message, draft.attachments.map(attachment => attachment.id));
-      const task = await live().getAgentTask(taskId, workspaceId);
-      if (task.defaults.model !== model || task.defaults.effort !== effort || (task.defaults.serviceTier ?? null) !== (serviceTier ?? null)
-        || task.defaults.permissionPolicy !== permissionPolicy || JSON.stringify(task.defaults.developmentAutomation) !== JSON.stringify(developmentAutomation)) {
-        applyTask(await live().updateAgentTaskDefaults(taskId, workspaceId, task.version, defaults));
-      }
-      await refreshProjection(current.latestTurnId);
-    }
+    try { await takeBack(queuedInputId, await live().editAgentQueuedInput(taskId, workspaceId, queuedInputId)); }
     finally {
       editingQueuedRef.current = false;
       takesKeyboard.current = taskId;
@@ -1314,8 +1343,9 @@ export default function AgentTaskScreen({
   }, [answered, pendingApprovals, currentCiApprovals?.approvals]);
 
   // Stop shows at the press. The reply, and then the end of the turn, only confirm it.
-  const shown = state.turn !== null && state.turn.id === stoppingTurn && state.turn.cancellationRequestedAt === null
+  const stopping = state.turn !== null && state.turn.id === stoppingTurn && state.turn.cancellationRequestedAt === null
     ? { ...state, turn: { ...state.turn, cancellationRequestedAt: state.turn.createdAt } } : state;
+  const shown = state.queue.some(({ id }) => gone.has(id)) ? { ...stopping, queue: state.queue.filter(({ id }) => !gone.has(id)) } : stopping;
 
   return (<>
     {signingIn !== null && (
@@ -1491,5 +1521,6 @@ export default function AgentTaskScreen({
         {ask.body}
       </ConfirmDialog>
     )}
+    {!covered && removed.map(message => <RemovedFromQueue key={message.id} onUndo={() => { void undoRemove(message); }} onDismiss={() => withdraw(message.id)} />)}
   </>);
 }

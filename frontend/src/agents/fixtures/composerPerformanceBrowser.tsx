@@ -456,6 +456,13 @@ export async function firstMessageProgress(): Promise<string> {
       host.querySelector<HTMLButtonElement>('[aria-label="Run next"]')?.click();
       await settle();
       assert(host.querySelector('.agt-queue__text')?.textContent === 'Then run the tests' && next.value === '', `${surface}: an early message must wait over the composer`);
+      button('Remove from queue', host).click();
+      await settle();
+      button('Undo').click();
+      await settle();
+      assert(host.querySelector('.agt-queue__text') === null && String(next.value) === 'Then run the tests', `${surface}: an early message taken out by mistake must come back to the composer`);
+      host.querySelector<HTMLButtonElement>('[aria-label="Run next"]')?.click();
+      await settle();
       changeInput(next, 'Half a thou');
       await until(() => host.querySelector('.agt-starting [role="status"]')?.textContent === 'Creating a branch and worktree',
         `${surface}: startup progress must update before creation responds`);

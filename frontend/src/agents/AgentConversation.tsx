@@ -35,6 +35,7 @@ import { errorMessage } from '../errorMessage';
 import { useTimeLeft } from '../useNow';
 import { stepTime } from '../home/today';
 import { Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner, Textarea, type ContextLogLine } from '@shifting/ui/slate';
+import { useListMotion } from '@shifting/ui/lists';
 import { MEMORY_CHANGED } from '../memory/model';
 import type { AgentIssueSourceDto,AgentApprovalDecision,AgentAttachmentDto,AgentPendingApprovalDto,AgentQueuedInputDto,AgentStreamConnectionState,AgentTurnDto,AssistantSuggestionDto,ModelOptionDto,ModelProviderDto } from '../types';
 import { AgentMark } from './AgentMark';
@@ -60,6 +61,7 @@ import ComposerModelControls from './ComposerModelControls';
 import { WorkItemPrompt, type TaskWorkItem } from './WorkItemPrompt';
 import { WriteCard, writeAsked } from './WriteCard';
 import { WorkingLabel } from '../NavRow';
+import Toast from '../Toast';
 import { InstructionCard, type Instruction, type ReviewRequest, type ReviewRequestTarget } from './InstructionCard';
 import { agentDisplayName,activitySummary,formatDuration,itemKey,memberFailed,projectTranscript,rememberedMemory,SETTLED,turnElapsedMs,turnKey,turnLabel,turnStatus,type ActivityBlock,type ActivityMember,type ApprovalBlock,type ApprovalReads,type CommandAction,type CommandMember,type PlanStep,type ToolMember,type TranscriptTurn,type TurnBlock } from './transcript';
 
@@ -1263,14 +1265,17 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
   onEdit?: (queuedInputId: string) => void;
   onResume?: () => void;
 }): React.JSX.Element | null {
+  const list = useRef<HTMLDivElement>(null);
+  // A message on its way is there at the click, and the queued one takes its place in one step.
+  useListMotion(list, String(queue.some(input => input.state === 'SENDING')));
   if (queue.length === 0) return null;
   const head = queue[0];
   return (
-    <div className={`agt-queue${running ? ' is-attached' : ''}`} aria-label="Queued messages">
+    <div ref={list} className={`agt-queue${running ? ' is-attached' : ''}`} aria-label="Queued messages">
       {queue.map((input) => {
         const state = input.state ?? 'UNKNOWN';
         return (
-          <div key={input.id} className={`agt-queue__row is-${state.toLowerCase()}`}>
+          <div key={input.id} data-row={input.id} className={`agt-queue__row is-${state.toLowerCase()}`}>
             {state === 'QUEUED' || state === 'STARTING' || state === 'SENDING'
               ? <MessageSquare aria-hidden="true" className="agt-queue__icon" />
               : <CornerDownRight aria-hidden="true" className="agt-queue__icon" />}
@@ -1290,9 +1295,9 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
             </span>
             {state === 'SENDING' && <span className="agt-queue__meta is-sending">Sending…</span>}
             {onEdit !== undefined && input.turnId == null && (state === 'QUEUED' || state === 'PAUSED') && (
-              <button type="button" className="agt-queue__remove" aria-label="Edit queued message" disabled={!editEnabled}
+              <Button variant="ghost" size="icon-xs" type="button" className="agt-queue__button" aria-label="Edit queued message" disabled={!editEnabled}
                 title={editEnabled ? 'Move to composer to edit (↑ in an empty composer)' : 'Send or clear the current draft before editing a queued message'}
-                onClick={() => onEdit(input.id)}><Pencil aria-hidden="true" /></button>
+                onClick={() => onEdit(input.id)}><Pencil className="size-3.5" aria-hidden="true" /></Button>
             )}
             {running && onSteer !== undefined && input.turnId == null && ['QUEUED', 'PAUSED', 'UNKNOWN'].includes(state) && (
               <button type="button" className="agt-queue__link" disabled={!steerEnabled || input.steerBlockedReason !== undefined}
@@ -1314,15 +1319,20 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
               <button type="button" className="agt-queue__link is-danger" onClick={() => onRemove(input.id)}>Discard</button>
             )}
             {(state === 'QUEUED' || state === 'PAUSED' || state === 'UNKNOWN') && (
-              <button type="button" className="agt-queue__remove" aria-label="Remove from queue" title="Remove" onClick={() => onRemove(input.id)}>
-                <Trash2 aria-hidden="true" />
-              </button>
+              <Button variant="ghost" size="icon-xs" type="button" className="agt-queue__button" aria-label="Remove from queue" title="Remove" onClick={() => onRemove(input.id)}>
+                <Trash2 className="size-3.5" aria-hidden="true" />
+              </Button>
             )}
           </div>
         );
       })}
     </div>
   );
+}
+
+/** For a few seconds a message taken out of the queue can come back. */
+export function RemovedFromQueue({ onUndo, onDismiss }: { onUndo: () => void; onDismiss: () => void }): React.JSX.Element {
+  return <Toast text="Removed from the queue" durationMs={5000} onUndo={onUndo} onDismiss={onDismiss} />;
 }
 
 export type ConversationHistory = {

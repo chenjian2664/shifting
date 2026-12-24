@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import '../../css/tailwind.css';
 import '../../css/tokens.css';
 import '../../css/motion.css';
 import { useState } from 'react';
@@ -82,6 +83,8 @@ async function liveTask(turns: AgentTurnDto[] = [running()]) {
   return {
     host, bridge, dispose, append, tell,
     render: () => flushSync(() => root.render(<AgentTaskScreen workspaceId={WORKSPACE} taskId={TASK} bridge={bridge} />)),
+    /** The page is closed for good. */
+    close: () => flushSync(() => root.render(null)),
     box: () => element<HTMLTextAreaElement>('[aria-label="Message the agent"]', host),
     /** A turn of the user's own words, with one line of the agent's. */
     begin(turn: AgentTurnDto, words: string): void {
@@ -231,6 +234,22 @@ async function startLeadsIntoTheBox(): Promise<void> {
       await until(() => !send().disabled, 'It can be started');
       await press(send());
       await until(() => host.querySelector('.agt-starting') !== null, 'It should be starting');
+      const lined = () => [...host.querySelectorAll('.agt-queue__row:not([data-leaving])')];
+      for (const line of ['Then the tests', 'And the guide']) {
+        changeInput(box('Message the agent'), line);
+        await settle();
+        await press(button('Run next', host));
+      }
+      const [, second] = lined();
+      await press(button('Remove from queue', host));
+      assert(host.querySelector('[data-leaving]')?.textContent?.includes('Then the tests') === true && lined().length === 1 && lined()[0] === second, 'Of two that are lined up, the one that is taken out should go');
+      await press(button('Remove from queue', host));
+      const offers = () => document.querySelectorAll('.sh-toast:not([data-leaving])').length;
+      assert(offers() === 2 && document.activeElement === box('Message the agent'), `Each removal should be offered back, with the keyboard in the box: ${offers()}`);
+      await press(button('Undo'));
+      await press(button('Undo'));
+      assert(offers() === 0 && box('Message the agent').value === 'And the guide\n\nThen the tests', `And the words of both be in the box again, not ${box('Message the agent').value}`);
+      assert(document.activeElement === box('Message the agent') && box('Message the agent').selectionStart === box('Message the agent').value.length, 'With the keyboard after them');
       changeInput(box('Message the agent'), next);
       await settle();
       created();
@@ -294,7 +313,7 @@ async function runNextGoesAtTheClick(): Promise<void> {
   try {
     task.begin(running(), 'Compare the two plans');
     await task.open();
-    const box = task.box(), rows = () => [...task.host.querySelectorAll<HTMLElement>('.agt-queue__row')], words = 'Then write it down';
+    const box = task.box(), rows = () => [...task.host.querySelectorAll<HTMLElement>('.agt-queue__row:not([data-leaving])')], words = 'Then write it down';
     const queued = await task.bridge.queueAgentInput({ taskId: TASK, workspaceId: WORKSPACE, expectedVersion: 0, message: words, typed: words, idempotencyKey: 'one' });
     let waits: typeof queued[] = [];
     task.bridge.listAgentQueue = async () => waits;
@@ -316,7 +335,96 @@ async function runNextGoesAtTheClick(): Promise<void> {
     task.bridge.getAgentTask = async () => { throw new Error('No answer'); };
     await queue.answer(queued);
     assert(rows().length === 1 && rows()[0].querySelector('[aria-label="Remove from queue"]') !== null && box.value === '', 'The queued message should take its place');
+    assert(task.host.querySelector('[data-leaving]') === null && rows()[0].getAnimations().length === 0, 'In one step, as nothing about it is new');
     assert((queue.calls[0][0] as { idempotencyKey: string }).idempotencyKey === (queue.calls[1][0] as { idempotencyKey: string }).idempotencyKey, 'A retry of the same words is the same message');
+  }
+  finally { task.dispose(); }
+}
+
+async function removedMessageComesBack(): Promise<void> {
+  const task = await liveTask();
+  try {
+    task.begin(running(), 'Compare the two plans');
+    const words = 'Then write it down', sent = await task.bridge.queueAgentInput({ taskId: TASK, workspaceId: WORKSPACE, expectedVersion: 0, message: words, typed: words, idempotencyKey: 'one' });
+    const settings = { ...sent.settings, model: 'another-model' }, waits = [{ ...sent, settings }];
+    task.bridge.listAgentQueue = async () => waits;
+    await task.open();
+    const rows = () => task.host.querySelectorAll('.agt-queue__row:not([data-leaving])').length, offer = () => document.querySelector('.sh-toast');
+    await until(() => rows() === 1, 'The queued message should show');
+    const row = element('.agt-queue__row', task.host).getBoundingClientRect().height, bin = button('Remove from queue', task.host), size = bin.getBoundingClientRect();
+    assert(Math.round(size.width) === 24 && Math.round(size.height) === 24 && row <= 36, `A button of 24 px in a row as high as its words: ${size.width} by ${size.height} in ${row}`);
+    assert(element('svg', bin).getBoundingClientRect().width === 14, 'Its icon should stay as big as it was');
+    const remove = task.hold('removeAgentQueuedInput'), edit = task.hold('editAgentQueuedInput');
+    await press(bin);
+    assert(rows() === 0 && offer()?.textContent === 'Removed from the queueUndo', 'The row should leave at the click, with a way back');
+    await task.tell();
+    assert(rows() === 0, 'A read from before the removal should not bring it back');
+    await remove.refuse('The task did not reply in time');
+    assert(rows() === 1 && offer() === null && task.host.textContent?.includes('The task did not reply in time') === true, 'A removal that failed should bring the row back');
+
+    // Undo pressed before the removal has its answer waits for it, and puts the words above what is written meanwhile.
+    await press(button('Remove from queue', task.host));
+    changeInput(task.box(), 'Thanks');
+    const defaults = task.hold('updateAgentTaskDefaults');
+    await press(button('Undo', document));
+    assert(edit.calls.length === 0 && offer() === null, 'Undo should wait for the removal');
+    waits.length = 0;
+    await remove.answer(sent);
+    assert(edit.calls[0]?.[2] === sent.id, 'Then it should ask for the message');
+    await edit.answer({ message: words, typed: words, settings, attachments: [{ id: 'image-1', name: 'plan.png', mediaType: 'image/png', byteSize: 10, width: 1, height: 1 }] });
+    assert(String(task.box().value) === `${words}\n\nThanks` && task.host.querySelector('[aria-label="Remove image plan.png"]') !== null, 'The words and the picture should be back in the box');
+    assert((defaults.calls[0]?.[3] as { model: string }).model === 'another-model', 'So should its settings');
+    await defaults.answer(await task.bridge.getAgentTask(TASK, WORKSPACE));
+    assert(document.activeElement === task.box() && rows() === 0, 'The keyboard should be in the box');
+  }
+  finally { task.dispose(); }
+}
+
+async function removalsStandAlone(): Promise<void> {
+  const task = await liveTask();
+  try {
+    task.begin(running(), 'Compare the two plans');
+    const words = 'Then write it down', sent = await task.bridge.queueAgentInput({ taskId: TASK, workspaceId: WORKSPACE, expectedVersion: 0, message: words, typed: words, idempotencyKey: 'one' });
+    let waits = [sent, { ...sent, id: 'second', position: sent.position + 1 }];
+    task.bridge.listAgentQueue = async () => waits;
+    await task.open();
+    const rows = () => task.host.querySelectorAll('.agt-queue__row:not([data-leaving])').length;
+    await until(() => rows() === 2, 'Both messages should wait');
+    const remove = task.hold('removeAgentQueuedInput'), edit = task.hold('editAgentQueuedInput');
+    const second = element('[data-row="second"]', task.host), stood = second.getBoundingClientRect().top;
+    await press(button('Remove from queue', task.host));
+    const list = element('.agt-queue', task.host), motions = [second, list].flatMap(each => each.getAnimations());
+    assert(rows() === 1 && element('[data-leaving]', list).inert && motions.length === 2, 'The first should leave at the click, and the next close up over it');
+    motions.forEach(each => { each.pause(); each.currentTime = 0; });
+    assert(Math.abs(second.getBoundingClientRect().top - stood) <= 1, `From where it was, not ${second.getBoundingClientRect().top - stood}px off`);
+    motions.forEach(each => each.finish());
+    await press(button('Remove from queue', task.host));
+    const offers = () => document.querySelectorAll('.sh-toast:not([data-leaving])').length;
+    assert(rows() === 0 && offers() === 2, `Each should leave at its own click, with a way back of its own: ${offers()}`);
+    waits = [sent];
+    await remove.refuse('It is on its way to the agent');
+    assert(rows() === 1 && offers() === 1 && task.host.textContent?.includes('It is on its way to the agent') === true, 'The one that is back should say why, whatever becomes of the other');
+    await remove.answer(waits[0]);
+
+    // Undo pressed on both: a failure of the first tells, though the second was asked for after it.
+    await press(button('Remove from queue', task.host));
+    waits = [];
+    await remove.answer(sent);
+    const draft = (message: string) => ({ message, typed: message, settings: sent.settings, attachments: [] });
+    await press(button('Undo', document));
+    await press(button('Undo', document));
+    assert(offers() === 0 && edit.calls.map(call => call[2]).join() === `second,${sent.id}`, 'Each Undo should bring its own message back');
+    await edit.refuse('The task did not reply in time');
+    assert(offers() === 1 && task.host.textContent?.includes('The task did not reply in time') === true, 'One that failed should say why and offer it again');
+    await edit.answer(draft('And the guide'));
+    assert(String(task.box().value) === 'And the guide', `The words of the other should be in the box: ${task.box().value}`);
+
+    // The page is closed before Undo has its answer, so the words wait for the next one.
+    await press(button('Undo', document));
+    task.close();
+    await edit.answer(draft(words));
+    await task.open();
+    assert(String(task.box().value) === words, `The words should be in the box of the page that is open: ${task.box().value}`);
   }
   finally { task.dispose(); }
 }
@@ -847,6 +955,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['leads from the start of a task into its box, writing on', startLeadsIntoTheBox],
     ['shows a steer in its turn at the click and gives a refused one back', steerGoesAtTheClick],
     ['shows a message to run next in the queue at the click', runNextGoesAtTheClick],
+    ['takes a queued message away at the click and brings it back', removedMessageComesBack],
+    ['lets each removal answer for itself, and keeps what Undo brings back for the next page', removalsStandAlone],
     ['closes the room under a sent message at once under Reduce Motion', sendClosesItsRoomAtOnceUnderReduceMotion],
     ['starts the next turn without an alarm between the two', nextTurnStartsWithoutAnAlarm],
     ['leads back to the end from further up, and stops on the way at a turn of the wheel', latestLeadsBack],

@@ -71,11 +71,11 @@ async function testSteering(): Promise<string> {
     await settle();
     firstSteer().click();
     await settle();
-    assert(host.querySelectorAll('.agt-queue__row').length === 2, 'A rejected steer must retain the queued message');
+    assert(host.querySelectorAll('.agt-queue__row:not([data-leaving])').length === 2, 'A rejected steer must retain the queued message');
     assert(host.textContent?.includes('The turn changed before acceptance') === true, 'The rejection must be visible');
     firstSteer().click();
     await settle();
-    assert(host.querySelectorAll('.agt-queue__row').length === 1, 'Successful steering must remove only the selected row');
+    assert(host.querySelectorAll('.agt-queue__row:not([data-leaving])').length === 1, 'Successful steering must remove only the selected row');
     assert(input.value === 'Keep this separate draft', 'Queued steering must not overwrite the composer');
     const command = bridge.commands.find(command => command.name === 'steerAgentQueuedInput');
     assert(JSON.stringify(command?.args) === JSON.stringify([event.taskId, 'workspace-1', 'queued-1', turn.id]), 'Steer must target the queued ID and displayed turn');
@@ -138,7 +138,7 @@ async function testEditing(): Promise<string> {
     assert(calls === 0, 'Navigation modifiers, held keys, and composition must not recall a message');
     up();
     await settle();
-    assert(host.querySelectorAll('.agt-queue__row').length === 2 && input.value === '', 'Rejected editing keeps the queue and draft intact');
+    assert(host.querySelectorAll('.agt-queue__row:not([data-leaving])').length === 2 && input.value === '', 'Rejected editing keeps the queue and draft intact');
     assert(host.textContent?.includes('Message already starting') === true, 'Editing failures must be visible');
     up();
     await settle();
@@ -150,7 +150,7 @@ async function testEditing(): Promise<string> {
     const recalled = `${message}\n\nWritten while it was on its way`;
     await until(() => document.activeElement === input && input.selectionStart === recalled.length, 'Editing focuses the composer at the end');
     assert(String(input.value) === recalled, 'Up Arrow restores the entire first message, including newlines, above what was written meanwhile');
-    assert(host.querySelectorAll('.agt-queue__row').length === 1, 'Only the first message is removed');
+    assert(host.querySelectorAll('.agt-queue__row:not([data-leaving])').length === 1, 'Only the first message is removed');
     assert(host.querySelector('[aria-label="Remove image queued.png"]') !== null, 'Queued images return to the composer');
     assert((await bridge.getAgentTask(event.taskId, 'workspace-1')).defaults.effort === 'medium', 'Queued model settings are restored');
     changeInput(input, '');

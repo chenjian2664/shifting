@@ -706,6 +706,7 @@ summary.agt-starting__line { cursor: pointer; }
  * each row carries the state that stopped it.
  */
 .agt-queue {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -721,6 +722,7 @@ summary.agt-starting__line { cursor: pointer; }
   padding-bottom: var(--space-3-5);
   border-radius: var(--radius-xl);
   background: var(--fill);
+  --row-surface: var(--fill);
 }
 
 .agt-queue__row {
@@ -811,19 +813,10 @@ summary.agt-starting__line { cursor: pointer; }
   color: var(--destructive);
 }
 
-.agt-queue__remove {
-  flex: none;
-  display: inline-flex;
-  border: 0;
-  background: none;
-  padding: var(--space-0-5) var(--space-1);
+/* As high as they are wide, and the row stays as high as its words. */
+.agt-queue__button {
+  margin-block: -3px;
   color: var(--muted-foreground);
-  cursor: pointer;
-}
-
-.agt-queue__remove > svg {
-  width: 14px;
-  height: 14px;
 }
 
 /* Connecting: the transcript's shape, pulsing, until the history arrives. */
