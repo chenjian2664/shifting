@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.assistant;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -139,9 +140,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -274,6 +278,22 @@ class TestAssistantActions
                 hosting, new CardTalks(store, reviews, tasks, turnStore, queue, log, new TalkShares(copies, mock(LaneAgents.class), models, clock)), homeStarts, files, links);
         actions = new AssistantActions(store, permissions, approvals, approvalService, tasks, turns, starts, pullRequestTasks, notices, work, pulls, findings, mapper, clock,
                 guard, files, commands);
+    }
+
+    /** A new kind of receipt has a row in the tool's table, or is named here as a card's, a click's or another tool's. */
+    @Test
+    void takesEveryOperationThatIsNotLeftElsewhere()
+            throws Exception
+    {
+        Set<AssistantReceipt.Operation> elsewhere = EnumSet.of(AssistantReceipt.Operation.OPEN, AssistantReceipt.Operation.CREATE_EPIC, AssistantReceipt.Operation.MAKE_AGENDA,
+                AssistantReceipt.Operation.SAVE_RULE, AssistantReceipt.Operation.SAVE_PREFERENCE, AssistantReceipt.Operation.SEND_INVITE, AssistantReceipt.Operation.MOVE_EVENT,
+                AssistantReceipt.Operation.SEND_MAIL, AssistantReceipt.Operation.REMIND);
+        AssistantItem message = message("merge it", ImmutableList.of());
+        Tool tool = actions.tool(message, new AssistantContext(mock(AssistantReader.class), DAY, message.visible(), message.onScreen(), ImmutableMap.of(), mapper, _ -> {}),
+                receipts::add);
+
+        assertThat(mapper.readTree(tool.inputSchema()).path("properties").path("op").path("enum")).extracting(JsonNode::asText)
+                .containsExactlyInAnyOrderElementsOf(EnumSet.complementOf(EnumSet.copyOf(elsewhere)).stream().map(operation -> operation.name().toLowerCase(Locale.ROOT)).toList());
     }
 
     @Test

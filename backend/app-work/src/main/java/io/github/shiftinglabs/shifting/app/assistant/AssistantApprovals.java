@@ -151,16 +151,17 @@ final class AssistantApprovals
         return Optional.empty();
     }
 
-    private static Optional<Refusal> refused(String reason)
+    static Optional<Refusal> refused(String reason)
     {
         return Optional.of(new Refusal(reason, Optional.empty()));
     }
 
-    private static Optional<Refusal> refused(String reason, Fix fix)
+    static Optional<Refusal> refused(String reason, Fix fix)
     {
         return Optional.of(new Refusal(reason, Optional.of(fix)));
     }
 
+    /** Why a call of the tool is not done, and where the user can do it instead when there is such a place. */
     record Refusal(String reason, Optional<Fix> fix) {}
 
     record Resolution(TaskId taskId, String verb, ApprovalDecision decision, Optional<String> detail) {}

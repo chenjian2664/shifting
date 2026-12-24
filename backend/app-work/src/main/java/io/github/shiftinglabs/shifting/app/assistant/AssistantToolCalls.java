@@ -32,12 +32,21 @@ final class AssistantToolCalls
 
     private AssistantToolCalls() {}
 
-    /** One JSON object of at most {@code maximumLength} characters whose op is a key of {@code fields}, holding only that op's fields. */
+    /**
+     * One JSON object of at most {@code maximumLength} characters whose op is a key of {@code fields}, holding only that op's fields.
+     *
+     * @throws IllegalArgumentException when it is anything else, with the words the call answers
+     */
     static JsonNode read(ObjectMapper mapper, String arguments, int maximumLength, Map<String, Set<String>> fields)
-            throws JsonProcessingException
     {
         checkArgument(arguments.length() <= maximumLength, "arguments are too long");
-        JsonNode body = mapper.readTree(arguments.isBlank() ? "{}" : arguments);
+        JsonNode body;
+        try {
+            body = mapper.readTree(arguments.isBlank() ? "{}" : arguments);
+        }
+        catch (JsonProcessingException invalid) {
+            throw new IllegalArgumentException("arguments are not JSON", invalid);
+        }
         checkArgument(body.isObject(), "arguments must be an object");
         String op = body.path("op").asText("");
         checkArgument(fields.containsKey(op), "op must be one of %s", String.join(", ", fields.keySet()));

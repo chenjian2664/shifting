@@ -13,7 +13,6 @@
  */
 package io.github.shiftinglabs.shifting.app.assistant;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
@@ -118,9 +117,6 @@ final class AssistantSlack
             }
             items.accept(AssistantItem.slack(message.conversationId(), clock.instant(), text, send));
             return reply("done", "Showed the message for " + send.to() + "; nothing is posted until the user chooses Send");
-        }
-        catch (JsonProcessingException invalid) {
-            return reply("error", "arguments are not JSON");
         }
         catch (IllegalArgumentException invalid) {
             return reply("error", invalid.getMessage());

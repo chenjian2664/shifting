@@ -13,7 +13,6 @@
  */
 package io.github.shiftinglabs.shifting.app.assistant;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
@@ -186,8 +185,8 @@ class AssistantShow
                 default -> draft(message, context, items, body);
             };
         }
-        catch (JsonProcessingException invalid) {
-            return reply("error", "arguments are not JSON", ImmutableList.of());
+        catch (AssistantWork.Refused refused) {
+            return reply("refused", refused.getMessage(), ImmutableList.of());
         }
         catch (IllegalArgumentException invalid) {
             return reply("error", invalid.getMessage(), ImmutableList.of());
@@ -270,14 +269,8 @@ class AssistantShow
         String title = body.path("title").asText("").strip();
         checkArgument(repository.startsWith("ws:"), "draft_epic needs a ws: ref");
         checkArgument(!title.isEmpty(), "draft_epic needs a title");
-        if (!actions.shown(message, context).contains(repository)) {
-            return reply("refused", "That repository isn't on screen or handed out in this conversation; read start_options first", ImmutableList.of());
-        }
-        Optional<Workspace> watched = workspaces.findById(repository.substring("ws:".length()));
-        if (watched.isEmpty()) {
-            return reply("refused", "That repository is not watched any more", ImmutableList.of());
-        }
-        AssistantDraft draft = new AssistantDraft(watched.orElseThrow().id(), watched.orElseThrow().monitoredRepository().fullName(),
+        Workspace watched = watched(message, context, repository);
+        AssistantDraft draft = new AssistantDraft(watched.id(), watched.monitoredRepository().fullName(),
                 clip(body.path("body").asText("").strip(), DRAFT_BODY), UUID.randomUUID().toString());
         items.accept(AssistantItem.draft(message.conversationId(), clock.instant(), clip(title, DRAFT_TITLE), draft));
         return reply("done", "Showed the draft; the user edits it and creates the issue as an Epic with a click", ImmutableList.of());
@@ -293,14 +286,8 @@ class AssistantShow
         if (unsaid.isPresent()) {
             return reply("refused", unsaid.orElseThrow(), ImmutableList.of());
         }
-        if (!actions.shown(message, context).contains(repository)) {
-            return reply("refused", "That repository isn't on screen or handed out in this conversation; read start_options first", ImmutableList.of());
-        }
-        Optional<Workspace> watched = workspaces.findById(repository.substring("ws:".length()));
-        if (watched.isEmpty()) {
-            return reply("refused", "That repository is not watched any more", ImmutableList.of());
-        }
-        AssistantTaskDraft draft = new AssistantTaskDraft(watched.orElseThrow().id(), watched.orElseThrow().monitoredRepository().fullName(),
+        Workspace watched = watched(message, context, repository);
+        AssistantTaskDraft draft = new AssistantTaskDraft(watched.id(), watched.monitoredRepository().fullName(),
                 clip(body.path("notes").asText("").strip(), AssistantActions.NOTES), UUID.randomUUID().toString());
         items.accept(AssistantItem.taskDraft(message.conversationId(), clock.instant(), words, draft).withFiles(actions.filesFor(message, body)));
         return reply("done", "Showed the draft; the user looks it over and starts the task with a click", ImmutableList.of());
@@ -333,17 +320,20 @@ class AssistantShow
         AssistantStandards where = new AssistantStandards(Optional.empty(), Optional.empty());
         if (!repository.isEmpty()) {
             checkArgument(repository.startsWith("ws:"), "standards takes a ws: ref, or none for every repository");
-            if (!actions.shown(message, context).contains(repository)) {
-                return reply("refused", "That repository isn't on screen or handed out in this conversation; read start_options first", ImmutableList.of());
-            }
-            Optional<Workspace> watched = workspaces.findById(repository.substring("ws:".length()));
-            if (watched.isEmpty()) {
-                return reply("refused", "That repository is not watched any more", ImmutableList.of());
-            }
-            where = new AssistantStandards(Optional.of(watched.orElseThrow().id()), Optional.of(watched.orElseThrow().monitoredRepository().fullName()));
+            Workspace watched = watched(message, context, repository);
+            where = new AssistantStandards(Optional.of(watched.id()), Optional.of(watched.monitoredRepository().fullName()));
         }
         items.accept(AssistantItem.standards(message.conversationId(), clock.instant(), ImmutableList.copyOf(rules), where));
         return reply("done", "Showed the rules; once the user saves them, every brief checks each one", ImmutableList.of());
+    }
+
+    /** The repository a ws: ref names, which the user could see and still watches. */
+    private Workspace watched(AssistantItem message, AssistantContext context, String ref)
+    {
+        if (!actions.shown(message, context).contains(ref)) {
+            throw new AssistantWork.Refused("That repository isn't on screen or handed out in this conversation; read start_options first");
+        }
+        return workspaces.findById(ref.substring("ws:".length())).orElseThrow(() -> new AssistantWork.Refused("That repository is not watched any more"));
     }
 
     private static AssistantReceipt opened(String page)

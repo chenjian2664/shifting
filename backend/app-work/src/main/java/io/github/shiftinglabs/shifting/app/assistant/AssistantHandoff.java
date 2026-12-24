@@ -13,7 +13,6 @@
  */
 package io.github.shiftinglabs.shifting.app.assistant;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
@@ -200,9 +199,6 @@ class AssistantHandoff
             items.accept(AssistantItem.receipt(message.conversationId(), clock.instant(), "Handed off to " + start.orElseThrow().agent(),
                     AssistantReceipt.done(Operation.START_TASK, target)));
             return reply("done", "Started the task; the card shows it");
-        }
-        catch (JsonProcessingException invalid) {
-            return reply("error", "arguments are not JSON");
         }
         catch (IllegalArgumentException invalid) {
             return reply("error", invalid.getMessage());

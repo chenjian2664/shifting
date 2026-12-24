@@ -13,14 +13,12 @@
  */
 package io.github.shiftinglabs.shifting.app.assistant;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Maps;
-import com.google.common.collect.Sets;
 import com.google.common.collect.Streams;
 import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.core.AgentApprovalService;
@@ -38,6 +36,7 @@ import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs.Kind;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
+import io.github.shiftinglabs.shifting.app.assistant.AssistantApprovals.Refusal;
 import io.github.shiftinglabs.shifting.app.notices.AppNotice;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.app.service.attention.AttentionMarkService;
@@ -54,28 +53,33 @@ import io.github.shiftinglabs.shifting.core.domain.ServedRef;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.AssistantStore;
+import lombok.AccessLevel;
+import lombok.With;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.MatchResult;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
+import static io.github.shiftinglabs.shifting.app.assistant.AssistantApprovals.refused;
 import static io.github.shiftinglabs.shifting.app.assistant.AssistantToolCalls.read;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -100,51 +104,13 @@ class AssistantActions
     static final int NOTES = 4000;
     private static final String NOTE = "\n\nNote from the user, in their words to the assistant: “";
     private static final String CARD = "\n\nAsked in a Home card that said: “%s”";
-    private static final Map<Operation, Set<String>> FIELDS = ImmutableMap.<Operation, Set<String>>builder()
-            .put(Operation.START_TASK, ImmutableSet.of("op", "words", "workspace", "from", "agent", "command", "notes", "files"))
-            .put(Operation.ANSWER_APPROVAL, ImmutableSet.of("op", "words", "approval", "decision"))
-            .put(Operation.ANSWER_QUESTION, ImmutableSet.of("op", "words", "approval", "answers"))
-            .put(Operation.REPLY_TO_TASK, ImmutableSet.of("op", "words", "task", "files"))
-            .put(Operation.MARK_EPIC, ImmutableSet.of("op", "words", "item"))
-            .put(Operation.ADD_TO_EPIC, ImmutableSet.of("op", "words", "epic", "item"))
-            .put(Operation.CREATE_WORK_ITEM, ImmutableSet.of("op", "words", "workspace", "epic"))
-            .put(Operation.ACKNOWLEDGE, ImmutableSet.of("op", "words", "item"))
-            .put(Operation.SNOOZE, ImmutableSet.of("op", "words", "item", "until"))
-            .put(Operation.CLOSE_PULL_REQUEST, ImmutableSet.of("op", "words", "pr"))
-            .put(Operation.REOPEN_PULL_REQUEST, ImmutableSet.of("op", "words", "pr"))
-            .put(Operation.MARK_READY, ImmutableSet.of("op", "words", "pr"))
-            .put(Operation.MARK_DRAFT, ImmutableSet.of("op", "words", "pr"))
-            .put(Operation.UPDATE_BRANCH, ImmutableSet.of("op", "words", "pr"))
-            .put(Operation.RENAME_BRANCH, ImmutableSet.of("op", "words", "pr", "branch"))
-            .put(Operation.RERUN_CHECKS, ImmutableSet.of("op", "words", "pr"))
-            .put(Operation.REQUEST_REVIEW, ImmutableSet.of("op", "words", "pr", "add", "remove"))
-            .put(Operation.SET_LABELS, ImmutableSet.of("op", "words", "pr", "add", "remove"))
-            .put(Operation.COMMENT, ImmutableSet.of("op", "words", "pr", "body"))
-            .put(Operation.APPROVE, ImmutableSet.of("op", "words", "pr"))
-            .put(Operation.EDIT_PULL_REQUEST, ImmutableSet.of("op", "words", "pr", "title", "body"))
-            .put(Operation.MERGE, ImmutableSet.of("op", "words", "pr"))
-            .put(Operation.POST_FINDINGS, ImmutableSet.of("op", "words", "review", "findings"))
-            .put(Operation.FIX_FINDINGS, ImmutableSet.of("op", "words", "review", "findings"))
-            .put(Operation.DISMISS_FINDINGS, ImmutableSet.of("op", "words", "review", "findings"))
-            .buildOrThrow();
-    private static final Map<String, Operation> OPERATIONS = Maps.uniqueIndex(FIELDS.keySet(), operation -> operation.name().toLowerCase(Locale.ROOT));
-    private static final Map<String, Set<String>> OP_FIELDS = ImmutableMap.copyOf(Maps.transformValues(OPERATIONS, FIELDS::get));
-    /** The operations the "change Epics and work items" switch allows; each stays local. */
-    private static final Set<Operation> WORK = Sets.immutableEnumSet(Operation.MARK_EPIC, Operation.ADD_TO_EPIC, Operation.CREATE_WORK_ITEM);
     private static final Set<Kind> START_FROM = ImmutableSet.of(Kind.WORK, Kind.ISSUE, Kind.JIRA, Kind.PR);
     private static final Set<Kind> MARKABLE = ImmutableSet.of(Kind.ISSUE, Kind.JIRA, Kind.WORK);
     private static final Set<Kind> JOINABLE = ImmutableSet.of(Kind.WORK, Kind.ISSUE, Kind.JIRA, Kind.PR, Kind.TASK);
-    /** The operations that put away what waits on the user, on what Needs attention lists. */
-    private static final Set<Operation> MARKS = Sets.immutableEnumSet(Operation.ACKNOWLEDGE, Operation.SNOOZE);
+    /** What Needs attention lists. */
     private static final Set<Kind> ATTENTION = ImmutableSet.of(Kind.PR, Kind.ISSUE, Kind.JIRA, Kind.TASK);
-    /** The operations the "change pull requests" switch allows, each on a pr: ref the user could see. */
-    private static final Set<Operation> PULL_REQUEST = Sets.immutableEnumSet(Operation.CLOSE_PULL_REQUEST, Operation.REOPEN_PULL_REQUEST, Operation.MARK_READY,
-            Operation.MARK_DRAFT, Operation.RERUN_CHECKS, Operation.REQUEST_REVIEW, Operation.SET_LABELS, Operation.COMMENT, Operation.APPROVE,
-            Operation.EDIT_PULL_REQUEST, Operation.UPDATE_BRANCH, Operation.RENAME_BRANCH, Operation.MERGE);
     // A number the user's words give, such as "#58" in "close #58", names the pull request they mean.
     private static final Pattern NUMBER = Pattern.compile("#(\\d+)");
-    /** The operations on a private review's findings, each on a review: ref the user could see; posting writes to the pull request. */
-    private static final Set<Operation> FINDINGS = Sets.immutableEnumSet(Operation.POST_FINDINGS, Operation.FIX_FINDINGS, Operation.DISMISS_FINDINGS);
     // A label the user's words give, such as "F-2" in "send F-2 to the task", names the finding they mean.
     private static final Pattern LABEL = Pattern.compile("(?<![\\w-])F-\\d+(?![\\w-])", Pattern.CASE_INSENSITIVE);
     private static final Map<String, AttentionMarkService.Snooze> SNOOZES = ImmutableMap.of(
@@ -156,14 +122,13 @@ class AssistantActions
 
     private final AssistantStore store;
     private final AssistantSettings permissions;
-    private final AgentApprovalStore approvals;
     private final AssistantApprovals approvalAnswers;
     private final AgentTaskStore tasks;
     private final AgentTurnService turns;
     private final ItemTaskStarter starts;
     private final PullRequestTaskService pullRequestTasks;
     private final AppNoticeService notices;
-    private final AssistantWork work;
+    private final AssistantWork items;
     private final AssistantPullRequests pulls;
     private final AssistantFindings findings;
     private final ObjectMapper mapper;
@@ -171,6 +136,9 @@ class AssistantActions
     private final AssistantActionGuard guard;
     private final AssistantFiles files;
     private final AssistantCommands commands;
+    private final Map<Operation, Action> actions;
+    private final Map<String, Operation> operations;
+    private final Map<String, Set<String>> fields;
 
     AssistantActions(
             AssistantStore store,
@@ -182,7 +150,7 @@ class AssistantActions
             ItemTaskStarter starts,
             PullRequestTaskService pullRequestTasks,
             AppNoticeService notices,
-            AssistantWork work,
+            AssistantWork items,
             AssistantPullRequests pulls,
             AssistantFindings findings,
             ObjectMapper mapper,
@@ -193,13 +161,12 @@ class AssistantActions
     {
         this.store = requireNonNull(store, "store is null");
         this.permissions = requireNonNull(permissions, "permissions is null");
-        this.approvals = requireNonNull(approvals, "approvals is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
         this.starts = requireNonNull(starts, "starts is null");
         this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
         this.notices = requireNonNull(notices, "notices is null");
-        this.work = requireNonNull(work, "work is null");
+        this.items = requireNonNull(items, "items is null");
         this.pulls = requireNonNull(pulls, "pulls is null");
         this.findings = requireNonNull(findings, "findings is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
@@ -208,6 +175,77 @@ class AssistantActions
         this.guard = requireNonNull(guard, "guard is null");
         this.files = requireNonNull(files, "files is null");
         this.commands = requireNonNull(commands, "commands is null");
+        this.actions = table();
+        this.operations = Maps.uniqueIndex(actions.keySet(), operation -> operation.name().toLowerCase(Locale.ROOT));
+        this.fields = ImmutableMap.copyOf(Maps.transformValues(operations,
+                operation -> ImmutableSet.<String>builder().add("op", "words").addAll(actions.get(operation).terms().fields()).build()));
+    }
+
+    /** Every action of the tool, in the order its schema lists them. The other kinds of receipt are a card's, a click's or another tool's. */
+    private Map<Operation, Action> table()
+    {
+        Terms card = Terms.on(Switch.ANSWER_TASKS, "approval").withShown((run, call) -> run.message.visible().contains(call.target()))
+                .allowedBy((run, call) -> approvalAnswers.check(run.message, call.operation(), call.target(), call.text("decision"), call.body().path("answers")));
+        Terms work = Terms.on(Switch.CHANGE_WORK, "item");
+        Terms attention = Terms.on(Switch.NONE, "item");
+        Terms pull = Terms.on(Switch.CHANGE_PULL_REQUESTS, "pr").needs(call -> checkArgument(call.kind("pr") == Kind.PR, "%s needs a pr: ref", call.op()))
+                .allowedBy((_, call) -> named(call));
+        // Its findings are part of what a call names, so "Already done" compares the same findings, not just the same review.
+        Terms review = Terms.on(Switch.CHANGE_PULL_REQUESTS, "review").takes("findings").needs(AssistantActions::namesFindings)
+                .withTarget(call -> call.text("review") + " " + String.join(",", call.names("findings"))).allowedBy(Run::namedFindings);
+        return ImmutableMap.<Operation, Action>builder()
+                .put(Operation.START_TASK, Terms.on(Switch.START_TASKS, "from", "workspace").takes("agent", "command", "notes", "files")
+                        .needs(AssistantActions::namesStart).withShown(Run::seesStart).runs(Run::start))
+                .put(Operation.ANSWER_APPROVAL, card.takes("decision")
+                        .needs(call -> checkArgument(ImmutableSet.of("allow_once", "deny").contains(call.text("decision")), "decision must be allow_once or deny"))
+                        .runs((_, call) -> decided(call, approvalAnswers.allowOrDeny(call.target(), call.text("decision")))))
+                .put(Operation.ANSWER_QUESTION, card.takes("answers")
+                        .needs(call -> checkArgument(call.body().path("answers").isObject() && !call.body().path("answers").isEmpty(), "answers are required"))
+                        .runs((_, call) -> decided(call, approvalAnswers.answerQuestion(call.target(), call.body().path("answers")))))
+                .put(Operation.REPLY_TO_TASK, Terms.on(Switch.ANSWER_TASKS, "task").takes("files").needs(present("reply_to_task needs a task: ref", "task"))
+                        .withShown(Run::seesTask).allowedBy((_, call) -> takesReply(call)).runs(Run::send))
+                .put(Operation.MARK_EPIC, work.needs(kind("item", MARKABLE, "mark_epic takes an issue:, jira: or work: ref"))
+                        .does((_, call) -> items.markEpic(call.target())))
+                .put(Operation.ADD_TO_EPIC, work.takes("epic")
+                        .needs(kind("epic", ImmutableSet.of(Kind.EPIC), "add_to_epic needs an epic: ref")
+                                .andThen(kind("item", JOINABLE, "add_to_epic adds a work:, issue:, jira:, pr: or task: ref")))
+                        .withShown((run, call) -> run.sees(call.text("epic"), call.target()))
+                        .does((_, call) -> items.addToEpic(call.text("epic"), call.target())))
+                .put(Operation.CREATE_WORK_ITEM, Terms.on(Switch.CHANGE_WORK, "epic", "workspace")
+                        .needs(call -> checkArgument(call.optional("epic").isPresent() ? call.kind("epic") == Kind.EPIC : call.text("workspace").startsWith("ws:"),
+                                "create_work_item needs a ws: or epic: ref"))
+                        .does((run, call) -> items.createWorkItem(call.optional("epic"), call.optional("workspace"), call.words(), stableId(run.identity(call)).toString())))
+                .put(Operation.ACKNOWLEDGE, attention.needs(kind("item", ATTENTION, "acknowledge takes a pr:, issue:, jira: or task: ref"))
+                        .does((_, call) -> items.acknowledge(call.target())))
+                .put(Operation.SNOOZE, attention.takes("until")
+                        .needs(kind("item", ATTENTION, "snooze takes a pr:, issue:, jira: or task: ref")
+                                .andThen(call -> checkArgument(SNOOZES.containsKey(call.text("until")), "until must be hour, tomorrow or monday")))
+                        .does((_, call) -> items.snooze(call.target(), SNOOZES.get(call.text("until")))))
+                .put(Operation.CLOSE_PULL_REQUEST, pull.does((run, call) -> pulls.close(call.target(), run.guarding(call))))
+                .put(Operation.REOPEN_PULL_REQUEST, pull.does((_, call) -> pulls.reopen(call.target())))
+                .put(Operation.MARK_READY, pull.does((_, call) -> pulls.markReady(call.target())))
+                .put(Operation.MARK_DRAFT, pull.does((_, call) -> pulls.markDraft(call.target())))
+                .put(Operation.UPDATE_BRANCH, pull.does((_, call) -> pulls.updateBranch(call.target(), call.words())))
+                .put(Operation.RENAME_BRANCH, pull.takes("branch").needs(present("rename_branch needs the new branch name the user wrote", "branch"))
+                        .allowedBy(Run::saysBranch).does((_, call) -> pulls.renameBranch(call.target(), call.text("branch"))))
+                .put(Operation.RERUN_CHECKS, pull.does((_, call) -> pulls.rerunChecks(call.target())))
+                .put(Operation.REQUEST_REVIEW, pull.takes("add", "remove").needs(AssistantActions::namesChange)
+                        .allowedBy((run, call) -> run.wrote(call.changes().map(login -> login.startsWith("@") ? login.substring(1) : login)))
+                        .does((_, call) -> pulls.requestReview(call.target(), call.names("add"), call.names("remove"))))
+                .put(Operation.SET_LABELS, pull.takes("add", "remove").needs(AssistantActions::namesChange).allowedBy((run, call) -> run.wrote(call.changes()))
+                        .does((_, call) -> pulls.setLabels(call.target(), call.names("add"), call.names("remove"))))
+                .put(Operation.COMMENT, pull.takes("body").needs(present("comment needs the user's words as its body", "body"))
+                        .allowedBy((run, call) -> run.offered(call) ? Optional.empty() : run.wrote(Stream.of(call.text("body"))))
+                        .does((_, call) -> pulls.comment(call.target(), call.text("body"))))
+                .put(Operation.APPROVE, pull.does((run, call) -> pulls.approve(call.target(), run.guarding(call))))
+                .put(Operation.EDIT_PULL_REQUEST, pull.takes("title", "body").needs(present("edit_pull_request needs a title or a body", "title", "body"))
+                        .allowedBy((run, call) -> run.wrote(Stream.of("title", "body").flatMap(field -> call.optional(field).stream())))
+                        .does((_, call) -> pulls.edit(call.target(), call.optional("title"), call.optional("body"))))
+                .put(Operation.MERGE, pull.allowedBy((_, call) -> saysMerge(call)).does((run, call) -> pulls.merge(call.target(), call.words(), run.guarding(call))))
+                .put(Operation.POST_FINDINGS, review.does((_, call) -> findings.post(call.text("review"), call.names("findings"))))
+                .put(Operation.FIX_FINDINGS, review.does((run, call) -> findings.fix(call.text("review"), call.names("findings"), run.identity(call))))
+                .put(Operation.DISMISS_FINDINGS, review.does((_, call) -> findings.dismiss(call.text("review"), call.names("findings"))))
+                .buildOrThrow();
     }
 
     /**
@@ -219,7 +257,7 @@ class AssistantActions
         checkArgument(message.kind() == AssistantItem.Kind.USER, "only a user's message can act");
         Run run = new Run(message, context, receipts);
         Map<String, Object> schema = object(ImmutableMap.<String, Object>builder()
-                .put("op", ImmutableMap.of("type", "string", "enum", ImmutableList.copyOf(OPERATIONS.keySet())))
+                .put("op", ImmutableMap.of("type", "string", "enum", ImmutableList.copyOf(operations.keySet())))
                 .put("words", ImmutableMap.of("type", "string", "description", "The user's exact words in their latest message that ask for this action"))
                 .put("workspace", ImmutableMap.of("type", "string", "description", "start_task without from, start_task from a jira: ref whose ticket has "
                         + "no repository yet, and create_work_item outside an Epic: a ws: ref from start_options"))
@@ -282,8 +320,8 @@ class AssistantActions
     }
 
     /**
-     * Check 4 for anything but a card: the refs a message may name, which are what was on screen when it was sent, the tasks of the
-     * cards it showed, and what the conversation's reads handed out.
+     * The refs a message may name, which a card is not: what was on screen when it was sent, the tasks of the cards it showed, and what the
+     * conversation's reads handed out.
      */
     Set<String> shown(AssistantItem message, AssistantContext context)
     {
@@ -292,14 +330,86 @@ class AssistantActions
                 .addAll(message.target().map(AssistantTarget::ref).stream().toList()).build();
     }
 
-    private static boolean pullRequest(Request request)
+    /** The user's switch an action waits for, and what its refusal says while that is off. */
+    private enum Switch
     {
-        return AgendaRefs.kind(request.text("from")) == Kind.PR;
+        START_TASKS(AssistantPermissions::startTasks, "Starting tasks is off"),
+        ANSWER_TASKS(AssistantPermissions::answerTasks, "Answering tasks is off"),
+        CHANGE_WORK(AssistantPermissions::changeWork, "Changing Epics and work items is off"),
+        CHANGE_PULL_REQUESTS(AssistantPermissions::changePullRequests, "Changing pull requests is off"),
+        /** The user's words are enough: nothing leaves this Mac, and it comes back with the next thing that happens. */
+        NONE(_ -> true, "");
+
+        private final Predicate<AssistantPermissions> on;
+        private final String off;
+
+        Switch(Predicate<AssistantPermissions> on, String off)
+        {
+            this.on = on;
+            this.off = off;
+        }
     }
 
-    /** What one call asked for, once its shape is valid. */
-    private record Request(Operation operation, String words, JsonNode body)
+    /**
+     * What a call must bring and pass before the tool acts on it. The actions of a group share theirs, and a row of {@link #table()} adds its own.
+     *
+     * @param needed the user's switch that must be on
+     * @param fields what a call may give besides {@code op} and {@code words}
+     * @param complete throws when a call lacks something, which the assistant reads and the user does not
+     * @param target the ref the log and the repeat check name a call by
+     * @param shown whether the user could see everything a call names
+     * @param rule why the user's words, or what a call names, do not allow it now
+     */
+    @With(AccessLevel.PRIVATE)
+    private record Terms(Switch needed, Set<String> fields, Consumer<Call> complete, Function<Call, String> target, BiPredicate<Run, Call> shown,
+            BiFunction<Run, Call, Optional<Refusal>> rule)
     {
+        /** Acts on the first of {@code refs} a call gives, which the user must have seen. */
+        static Terms on(Switch needed, String... refs)
+        {
+            Function<Call, String> target = call -> Stream.of(refs).map(call::text).filter(ref -> !ref.isEmpty()).findFirst().orElse("");
+            return new Terms(needed, ImmutableSet.copyOf(refs), _ -> {}, target, (run, call) -> run.sees(target.apply(call)), (_, _) -> Optional.empty());
+        }
+
+        Terms takes(String... more)
+        {
+            return withFields(ImmutableSet.<String>builder().addAll(fields).add(more).build());
+        }
+
+        Terms needs(Consumer<Call> own)
+        {
+            return withComplete(own.andThen(complete));
+        }
+
+        Terms allowedBy(BiFunction<Run, Call, Optional<Refusal>> own)
+        {
+            return withRule((run, call) -> rule.apply(run, call).or(() -> own.apply(run, call)));
+        }
+
+        Action does(BiFunction<Run, Call, AssistantWork.Done> change)
+        {
+            return runs((run, call) -> {
+                AssistantWork.Done done = change.apply(run, call);
+                return new Result(done.line(), done.receipt(call.operation()), Optional.of(done.result()));
+            });
+        }
+
+        Action runs(BiFunction<Run, Call, Result> act)
+        {
+            return new Action(this, act);
+        }
+    }
+
+    private record Action(Terms terms, BiFunction<Run, Call, Result> act) {}
+
+    /** What one call asked for, once its shape is valid. */
+    private record Call(Operation operation, Action action, String words, JsonNode body)
+    {
+        String op()
+        {
+            return operation.name().toLowerCase(Locale.ROOT);
+        }
+
         String text(String field)
         {
             return body.path(field).asText("").strip();
@@ -310,37 +420,103 @@ class AssistantActions
             return Optional.of(text(field)).filter(value -> !value.isEmpty());
         }
 
-        /** The ref the log and the repeat check name the call by. */
+        Kind kind(String field)
+        {
+            return AgendaRefs.kind(text(field));
+        }
+
+        List<String> names(String field)
+        {
+            return AssistantActions.names(body, field);
+        }
+
+        /** What a call adds and removes. */
+        Stream<String> changes()
+        {
+            return Stream.concat(names("add").stream(), names("remove").stream());
+        }
+
         String target()
         {
-            return switch (operation) {
-                case START_TASK -> optional("from").orElse(text("workspace"));
-                case ANSWER_APPROVAL, ANSWER_QUESTION -> text("approval");
-                case REPLY_TO_TASK -> text("task");
-                case OPEN, CREATE_EPIC, MAKE_AGENDA, SAVE_RULE, SAVE_PREFERENCE -> text("ref");
-                case CLOSE_PULL_REQUEST, REOPEN_PULL_REQUEST, MARK_READY, MARK_DRAFT, RERUN_CHECKS, REQUEST_REVIEW, SET_LABELS, COMMENT, APPROVE,
-                     EDIT_PULL_REQUEST, UPDATE_BRANCH, RENAME_BRANCH, MERGE -> text("pr");
-                case MARK_EPIC, ADD_TO_EPIC, ACKNOWLEDGE, SNOOZE -> text("item");
-                case CREATE_WORK_ITEM -> optional("epic").orElse(text("workspace"));
-                // The findings too, so "Already done" compares the same findings, not just the same review.
-                case POST_FINDINGS, FIX_FINDINGS, DISMISS_FINDINGS -> text("review") + " " + String.join(",", names(body, "findings"));
-                // assistant_calendar's receipts; this tool parses none of them.
-                case SEND_INVITE, MOVE_EVENT, SEND_MAIL, REMIND -> throw new IllegalStateException(operation + " is not an assistant_act operation");
-            };
+            return action.terms().target().apply(this);
         }
+    }
+
+    private static Consumer<Call> present(String missing, String... fields)
+    {
+        return call -> checkArgument(Stream.of(fields).anyMatch(field -> call.optional(field).isPresent()), missing);
+    }
+
+    private static Consumer<Call> kind(String field, Set<Kind> kinds, String other)
+    {
+        return call -> checkArgument(kinds.contains(call.kind(field)), other);
+    }
+
+    private static void namesStart(Call call)
+    {
+        checkArgument(call.optional("from").isPresent() || call.optional("workspace").isPresent(), "start_task needs from or workspace");
+        checkArgument(call.optional("from").isEmpty() || call.optional("workspace").isEmpty() || call.kind("from") == Kind.JIRA,
+                "start_task takes a workspace beside from only for a jira: ref");
+        checkArgument(call.kind("from") != Kind.PR || call.optional("agent").isEmpty(), "start_task from a pr: ref takes no agent");
+        checkArgument(call.optional("command").isEmpty() || (call.optional("from").isEmpty() && COMMANDS.containsKey(call.text("command"))),
+                "command is contribute or backport, with a workspace");
+        checkArgument(call.optional("notes").map(String::length).orElse(0) <= NOTES, "notes are at most %s characters", NOTES);
+    }
+
+    private static void namesChange(Call call)
+    {
+        checkArgument(!call.names("add").isEmpty() || !call.names("remove").isEmpty(), "%s needs names to add or remove", call.op());
+    }
+
+    private static void namesFindings(Call call)
+    {
+        checkArgument(call.kind("review") == Kind.REVIEW, "%s needs a review: ref", call.op());
+        checkArgument(!call.names("findings").isEmpty(), "%s needs the labels of the findings", call.op());
+    }
+
+    /** A number in the user's words, such as #58, must be the pull request's own. */
+    private static Optional<Refusal> named(Call call)
+    {
+        List<String> named = NUMBER.matcher(call.words()).results().map(found -> found.group(1)).toList();
+        String number = AgendaRefs.numbered(call.target()).map(pr -> Integer.toString(pr.number())).orElse("");
+        return named.isEmpty() || named.contains(number) ? Optional.empty() : refused("Your words name another pull request");
+    }
+
+    /** Only the user's own word merges: "merge" whole and not negated, so "looks ready" or "don't merge yet" never does. */
+    private static Optional<Refusal> saysMerge(Call call)
+    {
+        return UserWords.names(call.words(), "merge") ? Optional.empty() : refused("Your words don't say merge");
+    }
+
+    /** A reply goes to an open development task; one at work takes it after its current turn, as its own page's send does. */
+    private Optional<Refusal> takesReply(Call call)
+    {
+        if (AgendaRefs.kind(call.target()) == Kind.REVIEW) {
+            return refused("Reply to a review from its page");
+        }
+        Optional<AgentTask> found = AssistantRows.taskId(AgendaRefs.id(call.target())).flatMap(tasks::find);
+        if (found.isEmpty()) {
+            return refused("That isn't on screen");
+        }
+        if (found.orElseThrow().state() != TaskState.OPEN) {
+            return refused("That task has ended");
+        }
+        return found.orElseThrow().interactive() ? Optional.empty() : refused("Reply to a review from its page");
+    }
+
+    private Result decided(Call call, AssistantApprovals.Resolution resolved)
+    {
+        String title = tasks.find(resolved.taskId()).map(AgentTask::title).orElse("a task");
+        AssistantReceipt receipt = AssistantReceipt.done(call.operation(), commands.target(resolved.taskId())).withDetail(resolved.detail());
+        return new Result(resolved.verb() + clip(title, 80), receipt, Optional.of(resolved.decision().decision().name()));
     }
 
     /** What came of one call: the line the user reads, and what the log keeps. */
     private record Result(String line, AssistantReceipt receipt, Optional<String> result)
     {
-        static Result refused(Operation operation, String reason)
+        static Result refused(Operation operation, Refusal refusal)
         {
-            return new Result(reason, AssistantReceipt.refused(operation, Optional.empty()), Optional.empty());
-        }
-
-        static Result refused(Operation operation, String reason, Fix fix)
-        {
-            return new Result(reason, AssistantReceipt.refused(operation, Optional.of(fix)), Optional.empty());
+            return new Result(refusal.reason(), AssistantReceipt.refused(operation, refusal.fix()), Optional.empty());
         }
     }
 
@@ -361,234 +537,130 @@ class AssistantActions
 
         synchronized String call(String arguments)
         {
-            Request request;
+            Call call;
             try {
-                request = parse(arguments);
-            }
-            catch (JsonProcessingException invalid) {
-                return AssistantToolCalls.reply("error", "arguments are not JSON");
+                call = parse(arguments);
             }
             catch (IllegalArgumentException invalid) {
                 return AssistantToolCalls.reply("error", invalid.getMessage());
             }
             Result result;
             try {
-                Optional<Result> refused = check(request);
-                if (refused.isEmpty() && offered(request)) {
-                    return offer(request);
+                Optional<Refusal> refused = check(call);
+                if (refused.isEmpty() && offered(call)) {
+                    return offer(call);
                 }
-                result = refused.orElseGet(() -> guarded(request));
+                result = refused.map(refusal -> Result.refused(call.operation(), refusal)).orElseGet(() -> guarded(call));
             }
             catch (AssistantActionGuard.Refused refused) {
-                result = Result.refused(request.operation(), clip(refused.getMessage(), REASON));
+                result = Result.refused(call.operation(), new Refusal(clip(refused.getMessage(), REASON), Optional.empty()));
             }
             catch (AssistantWork.Refused refused) {
                 // The operation's own rules said no; the receipt opens where to settle what stood in the way, when there is such a place.
                 result = new Result(clip(refused.getMessage(), REASON),
-                        AssistantReceipt.refused(request.operation(), refused.opens().map(_ -> Fix.OPEN)).withTarget(refused.opens()), Optional.empty());
+                        AssistantReceipt.refused(call.operation(), refused.opens().map(_ -> Fix.OPEN)).withTarget(refused.opens()), Optional.empty());
             }
             catch (RuntimeException failure) {
                 // The service's own rules said no, such as an item that cannot start now; the user reads why, without an HTTP status.
                 String said = failure instanceof ResponseStatusException status ? status.getReason() : failure.getMessage();
                 String reason = clip(Optional.ofNullable(said).filter(text -> !text.isBlank()).orElse("Shifting could not do that"), REASON);
-                result = new Result(reason, AssistantReceipt.of(request.operation(), Outcome.FAILED), Optional.empty());
+                result = new Result(reason, AssistantReceipt.of(call.operation(), Outcome.FAILED), Optional.empty());
             }
             // The words go on every receipt, done or refused, so the user sees exactly what was taken as theirs.
-            AssistantReceipt receipt = result.receipt().withWords(request.words());
+            AssistantReceipt receipt = result.receipt().withWords(call.words());
             Optional<String> reason = receipt.outcome() == Outcome.DONE ? Optional.empty() : Optional.of(result.line());
-            store.addAction(AssistantAction.of(message, request.operation(), request.target(), request.words(), receipt.outcome(), reason, result.result(), clock.instant()));
+            store.addAction(AssistantAction.of(message, call.operation(), call.target(), call.words(), receipt.outcome(), reason, result.result(), clock.instant()));
             receipts.accept(AssistantItem.receipt(message.conversationId(), clock.instant(), result.line(), receipt));
             return AssistantToolCalls.reply(receipt.outcome().name().toLowerCase(Locale.ROOT), result.line());
         }
 
-        private Request parse(String arguments)
-                throws JsonProcessingException
+        private Call parse(String arguments)
         {
-            JsonNode body = read(mapper, arguments, MAXIMUM_ARGUMENTS, OP_FIELDS);
-            Operation operation = OPERATIONS.get(body.path("op").asText());
+            JsonNode body = read(mapper, arguments, MAXIMUM_ARGUMENTS, fields);
+            Operation operation = operations.get(body.path("op").asText());
             checkArgument(body.path("words").isTextual(), "words are required");
-            Request request = new Request(operation, body.path("words").asText(), body);
-            switch (operation) {
-                case START_TASK -> {
-                    checkArgument(request.optional("from").isPresent() || request.optional("workspace").isPresent(), "start_task needs from or workspace");
-                    checkArgument(request.optional("from").isEmpty() || request.optional("workspace").isEmpty() || AgendaRefs.kind(request.text("from")) == Kind.JIRA,
-                            "start_task takes a workspace beside from only for a jira: ref");
-                    checkArgument(!pullRequest(request) || request.optional("agent").isEmpty(), "start_task from a pr: ref takes no agent");
-                    checkArgument(request.optional("command").isEmpty() || (request.optional("from").isEmpty() && COMMANDS.containsKey(request.text("command"))),
-                            "command is contribute or backport, with a workspace");
-                    checkArgument(request.optional("notes").map(String::length).orElse(0) <= NOTES, "notes are at most %s characters", NOTES);
-                }
-                case ANSWER_APPROVAL -> checkArgument(ImmutableSet.of("allow_once", "deny").contains(request.text("decision")), "decision must be allow_once or deny");
-                case ANSWER_QUESTION -> checkArgument(body.path("answers").isObject() && !body.path("answers").isEmpty(), "answers are required");
-                case REPLY_TO_TASK -> checkArgument(request.optional("task").isPresent(), "reply_to_task needs a task: ref");
-                case MARK_EPIC -> checkArgument(MARKABLE.contains(AgendaRefs.kind(request.text("item"))), "mark_epic takes an issue:, jira: or work: ref");
-                case ADD_TO_EPIC -> {
-                    checkArgument(AgendaRefs.kind(request.text("epic")) == Kind.EPIC, "add_to_epic needs an epic: ref");
-                    checkArgument(JOINABLE.contains(AgendaRefs.kind(request.text("item"))), "add_to_epic adds a work:, issue:, jira:, pr: or task: ref");
-                }
-                case CREATE_WORK_ITEM -> checkArgument(request.optional("epic").map(epic -> AgendaRefs.kind(epic) == Kind.EPIC)
-                        .orElseGet(() -> request.text("workspace").startsWith("ws:")), "create_work_item needs a ws: or epic: ref");
-                case ACKNOWLEDGE -> checkArgument(ATTENTION.contains(AgendaRefs.kind(request.text("item"))), "acknowledge takes a pr:, issue:, jira: or task: ref");
-                case SNOOZE -> {
-                    checkArgument(ATTENTION.contains(AgendaRefs.kind(request.text("item"))), "snooze takes a pr:, issue:, jira: or task: ref");
-                    checkArgument(SNOOZES.containsKey(request.text("until")), "until must be hour, tomorrow or monday");
-                }
-                case CLOSE_PULL_REQUEST, REOPEN_PULL_REQUEST, MARK_READY, MARK_DRAFT, RERUN_CHECKS, APPROVE, UPDATE_BRANCH, MERGE -> {}
-                case REQUEST_REVIEW, SET_LABELS -> checkArgument(!(names(body, "add").isEmpty() && names(body, "remove").isEmpty()),
-                        "%s needs names to add or remove", body.path("op").asText());
-                case COMMENT -> checkArgument(request.optional("body").isPresent(), "comment needs the user's words as its body");
-                case EDIT_PULL_REQUEST -> checkArgument(request.optional("title").isPresent() || request.optional("body").isPresent(), "edit_pull_request needs a title or a body");
-                case RENAME_BRANCH -> checkArgument(request.optional("branch").isPresent(), "rename_branch needs the new branch name the user wrote");
-                case POST_FINDINGS, FIX_FINDINGS, DISMISS_FINDINGS -> {
-                    checkArgument(AgendaRefs.kind(request.text("review")) == Kind.REVIEW, "%s needs a review: ref", body.path("op").asText());
-                    checkArgument(!names(body, "findings").isEmpty(), "%s needs the labels of the findings", body.path("op").asText());
-                }
-            }
-            if (PULL_REQUEST.contains(operation)) {
-                checkArgument(AgendaRefs.kind(request.text("pr")) == Kind.PR, "%s needs a pr: ref", body.path("op").asText());
-            }
-            checkArgument(!request.target().isEmpty(), "%s needs a ref", body.path("op").asText());
-            return request;
+            Call call = new Call(operation, actions.get(operation), body.path("words").asText(), body);
+            call.action().terms().complete().accept(call);
+            checkArgument(!call.target().isEmpty(), "%s needs a ref", call.op());
+            return call;
         }
 
         /** The checks before anything is done, in order; the first that fails is the refusal. */
-        private Optional<Result> check(Request request)
+        private Optional<Refusal> check(Call call)
         {
-            Operation operation = request.operation();
-            AssistantPermissions allowed = permissions.permissions();
-            Optional<String> off = switch (operation) {
-                case START_TASK -> allowed.startTasks() ? Optional.empty() : Optional.of("Starting tasks is off");
-                case MARK_EPIC, ADD_TO_EPIC, CREATE_WORK_ITEM -> allowed.changeWork() ? Optional.empty() : Optional.of("Changing Epics and work items is off");
-                // The user's words are enough: nothing leaves this Mac, and it comes back with the next thing that happens.
-                case ACKNOWLEDGE, SNOOZE -> Optional.empty();
-                case CLOSE_PULL_REQUEST, REOPEN_PULL_REQUEST, MARK_READY, MARK_DRAFT, RERUN_CHECKS, REQUEST_REVIEW, SET_LABELS, COMMENT, APPROVE,
-                     EDIT_PULL_REQUEST, UPDATE_BRANCH, RENAME_BRANCH, MERGE, POST_FINDINGS, FIX_FINDINGS, DISMISS_FINDINGS ->
-                        allowed.changePullRequests() ? Optional.empty() : Optional.of("Changing pull requests is off");
-                case ANSWER_APPROVAL, ANSWER_QUESTION, REPLY_TO_TASK, OPEN, CREATE_EPIC, MAKE_AGENDA, SAVE_RULE, SAVE_PREFERENCE ->
-                        allowed.answerTasks() ? Optional.empty() : Optional.of("Answering tasks is off");
-                case SEND_INVITE, MOVE_EVENT, SEND_MAIL, REMIND -> throw new IllegalStateException(operation + " is not an assistant_act operation");
-            };
-            if (off.isPresent()) {
-                return Optional.of(Result.refused(operation, off.orElseThrow(), Fix.SETTINGS));
+            Terms terms = call.action().terms();
+            if (!terms.needed().on.test(permissions.permissions())) {
+                return refused(terms.needed().off, Fix.SETTINGS);
             }
             // Every action must rest on words the user actually wrote.
-            Optional<String> unsaid = UserWords.unsaid(message.said(), request.words());
+            Optional<String> unsaid = UserWords.unsaid(message.said(), call.words());
             if (unsaid.isPresent()) {
-                return Optional.of(Result.refused(operation, unsaid.orElseThrow()));
+                return refused(unsaid.orElseThrow());
             }
-            if (!onScreen(request)) {
-                return Optional.of(Result.refused(operation, "That isn't on screen"));
+            if (!terms.shown().test(this, call)) {
+                return refused("That isn't on screen");
             }
             // An item's own rules, such as a ticket that already has a task, are its service's, and a refusal there reads as a failure.
-            Optional<Result> state = switch (operation) {
-                case START_TASK, OPEN, MARK_EPIC, ADD_TO_EPIC, CREATE_WORK_ITEM, CREATE_EPIC, ACKNOWLEDGE, SNOOZE, MAKE_AGENDA, SAVE_RULE, SAVE_PREFERENCE -> Optional.empty();
-                case CLOSE_PULL_REQUEST, REOPEN_PULL_REQUEST, MARK_READY, MARK_DRAFT, RERUN_CHECKS, REQUEST_REVIEW, SET_LABELS, COMMENT, APPROVE,
-                     EDIT_PULL_REQUEST, UPDATE_BRANCH, RENAME_BRANCH, MERGE -> named(request);
-                case POST_FINDINGS, FIX_FINDINGS, DISMISS_FINDINGS -> namedFindings(request);
-                case ANSWER_APPROVAL, ANSWER_QUESTION -> approvalState(request);
-                case REPLY_TO_TASK -> taskState(request);
-                case SEND_INVITE, MOVE_EVENT, SEND_MAIL, REMIND -> throw new IllegalStateException(operation + " is not an assistant_act operation");
-            };
-            if (state.isPresent()) {
-                return state;
+            Optional<Refusal> ruled = terms.rule().apply(this, call);
+            if (ruled.isPresent()) {
+                return ruled;
             }
             List<AssistantAction> earlier = store.actions(message.id());
             if (earlier.size() >= MAXIMUM_ACTIONS) {
-                return Optional.of(Result.refused(operation, "That's as many actions as one message can ask for"));
+                return refused("That's as many actions as one message can ask for");
             }
-            if (earlier.stream().anyMatch(action -> action.outcome() == Outcome.DONE && action.operation() == operation && action.target().equals(request.target())
-                    && action.words().equals(request.words()))) {
-                return Optional.of(Result.refused(operation, "Already done"));
-            }
-            return Optional.empty();
-        }
-
-        /**
-         * Whether the call names only what the user could see: a card on screen when they sent the message, or a task, item or repository
-         * that was on screen or that the conversation's reads handed out.
-         */
-        private boolean onScreen(Request request)
-        {
-            if (request.operation() == Operation.ANSWER_APPROVAL || request.operation() == Operation.ANSWER_QUESTION) {
-                return message.visible().contains(request.target());
-            }
-            Set<String> shown = shown(message, context);
-            if (request.operation() == Operation.ADD_TO_EPIC) {
-                return shown.contains(request.text("epic")) && shown.contains(request.text("item"));
-            }
-            if (WORK.contains(request.operation()) || MARKS.contains(request.operation()) || PULL_REQUEST.contains(request.operation())) {
-                return shown.contains(request.target());
-            }
-            if (FINDINGS.contains(request.operation())) {
-                return shown.contains(request.text("review"));
-            }
-            if (request.operation() == Operation.START_TASK && request.optional("from").isPresent()) {
-                return START_FROM.contains(AgendaRefs.kind(request.text("from"))) && shown.contains(request.text("from"))
-                        && request.optional("workspace").map(workspace -> AgendaRefs.kind(workspace) == Kind.WORKSPACE && shown.contains(workspace)).orElse(true);
-            }
-            String ref = request.target();
-            Kind kind = AgendaRefs.kind(ref);
-            return (request.operation() == Operation.START_TASK ? kind == Kind.WORKSPACE : kind == Kind.TASK || kind == Kind.REVIEW) && shown.contains(ref);
-        }
-
-        private Optional<Result> approvalState(Request request)
-        {
-            return approvalAnswers.check(message, request.operation(), request.target(), request.text("decision"), request.body().path("answers"))
-                    .map(refusal -> new Result(refusal.reason(), AssistantReceipt.refused(request.operation(), refusal.fix()), Optional.empty()));
-        }
-
-        /**
-         * A pull request operation acts only on what the user wrote: the pull request their words number, if they give one, and the reviewers,
-         * labels, comment, title or description in their own words, each not something the message says not to do.
-         */
-        private Optional<Result> named(Request request)
-        {
-            Operation operation = request.operation();
-            Matcher numbers = NUMBER.matcher(request.words());
-            List<String> named = numbers.results().map(found -> found.group(1)).toList();
-            String number = AgendaRefs.numbered(request.target()).map(pr -> Integer.toString(pr.number())).orElse("");
-            if (!named.isEmpty() && !named.contains(number)) {
-                return Optional.of(Result.refused(operation, "Your words name another pull request"));
-            }
-            List<String> words = switch (operation) {
-                case REQUEST_REVIEW -> Stream.concat(names(request.body(), "add").stream(), names(request.body(), "remove").stream())
-                        .map(login -> login.startsWith("@") ? login.substring(1) : login).toList();
-                case SET_LABELS -> Stream.concat(names(request.body(), "add").stream(), names(request.body(), "remove").stream()).toList();
-                case COMMENT -> offered(request) ? ImmutableList.of() : ImmutableList.of(request.text("body"));
-                case EDIT_PULL_REQUEST -> Stream.of(request.optional("title"), request.optional("body")).flatMap(Optional::stream).toList();
-                case RENAME_BRANCH -> ImmutableList.of(request.text("branch"));
-                default -> ImmutableList.of();
-            };
-            for (String said : words) {
-                Optional<String> unsaid = UserWords.unsaid(message.said(), said);
-                if (unsaid.isPresent()) {
-                    return Optional.of(Result.refused(operation, unsaid.orElseThrow().equals("Those words aren't in your message")
-                            ? "“" + clip(said, 60) + "” isn't in your message" : unsaid.orElseThrow()));
-                }
-            }
-            // A branch must be one the user wrote whole: "fix-cache" is not in "move it to fix-cache-2".
-            if (operation == Operation.RENAME_BRANCH && !UserWords.names(message.said(), request.text("branch"))) {
-                return Optional.of(Result.refused(operation, "“" + clip(request.text("branch"), 60) + "” isn't in your message"));
-            }
-            // Only the user's own word merges: "merge" whole and not negated, so "looks ready" or "don't merge yet" never does.
-            if (operation == Operation.MERGE && !UserWords.names(request.words(), "merge")) {
-                return Optional.of(Result.refused(operation, "Your words don't say merge"));
+            if (earlier.stream().anyMatch(action -> action.outcome() == Outcome.DONE && action.operation() == call.operation() && action.target().equals(call.target())
+                    && action.words().equals(call.words()))) {
+                return refused("Already done");
             }
             return Optional.empty();
+        }
+
+        /** Whether each ref was on screen when the user sent the message, or the conversation's reads handed it out. */
+        private boolean sees(String... refs)
+        {
+            return shown(message, context).containsAll(ImmutableList.copyOf(refs));
+        }
+
+        /** A task starts from an item the user could see, in a repository they could see when one is named beside it, or in such a repository alone. */
+        private boolean seesStart(Call call)
+        {
+            return call.optional("from").map(from -> START_FROM.contains(AgendaRefs.kind(from)) && sees(from)).orElse(true)
+                    && call.optional("workspace").map(workspace -> AgendaRefs.kind(workspace) == Kind.WORKSPACE && sees(workspace)).orElse(true);
+        }
+
+        private boolean seesTask(Call call)
+        {
+            Kind kind = AgendaRefs.kind(call.target());
+            return (kind == Kind.TASK || kind == Kind.REVIEW) && sees(call.target());
+        }
+
+        /** What a call puts on a pull request must be the user's own text, and nothing their message says not to do. */
+        private Optional<Refusal> wrote(Stream<String> texts)
+        {
+            return texts.flatMap(text -> UserWords.unsaid(message.said(), text)
+                    .map(unsaid -> unsaid.equals("Those words aren't in your message") ? notWritten(text) : unsaid).stream()).findFirst().flatMap(AssistantApprovals::refused);
+        }
+
+        /** A branch must be one the user wrote whole: "fix-cache" is not in "move it to fix-cache-2". */
+        private Optional<Refusal> saysBranch(Call call)
+        {
+            String branch = call.text("branch");
+            return wrote(Stream.of(branch)).or(() -> UserWords.names(message.said(), branch) ? Optional.empty() : refused(notWritten(branch)));
         }
 
         /** A comment in text the user did not write, such as one the assistant suggested, is shown for the user to post, never posted on its word. */
-        private boolean offered(Request request)
+        private boolean offered(Call call)
         {
-            return request.operation() == Operation.COMMENT && !UserWords.inMessage(message.said(), request.text("body"));
+            return call.operation() == Operation.COMMENT && !UserWords.inMessage(message.said(), call.text("body"));
         }
 
-        private String offer(Request request)
+        private String offer(Call call)
         {
             if (++offers > OFFERS) {
                 return AssistantToolCalls.reply("refused", "Offer at most " + OFFERS + " comments in one reply");
             }
-            receipts.accept(AssistantItem.comment(message.conversationId(), clock.instant(), request.text("body"), request.target(), pulls.target(request.target())));
+            receipts.accept(AssistantItem.comment(message.conversationId(), clock.instant(), call.text("body"), call.target(), pulls.target(call.target())));
             return AssistantToolCalls.reply("offered", "Showed the comment as a card; nothing is posted until the user chooses Post");
         }
 
@@ -597,50 +669,30 @@ class AssistantActions
          * only those, and never one the message says not to touch, such as F-3 in "post all except F-3". Words that name none, such as "post
          * them all" or "drop the nit", leave the choice to the assistant, and the receipt names what it chose.
          */
-        private Optional<Result> namedFindings(Request request)
+        private Optional<Refusal> namedFindings(Call call)
         {
-            List<String> named = LABEL.matcher(request.words()).results().map(MatchResult::group).filter(label -> UserWords.names(request.words(), label))
+            List<String> named = LABEL.matcher(call.words()).results().map(MatchResult::group).filter(label -> UserWords.names(call.words(), label))
                     .map(label -> label.toUpperCase(Locale.ROOT)).distinct().toList();
-            for (String label : names(request.body(), "findings")) {
+            for (String label : call.names("findings")) {
                 if (!named.isEmpty() && !named.contains(label.toUpperCase(Locale.ROOT))) {
-                    return Optional.of(Result.refused(request.operation(), "Your words name " + String.join(", ", named) + ", not " + clip(label, 20)));
+                    return refused("Your words name " + String.join(", ", named) + ", not " + clip(label, 20));
                 }
                 if (UserWords.saysNot(message.said(), label)) {
-                    return Optional.of(Result.refused(request.operation(), "Your message says not to touch " + clip(label, 20)));
+                    return refused("Your message says not to touch " + clip(label, 20));
                 }
             }
             return Optional.empty();
         }
 
-        /** A reply goes to an open development task; one at work takes it after its current turn, as its own page's send does. */
-        private Optional<Result> taskState(Request request)
-        {
-            if (AgendaRefs.kind(request.target()) == Kind.REVIEW) {
-                return Optional.of(Result.refused(request.operation(), "Reply to a review from its page"));
-            }
-            Optional<AgentTask> found = AssistantRows.taskId(AgendaRefs.id(request.target())).flatMap(tasks::find);
-            if (found.isEmpty()) {
-                return Optional.of(Result.refused(request.operation(), "That isn't on screen"));
-            }
-            AgentTask task = found.orElseThrow();
-            if (task.state() != TaskState.OPEN) {
-                return Optional.of(Result.refused(request.operation(), "That task has ended"));
-            }
-            if (!task.interactive()) {
-                return Optional.of(Result.refused(request.operation(), "Reply to a review from its page"));
-            }
-            return Optional.empty();
-        }
-
-        private Result guarded(Request request)
+        private Result guarded(Call call)
         {
             String sender = message.key().orElse("");
-            String actionKey = key(request);
-            guard.before(sender, actionKey, request.operation(), request.target());
+            String actionKey = key(call);
+            guard.before(sender, actionKey, call.operation(), call.target());
             boolean completed = false;
             boolean refused = false;
             try {
-                Result result = act(request);
+                Result result = call.action().act().apply(this, call);
                 completed = result.receipt().outcome() == Outcome.DONE;
                 return result;
             }
@@ -656,84 +708,38 @@ class AssistantActions
             }
         }
 
-        private Result act(Request request)
+        /** The guard's last look at the pull request's own head before a write that goes with what the user saw. */
+        private AssistantPullRequests.WriteGuard guarding(Call call)
         {
-            return switch (request.operation()) {
-                case START_TASK -> start(request);
-                case ANSWER_APPROVAL -> decided(request.operation(), approvalAnswers.allowOrDeny(request.target(), request.text("decision")));
-                case ANSWER_QUESTION -> decided(request.operation(), approvalAnswers.answerQuestion(request.target(), request.body().path("answers")));
-                case REPLY_TO_TASK -> send(request);
-                case MARK_EPIC -> done(request, work.markEpic(request.text("item")));
-                case ADD_TO_EPIC -> done(request, work.addToEpic(request.text("epic"), request.text("item")));
-                case CREATE_WORK_ITEM -> done(request, work.createWorkItem(request.optional("epic"), request.optional("workspace"), request.words(),
-                        UUID.nameUUIDFromBytes(identity(request).getBytes(StandardCharsets.UTF_8)).toString()));
-                case ACKNOWLEDGE -> done(request, work.acknowledge(request.text("item")));
-                case SNOOZE -> done(request, work.snooze(request.text("item"), SNOOZES.get(request.text("until"))));
-                case CLOSE_PULL_REQUEST -> done(request, pulls.close(request.target(), (workspace, account, number, head) ->
-                        guard.pullRequest(message.key().orElse(""), request.operation(), workspace, account, number, head)));
-                case REOPEN_PULL_REQUEST -> done(request, pulls.reopen(request.target()));
-                case MARK_READY -> done(request, pulls.markReady(request.target()));
-                case MARK_DRAFT -> done(request, pulls.markDraft(request.target()));
-                case UPDATE_BRANCH -> done(request, pulls.updateBranch(request.target(), request.words()));
-                case RENAME_BRANCH -> done(request, pulls.renameBranch(request.target(), request.text("branch")));
-                case RERUN_CHECKS -> done(request, pulls.rerunChecks(request.target()));
-                case REQUEST_REVIEW -> done(request, pulls.requestReview(request.target(), names(request.body(), "add"), names(request.body(), "remove")));
-                case SET_LABELS -> done(request, pulls.setLabels(request.target(), names(request.body(), "add"), names(request.body(), "remove")));
-                case COMMENT -> done(request, pulls.comment(request.target(), request.text("body")));
-                case APPROVE -> done(request, pulls.approve(request.target(), (workspace, account, number, head) ->
-                        guard.pullRequest(message.key().orElse(""), request.operation(), workspace, account, number, head)));
-                case EDIT_PULL_REQUEST -> done(request, pulls.edit(request.target(), request.optional("title"), request.optional("body")));
-                case MERGE -> done(request, pulls.merge(request.target(), request.words(), (workspace, account, number, head) ->
-                        guard.pullRequest(message.key().orElse(""), request.operation(), workspace, account, number, head)));
-                case POST_FINDINGS -> done(request, findings.post(request.text("review"), names(request.body(), "findings")));
-                case FIX_FINDINGS -> done(request, findings.fix(request.text("review"), names(request.body(), "findings"), identity(request)));
-                case DISMISS_FINDINGS -> done(request, findings.dismiss(request.text("review"), names(request.body(), "findings")));
-                // assistant_show opens and makes the agenda, only the user's click creates a draft's issue or saves an offered rule, and
-                // assistant_calendar keeps its own receipts; this tool parses none of them.
-                case OPEN, CREATE_EPIC, MAKE_AGENDA, SAVE_RULE, SAVE_PREFERENCE, SEND_INVITE, MOVE_EVENT, SEND_MAIL, REMIND ->
-                        throw new IllegalStateException("assistant_act does not " + request.operation());
-            };
+            return (workspace, account, number, head) -> guard.pullRequest(message.key().orElse(""), call.operation(), workspace, account, number, head);
         }
 
-        /** A work operation's receipt; the same call on the same message names the same new work, so a retried reply creates it once. */
-        private Result done(Request request, AssistantWork.Done done)
+        private Result send(Call call)
         {
-            return new Result(done.line(), done.receipt(request.operation()), Optional.of(done.result()));
-        }
-
-        private Result decided(Operation operation, AssistantApprovals.Resolution resolved)
-        {
-            String title = tasks.find(resolved.taskId()).map(AgentTask::title).orElse("a task");
-            AssistantReceipt receipt = AssistantReceipt.done(operation, commands.target(resolved.taskId())).withDetail(resolved.detail());
-            return new Result(resolved.verb() + clip(title, 80), receipt, Optional.of(resolved.decision().decision().name()));
-        }
-
-        private Result send(Request request)
-        {
-            AgentTask task = AssistantRows.taskId(AgendaRefs.id(request.target())).flatMap(tasks::find).orElseThrow();
+            AgentTask task = AssistantRows.taskId(AgendaRefs.id(call.target())).flatMap(tasks::find).orElseThrow();
             // Steering the words into the running turn stays a button on the task's page; the turn service refuses a queue behind anything but that turn.
             boolean working = task.worktreeMutationClaim().isPresent();
-            TaskInput.send(turns, task.id(), task.version(), files.into(task, typed(request.words()), message.conversationId(), filesFor(request)), key(request), working,
+            TaskInput.send(turns, task.id(), task.version(), files.into(task, typed(call.words()), message.conversationId(), filesFor(call)), key(call), working,
                     Optional.empty());
             return new Result((working ? "Queued your words for " : "Sent your words to ") + clip(task.title(), 80),
                     AssistantReceipt.done(Operation.REPLY_TO_TASK, commands.target(task.id())).withDetail(AssistantCommands.waits(working)), Optional.of(task.id().toString()));
         }
 
-        private Result start(Request request)
+        private Result start(Call call)
         {
-            if (pullRequest(request)) {
-                return startOnPullRequest(request);
+            if (call.kind("from") == Kind.PR) {
+                return startOnPullRequest(call);
             }
-            Optional<String> named = request.optional("workspace").map(ref -> ref.substring("ws:".length()));
-            Optional<String> from = request.optional("from");
-            String words = request.optional("command").map(command -> COMMANDS.get(command) + " " + request.words()).orElse(request.words());
-            ItemTaskStarter.Start start = briefed(request, from.map(ref -> starts.item(ref, named)).map(item -> item.saying(item.message().adding(NOTE, request.words(), "”")))
+            Optional<String> named = call.optional("workspace").map(ref -> ref.substring("ws:".length()));
+            Optional<String> from = call.optional("from");
+            String words = call.optional("command").map(command -> COMMANDS.get(command) + " " + call.words()).orElse(call.words());
+            ItemTaskStarter.Start start = briefed(call, from.map(ref -> starts.item(ref, named)).map(item -> item.saying(item.message().adding(NOTE, call.words(), "”")))
                     .orElseGet(() -> starts.freeText(named.orElseThrow(), typed(words))));
-            TaskId taskId = new TaskId(UUID.nameUUIDFromBytes(identity(request).getBytes(StandardCharsets.UTF_8)));
-            String key = key(request);
-            Optional<ItemTaskStarter.Started> started = starts.start(files.with(start, message.conversationId(), filesFor(request)), request.optional("agent"), taskId, key);
+            TaskId taskId = new TaskId(stableId(identity(call)));
+            String key = key(call);
+            Optional<ItemTaskStarter.Started> started = starts.start(files.with(start, message.conversationId(), filesFor(call)), call.optional("agent"), taskId, key);
             if (started.isEmpty()) {
-                return Result.refused(Operation.START_TASK, "That agent isn't ready");
+                return Result.refused(Operation.START_TASK, new Refusal("That agent isn't ready", Optional.empty()));
             }
             if (from.isEmpty()) {
                 commands.startedFromHome(started.get(), words);
@@ -752,17 +758,17 @@ class AssistantActions
          * The pull request's own development task, as its page's Development task button opens or makes it, with the user's words as its next
          * message: the first one when the button just made it.
          */
-        private Result startOnPullRequest(Request request)
+        private Result startOnPullRequest(Call call)
         {
-            AgendaRefs.Numbered pr = AgendaRefs.numbered(request.text("from")).orElseThrow(() -> new IllegalArgumentException("That pull request ref is not valid"));
+            AgendaRefs.Numbered pr = AgendaRefs.numbered(call.text("from")).orElseThrow(() -> new IllegalArgumentException("That pull request ref is not valid"));
             Workspace workspace = commands.watchedWorkspace(pr);
             boolean had = commands.openTask(workspace.id(), pr).isPresent();
             AgentTask task = pullRequestTasks.assign(workspace.id(), pr.repo(), pr.number());
-            String key = key(request);
+            String key = key(call);
             // Words said inside a card, such as "fix it", mean what the card asks, so the task reads the card beside them.
-            SentWords said = typed(request.words()).followedBy(context.card(AgendaRefs.pull(pr.repo(), pr.number())).map(CARD::formatted).orElse(""));
-            SentWords words = request.optional("notes").map(notes -> said.briefed(message.conversationId(), notes)).orElse(said);
-            List<AssistantFile> added = filesFor(request);
+            SentWords said = typed(call.words()).followedBy(context.card(AgendaRefs.pull(pr.repo(), pr.number())).map(CARD::formatted).orElse(""));
+            SentWords words = call.optional("notes").map(notes -> said.briefed(message.conversationId(), notes)).orElse(said);
+            List<AssistantFile> added = filesFor(call);
             TaskInput.Accepted accepted = commands.send(task, key, () -> files.into(task, words, message.conversationId(), added));
             Optional<AgendaTarget> target = commands.target(task.id());
             target.ifPresent(opens -> context.serve(AgendaRefs.task(task.id().toString()), new ServedRef("act", Optional.of(opens))));
@@ -771,29 +777,28 @@ class AssistantActions
                     .withTurnId(accepted.turnId().map(TurnId::toString)), Optional.of(task.id().toString()));
         }
 
-        private List<AssistantFile> filesFor(Request request)
+        private List<AssistantFile> filesFor(Call call)
         {
-            return AssistantActions.this.filesFor(message, request.body());
+            return AssistantActions.this.filesFor(message, call.body());
         }
 
         /** The start with the Assistant's notes read before its first message, when it wrote any. */
-        private ItemTaskStarter.Start briefed(Request request, ItemTaskStarter.Start start)
+        private ItemTaskStarter.Start briefed(Call call, ItemTaskStarter.Start start)
         {
-            return request.optional("notes").map(notes -> start.saying(start.message().briefed(message.conversationId(), notes))).orElse(start);
+            return call.optional("notes").map(notes -> start.saying(start.message().briefed(message.conversationId(), notes))).orElse(start);
         }
 
         /** The same call on the same message is the same input: a retried reply starts or sends nothing twice. */
-        private String identity(Request request)
+        private String identity(Call call)
         {
-            return "assistant\n" + message.id() + "\n" + request.operation() + "\n" + request.target() + "\n" + request.words();
+            return "assistant\n" + message.id() + "\n" + call.operation() + "\n" + call.target() + "\n" + call.words();
         }
 
-        private String key(Request request)
+        private String key(Call call)
         {
-            return "assistant:" + UUID.nameUUIDFromBytes(identity(request).getBytes(StandardCharsets.UTF_8));
+            return "assistant:" + stableId(identity(call));
         }
-
-        /** What the tool tells the assistant; the user reads the same line in the receipt. */    }
+    }
 
     /** The files a call's task gets: the message's own, and the earlier ones its {@code files} names. */
     List<AssistantFile> filesFor(AssistantItem message, JsonNode body)
@@ -806,6 +811,11 @@ class AssistantActions
     {
         checkArgument(body.path(field).isMissingNode() || body.path(field).isArray(), "%s is a list", field);
         return Streams.stream(body.path(field)).map(value -> value.asText("").strip()).filter(value -> !value.isEmpty()).distinct().toList();
+    }
+
+    private static String notWritten(String text)
+    {
+        return "“" + clip(text, 60) + "” isn't in your message";
     }
 
     private static String taskRef(AppNotice notice)

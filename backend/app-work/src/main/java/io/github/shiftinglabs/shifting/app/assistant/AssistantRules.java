@@ -208,9 +208,6 @@ class AssistantRules
                 return offer(message, items, offered, body);
             }
         }
-        catch (JsonProcessingException invalid) {
-            return reply("error", "arguments are not JSON");
-        }
         catch (IllegalArgumentException invalid) {
             return reply("error", invalid.getMessage());
         }
