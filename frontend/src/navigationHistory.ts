@@ -16,8 +16,13 @@ export type NavigationMode = 'push' | 'replace';
 
 // TypeScript's DOM library does not yet declare the Navigation API used by Electron.
 declare global {
+  type NavigationEntry = { readonly key: string; readonly index: number; readonly url: string };
   interface Window {
-    navigation: EventTarget & { readonly canGoBack: boolean; readonly canGoForward: boolean };
+    navigation: EventTarget & {
+      readonly currentEntry: NavigationEntry;
+      entries: () => NavigationEntry[];
+      traverseTo: (key: string) => { committed: Promise<unknown>; finished: Promise<unknown> };
+    };
   }
 }
 

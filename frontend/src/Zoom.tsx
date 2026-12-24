@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Activity, createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import type { ZoomedReference } from './githubReference';
 import './css/zoom.css';
@@ -33,26 +33,40 @@ export const ZoomAsPage = createContext(false);
 /** Draws a page of the app inside another one, such as an issue in a tab beside a task. */
 export const PageView = createContext<((target: ZoomedReference, onClose: () => void) => ReactNode) | null>(null);
 
+/**
+ * A page kept as it was left while another is on screen: its tab, scroll and unsent text stay, its effects stop, and it is not drawn
+ * again until it shows.
+ */
+export const KeptPage = memo(function KeptPage({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const pageView = useContext(PageView);
+  const drawn = useRef(pageView);
+  if (shown) drawn.current = pageView;
+  return <PageView.Provider value={drawn.current}><Activity mode={shown ? 'visible' : 'hidden'}>{children}</Activity></PageView.Provider>;
+}, (before, now) => !before.shown && !now.shown);
+
 /** Whether this page is in a tab beside a task's conversation, whose tab closes it. */
 export const PageInTab = createContext(false);
 
-/** The window's Back is about to leave the page a work-list row opened. A listener that prevents it runs the event's `detail` itself. */
+/** Back or Forward is about to close the card on top. A listener that prevents it runs the event's `detail` itself. */
 export const LEAVE_PAGE = 'shifting:leave-page';
 
-/** Asks before Back drops unsaved work; `leave` runs what it is given at once when there is none. A page Back leaves some other way is not `active`. */
+/** Whether Back or Forward would close this card: it is on top, with no web page over it. A page stays ready instead. */
+export const BackLeaves = createContext(false);
+
+/** Asks before Back drops a card's unsaved work; `leave` runs what it is given at once when there is none. A card Back leaves some other way is not `active`. */
 export function useLeavePage(leave: (act: () => void) => void, active = true): void {
-  const page = useContext(ZoomAsPage) && active;
+  const asks = useContext(BackLeaves) && active;
   const latest = useRef(leave);
   latest.current = leave;
   useEffect(() => {
-    if (!page) return;
+    if (!asks) return;
     const listen = (event: Event) => {
       event.preventDefault();
       latest.current((event as CustomEvent<() => void>).detail);
     };
     window.addEventListener(LEAVE_PAGE, listen);
     return () => window.removeEventListener(LEAVE_PAGE, listen);
-  }, [page]);
+  }, [asks]);
 }
 
 export type ZoomControls = {

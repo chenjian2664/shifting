@@ -24,7 +24,7 @@ import { NO_PULL_REQUEST_DETAIL } from '../TaskPullRequestPanel';
 import ReviewTaskScreen from '../ReviewTaskScreen';
 import { TaskCard } from '../TaskCard';
 import CherryPickTaskScreen from '../../commits/CherryPickTaskScreen';
-import { LayerCovered, LEAVE_PAGE, ZoomActions, ZoomAsPage } from '../../Zoom';
+import { BackLeaves, LayerCovered, LEAVE_PAGE, ZoomActions } from '../../Zoom';
 import type { BriefSubject } from '../../artifacts/contracts';
 import PullsScreen from '../../pulls/PullsScreen';
 import PullRequestViews, { ChangesTools } from '../../pulls/PullRequestViews';
@@ -572,7 +572,7 @@ export async function unsavedExit(): Promise<string> {
     if (window.dispatchEvent(new CustomEvent(LEAVE_PAGE, { cancelable: true, detail: leave }))) leave();
   };
   try {
-    flushSync(() => root.render(<ZoomAsPage.Provider value><AgentTaskScreen workspaceId="workspace-1" taskId={taskId} bridge={bridge} /></ZoomAsPage.Provider>));
+    flushSync(() => root.render(<BackLeaves.Provider value><AgentTaskScreen workspaceId="workspace-1" taskId={taskId} bridge={bridge} /></BackLeaves.Provider>));
     await until(() => asked > 0 && host.querySelector('.agt-compose') !== null, 'The task loaded');
     await settle();
     assert(host.querySelector('.agt-changes-chip') === null, 'A task that changed nothing offers no Changes');

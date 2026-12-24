@@ -11,22 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { flushSync } from 'react-dom';
-import { createFixtureRoot } from './reactFixture';
-import App from '../App';
-import { createPreviewBridge } from '../agents/fixtures/previewBridge';
-import type { RunningTask } from '../agents/runningTaskModel';
 import { zoomReference } from '../githubReference';
-import { setPinned } from '../home/pinned';
-import { prDetail } from '../pulls/fixtures/pullRequest';
-import type { Bridge, InAppBrowserState, InAppBrowserTab } from '../types';
 import { saveWorkListOpening } from '../workListOpening';
-import { workspaceFixture } from '../workspaces/fixtures/workspace';
 import { workspaceAgentTaskRoute } from '../workspaces/model';
+import { openWorkListApp } from './workListApp';
 import { assert, button, changeInput, element, closeMenu, headerChoice, settle, until, workRow } from './harness';
 import '../index.css';
 
-const cards = () => [...document.querySelectorAll<HTMLElement>('.zoom-card')];
+const cards = () => [...document.querySelectorAll<HTMLElement>('.zoom-card')].filter(card => card.checkVisibility());
 const pages = () => cards().filter(card => card.classList.contains('is-page'));
 const floating = () => cards().filter(card => !card.classList.contains('is-page'));
 const recent = () => window.location.hash === '#/recent' && document.querySelector('.rc-page h1') !== null;
@@ -34,77 +26,7 @@ const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'E
 
 /** The work list opens pull requests and tasks as the page beside it, links still open cards, and Card brings back the card for the list too. */
 export async function run(): Promise<{ name: string }[]> {
-  window.localStorage.clear();
-  const workspace = workspaceFixture();
-  const preview = createPreviewBridge(workspace.id);
-  const repo = `${workspace.monitoredOwner}/${workspace.monitoredRepo}`;
-  const titles: Record<number, string> = { 7: 'Cache parsed manifests between builds', 8: 'Retry slow mirror downloads', 9: 'Mirror downloads time out' };
-  const detail = (number: number) => prDetail({ repo, number, title: titles[number], htmlUrl: `https://github.com/${repo}/pull/${number}` });
-  const web: InAppBrowserTab = { id: 'docs', url: 'https://example.com/docs', title: 'Docs', name: null, favicon: null, pinned: false, canGoBack: false,
-    canGoForward: false, loading: false, error: null, audible: false, muted: false, spaceId: 'default', type: 'plain', history: false, zoom: 1 };
-  const browserState = (activeTabId: string | null) => ({ tabs: [web], activeTabId, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null });
-  let browserChanged: (state: InAppBrowserState) => void = () => {};
-  const taskId = preview.events[0].taskId;
-  const running = (id: string, title: string, kind: RunningTask['kind'], pullRequestNumber: number | null): RunningTask => ({ id, targetId: id, title, kind, pullRequestNumber,
-    workspaceId: workspace.id, repository: repo, status: 'RUNNING', startedAt: new Date().toISOString(), endedAt: null, expiresAt: null, branch: null, parentId: null,
-    model: null, issueNumber: null, jiraKey: null, waiting: false });
-  const stubs = {
-    ...preview,
-    listRunningTasks: async () => [running(taskId, 'Explain the overflow check', 'TASK', null), running('review-1', 'Check the retry limits', 'REVIEW', 12),
-      running('pick-1', 'Backport the retry fix', 'CHERRY_PICK', null)],
-    listHostingAccounts: async () => [],
-    hasPat: async () => true,
-    getSetupPreferences: async () => ({ step: 'COMPLETE' as const, assistantEnabled: false }),
-    getInAppBrowserState: async () => ({ tabs: [], activeTabId: null, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null }),
-    onInAppBrowserState: (listener: (state: InAppBrowserState) => void) => { browserChanged = listener; return () => {}; },
-    mountInAppBrowser: async () => {},
-    setInAppBrowserBounds: async () => {},
-    unmountInAppBrowser: async () => {},
-    setInAppBrowserAppFocus: async () => {},
-    getWindowState: async () => ({ fullScreen: false, focused: true }),
-    hideInAppBrowser: async () => browserChanged(browserState(null)),
-    setPrAttentionHandled: async () => {},
-    setPrAttentionPinned: async () => {},
-    stopFindInPage: async () => {},
-    listJiraConnections: async () => [],
-    listJiraAttention: async () => [],
-    listWorkspaces: async () => [workspace],
-    getWorkspace: async () => workspace,
-    fetchRecentChanges: async () => [],
-    fetchRecent: async () => ({ day: null, rows: [], nextCursor: null, endOfWindow: true, activeDays: [], retentionDays: 14 }),
-    fetchAttentionPrs: async () => ({ etag: null, prs: [] }),
-    getUserProfile: async () => { throw new Error('No profile in this fixture'); },
-    getWorkspaceHostingViewer: async () => null,
-    fetchWorkspaceHostingAttention: async () => ({ login: null, pullRequests: [] }),
-    fetchPrs: async () => ({ pullRequests: [], page: 0, pageSize: 50, totalPullRequests: 0, openPullRequests: 0, hasMore: false }),
-    findStoredPullRequest: async () => null,
-    findAgentReview: async () => null,
-    findPullRequestTask: async () => null,
-    listAgentReviews: async () => [],
-    listLocalReviewComments: async () => [],
-    fetchPullRequestDetailByRef: async (_repo: string, number: number) => detail(number),
-    refreshPullRequestDetailByRef: async (_repo: string, number: number) => ({ full: true as const, detail: detail(number), status: null }),
-    refreshAllPullRequestDetailByRef: async (_repo: string, number: number) => detail(number),
-    fetchPrDiffFiles: async () => [],
-    fetchPrDiffCommits: async () => [],
-    recordRecentTouch: async () => {},
-    fetchGitHubIssuePreview: async () => ({ title: titles[9], body: '', author: 'carol', labels: [], updatedAt: '2026-09-21T00:00:00Z', state: 'open', pullRequest: false,
-      htmlUrl: `https://github.com/${repo}/issues/9`, authorAvatarUrl: '' }),
-  };
-  // Anything else the App asks for on the way: listeners subscribe to nothing, reads fail as an offline backend's would.
-  window.bridge = new Proxy(stubs, {
-    get: (target, key) => key in target ? target[key as keyof typeof target]
-      : typeof key === 'string' && key.startsWith('on') ? () => () => {} : async () => { throw new Error(`No ${String(key)} in this fixture`); },
-  }) as unknown as Bridge;
-  for (const number of [7, 8]) {
-    setPinned({ key: `${repo}#${number}`, title: titles[number], reference: `#${number}`, target: { kind: 'pull', repo, number, workspaceId: workspace.id } }, true);
-  }
-  setPinned({ key: `${repo}#9`, title: titles[9], reference: '#9', target: { kind: 'issue', repo, number: 9, workspaceId: workspace.id } }, true);
-  window.location.hash = '#/recent';
-  const { root, dispose } = createFixtureRoot();
-  flushSync(() => root.render(<App />));
-  const pinnedRow = (number: number) => workRow(titles[number], element('section[aria-label="Pinned"]'));
-  const openPin = (number: number) => pinnedRow(number).click();
+  const { workspace, preview, repo, titles, taskId, stubs, webPages, dispose, pinnedRow, openPin } = openWorkListApp();
   const shown = (number: number) => pages().length === 1 && pages()[0].closest(`[aria-label="${number === 9 ? 'Issue' : 'Pull request'} ${repo} #${number}"]`) !== null;
   const besideList = () => {
     const page = pages()[0].getBoundingClientRect();
@@ -154,7 +76,7 @@ export async function run(): Promise<{ name: string }[]> {
     // A web page opened from a card covers the app but leaves the work list beside it, and that list stays usable.
     zoomReference({ kind: 'pull', repo, number: 7, workspaceId: workspace.id });
     await until(() => floating().length === 1, 'The card opens again');
-    browserChanged(browserState(web.id));
+    webPages.open();
     await until(() => document.querySelector('.inapp-browser') !== null, 'A web page opens over the card');
     const row = pinnedRow(8);
     const box = row.getBoundingClientRect();
@@ -164,7 +86,13 @@ export async function run(): Promise<{ name: string }[]> {
     await until(() => document.querySelector('.inapp-browser') === null && floating().length === 0 && shown(8), 'A row picked there leaves the page and the card for its own');
 
     element<HTMLButtonElement>('.window-bar [aria-label="Back"]').click();
-    await until(() => pages().length === 0 && recent(), 'Back returns to the page under it');
+    await until(() => webPages.active() !== null && shown(9), 'Back returns to the web page and what it stood over');
+    webPages.close();
+    window.location.hash = '#/calendar';
+    await until(() => pages().length === 0, 'A place takes the page away');
+    window.location.hash = '#/recent';
+    await settle();
+    await until(recent, 'Recent opens again');
 
     // Tasks in Working open over the page as pull requests do, with the list still holding every workspace's work.
     for (const [title, label] of [['Explain the overflow check', 'Task'], ['Check the retry limits', 'Review'], ['Backport the retry fix', 'Cherry-pick']]) {
@@ -195,8 +123,12 @@ export async function run(): Promise<{ name: string }[]> {
     assert(task.querySelector('.page-in-tab') === null && task.querySelectorAll('[aria-label="Open pages"] [role="tab"]').length === 1, 'Closing its tab returns to the task\'s changes');
     // The page has no Close of its own: the window's Back leaves it.
     assert(pages()[0].querySelector('[aria-label="Close task"]') === null, 'A task shown as the page has no second way out');
+    for (const label of ['Cherry-pick', 'Review', 'Task']) {
+      button('Back', element('.window-bar')).click();
+      await until(() => pages()[0]?.ariaLabel === label, `Back returns to each page in turn: ${label}`);
+    }
     button('Back', element('.window-bar')).click();
-    await until(() => pages().length === 0 && recent(), 'Back returns to the page under it');
+    await until(() => pages().length === 0 && recent(), 'Back returns to the page under them');
 
     // An issue's task takes its place, and the issue comes along in the first tab, in front.
     const source = { id: 9, epicId: 'ISSUE:github.com:9', number: 9, title: titles[9], body: 'It answers after 30 seconds.', author: 'carol', authorAvatarUrl: '', htmlUrl: `https://github.com/${repo}/issues/9`,
@@ -209,16 +141,26 @@ export async function run(): Promise<{ name: string }[]> {
       getAgentTask: async (...args: Parameters<typeof getAgentTask>) => ({ ...await getAgentTask(...args), issueSource: { initialTurnId: 'turn', instructions: '', host: 'github.com', repo, issueId: 9, number: 9, title: titles[9], body: source.body,
         url: source.htmlUrl, updatedAt: source.updatedAt } }),
     });
+    // Three pages stay ready, so by now the task's, opened before it had an issue, is drawn anew.
+    for (const number of [7, 8]) {
+      openPin(number);
+      await until(() => shown(number), `Pull request ${number} opens`);
+    }
     openPin(9);
     await until(() => shown(9) && pages()[0].querySelector('.work-head h1, .work-heading h1') !== null, 'The issue opens as the page');
+    assert(document.querySelectorAll('.zoom-card.is-page').length === 3 && document.querySelector('.zoom-card.is-page[aria-label="Task"]') === null, 'Only the last three pages stay ready');
     [...pages()[0].querySelectorAll('button')].find(item => item.textContent === 'Open task')?.click();
     await until(() => pages()[0]?.ariaLabel === 'Task' && pages()[0].querySelector('.page-in-tab .issues-page h1') !== null, 'Its task opens with the issue beside the conversation');
     const open = [...pages()[0].querySelectorAll<HTMLElement>('[aria-label="Open pages"] [role="tab"]')];
     assert(open.length === 2 && open[0].textContent?.includes('#9') === true && open[0].ariaSelected === 'true', `The issue has the first tab, in front: ${open.map(item => item.textContent).join('|')}`);
     assert(![...pages()[0].querySelectorAll('.page-in-tab button')].some(item => item.textContent === 'Open task'), 'Beside its own task the issue does not offer to open it');
-    button('Back', element('.window-bar')).click(); await settle();
-    if (pages().length > 0) button('Back', element('.window-bar')).click();
-    await until(() => pages().length === 0 && recent(), 'Back leaves the task and the issue');
+    button('Back', element('.window-bar')).click();
+    await until(() => shown(9), 'Back leaves the task for its issue');
+    window.location.hash = '#/calendar';
+    await settle();
+    window.location.hash = '#/recent';
+    await settle();
+    await until(() => pages().length === 0 && recent(), 'A place leaves the issue too');
 
     saveWorkListOpening('card');
     openPin(7);
@@ -238,7 +180,7 @@ export async function run(): Promise<{ name: string }[]> {
       const left = (list ?? element('.browser-rail')).getBoundingClientRect().right;
       const box = card.getBoundingClientRect();
       assert(box.left > left && box.right < right, 'The floating pull request stays inside the middle pane');
-      for (const layer of [element('.zoom-scrim'), element('.pulls-page--overlay')]) {
+      for (const layer of [element('.zoom-scrim'), card.closest<HTMLElement>('.pulls-page--overlay') ?? card]) {
         const bounds = layer.getBoundingClientRect();
         assert(Math.abs(bounds.left - left) <= 1 && Math.abs(bounds.right - right) <= 1, 'The backdrop and dialog stop at both dividers');
       }
@@ -257,7 +199,7 @@ export async function run(): Promise<{ name: string }[]> {
       }
     };
     checkCard(false, window.innerWidth);
-    browserChanged(browserState(web.id));
+    webPages.open();
     await until(() => document.querySelector('.inapp-browser') !== null, 'The web page opens');
     button('Show beside the app').click(); await settle();
     const edge = element('.inapp-browser-overlay.is-beside').getBoundingClientRect().left;

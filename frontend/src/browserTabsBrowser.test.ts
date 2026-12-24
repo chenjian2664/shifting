@@ -64,6 +64,9 @@ it('protects real page drafts, searches native page content and creates empty pa
             : request.url.endsWith('/links') ? new Response(links, { headers: { 'content-type': 'text/html' } })
             : request.url.includes('/ask') ? new Response('<!doctype html><title>Release checklist</title><h1>Release checklist</h1><p>Tag after the nightly build passes.</p>'
               + '<p style="display:none">Hidden words</p>', { headers: { 'content-type': 'text/html' } })
+            // A site with its own search under ⌘K, which it keeps from everyone else.
+            : request.url.endsWith('/own-search') ? new Response('<!doctype html><title>Own search</title><h1>Own search</h1><script>addEventListener("keydown", event => { if (event.metaKey && event.key.toLowerCase() === "k") {'
+              + ' event.preventDefault(); event.stopImmediatePropagation(); document.title = "Searching"; } }, true)</script>', { headers: { 'content-type': 'text/html' } })
             : request.url.endsWith('/account') ? new Response('<!doctype html><title>Account</title><p>Your plan</p><input type="password">',
               { headers: { 'content-type': 'text/html' } })
             : request.url.endsWith('/long') ? new Response('<!doctype html><title>Long</title>' + ['Part 1', 'Part 2', 'Part 3']
@@ -447,7 +450,23 @@ it('protects real page drafts, searches native page content and creates empty pa
           await shown('https://fixture.test/account');
           await assert.rejects(tabs.pageText(bandsId), /Sign-in pages are never read/);
           assert.equal(tabs.takePageAttachment('text'), null);
-          process.stdout.write(JSON.stringify({ drafts: true, find: true, newPages: true, picture: true, private: true, recent: true, reopen: true, sleep: true, spaces: true, text: true }) + '\\n');
+          // ⌘K is the site's when it has a use for it, and opens Shifting's search otherwise.
+          require('electron').ipcMain.on('browser:search', event => tabs.searchFrom(event));
+          const searches = () => messages.filter(message => message.channel === 'inapp:search').length;
+          // A page hears no keys until it has painted, so each press is repeated until something answers it.
+          const pressSearch = () => {
+            page.focus();
+            for (const type of ['keyDown', 'keyUp']) page.sendInputEvent({ type, keyCode: 'K', modifiers: ['meta'] });
+          };
+          await tabs.navigate(bandsId, 'https://fixture.test/own-search');
+          await shown('https://fixture.test/own-search');
+          const page = webContents.getAllWebContents().find(entry => entry.getURL() === 'https://fixture.test/own-search');
+          await until(() => { pressSearch(); return page.getTitle() === 'Searching'; }, 'the site to use its shortcut');
+          await tabs.navigate(bandsId, 'https://fixture.test/draft');
+          await shown('https://fixture.test/draft');
+          assert.equal(searches(), 0);
+          await until(() => { pressSearch(); return searches() > 0; }, 'the shortcut a page leaves alone');
+          process.stdout.write(JSON.stringify({ drafts: true, find: true, newPages: true, picture: true, private: true, recent: true, reopen: true, search: true, sleep: true, spaces: true, text: true }) + '\\n');
           tabs.releaseWindow();
           app.exit(0);
         }
@@ -460,7 +479,7 @@ it('protects real page drafts, searches native page content and creates empty pa
     const command = process.platform === 'linux' && !process.env.DISPLAY ? 'xvfb-run' : executable;
     const args = command === executable ? [script] : ['-a', executable, script];
     const result = await promisify(execFile)(command, args, { env: environment, timeout, killSignal: 'SIGKILL' });
-    expect(JSON.parse(result.stdout.trim())).toEqual({ drafts: true, find: true, newPages: true, picture: true, private: true, recent: true, reopen: true, sleep: true, spaces: true, text: true });
+    expect(JSON.parse(result.stdout.trim())).toEqual({ drafts: true, find: true, newPages: true, picture: true, private: true, recent: true, reopen: true, search: true, sleep: true, spaces: true, text: true });
   }
   finally { await rm(directory, { recursive: true, force: true }); }
 }, deadline(70_000));

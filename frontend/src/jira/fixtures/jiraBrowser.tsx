@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import JiraScreen, { JiraTicketLayer } from '../JiraScreen';
-import { LayerCovered } from '../../Zoom';
+import { KeptPage, LayerCovered } from '../../Zoom';
 import { jiraConnection as connection, jiraDetail, jiraFields, jiraIssue, jiraPage } from './jira';
 import { jiraRoute, type JiraIssue, type JiraIssueDetail, type JiraUser } from '../contracts';
 import type { Bridge, CreateAgentTaskRequest, WorkspaceDto } from '../../types';
@@ -488,6 +488,25 @@ export async function run(richDescription: string): Promise<{ name: string; erro
         }
         finally { layer.unmount(); host.remove(); }
       }
+    },
+    async 'a ticket kept behind another page does not start its task again'() {
+      await mountPreview(false, false);
+      issue = { ...issue, workspace: { id: 'workspace', name: 'Repository' } };
+      const host = document.createElement('div'); document.body.append(host);
+      const layer = createRoot(host);
+      const show = (shown: boolean, start = false) => flushSync(() => layer.render(<KeptPage shown={shown}>
+        <JiraTicketLayer location={{ connectionId: issue.connectionId, cloudId: issue.cloudId, issueId: issue.id }} start={start} onClose={() => {}} /></KeptPage>));
+      try {
+        show(true, true);
+        await until(() => document.querySelector('.start-item__edit:enabled') !== null);
+        button('Start task', startDialog()).click(); await until(() => taskRequest !== null);
+        taskRequest = null;
+        show(false); await settle();
+        show(true);
+        for (let frame = 0; frame < 20; frame++) await settle();
+        assert(taskRequest === null && host.querySelector('dialog[open]') === null, 'Coming back shows the ticket, without its start dialog');
+      }
+      finally { layer.unmount(); host.remove(); }
     },
     async 'starts another attempt over an ended ticket task and otherwise opens that task'() {
       await mountPreview(false, false);

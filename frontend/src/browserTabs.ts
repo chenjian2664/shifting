@@ -278,7 +278,7 @@ export function refusePageCalls(ipc: Electron.IpcMain): void {
     if (fromPage(event)) throw new Error('Web pages can\'t make this call.');
     return listener(event, ...args);
   });
-  ipc.on = (channel, listener) => on(channel, channel === 'browser:sign-in' ? listener : (event, ...args) => {
+  ipc.on = (channel, listener) => on(channel, channel === 'browser:sign-in' || channel === 'browser:search' ? listener : (event, ...args) => {
     if (!fromPage(event)) listener(event, ...args);
   });
 }
@@ -960,6 +960,16 @@ export class BrowserTabs {
   }
 
   /** A page sent a sign-in form. Only its own top frame on https counts, whatever the message says. */
+  /** ⌘K in the page in front, which has no use for it itself: Shifting's search opens over the page. */
+  searchFrom(event: Electron.IpcMainEvent): void {
+    const window = this.window();
+    const tab = this.tabOf(event.sender);
+    if (!tab || tab.state.id !== this.activeTabId || !event.senderFrame || event.senderFrame !== event.sender.mainFrame || !window || window.isDestroyed()) return;
+    // The search box can take focus only once the window's own page has it back from the web page.
+    window.webContents.focus();
+    window.webContents.send('inapp:search');
+  }
+
   signedIn(event: Electron.IpcMainEvent, data: unknown): void {
     const tab = this.tabOf(event.sender);
     const origin = event.senderFrame && event.senderFrame === event.sender.mainFrame ? originOf(event.senderFrame.url) : null;
@@ -1846,9 +1856,15 @@ export class BrowserTabs {
 
   /** A trackpad swipe between pages, when macOS is set to swipe with three fingers. */
   swipe(direction: string): void {
-    const tab = this.activeTabId === null ? undefined : this.tabs.get(this.activeTabId);
-    if (tab && direction === 'right') this.back(tab.state.id);
-    if (tab && direction === 'left') this.forward(tab.state.id);
+    if (direction === 'right') this.stepApp(-1);
+    if (direction === 'left') this.stepApp(1);
+  }
+
+  /** Back and Forward are the app's, which goes through the page's own steps before it leaves the page. */
+  private stepApp(direction: -1 | 1): void {
+    const window = this.window();
+    if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
+    window.webContents.send('inapp:step', { direction, inPage: this.activeTabId !== null && !this.appFocused });
   }
 
   /** Pages in the order the rail shows them: space by space, pinned before open. */
@@ -1893,8 +1909,8 @@ export class BrowserTabs {
       case 'close': return this.close(tab.state.id);
       case 'reload': return this.reload(tab.state.id);
       case 'hard-reload': return contents ? contents.reloadIgnoringCache() : this.reload(tab.state.id);
-      case 'back': return this.back(tab.state.id);
-      case 'forward': return this.forward(tab.state.id);
+      case 'back': return this.stepApp(-1);
+      case 'forward': return this.stepApp(1);
       case 'next':
       case 'previous': {
         const target = order[(at + (key === 'next' ? 1 : order.length - 1)) % order.length];
@@ -2131,6 +2147,7 @@ export class BrowserTabs {
       tab.state.title = contents.getTitle();
       tab.state.canGoBack = contents.navigationHistory.canGoBack();
       tab.state.canGoForward = contents.navigationHistory.canGoForward();
+      tab.state.step = Math.max(contents.navigationHistory.getActiveIndex(), 0);
       tab.state.loading = tab.state.error === null && contents.isLoadingMainFrame();
       this.saveQuietly();
       this.visit(tab);
@@ -2503,6 +2520,7 @@ export function registerBrowserTabIpc(tabs: BrowserTabs, window: () => BrowserWi
   ipcMain.handle('inapp:cert:continue', (event, id: string) => { trusted(event); tabs.continueWithCertificate(id); });
   // Pages report a sent sign-in form; the sender is checked inside, since any page can send this.
   ipcMain.on('browser:sign-in', (event, data: unknown) => tabs.signedIn(event, data));
+  ipcMain.on('browser:search', event => tabs.searchFrom(event));
   ipcMain.handle('inapp:password:answer', (event, id: string, choice: unknown, username: unknown) => { trusted(event); tabs.answerPassword(id, choice, username); });
   ipcMain.handle('inapp:password:warning', (event, id: string, choice: unknown) => { trusted(event); tabs.answerPasswordWarning(id, choice); });
   ipcMain.handle('inapp:password:logins', (event, id: string) => { trusted(event); return tabs.pageLogins(id); });

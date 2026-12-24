@@ -16,7 +16,7 @@ import { Button } from '@shifting/ui/slate';
 import { CircleDot, Eye, FileDiff, GitPullRequest, Maximize2 } from 'lucide-react';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { parseGitHubReference, resolveGitHubReference, zoomReference } from '../githubReference';
-import { DetailsButton, useScrolled } from '../WorkHeader';
+import { DetailsButton, useHeading, useScrolled } from '../WorkHeader';
 import { LayerCovered, PageInTab, PageView, ZoomAsPage } from '../Zoom';
 import type { IdeUnsavedChanges } from '../ide/contracts';
 import { privateThreadSource } from '../pulls/PrivateThread';
@@ -312,7 +312,7 @@ export default function TaskSidePanel({
   const view: HeaderTab | null = tab === 'agents' || tab === 'discussions' ? null : tab === 'pr' ? 'overview' : tab;
   const details = usePullDetails(view, pullRequest === null ? 'task' : `${pullRequest.repo}#${pullRequest.number}`);
   const { scrolled, onScrollCapture } = useScrolled(`${tab}:${prNumber ?? ''}`);
-  const [heading, setHeading] = useState<HTMLElement | null>(null);
+  const [heading, setHeading] = useHeading();
   const pageView = useContext(PageView);
   const viewerLogin = useViewer(true)?.login;
   const authored = pullRequest !== null && (pullRequest.origin === 'AUTHORED'

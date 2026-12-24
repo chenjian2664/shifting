@@ -13,7 +13,8 @@
  */
 /**
  * Runs in every web page's top frame, in Electron's isolated world: the page's scripts can't see or call it. It
- * reports a sign-in form's name and password when the form is sent, and fills the ones main sends once macOS allows it.
+ * reports a sign-in form's name and password when the form is sent, and fills the ones main sends once macOS allows it. It also
+ * passes on ⌘K when the page has no use for it.
  * Main trusts only the frame a message comes from, never what the message says about where it came from.
  */
 import { ipcRenderer } from 'electron';
@@ -80,3 +81,10 @@ ipcRenderer.on('browser:fill', (_event, login: { username: string; password: str
   type(password, login.password);
   password.focus();
 });
+
+// ⌘K belongs to the page first, as in Slack; only one it leaves alone opens Shifting's search.
+window.addEventListener('keydown', event => {
+  if (!event.isTrusted || event.repeat || !event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
+  // Heard before the page's own listeners, so the answer is asked for once they have all run.
+  setTimeout(() => { if (!event.defaultPrevented) ipcRenderer.send('browser:search'); });
+}, true);

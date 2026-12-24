@@ -759,6 +759,8 @@ export type InAppNavState = {
   title: string;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** Where the page stands in its own history, counted from 0. */
+  step?: number;
   loading: boolean;
 };
 
@@ -3134,6 +3136,10 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   openInAppBrowser: (url: string, spaceId?: string, asWebPage?: boolean) => Promise<void>;
   /** A github.com pull request or issue link a page or another app opened; `tabId` is the page it was opened from. */
   onInAppBrowserGitHubLink: (callback: (link: { url: string; tabId: string | null }) => void) => () => void;
+  /** ⌘[, ⌘] or a three-finger swipe while a web page is in front; `inPage` when the page has the focus, whose own steps come first. */
+  onInAppBrowserStep: (callback: (step: { direction: -1 | 1; inPage: boolean }) => void) => () => void;
+  /** ⌘K on a web page that has no use for it itself. */
+  onInAppBrowserSearch: (callback: () => void) => () => void;
   /** A New page in a space, or in a group, which keeps it only once it is added. */
   newInAppBrowserPage: (spaceId?: string) => Promise<void>;
   newPrivateInAppBrowserPage: () => Promise<void>;

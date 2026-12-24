@@ -13,7 +13,7 @@
  */
 import { Button, WorkStatus, type WorkStatusValue } from '@shifting/ui/slate';
 import { PanelRight } from 'lucide-react';
-import { useRef, useState, type ReactNode, type UIEvent } from 'react';
+import { useCallback, useRef, useState, type ReactNode, type UIEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { usePointTarget, type PointTarget } from './assistant/pointTargets';
 import { MoreMenu, type MoreChoice } from './home/MoreMenu';
@@ -78,6 +78,15 @@ export default function WorkHeader({ beside, compact, mark, lead, title, facts, 
     {views}
     {!beside && heading != null && createPortal(named, heading)}
   </header>;
+}
+
+/**
+ * The part of the page a header draws its title into, and the ref that finds it. A page kept hidden loses its refs: without the part it
+ * had, its title would come back a moment after the page and push what it shows down.
+ */
+export function useHeading(): [HTMLElement | null, (part: HTMLElement | null) => void] {
+  const [heading, setHeading] = useState<HTMLElement | null>(null);
+  return [heading, useCallback(part => { if (part !== null) setHeading(part); }, [])];
 }
 
 /** Shows or puts away the details beside a pull request. */

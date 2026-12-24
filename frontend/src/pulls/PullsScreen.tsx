@@ -40,7 +40,7 @@ import { useModalDialog } from '../useModalDialog';
 import { useResizablePane } from '../useResizablePane';
 import { workspaceReviewTaskRoute } from '../workspaces/model';
 import { useLeavePage, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
-import { DetailsButton, useScrolled } from '../WorkHeader';
+import { DetailsButton, useHeading, useScrolled } from '../WorkHeader';
 import { openInPlace } from '../workListOpening';
 import AgentReviewTab, { type ReviewNavigationTarget } from './agent-review/AgentReviewTab';
 import { TaskReviewColumn } from './agent-review/TaskReviewSummary';
@@ -344,6 +344,9 @@ export default function PullsScreen(props: Parameters<typeof PullsContent>[0]) {
   return <PullRequestWorkspaceProvider workspaceId={props.repositoryScope?.workspaceId} server={props.repositoryScope?.server} capabilities={props.repositoryScope?.capabilities} repository={props.repositoryScope?.repository}><PullsContent {...props} /></PullRequestWorkspaceProvider>;
 }
 
+/** The tab each pull request was left on, for as long as the app runs, so it opens there again. */
+const leftOnTab = new Map<string, HeaderTab>();
+
 function PullsContent({
   initialPr,
   initialReviewId,
@@ -436,13 +439,13 @@ function PullsContent({
   });
   const asPage = useContext(ZoomAsPage);
   // Back never leaves a run's page through here: it goes through the run's own history.
-  useLeavePage(closePane ?? withCodeDrafts, run === null);
+  useLeavePage(leavePull, run === null);
   const [paneOpen, setPaneOpen] = useState(true);
   // A review's conversation folds away too; one of the two sides always shows.
   const [talkOpen, setTalkOpen] = useState(true);
   const { scrolled, onScrollCapture } = useScrolled(`${detailTab}:${selected ?? ''}`);
   const [privateThreadsChoice, setPrivateThreadsChoice] = useState<PrivateThreadsChoice | null>(null);
-  const [heading, setHeading] = useState<HTMLElement | null>(null);
+  const [heading, setHeading] = useHeading();
   const [reviewSheet, setReviewSheet] = useState(false);
   const [detailZoomed, setDetailZoomed] = useState(false);
   // One layer for both hosts: the list zooms its own pane, a preview opens already zoomed.
@@ -862,6 +865,15 @@ function PullsContent({
     ? null
     : `${scopedWorkspaceId ?? ''}:${selectedPrRepo.toLowerCase()}#${selectedPrNumber}:${requestedReviewId ?? ''}`;
   const currentReviewContext = reviewContext?.key === reviewKey ? reviewContext : null;
+  const [tabOf, setTabOf] = useState<string | null>(null);
+  // An agent review's own page and each review of a run start where they always do.
+  const shownPull = reviewWorkspace !== undefined || run !== null || selectedPrRepo === undefined || selectedPrNumber === undefined ? null
+    : `${selectedPrRepo.toLowerCase()}#${selectedPrNumber}`;
+  if (shownPull !== null && tabOf !== shownPull) {
+    setTabOf(shownPull);
+    setDetailTab(leftOnTab.get(shownPull) ?? detailTab);
+  }
+  useEffect(() => { if (tabOf !== null && !agentView) leftOnTab.set(tabOf, coveredAgentTab.current); }, [tabOf, agentView, detailTab]);
   // The selection can change without pick() (history, Recent, a route); an open Tears of time follows it to the new PR.
   if (detailTab === 'code' && codeTabKey !== reviewKey) setCodeTabKey(reviewKey);
   if (detailTab === 'review' && summaryTabKey !== reviewKey) setSummaryTabKey(reviewKey);

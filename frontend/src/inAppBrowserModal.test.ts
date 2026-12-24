@@ -15,7 +15,7 @@ import { testBrowserScenarios } from './fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'keeps native browser pages behind active app modals',
-  expected: 4,
+  expected: 5,
   timeout: 40_000,
   fixture: {
     prefix: 'shifting-browser-modal-', entry: 'src/fixtures/inAppBrowserModal.tsx', global: 'browserModalFixture', timeoutMs: 35_000,

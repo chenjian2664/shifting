@@ -1699,6 +1699,16 @@ it('runs page keys from the page and from the app, never closing or reloading Sh
   expect(tabs.appKey({ ...key('KeyW'), key: 'w', isAutoRepeat: true } as Electron.Input)).toBe(true);
   tabs.setAppFocused(false);
   expect(tabs.appKey({ ...key('BracketLeft'), key: '[', isAutoRepeat: true } as Electron.Input)).toBe(true);
+  // Back and Forward are the app's to go, whose steps the page's own are part of.
+  tabs.select(one);
+  sender.send.mockClear();
+  press('BracketLeft', undefined, view(0).webContents);
+  tabs.swipe('left');
+  tabs.setAppFocused(true);
+  tabs.swipe('right');
+  tabs.setAppFocused(false);
+  expect(sender.send.mock.calls.filter(([channel]) => channel === 'inapp:step')).toEqual([
+    ['inapp:step', { direction: -1, inPage: true }], ['inapp:step', { direction: 1, inPage: true }], ['inapp:step', { direction: -1, inPage: false }]]);
   expect(() => tabs.setAppFocused('yes')).toThrow('Invalid choice.');
   tabs.hide();
   expect(tabs.appKey({ ...key('KeyW'), key: 'w', isAutoRepeat: false } as Electron.Input)).toBe(false);

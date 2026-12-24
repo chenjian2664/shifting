@@ -59,9 +59,8 @@ export function scrollToWrittenText(textId: string | null) {
   if (!remoteId) return;
   const deadline = Date.now() + 4000;
   const attempt = () => {
-    // The zoomed pull request can sit over a page showing the same one; the top layer comes last.
-    const anchors = document.querySelectorAll(`#pr-activity-${remoteId}`);
-    const anchor = anchors[anchors.length - 1];
+    // The zoomed pull request can sit over a page showing the same one; the top layer comes last. A page kept ready behind it is hidden.
+    const anchor = [...document.querySelectorAll(`#pr-activity-${remoteId}`)].filter(each => each.checkVisibility()).at(-1);
     if (anchor) {
       anchor.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;

@@ -54,6 +54,8 @@ type Props = {
   onBack: () => void;
   /** The place under the page, which the way back names: Pull requests, say. */
   backTo?: string;
+  /** Shifting's search is open over the page. */
+  searching?: boolean;
   /** Every group, for the web home, and how one opens. */
   groups?: BrowserGroup[];
   onOpenGroup?: (id: string) => void;
@@ -88,7 +90,7 @@ function coveredByModal(slot: HTMLElement | null): boolean {
     .some(dialog => !dialog.contains(slot) && !browser?.contains(dialog) && dialog.checkVisibility());
 }
 
-export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek, beside, besideFits, onBeside, error, onError, onBack, backTo = 'Shifting', groups = [], onOpenGroup, onOpenWork, assistantOn, onStartTask, attachTo = null, onAttach = async () => {} }: Props) {
+export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek, beside, besideFits, onBeside, error, onError, onBack, backTo = 'Shifting', searching = false, groups = [], onOpenGroup, onOpenWork, assistantOn, onStartTask, attachTo = null, onAttach = async () => {} }: Props) {
   // One space needs no mark; with more, the page's own sign-ins are worth knowing.
   const space = spaces.length > 1 ? spaces.find(other => other.id === tab.spaceId) : undefined;
   useFocusBreakSurface(JSON.stringify([tab.id, tab.url, tab.loading]));
@@ -219,7 +221,9 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
   useEffect(() => window.bridge.onInAppBrowserBookmark(id => { if (id === tabId) setMarkOpen(true); }), [tabId]);
   const appOver = useAppOverPage(beside, slotRef);
   const covered = menu || suggesting || downloadsOpen || siteOpen || fillOpen || markOpen || railMenu !== null || railRemoving !== null || typeOpen || railPeek || appOver || picking !== null
-    || Boolean(tab.passkeyPick) || Boolean(tab.loginPrompt);
+    || Boolean(tab.passkeyPick) || Boolean(tab.loginPrompt) || searching;
+  const searchingRef = useRef(searching);
+  searchingRef.current = searching;
   useEffect(() => {
     if (!covered) {
       setFrozen(null);
@@ -251,7 +255,8 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
     };
     const report = (cause: unknown) => onError(cause instanceof Error ? cause.message : 'Unable to display this page.');
     const entrance = () => [...document.querySelectorAll('[data-focus-break-entrance]')].find(entrance => entrance.checkVisibility());
-    const isObscured = () => frozenRef.current !== null || takeoverRef.current || coveredByModal(slot) || entrance() !== undefined;
+    // Under the search the page stays until its picture is ready to take its place.
+    const isObscured = () => frozenRef.current !== null || takeoverRef.current || coveredByModal(slot) && !searchingRef.current || entrance() !== undefined;
     let mounted = false;
     let obscured = false;
     let focusBeforeDetach: Element | null = null;

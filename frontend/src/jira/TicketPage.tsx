@@ -26,7 +26,7 @@ import MarkdownBody from '../pulls/MarkdownBody';
 import { PullColumns, usePullDetails } from '../pulls/PullDetails';
 import { useDevelopmentTask } from '../pulls/usePullWork';
 import { fileSize } from '../WebDownloads';
-import WorkHeader, { type WorkChoice } from '../WorkHeader';
+import WorkHeader, { useHeading, type WorkChoice } from '../WorkHeader';
 import { openInPlace } from '../workListOpening';
 import { EpicBadge } from '../workspaces/IssueRow';
 import { LayerCovered, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
@@ -62,7 +62,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   const [renaming, setRenaming] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [showWork, setShowWork] = useState(openOnWork);
-  const [heading, setHeading] = useState<HTMLElement | null>(null);
+  const [heading, setHeading] = useHeading();
   const handled = useTicketActivity(issue, at, covered);
   const zoom = useZoom(useCallback(() => { handled(); onClose(); }, [handled, onClose]));
   const details = usePullDetails('overview', `${cloudId}/${issueId}`);
@@ -85,6 +85,8 @@ export default function TicketPage({ location, start = false, draft, replaces, s
     root.current?.focus();
     return () => { if (before instanceof HTMLElement && before.isConnected) before.focus(); };
   }, []);
+  // Left with its start dialog open, the ticket comes back without it: drawn again, the dialog would start its task again.
+  useEffect(() => () => setLaunch(null), []);
   useEffect(() => {
     if (!start) return;
     let active = true;

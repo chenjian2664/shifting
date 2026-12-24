@@ -51,7 +51,7 @@ import type {
 } from '../types';
 import UserAvatar from '../UserAvatar';
 import { openInPlace } from '../workListOpening';
-import WorkHeader, { DetailsButton, useScrolled, type WorkChoice } from '../WorkHeader';
+import WorkHeader, { DetailsButton, useHeading, useScrolled, type WorkChoice } from '../WorkHeader';
 import { EpicTabs, workProgress } from './EpicTabs';
 import { EpicWork } from './EpicView';
 import { epicIdentity, startEpicWork, useWorkItems } from './epics';
@@ -303,21 +303,27 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     };
   }, [overlay]);
 
+  const loadedWorkspace = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setSnapshot(null);
-    setPreviewIssue(null);
-    // ponytail: the issue is looked up in the first stored page, then read alone if it is not there;
-    // give it a single-issue load if that page ever stops being a local read.
-    window.bridge.fetchWorkspaceIssues(workspaceId, 0, PAGE_SIZE)
-      .then(value => {
-        if (!cancelled) apply(value);
-      })
-      .catch(failure => {
-        if (!cancelled) setError(errorMessage(failure));
-      })
-      .finally(() => { if (!cancelled) setLoading(false); });
+    // A page kept while another was on screen still has its issue, whose own read below brings it up to date.
+    if (loadedWorkspace.current !== workspaceId) {
+      setLoading(true);
+      setSnapshot(null);
+      setPreviewIssue(null);
+      // ponytail: the issue is looked up in the first stored page, then read alone if it is not there;
+      // give it a single-issue load if that page ever stops being a local read.
+      window.bridge.fetchWorkspaceIssues(workspaceId, 0, PAGE_SIZE)
+        .then(value => {
+          if (cancelled) return;
+          apply(value);
+          loadedWorkspace.current = workspaceId;
+        })
+        .catch(failure => {
+          if (!cancelled) setError(errorMessage(failure));
+        })
+        .finally(() => { if (!cancelled) setLoading(false); });
+    }
     void window.bridge.getWorkspaceMetadata(workspaceId)
       .then(value => { if (!cancelled) setMetadata(value); })
       .catch(() => {});
@@ -372,11 +378,16 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     } : current);
   }, [closedIssueId, selectedId]);
 
+  const shownDetail = useRef<string | null>(null);
   useEffect(() => {
-    setTimeline([]);
-    setIssueType(null);
-    setStanding(null);
-    setMutationError(null);
+    const detailKey = `${workspaceId}#${selectedNumber}`;
+    if (shownDetail.current !== detailKey) {
+      setTimeline([]);
+      setIssueType(null);
+      setStanding(null);
+      setMutationError(null);
+    }
+    shownDetail.current = detailKey;
     if (selectedNumber !== null) {
       // What is stored shows at once; a read that fell behind its issue is then made again.
       void loadDetail(selectedNumber).then(detail => {
@@ -388,7 +399,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       detailRequest.current += 1;
       setDetailLoading(false);
     }
-  }, [loadDetail, selectedNumber]);
+  }, [loadDetail, selectedNumber, workspaceId]);
 
   // A reread row that changed on the provider brings its timeline up to date.
   const selectedVersion = selected !== null && selected !== previewIssue ? `${selected.id}:${selected.updatedAt}` : null;
@@ -429,7 +440,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
   const asPage = useContext(ZoomAsPage);
   // In a list's pane and in a tab beside a task the header holds the title; on a page of its own the page does.
   const beside = !overlay || inTab;
-  const [heading, setHeading] = useState<HTMLElement | null>(null);
+  const [heading, setHeading] = useHeading();
   const details = usePullDetails('overview', `${repository}#${selectedNumber ?? ''}`);
   const { scrolled, onScrollCapture } = useScrolled(`${selectedNumber ?? ''}`);
   const openTask = onViewTask ?? ((link: IssueDevelopmentTaskDto) => openInPlace({ kind: 'task', ...link }, asPage));

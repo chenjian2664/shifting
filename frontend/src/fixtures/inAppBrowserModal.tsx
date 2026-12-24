@@ -31,12 +31,15 @@ function mount() {
   let breakShown = false;
   let currentTab = 'first';
   let searches = 0;
+  let searching = false;
+  let takePicture: () => void = () => {};
   const errors: string[] = [];
   Object.defineProperty(window, 'bridge', { configurable: true, value: {
     mountInAppBrowser: async (id: string, _bounds: unknown, allowFocusRestore = true) => {
       surface = id; mounts.push(id); focusRestorations.push(allowFocusRestore);
     },
     unmountInAppBrowser: async (id: string) => { if (surface === id) surface = null; },
+    captureInAppPage: () => new Promise<string>(resolve => { takePicture = () => resolve('data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA='); }),
     setInAppBrowserBounds: async () => { boundsUpdates++; },
     onFindResult: () => () => {},
     onInAppBrowserFind: () => () => {}, onInAppBrowserFill: () => () => {}, onInAppBrowserBookmark: () => () => {}, setInAppBrowserAppFocus: async () => {}, onInAppBrowserAsk: () => () => {}, onInAppBrowserAttach: () => () => {}, getWebDownloads: async () => [], onWebDownloads: () => () => {},
@@ -52,12 +55,12 @@ function mount() {
       pinned: false, name: null, favicon: null, error: null, audible: false, muted: false, spaceId: 'default', type: 'plain', history: false, zoom: 1,
     };
     flushSync(() => view.root.render(<>
-      <InAppBrowser tab={tab} tabs={[]} spaces={[{ id: 'default', name: 'Work' }]} railPeek={false} beside={false} besideFits onBeside={() => {}} error={null} onError={onError} onOpenWork={() => {}} onBack={onBack} assistantOn onStartTask={() => {}} />
+      <InAppBrowser tab={tab} tabs={[]} spaces={[{ id: 'default', name: 'Work' }]} railPeek={false} searching={searching} beside={false} besideFits onBeside={() => {}} error={null} onError={onError} onOpenWork={() => {}} onBack={onBack} assistantOn onStartTask={() => {}} />
       {breakShown && <FocusBreakScreen companion="chubby-cat" remainingSeconds={60} durationSeconds={60} exiting={false} onLocked={() => {}} onExited={() => {}} onDismiss={() => { breakShown = false; render(currentTab); }} />}
     </>));
   };
   render('first');
-  return { ...view, render, mounts, focusRestorations, errors, surface: () => surface, backs: () => backs, boundsUpdates: () => boundsUpdates,
+  return { ...view, render, search: (open: boolean) => { searching = open; render(currentTab); }, takePicture: () => takePicture(), mounts, focusRestorations, errors, surface: () => surface, backs: () => backs, boundsUpdates: () => boundsUpdates,
     showBreak: () => { breakShown = true; render(currentTab); }, searches: () => searches };
 }
 
@@ -105,6 +108,30 @@ export async function run() {
         assert(view.surface() === 'second', 'Closing restores the currently selected tab');
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
         assert(view.backs() === 1 && view.errors.length === 0, 'Browser Escape works again after the modal closes');
+      }
+      finally { dialog.remove(); view.dispose(); }
+    }],
+    ['keeps the page under Shifting\'s search until its picture is ready', async () => {
+      const view = mount();
+      const dialog = document.createElement('dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.innerHTML = '<input aria-label="Search">';
+      document.body.append(dialog);
+      try {
+        await settle();
+        view.search(true);
+        dialog.showModal();
+        await settle();
+        assert(view.surface() === 'first', 'Nothing blank shows while the picture is taken');
+        view.takePicture();
+        await until(() => view.surface() === null, 'The picture takes the page\'s place, under the search');
+        assert(view.host.querySelector('img[src^="data:image/gif"]') !== null, 'The picture shows');
+        dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        assert(view.backs() === 0, 'Escape closes the search, not the page');
+        dialog.close();
+        view.search(false);
+        await until(() => view.surface() === 'first', 'Closing the search brings the page back');
+        assert(view.focusRestorations.at(-1) === true && view.errors.length === 0, 'The page has the keyboard again');
       }
       finally { dialog.remove(); view.dispose(); }
     }],

@@ -69,6 +69,7 @@ import { starKey } from './starred/model';
 import { useStarredPages } from './starred/useStarredPages';
 import { recentItemTarget } from './recent/routes';
 import { noteOpened, taskIdOf } from './recent/focus';
+import { keepPage, layerKey, useScreenHistory, type Screen } from './screenHistory';
 import { isStored, type GoMatch, type PageMatch } from './search/everything';
 import SettingsWindow from './settings/SettingsWindow';
 import {
@@ -87,7 +88,7 @@ import WorkspacesPage from './workspaces/WorkspacesPage';
 import WorkspaceShell from './workspaces/WorkspaceShell';
 import WorkspaceBar from './workspaces/WorkspaceBar';
 import WorkspaceItemLayer from './workspaces/WorkspaceItemLayer';
-import { LayerCovered, LEAVE_PAGE, PageView, ZoomAsPage } from './Zoom';
+import { BackLeaves, KeptPage, LayerCovered, LEAVE_PAGE, PageView, ZoomAsPage } from './Zoom';
 import { OPEN_AS_PAGE, openFromWorkList, type PageTarget } from './workListOpening';
 import { AGENDA_CHANGED } from './home/useTodayAgenda';
 import type { AppNotice, NoticeSnapshot } from './notices/contracts';
@@ -106,16 +107,6 @@ import {
 } from './workspaces/model';
 
 type Status = 'checking' | 'needs-pat' | 'needs-setup' | 'ready';
-
-function layerKey(layer: ZoomedReference): string {
-  if (layer.kind === 'work') return `work:${layer.workspaceId}:${layer.itemId}`;
-  if (layer.kind === 'task') return `task:${layer.workspaceId}:${layer.taskId}`;
-  if (layer.kind === 'review') return `review:${layer.workspaceId}:${layer.reviewId}`;
-  if (layer.kind === 'cherry-pick') return `cherry:${layer.workspaceId}:${layer.executionId}`;
-  return layer.kind === 'jira'
-    ? `jira:${layer.connectionId}/${layer.cloudId}/${layer.issueId}`
-    : `${layer.kind}:${layer.workspaceId ?? (layer.kind === 'pull' && layer.accountId !== undefined ? `account:${layer.accountId}` : '')}:${layer.repo}#${layer.number}`;
-}
 
 function pageFromRoute(hash: string): AppPage {
   // Jira is a tab of My work, and a ticket's link opens it there.
@@ -252,26 +243,41 @@ function AppContent() {
     window.addEventListener(SHOW_GROUP_PAGE, show);
     return () => window.removeEventListener(SHOW_GROUP_PAGE, show);
   }, [browserAction]);
-  const backToApp = useCallback(() => {
+  const hidePage = useCallback(() => {
     // The first time a group is hidden, say that its pages go on running.
     if (tabGroup && !groupLeaveTold()) {
       setGroupNotice({ id: tabGroup.space.id, text: `${tabGroup.space.name} is hidden. Its pages keep running.` });
       tellGroupLeave();
     }
-    browserAction(window.bridge.hideInAppBrowser());
-  }, [browserAction, tabGroup]);
+    return window.bridge.hideInAppBrowser();
+  }, [tabGroup]);
+  const backToApp = useCallback(() => browserAction(hidePage()), [browserAction, hidePage]);
   /** Issues, pull requests and Jira tickets shown over the page, the one opened last on top. */
   const [layers, setLayers] = useState<ZoomedReference[]>([]);
   // What the work list opened as the page beside it, over the route's page; navigating leaves it as it leaves layers.
   const [pageLayer, setPageLayer] = useState<PageTarget | null>(null);
-  // Back first returns to the page under it, which is still the route's.
-  const goBack = useCallback(() => {
-    if (pageLayer !== null) {
-      const close = () => setPageLayer(null);
-      if (window.dispatchEvent(new CustomEvent(LEAVE_PAGE, { cancelable: true, detail: close }))) close();
-    }
-    else if (window.navigation.canGoBack) window.history.back();
-  }, [pageLayer]);
+  // The last of them stay ready behind what is on screen.
+  const [keptPages, setKeptPages] = useState<PageTarget[]>([]);
+  if (pageLayer !== null && keptPages[0] !== pageLayer) setKeptPages(keepPage(keptPages, pageLayer));
+  const showScreen = ({ page: nextPage, cards, web }: Screen) => {
+    setPageLayer(current => current !== null && nextPage !== null && layerKey(current) === layerKey(nextPage) ? current : nextPage);
+    // A card already open stays as it is, with what it was asked to do.
+    setLayers(current => current.length === 0 && cards.length === 0 ? current
+      : cards.map(card => current.find(layer => layerKey(layer) === layerKey(card)) ?? card));
+    if (web === browser.activeTabId) return;
+    setBrowserError(null);
+    return (web === null ? hidePage() : window.bridge.selectInAppBrowserTab(web))
+      .catch(cause => setBrowserError(cause instanceof Error ? cause.message : 'Unable to update web pages.'));
+  };
+  const { canGoBack, canGoForward, goInPage, go } = useScreenHistory({ page: pageLayer, cards: layers, web: browserTab?.id ?? null, tabs: browser.tabs, show: showScreen });
+  // Back and Forward ask first when the card they close holds unsaved work.
+  const step = useCallback((direction: -1 | 1, inPage = false) => {
+    if (inPage && goInPage(direction)) return;
+    let left = false;
+    const leave = () => { if (!left) left = go(direction); };
+    if (window.dispatchEvent(new CustomEvent(LEAVE_PAGE, { cancelable: true, detail: leave }))) leave();
+  }, [go, goInPage]);
+  useEffect(() => window.bridge.onInAppBrowserStep?.(({ direction, inPage }) => step(direction, inPage)), [step]);
   // Coming back from an item or a web page is when a pick may have finished: Today, Lately and Growth read again.
   const over = layers.length + (pageLayer === null ? 0 : 1) + (browserOpen ? 1 : 0);
   const wasOver = useRef(over);
@@ -298,7 +304,6 @@ function AppContent() {
   // Where a run of reviews draws its list: the left column, while it shows.
   const [runColumn, setRunColumn] = useState<HTMLElement | null>(null);
   const workspaceRef = useRef(workspace);
-  const [navigation, setNavigation] = useState({ canGoBack: false, canGoForward: false });
   const [windowState, setWindowState] = useState<WindowState>({ fullScreen: false, focused: true });
   const shell = useRef<HTMLDivElement>(null);
 
@@ -329,10 +334,6 @@ function AppContent() {
   useEffect(() => {
     const hash = window.location.hash || '#/home';
     window.history.replaceState(window.history.state, '', hash);
-    const updateNavigation = () => setNavigation({ canGoBack: window.navigation.canGoBack, canGoForward: window.navigation.canGoForward });
-    updateNavigation();
-    window.navigation.addEventListener('currententrychange', updateNavigation);
-    return () => window.navigation.removeEventListener('currententrychange', updateNavigation);
   }, []);
 
   const initialize = useCallback(async () => {
@@ -378,10 +379,6 @@ function AppContent() {
     const stopBrowser = window.bridge.onInAppBrowserState(next => {
       receivedState = true;
       setBrowser(next);
-      if (next.activeTabId !== null) {
-        setPaletteOpen(false);
-        setTaskSwitcher(null);
-      }
     });
     void window.bridge.getInAppBrowserState().then(next => {
       if (!receivedState) setBrowser(next);
@@ -610,10 +607,6 @@ function AppContent() {
         });
     };
     const applyHistoryRoute = () => {
-      // Navigating leaves every open layer; the first route of the session must not, or it
-      // races the pull request a notification asked to show while the app was still starting.
-      setLayers([]);
-      setPageLayer(null);
       setTaskSwitcher(null);
       applyRoute();
     };
@@ -626,7 +619,7 @@ function AppContent() {
   }, [replaceCurrentRoute, status, updateWorkspace]);
 
   useEffect(() => {
-    if (status !== 'ready' || appCovered) return;
+    if (status !== 'ready') return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -634,8 +627,19 @@ function AppContent() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [status, appCovered]);
+    const stop = window.bridge.onInAppBrowserSearch?.(() => setPaletteOpen(true));
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      stop?.();
+    };
+  }, [status]);
+  // Another web page in front takes the place of what was open to find one.
+  const frontPage = browser.activeTabId;
+  useEffect(() => {
+    if (frontPage === null) return;
+    setPaletteOpen(false);
+    setTaskSwitcher(null);
+  }, [frontPage]);
 
   useEffect(() => {
     if (status !== 'ready' || appCovered) return;
@@ -644,12 +648,11 @@ function AppContent() {
       // Inside a code editor or terminal these keys belong to it (indent, outdent).
       if (direction === 0 || (event.target instanceof Element && event.target.closest('.cm-editor, .xterm') !== null)) return;
       event.preventDefault();
-      if (direction < 0) goBack();
-      if (direction > 0 && window.navigation.canGoForward) window.history.forward();
+      step(direction);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [appCovered, goBack, status]);
+  }, [appCovered, status, step]);
 
   const selectGlobalPullRequest = useCallback((reference: { repo: string; number: number }, mode: NavigationMode) => {
     const slash = reference.repo.indexOf('/');
@@ -666,6 +669,8 @@ function AppContent() {
     if (current) navigateTo(workspacePullRequestRoute(current.id, number), mode);
   }, [navigateTo]);
 
+  // Closing goes back to what was there before it. A pull request's page closes only on its way to another route.
+  const closePage = (target: PageTarget) => { if (target.kind === 'pull' || !go(-1)) setPageLayer(null); };
   const closeLayer = (key: string) => setLayers(current => current.filter(layer => layerKey(layer) !== key));
 
   const selectAgentTask = useCallback((taskId: string | null, mode: NavigationMode) => {
@@ -1223,9 +1228,13 @@ function AppContent() {
         )}
       </main>
       </LayerCovered.Provider>
-      {pageLayer !== null && <ZoomAsPage.Provider value>
-        <div key={layerKey(pageLayer)} style={{ display: 'contents' }} inert={appCovered || layers.length > 0}>{layerView(pageLayer, () => setPageLayer(null))}</div>
-      </ZoomAsPage.Provider>}
+      <ZoomAsPage.Provider value>
+        {/* In an order that never changes: a page that moves in the document loses its scroll. */}
+        {keptPages.map(page => ({ page, key: layerKey(page) })).sort((one, other) => one.key < other.key ? -1 : 1).map(({ page, key }) =>
+          <KeptPage key={key} shown={page === pageLayer}>
+            <div style={{ display: 'contents' }} inert={appCovered || layers.length > 0}>{layerView(page, () => closePage(page))}</div>
+          </KeptPage>)}
+      </ZoomAsPage.Provider>
     </div>
     </LayerCovered.Provider>
       {layers.map((layer, index) => {
@@ -1234,7 +1243,7 @@ function AppContent() {
         return (
           <LayerCovered.Provider key={key} value={layersCovered || covered}>
             <div style={{ display: 'contents' }} inert={covered || appCovered}>
-              {layerView(layer, () => closeLayer(key))}
+              <BackLeaves.Provider value={!appCovered && !covered}>{layerView(layer, () => closeLayer(key))}</BackLeaves.Provider>
             </div>
           </LayerCovered.Provider>
         );
@@ -1248,9 +1257,9 @@ function AppContent() {
         <RecentPalette
           tabs={browser.tabs}
           onClose={() => setPaletteOpen(false)}
-          onOpenRow={row => openRecentRow(row)}
+          onOpenRow={row => { if (appCovered) backToApp(); openRecentRow(row); }}
           onOpenPage={openFoundPage}
-          onOpenWordHit={openRecentWordHit}
+          onOpenWordHit={hit => { if (appCovered) backToApp(); openRecentWordHit(hit); }}
         />
       )}
       {!appCovered && <FindBar />}
@@ -1276,15 +1285,15 @@ function AppContent() {
         <InAppBrowser tab={browserTab} group={tabGroup} tabs={browser.tabs} spaces={browserSpaces} railPeek={railPeek && !inSettings} beside={besideShown}
           besideFits={besideFits(room)} onBeside={on => { setBeside(on); saveBeside(on); }}
           error={browserError} onError={setBrowserError} onBack={backToApp}
-          backTo={placeLabel(page, placeFlags)} groups={browserGroups} onOpenGroup={openGroup}
+          backTo={placeLabel(page, placeFlags)} searching={paletteOpen} groups={browserGroups} onOpenGroup={openGroup}
           onOpenWork={row => { if (appCovered) backToApp(); openRecentRow(row); }}
           assistantOn={assistantEnabled} onStartTask={draft => void startTaskWithDraft(draft)}
           attachTo={attachTarget?.name ?? null} onAttach={attachPage} />
       </AskTicket>}
       {/* After the web page: Electron takes window drag areas in page order, not by what is drawn on top, so the page's toolbar, a drag
           area under the row, would turn clicks on the row's buttons into window drags. */}
-      <WindowBar fullScreen={windowState.fullScreen} settings={inSettings} folded={listHidden} onToggleWorkList={toggleList} canGoBack={navigation.canGoBack || pageLayer !== null} canGoForward={navigation.canGoForward}
-        onBack={goBack} onForward={() => window.history.forward()} />
+      <WindowBar fullScreen={windowState.fullScreen} settings={inSettings} folded={listHidden} onToggleWorkList={toggleList} canGoBack={canGoBack} canGoForward={canGoForward}
+        onBack={() => step(-1, appCovered)} onForward={() => step(1, appCovered)} />
       {groupNotice && <Toast key={groupNotice.id} text={groupNotice.text} actionLabel="Show" durationMs={8000}
         onUndo={() => { setGroupNotice(null); openGroup(groupNotice.id); }} onDismiss={() => setGroupNotice(null)} />}
     </div>
