@@ -34,11 +34,13 @@ import io.github.shiftinglabs.shifting.app.agent.RelatedPullRequests.Ref;
 import io.github.shiftinglabs.shifting.app.agent.RelatedPullRequests.Relation;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.TaskPullRequestLink;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.TaskPullRequestLinkStore;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 import org.mockito.stubbing.Answer;
 
 import java.nio.file.Path;
@@ -56,6 +58,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class TestRelatedPullRequests
 {
@@ -136,6 +139,46 @@ class TestRelatedPullRequests
         assertThat(items).extracting(Item::relation).containsExactly(Relation.STARTED_FROM_HERE, Relation.LINKED);
         assertThat(items.get(1).pullRequest()).map(RelatedWorkspaceWork.LinkedPullRequest::title).contains("acme/engine-internal#905");
         assertThat(items.get(1).pullRequest()).map(RelatedWorkspaceWork.LinkedPullRequest::state).contains("unknown");
+    }
+
+    @Test
+    void aLinkToARepositoryRenamedSinceCanStillBeRemoved()
+    {
+        AgentTaskService tasks = mock(AgentTaskService.class);
+        RelatedWorkspaceWork work = mock(RelatedWorkspaceWork.class);
+        TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+        PullRequestStore store = mock(PullRequestStore.class);
+        TaskPullRequestLinkStore links = mock(TaskPullRequestLinkStore.class);
+        TaskId taskId = TaskId.random();
+        AgentTask task = created(taskId, Optional.of("internal"), true, "Fix", AgentLaneId.CODEX_CLI, new RepositoryIdentity("acme", "engine-internal"),
+                Path.of("/tmp/internal"), new AgentTaskDefaults(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO), Instant.EPOCH);
+        when(tasks.getInteractive("internal", taskId)).thenReturn(task);
+        when(ownership.repository("internal")).thenReturn(RepoRef.of("acme", "engine-internal"));
+        when(work.list("internal")).thenReturn(ImmutableList.of());
+        when(work.incoming("internal", taskId.toString())).thenReturn(Optional.empty());
+        when(links.list(taskId.toString())).thenReturn(ImmutableList.of(
+                new TaskPullRequestLink(taskId.toString(), "Upstream/Engine", 7, Instant.EPOCH),
+                new TaskPullRequestLink(taskId.toString(), "upstream/older", 8, Instant.EPOCH)));
+        stored(store, "upstream/engine", 7, "Upstream/Engine");
+        // The stored one is found by the earlier name, and has the new one.
+        stored(store, "upstream/older", 8, "upstream/newer");
+
+        var items = new RelatedPullRequests(tasks, work, ownership, store, mock(PullRequestService.class), mock(TaskLogStore.class), links, Clock.systemUTC())
+                .list("internal", taskId.toString());
+
+        assertThat(items).extracting(Item::repo).containsExactly("Upstream/Engine", "upstream/older");
+        assertThat(items).extracting(item -> item.pullRequest().orElseThrow().title()).containsExactly("Change 7", "Change 8");
+    }
+
+    private static void stored(PullRequestStore store, String by, int number, String repo)
+    {
+        PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pull.repo()).thenReturn(repo);
+        when(pull.number()).thenReturn(number);
+        when(pull.title()).thenReturn("Change " + number);
+        when(pull.state()).thenReturn("open");
+        when(store.findIdByRepoAndNumber(by, number)).thenReturn(Optional.of((long) number));
+        when(store.findById(number)).thenReturn(Optional.of(pull));
     }
 
     @Test

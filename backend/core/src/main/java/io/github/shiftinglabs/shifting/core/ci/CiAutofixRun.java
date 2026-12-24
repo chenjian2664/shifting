@@ -572,17 +572,17 @@ public record CiAutofixRun(
         public Scope
         {
             requireNonNull(pullRequest, "pullRequest is null");
-            checkText(pullRequest.owner(), "repository owner", 100);
+            checkText(pullRequest.owner(), "repository owner", 255);
             checkText(pullRequest.repo(), "repository name", 100);
             requireNonNull(headRepository, "headRepository is null");
-            checkText(headRepository.owner(), "head repository owner", 100);
+            checkText(headRepository.owner(), "head repository owner", 255);
             checkText(headRepository.repo(), "head repository name", 100);
             if (headRepository.fullName().equalsIgnoreCase(pullRequest.repoFullName())) {
                 headRepository = RepoRef.of(pullRequest.owner(), pullRequest.repo());
             }
             checkText(workspaceId, "workspaceId", 128);
             requireNonNull(physicalRepository, "physicalRepository is null");
-            checkText(physicalRepository.owner(), "physical repository owner", 100);
+            checkText(physicalRepository.owner(), "physical repository owner", 255);
             checkText(physicalRepository.repo(), "physical repository name", 100);
             checkText(author, "author", 100);
             checkText(headRef, "headRef", 255);

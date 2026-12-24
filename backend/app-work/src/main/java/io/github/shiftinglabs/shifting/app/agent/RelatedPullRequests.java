@@ -136,7 +136,9 @@ public class RelatedPullRequests
             RelatedWorkspaceWork.LinkedPullRequest pullRequest = stored(ref).map(this::summary)
                     .orElseGet(() -> new RelatedWorkspaceWork.LinkedPullRequest(ref.number(), ref.repo() + "#" + ref.number(), "unknown", false,
                             Optional.empty(), Optional.empty()));
-            items.add(new Item(Relation.LINKED, Optional.empty(), stored(ref).map(PullRequest::repo).orElse(ref.repo()), Optional.of(pullRequest), Optional.empty()));
+            // Unlinking goes by the saved name, which is an earlier one when the repository was renamed since.
+            String repo = stored(ref).map(PullRequest::repo).filter(ref.repo()::equalsIgnoreCase).orElse(ref.repo());
+            items.add(new Item(Relation.LINKED, Optional.empty(), repo, Optional.of(pullRequest), Optional.empty()));
         }
         return items.build();
     }

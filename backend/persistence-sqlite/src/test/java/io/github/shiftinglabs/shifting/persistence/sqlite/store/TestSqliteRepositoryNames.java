@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.persistence.sqlite.store;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
@@ -29,16 +30,32 @@ import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickLifecycle.Stage;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRunId;
+import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewCommentAnchor;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
+import io.github.shiftinglabs.shifting.core.discussion.TalkAgent;
+import io.github.shiftinglabs.shifting.core.discussion.TalkExchange;
+import io.github.shiftinglabs.shifting.core.discussion.TalkShare;
+import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussion;
+import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
+import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.IssueTask;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestSize;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
+import io.github.shiftinglabs.shifting.core.domain.TaskPullRequestLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
+import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
+import io.github.shiftinglabs.shifting.core.localreview.LocalReviewThread;
 import io.github.shiftinglabs.shifting.core.rebase.BranchRebase;
 import io.github.shiftinglabs.shifting.core.rebase.BranchRebaseId;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
@@ -62,6 +79,8 @@ import java.util.OptionalLong;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_COM;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 class TestSqliteRepositoryNames
         extends AbstractTestSqliteStore
@@ -69,6 +88,10 @@ class TestSqliteRepositoryNames
     private static final Instant NOW = Instant.parse("2026-08-21T00:00:00Z");
     private static final String BASE = "b".repeat(40);
     private static final String HEAD = "a".repeat(40);
+    private static final String COMMENT = "review_comment:1";
+    private static final DiscussionMessage QUESTION = new DiscussionMessage("question", DiscussionMessage.Author.USER, "Why?", NOW, Optional.empty());
+    private static final DiscussionMessage ANSWER = new DiscussionMessage("answer", DiscussionMessage.Author.AGENT, "Because.", NOW, Optional.empty());
+    private static final String LINKS = "workspace.linked-work.asks-";
     private static final HostingServer GITLAB_COM = new HostingServer(HostingProvider.GITLAB, URI.create("https://gitlab.com"), URI.create("https://gitlab.com/api/v4"));
 
     @Autowired
@@ -96,6 +119,33 @@ class TestSqliteRepositoryNames
     private SqliteAgentReviewStore reviews;
 
     @Autowired
+    private SqliteLocalReviewStore comments;
+
+    @Autowired
+    private SqliteTaskDiscussionStore discussions;
+
+    @Autowired
+    private SqliteTalkShareStore shares;
+
+    @Autowired
+    private SqliteReviewFixStore answers;
+
+    @Autowired
+    private SqliteTaskPullRequestLinkStore linked;
+
+    @Autowired
+    private SqliteIssueDevelopmentStore issues;
+
+    @Autowired
+    private SqliteHostingPullRequestStore listedPullRequests;
+
+    @Autowired
+    private SqlitePullRequestStore pullRequests;
+
+    @Autowired
+    private SqliteRepositoryIssueStore openIssues;
+
+    @Autowired
     private SqliteAppSettingsStore settings;
 
     @Autowired
@@ -113,10 +163,14 @@ class TestSqliteRepositoryNames
             "https://github.com, owner/project, new-owner/project",
             "https://github.com, owner/project, Owner/Project",
             // A project can move into a group that ends in its old path.
-            "https://gitlab.com, group/project, parent/group/project"})
+            "https://gitlab.com, group/project, parent/group/project",
+            // Its groups can be nested deeply.
+            "https://gitlab.com, group/project, a-group-with-a-long-name/a-group-with-a-long-name/a-group-with-a-long-name/a-group-with-a-long-name/a-group/project",
+            // A server can live under a path, which its repositories' names can begin with.
+            "https://example.com/gitlab, GitLab/GitLab, GitLab/renamed"})
     void aRenamedRepositoryTakesItsSavedWorkAlong(String host, String before, String after)
     {
-        HostingServer server = host.equals("https://github.com") ? GITHUB_COM : GITLAB_COM;
+        HostingServer server = host.equals("https://github.com") ? GITHUB_COM : new HostingServer(HostingProvider.GITLAB, URI.create(host), URI.create(host + "/api/v4"));
         Workspace workspace = direct("renamed", server, 100, repo(before));
         Work work = save(workspace, "feature");
         Work elsewhere = save(direct("elsewhere", server.equals(GITHUB_COM) ? GITLAB_COM : GITHUB_COM, 100, repo(before)), "feature");
@@ -141,6 +195,8 @@ class TestSqliteRepositoryNames
         CherryPickExecution cherryPick = cherryPicks.find(work.cherryPick()).orElseThrow();
         BranchRebase rebase = rebases.find(work.rebase()).orElseThrow();
         AgentReview review = reviews.findReview(work.review()).orElseThrow();
+        LocalReviewThread comment = comments.find(work.comment()).orElseThrow();
+        TaskDiscussion discussion = discussions.find(work.discussion()).orElseThrow();
 
         workspaces.save(renamed(workspace, "new-owner/project", Optional.empty()));
         assertThat(tasks.update(task.withTitle("Later", TitleSource.USER, NOW.plusSeconds(9))).repository()).hasToString("new-owner/project");
@@ -148,6 +204,11 @@ class TestSqliteRepositoryNames
         cherryPicks.save(cherryPick.withLifecycle(lifecycle -> lifecycle.inStage(Stage.CI_FIX), NOW.plusSeconds(9)));
         rebases.save(rebase.finish(BranchRebase.FinishReason.CANCELLED, "Later", Optional.empty(), NOW.plusSeconds(9)));
         reviews.updateReview(review.withFollowUpPaused(true, NOW.plusSeconds(9)));
+        // These two are written back whole.
+        assertThatThrownBy(() -> comments.update(comment.update(true, comment.messages(), comment.operations(), NOW.plusSeconds(9))))
+                .isInstanceOf(AgentConflictException.class);
+        assertThatThrownBy(() -> discussions.update(discussion.update(true, discussion.messages(), Optional.empty(), NOW.plusSeconds(9))))
+                .isInstanceOf(AgentConflictException.class);
 
         assertNames(work, "new-owner/project", "new-owner/project");
         assertThat(cherryPicks.find(work.cherryPick()).orElseThrow().delivery().orElseThrow().pullRequestUrl()).contains("https://github.com/new-owner/project/pull/7");
@@ -160,7 +221,7 @@ class TestSqliteRepositoryNames
         Workspace direct = direct("direct", GITHUB_COM, 100, repo("new-owner/project"));
         Work directWork = save(direct, repo("owner/project"), repo("owner/project"), "feature");
         Workspace fork = fork("fork", 200, repo("contributor/new-fork"), 300, repo("new-upstream/project"));
-        Work forkWork = save(fork, repo("contributor/fork"), repo("upstream/project"), "feature");
+        Work forkWork = save(fork, repo("contributor/fork"), repo("Upstream/Project"), "feature");
 
         workspaces.save(direct.withMetadataSyncAt(Optional.of(NOW), NOW));
         workspaces.save(fork.withMetadataSyncAt(Optional.of(NOW), NOW));
@@ -170,6 +231,65 @@ class TestSqliteRepositoryNames
         // Their messages still have the old names.
         ImmutableMap.of("owner/project", "new-owner/project", "contributor/fork", "contributor/new-fork", "upstream/project", "new-upstream/project").forEach((before, after) ->
                 assertThat(identities.findFormerRepositories(GITHUB_COM, before).keySet()).extracting(HostingRepository::fullPath).containsExactly(after));
+    }
+
+    @Test
+    void anUpstreamsEarlierNameIsFollowedWhereverItWasSaved()
+    {
+        RepoRef before = repo("upstream/project");
+        RepoRef now = repo("new-upstream/project");
+        Workspace commented = fork("commented", 201, repo("contributor/commented"), 301, now);
+        String comment = comment(task(commented, commented.selectedRepository()), commented.id(), before);
+        Workspace talked = fork("talked", 202, repo("contributor/talked"), 301, now);
+        String discussion = discussion(task(talked, talked.selectedRepository()), before);
+        Workspace started = fork("started", 203, repo("contributor/started"), 301, now);
+        TaskId issue = task(started, started.selectedRepository()).taskId();
+        issue(issue, started, before);
+        Workspace asked = fork("asked", 204, repo("contributor/asked"), 301, now);
+        settings.put(LINKS, links(asked.id(), before.fullName(), before.fullName()));
+        Workspace answered = fork("answered", 205, repo("contributor/answered"), 301, now);
+        String answers = task(answered, answered.selectedRepository()).taskId().toString();
+        this.answers.insertIfAbsent(ReviewFixReply.requested(answers, before.fullName(), 7, 1, 2, "answers", NOW));
+
+        ImmutableList.of(commented, talked, started, asked, answered).forEach(workspace -> workspaces.save(workspace.withMetadataSyncAt(Optional.of(NOW), NOW)));
+
+        assertThat(comments.find(comment).orElseThrow().repo()).isEqualTo(now.fullName());
+        assertThat(discussions.find(discussion).orElseThrow().comment().orElseThrow().repo()).isEqualTo(now.fullName());
+        assertThat(issues.findByTaskId(issue.toString()).orElseThrow().source().repo()).isEqualTo(now.fullName());
+        assertThat(settings.get(LINKS)).contains(links(asked.id(), now.fullName(), before.fullName()));
+        assertThat(this.answers.listByTask(answers)).extracting(ReviewFixReply::repo).containsExactly(now.fullName());
+    }
+
+    @Test
+    void whatWasSavedOfAPullRequestFindsItByTheNameOfThen()
+    {
+        Workspace workspace = direct("found", GITHUB_COM, 100, repo("owner/project"));
+        save(workspace, "feature");
+        long id = pullRequests.findIdByRepoAndNumber("owner/project", 7).orElseThrow();
+        entities.createQuery("UPDATE PullRequestEntity e SET e.mergedAt = :at, e.additions = 473, e.deletions = 58 WHERE e.id = :id").setParameter("at", NOW).setParameter("id", id)
+                .executeUpdate();
+
+        workspaces.save(renamed(workspace, "new-owner/project", Optional.empty()));
+
+        assertThat(pullRequests.findIdByRepoAndNumber("Owner/Project", 7)).contains(id);
+        assertThat(pullRequests.findIdByRepoAndNumber("owner/project", 8)).isEmpty();
+        assertThat(pullRequests.findMergedSizes(NOW)).extracting(PullRequestSize::repo, PullRequestSize::number, PullRequestSize::additions, PullRequestSize::deletions)
+                .containsExactly(tuple("new-owner/project", 7, 473, 58), tuple("owner/project", 7, 473, 58));
+        // Its number 7 is another one.
+        repository(GITHUB_COM, 400, repo("owner/project"));
+        assertThat(pullRequests.findIdByRepoAndNumber("owner/project", 7)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"upstream/project, upstream/legacy", "contributor/renamed, contributor/project"})
+    void aForkAndItsUpstreamStayApartWhenOneTakesTheOthersOldName(String fork, String upstream)
+    {
+        Workspace workspace = fork("adopted", 200, repo("contributor/project"), 300, repo("upstream/project"));
+        Work work = save(workspace, "feature");
+
+        workspaces.save(renamed(workspace, fork, Optional.of(upstream)));
+
+        assertNames(work, fork, upstream);
     }
 
     @Test
@@ -257,6 +377,18 @@ class TestSqliteRepositoryNames
         assertThat(rebases.find(work.rebase()).orElseThrow().repository().fullName()).isEqualTo(clone);
         assertThat(reviews.findReview(work.review()).orElseThrow().repo()).isEqualToIgnoringCase(watched);
         assertThat(settings.get("workspace.contextBuild." + task.workspaceId().orElseThrow())).contains(contextBuild(repo(clone)));
+        assertThat(comments.listByPullRequest(watched.toLowerCase(Locale.ROOT), 7)).filteredOn(comment -> comment.id().equals(work.comment()))
+                .extracting(LocalReviewThread::repo).containsExactly(watched.toLowerCase(Locale.ROOT));
+        assertThat(discussions.find(work.discussion()).orElseThrow().comment().orElseThrow().repo()).isEqualTo(watched);
+        assertThat(shares.find(work.share()).orElseThrow().talk()).isEqualTo(talk(task.workspaceId().orElseThrow(), watched));
+        assertThat(answers.listByTask(work.task().toString())).extracting(ReviewFixReply::repo).containsExactly(watched);
+        assertThat(linked.list(work.task().toString())).extracting(TaskPullRequestLink::repo).containsExactly(watched.toLowerCase(Locale.ROOT));
+        HostedIssueSource issue = issues.findByTaskId(work.task().toString()).orElseThrow().source();
+        assertThat(issue.repo()).isEqualTo(watched.toLowerCase(Locale.ROOT));
+        assertThat(issue.url()).endsWithIgnoringCase("/" + watched + "/issues/7");
+        assertThat(settings.get(work.links())).contains(links(task.workspaceId().orElseThrow(), watched, work.savedAs()));
+        assertThat(pullRequests.findByHostingRepository(work.repositoryId(), 7).orElseThrow().repo()).isEqualTo(watched);
+        assertThat(openIssues.find(work.repositoryId(), 7).orElseThrow().htmlUrl()).endsWithIgnoringCase("/" + watched + "/issues/7");
     }
 
     private Work save(Workspace workspace, String branch)
@@ -264,13 +396,15 @@ class TestSqliteRepositoryNames
         return save(workspace, workspace.selectedRepository(), workspace.monitoredRepository(), branch);
     }
 
-    /** A task with its pull request, a CI repair that holds the branch, a published cherry-pick, a rebase, a review and a context build, saved under these names. */
+    /**
+     * A task with its pull request and issue, a CI repair that holds the branch, a published cherry-pick, a rebase, a review, a context build, a private comment,
+     * a talk about a reviewer's comment, an answer to it, another pull request linked by hand and work that another workspace asked for, saved under these names,
+     * and the pull request and issue as a sync stored them.
+     */
     private Work save(Workspace workspace, RepoRef clone, RepoRef watched, String branch)
     {
-        TaskId taskId = TaskId.random();
-        TaskWorktree worktree = new TaskWorktree(taskId, workspace.id(), new RepositoryIdentity(clone.owner(), clone.repo()), Path.of("/tmp/worktrees/" + taskId),
-                "shifting/task/" + taskId, HEAD);
-        tasks.insert(created(taskId, true, "Older task", TitleSource.USER, AgentLaneId.CODEX_CLI, worktree, AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW));
+        TaskWorktree worktree = task(workspace, clone);
+        TaskId taskId = worktree.taskId();
         assignments.insert(new PullRequestTask(taskId.toString(), workspace.id(), watched.fullName(), 7, "context"));
         CiAutofixRun ciRun = ciRun(workspace.id(), "ci", watched, clone, branch);
         ciRuns.insert(ciRun);
@@ -287,7 +421,68 @@ class TestSqliteRepositoryNames
                 OptionalLong.empty(), "reviewer-" + taskId, Optional.empty(), AgentReview.State.OPEN, false, Optional.empty(), Optional.empty(), Optional.empty(), 0, NOW, NOW,
                 Optional.empty(), Optional.empty()));
         settings.put("workspace.contextBuild." + workspace.id(), contextBuild(clone));
-        return new Work(taskId, ciRun.id(), cherryPick.id(), rebase.id(), review.id());
+        String comment = comment(worktree, workspace.id(), watched);
+        String discussion = discussion(worktree, watched);
+        TalkShare share = shares.insertOrGet(new TalkShare("share-" + taskId, talk(workspace.id(), watched.fullName()), taskId.toString(), TalkAgent.REVIEWER,
+                ImmutableList.of(new TalkExchange(QUESTION, ANSWER)), NOW));
+        answers.insertIfAbsent(ReviewFixReply.requested(taskId.toString(), watched.fullName(), 7, 1, 2, "answers", NOW));
+        linked.add(new TaskPullRequestLink(taskId.toString(), watched.fullName(), 8, NOW));
+        issue(taskId, workspace, watched);
+        settings.put(LINKS + workspace.id(), links(workspace.id(), watched.fullName(), watched.fullName()));
+        HostingRepository repository = identities.findRepository(workspace.server(), Long.toString(workspace.monitoredRepositoryId())).orElseThrow();
+        String url = workspace.server().webBaseUrl() + "/" + watched.fullName();
+        listedPullRequests.savePage(identities.upsertAccount(repository.instanceId(), new RemoteHostingAccount("1", "author")).id(), repository.id(), "scope",
+                ImmutableList.of(new FetchedPullRequest(7L, watched.fullName(), 7, "Title", "author", url + "/pull/7", NOW, NOW, PullRequest.Origin.AUTHORED, ImmutableList.of(),
+                        ImmutableMap.of(), false, "open", null, null, ImmutableList.of(), null, null, branch)));
+        openIssues.saveSyncPage(repository.id(), ImmutableList.of(new RepositoryIssue(workspace.monitoredRepositoryId(), 7, "Title", "Body", "author", "", url + "/issues/7",
+                ImmutableList.of(), ImmutableList.of(), 0, NOW, NOW, Optional.empty())));
+        return new Work(taskId, ciRun.id(), cherryPick.id(), rebase.id(), review.id(), comment, discussion, share.id(), LINKS + workspace.id(), watched.fullName(),
+                repository.id());
+    }
+
+    private TaskWorktree task(Workspace workspace, RepoRef clone)
+    {
+        TaskId taskId = TaskId.random();
+        TaskWorktree worktree = new TaskWorktree(taskId, workspace.id(), new RepositoryIdentity(clone.owner(), clone.repo()), Path.of("/tmp/worktrees/" + taskId),
+                "shifting/task/" + taskId, HEAD);
+        tasks.insert(created(taskId, true, "Older task", TitleSource.USER, AgentLaneId.CODEX_CLI, worktree, AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW));
+        return worktree;
+    }
+
+    private String comment(TaskWorktree task, String workspaceId, RepoRef watched)
+    {
+        return comments.insert(new LocalReviewThread("comment-" + task.taskId(), task.taskId().toString(), workspaceId, watched.fullName().toLowerCase(Locale.ROOT), 7, "File.java",
+                "RIGHT", 1, 1, Optional.empty(), Optional.empty(), "code", false, 0, NOW, NOW, ImmutableList.of(), ImmutableMap.of(), Optional.empty(), false)).id();
+    }
+
+    private String discussion(TaskWorktree task, RepoRef watched)
+    {
+        ReviewCommentAnchor anchor = new ReviewCommentAnchor(watched.fullName(), 7, COMMENT, "{\"body\":\"Why?\"}");
+        return discussions.insertOrGet(new TaskDiscussion("discussion-" + task.taskId(), task.taskId().toString(), anchor.anchor(), Optional.of(anchor), Optional.empty(), "codex",
+                Optional.empty(), Optional.empty(), ImmutableList.of(QUESTION, ANSWER), false, NOW, NOW, 0, Optional.empty(), Optional.empty())).id();
+    }
+
+    private void issue(TaskId taskId, Workspace workspace, RepoRef watched)
+    {
+        issues.insertTask(new IssueTask(taskId.toString(), workspace.id(), new HostedIssueSource(workspace.issueHost(), workspace.monitoredRepositoryId(), watched.fullName(), 7,
+                workspace.server().webBaseUrl() + "/" + watched.fullName() + "/issues/7", "Title", "Body", NOW), Optional.empty(), NOW));
+    }
+
+    private static String talk(String workspaceId, String watched)
+    {
+        return "comment:%s:%s#7:%s".formatted(workspaceId, watched.toLowerCase(Locale.ROOT), COMMENT);
+    }
+
+    /** What another workspace's tasks started here, and one that they started in a workspace whose repository has the same name on another server. */
+    private static String links(String workspaceId, String watched, String elsewhere)
+    {
+        return "[" + link(workspaceId, watched) + "," + link("elsewhere-of-" + workspaceId, elsewhere) + "]";
+    }
+
+    private static String link(String workspaceId, String repository)
+    {
+        return "{\"sourceTaskId\":\"asks\",\"request\":{\"workspaceId\":\"%s\",\"question\":\"Which limit?\"},\"repository\":\"%s\",\"waits\":false}"
+                .formatted(workspaceId, repository);
     }
 
     private static String contextBuild(RepoRef clone)
@@ -353,5 +548,10 @@ class TestSqliteRepositoryNames
         return RepoRef.of(path.substring(0, slash), path.substring(slash + 1));
     }
 
-    private record Work(TaskId task, CiAutofixRunId ciRun, CherryPickExecutionId cherryPick, BranchRebaseId rebase, String review) {}
+    /**
+     * {@code links} is the setting with the linked work of another workspace, {@code savedAs} the watched repository's name in all of this, and {@code repositoryId}
+     * the id that its pull requests and issues are stored under.
+     */
+    private record Work(TaskId task, CiAutofixRunId ciRun, CherryPickExecutionId cherryPick, BranchRebaseId rebase, String review, String comment, String discussion,
+            String share, String links, String savedAs, long repositoryId) {}
 }

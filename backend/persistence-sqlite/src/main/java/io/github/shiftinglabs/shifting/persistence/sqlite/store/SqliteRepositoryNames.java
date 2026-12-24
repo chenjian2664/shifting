@@ -14,21 +14,25 @@
 package io.github.shiftinglabs.shifting.persistence.sqlite.store;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
 
 /**
- * The repository names saved with a workspace's work: its tasks, the pull requests they are assigned to, and their CI repairs, cherry-picks,
- * rebases, reviews and latest context build. That work compares them at every step, so they change with the workspace's own when a repository is
- * renamed.
+ * The repository names saved with a workspace's work: its tasks, the pull requests they are assigned to and the issues they were started from,
+ * their CI repairs, cherry-picks, rebases, reviews, private comments, talks about a review comment, prepared answers to reviewers, pull requests
+ * linked by hand and latest context build, and what other workspaces asked for here. That work compares them at every step, so they change with
+ * the workspace's own when a repository is renamed. The pull requests and issues stored for the repository take its new name, too.
  */
 @Component
 final class SqliteRepositoryNames
@@ -61,11 +65,70 @@ final class SqliteRepositoryNames
             """,
             "UPDATE pull_request_task SET repo = lower(:owner || '/' || :name) WHERE workspace_id = :workspaceId AND repo = lower(:previous)",
             "UPDATE agent_review SET repo = lower(:owner || '/' || :name) WHERE workspace_id = :workspaceId AND repo = lower(:previous)",
+            // The answers that wait for the user's click go to the pull request by this name.
+            """
+            UPDATE review_fix_reply SET repo = :owner || '/' || :name
+            WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId) AND lower(repo) = lower(:previous)
+            """,
+            // One that was linked by hand is looked up by it, and has it in its key. When the user linked it again by the new name, that one stays.
+            """
+            UPDATE OR IGNORE task_pull_request_link
+            SET repo = lower(:owner || '/' || :name), id = task_id || ':' || lower(:owner || '/' || :name) || '#' || number
+            WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId) AND repo = lower(:previous)
+            """,
+            // An issue whose address is another repository's cannot be read.
+            """
+            UPDATE issue_task
+            SET repo = lower(:owner || '/' || :name), url = replace(lower(url), lower(host) || '/' || repo || '/', host || '/' || :owner || '/' || :name || '/')
+            WHERE workspace_id = :workspaceId AND repo = lower(:previous)
+            """,
+            // These two are written back whole, so the new version refuses a copy that was read before.
+            """
+            UPDATE local_review_thread
+            SET repo = lower(:owner || '/' || :name), payload = json_set(payload, '$.repo', lower(:owner || '/' || :name)), version = version + 1
+            WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId) AND repo = lower(:previous)
+            """,
+            """
+            UPDATE task_discussion
+            SET payload = json_set(payload, '$.comment.repo', :owner || '/' || :name), version = version + 1
+            WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId) AND lower(payload ->> '$.comment.repo') = lower(:previous)
+            """,
+            // What an agent was already given of a talk is found by the talk's name, which has the repository's in it.
+            """
+            UPDATE talk_share
+            SET talk = replace(talk, ':' || lower(:previous) || '#', ':' || lower(:owner || '/' || :name) || '#'),
+                payload = json_set(payload, '$.talk', replace(talk, ':' || lower(:previous) || '#', ':' || lower(:owner || '/' || :name) || '#'))
+            WHERE instr(talk, 'comment:' || :workspaceId || ':' || lower(:previous) || '#') = 1
+            """,
+            // A workspace keeps the work it asked others for, with the name of their repository.
+            """
+            UPDATE app_settings
+            SET setting_value = (
+                SELECT json_group_array(json(iif(
+                    link.value ->> '$.request.workspaceId' = :workspaceId AND lower(link.value ->> '$.repository') = lower(:previous),
+                    json_set(link.value, '$.repository', :owner || '/' || :name), link.value)) ORDER BY link.key)
+                FROM json_each(setting_value) link)
+            WHERE setting_key LIKE 'workspace.linked-work.%'
+            """,
             """
             UPDATE app_settings
             SET setting_value = json_set(setting_value, '$.physicalRepository.owner', :owner, '$.physicalRepository.name', :name)
             WHERE setting_key = 'workspace.contextBuild.' || :workspaceId
               AND lower((setting_value ->> '$.physicalRepository.owner') || '/' || (setting_value ->> '$.physicalRepository.name')) = lower(:previous)
+            """,
+            // A sync reads only the pull requests and issues again that changed since, so the others would keep the old name. They belong to the
+            // repository by its id, which has the new name already.
+            """
+            UPDATE pull_requests SET repo = :owner || '/' || :name
+            WHERE lower(repo) = lower(:previous)
+              AND hosting_repository_id IN (SELECT id FROM hosting_repositories WHERE full_path = :owner || '/' || :name)
+            """,
+            """
+            UPDATE hosting_issue_rows
+            SET html_url = replace(lower(html_url), lower(host.web_base_url || '/' || :previous || '/'), host.web_base_url || '/' || :owner || '/' || :name || '/')
+            FROM hosting_repositories repository JOIN hosting_instances host ON host.id = repository.instance_id
+            WHERE repository.id = repository_id AND repository.full_path = :owner || '/' || :name
+              AND instr(lower(html_url), lower(host.web_base_url || '/' || :previous || '/')) = 1
             """);
 
     private final EntityManager entities;
@@ -83,11 +146,16 @@ final class SqliteRepositoryNames
      */
     void follow(Workspace previous, Workspace current)
     {
+        // A fork that takes its upstream's old name goes last: the upstream takes every row along that has this name.
+        boolean upstreamFirst = current.selectedRepository().fullName().equalsIgnoreCase(previous.monitoredRepository().fullName());
+        if (upstreamFirst) {
+            renameWatched(previous, current);
+        }
         if (previous.selectedRepositoryId() == current.selectedRepositoryId()) {
             rename(current, current.selectedRepositoryId(), previous.selectedRepository().fullName(), current.selectedRepository());
         }
-        if (previous.monitoredRepositoryId() == current.monitoredRepositoryId()) {
-            rename(current, current.monitoredRepositoryId(), previous.monitoredRepository().fullName(), current.monitoredRepository());
+        if (!upstreamFirst) {
+            renameWatched(previous, current);
         }
         // Then what was saved before a rename that nothing followed. Every task has the name of the clone, and only a fork watches another repository.
         earlierNames(current, current.selectedRepositoryId(), current.selectedRepository().fullName(),
@@ -99,9 +167,23 @@ final class SqliteRepositoryNames
                     UNION SELECT lower(repository_owner || '/' || repository_name) FROM ci_autofix_run WHERE workspace_id = :workspaceId
                     UNION SELECT lower(repository_owner || '/' || repository_name) FROM cherry_pick_execution WHERE workspace_id = :workspaceId
                     UNION SELECT repo FROM agent_review WHERE workspace_id = :workspaceId
+                    UNION SELECT repo FROM issue_task WHERE workspace_id = :workspaceId
+                    UNION SELECT repo FROM local_review_thread WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId)
+                    UNION SELECT lower(repo) FROM review_fix_reply WHERE task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId)
+                    UNION SELECT lower(payload ->> '$.comment.repo') FROM task_discussion
+                        WHERE turn_id = 'review-comment' AND task_id IN (SELECT id FROM agent_task WHERE workspace_id = :workspaceId)
+                    UNION SELECT lower(link.value ->> '$.repository') FROM app_settings, json_each(setting_value) link
+                        WHERE setting_key LIKE 'workspace.linked-work.%' AND link.value ->> '$.request.workspaceId' = :workspaceId
                     EXCEPT SELECT lower(repository_owner || '/' || repository_name) FROM agent_task WHERE workspace_id = :workspaceId
                     """)
                     .forEach(name -> rename(current, current.monitoredRepositoryId(), name, current.monitoredRepository()));
+        }
+    }
+
+    private void renameWatched(Workspace previous, Workspace current)
+    {
+        if (previous.monitoredRepositoryId() == current.monitoredRepositoryId()) {
+            rename(current, current.monitoredRepositoryId(), previous.monitoredRepository().fullName(), current.monitoredRepository());
         }
     }
 
@@ -123,13 +205,11 @@ final class SqliteRepositoryNames
         }
         // The words of that work go on naming the repository so.
         identities.calledBefore(workspace.server(), repositoryId, previous);
+        Map<String, String> values = ImmutableMap.of("workspaceId", workspace.id(), "previous", previous, "owner", current.owner(), "name", current.repo());
         for (String statement : RENAMES) {
-            entities.createNativeQuery(statement)
-                    .setParameter("workspaceId", workspace.id())
-                    .setParameter("previous", previous)
-                    .setParameter("owner", current.owner())
-                    .setParameter("name", current.repo())
-                    .executeUpdate();
+            Query query = entities.createNativeQuery(statement);
+            query.getParameters().forEach(parameter -> query.setParameter(parameter.getName(), values.get(parameter.getName())));
+            query.executeUpdate();
         }
         // The statements pass by the rows this transaction has read.
         entities.clear();

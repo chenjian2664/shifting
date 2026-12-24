@@ -306,7 +306,7 @@ abstract class AbstractTestAgentHttpApi
         useWorkspaceHosting(workspaces.findById(workspaceId).orElseThrow(), login);
     }
 
-    private void useWorkspaceHosting(Workspace workspace, String login)
+    protected void useWorkspaceHosting(Workspace workspace, String login)
     {
         var instance = hostingIdentities.upsertInstance(new HostingServer(GITHUB, URI.create("https://github.com"), URI.create("https://api.github.com")));
         var account = hostingIdentities.upsertAccount(instance.id(), new RemoteHostingAccount(login, login));

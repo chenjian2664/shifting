@@ -998,12 +998,18 @@ can change without creating a new identity. A repository's row keeps the paths i
 before, each with when Shifting read another one. GitLab namespace paths may contain
 multiple groups.
 
-A task saves its repository's name, and so do the pull request it is assigned to and
-its CI repairs, cherry-picks, rebases and reviews. Their steps compare it with the
-workspace's, so nothing acts on another repository. When a sync finds that a
-repository was renamed, the workspace and that saved work take the new name in one
-write. A name that another repository has stays as it is: a workspace that switched
-between a fork and its upstream goes on refusing the work it began for the other one.
+A task saves its repository's name, and so do the pull request it is assigned to, the
+issue it was started from, its CI repairs, cherry-picks, rebases and reviews, the
+private comments and talks about its pull request, the answers prepared for its
+reviewers, the pull requests linked to it by hand, and the work that another workspace
+asked for. Their steps compare it with the workspace's, so nothing acts on another
+repository. When a sync finds that a repository was renamed, the workspace and that
+saved work take the new name in one write, and so do the pull requests and issues
+stored for the repository, since a sync reads only those again that changed. What
+stays as it was written, such as a message or the kept record of merged work, finds
+its pull request by the earlier name, as long as no other repository has that one. A
+name that another repository has stays as it is: a workspace that switched between a
+fork and its upstream goes on refusing the work it began for the other one.
 
 PRs and MRs from every provider use the `pull_requests` table, keyed by local
 hosting repository ID and request number. A repository is identified by its

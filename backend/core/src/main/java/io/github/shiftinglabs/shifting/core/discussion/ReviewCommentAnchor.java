@@ -38,7 +38,7 @@ public record ReviewCommentAnchor(String repo, int number, String key, String sn
         requireNonNull(repo, "repo is null");
         requireNonNull(key, "key is null");
         requireNonNull(snapshot, "snapshot is null");
-        checkArgument(repo.matches("[^/\\s]+/[^/\\s]+"), "Invalid repository");
+        checkArgument(repo.matches("[^/\\s]+(/[^/\\s]+)+"), "Invalid repository");
         checkArgument(number > 0, "Invalid pull request number");
         checkArgument(key.matches("(review|review_comment|issue_comment):[0-9]{1,19}"), "Invalid comment key");
         checkArgument(!snapshot.isBlank() && snapshot.length() <= MAX_SNAPSHOT_CHARACTERS, "Comment snapshot exceeds its budget");

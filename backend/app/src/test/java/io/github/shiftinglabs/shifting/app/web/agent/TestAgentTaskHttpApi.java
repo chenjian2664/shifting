@@ -29,23 +29,32 @@ import io.github.shiftinglabs.shifting.agent.core.TaskBranches;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
+import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.agent.RepositorySignIn;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
 import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceCodeSyncResult;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
+import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewCommentAnchor;
+import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussion;
+import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussionStore;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
+import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
+import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
@@ -55,6 +64,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequest;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequestSnapshot;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.store.DecisionEventStore;
+import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
@@ -114,6 +124,18 @@ class TestAgentTaskHttpApi
 
     @Autowired
     private DecisionEventStore decisionEvents;
+
+    @Autowired
+    private PrDetailStore details;
+
+    @Autowired
+    private TaskDiscussionStore discussions;
+
+    @Autowired
+    private WorkspaceRelationships relationships;
+
+    @Autowired
+    private RelatedWorkspaceWork relatedWork;
 
     @Test
     void aSelectedMcpServerReachesTheAgentAndLeavesTheNextTurnWhenDeselected()
@@ -1153,17 +1175,218 @@ class TestAgentTaskHttpApi
         assertThat(get(impactPath).getBody().get("liveProcess").asBoolean()).isFalse();
     }
 
+    @Test
+    void privateCommentsStayOnTheirPullRequestWhenItsRepositoryIsRenamed()
+            throws Exception
+    {
+        String taskId = taskWithPullRequest(495);
+        String comments = "/agent/tasks/" + taskId + "/local-review-comments";
+        JsonNode comment = post(comments + "?workspaceId=" + workspaceId, ImmutableMap.<String, Object>builder().put("id", "comment-" + taskId).put("messageId", "question")
+                .put("repo", REPOSITORY).put("number", 495).put("path", "README.md").put("side", "RIGHT").put("startLine", 1).put("line", 1).put("code", "agent e2e")
+                .put("body", "Why this line?").put("expectedTaskVersion", taskVersion(taskId)).buildOrThrow(), "comment").getBody();
+        assertThat(commentsOn(REPOSITORY, 495)).extracting(row -> row.required("id")).containsExactly(comment.required("id"));
+
+        String renamed = renameRepository();
+
+        // The sync has not read this pull request again. Its page asks for the comments by the name that is stored with it.
+        assertThat(get("/prs/stored?repo=" + renamed + "&number=495&workspaceId=" + workspaceId).getBody().path("repo").asText()).isEqualTo(renamed);
+        JsonNode kept = commentsOn(renamed, 495);
+        assertThat(kept).extracting(row -> row.required("id")).containsExactly(comment.required("id"));
+        assertThat(kept.get(0).required("repo").asText()).isEqualTo(renamed);
+        awaitContinuationSettled(taskId);
+        ResponseEntity<JsonNode> replied = post(comments + "/" + comment.required("id").asText() + "/messages?workspaceId=" + workspaceId,
+                ImmutableMap.of("messageId", "reply", "body", "And the next one?", "expectedTaskVersion", taskVersion(taskId)), "reply");
+        assertThat(replied.getStatusCode()).as("reply: %s", replied.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(replied.getBody().required("messages")).hasSize(2);
+
+        // The upstream can have another pull request with the same number.
+        assertThat(commentsOn(watchUpstream(), 495)).isEmpty();
+    }
+
+    private JsonNode commentsOn(String repo, int number)
+    {
+        return get("/agent/local-review-comments?repo=" + repo + "&number=" + number + "&workspaceId=" + workspaceId).getBody();
+    }
+
+    @Test
+    void aTalkAboutAReviewersCommentGoesOnWhenTheRepositoryIsRenamed()
+            throws Exception
+    {
+        String taskId = taskWithPullRequest(496);
+        String key = "issue_comment:71";
+        Instant at = Instant.parse("2026-09-01T00:00:00Z");
+        long prId = pullRequests.findIdByRepoAndNumber(REPOSITORY, 496).orElseThrow();
+        StoredPrDetail detail = new StoredPrDetail(new PrRawDetail("PR 496", "", "open", "alice", "", at, at, null, "", ImmutableList.of(), ImmutableMap.of(), ImmutableList.of(),
+                null, false, null, null, 0, 0, 0, 0, ImmutableList.of(), "a".repeat(40), "feature", "main", "b".repeat(40)), ImmutableList.of(),
+                ImmutableList.of(new PrTimelineEvent(71L, "commented", "bob", at, "Raise the limit?", Optional.empty())), ImmutableList.of(), ImmutableList.of(), false);
+        details.saveMetadata(prId, detail);
+        details.saveDiscussion(prId, detail, at);
+        // The user talked it over with the reviewer first, and shares that with the task's own agent.
+        TaskId reviewer = TaskId.random();
+        tasks.create(new CreateAgentTaskCommand(reviewer, workspaceId, AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf(REPOSITORY),
+                run("git", "-C", repository.toString(), "rev-parse", "HEAD"), TaskBranches.generate(reviewer, "user", "Review"), "Review",
+                AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO)));
+        ReviewCommentAnchor comment = new ReviewCommentAnchor(REPOSITORY, 496, key, "{\"body\":\"Raise the limit?\"}");
+        discussions.insertOrGet(new TaskDiscussion("reviewed-" + reviewer, reviewer.toString(), comment.anchor(), Optional.of(comment), Optional.empty(), "codex", Optional.empty(),
+                Optional.empty(), ImmutableList.of(new DiscussionMessage("asked", DiscussionMessage.Author.USER, "Is it safe?", at, Optional.empty()),
+                        new DiscussionMessage("answered", DiscussionMessage.Author.AGENT, "Yes.", at, Optional.empty())), false, at, at, 0, Optional.empty(), Optional.empty()));
+        ResponseEntity<JsonNode> talk = askAbout(taskId, REPOSITORY, 496, key, "What does this ask for?", ImmutableList.of("asked", "answered"));
+        assertThat(talk.getStatusCode()).as("talk: %s", talk.getBody()).isEqualTo(HttpStatus.OK);
+        await().untilAsserted(() -> assertThat(get("/agent/tasks/" + taskId + "/discussions?workspaceId=" + workspaceId).getBody().get(0).required("messages")).hasSize(2));
+
+        String renamed = renameRepository();
+
+        // An empty question opens the talk as it is.
+        ResponseEntity<JsonNode> again = askAbout(taskId, renamed, 496, key, "", ImmutableList.of());
+        assertThat(again.getStatusCode()).as("talk: %s", again.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(again.getBody().required("id")).isEqualTo(talk.getBody().required("id"));
+        assertThat(offeredTalk(renamed, 496, key, "REVIEWER")).extracting(message -> message.required("body").asText()).contains("What does this ask for?");
+        assertThat(offeredTalk(renamed, 496, key, "DEVELOPER&taskId=" + taskId)).as("the task's agent was given the reviewer's talk already").isEmpty();
+
+        // The upstream's pull request with this number has other comments.
+        String upstream = watchUpstream();
+        saveListed(upstream, ImmutableList.of(fetchedPullRequest(upstream, 496, tasks.get(TaskId.valueOf(taskId)).taskWorktree().orElseThrow().generatedBranch())));
+        ResponseEntity<JsonNode> refused = askAbout(taskId, upstream, 496, key, "", ImmutableList.of());
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(refused.getBody().path("message").asText()).isEqualTo("That comment is not in this pull request");
+        assertThat(offeredTalk(upstream, 496, key, "REVIEWER")).isEmpty();
+    }
+
+    private ResponseEntity<JsonNode> askAbout(String taskId, String repo, int number, String key, String question, List<String> shared)
+            throws Exception
+    {
+        return post("/agent/tasks/" + taskId + "/discussions/comments?workspaceId=" + workspaceId,
+                ImmutableMap.of("repo", repo, "number", number, "key", key, "question", question, "shared", shared), null);
+    }
+
+    private JsonNode offeredTalk(String repo, int number, String key, String to)
+    {
+        return get("/agent/comment-talk?workspaceId=" + workspaceId + "&repo=" + repo + "&number=" + number + "&key=" + key + "&to=" + to).getBody().required("messages");
+    }
+
+    @Test
+    void anIssueStartsAgainWhenItsRepositoryIsRenamed()
+            throws Exception
+    {
+        when(credentials.resolveGitHubToken()).thenReturn("pat");
+        String first = post("/agent/tasks", issueLaunch(cachedIssue(workspaces.findById(workspaceId).orElseThrow(), 12)), null).getBody().required("id").asText();
+        awaitContinuationSettled(first);
+        assertThat(post("/agent/tasks/" + first + "/complete?workspaceId=" + workspaceId, ImmutableMap.of(), null).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        renameRepository();
+
+        // The sync has not read the issue again either, only the start does.
+        HostedIssueSource source = freshIssue(workspaces.findById(workspaceId).orElseThrow(), 12);
+        Map<String, Object> again = new HashMap<>(issueLaunch(source));
+        again.put("issueSource", ImmutableMap.of("issueId", source.issueId(), "number", source.number(), "updatedAt", source.updatedAt().toString(), "replaces", first));
+        ResponseEntity<JsonNode> next = post("/agent/tasks", again, null);
+        assertThat(next.getStatusCode()).as("create response: %s", next.getBody()).isEqualTo(HttpStatus.CREATED);
+        assertThat(next.getBody().required("id").asText()).isNotEqualTo(first);
+        assertThat(get("/agent/tasks/" + first + "?workspaceId=" + workspaceId).getBody().at("/issueSource/url").asText()).isEqualTo(source.url());
+        ResponseEntity<JsonNode> work = get("/api/workspaces/" + workspaceId + "/work-items/catalog");
+        assertThat(work.getStatusCode()).as("the list of work: %s", work.getBody()).isEqualTo(HttpStatus.OK);
+
+        watchUpstream();
+        ResponseEntity<JsonNode> refused = post("/agent/tasks", issueLaunch(source), null);
+        assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(refused.getBody().path("message").asText()).isEqualTo("Issue does not belong to this workspace");
+    }
+
+    @Test
+    void workInARelatedRepositoryIsReadWhenThatOneIsRenamed()
+            throws Exception
+    {
+        String asked = workspaceId;
+        // Another workspace, whose task asks this one.
+        setUp();
+        String asking = workspaceId;
+        when(provisioning.synchronizeCode(asked)).thenReturn(new WorkspaceCodeSyncResult(true, ImmutableSet.of()));
+        relationships.save(asking, new WorkspaceRelationships.Relationship(asked, WorkspaceRelationships.Kind.DEPENDENCY, "", false));
+        String taskId = post("/agent/tasks", createTaskBody("codex"), null).getBody().required("id").asText();
+        driver.holdNextTurn();
+        TurnId turnId = TurnId.valueOf(startTurn(taskId, "Ask the other repository", "asks").required("id").asText());
+        try {
+            RelatedWorkspaceWork.Request request = new RelatedWorkspaceWork.Request("limit", asked, RelatedWorkspaceWork.Purpose.INVESTIGATE, "Which limit applies?",
+                    Optional.of(run("git", "-C", repository.toString(), "rev-parse", "HEAD")), Optional.empty(), Optional.empty());
+            RelatedWorkspaceWork.View started = relatedWork.start(taskId, turnId, request);
+            assertThat(started.limitation()).as("started: %s", started).isEmpty();
+            assertThat(started.repository()).isEqualTo(REPOSITORY);
+
+            use(asked);
+            String renamed = renameRepository();
+
+            RelatedWorkspaceWork.View read = relatedWork.read(taskId, turnId, "limit");
+            assertThat(read.targetTaskId()).isEqualTo(started.targetTaskId());
+            assertThat(read.repository()).isEqualTo(renamed);
+            assertThat(relatedWork.start(taskId, turnId, request).targetTaskId()).isEqualTo(started.targetTaskId());
+
+            watchUpstream();
+            assertThatThrownBy(() -> relatedWork.read(taskId, turnId, "limit")).hasMessage("Related repository routing changed");
+        }
+        finally {
+            driver.completeHeldTurn();
+        }
+    }
+
+    private void use(String id)
+    {
+        workspaceId = id;
+        repository = workspacePaths.repository(id);
+    }
+
+    private String taskWithPullRequest(int number)
+            throws Exception
+    {
+        String taskId = post("/agent/tasks", createTaskBody("codex"), null).getBody().required("id").asText();
+        saveListed(REPOSITORY, ImmutableList.of(fetchedPullRequest(number, tasks.get(TaskId.valueOf(taskId)).taskWorktree().orElseThrow().generatedBranch())));
+        return taskId;
+    }
+
+    /** A sync finds that the host calls the workspace's repository by another name now. Then its checkout and the workspace take that, too. */
+    private String renameRepository()
+            throws Exception
+    {
+        Workspace workspace = workspaces.findById(workspaceId).orElseThrow();
+        RepoRef name = RepoRef.of("new-owner", "agent-e2e");
+        String origin = "https://github.com/" + name.fullName() + ".git";
+        Workspace renamed = workspace.withRepositoryRouting(name, Optional.empty(), Optional.empty(), workspace.monitoredRepositoryId(), name, workspace.defaultBranch(), origin,
+                Optional.empty(), Optional.empty(), Instant.now());
+        useWorkspaceHosting(renamed, "contributor");
+        run("git", "-C", repository.toString(), "remote", "set-url", "origin", origin);
+        workspaces.save(renamed);
+        return name.fullName();
+    }
+
+    /** The workspace goes on from its own repository's pull requests and issues to those of an upstream, as when the user picks the fork workflow for it. */
+    private String watchUpstream()
+    {
+        Workspace workspace = workspaces.findById(workspaceId).orElseThrow();
+        long upstreamId = NEXT_REPOSITORY_ID.incrementAndGet();
+        RepoRef upstream = RepoRef.of("upstream", "agent-e2e");
+        workspaces.save(workspace.withRepositoryRouting(workspace.selectedRepository(), Optional.of(upstreamId), Optional.of(upstream), upstreamId, upstream,
+                workspace.defaultBranch(), workspace.originCloneUrl(), Optional.of("main"), Optional.of("https://github.com/" + upstream.fullName() + ".git"), Instant.now()));
+        useWorkspaceHosting("contributor");
+        return upstream.fullName();
+    }
+
     /** Caches open issue {@code number} in the workspace and serves it as the fresh GitHub read. */
     private HostedIssueSource cachedIssue(Workspace workspace, int number)
+    {
+        HostedIssueSource source = freshIssue(workspace, number);
+        issueRows.saveSyncPage(workspaces.findHostingRepositoryId(workspace.id()).orElseThrow(),
+                ImmutableList.of(new RepositoryIssue(source.issueId(), number, source.title(), source.body(),
+                        "alice", "", source.url(), ImmutableList.of(), ImmutableList.of(), 0, source.updatedAt(), source.updatedAt(), Optional.empty())));
+        return source;
+    }
+
+    /** What GitHub answers for open issue {@code number}. */
+    private HostedIssueSource freshIssue(Workspace workspace, int number)
     {
         Instant updated = Instant.parse("2026-09-16T00:00:00Z");
         long issueId = workspace.monitoredRepositoryId() * 1000 + number;
         String repo = workspace.monitoredRepository().fullName();
         HostedIssueSource source = new HostedIssueSource("github.com", issueId, repo, number, "https://github.com/" + repo + "/issues/" + number,
                 "Fix issue " + number, "Issue body", updated);
-        issueRows.saveSyncPage(workspaces.findHostingRepositoryId(workspace.id()).orElseThrow(),
-                ImmutableList.of(new RepositoryIssue(issueId, number, source.title(), source.body(),
-                        "alice", "", source.url(), ImmutableList.of(), ImmutableList.of(), 0, updated, updated, Optional.empty())));
         when(issueClient.fetchOpenIssueSource("pat", workspace.monitoredRepository(), number)).thenReturn(source);
         return source;
     }

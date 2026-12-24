@@ -344,7 +344,7 @@ public class SqlitePullRequestStore
     @Transactional(readOnly = true)
     public List<PullRequestSize> findMergedSizes(Instant from)
     {
-        return ImmutableList.copyOf(jpaRepository.findMergedSizes(from));
+        return ImmutableList.<PullRequestSize>builder().addAll(jpaRepository.findMergedSizes(from)).addAll(jpaRepository.findFormerMergedSizes(from)).build();
     }
 
     @Override
@@ -413,7 +413,7 @@ public class SqlitePullRequestStore
     public Optional<Long> findIdByRepoAndNumber(String repo, int number)
     {
         requireNonNull(repo, "repo is null");
-        return jpaRepository.findIdByPath(repo, number);
+        return jpaRepository.findIdByPath(repo, number).or(() -> jpaRepository.findIdByFormerPath(repo, number));
     }
 
     @Override

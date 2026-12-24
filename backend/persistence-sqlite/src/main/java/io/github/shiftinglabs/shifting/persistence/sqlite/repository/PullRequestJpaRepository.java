@@ -84,6 +84,10 @@ public interface PullRequestJpaRepository
             + "FROM PullRequestEntity e WHERE e.mergedAt >= :from")
     List<PullRequestSize> findMergedSizes(@Param("from") Instant from);
 
+    @Query("SELECT KEY(p) AS repo, e.number AS number, e.commentCount AS comments, e.additions AS additions, e.deletions AS deletions "
+            + "FROM PullRequestEntity e JOIN e.hostingRepository r JOIN r.formerPaths p WHERE e.mergedAt >= :from")
+    List<PullRequestSize> findFormerMergedSizes(@Param("from") Instant from);
+
     Optional<PullRequestEntity> findByHostingRepositoryIdAndNumber(long repositoryId, int number);
 
     List<PullRequestEntity> findByHostingRepositoryIdAndNumberIn(long repositoryId, Set<Integer> numbers);
@@ -98,6 +102,12 @@ public interface PullRequestJpaRepository
     /** A path names one repository on each server; the most recently updated request wins. */
     @Query("SELECT e.id FROM PullRequestEntity e WHERE LOWER(e.repo) = LOWER(:repo) AND e.number = :number ORDER BY e.updatedAt DESC, e.id DESC LIMIT 1")
     Optional<Long> findIdByPath(@Param("repo") String repo, @Param("number") int number);
+
+    /** The same by a path that the repository had before its host gave it another one, as long as no repository has that path now. */
+    @Query("SELECT e.id FROM PullRequestEntity e JOIN e.hostingRepository r JOIN r.formerPaths p WHERE KEY(p) = LOWER(:repo) AND e.number = :number "
+            + "AND NOT EXISTS (SELECT other.id FROM HostingRepositoryEntity other WHERE LOWER(other.fullPath) = LOWER(:repo)) "
+            + "ORDER BY e.updatedAt DESC, e.id DESC LIMIT 1")
+    Optional<Long> findIdByFormerPath(@Param("repo") String repo, @Param("number") int number);
 
     @Query("SELECT e FROM PullRequestEntity e WHERE LOWER(e.repo) = LOWER(:repo) AND e.headRef = :headRef ORDER BY e.number DESC")
     List<PullRequestEntity> findByPathAndHeadRef(@Param("repo") String repo, @Param("headRef") String headRef);

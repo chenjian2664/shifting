@@ -50,6 +50,7 @@ import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentCapabilities;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
@@ -109,6 +110,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
@@ -137,6 +139,7 @@ class TestRelatedWorkspaceWork
     @TempDir
     Path repository;
     private final AppSettingsStore settings = mock(AppSettingsStore.class);
+    private final AgentUnitOfWork unitOfWork = mock(AgentUnitOfWork.class);
     private final WorkspaceRelationships relationships = mock(WorkspaceRelationships.class);
     private final WorkspaceRepositoryService repositories = mock(WorkspaceRepositoryService.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
@@ -181,6 +184,7 @@ class TestRelatedWorkspaceWork
             saved.put(call.getArgument(0), call.getArgument(1));
             return null;
         }).when(settings).put(anyString(), anyString());
+        when(unitOfWork.execute(any())).thenAnswer(call -> call.<Supplier<?>>getArgument(0).get());
         source = task(TaskId.random(), "repository", new AgentTaskDefaults(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO));
         sourceTurn = accepted(source.id(), "human-request");
         taskData.put(source.id(), source);
@@ -696,6 +700,46 @@ class TestRelatedWorkspaceWork
     }
 
     @Test
+    void aRenameWhileTheWorkStartsIsNotUndone()
+    {
+        doAnswer(call -> {
+            targetIsRenamed("repository");
+            StartAgentTurnCommand command = call.getArgument(0);
+            return dispatched.computeIfAbsent(command.idempotencyKey(), key -> accepted(command.taskId(), key));
+        }).when(turnService).start(any());
+
+        service().start(source.id().toString(), sourceTurn.id(), request("renamed", oldCommit));
+
+        assertThat(service().list("repository")).extracting(RelatedWorkspaceWork.View::repository).containsExactly("new-owner/project");
+    }
+
+    @Test
+    void aRenameWhileAPullRequestIsTakenOverIsNotUndone()
+    {
+        splitHere();
+        AgentTask pullRequestTask = task(TaskId.random(), "warehouse", new AgentTaskDefaults(Optional.of("model"), Optional.empty(), AgentPermissionPolicy.AUTO));
+        taskData.put(pullRequestTask.id(), pullRequestTask);
+        when(pullRequestTasks.assign(eq("warehouse"), eq("other/project"), eq(102), eq(false), any())).thenAnswer(_ -> {
+            targetIsRenamed("warehouse");
+            return pullRequestTask;
+        });
+
+        service().start(source.id().toString(), sourceTurn.id(), takeOver("renamed", 102));
+
+        assertThat(service().list("warehouse")).singleElement().satisfies(link -> {
+            assertThat(link.targetTaskId()).isEqualTo(pullRequestTask.id().toString());
+            assertThat(link.repository()).isEqualTo("new-owner/project");
+        });
+    }
+
+    /** The rename of the repository that was asked changes the saved link, while the service holds a copy from before it. */
+    private void targetIsRenamed(String workspaceId)
+    {
+        String key = "workspace.linked-work." + workspaceId;
+        settings.put(key, settings.get(key).orElseThrow().replace("other/project", "new-owner/project"));
+    }
+
+    @Test
     void workForARepositoryThatMayNotHaveWhatTheTaskReadWaitsOnItsCard()
             throws Exception
     {
@@ -1025,7 +1069,7 @@ class TestRelatedWorkspaceWork
 
     private RelatedWorkspaceWork service()
     {
-        return new RelatedWorkspaceWork(settings, new ObjectMapper().findAndRegisterModules(), relationships, repositories, tasks, turns,
+        return new RelatedWorkspaceWork(settings, unitOfWork, new ObjectMapper().findAndRegisterModules(), relationships, repositories, tasks, turns,
                 mock(AgentApprovalStore.class), logs, mock(AgentReviewStore.class), creator, turnService, taskService, models, appSettings, git, mock(InteractiveTaskNaming.class),
                 ownership, pullRequests, pullRequestTasks, provider(held));
     }

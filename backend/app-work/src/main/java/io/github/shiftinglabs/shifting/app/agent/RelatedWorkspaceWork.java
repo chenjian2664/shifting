@@ -37,6 +37,7 @@ import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -87,6 +88,7 @@ public class RelatedWorkspaceWork
     private static final String READ_FIRST = "This conversation read something that the other repository may not use. Read the request before you start it.";
 
     private final AppSettingsStore settings;
+    private final AgentUnitOfWork unitOfWork;
     private final ObjectMapper mapper;
     private final WorkspaceRelationships relationships;
     private final WorkspaceRepositoryService repositories;
@@ -108,13 +110,14 @@ public class RelatedWorkspaceWork
     private final ObjectProvider<HeldSources> held;
     private final Striped<Lock> requests = Striped.lock(64);
 
-    public RelatedWorkspaceWork(AppSettingsStore settings, ObjectMapper mapper, WorkspaceRelationships relationships,
+    public RelatedWorkspaceWork(AppSettingsStore settings, AgentUnitOfWork unitOfWork, ObjectMapper mapper, WorkspaceRelationships relationships,
             WorkspaceRepositoryService repositories, AgentTaskStore tasks, AgentTurnStore turns, AgentApprovalStore approvals,
             TaskLogStore logs, AgentReviewStore reviews, InteractiveAgentTaskCreator creator, AgentTurnService turnService,
             AgentTaskService taskService, ModelSettingsService models, AppSettingsService appSettings, GitCommandRunner git, InteractiveTaskNaming naming,
             TaskPullRequestOwnership ownership, PullRequestService pullRequests, PullRequestTaskService pullRequestTasks, ObjectProvider<HeldSources> held)
     {
         this.settings = requireNonNull(settings, "settings is null");
+        this.unitOfWork = requireNonNull(unitOfWork, "unitOfWork is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.relationships = requireNonNull(relationships, "relationships is null");
         this.repositories = requireNonNull(repositories, "repositories is null");
@@ -209,6 +212,12 @@ public class RelatedWorkspaceWork
         }
 
         Link withTarget(String targetTaskId)
+        {
+            return new Link(sourceTaskId, sourceTurnId, targetTaskId, request, repository, kind, laneId, defaults, createdAt, failure, suggestedAt, declinedAt,
+                    waits, waitEnded);
+        }
+
+        Link withRepository(String repository)
         {
             return new Link(sourceTaskId, sourceTurnId, targetTaskId, request, repository, kind, laneId, defaults, createdAt, failure, suggestedAt, declinedAt,
                     waits, waitEnded);
@@ -626,23 +635,31 @@ public class RelatedWorkspaceWork
     /** The link with another task in the place of its own. */
     private Link retarget(String workspaceId, Link link, TaskId target)
     {
-        Link replaced = link.withTarget(target.toString());
-        WorkspaceOperationLocks.withLock(workspaceId, () -> JsonSettings.write(settings, mapper, PREFIX + workspaceId, ImmutableList.<Link>builder()
-                .addAll(links(workspaceId).stream().filter(value -> !value.targetTaskId().equals(link.targetTaskId()) && !value.targetTaskId().equals(replaced.targetTaskId()))
-                        .collect(toImmutableList()))
-                .add(replaced).build()));
-        return replaced;
+        return replace(workspaceId, link.targetTaskId(), link.withTarget(target.toString()));
     }
 
     private void save(String workspaceId, Link link)
     {
-        WorkspaceOperationLocks.withLock(workspaceId, () -> {
+        replace(workspaceId, link.targetTaskId(), link);
+    }
+
+    /**
+     * Saves the link in the place of the one with this task, whose repository name stays: a rename changes the saved links, and this copy can be
+     * from before it. In one transaction, so that a rename does not come in between.
+     */
+    private Link replace(String workspaceId, String targetTaskId, Link link)
+    {
+        return WorkspaceOperationLocks.withLock(workspaceId, () -> unitOfWork.execute(() -> {
             // ponytail: one list per workspace; move to indexed rows if its linked-work history becomes large.
-            List<Link> next = ImmutableList.<Link>builder().addAll(links(workspaceId).stream()
-                            .filter(value -> !value.targetTaskId().equals(link.targetTaskId())).collect(toImmutableList()))
-                    .add(link).build();
-            JsonSettings.write(settings, mapper, PREFIX + workspaceId, next);
-        });
+            List<Link> saved = links(workspaceId);
+            Link next = saved.stream().filter(value -> value.targetTaskId().equals(targetTaskId)).findFirst()
+                    .map(value -> link.withRepository(value.repository())).orElse(link);
+            JsonSettings.write(settings, mapper, PREFIX + workspaceId, ImmutableList.<Link>builder()
+                    .addAll(saved.stream().filter(value -> !value.targetTaskId().equals(targetTaskId) && !value.targetTaskId().equals(next.targetTaskId()))
+                            .collect(toImmutableList()))
+                    .add(next).build());
+            return next;
+        }));
     }
 
     private View view(String workspaceId, Link link)

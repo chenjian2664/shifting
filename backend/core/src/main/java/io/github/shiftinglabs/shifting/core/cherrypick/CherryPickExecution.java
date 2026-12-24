@@ -482,10 +482,10 @@ public record CherryPickExecution(
         {
             checkText(workspaceId, "workspaceId", 100);
             requireNonNull(repository, "repository is null");
-            checkText(repository.owner(), "repository owner", 100);
+            checkText(repository.owner(), "repository owner", 255);
             checkText(repository.repo(), "repository name", 100);
             requireNonNull(physicalRepository, "physicalRepository is null");
-            checkText(physicalRepository.owner(), "physical repository owner", 100);
+            checkText(physicalRepository.owner(), "physical repository owner", 255);
             checkText(physicalRepository.repo(), "physical repository name", 100);
             requireNonNull(sourceRepository, "sourceRepository is null");
             checkOptionalText(model, "model", 255);

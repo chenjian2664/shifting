@@ -53,7 +53,7 @@ public record LocalReviewThread(String id, String taskId, String workspaceId, St
         checkArgument(id.matches("[A-Za-z0-9._:-]{1,100}"), "Invalid comment id");
         checkText(taskId, "taskId");
         checkText(workspaceId, "workspaceId");
-        checkArgument(repo.matches("[^/\\s]+/[^/\\s]+") && repo.length() <= 300, "Invalid repository");
+        checkArgument(repo.matches("[^/\\s]+(/[^/\\s]+)+") && repo.length() <= 300, "Invalid repository");
         if (learningAnchor.isPresent()) {
             checkArgument(number == 0 && path.isEmpty() && code.isEmpty() && startLine == 0 && line == 0
                     && baseSha.isEmpty() && headSha.isEmpty(), "Learning discussion cannot claim a code location");

@@ -91,7 +91,7 @@ public interface PullRequestStore
     /** Every stored pull request merged at or after {@code from} and before {@code to}, oldest merge first. */
     List<PullRequest> findMergedBetween(Instant from, Instant to);
 
-    /** The size and comments of every stored pull request merged at or after {@code from}. */
+    /** The size and comments of every stored pull request merged at or after {@code from}, then again by each name its repository had before. */
     List<PullRequestSize> findMergedSizes(Instant from);
 
     /** When failed checks were fixed while the request was open, oldest first: each pass after a failure the app saw. */
@@ -103,7 +103,10 @@ public interface PullRequestStore
     /** Requests of any repository whose title, branch or saved description names the ticket with this key, the most recently updated first. */
     List<PullRequest> findNaming(String key, int limit);
 
-    /** The request at a repository path; when servers share the path, the most recently updated one. */
+    /**
+     * The request at a repository path; when servers share the path, the most recently updated one. What was saved earlier can name a repository
+     * as it was called then: that path finds it, too, unless another repository has the path now.
+     */
     Optional<Long> findIdByRepoAndNumber(String repo, int number);
 
     /** Every stored pull request whose head is the given branch of the repository, newest number first. */
