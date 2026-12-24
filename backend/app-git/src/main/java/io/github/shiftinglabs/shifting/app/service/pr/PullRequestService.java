@@ -98,7 +98,6 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
@@ -116,6 +115,7 @@ import static io.github.shiftinglabs.shifting.app.service.pr.PullRequestAttentio
 import static io.github.shiftinglabs.shifting.app.service.pr.PullRequestAttention.reviewDecision;
 import static io.github.shiftinglabs.shifting.app.utils.PullRequestRefUtil.parseRef;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.joined;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.AUTHORED;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.OTHER;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.REVIEW_REQUESTED;
@@ -978,16 +978,7 @@ public class PullRequestService
         DetailWork work = new DetailWork(policy, new CompletableFuture<>());
         DetailWork running = detailRefreshes.putIfAbsent(key, work);
         if (running != null) {
-            DetailRefresh result;
-            try {
-                result = running.result().join();
-            }
-            catch (CompletionException failure) {
-                if (failure.getCause() instanceof RuntimeException cause) {
-                    throw cause;
-                }
-                throw failure;
-            }
+            DetailRefresh result = joined(running.result());
             if (!policy.canReuse(running.policy())) {
                 detailRefreshes.remove(key, running);
                 return refreshDetailOnce(route, policy);
@@ -1046,6 +1037,16 @@ public class PullRequestService
         Instant sourceAt = discussionSourceUpdatedAt(current);
         boolean headChanged = previous.isPresent() && !Objects.equals(previous.orElseThrow().raw().headSha(), detail.raw().headSha());
         boolean settled = !missing && !policy.force() && !headChanged && detail.reviewsComplete() && detail.timelineComplete();
+        // The card's CI is GitHub's combined status, which can disagree with the runs for good: a job a newer run replaced still counts
+        // here. So only a CI change after the checks were read makes them stale.
+        boolean checkChanged = current.ciStatus() != PullRequestDetailMapper.aggregateCiStatus(detail.checkRuns())
+                && times.checksAt().map(at -> current.activityAt() != null && current.activityAt().isAfter(at)).orElse(true);
+        List<PrCheckRunState> checksBefore = detail.checkRuns();
+        // Checks still running when a pull request closed finish without any activity.
+        boolean checksDue = missing || policy.force() || headChanged || checkChanged || !detail.checkRunsComplete()
+                || ((timed || current.ciStatus() == PullRequestDetail.CiStatus.PENDING) && expired(times.checksAt(), policy.freshness(), now));
+        // The discussion below never changes them and takes about as long to read, so they are asked for first and saved after it.
+        Optional<CompletableFuture<PullRequestContentReader.Checks>> checks = checksDue ? Optional.of(snapshots.askForChecks(route, current.id(), detail)) : Optional.empty();
         // Opening uses a short freshness window; periodic refreshes reconcile quiet discussions less often
         // because every pass paginates the full history, including several GraphQL reaction/thread queries.
         boolean quiet = settled && !newer(sourceAt, times.discussionSourceUpdatedAt());
@@ -1068,16 +1069,9 @@ public class PullRequestService
                 full = true;
             }
         }
-        // The card's CI is GitHub's combined status, which can disagree with the runs for good: a job a newer run replaced still counts
-        // here. So only a CI change after the checks were read makes them stale.
-        boolean checkChanged = current.ciStatus() != PullRequestDetailMapper.aggregateCiStatus(detail.checkRuns())
-                && times.checksAt().map(at -> current.activityAt() != null && current.activityAt().isAfter(at)).orElse(true);
-        List<PrCheckRunState> checksBefore = detail.checkRuns();
-        // Checks still running when a pull request closed finish without any activity.
-        if (missing || policy.force() || headChanged || checkChanged || !detail.checkRunsComplete()
-                || ((timed || current.ciStatus() == PullRequestDetail.CiStatus.PENDING) && expired(times.checksAt(), policy.freshness(), now))) {
+        if (checks.isPresent()) {
             try {
-                detail = snapshots.refreshChecks(route, current.id());
+                detail = snapshots.saveChecks(route, current.id(), checks.orElseThrow());
             }
             catch (RuntimeException failure) {
                 if (isRateLimit(failure) || failure instanceof HostingFailure || PullRequestSnapshotService.inaccessible(failure)) {

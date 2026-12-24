@@ -121,6 +121,7 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockMakers;
 import org.mockito.Mockito;
@@ -4328,6 +4329,30 @@ class TestPullRequestService
         verify(gitHub).fetchPrIssueComments("pat", ref);
         verify(actions).refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq("head"), anyList(), any(), any());
         verify(requests, never()).refresh(any(), anyLong(), anyInt(), anyBoolean());
+    }
+
+    @Test
+    void asksForChecksWhileTheDiscussionIsReadAndSavesThemAfterIt()
+    {
+        cacheDetail(stored(), new PrDetailFreshness(Optional.of(Instant.now()), Optional.of(Instant.EPOCH), Optional.of(Instant.EPOCH), Optional.empty()));
+        CountDownLatch checksAsked = new CountDownLatch(1);
+        AtomicBoolean meanwhile = new AtomicBoolean();
+        when(actions.refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq("head"), anyList(), any(), any())).thenAnswer(invocation -> {
+            checksAsked.countDown();
+            return new PrCheckRunsFetch(stored().checkRuns(), Optional.of("checks"), Optional.of("statuses"));
+        });
+        when(gitHub.fetchPrIssueComments("pat", PullRequestRef.of("owner", "repo", 7))).thenAnswer(invocation -> {
+            meanwhile.set(checksAsked.await(5, TimeUnit.SECONDS));
+            return ImmutableList.of();
+        });
+
+        service.refreshOpenedPullRequestDetailFromRemote(service.prepareRead("owner/repo", 7));
+
+        assertThat(meanwhile).isTrue();
+        // Each saves its own part of the stored detail, so the later one must start from what the earlier one saved.
+        InOrder saves = inOrder(detailStore);
+        saves.verify(detailStore).saveDiscussion(eq(12L), any(), any());
+        saves.verify(detailStore).saveStatus(eq(12L), any());
     }
 
     @Test

@@ -46,6 +46,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.ResponseCreator;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
@@ -61,9 +62,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
+import static com.google.common.base.Preconditions.checkState;
 import static io.github.shiftinglabs.shifting.core.ci.CiRerunResult.Outcome.ACCEPTED;
 import static io.github.shiftinglabs.shifting.core.ci.CiRerunResult.Outcome.OBSOLETE;
 import static io.github.shiftinglabs.shifting.core.ci.CiRerunResult.Outcome.REJECTED;
@@ -970,7 +974,7 @@ class TestGitHubActionsClient
     @Test
     void readsExistingPrCheckRuns()
     {
-        Fixture fixture = fixture();
+        Fixture fixture = fixtureInAnyOrder();
         fixture.apiServer.expect(requestTo("https://api.github.test/repos/owner/repo/commits/head/check-runs?per_page=100&page=1"))
                 .andRespond(withSuccess("""
                         {"total_count":1,"check_runs":[{
@@ -1014,7 +1018,7 @@ class TestGitHubActionsClient
     @Test
     void readsEveryPrCheckRunPage()
     {
-        Fixture fixture = fixture();
+        Fixture fixture = fixtureInAnyOrder();
         String firstPage = IntStream.range(0, 100)
                 .mapToObj(index -> """
                         {"id":%d,"name":"check-%d","status":"completed","conclusion":"success"}
@@ -1041,7 +1045,7 @@ class TestGitHubActionsClient
     @Test
     void conditionalPrChecksReuseStoredValuesOnNotModified()
     {
-        Fixture fixture = fixture();
+        Fixture fixture = fixtureInAnyOrder();
         fixture.apiServer.expect(requestTo("https://api.github.test/repos/owner/repo/commits/head/check-runs?per_page=100&page=1"))
                 .andExpect(header(HttpHeaders.IF_NONE_MATCH, "\"checks-1\""))
                 .andRespond(withStatus(HttpStatus.NOT_MODIFIED).header(HttpHeaders.ETAG, "\"checks-1\""));
@@ -1070,7 +1074,7 @@ class TestGitHubActionsClient
     @Test
     void conditionalPrChecksUseTheStoredEtagAtExactlyOnePageOfCheckRuns()
     {
-        Fixture fixture = fixture();
+        Fixture fixture = fixtureInAnyOrder();
         fixture.apiServer.expect(requestTo("https://api.github.test/repos/owner/repo/commits/head/check-runs?per_page=100&page=1"))
                 .andExpect(header(HttpHeaders.IF_NONE_MATCH, "\"checks-1\""))
                 .andRespond(withStatus(HttpStatus.NOT_MODIFIED).header(HttpHeaders.ETAG, "\"checks-1\""));
@@ -1088,7 +1092,7 @@ class TestGitHubActionsClient
     @Test
     void conditionalPrChecksIgnoreTheStoredEtagBeyondOnePageOfCheckRuns()
     {
-        Fixture fixture = fixture();
+        Fixture fixture = fixtureInAnyOrder();
         fixture.apiServer.expect(requestTo("https://api.github.test/repos/owner/repo/commits/head/check-runs?per_page=100&page=1"))
                 .andExpect(headerDoesNotExist(HttpHeaders.IF_NONE_MATCH))
                 .andRespond(withSuccess("""
@@ -1105,6 +1109,34 @@ class TestGitHubActionsClient
 
         assertThat(result.checkRuns()).extracting(PrCheckRunState::name).containsExactly("build");
         fixture.verify();
+    }
+
+    @Test
+    void asksForCheckRunsAndStatusesSideBySide()
+    {
+        Fixture fixture = fixtureInAnyOrder();
+        CountDownLatch asked = new CountDownLatch(2);
+        fixture.apiServer.expect(requestTo("https://api.github.test/repos/owner/repo/commits/head/check-runs?per_page=100&page=1"))
+                .andRespond(onceBothAreAsked(asked, "{\"total_count\":0,\"check_runs\":[]}"));
+        fixture.apiServer.expect(requestTo("https://api.github.test/repos/owner/repo/commits/head/status"))
+                .andRespond(onceBothAreAsked(asked, "{\"statuses\":[]}"));
+
+        assertThat(fixture.client.refreshPrCheckRuns("pat", "owner", "repo", "head", ImmutableList.of(), Optional.empty(), Optional.empty()).checkRuns()).isEmpty();
+        fixture.verify();
+    }
+
+    private static ResponseCreator onceBothAreAsked(CountDownLatch asked, String body)
+    {
+        return request -> {
+            asked.countDown();
+            try {
+                checkState(asked.await(5, TimeUnit.SECONDS), "One was asked for only after the other had answered");
+            }
+            catch (InterruptedException interrupted) {
+                throw new IllegalStateException(interrupted);
+            }
+            return withSuccess(body, MediaType.APPLICATION_JSON).createResponse(request);
+        };
     }
 
     private static List<PrCheckRunState> storedCheckRuns(int count)
@@ -1247,8 +1279,19 @@ class TestGitHubActionsClient
 
     private static Fixture fixture(String token, boolean failBlobWrite)
     {
+        return fixture(token, failBlobWrite, false);
+    }
+
+    /** A pull request's check runs and statuses are asked for side by side, so either can arrive first. */
+    private static Fixture fixtureInAnyOrder()
+    {
+        return fixture(PAT, false, true);
+    }
+
+    private static Fixture fixture(String token, boolean failBlobWrite, boolean anyOrder)
+    {
         RestClient.Builder apiBuilder = RestClient.builder().baseUrl("https://api.github.test");
-        MockRestServiceServer apiServer = MockRestServiceServer.bindTo(apiBuilder).build();
+        MockRestServiceServer apiServer = MockRestServiceServer.bindTo(apiBuilder).ignoreExpectOrder(anyOrder).build();
         RestClient.Builder logBuilder = RestClient.builder();
         MockRestServiceServer logServer = MockRestServiceServer.bindTo(logBuilder).build();
         AtomicReference<byte[]> stored = new AtomicReference<>();

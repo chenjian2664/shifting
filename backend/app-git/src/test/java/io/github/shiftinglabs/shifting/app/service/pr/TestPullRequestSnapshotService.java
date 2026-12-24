@@ -105,6 +105,11 @@ class TestPullRequestSnapshotService
         when(details.findCredentialScope(1L)).thenReturn(Optional.of(route.scope()));
     }
 
+    private StoredPrDetail refreshChecks(PullRequestSnapshotService service)
+    {
+        return service.saveChecks(route, 1L, service.askForChecks(route, 1L, details.find(1L).orElseThrow()));
+    }
+
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = " ")
@@ -112,7 +117,7 @@ class TestPullRequestSnapshotService
     {
         when(details.find(1L)).thenReturn(Optional.of(new StoredPrDetail(raw(head), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), false)));
 
-        assertThatThrownBy(() -> snapshots.refreshChecks(route, 1L))
+        assertThatThrownBy(() -> refreshChecks(snapshots))
                 .isInstanceOfSatisfying(ResponseStatusException.class, failure -> assertThat(failure.getStatusCode().value()).isEqualTo(502));
 
         verify(details, never()).saveStatus(anyLong(), any());
@@ -136,7 +141,7 @@ class TestPullRequestSnapshotService
                 previouslyUnavailable ? Optional.empty() : Optional.of("old-checks"), previouslyUnavailable ? Optional.empty() : Optional.of("old-statuses")))
                 .thenReturn(new PullRequestContentReader.Checks(ImmutableList.of(current), Optional.of("new-checks"), Optional.of("new-statuses"), complete));
 
-        StoredPrDetail result = service.refreshChecks(route, 1L);
+        StoredPrDetail result = refreshChecks(service);
 
         assertThat(result.raw()).isEqualTo(existing.raw());
         assertThat(result.checkRuns()).containsExactly(current);
@@ -393,7 +398,7 @@ class TestPullRequestSnapshotService
         Runnable refresh = switch (source) {
             case "checks" -> {
                 when(actions.refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq(HEAD), any(), any(), any())).thenThrow(failure);
-                yield () -> snapshots.refreshChecks(route, 1L);
+                yield () -> refreshChecks(snapshots);
             }
             case "files", "commits" -> {
                 if (source.equals("files")) {

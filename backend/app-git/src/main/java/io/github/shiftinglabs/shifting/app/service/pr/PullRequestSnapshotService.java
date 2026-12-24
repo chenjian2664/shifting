@@ -43,12 +43,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.joined;
 import static java.util.Objects.requireNonNull;
+import static java.util.concurrent.CompletableFuture.failedFuture;
+import static java.util.concurrent.CompletableFuture.supplyAsync;
 
 /** Owns persisted pull-request detail and diff snapshots. */
 @Service
@@ -213,25 +217,32 @@ public class PullRequestSnapshotService
         return fetched.reviewsComplete() && fetched.timelineComplete() ? fetched : details.find(prId).orElse(fetched);
     }
 
-    StoredPrDetail refreshChecks(PullRequestRead route, long prId)
+    /** Asks for the checks of the stored head on a thread of their own, so the discussion can be read meanwhile; {@link #saveChecks} takes the answer. */
+    CompletableFuture<PullRequestContentReader.Checks> askForChecks(PullRequestRead route, long prId, StoredPrDetail existing)
     {
         prepareScope(prId, route.scope());
-        StoredPrDetail existing = details.find(prId).orElseThrow(() -> missing("Pull request detail"));
-        PrRawDetail raw = existing.raw();
-        if (raw.headSha() == null || raw.headSha().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Hosting provider returned no head commit for checks");
+        String headSha = existing.raw().headSha();
+        if (headSha == null || headSha.isBlank()) {
+            return failedFuture(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Hosting provider returned no head commit for checks"));
         }
-        PullRequestContentReader.Checks checks = readRemote(prId, () -> integrations.of(route.target()).contents().checks(
-                route.target(), route.number(), raw.headSha(), existing.checkRuns(),
-                existing.checkRunsComplete() ? details.findCheckRunsEtag(prId) : Optional.empty(),
-                existing.checkRunsComplete() ? details.findCommitStatusesEtag(prId) : Optional.empty()));
+        Optional<String> checksEtag = existing.checkRunsComplete() ? details.findCheckRunsEtag(prId) : Optional.empty();
+        Optional<String> statusesEtag = existing.checkRunsComplete() ? details.findCommitStatusesEtag(prId) : Optional.empty();
+        PullRequestContentReader contents = integrations.of(route.target()).contents();
+        return supplyAsync(() -> contents.checks(route.target(), route.number(), headSha, existing.checkRuns(), checksEtag, statusesEtag), Thread::startVirtualThread);
+    }
+
+    /** Waits for the checks and stores them beside whatever was saved while they were asked for. */
+    StoredPrDetail saveChecks(PullRequestRead route, long prId, CompletableFuture<PullRequestContentReader.Checks> asked)
+    {
+        PullRequestContentReader.Checks checks = readRemote(prId, () -> joined(asked));
+        StoredPrDetail existing = details.find(prId).orElseThrow(() -> missing("Pull request detail"));
         List<String> unavailable = new ArrayList<>(existing.unavailableSections());
         unavailable.removeIf(StoredPrDetail.CHECKS::equals);
         if (!checks.complete()) {
             unavailable.add(StoredPrDetail.CHECKS);
         }
         StoredPrDetail stored = new StoredPrDetail(
-                raw,
+                existing.raw(),
                 existing.reviews(),
                 existing.timeline(),
                 checks.checkRuns(),

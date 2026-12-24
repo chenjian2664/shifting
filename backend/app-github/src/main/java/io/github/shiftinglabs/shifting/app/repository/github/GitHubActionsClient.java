@@ -73,6 +73,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -91,7 +92,9 @@ import static io.github.shiftinglabs.shifting.app.utils.PullRequestRefUtil.parse
 import static io.github.shiftinglabs.shifting.core.ci.CiRerunResult.Outcome.ACCEPTED;
 import static io.github.shiftinglabs.shifting.core.ci.CiRerunResult.Outcome.OBSOLETE;
 import static io.github.shiftinglabs.shifting.core.ci.CiRerunResult.Outcome.REJECTED;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.joined;
 import static java.util.Objects.requireNonNull;
+import static java.util.concurrent.CompletableFuture.supplyAsync;
 
 /** GitHub Actions runs and logs, and the pull request page's checks, read with each target's own token. */
 @Component
@@ -139,8 +142,11 @@ public class GitHubActionsClient
         // change past page one leaves page one byte-identical, and honouring the
         // ETag would report the stale result forever.
         Optional<String> safeCheckRunsEtag = fitsOnOnePage(existing) ? checkRunsEtag : Optional.empty();
+        // Neither needs the other's answer, and someone who opened the pull request waits for both.
+        CompletableFuture<ConditionalList<PrCheckRunState>> statuses = supplyAsync(() -> fetchCommitStatuses(pat, owner, repo, sha, commitStatusesEtag),
+                Thread::startVirtualThread);
         ConditionalList<PrCheckRunState> checkRuns = fetchCheckRuns(pat, owner, repo, sha, safeCheckRunsEtag);
-        ConditionalList<PrCheckRunState> commitStatuses = fetchCommitStatuses(pat, owner, repo, sha, commitStatusesEtag);
+        ConditionalList<PrCheckRunState> commitStatuses = joined(statuses);
         List<PrCheckRunState> result = new ArrayList<>();
         result.addAll(checkRuns.values().orElseGet(() -> checksFrom(existing, "check_run")));
         result.addAll(commitStatuses.values().orElseGet(() -> checksFrom(existing, "status")));

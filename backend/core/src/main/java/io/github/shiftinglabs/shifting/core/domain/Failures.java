@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.core.domain;
 
 import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 
 public final class Failures
@@ -63,6 +65,20 @@ public final class Failures
         }
         if (first != null) {
             throw first;
+        }
+    }
+
+    /** Waits for work on another thread and throws its failure as if it had run on this one. */
+    public static <T> T joined(CompletableFuture<T> work)
+    {
+        try {
+            return work.join();
+        }
+        catch (CompletionException failure) {
+            if (failure.getCause() instanceof RuntimeException cause) {
+                throw cause;
+            }
+            throw failure;
         }
     }
 
