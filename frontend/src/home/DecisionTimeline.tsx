@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, GitPullRequest, History } from 'lucide-react';
-import { Timeline as Rail, TimelineGroup, TimelineMore, TimelineQuote, type ContextWords } from '@shifting/ui/slate';
+import { Loading, Timeline as Rail, TimelineGroup, TimelineMore, TimelineQuote, type ContextWords } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { renderMarkdown } from '../agents/markdown';
 import { useHostingPresentation } from '../pulls/PullRequestWorkspace';
@@ -213,7 +213,7 @@ function Activity({ event, current, saved, stored, error, now, request, talking 
   const rows = withoutEchoes(joined(entries, events.filter(each => each !== own && !(Date.parse(each.at) > asked)))).filter(row => row.id !== started?.id);
   const active = new Set(now !== undefined ? [] : current.filter(row => !row.id.startsWith('talk:')).map(row => row.id));
   const notes = <>
-    {((saved === null && !error) || activity.loading) && <p role="status" className="home-fold__note">Loading history…</p>}
+    {((saved === null && !error) || activity.loading) && <Loading className="p-0">Loading history…</Loading>}
     {(error || activity.error) && <p role="status" className="home-fold__note">Some history couldn’t be loaded.</p>}
   </>;
   const item = (row: TimelineRow, last: boolean) => row.kind === 'own'
@@ -294,7 +294,7 @@ export function TimelineList() {
       {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
     </button>
     {open && <div className="decision-history__list">
-      {error ? <p role="status">Couldn’t load decision history.</p> : rows === null ? <p role="status">Loading history…</p>
+      {error ? <p role="status">Couldn’t load decision history.</p> : rows === null ? <Loading className="p-0">Loading history…</Loading>
         : rows.length === 0 ? <p>No open tasks or pull requests with decisions.</p> : rows.map(row => {
           const pull = pullTarget(row);
           return <Fold key={row.work} item={row.work} name="timeline" label={pull === null ? 'Task' : `${pull.repo}#${pull.number}`} hint={row.title}>

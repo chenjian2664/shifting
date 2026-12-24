@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CirclePause, ExternalLink, Plus } from 'lucide-react';
 import CopyLinkButton from '@shifting/ui/CopyLinkButton';
@@ -30,25 +30,26 @@ export default function JiraPage() {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [connections, setConnections] = useState<JiraConnection[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Why the accounts, or the way to sign in, could not be read; it counts only until both are. */
+  const [unread, setUnread] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [tokenForm, setTokenForm] = useState<JiraConnection | 'new' | null>(null);
   const live = useRef(true);
   const listRequest = useRef(0);
   const reloadConnections = useCallback(() => {
     const request = ++listRequest.current;
-    void host.bridge.listJiraConnections().then(value => { if (live.current && request === listRequest.current) setConnections(value); }).catch(cause => { if (live.current && request === listRequest.current) setError(message(cause)); });
+    return host.bridge.listJiraConnections().then(value => { if (live.current && request === listRequest.current) setConnections(value); }).catch(cause => { if (live.current && request === listRequest.current) setUnread(message(cause)); });
   }, [host.bridge]);
-  const load = useCallback(() => {
-    setError(null);
-    void host.bridge.getJiraConfig().then(value => { if (live.current) setConfigured(value.configured); }).catch(cause => { if (live.current) setError(message(cause)); });
-    reloadConnections();
-  }, [reloadConnections, host.bridge]);
-  useEffect(() => { live.current = true; load(); return () => { live.current = false; }; }, [load]);
+  const load = useCallback(() => Promise.all([
+    host.bridge.getJiraConfig().then(value => { if (live.current) setConfigured(value.configured); }).catch(cause => { if (live.current) setUnread(message(cause)); }),
+    reloadConnections(),
+  ]), [reloadConnections, host.bridge]);
+  useEffect(() => { live.current = true; void load(); return () => { live.current = false; }; }, [load]);
   const changed = useCallback((connection: JiraConnection, add = false) => {
     if (!live.current) return;
     setConnections(values => values?.some(value => value.id === connection.id) ? values.map(value => value.id === connection.id ? connection : value) : add ? [...(values ?? []), connection] : values);
     notifyJiraChanged();
-    if (connection.state !== 'pending') reloadConnections();
+    if (connection.state !== 'pending') void reloadConnections();
   }, [reloadConnections]);
   const signIn = async (id?: string) => {
     listRequest.current += 1; setBusy(id ?? 'add'); setError(null);
@@ -63,7 +64,7 @@ export default function JiraPage() {
   };
   const remove = async (id: string) => {
     listRequest.current += 1; setBusy(id); setError(null);
-    try { await host.bridge.disconnectJira(id); if (live.current) { setConnections(values => values?.filter(value => value.id !== id) ?? []); reloadConnections(); notifyJiraChanged(); } }
+    try { await host.bridge.disconnectJira(id); if (live.current) { setConnections(values => values?.filter(value => value.id !== id) ?? []); void reloadConnections(); notifyJiraChanged(); } }
     catch (cause) { if (live.current) setError(message(cause)); }
     finally { if (live.current) setBusy(null); }
   };
@@ -78,10 +79,11 @@ export default function JiraPage() {
   return <div className="setw-page jira-settings">
     <h1><JiraIcon size={26} />Jira</h1>
     <p className="jira-settings__intro">Connect your Atlassian accounts to see sprint tickets, update fields, and start development in Shifting.</p>
-    {error && <div className="setw-error" role="alert">{error}<button type="button" className="sh-button setw-btn" onClick={load}>Retry</button></div>}
+    {error && <div className="setw-error" role="alert">{error}</div>}
     <div className="setw-section jira-settings__toolbar"><span className="setw-section-title">Accounts</span>{configured && <Button variant="outline" type="button" className="setw-btn" disabled={busy !== null || tokenForm !== null} onClick={() => { void signIn(); }}>{busy === 'add' ? 'Opening sign-in…' : 'Sign in with browser'}</Button>}<Button type="button" className="setw-btn-primary" disabled={busy !== null || tokenForm !== null} onClick={() => { setError(null); setTokenForm('new'); }}><Plus size={14} />Add account</Button></div>
     {tokenForm !== null && <JiraTokenForm key={tokenForm === 'new' ? 'new' : tokenForm.id} connection={tokenForm === 'new' ? null : tokenForm} busy={busy !== null} onSave={saveToken} onCancel={() => setTokenForm(null)} />}
-    {connections === null ? error === null && <div className="setw-row-empty">Loading accounts…</div> : connections.length === 0 ? tokenForm === null && <SettingsCard><div className="setw-row-empty">No Jira accounts connected. Add your Jira site and personal API token to get started.</div></SettingsCard>
+    {connections === null || configured === null ? <SettingsCard>{unread === null ? <Loading>Loading accounts…</Loading>
+      : <Failure line title="Couldn’t load your Jira accounts" why={unread} onRetry={load} />}</SettingsCard> : connections.length === 0 ? tokenForm === null && <SettingsCard><div className="setw-row-empty">No Jira accounts connected. Add your Jira site and personal API token to get started.</div></SettingsCard>
       : connections.map(connection => <JiraAccountCard key={connection.id} connection={connection} sites={connections.length > 1} busy={busy !== null || tokenForm !== null} onChanged={changed} onReconnect={() => { if (connection.authType === 'api_token') { setError(null); setTokenForm(connection); } else void signIn(connection.id); }} onRemove={() => { void remove(connection.id); }} />)}
     {connections !== null && <host.Sites sites={connections.flatMap(connection => connection.sites)} />}
     <p className="setw-footnote">Removing an account keeps its development task history.</p>

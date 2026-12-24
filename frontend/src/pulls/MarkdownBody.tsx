@@ -16,7 +16,7 @@ import { shortSha } from '@shifting/ui/displayText';
 import { coloredCode } from './highlight';
 import { ArrowUpRight, CircleDot, GitPullRequest, Info, Lightbulb, MessageSquareWarning, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useState, type ChangeEvent, type MouseEvent, type ReactNode } from 'react';
-import { Mention } from '@shifting/ui/slate';
+import { Loading, Mention } from '@shifting/ui/slate';
 import { FromChat } from '../chat/FromChat';
 import { once } from '../dataCache';
 import {
@@ -791,7 +791,7 @@ export function CodeReferenceCard({ reference, snippet }: {
         <span>{lineLabel} in <a href={reference.href} onClick={open}>{shortSha(reference.commit)}</a></span>
       </div>
       {snippet === undefined
-        ? <div className="md-code-reference__status" role="status">Loading code…</div>
+        ? <Loading className="md-code-reference__status">Loading code…</Loading>
         : <div className="md-code-reference__source">
             {lines.map(line => (
               <pre key={line.number}>
@@ -920,7 +920,7 @@ export function ReferencePreviewCard({ id, hover, reference, preview, actions }:
       hover={hover}
       item={referenceCardItem(reference, preview)}
       body={preview === undefined
-        ? <span className="ref-card__muted">Loading details…</span>
+        ? <Loading className="p-0">Loading details…</Loading>
         : preview === null
           ? <span className="ref-card__muted">Details are unavailable.</span>
           : <MarkdownBody

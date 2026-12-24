@@ -26,4 +26,4 @@
 .slate-state.is-line .slate-state__do { margin: 0 0 0 auto; }
 
 /* Silent for a moment, so a quick answer never blinks through it. */
-.slate-loading { margin: 0; padding: var(--space-3); color: var(--muted-foreground); font-size: var(--ui-font-size); line-height: 20px; animation: appear var(--fade-in) 150ms both; }
+.slate-loading { display: block; padding: var(--space-3); color: var(--muted-foreground); animation: appear var(--fade-in) 150ms both; }

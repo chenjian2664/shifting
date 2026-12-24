@@ -123,7 +123,7 @@
 .setw-card > :is(.slate-state, .slate-loading) + :is(.setw-row, .setw-card-foot),
 .setw-card > :is(.setw-row, .slate-state, .slate-loading) + :is(.slate-state, .slate-loading) { border-top: 1px solid var(--border); }
 /* Settings that are not read yet stand in for their rows. */
-.setw-card > :is(.slate-state.is-line, .slate-loading) { padding-inline: var(--space-4); }
+:is(.setw-card, .mcp-card) > :is(.slate-state.is-line, .slate-loading) { padding-inline: var(--space-4); }
 
 .setw-row-main { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .setw-row:has(> .setw-row-controls) { flex-wrap: wrap; }

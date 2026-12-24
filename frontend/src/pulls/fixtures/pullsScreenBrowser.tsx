@@ -1314,7 +1314,7 @@ export async function runListLoadingRace(trigger: 'sync' | 'attention'): Promise
     if (mountedKey !== key) flushSync(() => host.querySelector<HTMLButtonElement>('[aria-label="Toggle pull request details"]')?.click());
     mountedKey = key;
   };
-  const loading = () => host.querySelector('.pulls-list__rows > .hp-loading:not(.pulls-list__loading)') !== null;
+  const loading = () => host.querySelector('.pulls-list__rows > .slate-loading') !== null;
   const titles = () => [...host.querySelectorAll('.pull-row__title')].map(node => node.textContent).join('|');
   const update = () => {
     if (trigger === 'sync') synced();

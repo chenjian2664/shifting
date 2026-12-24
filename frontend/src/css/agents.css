@@ -107,8 +107,7 @@
   background: var(--destructive-subtle);
 }
 
-.agt-empty,
-.agt-loading {
+.agt-empty {
   padding: var(--space-3-5) var(--space-3);
   font-size: var(--font-size-sm);
   color: var(--muted-foreground);

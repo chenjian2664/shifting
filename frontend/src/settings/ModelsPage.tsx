@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { ProviderIcon } from '../agents/ProviderIcon';
@@ -251,9 +251,7 @@ export default function ModelsPage({ settings, checking, error, onCheck, onSignI
 
       <ProvidersHeading checkedAt={settings.checkedAt} checking={checking} onCheck={onCheck} />
       <SettingsCard footer={<AddAction label="Add API key" onClick={() => setAddingKey(true)} />}>
-        {globalSettings.providers.length === 0 && (
-          <SettingsRow title={checking ? 'Checking providers…' : 'Providers have not been checked yet'} />
-        )}
+        {globalSettings.providers.length === 0 && (checking ? <Loading>Checking providers…</Loading> : <SettingsRow title="Providers have not been checked yet" />)}
         {globalSettings.providers.filter(provider => !isDeepSeekKeyLane(provider.id) && !isClaudeAccount(provider.id) && !isCodexAccount(provider.id)
           && !isAntigravityAccount(provider.id)).map(provider => (
           <ProviderRow key={provider.id} provider={provider} checking={checking} onSignIn={onSignIn} onCheck={onCheck} />

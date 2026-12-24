@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Plug } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
@@ -75,7 +75,7 @@ function PickerCard({ workspaceId, laneId, selected, onChange, disabled }: {
       {lane && <><AgentMark lane={lane} size={14} /><span className="agt-mcp-account">{laneName(lane).name}</span></>}</div>
     {shownError && <div role="alert" className="agt-mcp-note">{shownError}</div>}
     {lane?.unavailable && <div className="agt-mcp-note">{lane.unavailable}</div>}
-    {servers === null && !error && <div role="status" className="agt-mcp-note">Loading servers…</div>}
+    {servers === null && !error && <Loading className="px-2 py-1.5 text-xs">Loading servers…</Loading>}
     {servers?.length === 0 && <div className="agt-mcp-note">No servers available for this repository.</div>}
     {servers?.map(server => {
       const row = lane === null ? null : laneRow(server, lane, lanes.isChecking(server.id, laneId));

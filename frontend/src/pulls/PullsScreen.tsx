@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { PullRequestWorkspaceProvider, readPullRequestViewer, useHostingPresentation, usePullRequestBridge } from './PullRequestWorkspace';
 import { shortSha } from '@shifting/ui/displayText';
 import type { LucideIcon } from 'lucide-react';
@@ -1148,12 +1148,12 @@ function PullsContent({
         </header>
         <PullListSearch inputRef={searchInput} compact={compact} clears={searchClears} onQuery={setQuery} />
         <div className="pulls-list__rows" id={rowsId} role="tabpanel" aria-labelledby={`${rowsId}-${tab}`}>
-          {loading && <div className="hp-loading">Loading…</div>}
+          {loading && <Loading>Loading…</Loading>}
           {!loading && syncError && (
             <ErrorDetails className="pulls-sync-error" message={`Could not sync pull requests${repositoryScope ? ` for ${repositoryScope.repository}` : ''}. ${syncError}`} />
           )}
           {monitorError && <div className="pulls-sync-error" role="alert">{monitorError}</div>}
-          {!loading && currentNumberLookup?.loading && <div className="hp-loading" role="status">Looking up #{exactNumber}…</div>}
+          {!loading && currentNumberLookup?.loading && <Loading>Looking up #{exactNumber}…</Loading>}
           {!loading && currentNumberLookup?.error && (
             <ErrorDetails className="pulls-sync-error" message={`Could not load #${exactNumber} from ${scopedRepository}. ${currentNumberLookup.error}`} />
           )}
@@ -1203,10 +1203,9 @@ function PullsContent({
             setPaneOpen(true);
           }}
           focusFindingId={null} onNavigateToChanges={navigateToChanges} />
-          : <div className="agr-workspace-status" role={reviewError === null ? 'status' : 'alert'}>
-            {reviewError === null && <Spinner />}
-            <span>{reviewError ?? 'Loading review conversation…'}</span>
-            {reviewError !== null && <Button variant="outline" size="sm" type="button" className="agt-action" onClick={retryReviewContext}>Retry</Button>}
+          : reviewError === null ? <Loading className="px-4">Loading review conversation…</Loading> : <div className="agr-workspace-status" role="alert">
+            <span>{reviewError}</span>
+            <Button variant="outline" size="sm" type="button" className="agt-action" onClick={retryReviewContext}>Retry</Button>
           </div>}
       </section>}
 
@@ -1256,7 +1255,7 @@ function PullsContent({
             !displayedDetailError && <div className="pull-detail__loading">Select a pull request.</div>
           ) : (detailTab === 'review' || detailTab === 'code') && (reviewLoading || reviewError !== null) ? (
             <div className="pull-detail__body pull-detail__review">
-              {reviewLoading ? <div className="hp-loading" role="status">Loading agent review…</div> : (
+              {reviewLoading ? <Loading>Loading agent review…</Loading> : (
                 <div className="agr-empty">
                   <div className="agr-error" role="alert">Could not load agent review. {reviewError}</div>
                   <Button variant="outline" size="sm" type="button" className="agr-action" onClick={retryReviewContext}>Retry</Button>
@@ -1266,7 +1265,7 @@ function PullsContent({
           ) : detailTab === 'code' && codeTaskLoading ? (
             // Waiting keeps Tears of time from opening the review and then switching to the task's worktree.
             <div className="pull-detail__body pull-detail__review">
-              <div className="hp-loading" role="status">Loading working copy…</div>
+              <Loading>Loading working copy…</Loading>
             </div>
           ) : (
             <>
@@ -1964,7 +1963,7 @@ function DetailBody({
 }) {
   if (tab === 'files') {
     if (diffs === null) return <div className="pull-detail__body">
-      <div className="hp-loading">Loading files…</div>
+      <Loading>Loading files…</Loading>
       <PendingReviewCards items={reviewDraft?.items ?? []} repository={detail.repo} viewer={viewer} onChange={onPendingCommentsChange} />
     </div>;
     return <div className="pull-detail__body pull-detail__changes"><PullChanges

@@ -16,7 +16,7 @@ import {
   Braces, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CirclePause, Clock, Code, Cpu, Eye, Folder, FolderOpen, Globe, HardDrive, Radio,
   MemoryStick, Server, Square, SquareTerminal, Trash2, TriangleAlert, AppWindow, Bot, Terminal,
 } from 'lucide-react';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import { ConfirmDialog } from '../ConfirmDialog';
 import type { OldWorkspaceFolderDto } from '../types';
 import type { ResourceDiskDto, ResourcePeriod, ResourceTaskDto, ResourceTasksDto } from './contracts';
@@ -255,7 +255,7 @@ function ShiftingTab() {
                 );
               })}
             </div>
-            {tasks === null && <div className="rs-empty">Reading tasks…</div>}
+            {tasks === null && <Loading className="px-4 py-2">Reading tasks…</Loading>}
             {groups.map(group => {
               const shown = !folded.has(group.id);
               return (

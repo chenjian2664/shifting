@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useCallback, useEffect, useState } from 'react';
 import ErrorDetails from '../ErrorDetails';
 import { providerName } from '../pulls/PullRequestWorkspace';
@@ -79,7 +79,7 @@ export function GitLabConnectionForm({ server, onConnecting, onConnected }: {
       onChange={event => setUrl(event.target.value)} placeholder="https://gitlab.example.com" /></label>
     <section className="hosting-cli-setup" aria-label="GitLab sign-in setup">
       <h2>Browser sign-in</h2>
-      {checking && <p role="status">Checking…</p>}
+      {checking && <Loading className="p-0">Checking…</Loading>}
       {cliStatus !== null && (cliStatus.ready || cliStatus.homebrewAvailable) &&
         <Button type="button" className="setw-btn-primary" disabled={busy !== null || checking} onClick={() => { void connect(true); }}>
           {busy === 'install' ? 'Installing GitLab CLI…' : busy === 'cli' ? 'Waiting for GitLab…' : cliStatus.ready ? 'Sign in with GitLab' : 'Install and sign in'}
@@ -175,16 +175,12 @@ export default function GitLabAccounts({ selected, server, onSelect, autoSelectF
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   // Without a server this is GitLab onboarding, which picks the server in its form.
   const provider = server?.provider ?? 'GITLAB';
   const name = providerName({ provider });
-  useEffect(() => {
-    let active = true;
-    void window.bridge.listHostingAccounts().then(rows => { if (active) setAccounts(rows); })
-      .catch(failure => { if (active) setError(errorMessage(failure)); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, []);
+  const read = useCallback(() => window.bridge.listHostingAccounts().then(rows => { setAccounts(rows); setLoading(false); }, failure => setUnread(errorMessage(failure))), []);
+  useEffect(() => { void read(); }, [read]);
   useEffect(() => {
     if (!autoSelectFirst || selected !== undefined) return;
     const first = accounts.find(account => account.connected && account.instance.provider === provider && (server === undefined
@@ -203,7 +199,7 @@ export default function GitLabAccounts({ selected, server, onSelect, autoSelectF
     setAccounts(rows => [...rows.filter(row => row.account.id !== account.account.id), account]); setAdding(false); void choose(account);
   };
   return <div className="hosting-accounts">
-    {loading ? <p role="status">Loading {name} accounts…</p> : <>
+    {loading ? unread === null ? <Loading className="px-0">Loading {name} accounts…</Loading> : <Failure line className="px-0" title={`Couldn’t load ${name} accounts`} why={unread} onRetry={read} /> : <>
       {choices.length > 0 && <SaveState>{({ mark, failure }) => <>
         <label>{name} account<AccountSelect name={name} selected={selected} choices={choices} disabled={disabled} onSelect={onSelect} />{mark}</label>
         {failure}

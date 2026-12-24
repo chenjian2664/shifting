@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, ArrowLeft, ArrowRight, Check, MessageCircle, MessageCircleReply, Monitor, Moon, SquarePlay, Sun } from 'lucide-react';
 import HostingOnboarding from '../hosting/HostingOnboarding';
@@ -165,7 +165,7 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
   </>}>
     <header><h1 ref={heading} tabIndex={-1}>{current.title}</h1>{current.description && <p>{current.description}</p>}</header>
     {error !== null && <div className="setup-error" role="alert">{error}{!loaded && <button className="sh-button" type="button" onClick={() => { void load(); }}>Try again</button>}</div>}
-    {!loaded && error === null && <p className="setup-loading" role="status">Loading your preferences…</p>}
+    {!loaded && error === null && <Loading className="mx-auto max-w-[850px] px-0 py-6">Loading your preferences…</Loading>}
     {loaded && <div className="setup-body">
       {step === 'APPEARANCE' && <>
         <div className="setup-themes" role="group" aria-label="Appearance">

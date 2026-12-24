@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { shortSha } from '@shifting/ui/displayText';
 import { useCallback, useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
@@ -139,7 +139,7 @@ export function TaskReviewColumn({ task, options, viewer, brief, pending, state:
       <div className="sm-start__txt">
         <div className="sm-start__name"><span>Review</span>
           <span className="sm-muted sm-small" title="Includes committed, staged, unstaged, and new files in this working copy.">
-            {loading ? 'Loading reviewer…' : unavailable ?? (source === null ? 'Development changes' : `${source.baseLabel} → ${shortSha(source.headSha)}`)}</span>
+            {loading ? <Loading className="inline p-0">Loading reviewer…</Loading> : unavailable ?? (source === null ? 'Development changes' : `${source.baseLabel} → ${shortSha(source.headSha)}`)}</span>
         </div>
         {error !== null && <div className="sm-error" role="alert">{error} <button type="button" className="sm-tl" onClick={state.retry}>Retry</button></div>}
       </div>

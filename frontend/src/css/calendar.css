@@ -61,7 +61,6 @@
 /* Something the user asked for failed: said where they look, in the colour that says so. */
 .cal-note[role="alert"] { color: var(--cal-red); }
 .cal-load-error { display: flex; align-items: center; gap: var(--space-3); overflow-wrap: anywhere; }
-.cal-loading { margin: auto; color: var(--cal-text2); }
 
 
 /* A pick's card */

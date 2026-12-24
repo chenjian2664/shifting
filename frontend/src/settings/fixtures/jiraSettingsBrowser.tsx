@@ -243,6 +243,21 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const pane = document.querySelector('.setw-page'); assert(pane instanceof HTMLElement && pane.scrollWidth <= pane.clientWidth, 'Quiet hours fit a narrow settings pane');
       button('Jira').click(); await settled(); assert(document.body.textContent?.includes('every 10 minutes'), 'Jira keeps its separate ten-minute refresh cadence');
     },
+    async 'says once why the accounts could not be read, and nothing of it when they were'() {
+      await mountPreview([connected]); button('General').click(); await settled();
+      const { getJiraConfig, listJiraConnections } = window.bridge;
+      const fails = async () => { throw new Error('The backend is not there'); };
+      for (const broken of [{ getJiraConfig: fails, listJiraConnections: fails }, { getJiraConfig: fails }]) {
+        Object.assign(window.bridge, broken);
+        button('Jira').click(); await settled();
+        const told = [...document.querySelectorAll('[role="alert"]')].map(each => each.textContent).join(' | ');
+        assert(told === 'Couldn’t load your Jira accountsThe backend is not thereTry again', `One line says what, why and offers another try: ${told}`);
+        Object.assign(window.bridge, { getJiraConfig, listJiraConnections });
+        button('Try again').click(); await settled();
+        assert(row('work').textContent?.includes('alex@example.org') && document.querySelector('[role="alert"]') === null, 'Then the accounts are there and the reason is gone');
+        button('General').click(); await settled();
+      }
+    },
     async 'reports a quiet-hours save failure without changing the saved switch'() {
       await mountPreview([], false); button('General').click(); await settled();
       nextQuietSave = async () => { throw new Error('Unable to save quiet hours'); };

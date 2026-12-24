@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { useCallback, useEffect, useState } from 'react';
 import RepoAvatar from '../RepoAvatar';
 import ErrorDetails from '../ErrorDetails';
@@ -63,7 +64,7 @@ export default function GitLabWorkspaceSetup({ initialWorkspace, onAdded }: { in
       </div>
       {error !== null && <ErrorDetails message={error} className="modal__empty" />}
       <div className="modal__list">
-        {loading ? <div className="modal__loading" role="status">Searching…</div> : repositories.map(repository => {
+        {loading ? <Loading className="px-5 py-6 text-center">Searching…</Loading> : repositories.map(repository => {
           const slash = repository.fullPath.lastIndexOf('/');
           return <Clickable className="modal-repo-row" key={repository.id} label={`Watch ${repository.fullPath}`} onOpen={() => { void watch(repository); }}>
             <RepoAvatar owner={repository.fullPath.slice(0, slash)} repo={repository.fullPath.slice(slash + 1)} size={28} radius={7} github={false} />

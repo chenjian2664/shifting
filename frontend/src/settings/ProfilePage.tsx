@@ -13,7 +13,7 @@
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Bot, ChevronRight, CircleUser, ExternalLink, Laptop, Smartphone } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { GoogleMark } from '@shifting/google/renderer';
 import type { GoogleStatus } from '@shifting/google/contracts';
 import { JiraIcon } from '@shifting/jira/renderer';
@@ -165,7 +165,7 @@ export function ProfileView({ profile, reads, now }: { profile: UserProfileDto |
       <section aria-label="Signed in as you">
         <div className="setw-section"><span className="setw-section-title">Signed in as you</span></div>
         <div className="setw-card">
-          {reads === null ? <div className="setw-row-empty">Reading your sign-ins…</div>
+          {reads === null ? <Loading>Reading your sign-ins…</Loading>
             : rows.length === 0 ? <div className="setw-row-empty">Nothing is signed in yet. Integrations below add GitHub, Google, Slack and Jira.</div>
             : rows.map(row => link(row.key, row.section, row.icon, row.name,
               row.problem === null ? row.accounts : <span className="profile-warn">{row.problem}</span>, row.problem !== null))}

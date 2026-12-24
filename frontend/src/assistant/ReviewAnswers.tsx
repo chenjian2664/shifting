@@ -11,10 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUp, ArrowUpRight, ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, EyeOff, Files, GitBranch, GitCommitHorizontal,
   GitPullRequest, Lock, MessageSquareReply, Pencil, RefreshCw, Send, TriangleAlert, Upload, Wrench, X, type LucideIcon } from 'lucide-react';
-import { Button, Choice, ChoiceGroup, CodeRef, DiffStat, Spinner, TimelineQuote } from '@shifting/ui/slate';
+import { Button, Choice, ChoiceGroup, CodeRef, DiffStat, Failure, Loading, Spinner, TimelineQuote } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
 import { plainLine, renderMarkdown } from '../agents/markdown';
@@ -257,20 +257,19 @@ type Words = { replies: Record<string, string>; picked: Record<number, number> }
 const NO_WORDS: Words = { replies: {}, picked: {} };
 
 /** What was prepared as it stands now, read again while the card is on screen, since a newer comment can join it. */
-function useAnswers({ id, taskId, workspaceId }: AppNotice): { view: ReviewAnswersDto | null | undefined; error: string | null } {
-  const [read, setRead] = useState<{ view: ReviewAnswersDto | null | undefined; error: string | null }>({ view: undefined, error: null });
-  useEffect(() => {
-    let live = true;
-    const stop = pollVisible(async () => {
-      try {
-        const view = await window.bridge.readReviewAnswers(taskId, workspaceId);
-        if (live) setRead({ view, error: null });
-      }
-      catch (failure) { if (live) setRead(current => ({ ...current, error: errorMessage(failure) })); }
-    }, REREAD_MS);
-    return () => { live = false; stop(); };
+function useAnswers({ id, taskId, workspaceId }: AppNotice): { view: ReviewAnswersDto | null | undefined; error: string | null; read: () => Promise<void> } {
+  const [found, setFound] = useState<{ view: ReviewAnswersDto | null | undefined; error: string | null }>({ view: undefined, error: null });
+  const latest = useRef(id);
+  latest.current = id;
+  const read = useCallback(async () => {
+    try {
+      const view = await window.bridge.readReviewAnswers(taskId, workspaceId);
+      if (latest.current === id) setFound({ view, error: null });
+    }
+    catch (failure) { if (latest.current === id) setFound(current => ({ ...current, error: errorMessage(failure) })); }
   }, [id, taskId, workspaceId]);
-  return read;
+  useEffect(() => pollVisible(read, REREAD_MS), [read]);
+  return { ...found, read };
 }
 
 /** What waits on the user: what it is about, the question, what stands behind it, and the buttons that answer it for the card's row of actions. */
@@ -285,7 +284,7 @@ export type AskedAnswers = {
  */
 export function useReviewAnswers(notice: AppNotice, { onOpen, onClear }: { onOpen: () => void; onClear: () => void }): AskedAnswers {
   const { taskId, workspaceId } = notice;
-  const { view, error } = useAnswers(notice);
+  const { view, error, read } = useAnswers(notice);
   const scope = useHoldScope();
   const { busy, error: failure, run: atOnce } = useAsyncAction();
   // By task, so the user's words outlive a newer answer that joins the card.
@@ -299,7 +298,8 @@ export function useReviewAnswers(notice: AppNotice, { onOpen, onClear }: { onOpe
   // Settled elsewhere, or back with the agent; the notice goes with the next read.
   if (view == null || view.state === 'WORKING' || view.state === 'STOPPED') {
     return { icon: MessageSquareReply, question: view === undefined ? notice.message : 'This no longer waits for you.', since: notice.occurredAt, said: 'Prepared by an agent on this Mac', people: [], threads: new Set(),
-      body: error !== null ? <p className="assistant-card__fail" role="alert">{error}</p> : view === undefined && <p className="assistant-dim">Loading…</p>, actions: { start: open } };
+      body: view === undefined && (error === null ? <Loading className="p-0 text-xs">Loading…</Loading>
+        : <Failure line className="px-0" title="Couldn’t load what the agent prepared" why={error} onRetry={read} />), actions: { start: open } };
   }
   const off = busy || scope?.acting !== undefined;
   const ready = view.answers.filter(answer => answer.ready);

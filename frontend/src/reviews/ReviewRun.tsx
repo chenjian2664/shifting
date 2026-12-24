@@ -14,7 +14,7 @@
 import { Fragment, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, CircleMinus, Eye, EyeOff, House } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useRunningTasks } from '../agents/RunningTasks';
 import { waitingCards } from '../assistant/model';
 import { useDigests } from '../assistant/useDigests';
@@ -154,7 +154,7 @@ export default function ReviewRun({ notices, prepares, column, onOpen }: {
   return <>
     {column !== null && createPortal(<ReviewList entries={entries} unasked={unasked} shown={key} result={result} viewer={viewer} now={now}
       open={unaskedOpen ?? (review !== undefined && at < 0)} onFold={setUnaskedOpen} onOpen={each => go(reviewRoute(each))} onStop={() => go('#/home')} />, column)}
-    {!loaded || key === null && route !== REVIEWS_DONE ? <div className="hp-loading" role="status">Loading reviews…</div>
+    {!loaded || key === null && route !== REVIEWS_DONE ? <Loading>Loading reviews…</Loading>
       : target !== null ? <PullRunContext.Provider value={run}><ZoomAsPage.Provider value>
         <Fragment key={key}>{pageView?.({ kind: 'pull', ...target, workspaceId: shown.current?.workspaceId, accountId: shown.current?.accountId }, stay)}</Fragment>
       </ZoomAsPage.Provider></PullRunContext.Provider>

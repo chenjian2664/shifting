@@ -432,7 +432,7 @@ async function passwordImport() {
   try {
     await until(() => document.body.textContent?.includes('From Chrome, Edge, Brave, Arc, Vivaldi or Safari, or a CSV file') === true, 'The row names where passwords come from');
     button('Import from…').click();
-    await until(() => document.querySelector('.pwimp-group[role="status"]')?.textContent === 'Looking for browsers on this Mac…' && listing.release !== null,
+    await until(() => document.querySelector('.slate-loading')?.textContent === 'Looking for browsers on this Mac…' && listing.release !== null,
       'While it looks, the dialog says so');
     listing.held = false;
     listing.release?.();

@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LabelChip, nearestLabelColor } from '@shifting/ui/slate';
+import { LabelChip, Loading, nearestLabelColor } from '@shifting/ui/slate';
 import { Check, MessageSquare, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMenu } from '@shifting/ui/useMenu';
@@ -402,7 +402,7 @@ export function MetadataPicker({
             {option.bot && <span className="pr-bot">Bot</span>}
           </button>
         ))}
-        {loading && options.length === 0 && <div className="slate-menu__about">{loadingText}</div>}
+        {loading && options.length === 0 && <p className="slate-menu__about"><Loading className="p-0">{loadingText}</Loading></p>}
         {!loading && options.length === 0 && <div className="slate-menu__about">{emptyText}</div>}
       </div>
       {footer}

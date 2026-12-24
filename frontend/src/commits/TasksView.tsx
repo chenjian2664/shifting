@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { ChevronRight, Plus } from 'lucide-react';
 import { useAgentAvailability } from '../agents/availability';
 import { BackportChainList, useBackportChains } from '../agents/BackportChains';
@@ -131,7 +131,7 @@ export default function TasksView({ workspaceId, onOpenTask, onNewCherryPick }: 
       )}
 
       <div className="cmt-task-list">
-        {loading && <div className="cmt-loading">Loading tasks…</div>}
+        {loading && <Loading className="p-6">Loading tasks…</Loading>}
         {!loading && rows.length === 0 && (
           <div className="cmt-loading">No cherry-pick tasks yet.</div>
         )}

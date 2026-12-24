@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import { BookOpen, Bot, Check, ChevronRight, FileText, GitPullRequest, Globe, Quote, Sprout, SquareTerminal, ThumbsDown, ThumbsUp, TriangleAlert, User, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -145,7 +145,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   if (page === null || checks === null || build === null) {
     return <div className="rcp"><div className="rcp-scroll"><div className="rcp-inner">
       <h1 className="rcp-page-title">Memory</h1>
-      {loadError === null ? <p className="rcp-loading" role="status">Loading memory…</p>
+      {loadError === null ? <Loading className="px-0">Loading memory…</Loading>
         : <div className="rcp-error" role="alert">Memory could not be loaded. {loadError}
           <button type="button" className="rcp-link" onClick={() => void load().catch(cause => setLoadError(errorMessage(cause)))}>Try again</button></div>}
     </div></div></div>;

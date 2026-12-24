@@ -363,6 +363,26 @@ async function holdsTheClickOnThePage(): Promise<void> {
   }
 }
 
+async function readsAgainWhatItCouldNot(): Promise<void> {
+  let failing = true;
+  stub(() => { if (failing) throw new Error('The backend is starting'); return view('task-unread'); });
+  const shown = await render(<NoticeCard notice={notice('task-unread')} onOpen={() => {}} onClear={() => {}} />);
+  try {
+    assert(shown.text().includes('Couldn’t load what the agent preparedThe backend is starting') && !shown.text().includes('no longer waits') && !shown.labels().includes('Push and reply'),
+      `It says what it could not read, and why: ${shown.text()}`);
+    failing = false;
+    button('Try again', shown.host).click();
+    await settle();
+    assert(shown.text().includes('Push 1 commit and reply to riley?') && !shown.text().includes('Couldn’t load'), `Read again, it asks: ${shown.text()}`);
+    // Coming back to the app reads it anew.
+    failing = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    assert(shown.text().includes('Push 1 commit and reply to riley?') && !shown.text().includes('The backend is starting'), `A later read that fails leaves what is there: ${shown.text()}`);
+  }
+  finally { shown.dispose(); }
+}
+
 const SCENARIOS: Parameters<typeof runScenarios>[0] = [
   ['a click sends the commit the card showed and each reply as the user left it', sendsWhatTheCardShows],
   ['a long comment is one line of words, and opens as its reviewer wrote it', readsAsTheReviewerWroteIt],
@@ -374,6 +394,7 @@ const SCENARIOS: Parameters<typeof runScenarios>[0] = [
   ['a failed test or a push by someone else leaves nothing to push', offersNoPushWhileNothingFits],
   ['while the agent answers a newer comment, nothing more is asked of it', asksNothingMoreOfABusyAgent],
   ['what was settled elsewhere says so', saysWhenTheyNoLongerWait],
+  ['what could not be read says why, and is read again when asked', readsAgainWhatItCouldNot],
   ['a small card leads with the question', leadsWithTheQuestionInASmallCard],
   ['on the pull request’s page a click waits with Undo and then says what it sent', holdsTheClickOnThePage],
   ['the page of a pull request asks about the rule whose job the user did there last', asksAboutARuleOnThePage],

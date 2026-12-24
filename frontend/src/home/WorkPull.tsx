@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, Pencil } from 'lucide-react';
-import { Button, DiffStat, Timeline, TimelineMore, TimelineQuote } from '@shifting/ui/slate';
+import { Button, DiffStat, Loading, Timeline, TimelineMore, TimelineQuote } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { CHECKS_FIX_PROMPT } from '../agents/taskFix';
@@ -136,7 +136,7 @@ function Pull(props: Props) {
     {loaded !== null ? <Head {...loaded} /> : title !== null && <h2>{title}</h2>}
     {running}
     {step !== null && loaded?.conflicts !== true && loaded?.failing !== true && <div className="mw-panel__step"><StepButton step={step} /></div>}
-    {loaded === null && (error === null ? <p className="mw-quiet" role="status">Loading…</p>
+    {loaded === null && (error === null ? <Loading className="p-0">Loading…</Loading>
       : <p className="mw-error" role="alert">{error} <Button variant="outline" size="sm" type="button" onClick={retry}>Try again</Button></p>)}
     {agentAsks}
     {loaded !== null && <Parts {...loaded} />}
@@ -232,7 +232,7 @@ function Conflicts({ pr, base, fix, target }: { pr: WorkPr; base: string } & Fix
   return <section className="mw-stuck" aria-label="Conflicts">
     <div className="mw-stuck__head"><span className="mw-mark is-red"><CircleAlert size={16} aria-hidden="true" /></span><span>Conflicts with {base}</span>
       {fix === null ? request.button : <StepButton step={fix} />}</div>
-    {files === null && error === null ? <p className="mw-stuck__note" role="status">Checking which files…</p> : <ConflictFileList {...conflicts} />}
+    {files === null && error === null ? <Loading className="py-0 pr-0 pl-6 text-xs">Checking which files…</Loading> : <ConflictFileList {...conflicts} />}
     {request.said && <p className="mw-stuck__note">{request.said}</p>}
     {request.choice}
     {request.error}

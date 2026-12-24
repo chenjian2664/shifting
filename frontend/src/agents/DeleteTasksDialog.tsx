@@ -13,6 +13,7 @@
  */
 import { useEffect, useState } from 'react';
 import { plural } from '@shifting/ui/displayText';
+import { Loading } from '@shifting/ui/slate';
 import { Bot, CloudUpload, GitBranch, GitMerge, GitPullRequest, History, Image, MessagesSquare } from 'lucide-react';
 import { keptOn } from '../clientWindow';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -81,7 +82,7 @@ export function GoesAndStays({ tasks, pulls, onOpen }: { tasks: AgentTaskDto[]; 
           </span></li>}
         </ul>
       </section>
-      {pulls !== null && <section>
+      {pulls === null ? <Loading className="p-0">Checking what stays…</Loading> : <section>
         <h3>Stays</h3>
         <ul>
           {pulls === undefined || pulls.length === 0

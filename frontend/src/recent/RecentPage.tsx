@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { moveTab } from '../tabNavigation';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
 import { clock } from '@shifting/ui/displayText';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -366,11 +366,8 @@ export default function RecentPage({ active = true, onOpenRow }: {
             }}>Clear filters</Button>
           </> : `No activity ${period}.`}</div>
         )}
-        {loading && !refreshing && (
-          <div className="rc-foot" role="status"><Spinner size={12} />
-            {days.length === 0 ? 'Loading recent…' : 'Loading earlier days…'}
-          </div>
-        )}
+        {loading && !refreshing && (days.length === 0 ? <Loading className="text-center">Loading recent…</Loading>
+          : <div className="rc-foot" role="status"><Spinner size={12} />Loading earlier days…</div>)}
         {ended && days.length > 0 && (
           <div className="rc-foot is-end">Recent keeps {retentionDays} days of history.</div>
         )}

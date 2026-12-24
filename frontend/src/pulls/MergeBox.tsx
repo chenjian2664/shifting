@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import { Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleSlash, CircleX, Clock3, ExternalLink, FileText, GitMerge,
   ListOrdered, RotateCw } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
@@ -533,7 +533,7 @@ function CheckRow({ pr, check }: { pr: PullRequestDto; check: CheckRun }) {
       </span>
     </div>
     {expanded && <div className="merge-check__log" id={logId}>
-      {loading && <div role="status">Loading log…</div>}
+      {loading && <Loading className="p-0">Loading log…</Loading>}
       {error && <div role="alert">{error}</div>}
       {log !== null && <>
         <p>{error ? 'Failure annotations. Open in browser for job details.' : 'Diagnostic excerpt. Open in browser for the complete log.'}</p>

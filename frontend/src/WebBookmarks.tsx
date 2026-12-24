@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { ChevronRight, Compass, Folder, Info, Pencil, Search, Star, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
@@ -219,7 +219,7 @@ export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) =
     onConfirm={next} onCancel={onCancel}>
     <p className="pwimp-lede">Pick where your bookmarks are now. Each comes over as a folder; importing it again adds only pages you haven’t bookmarked.</p>
     <div className="pwimp-sources" role="radiogroup" aria-label="Import from">
-      {sources === null ? <div className="pwimp-group" role="status">Looking for browsers on this Mac…</div>
+      {sources === null ? <Loading className="px-3.5 py-2 text-xs">Looking for browsers on this Mac…</Loading>
         : sources.length > 0 && <div className="pwimp-group">Browsers on this Mac</div>}
       {sources?.map(source => <ImportSource key={source.id} id={source.id} chosen={chosen} icon={source.name.slice(0, 1)} name={source.name}
         detail="Read on this Mac" onChoose={choose} />)}

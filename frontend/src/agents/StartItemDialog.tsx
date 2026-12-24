@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useContext, useEffect, useState } from 'react';
 import { LayerCovered } from '../Zoom';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -93,7 +93,7 @@ export function StartItemDialog({ itemRef, title, allowEdit = false, browserNote
     <div className="start-item">
       <div className="start-item__subject">{title}</div>
       {error !== null ? <div role="alert">{error} <Button variant="outline" size="sm" className="sh-button" onClick={() => setReload(value => value + 1)}>Try again</Button></div>
-        : options === null || defaultAutomation === null || draft === null ? <span role="status">Loading task settings…</span> : <>
+        : options === null || defaultAutomation === null || draft === null ? <Loading className="p-0">Loading task settings…</Loading> : <>
           {options.workspaceId === null ? <label className={field}><span>Workspace</span>
             <select value={workspaceId} onChange={event => {
               const id = event.target.value;

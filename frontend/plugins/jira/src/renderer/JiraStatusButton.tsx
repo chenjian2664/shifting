@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { jiraIssueLocation, type JiraField, type JiraIssue } from '../contracts';
@@ -58,7 +58,7 @@ export function JiraStatusButton({ issue: listed, disabled = false, boxed = fals
       </form>
       : <><div className="slate-menu__heading">Move in Jira to</div>
         {moves.map(value => <MenuItem key={value.id} onPick={() => choose(value)}><JiraStatusMark issue={{ status: value.to }} /><span>{value.to.name}</span>{value.name !== value.to.name && <span className="jira-muted">{value.name}</span>}</MenuItem>)}
-        {moves.length === 0 && <p className="slate-menu__about">{loading || detail === null && error === null ? 'Loading…' : error ?? 'Jira offers no moves here.'}</p>}</>}
+        {moves.length === 0 && <p className="slate-menu__about">{loading || detail === null && error === null ? <Loading className="p-0">Loading…</Loading> : error ?? 'Jira offers no moves here.'}</p>}</>}
     </Popover>}
   </div>;
 }

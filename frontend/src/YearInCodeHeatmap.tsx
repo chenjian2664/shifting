@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { X } from 'lucide-react';
 import { forwardRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -165,9 +166,7 @@ const CommitPopover = forwardRef<HTMLDivElement, {
           <X size={16} aria-hidden="true" />
         </button>
       </div>
-      {state === 'loading' && (
-        <div className="home-heatmap__popover-empty">Loading commits…</div>
-      )}
+      {state === 'loading' && <Loading>Loading commits…</Loading>}
       {state === 'error' && (
         <div className="home-heatmap__popover-empty">
           Couldn't load commits — search-commits may be rate-limited.

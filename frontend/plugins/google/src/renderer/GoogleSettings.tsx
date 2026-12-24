@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { Ban, Check, ChevronRight, Plug, Plus, RefreshCw, TriangleAlert, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { CONNECTOR_STEPS, type GoogleAccount, type GoogleSignIn } from '../contracts';
@@ -32,8 +32,8 @@ export default function GoogleSettings() {
     return <div className="setw-page gw-settings">
       <h1>Google Workspace</h1>
       {loadError
-        ? <div className="setw-error" role="alert">{loadError} <button type="button" className="setw-link" onClick={() => { void reload(); }}>Check again</button></div>
-        : <p className="setw-footnote" role="status">Loading…</p>}
+        ? <Failure title="Couldn’t load your Google accounts" why={loadError} onRetry={reload} />
+        : <Loading>Loading your Google accounts…</Loading>}
     </div>;
   }
   const { connector, accounts, signIn } = status;

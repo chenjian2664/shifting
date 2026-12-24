@@ -11,29 +11,21 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useState } from 'react';
-import ErrorDetails from '../ErrorDetails';
 import { providerName } from '../pulls/PullRequestWorkspace';
-import { errorMessage } from '../errorMessage';
+import { useKept } from '../settings/saves';
+import { Unread } from '../settings/Unread';
 import type { WorkspaceDto } from '../types';
 import GitLabAccounts from './GitLabAccounts';
 
 export function WorkspaceHostingAccount({ workspace }: { workspace: WorkspaceDto }) {
-  const [accountId, setAccountId] = useState<number>();
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    void window.bridge.getWorkspaceHosting(workspace.id).then(binding => { if (active) setAccountId(binding?.accountId); })
-      .catch(failure => { if (active) setError(errorMessage(failure)); });
-    return () => { active = false; };
-  }, [workspace.id]);
+  // In an object, since a workspace may well have none.
+  const { value: chosen, keep, error, read } = useKept(async () => ({ id: (await window.bridge.getWorkspaceHosting(workspace.id))?.accountId }));
   return <div className="setw-page">
     <h1>{providerName(workspace.hostingServer)} account</h1><p>{workspace.monitoredOwner}/{workspace.monitoredRepo}</p>
     <p className="setw-footnote">Choose the account this workspace reads and writes with.</p>
-    <GitLabAccounts selected={accountId} server={workspace.hostingServer} onSelect={async account => {
-      const binding = await window.bridge.setWorkspaceHosting(workspace.id, account.account.id);
-      setAccountId(binding.accountId); setError(null);
-    }} />
-    {error !== null && <ErrorDetails message={error} className="setw-error" />}
+    {chosen === null ? <Unread what="this workspace’s account" error={error} read={read} />
+      : <GitLabAccounts selected={chosen.id} server={workspace.hostingServer} onSelect={async account => {
+        await keep(async () => ({ id: (await window.bridge.setWorkspaceHosting(workspace.id, account.account.id)).accountId }));
+      }} />}
   </div>;
 }

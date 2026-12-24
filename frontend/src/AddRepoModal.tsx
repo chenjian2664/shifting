@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import GitLabWorkspaceSetup from './hosting/GitLabWorkspaceSetup';
@@ -295,7 +295,7 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
             </div>
             {error && <div className="modal__empty">{error}</div>}
             <div className="modal__list">
-              {loading ? <div className="modal__loading" role="status">Searching…</div> : repos.map(repo => (
+              {loading ? <Loading className="px-5 py-6 text-center">Searching…</Loading> : repos.map(repo => (
                 <Clickable className="modal-repo-row" key={repo.id} onOpen={() => pick(repo)}>
                   <RepoAvatar owner={repo.repository.owner} repo={repo.repository.repo} size={28} radius={7} />
                   <div className="modal-repo-row__text">

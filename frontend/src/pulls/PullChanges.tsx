@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useHostingPresentation, usePullRequestBridge } from './PullRequestWorkspace';
 import { shortSha } from '@shifting/ui/displayText';
 import { Bot, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, FileDiff, Folder, GitCommitHorizontal, Lock, MessageSquare, PanelLeft } from 'lucide-react';
@@ -519,7 +519,7 @@ export function DiffViewer({
               </span>
             </footer>
           </article>}
-          {loading && <div className="pull-changes__loading">Loading selected commits…</div>}
+          {loading && <Loading>Loading selected commits…</Loading>}
           {reviewThreads?.unavailable && <p className="pull-diff-file__content-error" role="alert">
             Review comments could not be loaded. Refresh the pull request to try again.
           </p>}

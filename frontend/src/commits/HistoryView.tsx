@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent as ReactUIEvent } from 'react';
 import { Check, ChevronDown, ChevronRight, Ellipsis, GitCommitHorizontal } from 'lucide-react';
@@ -286,7 +286,7 @@ export default function HistoryView({
           </div>
         )}
         <div ref={commitList} className="cmt-commit-list" onScroll={scrollCommits}>
-          {loading && <div className="cmt-loading">Loading commits…</div>}
+          {loading && <Loading className="p-6">Loading commits…</Loading>}
           {!loading && commits.length === 0 && <div className="cmt-loading">No commits on this ref.</div>}
           {!loading && commits.length > 0 && matchingGroups.length === 0 && (
             <div className="cmt-loading">No commits match “{query}”.</div>

@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, CircleAlert, TriangleAlert, X } from 'lucide-react';
 import Avatar from '../Avatar';
@@ -217,7 +217,7 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
               <span className="slate-menu__note">{circlesOf.length > 0 ? `In ${circlesOf[0]}${circlesOf.length > 1 ? ` +${circlesOf.length - 1}` : ''}` : ''}</span>
             </button>;
           })}
-          {contributors === null && <div className="slate-menu__about">Loading cached contributors…</div>}
+          {contributors === null && <p className="slate-menu__about"><Loading className="p-0">Loading cached contributors…</Loading></p>}
           {contributors !== null && options.length === 0 && (contributors.length === 0
             ? <div className="cir-picker__empty"><strong>No cached contributors yet</strong>
               <span>{contributorError ?? 'Shifting only searches people it has already seen in your watched repositories. Watch a repository and let it sync, or create the circle now and add people later.'}</span></div>

@@ -13,7 +13,7 @@
  */
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { Plus, RefreshCw, Sparkle, X } from 'lucide-react';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { errorMessage } from '../errorMessage';
 import RepoAvatar from '../RepoAvatar';
@@ -150,7 +150,7 @@ export function AimDialog({ area: start, onClose, onSaved }: {
         <Button variant="ghost" size="sm" type="button" disabled={reading || area === ''} title="Reads the names of the area’s files and suggests parts again"
           onClick={() => void suggest(area, sentence)}><RefreshCw size={14} aria-hidden="true" />Suggest again</Button>
       </div>
-      {reading ? <p className="aim-parts__note" role="status"><Spinner />Reading the names of its files…</p> : (
+      {reading ? <Loading className="mt-3 p-0">Reading the names of its files…</Loading> : (
         <ul className="aim-parts" aria-label="Its parts">
           {parts.map(part => (
             <li key={part.name} title={part.paths.length === 0 ? `Files named like “${part.name}”` : part.paths.join('\n')}>

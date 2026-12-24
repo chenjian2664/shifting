@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import CopyLinkButton from '@shifting/ui/CopyLinkButton';
@@ -69,7 +69,7 @@ export default function AgentSetup({ models, checking, busy, onCheck, onChange, 
           <code>{setupCommand(provider)}</code><CopyLinkButton value={setupCommand(provider) ?? ''} label="command" />
         </div>}
       </div>)}
-      {providers.length === 0 && <div className="setup-provider-detail" role="status">{checking ? 'Checking installed agents…' : 'No installed agents found.'}</div>}
+      {providers.length === 0 && (checking ? <Loading>Checking installed agents…</Loading> : <div className="setup-provider-detail" role="status">No installed agents found.</div>)}
     </SettingsCard>
     <div className="setup-check">
       <Button variant="outline" type="button" className="setw-btn" disabled={busy || checking || saving} onClick={onCheck}>

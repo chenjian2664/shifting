@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import hljs from '../highlight';
 import { RefreshCw } from 'lucide-react';
@@ -104,7 +105,7 @@ export default function ArchivedCode({ host, onExit, comments, active, bridge, o
           </div>
         </div>
         <div className="ct-files__list">
-          {!files && !error && <p role="status">Loading files…</p>}
+          {!files && !error && <Loading>Loading files…</Loading>}
           <TreeItems items={tree} depth={0} selected={path} isOpen={path => !collapsed.has(path)} onOpen={setPath}
             onToggle={path => setCollapsed(current => { const next = new Set(current); if (next.has(path)) next.delete(path); else next.add(path); return next; })} />
           {files?.truncated && <p className="ct-files__note">This file list is truncated.</p>}
@@ -115,7 +116,7 @@ export default function ArchivedCode({ host, onExit, comments, active, bridge, o
       <section className="ct-editor" aria-label="Source">
         {path && <div className="ct-breadcrumb">{path}</div>}
         {!path ? <div className="ct-editor__empty">Open a file to inspect its retained source.</div>
-          : file?.path !== path ? <div className="ct-editor__empty" role="status">Loading {fileName(path)}…</div>
+          : file?.path !== path ? <div className="ct-editor__empty"><Loading>Loading {fileName(path)}…</Loading></div>
           : file.content === null ? <div className="ct-editor__empty">{file.unavailableReason ?? 'This file cannot be shown.'}</div>
           : <><SourceSnapshot key={path} path={path} text={file.content} lineChanges={file.lineChanges} cards={cards.cards} renderCard={cards.renderCard}
             onComment={cards.onComment} commentRange={cards.commentRange} />{cards.unplaced}</>}

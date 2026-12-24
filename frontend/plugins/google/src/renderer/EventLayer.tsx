@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Spinner, Textarea } from '@shifting/ui/slate';
+import { Button, Loading, Spinner, Textarea } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { AlignLeft, Check, CircleHelp, Clock, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
@@ -164,7 +164,7 @@ function EventPopover({ open, detail, error, review, writing, writeError, editin
       <h3>{event.title || '(no title)'}</h3>
       <div className="gw-prow"><Clock aria-hidden="true" /><span>{when(event)}</span></div>
       {error && <p className="gw-sm gw-bad gw-wrap" role="alert">{error}</p>}
-      {!detail && !error && <p className="gw-cap"><Spinner />Reading the event</p>}
+      {!detail && !error && <Loading className="p-0 text-xs">Reading the event…</Loading>}
       {detail?.video && <div className="gw-prow"><Video aria-hidden="true" /><span className="gw-min">
         <button type="button" className="gw-link" onClick={() => { if (detail.video) void host.openExternal(detail.video); }}>Join the video call</button>
         <span className="gw-cap gw-cut gw-block">{detail.video.replace(/^https:\/\//, '')}</span></span></div>}

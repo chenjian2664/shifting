@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Cloud, Laptop } from 'lucide-react';
-import { RemoteHostProvider, RemoteServerContents, signedOut, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
+import { RemoteHostProvider, RemoteServerContents, ServerUnread, signedOut, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
 import { SERVICE_NAME } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import { chatTold, useChat } from '../chat/chatStore';
@@ -116,7 +116,8 @@ function Question({ trouble, onWithout, onChats }: { trouble: string | null } & 
       <header><h1 ref={heading} tabIndex={-1}>{asks || status === undefined ? `Turn on ${SERVICE_NAME}?` : `Turning on ${SERVICE_NAME}`}</h1>
         <p>Shifting runs on this Mac either way, with your code and your agents here.</p></header>
       {(trouble ?? error) !== null && <div className="setup-error" role="alert">{trouble ?? error}</div>}
-      <div className="setup-body remote-page">{status === undefined ? null : connecting ? cards(<Waiting text="Connecting…" />)
+      <div className="setup-body remote-page">{status === undefined ? <ServerUnread server={server}><Button type="button" variant="ghost" size="sm" onClick={without}>Continue without it</Button></ServerUnread>
+        : connecting ? cards(<Waiting text="Connecting…" />)
         : <RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} signInServer={signInServer}
           guide={turnOnGuide(cards, busy, () => { window.bridge.parts.fetch('engine').catch(() => { /* its progress says why */ }); })} />}</div>
     </>}

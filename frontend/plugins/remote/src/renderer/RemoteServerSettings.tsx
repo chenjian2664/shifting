@@ -13,7 +13,7 @@
  */
 
 import { SettingsCard, SettingsRow } from '@shifting/ui/settings';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, Mail, Server, TriangleAlert, User } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -713,20 +713,19 @@ export function useRemoteServer() {
   const [readError, setReadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const read = useCallback(() => bridge.getRemoteServer().then(next => {
+    setReadError(null);
+    setStatus(next);
+    setRetrying(was => stillRetrying(was, next));
+  }).catch(failure => setReadError(failureText(failure))), [bridge]);
   useEffect(() => {
     let active = true;
     // The server allows 64 characters; iPhone access allows more.
     void macName().then(value => { if (active && value?.trim()) setName(Array.from(value.trim()).slice(0, 64).join('').trim()); }).catch(() => {});
-    const read = () => void bridge.getRemoteServer().then(next => {
-      if (!active) return;
-      setReadError(null);
-      setStatus(next);
-      setRetrying(was => stillRetrying(was, next));
-    }).catch(failure => { if (active) setReadError(failureText(failure)); });
-    read();
-    const timer = setInterval(() => { setNow(Date.now()); read(); }, 1000);
+    void read();
+    const timer = setInterval(() => { setNow(Date.now()); void read(); }, 1000);
     return () => { active = false; clearInterval(timer); };
-  }, [bridge, macName]);
+  }, [macName, read]);
   /** `quiet` leaves a failure to whoever asked. */
   const run = (work: () => Promise<RemoteServerStatus | null>, quiet = false) => {
     setBusy(true);
@@ -808,22 +807,31 @@ export function useRemoteServer() {
   // A sign-in's link opened again, after it did its work, or one to the server this Mac is on.
   const spent = invite !== null && on !== null && (link === null ? on.host === service && parseAddress(invite)?.host === service : link === on.host);
   useEffect(() => { if (spent) setInvite(null); }, [spent]);
-  const error = actionError ?? readError ?? (invite === null || on === null || spent ? null
+  const unread = status === undefined ? readError : null;
+  const error = actionError ?? (status === undefined ? null : readError) ?? (invite === null || on === null || spent ? null
     : `${client ? 'This computer' : 'This Mac'} is on ${on.host === service ? serverName(on.host, ours) : addressText(on)} already. To ${
       link === null ? 'join with the invite' : `sign in to ${serverName(link, ours)}`}, ${on.host === service ? 'sign out' : 'remove it'} first.`);
   // Takes a moment, as opposed to a server that can't be reached.
   const connecting = letIn || status?.state === 'connecting' && status.nextTryAt === undefined && !retrying;
-  return { status, now, name, busy, retrying, connecting, act, error, invite: on === null ? invite : null, usedInvite, signInServer: service };
+  return { status, now, name, busy, retrying, connecting, act, error, unread, read, invite: on === null ? invite : null, usedInvite, signInServer: service };
+}
+
+/** In place of what a page says of the server until this Mac was asked: that it takes a moment, or why it could not be told. */
+export function ServerUnread({ server: { unread, read }, line, children }: {
+  server: Pick<ReturnType<typeof useRemoteServer>, 'unread' | 'read'>; /** Beside other parts of a page. */ line?: boolean; /** Quieter ways on. */ children?: ReactNode;
+}) {
+  return unread === null ? <Loading className="px-0">Loading your account…</Loading>
+    : <Failure title="Couldn’t load your account" why={unread} line={line} onRetry={read}>{children}</Failure>;
 }
 
 export default function RemoteServerSettings() {
   const { service, client = false } = useRemoteHost();
-  const { status, now, name, busy, retrying, act, error, invite, usedInvite, signInServer } = useRemoteServer();
+  const server = useRemoteServer();
+  const { status, now, name, busy, retrying, act, error, invite, usedInvite, signInServer } = server;
   return <div className="setw-page remote-page">
     <h1>{pageName(client ? null : service)}</h1>
     {error !== null && <div className="setw-error" role="alert">{error}</div>}
-    {status === undefined
-      ? error === null && <div className="setw-row-empty">Loading…</div>
+    {status === undefined ? <ServerUnread server={server} />
       : <RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite}
         signInServer={signInServer} />}
   </div>;

@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 import { AgentSetupNotice, usableAgentProviders, useAgentAvailability } from '../../agents/availability';
@@ -88,7 +88,7 @@ export default function ReviewStart({ workspaceId, detail, commits, commitPicker
       <Tile tone="neutral" size="lg"><Search size={16} aria-hidden="true" /></Tile>
       <div className="sm-start__txt">
         <div className="sm-start__name"><span>Review</span><span className="sm-muted sm-small">{scope}</span></div>
-        {catalog === null ? <span className="sm-muted sm-small" role="status">{error === null ? 'Loading review settings…' : 'Review settings could not be loaded.'}</span>
+        {catalog === null ? error === null ? <Loading className="p-0 text-xs">Loading review settings…</Loading> : <span className="sm-muted sm-small" role="status">Review settings could not be loaded.</span>
           : <div className="sm-start__ctl" role="group" aria-label="Review configuration" title={override === null ? 'Using global review settings' : 'For this review only'}>
             {commitPicker}
             <ProviderPicker providers={providers} selectedId={selected?.laneId ?? ''} disabled={starting || providers.length === 0}

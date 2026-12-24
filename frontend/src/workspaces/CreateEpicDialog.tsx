@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import { useEffect, useId, useRef, useState } from 'react';
 import { LockKeyhole, Search, X } from 'lucide-react';
 import Composer from '../Composer';
@@ -303,7 +303,7 @@ function Picker({ workspaceId, issueProvider, source, marked, busy, onPick }: {
           value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
       <div className="create-epic__results" role="list" aria-label={issue ? 'Open issues' : 'Jira tickets'}>
-        {items === null && failure === null && <p className="create-epic__hint">Loading…</p>}
+        {items === null && failure === null && <Loading className="p-0 text-xs">Loading…</Loading>}
         {failure !== null && <div className="create-epic__error" role="alert">{failure}</div>}
         {found.slice(0, MAX_LISTED).map((item) => (
           <div role="listitem" className="create-epic__result" key={item.id}>

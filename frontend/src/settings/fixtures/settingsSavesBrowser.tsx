@@ -82,6 +82,38 @@ export async function run() {
       }
       finally { view.dispose(); }
     }],
+    ['Say in its place why a part of a page could not be read, and read it again when asked', async () => {
+      const held: Record<string, unknown> = {
+        getAppVersion: { version: 'test' }, getAppPreferences: preferences, getAgendaSchedule: { days: ['MONDAY'], calendarAccountId: null }, getSetupPreferences: { step: 'DONE', assistantEnabled: false },
+        getVoiceSettings: { enabled: false, spoken: null, written: null }, getVoiceLanguages: { spoken: [], written: [] }, checkVoice: { state: 'no-microphone', macos: '26.0' },
+        listHostingAccounts: [], getGitLabCliStatus: { ready: false, homebrewAvailable: true }, getWorkspaceHosting: null,
+        getWorkspaceSettings: branch('main'), listWorkspaces: [repository], getWorkspaceRelationships: { links: [], related: [], line: [] },
+      };
+      let failing = '';
+      Object.defineProperty(window, 'bridge', { configurable: true, value: new Proxy({}, { get: (_, name: string) => name.startsWith('on') ? () => () => {}
+        : async () => { if (name === failing || !(name in held)) throw new Error(`${name} did not answer`); return held[name]; } }) });
+      for (const [section, call, title, shows] of [
+        ['features', 'checkVoice', 'Couldn’t check this Mac', 'No microphone found'],
+        ['gitlab', 'listHostingAccounts', 'Couldn’t load your GitLab accounts', 'Browser sign-in'],
+        ['ws-account', 'getWorkspaceHosting', 'Couldn’t load this workspace’s account', 'The token is stored encrypted on this Mac.'],
+        ['ws-account', 'listHostingAccounts', 'Couldn’t load GitHub accounts', 'The token is stored encrypted on this Mac.'],
+        ['ws-repository', 'getWorkspaceRelationships', 'Couldn’t load related workspaces', 'No related workspaces'],
+      ] as const) {
+        const view = createFixtureRoot(), says = (words: string) => view.host.textContent?.includes(words) === true;
+        failing = call;
+        try {
+          flushSync(() => view.root.render(<SettingsWindow section={section} workspace={repository} onWorkspacesChanged={() => {}} />));
+          await until(() => says(title), `It says: ${title}`);
+          await wait(200);
+          assert(says(`${call} did not answer`) && !says(shows) && !says('Loading') && !says('Checking'), `and why, and not that it is still at it: ${view.host.textContent}`);
+          failing = '';
+          button('Try again', view.host).click();
+          await until(() => says(shows), `Read again, it shows: ${shows}`);
+          assert(!says('did not answer'), 'and the failure is gone');
+        }
+        finally { view.dispose(); }
+      }
+    }],
     ['Keep what is typed while a change of the same field is being saved', async () => {
       const saving = Promise.withResolvers<void>();
       let saved = 'main';

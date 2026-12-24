@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { ChevronRight, EyeOff, Hash, Lock, Radio, RotateCw, Search } from 'lucide-react';
 import type { InAppBrowserState, SlackGroupChannelDto, SlackGroupChannelRule, SlackGroupDay, SlackGroupReach, SlackGroupWorkspaceDto } from '../types';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -199,7 +199,7 @@ export default function SlackPagesSettings() {
             {selected.size === 0 && <input type="checkbox" aria-label="Select all shown" checked={false} onChange={() => setSelected(new Set(shown.map(channel => channel.id)))} />}
             <span className="sgs-grow" role="columnheader">Channel</span><span className="sgs-reach" role="columnheader">Reaches Home</span><span className="sgs-how" role="columnheader">How often</span>
           </div>
-          {channels === null && <div className="sgs-trow sgs-muted">Reading the channels…</div>}
+          {channels === null && <div className="sgs-trow"><Loading className="p-0 text-xs">Reading the channels…</Loading></div>}
           {shown.map(channel => <SaveState key={channel.id}>{({ mark, failure }) => <div role="row" className={`sgs-trow${selected.has(channel.id) ? ' is-on' : ''}`}>
             <input type="checkbox" aria-label={`Select ${channel.name}`} checked={selected.has(channel.id)}
               onChange={() => setSelected(set => { const next = new Set(set); if (next.has(channel.id)) next.delete(channel.id); else next.add(channel.id); return next; })} />

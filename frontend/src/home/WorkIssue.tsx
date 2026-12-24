@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { errorMessage } from '../errorMessage';
 import { DetailNone, DetailSection } from '../pulls/DetailSection';
@@ -137,7 +137,7 @@ function IssueParts({ repo, number, workspaceId, version, viewer, start, links, 
     </div>
     {refused !== null && <p className="mw-error" role="alert">Could not update the issue. {refused}</p>}
     {error !== null ? <p className="mw-error" role="alert">{error} <Button variant="outline" size="sm" type="button" onClick={() => reload(false)}>Try again</Button></p>
-      : read === null && <p className="mw-quiet" role="status">Loading…</p>}
+      : read === null && <Loading className="p-0">Loading…</Loading>}
     {children}
     {read !== null && <Parts {...{ repo, number, workspaceId, viewer, links, listed, onSent, detail, change, reload, setRefused }} {...read} />}
   </>;
@@ -221,7 +221,7 @@ function Comment({ repo, number, workspaceId, viewer, issue, activities, onPoste
 function Activity({ repo, issue, activities, loading }: { repo: string; issue: Issue; activities: Activities; loading: boolean }) {
   const [limit, setLimit] = useState(EVENTS_SHOWN);
   const groups = groupTimelineActivities(activities);
-  if (groups.length === 0) return <p className="home-fold__note">{loading ? 'Reading what happened…' : 'Nothing happened yet.'}</p>;
+  if (groups.length === 0) return loading ? <Loading className="p-0">Reading what happened…</Loading> : <p className="home-fold__note">Nothing happened yet.</p>;
   const earlier = groups.length - Math.min(limit, groups.length);
   return <>
     {earlier > 0 && <Button variant="ghost" size="sm" type="button" className="home-fold__more" onClick={() => setLimit(size => size + 24)}>Show {earlier} earlier</Button>}

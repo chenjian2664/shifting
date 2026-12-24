@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner, TimelineItem, WorkLineage } from '@shifting/ui/slate';
+import { Button, Loading, Spinner, TimelineItem, WorkLineage } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListChecks, ListTodo, MessageCircle,
@@ -1112,7 +1112,7 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
             aria-label={`${nameOf(choice)}: ${approval.title}`} onClick={() => answer(decisionWords(choice.decision, choice.label), approval.approvalId, choice.decision)}>
             {choice.decision === 'ALLOW' && <Check size={14} aria-hidden="true" />}{nameOf(choice)}
           </Button>)} /> : undefined}>
-      {approval === undefined && <div className="assistant-dim">Loading…</div>}
+      {approval === undefined && <Loading className="p-0 text-xs">Loading…</Loading>}
       {scope === null && raw}
       {suggestion?.pick === 'ALLOW' && <EvidenceLine icon={Sparkle}>
         <RuleSource history={decideHistory('Would allow it once', suggestion.because)} />{suggestion.because}
@@ -1177,7 +1177,7 @@ function RepliesCard({ notice, onOpen, onClear }: NoticeCardProps) {
   const answer = (act: (taskId: string, workspaceId: string) => Promise<unknown>) => async () => { await act(taskId, workspaceId); onClear(); };
   const postAt = replies?.[0]?.postAt;
   const posting = postAt !== undefined && notice.expiresAt === undefined ? postAt : undefined;
-  const list = replies === null ? <div className="assistant-dim">Loading…</div> : <ul className="assistant-replies">
+  const list = replies === null ? <Loading className="p-0 text-xs">Loading…</Loading> : <ul className="assistant-replies">
     {replies.map(reply => <li key={reply.commentId}>
       {reply.comment !== null && <a className="assistant-replies__comment" href={reply.url ?? undefined} target="_blank" rel="noreferrer"
         title={reply.comment}>{reply.author !== null && `${reply.author}: `}{reply.comment}</a>}

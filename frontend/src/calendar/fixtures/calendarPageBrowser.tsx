@@ -112,7 +112,7 @@ async function startsFromDay(): Promise<void> {
   try {
     flushSync(() => root.render(<CalendarPage />));
     assert(button('Day', host).getAttribute('aria-selected') === 'true', 'Calendar opens on today');
-    assert(host.querySelector('.cal-loading')?.getAttribute('role') === 'status', 'The calendar announces the first read');
+    assert(host.querySelector('.cal-main > .slate-loading')?.getAttribute('role') === 'status', 'The calendar announces the first read');
     await until(() => onGrid(WORK.title) !== null && onGrid(PULL.title) !== null, 'Today’s picks take their place in the free time');
     offline = true;
     button('Refresh', host).click();

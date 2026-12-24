@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
 import { useEffect, useState } from 'react';
 import { Link2, X } from 'lucide-react';
@@ -83,7 +83,7 @@ export default function WorkItemContextLinks({ work, catalog, onChanged }: {
           ? <button type="button" className="work-items__link" onClick={() => open(link)}>{link.title}</button>
           : <span>{link?.title ?? saved.title}</span>}
           {link?.reference && <span className="card-key">{link.reference.label}</span>}
-          <small>{link ? `${sourceName(link.source)} · ${link.status}` : readError ? 'Could not load linked work' : 'Loading…'}</small>
+          <small>{link ? `${sourceName(link.source)} · ${link.status}` : readError ? 'Could not load linked work' : <Loading className="inline p-0">Loading…</Loading>}</small>
         </span>
         <Button variant="ghost" size="sm" type="button" className="work-items__quiet" aria-label={`Unlink ${link?.title ?? saved.title}`} title="Unlink context" disabled={busy}
           onClick={() => void change(saved.targetId, true)}><X size={14} aria-hidden="true" /></Button>
@@ -93,7 +93,7 @@ export default function WorkItemContextLinks({ work, catalog, onChanged }: {
     {error && <div className="work-items__context-note" role="alert">{error}</div>}
     {picking && <div className="work-items__context-picker">
       <input type="search" autoFocus aria-label="Search work to link" placeholder={`Search local work, ${provider}, or Jira`} value={query} onChange={event => setQuery(event.target.value)} />
-      {available === null && catalogError === null && <p className="work-items__context-note">Loading available work…</p>}
+      {available === null && catalogError === null && <Loading className="px-4 pt-0 pb-2 text-xs">Loading available work…</Loading>}
       {catalogError && <p className="work-items__context-note" role="alert">{catalogError} <button type="button" className="work-items__link" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
       {choices.slice(0, 20).map(item => <div className="work-items__dev-row" key={item.id}>
         <Link2 size={16} aria-hidden="true" />

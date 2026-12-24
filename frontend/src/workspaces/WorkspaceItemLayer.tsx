@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { useContext, useEffect, useState } from 'react';
 import AgentTaskScreen from '../agents/AgentTaskScreen';
 import CherryPickTaskScreen from '../commits/CherryPickTaskScreen';
@@ -52,7 +53,7 @@ export default function WorkspaceItemLayer({ target, onClose }: { target: Target
       {workspace === null ? <>
         {target.kind !== 'work' ? <TaskHeader topbar={target.kind === 'task'} actions={actions} />
           : <header className="pull-detail__header"><div className="pull-detail__toolbar"><div className="pull-detail__header-actions">{actions}</div></div></header>}
-        <div className="pull-detail__body" role={error === null ? 'status' : 'alert'}>{error ?? 'Loading…'}</div>
+        <div className="pull-detail__body">{error === null ? <Loading className="p-0">Loading…</Loading> : <span role="alert">{error}</span>}</div>
       </> : target.kind === 'work'
         ? <LocalWorkItems workspace={workspace} zoomedItemId={target.itemId} headerAction={actions} />
         : target.kind === 'review'

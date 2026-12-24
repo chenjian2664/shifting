@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Failure, Loading } from '@shifting/ui/slate';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { GoogleStatus } from '@shifting/google/contracts';
 import { useAgentAvailability } from '../agents/availability';
@@ -160,11 +161,11 @@ export function voiceFooter({ support, on, fraction, written, translating, onChe
   onDownload: () => void;
   onTranslate: () => void;
 }): ReactNode {
-  const row = (text: string, action?: [string, () => void]) => <div className="setw-foot-row">
+  const row = (text: ReactNode, action?: [string, () => void]) => <div className="setw-foot-row">
     <span>{text}</span>
     {action !== undefined && <button type="button" onClick={action[1]}>{action[0]}</button>}
   </div>;
-  if (support === null) return row('Checking this Mac…');
+  if (support === null) return row(<Loading className="p-0">Checking this Mac…</Loading>);
   if (translating) return row('Finish the download in the window Apple opened.');
   const language = support.language ?? 'this Mac’s language';
   if (fraction !== null || support.state === 'downloading') {
@@ -215,12 +216,11 @@ function VoiceFeature() {
   const autoSend = useAutoSend();
   const loaded = settings !== null;
   const spoken = settings?.spoken ?? null;
-  const check = useCallback(() => {
-    void window.bridge.checkVoice().then(setSupport).catch(fail);
-  }, [fail]);
+  const [unchecked, setUnchecked] = useState<string | null>(null);
+  const check = useCallback(() => window.bridge.checkVoice().then(now => { setSupport(now); setUnchecked(null); }, failure => setUnchecked(errorMessage(failure))), []);
 
   useEffect(() => {
-    check();
+    void check();
     const offChanged = window.bridge.onVoiceChanged(receive);
     const offProgress = window.bridge.onVoiceInstallProgress(progress => setFraction(current => downloadProgress(current, progress.fraction)));
     // Coming back from System Settings, where the microphone may just have been allowed.
@@ -246,7 +246,7 @@ function VoiceFeature() {
     // Closing Apple's window is the user's answer, not a failure.
     window.bridge.downloadVoiceTranslation().catch(failure => { if (!errorMessage(failure).includes('cancelled')) fail(failure); }).finally(() => {
       setTranslating(false);
-      check();
+      void check();
     });
   };
   const download = () => {
@@ -254,12 +254,12 @@ function VoiceFeature() {
     setError(null);
     window.bridge.installVoiceModel().catch(fail).finally(() => {
       setFraction(null);
-      check();
+      void check();
     });
   };
   const written = settings?.written ?? null;
   const writtenName = languages?.written.find(language => language.id === written)?.name;
-  const footer = voiceFooter({
+  const footer = unchecked !== null ? undefined : voiceFooter({
     support, on, fraction, written: writtenName, translating, onCheck: check,
     onPrivacy: () => void window.bridge.openMicrophonePrivacy().catch(fail), onDownload: download, onTranslate: translate,
   });
@@ -297,6 +297,7 @@ function VoiceFeature() {
             onSelect={value => change({ written: value === '' ? null : value })} />
         </SettingsRow>
       </>}
+      {unchecked !== null && <Failure line title="Couldn’t check this Mac" why={unchecked} onRetry={check} />}
     </SettingsCard>
   </>;
 }

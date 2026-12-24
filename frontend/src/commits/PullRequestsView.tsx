@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ExternalLink, GitMerge } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -77,7 +77,7 @@ export default function PullRequestsView({ workspaceId, slug, query, selected, l
         {listHeader}
         <div className="cmt-commit-list">
           {error && <div className="cmt-error" role="alert">{error}</div>}
-          {rows === null && error === null && <div className="cmt-loading">Loading merged pull requests…</div>}
+          {rows === null && error === null && <Loading className="p-6">Loading merged pull requests…</Loading>}
           {rows !== null && (rows.length > 0 || offerTyped) && (
             <ul className="cmt-day-card cmt-merged-list" aria-label={`Merged pull requests in ${slug ?? 'this repository'}`}>
               {offerTyped && (

@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading, Spinner } from '@shifting/ui/slate';
 import BotFace from '../../BotFace';
 import { moveTab } from '../../tabNavigation';
-import { Spinner } from '@shifting/ui/slate';
 import {
   ChevronDown,
   ChevronRight,
@@ -382,7 +382,7 @@ export default function RunPanel({
                     </>}
                     {/* Hidden rather than unmounted, so the terminal keeps its scroll position and selection. */}
                     <div className="ct-run__output" hidden={failureShown}>
-                      {output === null ? <div className="ct-run__note" role="status">Reading output…</div> : <TerminalOutput key={run.id} text={output.text} onSelect={setSelection} />}
+                      {output === null ? <Loading className="px-0 pt-1.5 pb-0 text-xs">Reading output…</Loading> : <TerminalOutput key={run.id} text={output.text} onSelect={setSelection} />}
                       <div className="ct-run__note">
                         {run.status === 'RUNNING' ? run.initiator === 'AGENT' ? 'The review agent is running this command — its output and test rows appear when it finishes.'
                           : 'Streaming — test rows appear when the runner finishes.'

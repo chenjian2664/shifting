@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Prose, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Prose, Spinner } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
 import { CodeXml, ExternalLink, Flag, Link, ListChecks, Maximize2, Pin, PinOff, RefreshCw } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -521,7 +521,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
           <div className="pull-detail__body">
             {error
               ? <div className="pull-detail__error" role="alert">{error}</div>
-              : <div className="hp-loading">Loading…</div>}
+              : <Loading>Loading…</Loading>}
           </div>
         </section>
       )}

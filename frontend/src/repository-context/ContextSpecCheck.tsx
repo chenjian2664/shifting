@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { errorMessage } from '../errorMessage';
@@ -99,7 +99,7 @@ function ChooseDirectory({ workspaceId, onChoose }: { workspaceId: string; onCho
         onChange={event => setFilter(event.target.value)} />
     </form>
     {error !== null && <div className="rcp-drawer-error" role="alert">Couldn’t list modules. {error}</div>}
-    {modules === null && error === null && <div className="rcp-note-caption" role="status">Listing the repository’s modules…</div>}
+    {modules === null && error === null && <Loading className="mt-2.5 p-0 text-xs">Listing the repository’s modules…</Loading>}
     <div className="rcp-modules">
       {rows.map(module => <button type="button" className="rcp-module" key={module.directory} title={module.page ?? undefined}
         onClick={() => onChoose(module.directory)}>
@@ -162,7 +162,7 @@ function StartCheck({ data, actions, busy, directory, previous }: {
   return <section aria-label="Check against spec">
     <div className="rcp-drawer-label">{previous === null ? 'What the check reads' : 'Check again'}</div>
     {error !== null && <div className="rcp-drawer-error" role="alert">Couldn’t list linked pages. {error}</div>}
-    {sources === null && error === null && <div className="rcp-note-caption" role="status">Finding linked pages…</div>}
+    {sources === null && error === null && <Loading className="mt-2.5 p-0 text-xs">Finding linked pages…</Loading>}
     {sources !== null && <div className="rcp-spec-summary">{readsLine(picked.length, known.length, added.length)}</div>}
     {previous !== null && previous.checkedAgainst.length > 0 && <div className="rcp-note-caption">The last check used {previous.checkedAgainst.join(', ')} as
       {previous.checkedAgainst.length === 1 ? ' its specification' : ' specifications'}.</div>}

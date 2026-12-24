@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, FileSearch, Hourglass, Lightbulb, LoaderCircle, Lock, PenLine, SquareTerminal, type LucideIcon } from 'lucide-react';
 import { plural } from '@shifting/ui/displayText';
-import { MorePill, Spinner } from '@shifting/ui/slate';
+import { Loading, MorePill, Spinner } from '@shifting/ui/slate';
 import { followAgentReview } from '../agents/agentConversations';
 import { projectTranscript, type TranscriptTurn } from '../agents/transcript';
 import { zoomReference } from '../githubReference';
@@ -143,7 +143,7 @@ export function PrivateComments({ review, findings, onReview, limit, title, view
 /** A review's open private comments, read once its event in a card's activity opens them. */
 export function ReviewComments({ reviewId }: { reviewId: string }) {
   const [review, setReview] = useFullReview(reviewId);
-  if (review === null) return <p role="status" className="home-fold__note">Loading its comments…</p>;
+  if (review === null) return <Loading className="p-0">Loading its comments…</Loading>;
   const open = openFindings(review);
   return open.length === 0 ? <p className="home-fold__note">It has no open comments.</p> : <PrivateComments review={review} findings={open} onReview={setReview} />;
 }

@@ -122,6 +122,20 @@ export async function run(): Promise<{ passed: true }> {
   return { passed: true };
 }
 
+/** Where this Mac could not say whether it has an account, the question can still be answered with no. */
+export async function unread(): Promise<void> {
+  const { getRemoteServer } = bridge;
+  bridge.getRemoteServer = async () => { throw new Error('This build does not include the iPhone connection helper.'); };
+  show(<FirstStart />);
+  await until(() => has('Try again'), `It says so: ${text()}`);
+  assert(text().includes('Couldn’t load your account This build does not include the iPhone connection helper.') && !has('Turn it on'), `What it could not read, and why: ${text()}`);
+  await click('Continue without it');
+  await until(() => text().includes('Getting this Mac ready'), `Alone: ${text()}`);
+  same(did.splice(0), ['work on mac'], 'It goes on without the service');
+  leave();
+  bridge.getRemoteServer = getRemoteServer;
+}
+
 /** A sign-in nobody started here only shows whose it is, and waits; a link to a server of someone's own waits for its settings page. */
 export async function stranger(): Promise<void> {
   await comes('shifting://join?server=chat.example.org&invite=ABCD-EFGH-JKLM-NPQR');

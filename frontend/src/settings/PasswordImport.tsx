@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { Compass, FileText, Info, Lock, Minus } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ImportSource } from '../ImportSource';
@@ -89,7 +89,7 @@ export default function PasswordImport({ onClose, onImported }: { onClose: () =>
     return <Dialog title="Import passwords" confirmLabel="Continue" pending={busy} error={error} confirmDisabled={step.chosen === null} onConfirm={next} onCancel={onClose}>
       <p className="pwimp-lede">Pick where your passwords are now. Shifting reads them on this Mac and keeps them encrypted here; nothing is sent anywhere.</p>
       <div className="pwimp-sources" role="radiogroup" aria-label="Import from">
-        {sources === null ? <div className="pwimp-group" role="status">Looking for browsers on this Mac…</div>
+        {sources === null ? <Loading className="px-3.5 py-2 text-xs">Looking for browsers on this Mac…</Loading>
           : sources.length > 0 && <div className="pwimp-group">Browsers on this Mac</div>}
         {sources?.map(source => <ImportSource key={source.id} id={source.id} chosen={step.chosen} icon={browserOf(source).slice(0, 1)} name={source.name}
           detail={where(source)} onChoose={choose} />)}

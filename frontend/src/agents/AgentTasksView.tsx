@@ -13,7 +13,7 @@
  */
 
 import { moveTab } from '../tabNavigation';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from './availability';
 import { TaskShortcuts } from './TaskShortcuts';
 import { usePickedDraft } from './usePickedDraft';
@@ -1353,7 +1353,7 @@ export function AgentTaskList({
           </div>
         )}
         {error !== null && <div className="cmt-error" role="alert">{error}</div>}
-        {loading && <div className="agt-loading">Loading agent tasks…</div>}
+        {loading && <Loading>Loading agent tasks…</Loading>}
         {type === 'linked' && <LinkedWorkList links={linkedShelf} error={linked.error} />}
         {type !== 'linked' && !loading && visible.length === 0 && (active ? (
           <div className="agt-items-empty">{type === 'all' ? 'No tasks yet.' : 'No tasks of this type yet.'}</div>

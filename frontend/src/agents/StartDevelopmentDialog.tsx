@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
 import { developmentDefaults, displayModelName, effortLabel, laneDefaults, laneLabel, laneModels, modelEffort, providerAvailable, providerStatusLabel } from '../settings/model';
 import type { TaskLaunch } from './AgentTasksView';
@@ -101,7 +102,7 @@ export function LaunchFields({ providers, laneId, model, effort, onSelectLane, o
   const models = laneModels(providers, laneId);
   const efforts = models.find(option => option.id === model)?.efforts ?? [];
   return <>
-    {providers === null && <p>Loading providers…</p>}
+    {providers === null && <Loading className="p-0">Loading providers…</Loading>}
     {providers !== null && providers.length === 0 && (
       <p role="alert">No agent provider is available. Check them in Workspace settings.</p>
     )}

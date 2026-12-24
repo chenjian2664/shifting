@@ -13,10 +13,11 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
-import { useId, useState, useEffect } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Pencil, Trash2 } from 'lucide-react';
 import type { RelatedWorkspaceDto, RepoLineNodeDto, WorkspaceDto, WorkspaceRelationshipDto, WorkspaceRelationshipsDto } from '../types';
 import { Badge, SaveState, Segmented, SelectPill, SettingsCard } from '../settings/primitives';
+import { Unread } from '../settings/Unread';
 import RepoAvatar from '../RepoAvatar';
 import { relatedWorkspaceRoute, workspaceHasReadableCode } from './model';
 import { errorMessage } from '../errorMessage';
@@ -28,22 +29,22 @@ const tellChanged = () => { window.dispatchEvent(new Event(changed)); };
 export function useRelationships(workspaceId: string) {
   const [data, setData] = useState<WorkspaceRelationshipsDto & { workspaces: WorkspaceDto[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const request = useRef(0);
+  const read = useCallback(() => {
+    const current = ++request.current;
+    return Promise.resolve().then(() => Promise.all([window.bridge.getWorkspaceRelationships(workspaceId), window.bridge.listWorkspaces()]))
+      .then(([relationships, workspaces]) => { if (current === request.current) { setData({ ...relationships, workspaces }); setError(null); } })
+      .catch(failure => { if (current === request.current) setError(errorMessage(failure)); });
+  }, [workspaceId]);
   useEffect(() => {
-    let active = true;
-    let request = 0;
     setData(null);
     setError(null);
-    const refresh = () => {
-      const current = ++request;
-      Promise.resolve().then(() => Promise.all([window.bridge.getWorkspaceRelationships(workspaceId), window.bridge.listWorkspaces()]))
-        .then(([relationships, workspaces]) => { if (active && current === request) { setData({ ...relationships, workspaces }); setError(null); } })
-        .catch(failure => { if (active && current === request) setError(errorMessage(failure)); });
-    };
+    const refresh = () => { void read(); };
     refresh();
     window.addEventListener(changed, refresh);
-    return () => { active = false; window.removeEventListener(changed, refresh); };
-  }, [workspaceId]);
-  return { data, error };
+    return () => { request.current += 1; window.removeEventListener(changed, refresh); };
+  }, [read]);
+  return { data, error, read };
 }
 
 export function unavailableReason(link: { unavailableReason?: string | null }, workspace?: WorkspaceDto) {
@@ -87,7 +88,7 @@ function ViewLinks({ workspaceId, relatedWorkspaceId, unavailable }: {
 type Draft = Omit<WorkspaceRelationshipDto, 'kind'> & { kind: WorkspaceRelationshipDto['kind'] | '' };
 
 export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDto }) {
-  const { data, error: loadError } = useRelationships(workspace.id);
+  const { data, error: loadError, read } = useRelationships(workspace.id);
   const [editing, setEditing] = useState<Draft | null>(null);
   const [existing, setExisting] = useState(false);
   const { busy, error, setError, run } = useAsyncAction();
@@ -104,8 +105,8 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
         {!!(data?.links.length || linkedHere.length) && editing === null && addButton}
       </div>
       {data !== null && data.line.length > 1 && <RepoLine line={data.line} workspaces={data.workspaces} current={workspace.id} />}
-      {(loadError ?? error) !== null && <div className="setw-error" role="alert">{loadError ?? error}</div>}
-      {data === null && loadError === null && <div className="setw-row-empty">Loading related workspaces…</div>}
+      {data === null ? <Unread what="related workspaces" error={loadError} read={read} line />
+        : (loadError ?? error) !== null && <div className="setw-error" role="alert">{loadError ?? error}</div>}
       {data?.links.length === 0 && linkedHere.length === 0 && editing === null && <div className="related-empty">
         <strong>No related workspaces</strong><p>Add a Fork or Dependency so agents in {workspace.name} know where else to look.</p>{addButton}
       </div>}

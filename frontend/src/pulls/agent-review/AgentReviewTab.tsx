@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import {
   ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleHelp, Clock, Eye, GitCommitHorizontal, MessageSquare, PanelLeft, Pause, Pencil, Play, RefreshCw, Search, Square, X,
   type LucideIcon,
@@ -763,7 +763,7 @@ export default function AgentReviewTab({
   const menu = !chooseCommit && onOpenWorkspace === undefined && (review.state !== 'OPEN' || running) ? null : (closeMenu: () => void) => <>
     {chooseCommit && <>
       <div className="slate-menu__heading">Review a commit</div>
-      {startCommits.length === 0 && <div className="slate-menu__about">Reading commits…</div>}
+      {startCommits.length === 0 && <p className="slate-menu__about"><Loading className="p-0">Reading commits…</Loading></p>}
       {[...startCommits].reverse().slice(0, MENU_COMMITS).map(commit => <button key={commit.sha} type="button" role="menuitem" className="slate-menu__item" disabled={blocked || running}
         title={localRunReason ?? (running ? 'Wait for the current agent work to finish' : commit.message ?? undefined)}
         onClick={() => { closeMenu(); if (startNumber !== undefined) void reviewChosen([commit.sha], startNumber); }}>

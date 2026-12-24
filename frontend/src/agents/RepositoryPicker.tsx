@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { useEffect, useId, useState } from 'react';
 import { Check, FolderGit2 } from 'lucide-react';
 import { useMenu } from '@shifting/ui/useMenu';
@@ -55,7 +56,7 @@ export default function RepositoryPicker({ selected, none, disabled = false, onS
       {none !== undefined && <button type="button" role="option" aria-selected={selected === null} className="slate-menu__item" onClick={() => pick(null)}>
         <FolderGit2 aria-hidden="true" /><span className="slate-menu__label">{none}</span><span className="slate-menu__check">{selected === null && <Check aria-hidden="true" />}</span>
       </button>}
-      {choices === null ? <div className="slate-menu__about" role="status">Loading repositories…</div>
+      {choices === null ? <p className="slate-menu__about"><Loading className="p-0">Loading repositories…</Loading></p>
         : choices.length === 0 ? <div className="slate-menu__about">No watched repositories.</div>
           : choices.map(choice => <button key={choice.id} type="button" role="option" aria-selected={choice.name === selected} className="slate-menu__item" onClick={() => pick(choice)}>
             {mark(choice.name, 16)}<span className="slate-menu__label">{choice.name}</span><span className="slate-menu__check">{choice.name === selected && <Check aria-hidden="true" />}</span>

@@ -65,6 +65,7 @@ describe('the question before tasks are deleted', () => {
     const html = renderToStaticMarkup(<DeleteTasksDialog tasks={[limit]} pending={false} error={null} onConfirm={() => {}} onCancel={() => {}} />);
     expect(html).toContain('>Delete this task?</h2>');
     expect(html).not.toContain('<h3>Stays</h3>');
+    expect(html).toContain('Checking what stays…');
     expect(html).toMatch(/<button [^>]*disabled=""[^>]*><span class="slate-wait__label">Delete task</);
     expect(html).toMatch(/<button (?![^>]*disabled="")[^>]*>Cancel<\/button>/);
   });

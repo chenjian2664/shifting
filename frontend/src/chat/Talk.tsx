@@ -15,7 +15,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { ArrowDown, Check, Copy, Download, Ellipsis, Flag, ImagePlus, MessagesSquare, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { CHAT_PAGE, MOST_PINS, MOST_TEXT, NEWEST, type ChatConversation, type ChatFile, type ChatMessage, type ChatPin, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { badgeCount, clock, plural } from '@shifting/ui/displayText';
-import { Button, Message, MessageAction, MessageActions, MessageDivider, MessageList, Reaction, Reactions, Spinner, SystemMessage, ThreadSummary } from '@shifting/ui/slate';
+import { Button, Loading, Message, MessageAction, MessageActions, MessageDivider, MessageList, Reaction, Reactions, Spinner, SystemMessage, ThreadSummary } from '@shifting/ui/slate';
 import { AttachButton } from '../agents/AddWork';
 import Avatar from '../Avatar';
 import Composer from '../Composer';
@@ -339,7 +339,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
       <MessageList aria-label={under === undefined ? own ? 'Your notes' : `Messages ${conversation?.topic === undefined ? 'with' : 'in'} ${name}` : 'Replies in the thread'}>
         {under !== undefined && <>{row(root)}{under.replies !== undefined && <MessageDivider>{plural(under.replies.count, 'reply', 'replies')}</MessageDivider>}</>}
         <div ref={start} className="chat-log__start" role={loading ? 'status' : undefined}>
-          {loading ? under === undefined ? say.earlier : 'Loading replies…' : rows.length === (under === undefined ? 0 : 1) && (under === undefined || thread !== undefined) && locked === 0 ? empty : null}</div>
+          {loading ? under === undefined ? say.earlier : <Loading className="p-0">Loading replies…</Loading> : rows.length === (under === undefined ? 0 : 1) && (under === undefined || thread !== undefined) && locked === 0 ? empty : null}</div>
         {locked > 0 && <LockedNotes count={locked} />}
         {under === undefined ? rows.map(row) : replies.map((each, index) => row(index === 0 ? { ...each, continued: false } : each))}
         {past !== null && <div ref={finish} />}

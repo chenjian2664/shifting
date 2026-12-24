@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ArrowUp, Bot, CalendarDays, CheckCheck, ChevronDown, ChevronsUp, CircleDot, GitMerge, MessageSquare, UserRound, type LucideIcon } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -146,7 +146,8 @@ export function JiraList({ tickets, rows, selected, onSelect, finding, doneOpen,
           <JiraStatusMark issue={{ status: { id: '', name: group.name, category: done ? 'done' : group.name === 'To do' ? 'new' : group.name === 'In progress' || group.name === 'In review' ? 'indeterminate' : '' } }} />
           <span>{group.name}</span>{group.rows.length > 0 && <small>{group.rows.length}</small>}{group.above > 0 && <small>{group.above} more above</small>}</button>
         {open && group.rows.map(each => draw(each, []))}
-        {open && done && group.rows.length === 0 && <p className="jira-news__calm">{tickets.loading ? 'Reading finished tickets…' : 'Nothing finished here.'}</p>}
+        {open && done && group.rows.length === 0 && (tickets.loading ? <Loading className="pt-1 pr-2 pb-2 pl-[38px]">Reading finished tickets…</Loading>
+          : <p className="jira-news__calm">Nothing finished here.</p>)}
         {open && done && tickets.moreDone !== null && <More tickets={tickets} completed />}
       </section>;
     })}

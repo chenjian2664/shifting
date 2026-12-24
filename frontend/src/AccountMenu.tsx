@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { useMenu } from '@shifting/ui/useMenu';
 import { Activity, BookOpen, ChevronRight, ExternalLink, Gauge, Settings, TriangleAlert } from 'lucide-react';
@@ -171,7 +172,7 @@ function AccountMenu({ profile, problems, openSection, onSettings, onGuide }: {
     <button type="button" className="slate-menu__item account-menu__usage" onClick={() => openSection('usage')}>
       <span className="account-menu__head"><Gauge size={16} aria-hidden="true" /><span className="account-menu__grow">Usage</span>
         {checked !== null && <span className="account-menu__sub">Checked {new Date(checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}</span>
-      {limits === null ? <span className="account-menu__sub">Reading plan limits…</span>
+      {limits === null ? <Loading className="p-0 text-xs">Reading plan limits…</Loading>
         : limits.length === 0 ? <span className="account-menu__sub">No plan limits to show</span>
         : limits.map(limit => (
           <span key={limit.id} className="account-menu__limit">

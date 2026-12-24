@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUpRight, Check, ChevronDown, Pin, PinOff, Search, X } from 'lucide-react';
 import { shortDate } from '@shifting/ui/displayText';
@@ -174,7 +174,7 @@ function FieldMenu({ at, field, detail, issue, onChange }: { at: JiraLocation; f
         <span className="slate-menu__label">{choice.name}</span>{choice.note !== undefined && choice.note !== '' && !picked(choice.id) && <span className="slate-menu__note">{choice.note}</span>}</MenuItem>)}
       {field.control === 'LABELS' && label !== '' && !picked(label) && <MenuItem onPick={addLabel}><span className="slate-menu__label">Add “{label}”</span></MenuItem>}
       {empties && needle === '' && <MenuItem onPick={() => onChange([])}><span className="slate-menu__label jira-dim">{people ? 'No one' : field.control === 'SPRINT' ? 'Backlog' : 'None'}</span></MenuItem>}
-      {choices === null ? <p className="slate-menu__about">Loading…</p> : matches.length === 0 && field.control !== 'LABELS' && !(empties && needle === '') && <p className="slate-menu__about">{error ?? (needle === '' ? 'Jira offers nothing to choose here.' : `Nothing matches “${words.trim()}”`)}</p>}
+      {choices === null ? <p className="slate-menu__about"><Loading className="p-0">Loading…</Loading></p> : matches.length === 0 && field.control !== 'LABELS' && !(empties && needle === '') && <p className="slate-menu__about">{error ?? (needle === '' ? 'Jira offers nothing to choose here.' : `Nothing matches “${words.trim()}”`)}</p>}
       {matches.length > FIRST_CHOICES && <p className="slate-menu__about">{matches.length - FIRST_CHOICES} more: type to find them</p>}
     </div>
   </>;

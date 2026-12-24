@@ -13,7 +13,7 @@
  */
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Activity, AppWindow, ChevronDown, ChevronRight, Cpu, HardDrive, Laptop, MemoryStick, SquareTerminal } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { HISTORY, Spark, usePoll } from './live';
 import { bytes, percent, share } from './model';
 import { loadVerdict, type MacApp, type MacNow, type MacSort } from './thisMac';
@@ -152,7 +152,7 @@ export default function ThisMacTab() {
                 </span>
               ))}
             </div>
-            {mac === null && <div className="rs-empty">Reading this Mac…</div>}
+            {mac === null && <Loading className="px-4 py-2">Reading this Mac…</Loading>}
             {shown.map(app => {
               const isOpen = open === app.name;
               const processes = isOpen && mac?.open?.name === app.name ? mac.open.processes : null;
@@ -176,7 +176,7 @@ export default function ThisMacTab() {
                   </div>
                   {isOpen && (
                     <div className="rs-procs" role="rowgroup" aria-label={`Busiest processes of ${app.name}`}>
-                      {processes === null && <div className="rs-ar rs-proc" role="row"><span role="cell" className="rs-muted" style={{ gridColumn: 3 }}>Reading…</span></div>}
+                      {processes === null && <div className="rs-ar rs-proc" role="row"><span role="cell" style={{ gridColumn: 3 }}><Loading className="p-0">Reading…</Loading></span></div>}
                       {processes?.map(process => (
                         <div key={process.pid} className="rs-ar rs-proc" role="row">
                           <span role="cell" className="rs-cut" style={{ gridColumn: 3 }} title={process.name}>{process.name}</span>

@@ -15,7 +15,7 @@
 import StarButton from '../starred/StarButton';
 import { GoogleHostProvider, useEventLayer, useGoogle } from '@shifting/google/renderer';
 import type { GoogleCalendar } from '@shifting/google/contracts';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { AlarmClock, Calendar1, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, Plus, RefreshCw, type LucideIcon } from 'lucide-react';
 import { openArtifact } from '../artifacts/ArtifactsPage';
@@ -481,7 +481,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
         <Sources cursor={cursor} today={today} days={data?.days ?? null} sources={sources.sources} onShow={sources.show} onPick={pickDay}
           onMonth={steps => move({ cursor: stepCursor('month', cursor, steps) })} />
         {gridProps === null ? <main className="cal-main">
-          {error === null && <div className="cal-loading" role="status">Loading calendar…</div>}
+          {error === null && <Loading className="m-auto">Loading calendar…</Loading>}
         </main> : view === 'day' ? (
           <DayView {...gridProps} />
         ) : view === 'week' ? (

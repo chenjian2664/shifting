@@ -13,7 +13,7 @@
  */
 import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { MessageSquare, MessagesSquare, UserPlus } from 'lucide-react';
-import { RemoteHostProvider, RemoteServerContents, useRemoteServer, waitsForBrowser, type RemoteHost } from '@shifting/remote/renderer';
+import { RemoteHostProvider, RemoteServerContents, ServerUnread, useRemoteServer, waitsForBrowser, type RemoteHost } from '@shifting/remote/renderer';
 import { pageName, SERVICE_NAME, type ChatWho } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
@@ -54,11 +54,11 @@ export default function TurnOnChat() {
 
 function OwnPage() {
   const server = useRemoteServer();
-  const { status, error, connecting, signInServer } = server;
+  const { status, connecting, signInServer } = server;
   const service = cloudServer();
   if (service === null) return <TurnOn server={server} />;
-  if (status === undefined && error === null) return null;
-  const without = status === null ? signInServer === service : status?.host === service && (status.state !== 'connected' || connecting);
+  if (status === undefined) return <div className="chat-cloud"><ServerUnread server={server} /></div>;
+  const without = status === null ? signInServer === service : status.host === service && (status.state !== 'connected' || connecting);
   return without ? <WithCloud server={server} /> : <TurnOn server={server} />;
 }
 
@@ -124,7 +124,7 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
         <h2>Server</h2>
         {!joined && (connected || signInServer === null) && <p className="chat-muted">Chat runs on your team’s or company’s own server. You join with an invite from its admin.</p>}
         {error !== null && <p className="chat-error" role="alert">{error}</p>}
-        {status === undefined ? null
+        {status === undefined ? <ServerUnread server={server} line />
           : connected ? <ServerRow status={status}>{!joined && <Button type="button" variant="outline" size="sm"
             onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>{pageName(cloudServer())}</Button>}</ServerRow>
           : <div className="remote-page"><RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act}

@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import { Loading } from '@shifting/ui/slate';
 import React, { type ComponentProps } from 'react';
 import type { LocalReviewThreads } from '../pulls/local-review/types';
 import PullChanges, { DiffViewer, pullReviewThreads, type AgentReviewProjection, type CommitRange, type DiffAgentComment } from '../pulls/PullChanges';
@@ -111,7 +112,7 @@ export function TaskPullRequestView({
   if (detail === null) {
     return (
       <div className="agt-muted agt-panel__empty">
-        {error ?? (loading ? 'Reading the pull request…' : `#${pr.number} ${pr.title}`)}
+        {error ?? (loading ? <Loading className="p-0">Reading the pull request…</Loading> : `#${pr.number} ${pr.title}`)}
       </div>
     );
   }

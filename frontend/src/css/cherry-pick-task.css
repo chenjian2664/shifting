@@ -3,12 +3,6 @@
  * checks on the right. Card text stays regular weight; tone colours carry the emphasis.
  */
 
-.cpt-loading {
-  padding: var(--space-6);
-  font-size: var(--ui-font-size);
-  color: var(--muted-foreground);
-}
-
 .cpt-paused {
   flex: 1;
   min-width: 0;

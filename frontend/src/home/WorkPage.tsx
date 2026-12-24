@@ -13,7 +13,7 @@
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { JiraConnect, JiraList, JiraListBar, JiraListTools, JiraSignedOut, JiraTicketPanel, jiraHasTickets, useJiraStore, useJiraTickets, type JiraRow } from '@shifting/jira/renderer';
 import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
@@ -226,7 +226,7 @@ function Work({ github }: { github: boolean }) {
           {onJira ? <JiraList tickets={tickets} rows={ticketRows} selected={open?.key ?? null} finding={needle !== ''} doneOpen={doneOpen} onDone={setDoneOpen} disabled={signedOut}
             onSelect={row => { select(row.key === selected ? null : row.key); tickets.look(row.issue.id); }} onNote={(text, undo, keep) => setNote(now => ({ id: (now?.id ?? 0) + 1, text, undo, keep }))} />
             : all.length === 0 && (loading || unread !== null)
-            ? <p className="mw-none" role="status">{unread === null ? 'Loading your work…' : `Couldn’t load your work. ${unread}`}</p>
+            ? unread === null ? <Loading className="px-4 py-8 text-center">Loading your work…</Loading> : <p className="mw-none" role="status">Couldn’t load your work. {unread}</p>
             : <WorkGroups rows={rows} groups={GROUPS} only={only} onOnly={setOnly} finding={looking} selected={open?.key ?? null}
               onSelect={row => select(row.key === selected ? null : row.key)} stepOf={stepOf} />}
         </div>

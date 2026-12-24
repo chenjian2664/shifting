@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, LabelChip, nearestLabelColor } from '@shifting/ui/slate';
+import { Button, LabelChip, Loading, nearestLabelColor } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, ArrowUpRight, Check, CircleX, Clock3, MessageSquare, Play } from 'lucide-react';
@@ -389,7 +389,7 @@ function useStoredDescription(item: AttentionItem): string | null | undefined {
 /** The item's description, or a task's last message. */
 function previewBody(item: AttentionItem, description: string | null | undefined): ReactNode {
   const reads = readsDescription(item);
-  if (reads && description === undefined) return <span className="ref-card__muted">Loading description…</span>;
+  if (reads && description === undefined) return <Loading className="p-0">Loading description…</Loading>;
   if (reads && description === null) return <span className="ref-card__muted">Open the {item.pr !== null ? 'pull request' : 'issue'} to load its description.</span>;
   const text = item.task !== undefined ? item.task.activity?.lastMessage?.text : item.jira !== undefined ? item.jira.body : reads ? description : item.body;
   const markdown = previewMarkdown(text);

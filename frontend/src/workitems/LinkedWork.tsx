@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
 import { Link2, X } from 'lucide-react';
 import { useAsyncAction } from '../useAsyncAction';
@@ -80,7 +80,7 @@ export function LinkedWork({ work, onChanged }: { work: WorkItemDto; onChanged: 
       {picking && <div className="wi-picker">
         <input type="search" className="wi-input" autoFocus aria-label="Search pull requests and tasks to link" placeholder="Search pull requests and tasks in every repository"
           value={query} onChange={event => setQuery(event.target.value)} />
-        {found === null && <p className="wi-muted">Searching…</p>}
+        {found === null && <Loading className="p-0 text-xs">Searching…</Loading>}
         {choices.slice(0, 12).map(item => <div className="wi-row" key={`${item.kind}:${item.key}`}>
           <SourceIcon source={GOAL_SOURCES[item.kind]} size={16} tinted />
           <span className="wi-row__text">{item.title}<small><span className="wi-mono">{item.kind === 'PULL_REQUEST' ? item.key : where(item)}</span> · {item.status}</small></span>

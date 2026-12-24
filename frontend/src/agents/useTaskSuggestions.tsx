@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type TextareaHTMLAttributes } from 'react';
 import { BookMarked, BookOpen, Bug, CircleDot, Eraser, FileText, FlaskConical, Gauge, GitBranch, GitPullRequest, MessageSquare, NotebookPen, Plug } from 'lucide-react';
 import BotFace, { type BotName } from '../BotFace';
@@ -337,15 +338,15 @@ export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef
           {PICKS[pickWord.kind].icon}
           <span className="agt-mentions__item"><strong>{item.title}</strong><span>{[item.number, item.where].filter(Boolean).join(' · ')}</span></span>
         </SuggestionRow>)}
-        {pickItems.length === 0 && <div className="agt-mentions__status" role="status">
-          {pickResult === null ? 'Searching…' : pickResult.error !== null ? `Could not search: ${pickResult.error}` : 'No matching items'}
-        </div>}
+        {pickItems.length === 0 && (pickResult === null ? <Loading>Searching…</Loading> : <div className="agt-mentions__status" role="status">
+          {pickResult.error !== null ? `Could not search: ${pickResult.error}` : 'No matching items'}
+        </div>)}
       </> : found !== null ? <>
         <div className="agt-mentions__heading">Repositories<span>Search by name</span></div>
         {found.map((each, index) => <SuggestionRow key={each.id} id={optionId(index)} active={index === active} onChoose={() => choose(index)}>
           <BookMarked size={16} aria-hidden="true" />{each.name}
         </SuggestionRow>)}
-        {found.length === 0 && <div className="agt-mentions__status" role="status">{repositories === null ? 'Loading repositories…' : 'No matching repositories'}</div>}
+        {found.length === 0 && (repositories === null ? <Loading>Loading repositories…</Loading> : <div className="agt-mentions__status" role="status">No matching repositories</div>)}
       </> : focusing !== null ? focusing.map((entry, index) => <SuggestionRow key={entry.name} id={optionId(index)} active={index === active} onChoose={() => choose(index)}>
         <entry.icon size={16} aria-hidden="true" />{entry.name}<span>{entry.detail}</span>
       </SuggestionRow>) : search === null ? commands.map((entry, index) => <SuggestionRow key={entry.name} id={optionId(index)} active={index === active} onChoose={() => choose(index)}>
@@ -357,9 +358,9 @@ export function useTaskSuggestions({ draft, onDraftChange, workspaceId, inputRef
           <span className="agt-mentions__item"><strong>{item.title}</strong><span>#{item.number} · {item.author}</span></span>
         </SuggestionRow>)}
         {more && <div className="agt-mentions__status" role="status">Loading more…</div>}
-        {items.length === 0 && <div className="agt-mentions__status" role="status">
-          {result === null ? 'Loading suggestions…' : result.error !== null ? `Could not load suggestions: ${result.error}` : 'No matching results'}
-        </div>}
+        {items.length === 0 && (result === null ? <Loading>Loading suggestions…</Loading> : <div className="agt-mentions__status" role="status">
+          {result.error !== null ? `Could not load suggestions: ${result.error}` : 'No matching results'}
+        </div>)}
       </>}
     </div>,
   };

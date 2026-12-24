@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 
+import { Loading, Spinner } from '@shifting/ui/slate';
 import McpServerPicker from './McpServerPicker';
-import { Spinner } from '@shifting/ui/slate';
 import { Archive, ArchiveRestore, CircleCheck, CodeXml, FileDiff, Pin, PinOff, SquarePen } from 'lucide-react';
 import React, { useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import '../css/agents.css';
@@ -469,7 +469,7 @@ export function AgentTaskBody({
           stopTitle="Stop auto-merge · the pull request stays open" stopDisabled={autoMerge.state === 'MERGING'} onStop={onCancelAutoMerge} />
         : null;
   const automationControl = automation === undefined ? undefined
-    : automation === null ? <span className="agt-meta">Loading automation settings…</span>
+    : automation === null ? <Loading className="p-0 text-xs">Loading automation settings…</Loading>
     : <AutomationControl value={automation} status={automationSteps({
       level: automation.level,
       generated: status === 'running' ? state.turn?.developmentOrigin?.kind ?? null : null,

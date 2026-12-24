@@ -12,11 +12,12 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Avatar from '../Avatar';
 import ErrorDetails from '../ErrorDetails';
 import { errorMessage } from '../errorMessage';
 import { SettingsCard, SettingsRow, StatusDot } from '../settings/primitives';
+import { Unread } from '../settings/Unread';
 import type { HostingConnectionDto } from '../types';
 import { clearGitLabPermissions, GitLabConnectionForm, GitLabPermissions } from './GitLabAccounts';
 
@@ -27,15 +28,13 @@ export default function GitLabSettings() {
   const [disconnecting, setDisconnecting] = useState<number | null>(null);
   const [checking, setChecking] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    void window.bridge.listHostingAccounts()
-      .then(rows => { if (active) setAccounts(rows.filter(row => row.instance.provider === 'GITLAB')); })
-      .catch(failure => { if (active) setError(errorMessage(failure)); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, []);
+  const read = useCallback(() => window.bridge.listHostingAccounts().then(rows => {
+    setAccounts(rows.filter(row => row.instance.provider === 'GITLAB'));
+    setLoading(false);
+  }, failure => setUnread(errorMessage(failure))), []);
+  useEffect(() => { void read(); }, [read]);
 
   const connected = (account: HostingConnectionDto) => {
     setAccounts(rows => rows.some(row => row.account.id === account.account.id)
@@ -64,7 +63,7 @@ export default function GitLabSettings() {
   return <div className="setw-page"><h1>GitLab</h1>
     <div className="setw-section"><span className="setw-section-title">Accounts</span></div>
     {error !== null && <ErrorDetails message={error} className="setw-error" />}
-    {loading ? <p role="status">Loading GitLab accounts…</p> : <>
+    {loading ? <SettingsCard><Unread what="your GitLab accounts" error={unread} read={read} line /></SettingsCard> : <>
       {accounts.map(account => <SettingsCard key={account.account.id}>
         <SettingsRow title={<>
           <Avatar login={account.account.login} size={30} allowGitHubFallback={false} />
@@ -87,7 +86,7 @@ export default function GitLabSettings() {
           <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing(null)}>Cancel</Button>
         </div>}
       </SettingsCard>)}
-      {editing === 'new' || accounts.length === 0 && error === null ? <SettingsCard>
+      {editing === 'new' || accounts.length === 0 ? <SettingsCard>
         <div className="setw-row hosting-account-form">
           <GitLabConnectionForm onConnecting={target => setAccounts(rows => clearGitLabPermissions(rows, target))} onConnected={connected} />
           {accounts.length > 0 && <Button variant="outline" type="button" className="setw-btn" onClick={() => setEditing(null)}>Cancel</Button>}

@@ -50,7 +50,7 @@ export function Empty({ icon: Icon, title, why, className, children }: { icon: L
   </div>;
 }
 
-/** The one line while a page, or a part of it, is read for the first time. */
+/** The one line while a page, or a part of it, is read for the first time. Its words are as large as those around it. */
 export function Loading({ className, children }: { className?: string; children: ReactNode }) {
-  return <p className={cn('slate-loading', className)} role="status">{children}</p>;
+  return <span className={cn('slate-loading', className)} role="status">{children}</span>;
 }

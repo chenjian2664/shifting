@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, SegmentedControl } from '@shifting/ui/slate';
+import { Button, Loading, SegmentedControl } from '@shifting/ui/slate';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, Ellipsis, ExternalLink, RefreshCw, Search, Settings } from 'lucide-react';
 import { ago } from '@shifting/ui/relativeTime';
@@ -89,7 +89,7 @@ function WhereMenu({ tickets, close }: { tickets: JiraTickets; close: () => void
       {named.length > 0 && <div className="slate-menu__heading">Sprints</div>}{named.map(sprint)}
       {boards.length > 0 && <div className="slate-menu__heading">Boards</div>}
       {boards.map(board => <MenuItem key={board.id} selected={listed.where.kind === 'board' && listed.where.board.id === board.id} onPick={() => pick({ kind: 'board', board })}><span className="slate-menu__label">{board.name}</span></MenuItem>)}
-      {named.length === 0 && boards.length === 0 && <p className="slate-menu__about">{searching ? 'Looking…' : needle.length < 2 ? 'Type two letters or more' : `Nothing is named “${words.trim()}”`}</p>}
+      {named.length === 0 && boards.length === 0 && <p className="slate-menu__about">{searching ? <Loading className="p-0">Looking…</Loading> : needle.length < 2 ? 'Type two letters or more' : `Nothing is named “${words.trim()}”`}</p>}
     </div>}
   </>;
 }
@@ -119,7 +119,7 @@ function TeamMenu({ tickets, close }: { tickets: JiraTickets; close: () => void 
     <hr className="slate-menu__line" />
     <Find label="Add someone else" value={words} onChange={setWords} />
     {others.map(person => <MenuItem key={person.accountId} onPick={() => { change({ added: [...team.added, person], out: team.out.filter(id => id !== person.accountId) }); setWords(''); }}><JiraAvatar person={person} /><span className="slate-menu__label">{person.displayName}</span></MenuItem>)}
-    {words.trim().length >= 2 && others.length === 0 && <p className="slate-menu__about">{searching ? 'Looking…' : `No one is named “${words.trim()}”`}</p>}
+    {words.trim().length >= 2 && others.length === 0 && <p className="slate-menu__about">{searching ? <Loading className="p-0">Looking…</Loading> : `No one is named “${words.trim()}”`}</p>}
     {words === '' && teams.length > 0 && (groups ? <><div className="slate-menu__heading">Teams your tickets name</div>{teams.map(group => <MenuItem key={group.id} onPick={() => { change({ group }); close(); }}><span className="slate-menu__label">{group.name}</span></MenuItem>)}</>
       : <MenuItem onPick={() => setGroups(true)}>Use a Jira team instead</MenuItem>)}
   </>;

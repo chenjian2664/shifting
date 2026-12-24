@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import CommitsTab from '../commits/CommitsTab';
 import MemoryPage from '../memory/MemoryPage';
 import RepoAvatar from '../RepoAvatar';
@@ -26,7 +27,7 @@ export function RelatedWorkspaceView({ workspaceId, relatedWorkspaceId, tab }: {
   const workspace = data?.workspaces.find(item => item.id === relatedWorkspaceId);
   const unavailable = error ?? (data === null ? null : link === undefined ? 'Related workspace unavailable' : unavailableReason(link, workspace));
   if (unavailable !== null) return <div className="ws-tab-page" role="status">{unavailable}</div>;
-  if (workspace === undefined) return <div className="ws-tab-page" role="status">Loading related workspace…</div>;
+  if (workspace === undefined) return <Loading className="p-6">Loading related workspace…</Loading>;
   return <div className="related-view">
     <div className="related-view-heading">
       <RepoAvatar owner={workspace.monitoredOwner} repo={workspace.monitoredRepo} size={18} />

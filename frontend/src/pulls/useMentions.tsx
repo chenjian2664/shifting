@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { useCallback, useEffect, useId, useState, type KeyboardEvent, type RefObject } from 'react';
 import Avatar from '../Avatar';
 import { once } from '../dataCache';
@@ -132,7 +133,7 @@ export function useMentions({ repository, workspaceId, participants = NO_PEOPLE,
     list: mention !== null && (
       <div className="pr-mention-list slate-menu" data-soft="menu" id={listId} role="listbox" aria-label="Mention someone">
         {candidates.length === 0
-          ? <div className="slate-menu__about">{loading ? 'Loading people…' : 'No matching people'}</div>
+          ? <div className="slate-menu__about">{loading ? <Loading className="p-0">Loading people…</Loading> : 'No matching people'}</div>
           : candidates.map((candidate, index) => (
             <button type="button" role="option" id={`${listId}-${index}`} aria-selected={index === selected}
               className="slate-menu__item" data-lit={index === selected ? '' : undefined} key={candidate.login} onPointerMove={() => setSelected(index)}

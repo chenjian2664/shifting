@@ -163,6 +163,22 @@ function connected(account: RemoteAccount, more: Partial<RemoteServerStatus> = {
 
 export async function run() {
   const scenarios: Record<string, () => Promise<void>> = {
+    async 'says why this Mac’s account could not be read, in Settings and in Chats, and reads it again'() {
+      await mount(null, {}, 'Studio Mac', server.host);
+      const { getRemoteServer } = window.bridge;
+      const alert = () => document.querySelector('[role=alert]')?.textContent ?? '';
+      const pages: [string, React.ReactNode, string][] = [['Settings', <RemoteServerPage key="settings" />, 'Turn on'], ['Chats', <TurnOnChat key="chats" />, 'Turn it on']];
+      for (const [name, page, offer] of pages) {
+        let failing = true;
+        window.bridge.getRemoteServer = async () => { if (failing) throw new Error('The iPhone connection is unavailable.'); return getRemoteServer(); };
+        root?.render(page);
+        await until(() => alert() === 'Couldn’t load your accountThe iPhone connection is unavailable.Try again', `${name} says what it could not read, and why: ${text()}`);
+        assert(!has(offer), `${name} offers nothing before it knows where this Mac stands`);
+        failing = false;
+        button('Try again').click();
+        await until(() => has(offer) && alert() === '', `${name} goes on once it is read: ${text()}`);
+      }
+    },
     async 'joins with an invite link or the setup line after showing what moves'() {
       await mount(null, {
         check: code => code === INVITE ? { email: 'jane@example.com', admin: false, invitedBy: 'admin@example.com', expiresAt: Date.now() + 6 * DAY }

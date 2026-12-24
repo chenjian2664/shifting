@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Prose } from '@shifting/ui/slate';
+import { Button, Loading, Prose } from '@shifting/ui/slate';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeXml, ExternalLink, FileText, Flag, FolderGit2, Link, Pencil, Pin, PinOff, RefreshCw, Unlink } from 'lucide-react';
 import { ago } from '@shifting/ui/relativeTime';
@@ -109,7 +109,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   if (issue === null) {
     return frame(<section className={card}><div className="pull-detail__body">{error !== null && !loading
       ? <div className="pull-detail__error" role="alert">Could not load this ticket. {error} <Button variant="outline" size="sm" type="button" onClick={() => { void store.read(at); }}>Try again</Button></div>
-      : <div className="hp-loading">Loading…</div>}</div></section>);
+      : <Loading>Loading…</Loading>}</div></section>);
   }
 
   const { task } = issue;

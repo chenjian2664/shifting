@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useContext } from 'react';
 import { ArrowUpRight, Bot, CircleCheck, CircleDot, CircleX, GitPullRequest, LoaderCircle, Maximize2, NotebookPen, type LucideIcon } from 'lucide-react';
 import Avatar from '../Avatar';
@@ -237,7 +237,7 @@ function PullSize({ pull, brief }: { pull: PullRequestDto | null; brief: Brief |
 
 /** The hover card's body: the description as the last detail read stored it. */
 function BriefBody({ brief, repo, workspaceId, accountId }: { brief: Brief | null | undefined; repo: string; workspaceId?: string; accountId?: number }) {
-  if (brief === undefined) return <span className="ref-card__muted">Loading description…</span>;
+  if (brief === undefined) return <Loading className="p-0">Loading description…</Loading>;
   if (brief === null) return <span className="ref-card__muted">Open the pull request to load its description.</span>;
   const markdown = previewMarkdown(brief.body);
   if (markdown === '') return <span className="ref-card__muted">No description.</span>;

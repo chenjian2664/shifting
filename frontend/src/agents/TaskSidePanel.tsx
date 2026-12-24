@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { CircleDot, Eye, FileDiff, GitPullRequest, Maximize2 } from 'lucide-react';
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { parseGitHubReference, resolveGitHubReference, zoomReference } from '../githubReference';
@@ -325,7 +325,7 @@ export default function TaskSidePanel({
         >{pullRequestLoading ? 'Retrying…' : 'Retry'}</Button>}
       </div>
     : pullRequest === null && pullRequestLoading && !pullRequestChecked
-      ? <div className="agt-muted agt-panel__empty" role="status">Checking for a pull request…</div>
+      ? <Loading className="px-0.5 py-2">Checking for a pull request…</Loading>
       : null;
   const reviewable = pullRequest !== null && pullRequestDetail.detail !== null && pullRequestDetail.detail.state?.toLowerCase() === 'open';
   const reviewReady = reviewWaits(pullRequestPendingComments, review);
@@ -483,7 +483,7 @@ export default function TaskSidePanel({
             pending={pendingReview} localReview={summaryThreads} focusFindingId={focusFindingId} ownStream={tab === 'review'}
             onOpenWorkspace={() => { window.location.hash = workspaceReviewTaskRoute(review.workspaceId, review.id); }} onNavigateToChanges={navigateToChanges} />
           : <ReviewStartFrame brief={brief} after={<LocalComments localReview={summaryThreads} />}>
-            {pullRequest !== null && reviewLoading ? <div className="sm-row" role="status"><span className="sm-muted">Loading review cards…</span></div>
+            {pullRequest !== null && reviewLoading ? <Loading className="px-3 py-2">Loading review cards…</Loading>
               : reviewError !== null ? <div className="sm-row" role="alert"><span className="sm-ell">{reviewError}</span><span className="sm-gap" />
                 <Button variant="outline" size="sm" type="button" className="sm-btn" onClick={() => setReviewReload(value => value + 1)}>Retry</Button></div>
               : <div className="sm-row"><span className="sm-muted">No review yet.</span></div>}

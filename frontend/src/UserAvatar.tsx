@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import Avatar from './Avatar';
@@ -141,7 +142,7 @@ export default function UserAvatar({ login, avatarUrl, size = 20, showLogin = fa
         {!github
           ? <header><Avatar login={login} avatarUrl={avatarUrl} size={48} /><span><strong>{login}</strong><small>@{login}</small></span></header>
           : profile === null
-          ? <span className="user-profile-card__loading">Loading GitHub profile…</span>
+          ? <Loading className="px-0 py-6 text-center">Loading GitHub profile…</Loading>
           : <>
               <header>
                 <Avatar login={profile.login} avatarUrl={profile.avatarUrl} size={48} />

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { fileName, isTestFile } from '../pulls/code-tests/codeModel';
 import { AccountPullRequestScope, WorkspacePullRequestScope } from '../pulls/PullRequestWorkspace';
 import type { AgendaTargetDto, DiffFileDto } from '../types';
@@ -70,7 +70,7 @@ export function ownNames(paths: readonly string[]): (path: string) => string {
 export function Files({ item, where }: { item: string; where: Where }) {
   const files = useStoredFiles(where);
   const [all, setAll] = useFold(item, 'files:all');
-  if (files === undefined) return <p className="home-fold__note">Reading the files…</p>;
+  if (files === undefined) return <Loading className="p-0">Reading the files…</Loading>;
   if (files === null || files.length === 0) return <p className="home-fold__note">Open the pull request once to read its files.</p>;
   const shown = all ? files : files.slice(0, SHOWN_FILES);
   return (

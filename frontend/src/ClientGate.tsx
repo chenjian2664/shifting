@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useState, type ReactNode } from 'react';
-import { RemoteHostProvider, RemoteServerContents, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
+import { RemoteHostProvider, RemoteServerContents, ServerUnread, useRemoteServer, type RemoteHost } from '@shifting/remote/renderer';
 import { pageName, type RemoteServerStatus } from '@shifting/remote/contracts';
 import Avatar from './Avatar';
 import { ClientHostContext } from './clientWindow';
@@ -46,7 +46,8 @@ export function clientStep(status: RemoteServerStatus | null | undefined): { ste
 
 /** Until this computer is in your account and its Cloud host is on the server, the steps to get there; then the app, onto that host. */
 function Gate({ children }: { children: ReactNode }) {
-  const { status, now, name, busy, retrying, act, error, invite, usedInvite } = useRemoteServer();
+  const server = useRemoteServer();
+  const { status, now, name, busy, retrying, act, error, invite, usedInvite } = server;
   const found = status?.state === 'connected' ? status.account?.devices.find(device => device.kind === 'host') : undefined;
   // Once open, it stays open while it's in the account, through the host's restarts and the server's: calls say the host is away.
   const [opened, setOpened] = useState<{ name: string; server: string } | null>(null);
@@ -63,7 +64,7 @@ function Gate({ children }: { children: ReactNode }) {
     <header><h1>{heading}</h1><p>{sub}</p></header>
     {error !== null && <div className="setup-error" role="alert">{error}</div>}
     <div className="setup-body">
-      {status === undefined ? error === null && <p role="status">Loading…</p>
+      {status === undefined ? <ServerUnread server={server} />
         : <RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} />}
     </div>
     <Said />

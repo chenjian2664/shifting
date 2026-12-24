@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 import { moveTab } from '../tabNavigation';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { Check, CircleAlert, CornerDownRight, Plus, RotateCw, X } from 'lucide-react';
-import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Pill } from '@shifting/ui/cards';
 import { plural, shortDate } from '@shifting/ui/displayText';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
@@ -65,23 +65,22 @@ export default function CherryPickTaskScreen({ executionId, onBack, headerAction
   const [execution, setExecution] = useState<CherryPickExecution | null>(null);
   const [error, setError] = useState<string | null>(null);
   const finished = execution?.status === 'FINISHED';
+  const shown = useRef(executionId);
+  shown.current = executionId;
+  const read = useCallback(() => window.bridge.getCherryPickExecution(executionId).then(
+    value => { if (shown.current === executionId) { setExecution(value); setError(null); } },
+    failure => { if (shown.current === executionId) setError(errorMessage(failure)); }), [executionId]);
   useEffect(() => {
-    let active = true;
-    const read = (): void => {
-      void window.bridge.getCherryPickExecution(executionId).then(
-        value => { if (active) { setExecution(value); setError(null); } },
-        failure => { if (active) setError(errorMessage(failure)); });
-    };
-    read();
-    if (finished) return () => { active = false; };
-    const timer = window.setInterval(read, 3_000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [executionId, finished]);
+    void read();
+    if (finished) return;
+    const timer = window.setInterval(() => { void read(); }, 3_000);
+    return () => { window.clearInterval(timer); };
+  }, [read, finished]);
 
   if (execution === null) {
     return <section className="agt-screen" aria-label="Cherry-pick task">
       <TaskHeader onBack={onBack} actions={headerAction} />
-      <div className="cpt-loading" role={error === null ? 'status' : 'alert'}>{error ?? 'Loading cherry-pick…'}</div>
+      {error === null ? <Loading className="p-6">Loading cherry-pick…</Loading> : <Failure title="Couldn’t load this cherry-pick" why={error} onRetry={read} />}
     </section>;
   }
   return <CherryPickTask execution={execution} onChange={setExecution} error={error} onBack={onBack} headerAction={headerAction}

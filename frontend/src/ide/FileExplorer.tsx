@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Loading } from '@shifting/ui/slate';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FilePlus, FolderPlus, LocateFixed, PanelLeft, RefreshCw } from 'lucide-react';
 import { buildFileTree } from '../pulls/fileTree';
@@ -80,7 +81,7 @@ export default function FileExplorer({ files, selected, runtime, onRefresh, onEr
       <button onClick={locate} disabled={!canLocate} title="Locate current file" aria-label="Locate current file"><LocateFixed size={14} /></button>
     </div>
     <div ref={list} className="ct-files__list">
-      {files === null && <div className="ct-files__note" role="status">Loading files…</div>}
+      {files === null && <Loading>Loading files…</Loading>}
       <TreeItems items={tree} depth={0} selected={selected} isOpen={path => changed ? !expanded.has(`closed:${path}`) : expanded.has(path)}
         renderFileIcon={path => path.endsWith('.java') ? <JavaFileIcon uri={runtime.workspace.with({ path: `${runtime.workspace.path}/${path}` }).toString()} /> : undefined}
         onToggle={path => setExpanded(current => { const next = new Set(current); const key = changed ? `closed:${path}` : path; if (next.has(key)) next.delete(key); else next.add(key); return next; })}
