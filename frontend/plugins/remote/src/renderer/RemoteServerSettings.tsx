@@ -17,7 +17,7 @@ import { Button } from '@shifting/ui/slate';
 import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, LoaderCircle, Mail, Server, TriangleAlert, User, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
-  EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, type RemoteChoice, type RemoteGitHubUser, type RemoteInvitation, type RemoteInviteCodes,
+  EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, signInState, type RemoteChoice, type RemoteGitHubUser, type RemoteInvitation, type RemoteInviteCodes,
   type RemotePeople, type RemotePeopleAction, type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus,
 } from '../contracts';
 import {
@@ -44,8 +44,8 @@ export type RemoteActions = {
   inviteCodes: (change: RemoteInviteCodes) => Promise<boolean>;
   /** Opens a task host's own window; what went wrong shows above the page. */
   openHost: (deviceID: string) => Promise<void>;
-  /** Opens a server's sign-in page in the browser; Sign in goes there from then on. */
-  signIn: (host: string) => Promise<boolean>;
+  /** Opens a server's sign-in page in the browser, and says what its link will bring back; null when it didn't open. Sign in goes there from then on. */
+  signIn: (host: string) => Promise<string | null>;
   /** These two ask first, and their dialogs say when it didn't happen. */
   startOver: () => Promise<boolean>;
   deleteAccount: () => Promise<boolean>;
@@ -335,10 +335,18 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
     ...(status.fingerprint === undefined ? {} : { fingerprint: status.fingerprint }), email: status.email, name: status.name })}>Ask again</Outline>;
   const onICloud = client || hosted ? undefined : <Foot><span>Your iPhones still reach this Mac through iCloud meanwhile.</span></Foot>;
   const show = (next: 'invite' | 'device') => { setForm(next); setNote(null); };
+  /** What the link of each sign-in page this Mac opened brings back; whichever its person finishes in counts. */
+  const opened = useRef<string[]>([]);
+  const openSignIn = async (host: string) => {
+    const state = await act.signIn(host);
+    if (state !== null) opened.current.push(state);
+    return state !== null;
+  };
   // A Mac turned away before asks anew, so it forgets that first.
   const signIn = async (host: string) => {
+    opened.current = [];
     setStep('browser');
-    if (status !== null && !await act.leave() || !await act.signIn(host)) setStep('start');
+    if (status !== null && !await act.leave() || !await openSignIn(host)) setStep('start');
   };
 
   // An account with devices there has to let this Mac in, so it asks them.
@@ -348,8 +356,9 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
     const parsed = parseAddress(text);
     if (parsed === null || parsed.code === undefined) return setNote('entry');
     const code = { ...parsed, code: parsed.code };
-    // This Mac's person chose to sign in to that server just now. Any other link may be a stranger's, so it only shows what it would do.
-    const expected = step === 'browser' && code.host === service;
+    // This Mac's person chose to sign in to that server just now, on a page it opened. Any other link may be a stranger's, so it only shows
+    // what it would do.
+    const expected = step === 'browser' && code.host === service && opened.current.includes(signInState(text) ?? '');
     setNote(null);
     void act.check(code).then(async invitation => {
       if (invitation === null) setNote('code');
@@ -398,7 +407,7 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
       : <JoinReview review={review} macName={macName} busy={busy} onCancel={cancel} onJoin={go} />;
   }
   else if (out && service !== null && step === 'browser') {
-    const again = () => void act.signIn(service);
+    const again = () => void openSignIn(service);
     const cancel = () => setStep('start');
     body = guide?.waiting(again, cancel) ?? <StartCard service={serverName(service, ours)} happened={null} busy={busy} onSignIn={again} onCancel={cancel} onOwn={own} />;
   }
@@ -577,7 +586,7 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
     {asking?.kind === 'server' && hosted && <SignOutDialog service={shown} name={status.name} account={status.account} busy={busy} onClose={close}
       onSignOut={() => void act.leave().then(close)} />}
     {asking?.kind === 'startOver' && hosted
-      && <StartOverDialog service={shown} name={status.name} devices={asking.devices} busy={busy} work={act.startOver} onClose={close} />}
+      && <StartOverDialog name={status.name} devices={asking.devices} busy={busy} work={act.startOver} onClose={close} />}
     {asking?.kind === 'account' && hosted && <DeleteAccountDialog service={shown} devices={asking.devices} busy={busy} work={act.deleteAccount} onClose={close} />}
     {asking?.kind === 'server' && !hosted && <Dialog title={`Remove ${shown}?`} confirmLabel="Remove server" danger confirmDisabled={busy} onCancel={close}
       onConfirm={() => void act.leave().then(close)}>
@@ -670,9 +679,10 @@ export function useRemoteServer() {
     try { window.localStorage.setItem(SIGN_IN_KEY, host); }
     catch { /* Until the app starts again, then. */ }
   };
-  const [arriving, setArriving] = useState(false);
+  /** On its way into an account, and whether on the server this Mac signs in to, as opposed to one of its person's own. */
+  const [arriving, setArriving] = useState<{ signsIn: boolean } | null>(null);
   const act: RemoteActions = {
-    join: join => { setArriving(true); return run(() => bridge.setRemoteServer(join)); },
+    join: join => { setArriving({ signsIn: join.host === signInServer }); return run(() => bridge.setRemoteServer(join)); },
     leave: () => run(() => bridge.setRemoteServer(null)),
     retry: () => run(() => bridge.retryRemoteServer()),
     check: code => {
@@ -693,7 +703,7 @@ export function useRemoteServer() {
     signIn: host => {
       setActionError(null);
       remember(host);
-      return bridge.signInToRemote(host).then(() => true, failure => { setActionError(failureText(failure)); return false; });
+      return bridge.signInToRemote(host).catch(failure => { setActionError(failureText(failure)); return null; });
     },
     startOver: () => run(() => bridge.startRemoteAccountOver(), true),
     deleteAccount: () => run(() => bridge.deleteRemoteAccount(), true),
@@ -712,12 +722,12 @@ export function useRemoteServer() {
   const service = signsIn ?? signInServer;
   // Whoever signs in has chat at once, as their account comes with it, unless GitHub has to say who they are first.
   // The server says whose account it is, which decides this, only after it let this Mac in.
-  const letIn = arriving && status?.state === 'connected';
+  const letIn = arriving !== null && status?.state === 'connected';
   const arrived = letIn && status.account !== undefined;
   useEffect(() => {
     if (!arrived) return;
-    const chats = signsIn !== null && status.hasChat !== false && status.account?.connectsGitHub !== true && status.chat !== true;
-    void (chats ? run(() => bridge.turnChat(true)) : Promise.resolve()).then(() => setArriving(false));
+    const chats = arriving.signsIn && status.hasChat !== false && status.account?.connectsGitHub !== true && status.chat !== true;
+    void (chats ? run(() => bridge.turnChat(true)) : Promise.resolve()).then(() => setArriving(null));
   }, [arrived]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each join, not at each reading of the status
   const on = status && signedOut(status, service) === null ? status : null;
   // Where a link says to sign in is where Sign in goes from now on, in place of a server this Mac is out of.

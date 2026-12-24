@@ -131,12 +131,15 @@ function checkedDevice(deviceID: unknown): string {
 
 export function registerRemoteIpc({ ipc, invites, gitHub, helper, openHost, openBrowser, chat }: RemoteMainHost): void {
   const status = async (operation: RemoteOperation, payload?: object) => ((await helper(operation, payload)).server ?? null) as RemoteServerStatus | null;
-  // The page makes its code for this Mac's key only, so an app that catches the link that brings it back can't use it.
+  // The page makes its code for this Mac's key only, so an app that catches the link that brings it back can't use it. The link brings back
+  // what this Mac opened the page with too, so nobody else's link counts as the one it waits for.
   ipc.handle('remote:sign-in', async (_event, host: unknown) => {
     if (!text(host, HOST, 253)) throw invalid();
     const key = (await helper('serverSignIn')).signInKey;
     if (!text(key, /^[A-Za-z0-9_-]{43}$/, 43)) throw new Error('This Mac’s key couldn’t be read. Try again.');
-    await openBrowser(`${webAddress(host as string)}/sign-in?key=${key as string}`);
+    const state = randomBytes(32).toString('base64url');
+    await openBrowser(`${webAddress(host as string)}/sign-in?key=${key as string}.${state}`);
+    return state;
   });
   // The page's address has only this secret's hash, so what GitHub says there counts for nobody but whom this Mac asked for.
   ipc.handle('remote:connect-github', async () => {

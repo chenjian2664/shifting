@@ -243,6 +243,8 @@ public class Devices
         NO_INVITE_CODE,
         /** The invite code made someone else's account. */
         CODE_USED,
+        /** There's an account with this email, which opens only with what its person signed in with before. */
+        OTHER_SIGN_IN,
         SUSPENDED
     }
 
@@ -292,15 +294,16 @@ public class Devices
 
     /**
      * Makes the account of someone who just signed in on this server's page to register, before any device of theirs is here, and uses up the
-     * invite code in the same step, so two people never share one. Whoever has an account keeps it, and their code. Nobody new when sign-up is
-     * full, or, where it takes one, without an invite code that's left.
+     * invite code in the same step, so two people never share one. Whoever has an account keeps it, and their code, and hears when another sign-in
+     * opens it. Nobody new when sign-up is full, or, where it takes one, without an invite code that's left.
      */
     @Transactional
     public Registration register(SignedIn person, Optional<String> inviteCode)
     {
         Optional<AccountEntity> known = findAccount(person);
         if (known.isPresent()) {
-            return known.get().isSuspended() ? NoCode.SUSPENDED : new Registered(known.get().getId(), false, connectsGitHub(known.get()));
+            return known.get().isSuspended() ? NoCode.SUSPENDED : isClosedTo(person, known.get()) ? NoCode.OTHER_SIGN_IN
+                    : new Registered(known.get().getId(), false, connectsGitHub(known.get()));
         }
         Optional<NoCode> refused = mayRegister(inviteCode);
         if (refused.isPresent()) {
@@ -348,22 +351,26 @@ public class Devices
     /**
      * A code for someone who just signed in on this server's page, for the device whose key hash opened it: it works once, within
      * {@link #SIGN_IN_LIFETIME}, and only with that key, so another app that catches it can't use it. With it the device is the first of the
-     * person's account, or asks to join it once it has some. No code for a suspended account, or without an account; where anyone may sign up,
-     * the device makes it, unless sign-up is full. When their email changed at Google or GitHub, or their name on GitHub, their account's
-     * does here.
+     * person's account, or asks to join it once it has some. No code for a suspended account, for one that's {@link #isClosedTo closed} to them,
+     * or without an account; where anyone may sign up, the device makes it, unless sign-up is full. When their email changed at Google or
+     * GitHub, or their name on GitHub, their account's does here.
      */
     @Transactional
     public SignInAnswer signIn(SignedIn person, String keyHash)
     {
         Optional<AccountEntity> account = findAccount(person);
         if (account.isEmpty()) {
-            Optional<NoCode> refused = mayRegister(Optional.empty());
+            // On the website there's no device to make it.
+            Optional<NoCode> refused = keyHash.isEmpty() ? Optional.of(NoCode.NO_INVITE_CODE) : mayRegister(Optional.empty());
             if (refused.isPresent()) {
                 return refused.get();
             }
         }
         if (account.filter(AccountEntity::isSuspended).isPresent()) {
             return NoCode.SUSPENDED;
+        }
+        if (account.filter(found -> isClosedTo(person, found)).isPresent()) {
+            return NoCode.OTHER_SIGN_IN;
         }
         account.ifPresent(found -> {
             // First, as the account is saved and let go with its email.
@@ -440,6 +447,16 @@ public class Devices
     private Optional<AccountEntity> findAccount(SignedIn person)
     {
         return accounts.findByProviderAccount(person.id()).or(() -> accounts.findByEmail(normalized(person.email())));
+    }
+
+    /**
+     * Whether an account stays shut to someone who has its email alone, which can be another person's by now: it has no device to ask, and it's an
+     * admin's, or its person signs in some other way.
+     */
+    private boolean isClosedTo(SignedIn person, AccountEntity account)
+    {
+        return !hasDevices(account) && accounts.findByProviderAccount(person.id()).filter(known -> known.getId().equals(account.getId())).isEmpty() &&
+                (account.isAdmin() || providerAccounts.existsByAccountId(account.getId()));
     }
 
     /** The email of the account someone who signed in has here, or will have. */
@@ -571,18 +588,17 @@ public class Devices
         if (account.filter(AccountEntity::isSuspended).isPresent()) {
             return Optional.empty();
         }
-        // The account may be gone, or sign-up have filled up, since the code was made.
-        if (signIn.isPresent() && account.isEmpty() && mayRegister(Optional.empty()).isPresent()) {
+        // The account may be gone, or sign-up have filled up, since the code was made, or the device left that would have been asked.
+        if (signIn.isPresent() && account.map(found -> isClosedTo(signIn.get().person(), found)).orElseGet(() -> mayRegister(Optional.empty()).isPresent())) {
             return Optional.empty();
         }
         pairingKey(publicKey);
         signIn.ifPresent(used -> signIns.invalidate(hash));
         AccountEntity joined = account.orElseGet(() -> new AccountEntity(UUID.randomUUID(), email, false, deviceId, now));
         if (account.isPresent()) {
-            // Whoever registered with one sign-in and said who they are by the other comes in by both. Known by the email alone, only by this one.
-            boolean opensIt = signIn.flatMap(found -> providerAccounts.findById(found.person().id())).filter(found -> found.getAccountId().equals(joined.getId())).isPresent();
             clear(joined);
-            if (!opensIt) {
+            // Whoever registered with one sign-in and said who they are by the other still comes in by both; a setup line or an invite starts anew.
+            if (signIn.isEmpty()) {
                 providerAccounts.deleteByAccount(joined.getId());
             }
             joined.restart(deviceId);
@@ -729,14 +745,16 @@ public class Devices
     }
 
     /**
-     * The account a request asks to join, once its person signed in with the account's email to ask. Never a suspended one, or an
-     * admin's: whoever has an admin's email would be an admin here.
+     * The account a request asks to join, once its person asked with a sign-in that opened it before: the email alone would hand it to whoever has
+     * the address by now. Never a suspended one, or an admin's: whoever has an admin's email would be an admin here. A task host has no say
+     * about its person's account.
      */
     private Optional<AccountEntity> signedInto(JoinRequestEntity join)
     {
         return join.getProviderAccount()
-                .flatMap(signedIn -> accounts.findByEmail(join.getEmail()))
-                .filter(account -> !account.isAdmin() && !account.isSuspended());
+                .filter(ignored -> join.getKind() != Account.Device.Kind.HOST)
+                .flatMap(accounts::findByProviderAccount)
+                .filter(account -> account.getEmail().equals(join.getEmail()) && !account.isAdmin() && !account.isSuspended());
     }
 
     /**

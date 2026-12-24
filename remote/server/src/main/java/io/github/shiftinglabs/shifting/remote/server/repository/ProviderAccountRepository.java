@@ -21,6 +21,8 @@ import org.springframework.data.jpa.repository.Query;
 public interface ProviderAccountRepository
         extends JpaRepository<ProviderAccountEntity, String>
 {
+    boolean existsByAccountId(String accountId);
+
     boolean existsByAccountIdAndIdStartingWith(String accountId, String provider);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)

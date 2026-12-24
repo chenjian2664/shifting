@@ -47,11 +47,14 @@ function connect(signInKey: unknown = KEY) {
 it('opens a server’s sign-in page for this Mac’s key', async () => {
   const { bridge, helper, openBrowser } = connect();
   expect(bridge.signInServer).toBe('shifting.example.com');
-  await bridge.signInToRemote('shifting.example.com');
+  const state = await bridge.signInToRemote('shifting.example.com');
   expect(helper).toHaveBeenLastCalledWith('serverSignIn');
-  expect(openBrowser).toHaveBeenLastCalledWith(`https://shifting.example.com/sign-in?key=${KEY}`);
-  await bridge.signInToRemote('localhost:8080');
-  expect(openBrowser).toHaveBeenLastCalledWith(`http://localhost:8080/sign-in?key=${KEY}`);
+  // What only the link of this page brings back.
+  expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(openBrowser).toHaveBeenLastCalledWith(`https://shifting.example.com/sign-in?key=${KEY}.${state}`);
+  const next = await bridge.signInToRemote('localhost:8080');
+  expect(next).not.toBe(state);
+  expect(openBrowser).toHaveBeenLastCalledWith(`http://localhost:8080/sign-in?key=${KEY}.${next}`);
   // A key that isn't one opens nothing.
   const odd = connect('not a key');
   await expect(odd.bridge.signInToRemote('shifting.example.com')).rejects.toThrow('This Mac’s key couldn’t be read. Try again.');

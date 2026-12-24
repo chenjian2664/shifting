@@ -76,6 +76,7 @@ final class TestDevice
     static final ObjectMapper MAPPER = JsonContracts.mapper();
     /** One for every device: each client of its own would start its own threads. */
     static final HttpClient CLIENT = HttpClient.newHttpClient();
+    static final String STATE = "s".repeat(43);
 
     final UUID id;
     final KeyPair keys;
@@ -133,6 +134,12 @@ final class TestDevice
             throws Exception
     {
         return new TestDevice(id, keyPair(), keyPair());
+    }
+
+    /** What its Shifting opens the page to sign in on with: its key's hash, and what the link to it has to bring back. */
+    String asker()
+    {
+        return Devices.keyHash(keys.getPublic().getEncoded()) + "." + STATE;
     }
 
     /** Opens a connection and takes the server's challenge. */

@@ -68,7 +68,7 @@ const bridge: Record<string, unknown> = {
     heard = () => { before(); callback(); };
     return () => { heard = before; };
   },
-  signInToRemote: async (host: string) => { did.push(`browser ${host}`); },
+  signInToRemote: async (host: string) => { did.push(`browser ${host}`); return 'this-mac'; },
   checkRemoteCode: async () => { did.push('check'); return invitation; }, getRemoteServer: async () => structuredClone(status),
   setRemoteServer: async (join: RemoteServerJoin | null) => {
     did.push(join === null ? 'sign out' : `join ${join.host} as ${join.name}`);
@@ -147,7 +147,7 @@ export async function browsing(): Promise<void> {
 
 /** Back from the browser it goes on by itself, with chat on. */
 export async function back(): Promise<void> {
-  await comes(ANSWER);
+  await comes(`${ANSWER}&state=this-mac`);
   await until(() => text().includes('Connecting…'), `Joining: ${text()}`);
   same(did.splice(0), ['check', `join ${SERVER} as Studio Mac`], 'This Mac started it, so it joins');
   assert(cards().length === 2, 'In the button’s place');

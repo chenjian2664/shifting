@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Full;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Hello;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Invitation;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Leave;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Presence;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.PushFailed;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.PushToken;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Request;
@@ -111,13 +112,15 @@ class TestOpenSignUp
     static final int MESSAGES = 40;
     private static final String JANE = "jane@example.com";
     private static final String SAM = "sam@example.com";
-    private static final Pattern LINK = Pattern.compile("shifting://join\\?server=test\\.example&amp;invite=([A-Z2-9-]{19})");
+    private static final Pattern LINK = Pattern.compile("shifting://join\\?server=test\\.example&amp;invite=([A-Z2-9-]{19})&amp;state=" + TestDevice.STATE + "\"");
     private static final Path DATA = folder();
 
     @LocalServerPort
     private int port;
     @Autowired
     private Devices devices;
+    @Autowired
+    private Presences presences;
     @Autowired
     private Commands commands;
     @Autowired
@@ -352,6 +355,15 @@ class TestOpenSignUp
         next.connect(port).asks(JANE, code(next, JANE), TestServerSocket.HOST);
         assertThat(((Request) next.next()).devices()).contains(ImmutableList.of("Studio Mac", TestDevice.name(JANE), "iPhone"));
 
+        // While one of them is on, its person says there whether this Mac may join: they may not be who signed in here.
+        next.send(new StartOver());
+        assertThat(next.poll(300)).isNull();
+        for (TestDevice lost : ImmutableList.of(mac, second)) {
+            goes(lost);
+        }
+        next.send(new StartOver());
+        assertThat(next.poll(300)).isNull();
+        goes(phone);
         next.send(new StartOver());
         assertThat(next.next()).isInstanceOf(Welcome.class);
         Account account = next.account(any -> true);
@@ -360,12 +372,12 @@ class TestOpenSignUp
         assertThat(account.entries()).isEmpty();
         assertThat(accounts.findByEmail(JANE).orElseThrow().getId()).isEqualTo(accountId);
 
-        // The others are cut off at once, and each Mac hears why.
-        for (TestDevice lost : ImmutableList.of(mac, second)) {
+        // The others stay out, and each Mac hears why once it's back.
+        for (TestDevice lost : ImmutableList.of(mac.twin(), second.twin())) {
+            lost.connect(port).send(new Hello(lost.hello(TestServerSocket.HOST)));
             assertThat(lost.closeCode()).isEqualTo(4403);
             assertThat(lost.log.getLast()).isEqualTo(Request.answered(Request.State.REMOVED));
         }
-        assertThat(phone.closeCode()).isEqualTo(4403);
         assertThat(rows()).doesNotContainKeys("push_token", "sealing_key", "member", "account_entry");
         // One of their phones that turns up again gets in with the new Mac's note.
         next.send(next.member(phone, now));
@@ -383,6 +395,7 @@ class TestOpenSignUp
         TestDevice second = new TestDevice();
         second.connect(port).asks(TestServerSocket.ADMIN, code(second, TestServerSocket.ADMIN), TestServerSocket.HOST);
         assertThat(((Request) second.next()).devices()).isEmpty();
+        admin.close();
         assertStartsNothingOver(second, admin);
 
         TestDevice jane = signedUp(JANE);
@@ -392,24 +405,33 @@ class TestOpenSignUp
         requests.save(JoinRequestEntity.waiting(stranger.id, stranger.keys.getPublic().getEncoded(), JANE, "Mac", Account.Device.Kind.MAC, now, now + 86_400_000,
                 Optional.empty(), Optional.empty()));
         assertThat(stranger.connect(port).ask(JANE, false, TestServerSocket.HOST)).isEqualTo(Request.waiting(now + 86_400_000, Optional.empty()));
+        TestDevice waiting = asking(JANE);
+        jane.close();
         assertStartsNothingOver(stranger, jane);
 
-        TestDevice waiting = asking(JANE);
         run(0, "suspend", JANE);
-        assertThat(jane.closeCode()).isEqualTo(4423);
         assertStartsNothingOver(waiting, jane);
     }
 
-    /** Asking to start over does nothing: this Mac isn't let in, and that one is still in its account. */
+    /** A device closes its connection, which the server has noticed. */
+    private void goes(TestDevice device)
+            throws Exception
+    {
+        device.close();
+        await(() -> presences.find(device.id).orElseThrow().state() == Presence.State.AWAY);
+    }
+
+    /** Asking to start over does nothing, though no device of the account is on: this Mac isn't let in, and that one is still in its account. */
     private void assertStartsNothingOver(TestDevice waiting, TestDevice still)
             throws Exception
     {
+        await(() -> presences.find(still.id).orElseThrow().state() == Presence.State.AWAY);
         waiting.send(new StartOver());
         // Read after it, on the same connection.
         waiting.send(new Leave());
         assertThat(waiting.closeCode()).isEqualTo(1000);
         assertThat(waiting.log).noneMatch(Welcome.class::isInstance);
-        assertThat(macs.findById(still.id.toString())).isPresent();
+        assertThat(macs.findById(waiting.id.toString())).isEmpty();
     }
 
     @Test
@@ -650,10 +672,25 @@ class TestOpenSignUp
         TestDevice admin = new TestDevice();
         admin.connect(port).join(devices.setupCode(), TestServerSocket.HOST);
         assertThat(accounts.findByEmail(TestServerSocket.ADMIN).orElseThrow().isAdmin()).isTrue();
+        TestDevice second = asking(TestServerSocket.ADMIN);
         admin.send(new Leave());
         assertThat(admin.closeCode()).isEqualTo(1000);
 
-        // With no device left there, an email is all it takes to come back, so it comes back as anyone's account.
+        // With no device left there, the email alone brings nobody back.
+        google.picked.set(TestServerSocket.ADMIN);
+        assertThat(callBack(start(new TestDevice(), "google")).body()).contains("Sign in the way you registered").doesNotContain("shifting:");
+        assertStartsNothingOver(second, admin);
+
+        // What a device of theirs came in with does, as anyone's account.
+        TestDevice again = new TestDevice();
+        again.connect(port).join(devices.setupCode(), TestServerSocket.HOST);
+        TestDevice let = asking(TestServerSocket.ADMIN);
+        again.send(again.approve(let, TestDevice.name(TestServerSocket.ADMIN), again.id, System.currentTimeMillis()));
+        assertThat(let.next()).isInstanceOf(Welcome.class);
+        for (TestDevice leaving : ImmutableList.of(again, let)) {
+            leaving.send(new Leave());
+            assertThat(leaving.closeCode()).isEqualTo(1000);
+        }
         TestDevice mac = signedUp(TestServerSocket.ADMIN);
         assertThat(devices.admitted(mac.id).orElseThrow().admin()).isFalse();
         assertThat(devices.hasAdmin()).isFalse();
@@ -760,7 +797,8 @@ class TestOpenSignUp
             throws Exception
     {
         // A link that was cut, and one that's over.
-        for (String path : ImmutableList.of("/sign-in?key=short", "/sign-in/google", "/sign-in/google?state=unknown&code=4/0Ab")) {
+        String hash = Devices.keyHash(new TestDevice().keys.getPublic().getEncoded());
+        for (String path : ImmutableList.of("/sign-in?key=short", "/sign-in?key=" + hash, "/sign-in/google", "/sign-in/google?state=unknown&code=4/0Ab")) {
             HttpResponse<String> ended = get(path);
             assertThat(ended.statusCode()).isEqualTo(400);
             assertThat(ended.body()).contains("<title>This sign-in has ended</title>", "Start again in Shifting, or here.");
@@ -903,7 +941,7 @@ class TestOpenSignUp
     /** The page to sign in on for this device's key. */
     private static String page(TestDevice device)
     {
-        return "/sign-in?key=" + Devices.keyHash(device.keys.getPublic().getEncoded());
+        return "/sign-in?key=" + device.asker();
     }
 
     /** Opens the page and picks whom to sign in with, which sends the browser there: what it asks them for. */

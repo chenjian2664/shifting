@@ -141,16 +141,16 @@ export function SignOutDialog({ service, name, account, busy, onSignOut, onClose
   </Dialog>;
 }
 
-/** Asks before what only the server can do; without its answer the dialog says so and stays, to try again. */
-function ServerDialog({ service, title, confirmLabel, undone, busy, work, onClose, children }: {
-  service: string; title: string; confirmLabel: string; undone: string; busy: boolean; work: () => Promise<boolean>; onClose: () => void; children: ReactNode;
+/** Asks before what only the server can do; when it didn't, the dialog says so, with `why`, and stays, to try again. */
+function ServerDialog({ title, confirmLabel, undone, why, busy, work, onClose, children }: {
+  title: string; confirmLabel: string; undone: string; why: string; busy: boolean; work: () => Promise<boolean>; onClose: () => void; children: ReactNode;
 }) {
   const { Dialog } = useRemoteHost();
   const [failed, setFailed] = useState(false);
   return <Dialog title={title} confirmLabel={failed ? 'Try again' : confirmLabel} danger confirmDisabled={busy} onCancel={onClose}
     onConfirm={() => void work().then(done => { if (done) onClose(); else setFailed(true); })}>
     {failed && <div className="setw-error remote-undone" role="alert"><CircleAlert {...icon} />
-      <div><b>{undone}</b><div className="remote-quiet">{service} didn’t answer. Check your connection, then try again.</div></div>
+      <div><b>{undone}</b><div className="remote-quiet">{why}</div></div>
     </div>}
     {children}
   </Dialog>;
@@ -158,7 +158,8 @@ function ServerDialog({ service, title, confirmLabel, undone, busy, work, onClos
 
 /** `devices` by name, this Mac first. */
 export function DeleteAccountDialog({ service, devices, ...dialog }: { service: string; devices: string[]; busy: boolean; work: () => Promise<boolean>; onClose: () => void }) {
-  return <ServerDialog service={service} title={`Delete your ${service} account?`} confirmLabel="Delete account" undone="Your account wasn’t deleted" {...dialog}>
+  return <ServerDialog title={`Delete your ${service} account?`} confirmLabel="Delete account" undone="Your account wasn’t deleted"
+    why={`${service} didn’t answer. Check your connection, then try again.`} {...dialog}>
     <p className="remote-text">{devices.length === 1 ? `${devices[0]} leaves` : `${listed(devices, 'conjunction')} leave`} at once. {service} deletes your email, {
       devices.length === 1 ? 'its name' : 'their names'} and any message still waiting. This can’t be undone.</p>
     <p className="remote-text remote-quiet">Your work stays on your Macs, and your iPhones keep reaching them through iCloud.</p>
@@ -166,14 +167,16 @@ export function DeleteAccountDialog({ service, devices, ...dialog }: { service: 
 }
 
 /** `devices` by name: the ones that leave. A Mac set up anew often has the name of the one it replaces, so then it's "this Mac". */
-export function StartOverDialog({ service, name, devices, ...dialog }: {
-  service: string; name: string; devices: string[]; busy: boolean; work: () => Promise<boolean>; onClose: () => void;
+export function StartOverDialog({ name, devices, ...dialog }: {
+  name: string; devices: string[]; busy: boolean; work: () => Promise<boolean>; onClose: () => void;
 }) {
   const me = devices.includes(name) ? 'this Mac' : name;
   // None are left when the last one signed out while this Mac waited.
   const others = devices.length === 0 ? ['Every other device'] : devices;
   const one = others.length === 1;
-  return <ServerDialog service={service} title={`Start over with ${me}?`} confirmLabel="Start over" undone="Your account wasn’t started over" {...dialog}>
+  // While one of the others is on, the server lets nobody start over without it.
+  return <ServerDialog title={`Start over with ${me}?`} confirmLabel="Start over" undone="Your account wasn’t started over"
+    why={`If one of your devices is on, approve ${me} there. If none is, check your connection, then try again.`} {...dialog}>
     <p className="remote-text">{listed(others, 'conjunction')} {one ? 'leaves' : 'leave'} your account, and {me} becomes its only device. Do this only if you can’t open {
       one ? 'it' : `${others.length === 2 ? 'either' : 'any'} of them`}.</p>
     <p className="remote-text remote-quiet">Nothing on {one ? 'it' : 'them'} is deleted, and iCloud keeps working. To add {one ? 'it' : 'one'} back, sign in on it.</p>

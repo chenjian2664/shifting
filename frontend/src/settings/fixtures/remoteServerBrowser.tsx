@@ -42,6 +42,8 @@ let reads = 0;
 /** Invite links clicked in other apps, as the main process keeps them, and the page's ear for a new one. */
 let invites: string[] = [];
 let inviteHeard: (() => void) | null = null;
+/** How many sign-in pages this Mac opened: each one's link brings back a word of its own. */
+let signIns = 0;
 const DAY = 86_400_000;
 const INVITE = 'K7QF-2M9D-XW4H-PT6R';
 const SETUP = 'ABCD-EFGH-JKLM-NPQR';
@@ -97,7 +99,7 @@ async function show(helper: Partial<Helper> = {}, macName: string | null = 'Stud
     changeRemoteInviteCodes: async change => { calls.push(JSON.stringify(change)); helper.inviteCodes?.(change); return answer(); },
     getGitHubUserProfile: async login => ({ login, name: null, bio: null, avatarUrl: '', htmlUrl: '', publicRepos: 0, followers: 0, following: 0, location: null, company: null, email: null }),
     findGitHubUser: async login => GITHUB.find(user => user.login === login.toLowerCase()) ?? null,
-    signInToRemote: async host => { calls.push(`sign in ${host}`); },
+    signInToRemote: async host => { calls.push(`sign in ${host}`); signIns++; return `page-${signIns}`; },
     turnChat: async on => { calls.push(`chat ${on ? 'on' : 'off'}`); if (status !== null) status.chat = on; return answer(); },
     startRemoteAccountOver: async () => {
       calls.push('start over');
@@ -188,7 +190,7 @@ export async function run() {
     async 'turns the service on through the browser, and asks the devices of an account that has some'() {
       const check = (code: string) => code === KNOWN ? { email: 'jane@example.com', admin: false, expiresAt: Date.now() + 300_000, nextDevice: true }
         : code === SIGNED_IN ? { email: 'sam@example.com', admin: false, expiresAt: Date.now() + 300_000 } : null;
-      const signedIn = (code: string) => `shifting://join?server=shifting.example.com&invite=${code}`;
+      const signedIn = (code: string, page = signIns) => `shifting://join?server=shifting.example.com&invite=${code}&state=page-${page}`;
       // It never had iPhone access on, so it joins by the name macOS has for it.
       await mount(null, { check, join: join => join.email === undefined ? { ...server, ...join, email: '', joining: 'code', state: 'connecting' }
         : { ...server, ...join, email: join.email, joining: 'ask', state: 'waiting', devices: ['Studio Mac', 'Jane’s iPhone'] } }, null, server.host);
@@ -274,6 +276,7 @@ export async function run() {
       assert(await connect(account, { hasChat: false }) === '', 'A server without chat has none to turn on');
       assert(await connect({ ...account, github: undefined, connectsGitHub: true }) === '', 'Without their name from GitHub, Chats asks for it first');
       assert(await connect({ ...account, mostDevices: undefined }, {}, null) === '', 'On a server of your own you turn it on yourself');
+      assert(await connect(account, {}, null) === '', 'Even where that one takes sign-ins');
       // A Mac that was in before keeps chat as its person left it, each time the page opens.
       await mount(connected(account, { hasChat: true, chat: false }), {}, 'Studio Mac', server.host);
       await settle(); await settle();
@@ -287,7 +290,20 @@ export async function run() {
       // On a Mac without a server, on one that knows where it signs in, and even while that one waits for its browser.
       for (const service of [null, server.host]) {
         await mount(null, { check, join }, 'Studio Mac', service);
-        if (service !== null) { button('Turn on').click(); await until(() => has('Open again'), 'It waits for its own server’s page'); }
+        if (service !== null) {
+          button('Turn on').click();
+          await until(() => has('Open again'), 'It waits for its own server’s page');
+          // Another's sign-in there isn't the one it waits for.
+          for (const other of ['', '&state=page-0']) {
+            clicked(`shifting://join?server=${server.host}&invite=${KNOWN}${other}`);
+            await until(() => has('Connect') && text().includes('Signed in as jane@example.com'), 'It shows whose it is');
+            assert(quiet(), 'And joins nothing by itself');
+            button('Cancel').click();
+            await until(() => has('Turn on'), 'Cancelled');
+            button('Turn on').click();
+            await until(() => has('Open again'), 'It waits again');
+          }
+        }
         clicked(stranger);
         await until(() => has('Join') && text().includes('stranger.example.net Studio Mac joins as jane@example.com, once one of your devices there approves it.'), 'It names the server first');
         await settle(); await settle();
@@ -369,7 +385,7 @@ export async function run() {
       assert(dialog()?.innerText.includes('Studio Mac and Jane’s iPhone leave your account') === true && calls.length === 0, 'It names who leaves, and nothing is sent yet');
       button('Start over', element('dialog[open]')).click();
       await until(() => dialog()?.innerText.includes('Your account wasn’t started over') === true, 'Without an answer it says so where it was asked');
-      assert(dialog()?.innerText.includes('Shifting Cloud didn’t answer. Check your connection, then try again.') === true
+      assert(dialog()?.innerText.includes('If one of your devices is on, approve Travel Mac there. If none is, check your connection, then try again.') === true
         && document.querySelectorAll('.setw-error').length === 1, 'It says so once');
       answers = true;
       button('Try again').click();
@@ -734,7 +750,7 @@ export async function run() {
       invites = [];
       button('Turn it on').click();
       await until(() => text().includes('Waiting for your browser…') && !has('Turn it on'), 'It waits in the button’s place');
-      clicked(`shifting://join?server=${server.host}&invite=${SIGNED_IN}`);
+      clicked(`shifting://join?server=${server.host}&invite=${SIGNED_IN}&state=page-${signIns}`);
       await until(() => text().includes('Connecting…'), 'Back from the browser, it joins');
       status = connected({ email: 'sam@example.com', admin: false, mostDevices: 10, github: GITHUB[2], waiting: [], devices: [] }, { hasChat: true });
       await until(() => calls.at(-1) === 'chat on', 'And chat is on');

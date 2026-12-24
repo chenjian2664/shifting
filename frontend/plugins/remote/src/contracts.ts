@@ -147,8 +147,8 @@ export type RemoteBridge = {
   changeRemoteInviteCodes: (change: RemoteInviteCodes) => Promise<RemoteServerStatus | null>;
   /** Opens the Cloud host's own window, or brings it forward; fails while the host isn't on the server. */
   openRemoteHost: (deviceID: string) => Promise<void>;
-  /** Opens a server's sign-in page in the browser; the link it hands back comes in as an invite. */
-  signInToRemote: (host: string) => Promise<void>;
+  /** Opens a server's sign-in page in the browser; the link it hands back comes in as an invite, and brings what this gives as its `state`. */
+  signInToRemote: (host: string) => Promise<string>;
   /**
    * Opens GitHub in the browser, which says who this Mac's person is there, and gives the server its word. Null once it's cancelled or
    * asked anew.
@@ -224,6 +224,12 @@ export function parseSignIn(text: string): string | null {
   const link = /^shifting:\/\/sign-in\?(.+)$/i.exec(text.trim());
   const server = link === null ? null : parseAddress(new URLSearchParams(link[1]).get('server') ?? '');
   return server === null || server.fingerprint !== undefined || server.code !== undefined ? null : server.host;
+}
+
+/** What a sign-in's link brings back of what this Mac opened the page with; null for any other link. */
+export function signInState(text: string): string | null {
+  const link = /^shifting:\/\/join\?(.+)$/i.exec(text.trim());
+  return link === null ? null : new URLSearchParams(link[1]).get('state');
 }
 
 /** What the service goes by in the app. */

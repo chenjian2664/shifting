@@ -648,11 +648,13 @@ public class ServerSocket
                 close(connection, CloseReason.CloseCodes.NORMAL_CLOSURE);
                 asked.ifPresent(changed::add);
             }
-            // One that may not start it over goes on waiting.
-            case StartOver ignored -> devices.startOver(connection.askingFor).ifPresent(account -> {
-                changed.add(account);
-                settle(connection);
-            });
+            // One that may not start it over goes on waiting. While a device of the account is on, its person answers there: they may not be who asks here.
+            case StartOver ignored when devices.askingFor(connection.askingFor).filter(this::canAnswer).isEmpty() ->
+                    devices.startOver(connection.askingFor).ifPresent(account -> {
+                        changed.add(account);
+                        settle(connection);
+                    });
+            case StartOver ignored -> {}
             case Exchange exchange when connection.exchanges.incrementAndGet() <= MAX_WAITING_EXCHANGES -> {
                 UUID asker = connection.askingFor;
                 Connection to = admitted.get(exchange.deviceId());
@@ -662,6 +664,13 @@ public class ServerSocket
             }
             default -> throw new Refused(CloseCode.BAD_FRAME);
         }
+    }
+
+    /** Whether one of an account's devices is on that lets others in, or turns them down: any but a task host. */
+    private boolean canAnswer(String accountId)
+    {
+        return devices.account(accountId).stream().flatMap(account -> account.devices().stream())
+                .anyMatch(device -> device.kind() != Account.Device.Kind.HOST && admitted.containsKey(device.deviceId()));
     }
 
     /** Moves a waiting Mac on once its request is answered: in when approved, told and closed otherwise. */

@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.remote.server;
 
 import com.google.common.collect.ImmutableMap;
 import com.google.common.io.Resources;
+import io.github.shiftinglabs.shifting.remote.server.SignInProvider.SignedIn;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -24,6 +25,7 @@ import java.util.Optional;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
 import static org.springframework.web.util.HtmlUtils.htmlEscape;
 
 /**
@@ -139,36 +141,36 @@ final class SignInPages
 
     /**
      * Where someone makes an account, with an invite code while a new one takes it. The code goes along in the form, never in an address.
-     * {@code keyHash} is of the Shifting they came from, or empty. {@code typed} is the code as they typed it, to correct.
+     * {@code asker} is of the Shifting they came from, or empty. {@code typed} is the code as they typed it, to correct.
      */
-    Page register(String keyHash, String typed, Optional<Refusal> refusal, boolean onMac)
+    Page register(String asker, String typed, Optional<Refusal> refusal, boolean onMac)
     {
         String ask = switch (refusal.orElse(null)) {
             case FULL -> card("Sign-up is full for now", "More people get in as we grow. Shifting works without it.", download("btn"));
             case TOO_MANY -> card("Too many tries from your network", "Try again in an hour. That keeps people from guessing codes.", "");
-            case NO_CODE -> form(keyHash, "", Optional.empty())
+            case NO_CODE -> form(asker, "", Optional.empty())
                     + card("No code yet?", "Ask someone who’s here already. Shifting works without it, only without Chats.", download("btn")) + finePrint();
-            case null, default -> form(keyHash, typed, refusal) + finePrint();
+            case null, default -> form(asker, typed, refusal) + finePrint();
         };
-        return page("Create your " + service + " account", entering("Have an account?", "Sign in", "/sign-in", keyHash), """
+        return page("Create your " + service + " account", entering("Have an account?", "Sign in", "/sign-in", asker), """
                 <main class="do">
                 <div class="half">
                 <h1>Create your <span class="one">%s</span> account</h1>
                 %s</div>
                 %s</main>
-                """.formatted(escaped(service), ask, way(1, "", !keyHash.isEmpty(), onMac)), Optional.empty());
+                """.formatted(escaped(service), ask, way(1, "", !asker.isEmpty(), onMac)), Optional.empty());
     }
 
-    private String form(String keyHash, String typed, Optional<Refusal> refusal)
+    private String form(String asker, String typed, Optional<Refusal> refusal)
     {
         return "<form class=\"form\" method=\"post\" action=\"/register\">\n"
-                + (keyHash.isEmpty() ? "" : "<input type=\"hidden\" name=\"key\" value=\"" + keyHash + "\">\n")
-                + (properties.anyoneMaySignUp() ? "" : field(keyHash, typed, refusal))
+                + (asker.isEmpty() ? "" : "<input type=\"hidden\" name=\"key\" value=\"" + asker + "\">\n")
+                + (properties.anyoneMaySignUp() ? "" : field(asker, typed, refusal))
                 + buttons((kind, with, label) -> "<button class=\"%s\" name=\"with\" value=\"%s\">%s</button>\n".formatted(kind, with, label))
                 + "</form>\n";
     }
 
-    private static String field(String keyHash, String typed, Optional<Refusal> refusal)
+    private static String field(String asker, String typed, Optional<Refusal> refusal)
     {
         Optional<String> wrong = refusal.flatMap(why -> Optional.ofNullable(switch (why) {
             case UNKNOWN_CODE -> "This code doesn’t work. Check it for typos, or ask for a new one.";
@@ -187,7 +189,7 @@ final class SignInPages
                 """.formatted(escaped(typed), wrong.isPresent() ? " aria-invalid=\"true\"" : "", wrong.isPresent() ? " bad" : "",
                 wrong.orElse("From someone who’s here. Each code works once."),
                 refusal.filter(Refusal.USED_CODE::equals)
-                        .map(used -> "<p class=\"fine\">Was it you? <a href=\"%s\">Sign in</a></p>\n".formatted(address("/sign-in", keyHash)))
+                        .map(used -> "<p class=\"fine\">Was it you? <a href=\"%s\">Sign in</a></p>\n".formatted(address("/sign-in", asker)))
                         .orElse(""));
     }
 
@@ -276,11 +278,11 @@ final class SignInPages
     }
 
     /** Where a person picks whom to sign in with, for the Shifting whose key has this hash, or on the website, without one. */
-    Page choose(String keyHash)
+    Page choose(String asker)
     {
-        String key = keyHash.isEmpty() ? "" : "key=" + keyHash + "&amp;";
+        String key = asker.isEmpty() ? "" : "key=" + asker + "&amp;";
         String buttons = buttons((kind, with, label) -> "<a class=\"%s\" href=\"/sign-in?%swith=%s\">%s</a>\n".formatted(kind, key, with, label));
-        return page("Sign in to " + service, entering("New here?", "Create account", "/register", keyHash), """
+        return page("Sign in to " + service, entering("New here?", "Create account", "/register", asker), """
                 <main class="mid">
                 <h1>Sign in to <span class="one">%s</span></h1>
                 <div class="form">
@@ -291,11 +293,24 @@ final class SignInPages
     }
 
     /** Someone signed in whom nobody here knows: new, or here by the other sign-in. */
-    Page newHere(String email, String keyHash)
+    Page newHere(String email, String asker)
     {
         return said(Look.UNCONFIRMED, "No account yet", "There’s none for " + email + (providers.size() > 1 ? ". Did you register with the other one?" : "."),
-                "<div class=\"row\"><a class=\"btn primary\" href=\"%s\">Create account</a>%s</div>\n".formatted(address("/register", keyHash),
-                        providers.size() > 1 ? "<a class=\"btn\" href=\"" + address("/sign-in", keyHash) + "\">Sign in with the other one</a>" : ""));
+                "<div class=\"row\"><a class=\"btn primary\" href=\"%s\">Create account</a>%s</div>\n".formatted(address("/register", asker),
+                        providers.size() > 1 ? "<a class=\"btn\" href=\"" + address("/sign-in", asker) + "\">Sign in with the other one</a>" : ""));
+    }
+
+    /** Someone has an account by this email that this sign-in doesn't open: the other one does, or one they lost. */
+    Page otherSignIn(SignedIn person, String asker)
+    {
+        String with = person.id().substring(0, person.id().indexOf(':'));
+        String other = providers.entrySet().stream()
+                .filter(provider -> !provider.getKey().equals(with))
+                .map(provider -> "<a class=\"btn primary\" href=\"/sign-in?%swith=%s\">Continue with %s</a>"
+                        .formatted(asker.isEmpty() ? "" : "key=" + asker + "&amp;", provider.getKey(), provider.getValue().name()))
+                .collect(joining());
+        return said(Look.UNCONFIRMED, "Sign in the way you registered", person.email() + " has an account, but your " + providers.get(with).name() + " sign-in doesn’t open it.",
+                "<div class=\"row\">" + other + "<a class=\"btn\" href=\"" + CONTACT + "\">Contact us</a></div>\n");
     }
 
     /** Signed in, with the link that tells the Shifting that asked. With other devices in the account, one of them lets this one in first. */
@@ -386,14 +401,14 @@ final class SignInPages
     }
 
     /** This page's address, for the Shifting whose key has this hash, if one led here. */
-    private static String address(String page, String keyHash)
+    private static String address(String page, String asker)
     {
-        return keyHash.isEmpty() ? page : page + "?key=" + keyHash;
+        return asker.isEmpty() ? page : page + "?key=" + asker;
     }
 
-    private static String entering(String question, String label, String page, String keyHash)
+    private static String entering(String question, String label, String page, String asker)
     {
-        return "<div class=\"enter\"><span>%s</span><a class=\"btn sm\" href=\"%s\">%s</a></div>\n".formatted(question, address(page, keyHash), label);
+        return "<div class=\"enter\"><span>%s</span><a class=\"btn sm\" href=\"%s\">%s</a></div>\n".formatted(question, address(page, asker), label);
     }
 
     /** A button for each provider, the first of them in the accent's color. */

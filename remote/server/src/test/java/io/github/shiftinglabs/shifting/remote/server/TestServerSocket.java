@@ -2571,7 +2571,7 @@ class TestServerSocket
             throws Exception
     {
         TestDevice mac = new TestDevice();
-        URI page = URI.create("http://localhost:" + port + "/sign-in?key=" + Devices.keyHash(mac.keys.getPublic().getEncoded()));
+        URI page = URI.create("http://localhost:" + port + "/sign-in?key=" + mac.asker());
         assertThat(HttpClient.newHttpClient().send(HttpRequest.newBuilder(page).build(), HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(404);
     }
 

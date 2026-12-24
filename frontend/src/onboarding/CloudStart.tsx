@@ -68,7 +68,12 @@ export function CloudGate({ onChats, children }: { onChats?: Answers['onChats'];
 function cloudHost(): RemoteHost {
   const host = remoteHost();
   const { bridge } = host;
-  return { ...host, bridge: { ...bridge, takeRemoteInvite: async () => fromCloud(await bridge.remoteInviteWaiting()) ? bridge.takeRemoteInvite() : null } };
+  return { ...host, bridge: { ...bridge, takeRemoteInvite: async () => {
+    if (!fromCloud(await bridge.remoteInviteWaiting())) return null;
+    // Another may have come in between, and is looked at as its own.
+    const link = await bridge.takeRemoteInvite();
+    return fromCloud(link) ? link : null;
+  } } };
 }
 
 function CloudStart({ trouble = null, ...answers }: { trouble?: string | null } & Answers) {

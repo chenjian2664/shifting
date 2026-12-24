@@ -13,7 +13,7 @@
  */
 
 import { expect, it } from 'vitest';
-import { addressText, pageName, parseAddress, parseSignIn, serverName, webAddress } from './contracts';
+import { addressText, pageName, parseAddress, parseSignIn, serverName, signInState, webAddress } from './contracts';
 
 it('reads an address as admins share it and the setup line a new server prints', () => {
   expect(parseAddress('  Shifting.Example.com ')).toEqual({ host: 'shifting.example.com' });
@@ -57,6 +57,13 @@ it('reads where to sign in from a link', () => {
     expect(parseSignIn(unreadable), unreadable).toBeNull();
   }
   expect([webAddress('shifting.example.com'), webAddress('localhost:8080')]).toEqual(['https://shifting.example.com', 'http://localhost:8080']);
+});
+
+it('reads what a sign-in’s link brings back, which no other link does', () => {
+  const link = 'shifting://join?server=shifting.example.com&invite=K7QF-2M9D-XW4H-PT6R';
+  expect(signInState(` ${link}&state=${'s'.repeat(43)} `)).toBe('s'.repeat(43));
+  expect(parseAddress(`${link}&state=${'s'.repeat(43)}`)).toEqual({ host: 'shifting.example.com', code: 'K7QF-2M9D-XW4H-PT6R' });
+  for (const other of [link, 'shifting://sign-in?server=shifting.example.com&state=x', 'https://shifting.example.com/?state=x', 'K7QF-2M9D-XW4H-PT6R']) expect(signInState(other), other).toBeNull();
 });
 
 it('names only the service it knows, and any other server by its address', () => {

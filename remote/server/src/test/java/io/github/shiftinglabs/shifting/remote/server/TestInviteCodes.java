@@ -24,7 +24,9 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.GitHubConnected;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Invitation;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.InviteCodes;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Leave;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.People;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Presence;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Request;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.StartOver;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Welcome;
@@ -65,8 +67,10 @@ import java.util.OptionalInt;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.remote.server.TestServerSocket.await;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -94,7 +98,7 @@ class TestInviteCodes
     private static final GitHubUser ADMIN_GITHUB = new GitHubUser(1001, "admin-example");
     private static final GitHubUser JANE_GITHUB = new GitHubUser(1002, "jane-example");
     private static final GitHubUser SAM_GITHUB = new GitHubUser(1003, "sam-example");
-    private static final Pattern LINK = Pattern.compile("shifting://join\\?server=test\\.example&amp;invite=([A-Z2-9-]{19})");
+    private static final Pattern LINK = Pattern.compile("shifting://join\\?server=test\\.example&amp;invite=([A-Z2-9-]{19})&amp;state=" + TestDevice.STATE + "\"");
     /** What a browser says of a form one of this server's own pages sends. */
     private static final ImmutableList<String> OURS = ImmutableList.of("Sec-Fetch-Site", "same-origin");
     private static final String MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
@@ -104,6 +108,8 @@ class TestInviteCodes
     private int port;
     @Autowired
     private Devices devices;
+    @Autowired
+    private Presences presences;
     @Autowired
     private Commands commands;
     @Autowired
@@ -287,7 +293,8 @@ class TestInviteCodes
         Browser jane = new Browser(JANE);
         assertThat(jane.back("github", jane.leaves("github", codes.get(0))).headers().firstValue("Location")).hasValue("/register/done");
         assertThat(jane.page("/register/done").body()).contains("<title>Your account is ready, jane-example</title>", "Now get Shifting, the app for your Mac.",
-                "href=\"https://example.com/Shifting.dmg\"", "<strong>Turn on Shifting Harbor?</strong>", "href=\"shifting://sign-in?server=test.example\"", "You’re jane-example.");
+                "href=\"https://example.com/Shifting.dmg\"", "<strong>Turn on Shifting Harbor?</strong>", "href=\"shifting://sign-in?server=test.example\"",
+                "You’re jane-example.");
         // An iPhone can't run Shifting for Mac, so there it's about getting to one.
         HttpResponse<String> phone = open("/register/done", "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)", Optional.of(jane.cookie));
         assertThat(phone.body()).contains("Your account is ready, jane-example", "Shifting runs on a Mac. Open this address there", "value=\"test.example\"", "Send it to your Mac")
@@ -314,7 +321,7 @@ class TestInviteCodes
         String code = codes(1).getFirst();
         google.onGitHub.set(JANE_GITHUB);
         TestDevice mac = new TestDevice().speaksChat();
-        String key = Devices.keyHash(mac.keys.getPublic().getEncoded());
+        String key = mac.asker();
         assertThat(get("/sign-in?key=" + key).body()).contains("href=\"/register?key=" + key + "\">Create account</a>");
         assertThat(get("/register?key=" + key).body()).contains("<input type=\"hidden\" name=\"key\" value=\"" + key + "\">", "You have it already.")
                 .doesNotContain("Shifting.dmg");
@@ -429,16 +436,42 @@ class TestInviteCodes
     }
 
     @Test
-    void anAccountKnownByItsEmailAloneOpensOnlyWithWhatItsFirstMacCameWith()
+    void anEmailAloneOpensNoAccountThatSomeoneSignsInTo()
             throws Exception
     {
         google.onGitHub.set(JANE_GITHUB);
         Browser jane = new Browser(JANE);
+        String unused = codes(1).getFirst();
         jane.back("github", jane.leaves("github", codes(1).getFirst()));
         TestDevice mac = new TestDevice();
-        mac.connect(port).join(((Code) answer(mac, "google:7", JANE)).code(), TestServerSocket.HOST);
-        assertThat(answer("google:7", SAM)).isInstanceOf(Code.class);
-        assertThat(answer("github:1002", "jane@new.example")).isEqualTo(NoCode.NO_INVITE_CODE);
+        String code = ((Code) answer(mac, "github:1002", JANE)).code();
+
+        // Whoever has her address by now, or only says so at Google, is somebody else: no device of hers is here yet to ask.
+        assertThat(answer("google:7", JANE)).isEqualTo(NoCode.OTHER_SIGN_IN);
+        assertThat(signedIn(new TestDevice(), "google", JANE).body()).doesNotContain("shifting:").contains("Sign in the way you registered",
+                "jane@example.com has an account, but your Google sign-in doesn’t open it.", "&amp;with=github\">Continue with GitHub</a>");
+        Browser other = new Browser(JANE);
+        assertThat(other.back("google", other.leaves("google", unused)).body())
+                .contains("Sign in the way you registered", "href=\"/sign-in?with=github\">Continue with GitHub</a>");
+        assertThat(run("codes")).contains(unused + "  open");
+
+        mac.connect(port).join(code, TestServerSocket.HOST);
+        // Nor once her only Mac left, with a code from while it was here.
+        TestDevice stranger = new TestDevice();
+        String early = ((Code) answer(stranger, "google:7", JANE)).code();
+        mac.send(new Leave());
+        assertThat(mac.closeCode()).isEqualTo(1000);
+        stranger.connect(port).joins(early, TestServerSocket.HOST);
+        assertThat(stranger.closeCode()).isEqualTo(4403);
+        assertThat(answer("google:7", JANE)).isEqualTo(NoCode.OTHER_SIGN_IN);
+        assertThat(answer("github:1002", JANE)).isInstanceOf(Code.class);
+
+        // An admin's never opens so, as they came with the setup line.
+        TestDevice admin = new TestDevice();
+        admin.connect(port).join(devices.setupCode(), TestServerSocket.HOST);
+        admin.send(new Leave());
+        assertThat(admin.closeCode()).isEqualTo(1000);
+        assertThat(answer("google:9", TestServerSocket.ADMIN)).isEqualTo(NoCode.OTHER_SIGN_IN);
     }
 
     @Test
@@ -540,13 +573,22 @@ class TestInviteCodes
         assertThat(answer("google:7", "jane@new.example")).isInstanceOf(Code.class);
         assertThat(answer("github:1002", JANE)).isInstanceOf(Code.class);
 
+        // Nobody starts it over who has only the email: they'd get all that's in it, and her devices would be out.
+        TestDevice stranger = asking("google:8", JANE);
+        assertThat(((Request) stranger.log.getLast()).devices()).isEmpty();
+        TestDevice last = asking("google:7", JANE);
+        jane.close();
+        second.close();
+        await(() -> Stream.of(jane, second).allMatch(gone -> presences.find(gone.id).orElseThrow().state() == Presence.State.AWAY));
+        stranger.send(new StartOver());
+        assertThat(stranger.poll(300)).isNull();
+
         // Started over, the account opens only with what that was done with.
-        TestDevice last = asking("google:8", JANE);
         last.send(new StartOver());
         assertThat(last.next()).isInstanceOf(Welcome.class);
         assertThat(answer("github:1002", SAM)).isEqualTo(NoCode.NO_INVITE_CODE);
-        assertThat(answer("google:7", SAM)).isEqualTo(NoCode.NO_INVITE_CODE);
-        assertThat(answer("google:8", SAM)).isInstanceOf(Code.class);
+        assertThat(answer("google:8", SAM)).isEqualTo(NoCode.NO_INVITE_CODE);
+        assertThat(answer("google:7", SAM)).isInstanceOf(Code.class);
         assertThat(accounts.findByEmail(SAM)).isPresent();
     }
 
@@ -912,7 +954,7 @@ class TestInviteCodes
             throws Exception
     {
         google.picked.set(email);
-        HttpResponse<String> away = get("/sign-in?key=" + Devices.keyHash(device.keys.getPublic().getEncoded()) + "&with=" + with);
+        HttpResponse<String> away = get("/sign-in?key=" + device.asker() + "&with=" + with);
         HttpResponse<String> back = get("/sign-in/" + with + "?state=" + state(away) + "&code=4/0Ab");
         assertThat(back.statusCode()).isEqualTo(200);
         return back;
