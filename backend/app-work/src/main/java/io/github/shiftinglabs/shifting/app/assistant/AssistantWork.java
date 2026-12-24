@@ -86,7 +86,13 @@ public class AssistantWork
      * @param target where the receipt opens
      * @param result what the action log keeps: the changed item's ref or id
      */
-    public record Done(String line, Optional<String> detail, Optional<AgendaTarget> target, String result) {}
+    public record Done(String line, Optional<String> detail, Optional<AgendaTarget> target, String result)
+    {
+        AssistantReceipt receipt(AssistantReceipt.Operation operation)
+        {
+            return AssistantReceipt.done(operation, target).withDetail(detail);
+        }
+    }
 
     /** Why an operation's own rules said no once its checks passed, such as a review draft in the way, with where the user can settle that. */
     static final class Refused
@@ -207,8 +213,8 @@ public class AssistantWork
         WorkItem created = items.find(draft.workItemId()).orElseThrow(() -> new IllegalArgumentException("That draft was not created yet"));
         Optional<String> issue = created.links().stream().map(link -> link.reference()).filter(reference -> reference.kind() == GoalItemKind.ISSUE)
                 .map(GoalItem::key).findFirst();
-        AssistantReceipt receipt = new AssistantReceipt(AssistantReceipt.Operation.CREATE_EPIC, AssistantReceipt.Outcome.DONE, Optional.of(issue.orElse(draft.repository())),
-                Optional.of(AgendaTarget.of(AgendaTarget.Kind.WORK, created.workspaceId(), created.id())), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+        AgendaTarget target = AgendaTarget.of(AgendaTarget.Kind.WORK, created.workspaceId(), created.id());
+        AssistantReceipt receipt = AssistantReceipt.done(AssistantReceipt.Operation.CREATE_EPIC, Optional.of(target)).withDetail(Optional.of(issue.orElse(draft.repository())));
         return AssistantItem.receipt(conversationId, at, "Created “" + clip(created.title(), TITLE) + "” as an Epic", receipt);
     }
 

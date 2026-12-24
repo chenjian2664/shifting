@@ -171,6 +171,7 @@ class TestAssistantConversation
     private final MemoryAssistantStore store = new MemoryAssistantStore();
     private final AssistantReader reader = mock(AssistantReader.class);
     private final AssistantActions actions = mock(AssistantActions.class);
+    private final AssistantCommands commands = mock(AssistantCommands.class);
     private final AssistantShow show = mock(AssistantShow.class);
     private final AssistantRows rows = mock(AssistantRows.class);
     private final AssistantWork work = mock(AssistantWork.class);
@@ -268,7 +269,7 @@ class TestAssistantConversation
         LaneAgents agents = LaneFixtures.lanes(properties, resources, LaneFixtures.lane(LANE, agent));
         setup = new SetupSettingsService(settings, mock(AppSettingsService.class), models, mock(ModelCatalogs.class), agents, AgendaFixtures.mapper());
         AssistantCalendar calendar = new AssistantCalendar(calendarMeetings, mock(GoogleCalendars.class), mailbox, reminders, AgendaFixtures.mapper(), clock);
-        assistant = new AssistantService(store, reader, actions, show, rows, work, following, rules, ruleOffers, skills, standards, slackTurns,
+        assistant = new AssistantService(store, reader, actions, commands, show, rows, work, following, rules, ruleOffers, skills, standards, slackTurns,
                 handoff, calendar, jiraReader, workspaces, setup, agents, new AssistantFiles(properties), models, AgendaFixtures.mapper(),
                 ImmutableList.of(changes::incrementAndGet), clock, executor);
     }
@@ -295,7 +296,7 @@ class TestAssistantConversation
         assertThat(agent.opened()).isEmpty();
 
         ApprovalId approval = ApprovalId.random();
-        when(actions.buttonReceipt(approval, C1)).thenReturn(AssistantItem.receipt(C1, now.get(), "Denied",
+        when(commands.buttonReceipt(approval, C1)).thenReturn(AssistantItem.receipt(C1, now.get(), "Denied",
                 AssistantReceipt.done(AssistantReceipt.Operation.ANSWER_APPROVAL, Optional.of(TASK))));
         assistant.answered(C1, approval.toString());
         assertThat(assistant.conversation(C1).items()).extracting(AssistantItem::kind).containsExactly(USER, FAILURE, RECEIPT);
@@ -392,8 +393,8 @@ class TestAssistantConversation
         assertThat(prompts.get(1)).contains("The user picked New task: start a task on their words with assistant_act start_task");
 
         // This task: the words go to the task on screen with no model between, and the message keeps the receipt.
-        when(actions.sendToTaskOnScreen(C1, Optional.of("task:t1"), typed("and cover the empty case"), "key-3", ImmutableList.of())).thenReturn(AssistantItem.receipt(C1, now.get(),
-                "Sent your words to Fix the cache", AssistantReceipt.done(AssistantReceipt.Operation.REPLY_TO_TASK, Optional.empty())));
+        when(commands.sendToTaskOnScreen(C1, Optional.of("task:t1"), typed("and cover the empty case"), "key-3", ImmutableList.of())).thenReturn(AssistantItem.receipt(C1,
+                now.get(), "Sent your words to Fix the cache", AssistantReceipt.done(AssistantReceipt.Operation.REPLY_TO_TASK, Optional.empty())));
         assistant.send(C1, "and cover the empty case", ImmutableList.of(), Optional.of("task:t1"), "key-3", ImmutableList.of(), Optional.empty(),
                 Optional.of(AssistantItem.Intent.THIS_TASK), Optional.empty(), () -> {});
         assertThat(store.items(C1).subList(4, 6)).extracting(AssistantItem::text).containsExactly("and cover the empty case", "Sent your words to Fix the cache");
@@ -402,7 +403,7 @@ class TestAssistantConversation
         assistant.send(C1, "and cover the empty case", ImmutableList.of(), Optional.of("task:t1"), "key-3", ImmutableList.of(), Optional.empty(),
                 Optional.of(AssistantItem.Intent.THIS_TASK), Optional.empty(), () -> {});
         assertThat(store.items(C1)).hasSize(6);
-        verify(actions, times(1)).sendToTaskOnScreen(any(), any(), any(), any(), any());
+        verify(commands, times(1)).sendToTaskOnScreen(any(), any(), any(), any(), any());
 
         // Tab: the task drafted for the user to look over, so the reply starts nothing itself.
         results.add(CompletableFuture.completedFuture(completed("Here is the task.")));
@@ -486,7 +487,7 @@ class TestAssistantConversation
     {
         List<AssistantFiles.Added> added = ImmutableList.of(new AssistantFiles.Added(new TaskFile("crash.log", new byte[1]), "crash.log", Optional.empty()));
         List<AssistantFile> kept = ImmutableList.of(new AssistantFile(".shifting-pages/crash.log", "crash.log", Optional.empty(), 1));
-        when(actions.startCommand(C1, "@repo-repository fix this", "key-1", kept)).thenThrow(new AgentConflictException("The agent isn't ready"))
+        when(commands.startCommand(C1, "@repo-repository fix this", "key-1", kept)).thenThrow(new AgentConflictException("The agent isn't ready"))
                 .thenReturn(AssistantItem.receipt(C1, now.get(), "Started a task", AssistantReceipt.done(AssistantReceipt.Operation.START_TASK, Optional.of(STARTED))));
         Path file = runtime.resolve("assistant").resolve(C1).resolve(".shifting-pages/crash.log");
         assertThatThrownBy(() -> assistant.send(C1, typed("@repo-repository fix this"), ImmutableList.of(), Optional.empty(), "key-1", ImmutableList.of(), Optional.empty(),
@@ -635,7 +636,7 @@ class TestAssistantConversation
     void aCardsReceiptWithNoConversationOnScreenBeginsOne()
     {
         ApprovalId approval = ApprovalId.random();
-        when(actions.buttonReceipt(approval, C2)).thenReturn(AssistantItem.receipt(C2, now.get(), "Allowed once · Retry Warehouse commit",
+        when(commands.buttonReceipt(approval, C2)).thenReturn(AssistantItem.receipt(C2, now.get(), "Allowed once · Retry Warehouse commit",
                 AssistantReceipt.done(AssistantReceipt.Operation.ANSWER_APPROVAL, Optional.of(TASK))));
 
         assistant.answered(C2, approval.toString());
@@ -877,7 +878,7 @@ class TestAssistantConversation
         String message = assistant.send(C1, "allow it", ImmutableList.of("approval:a1"), Optional.empty(), "key-1");
         waitForReply();
         ApprovalId clicked = ApprovalId.random();
-        when(actions.buttonReceipt(clicked, C1)).thenReturn(AssistantItem.receipt(C1, now.get(), "Denied · Metadata cache", allowed));
+        when(commands.buttonReceipt(clicked, C1)).thenReturn(AssistantItem.receipt(C1, now.get(), "Denied · Metadata cache", allowed));
         assistant.answered(C1, clicked.toString());
 
         assertThat(assistant.retry(C1)).isEqualTo(message);
@@ -946,7 +947,7 @@ class TestAssistantConversation
         AssistantItem drafted = AssistantItem.taskDraft(C1, now.get(), "make Week load its lists together", draft);
         store.add(AssistantItem.user(C1, now.get(), "make Week load its lists together", ImmutableList.of(), Optional.empty(), "key-1"));
         store.add(drafted);
-        when(actions.startDraft(drafted, "make Week load its lists together", "Start with useCards and Week.tsx.")).thenReturn(AssistantItem.receipt(C1, now.get(),
+        when(commands.startDraft(drafted, "make Week load its lists together", "Start with useCards and Week.tsx.")).thenReturn(AssistantItem.receipt(C1, now.get(),
                 "Started “Load Week's lists together”", new AssistantReceipt(AssistantReceipt.Operation.START_TASK, AssistantReceipt.Outcome.DONE,
                         Optional.of("owner/repository"), Optional.of(AgendaTarget.of(AgendaTarget.Kind.TASK, "ws1", draft.taskId())), Optional.empty(), Optional.empty(),
                         Optional.empty(), Optional.empty())));
@@ -960,7 +961,7 @@ class TestAssistantConversation
                 .andExpect(status().isNoContent());
         // A second click finds the task the first one started, and the conversation keeps one receipt.
         assistant.startDraft(C1, drafted.id(), "make Week load its lists together", "Start with useCards and Week.tsx.");
-        verify(actions, times(2)).startDraft(drafted, "make Week load its lists together", "Start with useCards and Week.tsx.");
+        verify(commands, times(2)).startDraft(drafted, "make Week load its lists together", "Start with useCards and Week.tsx.");
         assertThat(store.items(C1)).extracting(AssistantItem::kind).containsExactly(USER, AssistantItem.Kind.TASK_DRAFT, RECEIPT);
 
         assertThatThrownBy(() -> assistant.startDraft(C1, store.items(C1).getFirst().id(), "go", "")).isInstanceOf(IllegalArgumentException.class)
@@ -1029,7 +1030,7 @@ class TestAssistantConversation
         assertThat(prompts.getFirst()).contains("<slack-messages>\nMorgan Lee: Hive gets 403\n</slack-messages>\n\nThe user's message:\nis this a bug?");
 
         when(handoff.liveTask(Optional.of(card))).thenReturn(Optional.of("t1"));
-        when(actions.sendToHandoff(C1, typed("also check 4.11"), "t1", "key-2", ImmutableList.of())).thenReturn(AssistantItem.receipt(C1, now.get(),
+        when(commands.sendToHandoff(C1, typed("also check 4.11"), "t1", "key-2", ImmutableList.of())).thenReturn(AssistantItem.receipt(C1, now.get(),
                 "Sent to the dev agent: “Hive 403”",
                 AssistantReceipt.done(AssistantReceipt.Operation.REPLY_TO_TASK, Optional.empty())));
         assistant.send(C1, "also check 4.11", ImmutableList.of(), Optional.of(card), "key-2");
@@ -1050,7 +1051,7 @@ class TestAssistantConversation
         store.add(offered);
         store.add(declined);
         String key = "comment-offer:" + offered.id();
-        when(actions.postOffered(offered, "@cla-bot check please", key)).thenReturn(AssistantItem.receipt(C1, now.get(), "Commented on “Fix the cache”",
+        when(commands.postOffered(offered, "@cla-bot check please", key)).thenReturn(AssistantItem.receipt(C1, now.get(), "Commented on “Fix the cache”",
                 AssistantReceipt.done(AssistantReceipt.Operation.COMMENT, Optional.of(opens)), key));
 
         MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
@@ -1065,7 +1066,7 @@ class TestAssistantConversation
                         .content("{\"conversationId\": \"" + C1 + "\", \"itemId\": \"" + declined.id() + "\"}"))
                 .andExpect(status().isNoContent());
 
-        verify(actions, times(1)).postOffered(any(), any(), any());
+        verify(commands, times(1)).postOffered(any(), any(), any());
         assertThat(store.items(C1)).extracting(AssistantItem::kind).containsExactly(USER, AssistantItem.Kind.COMMENT, AssistantItem.Kind.COMMENT, RECEIPT, RECEIPT);
         assertThat(store.items(C1).get(3).text()).isEqualTo("Commented on “Fix the cache”");
         assertThat(store.items(C1).getLast().text()).isEqualTo("Not posted · owner/repository#12");
@@ -1571,7 +1572,7 @@ class TestAssistantConversation
                 Optional.empty(), Optional.empty());
         store.add(ready);
         now.set(asked.plusSeconds(400));
-        when(actions.reply(C1, new TaskId(UUID.fromString(STARTED_ID)), "also update the README", "reply-1")).thenAnswer(call -> AssistantItem.receipt(C1, now.get(),
+        when(commands.reply(C1, new TaskId(UUID.fromString(STARTED_ID)), "also update the README", "reply-1")).thenAnswer(call -> AssistantItem.receipt(C1, now.get(),
                 "Sent your words to Fix the flaky test", new AssistantReceipt(AssistantReceipt.Operation.REPLY_TO_TASK, AssistantReceipt.Outcome.DONE, Optional.empty(),
                         Optional.of(STARTED), Optional.empty(), Optional.of("turn-2"), Optional.empty(), Optional.of("also update the README")), "reply-1"));
         MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
@@ -1588,7 +1589,7 @@ class TestAssistantConversation
         // Only a report of this conversation takes a reply.
         http.perform(post("/api/assistant/replies").contentType(MediaType.APPLICATION_JSON).content(reply("u-unknown", "and the tests", "reply-3")))
                 .andExpect(status().isBadRequest());
-        verify(actions, times(1)).reply(any(), any(), any(), any());
+        verify(commands, times(1)).reply(any(), any(), any(), any());
         assertThat(store.items(C1)).extracting(AssistantItem::kind).containsExactly(USER, REPORT, RECEIPT);
         assertThat(agent.opened()).isEmpty();
     }
@@ -1634,7 +1635,7 @@ class TestAssistantConversation
     {
         store.save(AssistantConversation.start(C1, "Old source", now.get().minus(Duration.ofDays(31))));
         String command = "@repo-repository fix #7, keep it small";
-        when(actions.startCommand(C1, command, "admitted-command", ImmutableList.of())).thenAnswer(call -> {
+        when(commands.startCommand(C1, command, "admitted-command", ImmutableList.of())).thenAnswer(call -> {
             assistant.send(C2, "Another new conversation", ImmutableList.of(), Optional.empty(), "fresh");
             assertThat(store.find(C1)).isPresent();
             return AssistantItem.receipt(C1, now.get(), "Started a task", AssistantReceipt.done(AssistantReceipt.Operation.START_TASK, Optional.of(STARTED)));
@@ -1650,7 +1651,7 @@ class TestAssistantConversation
         assertThatThrownBy(() -> assistant.send(C1, "@repo-repository fix #7, keep it small", ImmutableList.of(), Optional.empty(), "refused", () -> {
             throw new AgentConflictException("The source was deleted");
         })).isInstanceOf(AgentConflictException.class);
-        verify(actions, never()).startCommand(any(), any(), any(), any());
+        verify(commands, never()).startCommand(any(), any(), any(), any());
         assertThat(store.find(C1)).isEmpty();
     }
 
@@ -1658,13 +1659,13 @@ class TestAssistantConversation
     void aTypedTaskCommandStartsItsTaskWithNoModelAndTheTaskReportsBack()
     {
         String command = "@repo-repository fix #7, keep it small";
-        when(actions.startCommand(C1, command, "cmd-1", ImmutableList.of())).thenAnswer(call -> AssistantItem.receipt(C1, now.get(), "Started a task",
+        when(commands.startCommand(C1, command, "cmd-1", ImmutableList.of())).thenAnswer(call -> AssistantItem.receipt(C1, now.get(), "Started a task",
                 AssistantReceipt.done(AssistantReceipt.Operation.START_TASK, Optional.of(STARTED))));
 
         String sent = assistant.send(C1, command, ImmutableList.of(), Optional.of("pr:owner/repository#31402"), "cmd-1");
         // Sent again with its key, it is the same message.
         assertThat(assistant.send(C1, command, ImmutableList.of(), Optional.empty(), "cmd-1")).isEqualTo(sent);
-        verify(actions, times(1)).startCommand(any(), any(), any(), any());
+        verify(commands, times(1)).startCommand(any(), any(), any(), any());
         assertThat(store.items(C1)).extracting(AssistantItem::kind).containsExactly(USER, RECEIPT);
         assertThat(store.find(C1).orElseThrow().title()).isEqualTo(command);
         assertThat(store.queued()).isEmpty();

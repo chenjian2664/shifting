@@ -207,7 +207,7 @@ class CardTalks
         for (int index = 1; index < items.size(); index++) {
             AssistantItem asked = items.get(index - 1);
             AssistantItem receipt = items.get(index);
-            Matcher mention = AssistantActions.AGENT.matcher(asked.text());
+            Matcher mention = AssistantCommands.AGENT.matcher(asked.text());
             if (asked.kind() != AssistantItem.Kind.USER || asked.key().isEmpty() || receipt.receipt().isEmpty() || !mention.find()) {
                 continue;
             }

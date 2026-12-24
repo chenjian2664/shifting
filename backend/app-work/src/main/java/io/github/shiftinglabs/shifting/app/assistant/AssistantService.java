@@ -197,6 +197,7 @@ public class AssistantService
     private final AssistantStore store;
     private final AssistantReader reader;
     private final AssistantActions actions;
+    private final AssistantCommands commands;
     private final SetupSettingsService setup;
     private final AssistantShow show;
     private final AssistantRows rows;
@@ -224,8 +225,8 @@ public class AssistantService
     private final Object slot = new Object();
     private final Map<String, Run> running = new ConcurrentHashMap<>();
 
-    AssistantService(AssistantStore store, AssistantReader reader, AssistantActions actions, AssistantShow show, AssistantRows rows, AssistantWork work,
-            AssistantFollowing following, AgentRuleService rules, AssistantRules ruleOffers, AgentSkillService skills, BriefRules standards, SlackTurns slack,
+    AssistantService(AssistantStore store, AssistantReader reader, AssistantActions actions, AssistantCommands commands, AssistantShow show, AssistantRows rows,
+            AssistantWork work, AssistantFollowing following, AgentRuleService rules, AssistantRules ruleOffers, AgentSkillService skills, BriefRules standards, SlackTurns slack,
             AssistantHandoff handoff, AssistantCalendar calendar, JiraContextReader jira, WorkspaceStore workspaces, SetupSettingsService setup, LaneAgents agents,
             AssistantFiles files, ModelSettingsService models, ObjectMapper mapper, List<AssistantListener> listeners, Clock clock,
             @Qualifier(IO_EXECUTOR) ExecutorService executor)
@@ -233,6 +234,7 @@ public class AssistantService
         this.store = requireNonNull(store, "store is null");
         this.reader = requireNonNull(reader, "reader is null");
         this.actions = requireNonNull(actions, "actions is null");
+        this.commands = requireNonNull(commands, "commands is null");
         this.show = requireNonNull(show, "show is null");
         this.rows = requireNonNull(rows, "rows is null");
         this.work = requireNonNull(work, "work is null");
@@ -299,7 +301,7 @@ public class AssistantService
     /** What became of the conversation's messages to its card's agents, and what the next one to each would share. */
     public CardTalkView cardTalk(String conversationId, Optional<String> onScreen)
     {
-        return actions.cardTalk(conversationId, onScreen);
+        return commands.cardTalk(conversationId, onScreen);
     }
 
     /** Resolves a bounded display selection without loading the conversation's retained history. */
@@ -360,10 +362,10 @@ public class AssistantService
         // A repository's command, or words for an agent of the card it was sent from, goes where it says with no model between, and so do words
         // on a Slack card whose question an agent already has, and words the user picked This task for on a task's page.
         Optional<String> handedTo = handoff.liveTask(onScreen);
-        boolean agent = AssistantActions.isAgentMessage(text) || handedTo.isPresent();
+        boolean agent = AssistantCommands.isAgentMessage(text) || handedTo.isPresent();
         boolean thisTask = intent.filter(AssistantItem.Intent.THIS_TASK::equals).isPresent();
         checkArgument(agent || shared.isEmpty(), "Only words for a card's agent can share its talk");
-        if (thisTask || agent || AssistantActions.isTaskCommand(text)) {
+        if (thisTask || agent || AssistantCommands.isTaskCommand(text)) {
             Optional<AssistantItem> earlier = store.items(conversationId).stream().filter(item -> item.key().filter(key::equals).isPresent()).findFirst();
             if (earlier.isPresent()) {
                 return earlier.orElseThrow().id();
@@ -376,9 +378,9 @@ public class AssistantService
                     .withTyped(sent.typed());
             AssistantItem receipt;
             try {
-                receipt = thisTask ? actions.sendToTaskOnScreen(conversationId, onScreen, sent, key, kept)
-                        : handedTo.isPresent() ? actions.sendToHandoff(conversationId, sent, handedTo.orElseThrow(), key, kept)
-                        : agent ? actions.sendToAgent(conversationId, sent, onScreen, key, shared, kept) : actions.startCommand(conversationId, text, key, kept);
+                receipt = thisTask ? commands.sendToTaskOnScreen(conversationId, onScreen, sent, key, kept)
+                        : handedTo.isPresent() ? commands.sendToHandoff(conversationId, sent, handedTo.orElseThrow(), key, kept)
+                        : agent ? commands.sendToAgent(conversationId, sent, onScreen, key, shared, kept) : commands.startCommand(conversationId, text, key, kept);
             }
             catch (RuntimeException refused) {
                 files.drop(conversationId, kept);
@@ -494,7 +496,7 @@ public class AssistantService
     public void answered(String conversationId, String approvalId)
     {
         checkArgument(AssistantConversation.isId(conversationId), "conversationId is not a conversation id");
-        append(actions.buttonReceipt(ApprovalId.valueOf(approvalId), conversationId));
+        append(commands.buttonReceipt(ApprovalId.valueOf(approvalId), conversationId));
     }
 
     /**
@@ -528,7 +530,7 @@ public class AssistantService
         AssistantItem draft = store.items(conversationId).stream().filter(item -> item.id().equals(itemId) && item.taskDraft().isPresent()).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("That is not one of this conversation's task drafts"));
         // Outside the append lock: preparing the task's worktree must not block another conversation.
-        AssistantItem receipt = actions.startDraft(draft, words, notes);
+        AssistantItem receipt = commands.startDraft(draft, words, notes);
         String taskId = draft.taskDraft().orElseThrow().taskId();
         synchronized (this) {
             boolean kept = store.items(conversationId).stream().flatMap(item -> item.receipt().stream())
@@ -591,9 +593,8 @@ public class AssistantService
         }
         String name = RuleText.parse(text.orElseThrow()).name();
         rules.add(text.orElseThrow());
-        append(AssistantItem.receipt(conversationId, clock.instant(), "Saved rule “" + name + "”", new AssistantReceipt(AssistantReceipt.Operation.SAVE_RULE,
-                AssistantReceipt.Outcome.DONE, Optional.of("Starts at Watch"), Optional.empty(), Optional.of("settings/rules"), Optional.empty(), Optional.empty(),
-                Optional.empty()), key));
+        append(AssistantItem.receipt(conversationId, clock.instant(), "Saved rule “" + name + "”",
+                saved(AssistantReceipt.Operation.SAVE_RULE, "Starts at Watch"), key));
     }
 
     /**
@@ -631,7 +632,7 @@ public class AssistantService
      */
     public void commentAnswered(String conversationId, String itemId, Optional<String> text)
     {
-        String key = AssistantActions.COMMENT_ANSWER + itemId;
+        String key = AssistantCommands.COMMENT_ANSWER + itemId;
         AssistantItem offer;
         synchronized (this) {
             List<AssistantItem> items = store.items(conversationId);
@@ -649,7 +650,7 @@ public class AssistantService
             }
         }
         try {
-            append(actions.postOffered(offer, text.orElseThrow(), key));
+            append(commands.postOffered(offer, text.orElseThrow(), key));
         }
         finally {
             sending.remove(key);
@@ -685,8 +686,7 @@ public class AssistantService
         }
         try {
             AssistantCalendar.Sent sent = calendar.send(offer, answer);
-            append(AssistantItem.receipt(conversationId, clock.instant(), sent.text(), new AssistantReceipt(sent.operation(), sent.outcome(), Optional.empty(),
-                    Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()), key));
+            append(AssistantItem.receipt(conversationId, clock.instant(), sent.text(), AssistantReceipt.of(sent.operation(), sent.outcome()), key));
         }
         finally {
             sending.remove(key);
@@ -738,9 +738,8 @@ public class AssistantService
         checkArgument(!sentence.isEmpty() && sentence.length() <= AssistantShow.PREFERENCE_TEXT, "A preference is one sentence of up to %s characters",
                 AssistantShow.PREFERENCE_TEXT);
         skills.add(clip(sentence, SKILL_NAME), sentence, AgentSkillScope.GLOBAL, true);
-        append(AssistantItem.receipt(conversationId, clock.instant(), "Saved preference “" + clip(sentence, TITLE) + "”", new AssistantReceipt(
-                AssistantReceipt.Operation.SAVE_PREFERENCE, AssistantReceipt.Outcome.DONE, Optional.of("Every task and the Assistant follow it"), Optional.empty(),
-                Optional.of("settings/rules"), Optional.empty(), Optional.empty(), Optional.empty()), key));
+        append(AssistantItem.receipt(conversationId, clock.instant(), "Saved preference “" + clip(sentence, TITLE) + "”",
+                saved(AssistantReceipt.Operation.SAVE_PREFERENCE, "Every task and the Assistant follow it"), key));
     }
 
     /**
@@ -775,9 +774,13 @@ public class AssistantService
         int added = standards.add(where.workspaceId(), rules).size();
         String scope = where.repository().map(name -> "For " + name + " only").orElse("For every repository");
         append(AssistantItem.receipt(conversationId, clock.instant(), (rules.size() == 1 ? "Saved pull request rule " : "Saved pull request rules ") + named(rules),
-                new AssistantReceipt(AssistantReceipt.Operation.SAVE_RULE, AssistantReceipt.Outcome.DONE,
-                        Optional.of(added == rules.size() ? scope : scope + " · " + (rules.size() - added) + " already saved"), Optional.empty(),
-                        Optional.of("settings/rules"), Optional.empty(), Optional.empty(), Optional.empty()), key));
+                saved(AssistantReceipt.Operation.SAVE_RULE, added == rules.size() ? scope : scope + " · " + (rules.size() - added) + " already saved"), key));
+    }
+
+    /** What the user keeps from a card is found again under the saved rules. */
+    private static AssistantReceipt saved(AssistantReceipt.Operation operation, String detail)
+    {
+        return AssistantReceipt.of(operation, AssistantReceipt.Outcome.DONE).withDetail(Optional.of(detail)).withPage(Optional.of("settings/rules"));
     }
 
     // The first rule in quotes, and how many more.
@@ -806,7 +809,7 @@ public class AssistantService
         }
         TaskId task = items.stream().filter(item -> item.id().equals(itemId)).findFirst().flatMap(AssistantItem::report).flatMap(report -> report.target().id())
                 .flatMap(AssistantRows::taskId).orElseThrow(() -> new IllegalArgumentException("That is not one of this conversation's reports"));
-        AssistantItem receipt = actions.reply(conversationId, task, text, key);
+        AssistantItem receipt = commands.reply(conversationId, task, text, key);
         append(receipt);
         return receipt.id();
     }
@@ -822,7 +825,7 @@ public class AssistantService
     public boolean sendToTask(String taskId, String text, String key)
     {
         TaskId task = AssistantRows.taskId(taskId).orElseThrow(() -> new IllegalArgumentException("That is not a task"));
-        return actions.send(task, text, key);
+        return commands.send(task, text, key);
     }
 
     /**

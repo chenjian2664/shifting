@@ -348,7 +348,7 @@ class AssistantShow
 
     private static AssistantReceipt opened(String page)
     {
-        return new AssistantReceipt(Operation.OPEN, Outcome.DONE, Optional.empty(), Optional.empty(), Optional.of(page), Optional.empty(), Optional.empty(), Optional.empty());
+        return AssistantReceipt.of(Operation.OPEN, Outcome.DONE).withPage(Optional.of(page));
     }
 
     /** Leaves the receipt the user reads, with the words the assistant acted on, and tells the assistant the same line. */

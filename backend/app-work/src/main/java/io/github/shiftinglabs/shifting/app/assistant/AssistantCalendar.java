@@ -439,8 +439,7 @@ public class AssistantCalendar
         };
         LocalDate start = which.start(day(body, "start"));
         items.accept(AssistantItem.receipt(message.conversationId(), clock.instant(), "Opened the " + span + "'s summary",
-                new AssistantReceipt(AssistantReceipt.Operation.OPEN, AssistantReceipt.Outcome.DONE, Optional.empty(), Optional.empty(),
-                        Optional.of("calendar/summary/" + span + "/" + start), Optional.empty(), Optional.empty(), Optional.empty())));
+                AssistantReceipt.of(AssistantReceipt.Operation.OPEN, AssistantReceipt.Outcome.DONE).withPage(Optional.of("calendar/summary/" + span + "/" + start))));
         return reply("done", "Opened the summary; writing it is the user's click");
     }
 

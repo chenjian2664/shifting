@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.core.domain;
 
+import lombok.With;
+
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
@@ -29,6 +31,7 @@ import static java.util.Objects.requireNonNull;
  * @param fix where a refused action can be done instead
  * @param words the user's words the assistant acted on, exactly as it passed them; none for a button
  */
+@With
 public record AssistantReceipt(Operation operation, Outcome outcome, Optional<String> detail, Optional<AgendaTarget> target, Optional<String> page, Optional<String> turnId,
         Optional<Fix> fix, Optional<String> words)
 {
@@ -63,14 +66,20 @@ public record AssistantReceipt(Operation operation, Outcome outcome, Optional<St
         requireNonNull(words, "words is null");
     }
 
+    /** A receipt that says only what became of the action; the copies below name the rest. */
+    public static AssistantReceipt of(Operation operation, Outcome outcome)
+    {
+        return new AssistantReceipt(operation, outcome, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+    }
+
     public static AssistantReceipt done(Operation operation, Optional<AgendaTarget> target)
     {
-        return new AssistantReceipt(operation, Outcome.DONE, Optional.empty(), target, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+        return of(operation, Outcome.DONE).withTarget(target);
     }
 
     public static AssistantReceipt refused(Operation operation, Optional<Fix> fix)
     {
-        return new AssistantReceipt(operation, Outcome.REFUSED, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), fix, Optional.empty());
+        return of(operation, Outcome.REFUSED).withFix(fix);
     }
 
     public AssistantReceipt withWords(String said)

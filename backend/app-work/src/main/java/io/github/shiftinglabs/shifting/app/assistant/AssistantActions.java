@@ -19,18 +19,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Iterables;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 import com.google.common.collect.Streams;
 import io.github.shiftinglabs.codej.Tool;
-import io.github.shiftinglabs.shifting.agent.core.AgentApproval;
 import io.github.shiftinglabs.shifting.agent.core.AgentApprovalService;
-import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
-import io.github.shiftinglabs.shifting.agent.core.ApprovalDecision;
-import io.github.shiftinglabs.shifting.agent.core.ApprovalId;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
@@ -43,15 +38,9 @@ import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs.Kind;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
-import io.github.shiftinglabs.shifting.app.discussion.TalkOffer;
 import io.github.shiftinglabs.shifting.app.notices.AppNotice;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
-import io.github.shiftinglabs.shifting.app.review.AgentReviewProjection;
-import io.github.shiftinglabs.shifting.app.review.AgentReviewService;
-import io.github.shiftinglabs.shifting.app.review.ReviewFindingService;
 import io.github.shiftinglabs.shifting.app.service.attention.AttentionMarkService;
-import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
-import io.github.shiftinglabs.shifting.core.discussion.TalkAgent;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.AssistantAction;
 import io.github.shiftinglabs.shifting.core.domain.AssistantFile;
@@ -61,19 +50,10 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Fix;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Operation;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Outcome;
 import io.github.shiftinglabs.shifting.core.domain.AssistantTarget;
-import io.github.shiftinglabs.shifting.core.domain.AssistantTaskDraft;
-import io.github.shiftinglabs.shifting.core.domain.HomeTaskStart;
-import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.ServedRef;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
-import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
-import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.AssistantStore;
-import io.github.shiftinglabs.shifting.core.store.HomeTaskStartStore;
-import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
-import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
-import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -86,7 +66,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -94,7 +73,6 @@ import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
-import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.QUESTION_TOOL;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
 import static io.github.shiftinglabs.shifting.app.assistant.AssistantToolCalls.read;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
@@ -116,10 +94,6 @@ class AssistantActions
     static final String NAME = "assistant_act";
     static final int MAXIMUM_ACTIONS = 5;
     private static final int OFFERS = 3;
-    /** The key of the receipt that answers an offered comment, followed by the offer's item id, so it is answered once. */
-    static final String COMMENT_ANSWER = "comment-offer:";
-    /** The longest comment a card posts; twin of the comment card's limit. */
-    static final int COMMENT = 16 * 1024;
     private static final int MAXIMUM_ARGUMENTS = 16 * 1024;
     private static final int REASON = 200;
     /** The most the notes a started task reads before the user's words may hold. */
@@ -179,11 +153,6 @@ class AssistantActions
             "monday", AttentionMarkService.Snooze.MONDAY);
     /** The commands start_task takes, each as a repository's task composer writes it. */
     private static final Map<String, String> COMMANDS = ImmutableMap.of("contribute", "/contribute", "backport", "@backport");
-    // The words that go to a repository the panel's @repo- list put in, before or after the command.
-    private static final Pattern REPOSITORY = Pattern.compile("^\\s*@repo-(\\S+)(?:\\s+|$)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern CONTRIBUTE = Pattern.compile("^\\s*/contribute(?:\\s+|$)", Pattern.CASE_INSENSITIVE);
-    // A card's own agents, named first: "@dev words" go to its development task, and "@reviewer words" to its agent review.
-    static final Pattern AGENT = Pattern.compile("^\\s*@(dev|reviewer)(?:\\s+|$)", Pattern.CASE_INSENSITIVE);
 
     private final AssistantStore store;
     private final AssistantSettings permissions;
@@ -193,23 +162,15 @@ class AssistantActions
     private final AgentTurnService turns;
     private final ItemTaskStarter starts;
     private final PullRequestTaskService pullRequestTasks;
-    private final PullRequestStore pullRequests;
-    private final WorkspaceStore workspaces;
     private final AppNoticeService notices;
-    private final AgentReviewStore reviews;
     private final AssistantWork work;
     private final AssistantPullRequests pulls;
     private final AssistantFindings findings;
     private final ObjectMapper mapper;
     private final Clock clock;
     private final AssistantActionGuard guard;
-    private final AgentReviewService reviewer;
-    private final ReviewFindingService reviewMessages;
-    private final WorkspaceHostingService hosting;
-    private final CardTalks talks;
-    private final HomeTaskStartStore homeStarts;
     private final AssistantFiles files;
-    private final WorkLinkStore links;
+    private final AssistantCommands commands;
 
     AssistantActions(
             AssistantStore store,
@@ -220,23 +181,15 @@ class AssistantActions
             AgentTurnService turns,
             ItemTaskStarter starts,
             PullRequestTaskService pullRequestTasks,
-            PullRequestStore pullRequests,
-            WorkspaceStore workspaces,
             AppNoticeService notices,
-            AgentReviewStore reviews,
             AssistantWork work,
             AssistantPullRequests pulls,
             AssistantFindings findings,
             ObjectMapper mapper,
             Clock clock,
             AssistantActionGuard guard,
-            AgentReviewService reviewer,
-            ReviewFindingService reviewMessages,
-            WorkspaceHostingService hosting,
-            CardTalks talks,
-            HomeTaskStartStore homeStarts,
             AssistantFiles files,
-            WorkLinkStore links)
+            AssistantCommands commands)
     {
         this.store = requireNonNull(store, "store is null");
         this.permissions = requireNonNull(permissions, "permissions is null");
@@ -245,10 +198,7 @@ class AssistantActions
         this.turns = requireNonNull(turns, "turns is null");
         this.starts = requireNonNull(starts, "starts is null");
         this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
-        this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
-        this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.notices = requireNonNull(notices, "notices is null");
-        this.reviews = requireNonNull(reviews, "reviews is null");
         this.work = requireNonNull(work, "work is null");
         this.pulls = requireNonNull(pulls, "pulls is null");
         this.findings = requireNonNull(findings, "findings is null");
@@ -256,13 +206,8 @@ class AssistantActions
         this.approvalAnswers = new AssistantApprovals(approvals, approvalService);
         this.clock = requireNonNull(clock, "clock is null");
         this.guard = requireNonNull(guard, "guard is null");
-        this.reviewer = requireNonNull(reviewer, "reviewer is null");
-        this.reviewMessages = requireNonNull(reviewMessages, "reviewMessages is null");
-        this.hosting = requireNonNull(hosting, "hosting is null");
-        this.talks = requireNonNull(talks, "talks is null");
-        this.homeStarts = requireNonNull(homeStarts, "homeStarts is null");
         this.files = requireNonNull(files, "files is null");
-        this.links = requireNonNull(links, "links is null");
+        this.commands = requireNonNull(commands, "commands is null");
     }
 
     /**
@@ -326,347 +271,6 @@ class AssistantActions
                 + "requests, or dismiss them privately. The app checks every call and shows the user a receipt.", schema, run::call);
     }
 
-    /**
-     * The receipt for a card the user answered with its own button in the panel.
-     *
-     * @throws IllegalArgumentException when the approval is unknown or still pending
-     */
-    AssistantItem buttonReceipt(ApprovalId approvalId, String conversationId)
-    {
-        AgentApproval approval = approvals.find(approvalId).orElseThrow(() -> new IllegalArgumentException("Unknown approval " + approvalId));
-        ApprovalDecision decision = approval.decision().orElseThrow(() -> new IllegalArgumentException("That card is not answered yet"));
-        boolean question = approval.request().providerRequest().requestedPermissions().contains(QUESTION_TOOL);
-        String verb = decision.decision() == ApprovalDecision.Decision.DENY ? "Denied" : question ? "Answered" : decision.forTask() ? "Allowed for this task" : "Allowed once";
-        String title = tasks.find(approval.request().taskId()).map(AgentTask::title).orElse("a task");
-        AssistantReceipt receipt = AssistantReceipt.done(question ? Operation.ANSWER_QUESTION : Operation.ANSWER_APPROVAL, target(approval.request().taskId()));
-        return AssistantItem.receipt(conversationId, clock.instant(), verb + " · " + clip(title, 80), receipt);
-    }
-
-    /**
-     * The user's own words to a task, typed on its report, sent with no model between them: a new turn, or the queue behind the turn at
-     * work, as a reply the assistant sends does. Sent again under the same key, it is the same input.
-     *
-     * @throws IllegalArgumentException when the task is gone
-     * @throws AgentConflictException when the task has ended, or is a review's, which its page answers
-     */
-    AssistantItem reply(String conversationId, TaskId taskId, String words, String key)
-    {
-        Sent sent = replied(openTask(taskId), words, key, () -> typed(words));
-        return AssistantItem.receipt(conversationId, clock.instant(), sent.line(), sent.receipt(), key);
-    }
-
-    /**
-     * The user's words from the bar to the task on screen, which they picked This task for, sent with no model between them: a new turn, or
-     * the queue behind the turn at work. Sent again under the same key, it is the same input.
-     *
-     * @param onScreen the task page's task: ref
-     * @return the receipt, without the key, which the user's message keeps
-     * @throws IllegalArgumentException when no task is on screen, or it is gone
-     * @throws AgentConflictException when the task has ended, or is a review's, which its page answers
-     */
-    AssistantItem sendToTaskOnScreen(String conversationId, Optional<String> onScreen, SentWords words, String key, List<AssistantFile> added)
-    {
-        TaskId taskId = onScreen.filter(ref -> AgendaRefs.kind(ref) == AgendaRefs.Kind.TASK).flatMap(ref -> AssistantRows.taskId(AgendaRefs.id(ref)))
-                .orElseThrow(() -> new IllegalArgumentException("This task goes to the task on screen, and none is"));
-        AgentTask task = openTask(taskId);
-        Sent sent = replied(task, words.text(), key, () -> files.into(task, words, conversationId, added));
-        return AssistantItem.receipt(conversationId, clock.instant(), sent.line(), sent.receipt());
-    }
-
-    /** {@code message} is what the task reads: the user's words, with a line for each file that goes with them. */
-    private Sent replied(AgentTask task, String words, String key, Supplier<SentWords> message)
-    {
-        TaskInput.Accepted sent = send(task, "assistant-reply:" + key, message);
-        boolean queued = sent.queuedInputId().isPresent();
-        return new Sent((queued ? "Queued your words for " : "Sent your words to ") + clip(task.title(), 80), new AssistantReceipt(Operation.REPLY_TO_TASK, Outcome.DONE,
-                queued ? Optional.of("After its current turn") : Optional.empty(), target(task.id()), Optional.empty(), sent.turnId().map(TurnId::toString),
-                Optional.empty(), Optional.of(words)));
-    }
-
-    /**
-     * The user's own words to a task from a result card's button or reply box, which keeps its own receipt: a new turn, or the queue
-     * behind the turn at work. Sent again under the same key, it is the same input.
-     *
-     * @return whether the words wait in the queue behind the turn at work
-     * @throws IllegalArgumentException when the task is gone
-     * @throws AgentConflictException when the task has ended, or is a review's, which its page answers
-     */
-    boolean send(TaskId taskId, String words, String key)
-    {
-        return send(openTask(taskId), "assistant-reply:" + key, () -> typed(words)).queuedInputId().isPresent();
-    }
-
-    private AgentTask openTask(TaskId taskId)
-    {
-        AgentTask task = tasks.find(taskId).orElseThrow(() -> new IllegalArgumentException("That task is gone"));
-        if (task.state() != TaskState.OPEN) {
-            throw new AgentConflictException("That task has ended");
-        }
-        if (!task.interactive()) {
-            throw new AgentConflictException("Reply to a review from its page");
-        }
-        return task;
-    }
-
-    /** The message is made only for input the task does not have yet, since its files are copied as it is made. */
-    private TaskInput.Accepted send(AgentTask task, String input, Supplier<SentWords> message)
-    {
-        return TaskInput.accepted(turns, task.id(), input)
-                .orElseGet(() -> TaskInput.send(turns, task.id(), task.version(), message.get(), input, task.worktreeMutationClaim().isPresent(), Optional.empty()));
-    }
-
-    /** Whether the message is for a repository, or starts its /contribute, which the app starts itself instead of a model reading it. */
-    static boolean isTaskCommand(String text)
-    {
-        return REPOSITORY.matcher(text).find() || CONTRIBUTE.matcher(text).find();
-    }
-
-    /**
-     * The user's own words for a repository, started with no model between: "@repo-name words" starts "words" there as its new-task
-     * composer would, with its usual agent and the saved automation, and "/contribute @repo-name words" starts "/contribute words". Started
-     * again under the same key, it is the same task.
-     *
-     * @return the receipt, without the key, which the user's message keeps
-     * @throws IllegalArgumentException when no single watched repository is named, or nothing is said to it
-     * @throws AgentConflictException when the repository's agent is not ready
-     */
-    AssistantItem startCommand(String conversationId, String text, String key, List<AssistantFile> added)
-    {
-        Matcher contribute = CONTRIBUTE.matcher(text);
-        boolean contributes = contribute.find();
-        String rest = contributes ? text.substring(contribute.end()) : text;
-        Matcher repository = REPOSITORY.matcher(rest);
-        checkArgument(repository.find(), "Name a watched repository after /contribute, such as @repo-name");
-        String name = repository.group(1);
-        rest = rest.substring(repository.end()).strip();
-        String words = contributes ? ("/contribute " + rest).strip() : rest;
-        checkArgument(!words.isEmpty(), "Say what to do in %s after @repo-%s", name, name);
-        // The list puts in the name alone, and owner/name only for a name two watched repositories share.
-        List<Workspace> matches = workspaces.findAll().stream()
-                .filter(found -> found.monitoredRepository().fullName().equalsIgnoreCase(name) || found.monitoredRepository().repo().equalsIgnoreCase(name))
-                .collect(ImmutableList.toImmutableList());
-        checkArgument(!matches.isEmpty(), "No watched repository is named %s", name);
-        checkArgument(matches.size() == 1, "More than one watched repository is named %s; start from its repository page", name);
-        Workspace workspace = matches.getFirst();
-        guard.before(key, "command", Operation.START_TASK, "ws:" + workspace.id());
-        String input = "assistant-command:" + conversationId + ":" + key;
-        TaskId taskId = new TaskId(UUID.nameUUIDFromBytes(input.getBytes(StandardCharsets.UTF_8)));
-        ItemTaskStarter.Started started = starts.start(files.with(starts.freeText(workspace.id(), typed(words)), conversationId, added), Optional.empty(), taskId, input)
-                .orElseThrow(() -> new AgentConflictException("The agent for " + workspace.monitoredRepository().fullName() + " isn't ready"));
-        startedFromHome(started, words);
-        guard.after(key, "command", true);
-        guard.finished(key);
-        return AssistantItem.receipt(conversationId, clock.instant(), contributes ? "Started /contribute" : "Started a task", started(started, input).withWords(text));
-    }
-
-    /**
-     * The task a draft offered, from its Start button: the user's words as they left them there, with the notes read first. Clicked again, it
-     * is the same task.
-     *
-     * @return the receipt
-     * @throws IllegalArgumentException when the repository is not watched any more
-     * @throws AgentConflictException when the repository's agent is not ready
-     */
-    AssistantItem startDraft(AssistantItem draft, String words, String notes)
-    {
-        AssistantTaskDraft value = draft.taskDraft().orElseThrow();
-        String key = "assistant-draft:" + draft.id();
-        ItemTaskStarter.Start start = starts.freeText(value.workspaceId(), notes.isBlank() ? typed(words) : typed(words).briefed(draft.conversationId(), notes));
-        ItemTaskStarter.Started started = starts.start(files.with(start, draft.conversationId(), draft.files()), Optional.empty(),
-                new TaskId(UUID.fromString(value.taskId())), key).orElseThrow(() -> new AgentConflictException("The agent for " + value.repository() + " isn't ready"));
-        startedFromHome(started, words);
-        return AssistantItem.receipt(draft.conversationId(), clock.instant(), "Started “" + clip(started.task().title(), 80) + "”", started(started, key));
-    }
-
-    /** Posts a comment the assistant offered, from its card's Post, in the words the user left there, as its page's comment box does. */
-    AssistantItem postOffered(AssistantItem offer, String body, String key)
-    {
-        checkArgument(offer.kind() == AssistantItem.Kind.COMMENT, "only an offered comment is posted from its card");
-        checkArgument(!body.isBlank() && body.length() <= COMMENT, "A comment has text, at most %s characters", COMMENT);
-        AssistantWork.Done done = pulls.comment(Iterables.getOnlyElement(offer.targets().keySet()), body);
-        return AssistantItem.receipt(offer.conversationId(), clock.instant(), done.line(), new AssistantReceipt(Operation.COMMENT, Outcome.DONE, done.detail(), done.target(),
-                Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()), key);
-    }
-
-    /** Whether the message names an agent of its card first, which the app sends itself instead of a model reading it. */
-    static boolean isAgentMessage(String text)
-    {
-        return AGENT.matcher(text).find();
-    }
-
-    /**
-     * The user's words for an agent of the card they were sent from, with no model between. On a pull request, {@code @reviewer} goes to
-     * its open agent review, or starts one with the words as its focus, and {@code @dev} goes to the development task of the user's own
-     * pull request, which its page's button would open or make; on a task's own card, {@code @dev} goes to that task, or to a new one in
-     * its repository once it ended. Sent again under the same key, it is the same input.
-     *
-     * @param shared the messages of the talk with the card's other agent that the user shares with these words, by id
-     * @return the receipt, without the key, which the user's message keeps
-     * @throws IllegalArgumentException when the card has no such agent, or nothing is said to it
-     * @throws AgentConflictException when what is shared is not for that agent to be given now, and nothing is sent
-     */
-    AssistantItem sendToAgent(String conversationId, SentWords said, Optional<String> onScreen, String key, List<String> shared, List<AssistantFile> added)
-    {
-        Matcher mention = AGENT.matcher(said.text());
-        checkArgument(mention.find(), "Name @dev or @reviewer first");
-        boolean dev = mention.group(1).equalsIgnoreCase("dev");
-        checkArgument(mention.end() < said.text().length(), "Say what to send after @%s", dev ? "dev" : "reviewer");
-        SentWords words = said.startingAt(mention.end());
-        checkArgument(dev || added.isEmpty(), "The reviewer only reads the pull request, so it can't take files. Remove them, or ask @dev or the Assistant");
-        String ref = onScreen.orElse("");
-        String input = CardTalks.input(conversationId, key);
-        Sent sent = switch (AgendaRefs.kind(ref)) {
-            case PR -> {
-                AgendaRefs.Numbered pr = AgendaRefs.numbered(ref).orElseThrow(() -> new IllegalArgumentException("That pull request ref is not valid"));
-                yield dev ? toDevelopment(conversationId, pr, words, input, shared, added) : toReviewer(conversationId, pr, words, input, shared);
-            }
-            case TASK -> {
-                checkArgument(dev && shared.isEmpty(), "A task without a pull request has no reviewer; use @dev");
-                yield toTask(conversationId, AgendaRefs.id(ref), words, input, added);
-            }
-            default -> throw new IllegalArgumentException("@dev and @reviewer work from a pull request's or a task's card or page");
-        };
-        return AssistantItem.receipt(conversationId, clock.instant(), sent.line(), sent.receipt().withWords(said.text()));
-    }
-
-    private record Sent(String line, AssistantReceipt receipt) {}
-
-    /** Words on a Slack card whose question a task has: they go to that task, as words to a card's {@code @dev} do. */
-    AssistantItem sendToHandoff(String conversationId, SentWords sent, String taskId, String key, List<AssistantFile> added)
-    {
-        String text = sent.text();
-        Matcher mention = AGENT.matcher(text);
-        int start = mention.find() ? mention.end() : 0;
-        checkArgument(start < text.length(), "Say what to send to the agent");
-        SentWords words = sent.startingAt(start);
-        // An ended task would start a new one with the user's own automation; a hand-off's task only ever investigates.
-        checkArgument(AssistantRows.taskId(taskId).flatMap(tasks::find).filter(task -> task.state() == TaskState.OPEN && task.archivedAt().isEmpty()).isPresent(),
-                "That task has ended; ask the Assistant again to hand the question off anew");
-        Sent handed = toTask(conversationId, taskId, words, CardTalks.input(conversationId, key), added);
-        return AssistantItem.receipt(conversationId, clock.instant(), handed.line(), handed.receipt().withWords(text));
-    }
-
-    /**
-     * What became of the conversation's messages to its card's agents, and what the next one to each would share. Only the user's own pull
-     * request has both agents.
-     */
-    CardTalkView cardTalk(String conversationId, Optional<String> onScreen)
-    {
-        Optional<AgendaRefs.Numbered> pr = onScreen.filter(ref -> AgendaRefs.kind(ref) == Kind.PR).flatMap(AgendaRefs::numbered);
-        Optional<Workspace> workspace = pr.flatMap(this::findWatchedWorkspace);
-        if (workspace.filter(found -> stored(pr.orElseThrow()).filter(row -> row.mine(hosting.viewerLogin(found.id()))).isPresent()).isEmpty()) {
-            return talks.view(conversationId, ImmutableList.of(), false);
-        }
-        String workspaceId = workspace.orElseThrow().id();
-        Optional<AgentTask> developer = openTask(workspaceId, pr.orElseThrow());
-        Optional<AgentTask> review = reviewer.find(workspaceId, pr.orElseThrow().repo(), pr.orElseThrow().number()).map(open -> reviewer.task(open.review().id()));
-        ImmutableList.Builder<TalkOffer> offers = ImmutableList.builder();
-        offers.add(talks.offer(conversationId, TalkAgent.DEVELOPER, developer, workspaceId));
-        review.ifPresent(task -> offers.add(talks.offer(conversationId, TalkAgent.REVIEWER, Optional.of(task), workspaceId)));
-        return talks.view(conversationId, offers.build(), review.isEmpty());
-    }
-
-    /** An ended task takes no new turn, so the page's button makes the next one, as words to the agent would. */
-    private Optional<AgentTask> openTask(String workspaceId, AgendaRefs.Numbered pr)
-    {
-        return pullRequestTasks.find(workspaceId, pr.repo(), pr.number()).filter(found -> found.state() != TaskState.COMPLETED);
-    }
-
-    private Optional<PullRequest> stored(AgendaRefs.Numbered pr)
-    {
-        return pullRequests.findIdByRepoAndNumber(pr.repo(), pr.number()).flatMap(pullRequests::findById);
-    }
-
-    private Sent toDevelopment(String conversationId, AgendaRefs.Numbered pr, SentWords words, String input, List<String> shared, List<AssistantFile> added)
-    {
-        Workspace workspace = watchedWorkspace(pr);
-        PullRequest row = stored(pr).orElseThrow(() -> new IllegalArgumentException("That pull request isn't stored yet; open it first"));
-        checkArgument(row.mine(hosting.viewerLogin(workspace.id())), "@dev works on your own pull requests; on someone else's, use @reviewer");
-        Optional<AgentTask> open = openTask(workspace.id(), pr);
-        boolean had = open.isPresent();
-        if (open.flatMap(known -> TaskInput.accepted(turns, known.id(), input)).isEmpty()) {
-            talks.check(conversationId, input, TalkAgent.DEVELOPER, open, shared);
-        }
-        AgentTask task = pullRequestTasks.assign(workspace.id(), pr.repo(), pr.number());
-        TaskInput.Accepted accepted = send(task, input,
-                () -> files.into(task, talks.words(conversationId, input, TalkAgent.DEVELOPER, task, words, shared), conversationId, added));
-        boolean queued = accepted.queuedInputId().isPresent();
-        String line = !had ? "Started the dev agent: “%s”" : queued ? "Queued for the dev agent: “%s”" : "Sent to the dev agent: “%s”";
-        return new Sent(line.formatted(clip(task.title(), 80)), new AssistantReceipt(had ? Operation.REPLY_TO_TASK : Operation.START_TASK, Outcome.DONE,
-                had ? queued ? Optional.of("After its current turn") : Optional.empty() : Optional.of(pr.repo() + "#" + pr.number()), target(task.id()),
-                Optional.empty(), accepted.turnId().map(TurnId::toString), Optional.empty(), Optional.empty()));
-    }
-
-    private Sent toReviewer(String conversationId, AgendaRefs.Numbered pr, SentWords words, String input, List<String> shared)
-    {
-        Workspace workspace = watchedWorkspace(pr);
-        Optional<AgentReviewProjection> open = reviewer.find(workspace.id(), pr.repo(), pr.number());
-        if (open.isEmpty()) {
-            // A review reaches its own view of the code, so it is never given the talk.
-            if (!shared.isEmpty()) {
-                throw new AgentConflictException("The reviewer's review ended, so this would start a new one without the talk. Check, then send again");
-            }
-            Optional<AgentReviewProjection> started = reviewer.startIfAbsent(workspace.id(), pr.repo(), pr.number(), words.text(), () -> true);
-            if (started.isPresent()) {
-                return new Sent("Started a review of " + pr.repo() + "#" + pr.number() + " with your words as its focus", new AssistantReceipt(Operation.START_TASK,
-                        Outcome.DONE, Optional.of(pr.repo() + "#" + pr.number()), reviewTarget(workspace, started.orElseThrow()), Optional.empty(), Optional.empty(),
-                        Optional.empty(), Optional.empty()));
-            }
-            // Someone started one meanwhile: the words go to it.
-            open = reviewer.find(workspace.id(), pr.repo(), pr.number());
-        }
-        AgentReviewProjection review = open.orElseThrow(() -> new IllegalStateException("That pull request's review ended meanwhile; try again"));
-        // A busy reviewer takes the words after its current turn, as its own composer would.
-        boolean busy = review.activeTurn().isPresent();
-        AgentTask task = reviewer.task(review.review().id());
-        if (TaskInput.accepted(turns, task.id(), input).isEmpty()) {
-            reviewMessages.sendMessage(review.review().id(), task.version(), talks.words(conversationId, input, TalkAgent.REVIEWER, task, words, shared), input,
-                    busy ? ReviewFindingService.Delivery.QUEUE : ReviewFindingService.Delivery.TURN);
-        }
-        return new Sent(busy ? "Queued for the reviewer" : "Sent to the reviewer", new AssistantReceipt(Operation.REPLY_TO_TASK, Outcome.DONE,
-                busy ? Optional.of("After its current turn") : Optional.empty(), reviewTarget(workspace, review), Optional.empty(), Optional.empty(), Optional.empty(),
-                Optional.empty()));
-    }
-
-    private Sent toTask(String conversationId, String taskId, SentWords words, String input, List<AssistantFile> added)
-    {
-        AgentTask task = AssistantRows.taskId(taskId).flatMap(tasks::find).orElseThrow(() -> new IllegalArgumentException("That task is gone"));
-        if (task.state() != TaskState.OPEN || task.archivedAt().isPresent()) {
-            // An ended task takes no new turn, so the words start the next one in its repository.
-            String workspace = task.workspaceId().orElseThrow(() -> new IllegalArgumentException("That task has no repository to start the next one in"));
-            TaskId next = new TaskId(UUID.nameUUIDFromBytes(input.getBytes(StandardCharsets.UTF_8)));
-            // Before the start, since a stop right after it would lose what the task came from.
-            links.save(new WorkLink(WorkLink.task(next.toString()), WorkLink.Kind.CAME_FROM, WorkLink.task(taskId), workspace, clock.instant(),
-                    WorkLink.taskTitle(clip(task.title(), 200)), Optional.empty()));
-            ItemTaskStarter.Started started = starts.start(files.with(starts.freeText(workspace, words), conversationId, added), Optional.empty(), next, input)
-                    .orElseThrow(() -> new AgentConflictException("The agent for that repository isn't ready"));
-            startedFromHome(started, words.text());
-            return new Sent("Started a new task: “" + clip(started.task().title(), 80) + "”", started(started, input));
-        }
-        TaskInput.Accepted accepted = send(task, input, () -> files.into(task, words, conversationId, added));
-        boolean queued = accepted.queuedInputId().isPresent();
-        return new Sent((queued ? "Queued for the dev agent: “%s”" : "Sent to the dev agent: “%s”").formatted(clip(task.title(), 80)),
-                new AssistantReceipt(Operation.REPLY_TO_TASK, Outcome.DONE, queued ? Optional.of("After its current turn") : Optional.empty(), target(task.id()),
-                        Optional.empty(), accepted.turnId().map(TurnId::toString), Optional.empty(), Optional.empty()));
-    }
-
-    /** The watched workspace of a pull request, by its hosting repository, as its page finds it. */
-    private Workspace watchedWorkspace(AgendaRefs.Numbered pr)
-    {
-        return findWatchedWorkspace(pr).orElseThrow(() -> new IllegalArgumentException("That pull request's repository is not watched"));
-    }
-
-    private Optional<Workspace> findWatchedWorkspace(AgendaRefs.Numbered pr)
-    {
-        return pullRequests.findIdByRepoAndNumber(pr.repo(), pr.number()).flatMap(pullRequests::findHostingIdentity)
-                .flatMap(identity -> workspaces.findByHostingRepositoryId(identity.repositoryId())).filter(found -> workspaces.isWatched(found.id()));
-    }
-
-    private static Optional<AgendaTarget> reviewTarget(Workspace workspace, AgentReviewProjection review)
-    {
-        return Optional.of(AgendaTarget.of(AgendaTarget.Kind.REVIEW, workspace.id(), review.review().id()));
-    }
-
     void retry(AssistantItem message)
     {
         message.key().ifPresent(guard::retry);
@@ -675,32 +279,6 @@ class AssistantActions
     void finished(AssistantItem message)
     {
         message.key().ifPresent(guard::finished);
-    }
-
-    /** Keeps the user's words as what a task they just started from Home began from, which the work list names it by. */
-    private void startedFromHome(ItemTaskStarter.Started started, String words)
-    {
-        if (started.fresh() && !words.isBlank()) {
-            homeStarts.save(new HomeTaskStart(started.task().id().toString(), clip(words, HomeTaskStart.PROMPT), clock.instant()));
-        }
-    }
-
-    /** A task just started: where it runs, its agent and the automation it delivers with, and the turn it began. */
-    private AssistantReceipt started(ItemTaskStarter.Started started, String key)
-    {
-        AgentTask task = started.task();
-        ImmutableList.Builder<String> detail = ImmutableList.<String>builder().add(task.repository().toString(), started.agent());
-        switch (started.automation().level()) {
-            case COMMIT -> {}
-            case DRAFT_PR -> detail.add("Auto-Draft PR");
-            case CI_FIX -> detail.add("CI fix");
-            case REVIEW_FIX -> detail.add("Auto-Review fix");
-            case MERGE -> detail.add("Auto-merge");
-        }
-        Optional<String> turnId = turns.findTurnByIdempotencyKey(task.id(), key).map(turn -> turn.id().toString());
-        Optional<AgendaTarget> target = task.workspaceId().map(workspace -> AgendaTarget.of(AgendaTarget.Kind.TASK, workspace, task.id().toString()));
-        return new AssistantReceipt(Operation.START_TASK, Outcome.DONE, Optional.of(String.join(" · ", detail.build())), target, Optional.empty(), turnId, Optional.empty(),
-                Optional.empty());
     }
 
     /**
@@ -712,16 +290,6 @@ class AssistantActions
         List<String> cards = notices.current().stream().filter(notice -> message.visible().contains(notice.id())).map(AssistantActions::taskRef).toList();
         return ImmutableSet.<String>builder().addAll(context.served().keySet()).addAll(message.onScreen().stream().toList()).addAll(cards)
                 .addAll(message.target().map(AssistantTarget::ref).stream().toList()).build();
-    }
-
-    /** Where a task opens: its review's page for a review task, else its own. */
-    private Optional<AgendaTarget> target(TaskId taskId)
-    {
-        Optional<AgentTask> task = tasks.find(taskId);
-        if (task.isPresent() && task.orElseThrow().interactive()) {
-            return task.orElseThrow().workspaceId().map(workspace -> AgendaTarget.of(AgendaTarget.Kind.TASK, workspace, taskId.toString()));
-        }
-        return reviews.findReviewByTask(taskId.toString()).map(review -> AgendaTarget.of(AgendaTarget.Kind.REVIEW, review.workspaceId(), review.id()));
     }
 
     private static boolean pullRequest(Request request)
@@ -816,15 +384,14 @@ class AssistantActions
             }
             catch (AssistantWork.Refused refused) {
                 // The operation's own rules said no; the receipt opens where to settle what stood in the way, when there is such a place.
-                result = new Result(clip(refused.getMessage(), REASON), new AssistantReceipt(request.operation(), Outcome.REFUSED, Optional.empty(), refused.opens(),
-                        Optional.empty(), Optional.empty(), refused.opens().map(_ -> Fix.OPEN), Optional.empty()), Optional.empty());
+                result = new Result(clip(refused.getMessage(), REASON),
+                        AssistantReceipt.refused(request.operation(), refused.opens().map(_ -> Fix.OPEN)).withTarget(refused.opens()), Optional.empty());
             }
             catch (RuntimeException failure) {
                 // The service's own rules said no, such as an item that cannot start now; the user reads why, without an HTTP status.
                 String said = failure instanceof ResponseStatusException status ? status.getReason() : failure.getMessage();
                 String reason = clip(Optional.ofNullable(said).filter(text -> !text.isBlank()).orElse("Shifting could not do that"), REASON);
-                result = new Result(reason, new AssistantReceipt(request.operation(), Outcome.FAILED, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                        Optional.empty(), Optional.empty()), Optional.empty());
+                result = new Result(reason, AssistantReceipt.of(request.operation(), Outcome.FAILED), Optional.empty());
             }
             // The words go on every receipt, done or refused, so the user sees exactly what was taken as theirs.
             AssistantReceipt receipt = result.receipt().withWords(request.words());
@@ -1131,15 +698,13 @@ class AssistantActions
         /** A work operation's receipt; the same call on the same message names the same new work, so a retried reply creates it once. */
         private Result done(Request request, AssistantWork.Done done)
         {
-            return new Result(done.line(), new AssistantReceipt(request.operation(), Outcome.DONE, done.detail(), done.target(), Optional.empty(), Optional.empty(),
-                    Optional.empty(), Optional.empty()), Optional.of(done.result()));
+            return new Result(done.line(), done.receipt(request.operation()), Optional.of(done.result()));
         }
 
         private Result decided(Operation operation, AssistantApprovals.Resolution resolved)
         {
             String title = tasks.find(resolved.taskId()).map(AgentTask::title).orElse("a task");
-            AssistantReceipt receipt = new AssistantReceipt(operation, Outcome.DONE, resolved.detail(), target(resolved.taskId()), Optional.empty(), Optional.empty(),
-                    Optional.empty(), Optional.empty());
+            AssistantReceipt receipt = AssistantReceipt.done(operation, commands.target(resolved.taskId())).withDetail(resolved.detail());
             return new Result(resolved.verb() + clip(title, 80), receipt, Optional.of(resolved.decision().decision().name()));
         }
 
@@ -1150,12 +715,8 @@ class AssistantActions
             boolean working = task.worktreeMutationClaim().isPresent();
             TaskInput.send(turns, task.id(), task.version(), files.into(task, typed(request.words()), message.conversationId(), filesFor(request)), key(request), working,
                     Optional.empty());
-            if (working) {
-                return new Result("Queued your words for " + clip(task.title(), 80), new AssistantReceipt(Operation.REPLY_TO_TASK, Outcome.DONE,
-                        Optional.of("After its current turn"), target(task.id()), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()),
-                        Optional.of(task.id().toString()));
-            }
-            return new Result("Sent your words to " + clip(task.title(), 80), AssistantReceipt.done(Operation.REPLY_TO_TASK, target(task.id())), Optional.of(task.id().toString()));
+            return new Result((working ? "Queued your words for " : "Sent your words to ") + clip(task.title(), 80),
+                    AssistantReceipt.done(Operation.REPLY_TO_TASK, commands.target(task.id())).withDetail(AssistantCommands.waits(working)), Optional.of(task.id().toString()));
         }
 
         private Result start(Request request)
@@ -1175,7 +736,7 @@ class AssistantActions
                 return Result.refused(Operation.START_TASK, "That agent isn't ready");
             }
             if (from.isEmpty()) {
-                startedFromHome(started.get(), words);
+                commands.startedFromHome(started.get(), words);
             }
             AgentTask task = started.get().task();
             Optional<AgendaTarget> target = task.workspaceId().map(workspace -> AgendaTarget.of(AgendaTarget.Kind.TASK, workspace, task.id().toString()));
@@ -1184,7 +745,7 @@ class AssistantActions
                 // An issue that has a task already opens that task instead of starting another.
                 return new Result("Already started: “" + clip(task.title(), 80) + "”", AssistantReceipt.done(Operation.START_TASK, target), Optional.of(task.id().toString()));
             }
-            return new Result("Started “" + clip(task.title(), 80) + "”", started(started.get(), key), Optional.of(task.id().toString()));
+            return new Result("Started “" + clip(task.title(), 80) + "”", commands.started(started.get(), key), Optional.of(task.id().toString()));
         }
 
         /**
@@ -1194,20 +755,20 @@ class AssistantActions
         private Result startOnPullRequest(Request request)
         {
             AgendaRefs.Numbered pr = AgendaRefs.numbered(request.text("from")).orElseThrow(() -> new IllegalArgumentException("That pull request ref is not valid"));
-            Workspace workspace = watchedWorkspace(pr);
-            boolean had = pullRequestTasks.find(workspace.id(), pr.repo(), pr.number()).filter(found -> found.state() != TaskState.COMPLETED).isPresent();
+            Workspace workspace = commands.watchedWorkspace(pr);
+            boolean had = commands.openTask(workspace.id(), pr).isPresent();
             AgentTask task = pullRequestTasks.assign(workspace.id(), pr.repo(), pr.number());
             String key = key(request);
             // Words said inside a card, such as "fix it", mean what the card asks, so the task reads the card beside them.
             SentWords said = typed(request.words()).followedBy(context.card(AgendaRefs.pull(pr.repo(), pr.number())).map(CARD::formatted).orElse(""));
             SentWords words = request.optional("notes").map(notes -> said.briefed(message.conversationId(), notes)).orElse(said);
             List<AssistantFile> added = filesFor(request);
-            TaskInput.Accepted accepted = AssistantActions.this.send(task, key, () -> files.into(task, words, message.conversationId(), added));
-            Optional<AgendaTarget> target = target(task.id());
+            TaskInput.Accepted accepted = commands.send(task, key, () -> files.into(task, words, message.conversationId(), added));
+            Optional<AgendaTarget> target = commands.target(task.id());
             target.ifPresent(opens -> context.serve(AgendaRefs.task(task.id().toString()), new ServedRef("act", Optional.of(opens))));
             String line = !had ? "Started “%s”" : accepted.queuedInputId().isPresent() ? "Queued your words for “%s”" : "Sent your words to “%s”";
-            return new Result(line.formatted(clip(task.title(), 80)), new AssistantReceipt(Operation.START_TASK, Outcome.DONE, Optional.of(pr.repo() + "#" + pr.number()),
-                    target, Optional.empty(), accepted.turnId().map(TurnId::toString), Optional.empty(), Optional.empty()), Optional.of(task.id().toString()));
+            return new Result(line.formatted(clip(task.title(), 80)), AssistantReceipt.done(Operation.START_TASK, target).withDetail(Optional.of(pr.repo() + "#" + pr.number()))
+                    .withTurnId(accepted.turnId().map(TurnId::toString)), Optional.of(task.id().toString()));
         }
 
         private List<AssistantFile> filesFor(Request request)
