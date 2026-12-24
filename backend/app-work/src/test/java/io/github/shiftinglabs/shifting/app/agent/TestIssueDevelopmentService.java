@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.agent;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskService;
@@ -24,9 +25,12 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
+import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
+import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
@@ -35,6 +39,7 @@ import io.github.shiftinglabs.shifting.core.domain.IssueEpic;
 import io.github.shiftinglabs.shifting.core.domain.IssueTask;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
@@ -43,10 +48,15 @@ import io.github.shiftinglabs.shifting.core.domain.RepositoryIssuePage;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,8 +113,13 @@ class TestIssueDevelopmentService
     private final JiraService jira = mock(JiraService.class);
     private final JiraIssueTaskStore tickets = mock(JiraIssueTaskStore.class);
     private final WriteVersion writes = new WriteVersion();
+    private final PullRequestStore pullRequests = mock(PullRequestStore.class);
+    private final WorkLinkStore links = mock(WorkLinkStore.class);
+    private final TaskPullRequestOwnership ownership = new TaskPullRequestOwnership(workspaces, mock(PullRequestTaskStore.class), pullRequests,
+            mock(ManagedWorktreeService.class, withSettings().mockMaker(MockMakers.INLINE)), taskStore, links, mock(HostingIdentityStore.class), turns,
+            mock(QueuedInputStore.class), Clock.fixed(NOW, ZoneOffset.UTC));
     private final IssueDevelopmentService service = new IssueDevelopmentService(sources, issues, workspaces, tasks, taskStore,
-            unitOfWork, remote, Clock.fixed(NOW, ZoneOffset.UTC), turns, workItems, tickets, jira, writes);
+            unitOfWork, remote, Clock.fixed(NOW, ZoneOffset.UTC), turns, workItems, tickets, jira, writes, ownership);
 
     @BeforeEach
     void setUp()
@@ -326,10 +341,6 @@ class TestIssueDevelopmentService
         }, false)).isSameAs(task);
 
         when(task.state()).thenReturn(TaskState.FAILED);
-        when(task.developmentContinuationUnfinished()).thenReturn(true);
-        assertThatThrownBy(() -> service.start("workspace", next, another, "Try again", ignored -> task, false))
-                .isInstanceOf(AgentConflictException.class).hasMessageContaining("has not ended");
-        when(task.developmentContinuationUnfinished()).thenReturn(false);
         assertThatThrownBy(() -> service.start("another-workspace", next, another, "Try again", ignored -> task, false))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Task belongs to another workspace");
         AgentTask attempt = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
@@ -341,6 +352,59 @@ class TestIssueDevelopmentService
         }, false)).isSameAs(attempt);
         verify(sources).retireTask(taskId.toString());
         assertThat(linked.get().taskId()).as("the new attempt is the issue's task").isEqualTo(next.toString());
+    }
+
+    @Test
+    void aMergedPullRequestLetsTheNextTaskStartWhileTheOldOneIsStillOpen()
+    {
+        service.persistTask(task, SOURCE, "Implement");
+        when(taskStore.find(taskId)).thenReturn(Optional.of(task));
+        when(task.state()).thenReturn(TaskState.OPEN);
+        when(links.from(WorkLink.task(taskId.toString()))).thenReturn(ImmutableList.of(new WorkLink(WorkLink.task(taskId.toString()), WorkLink.Kind.WORKS_ON,
+                WorkLink.pullRequest(2, 40), "workspace", NOW, "upstream/repo#40", Optional.empty())));
+        PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pull.state()).thenReturn("open");
+        when(pull.updatedAt()).thenReturn(NOW);
+        when(pullRequests.findByHostingRepository(2L, 40)).thenReturn(Optional.of(pull));
+        assertThat(service.metadata("workspace", 70).developmentTask()).contains(new IssueDevelopmentService.TaskLink(taskId.toString(), "workspace", false));
+
+        when(pull.state()).thenReturn("merged");
+        assertThat(service.metadata("workspace", 70).developmentTask()).contains(new IssueDevelopmentService.TaskLink(taskId.toString(), "workspace", true));
+        assertThat(service.metadata("another-workspace", 70).developmentTask()).as("another workspace cannot start in its place")
+                .contains(new IssueDevelopmentService.TaskLink(taskId.toString(), "workspace", false));
+
+        TaskId next = TaskId.random();
+        AgentTask attempt = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(attempt.id()).thenReturn(next);
+        when(attempt.workspaceId()).thenReturn(Optional.of("workspace"));
+        IssueSourceInput another = new IssueSourceInput(70, 7, NOW, Optional.of(taskId.toString()));
+        when(task.developmentContinuationUnfinished()).thenReturn(true);
+        assertThatThrownBy(() -> service.start("workspace", next, another, "Try again", ignored -> attempt, false))
+                .isInstanceOf(AgentConflictException.class).hasMessageContaining("has not ended");
+        when(task.developmentContinuationUnfinished()).thenReturn(false);
+        assertThat(service.start("workspace", next, another, "Try again", accepted -> {
+            service.persistTask(attempt, accepted, "Try again");
+            return attempt;
+        }, false)).isSameAs(attempt);
+        assertThat(linked.get().taskId()).isEqualTo(next.toString());
+    }
+
+    @Test
+    void theListOfEndedTasksIsReadAgainOnceSomethingThatEndsOneIsWritten()
+    {
+        RepositoryIssue cached = issues.find(workspaces, workspaces.findById("workspace").orElseThrow(), 7).orElseThrow();
+        when(issues.findPage(any(), any(), eq(0), eq(Integer.MAX_VALUE)))
+                .thenReturn(new RepositoryIssuePage(2, REPO, ImmutableList.of(cached), 0, Integer.MAX_VALUE, 1, false, Optional.of(NOW)));
+        IssueTask attempt = new IssueTask(taskId.toString(), "workspace", SOURCE, Optional.empty(), NOW);
+        when(sources.findTasks("github.com", ImmutableList.of(70L))).thenReturn(ImmutableMap.of(70L, attempt));
+        when(taskStore.find(taskId)).thenReturn(Optional.of(task));
+        when(task.state()).thenReturn(TaskState.OPEN);
+        assertThat(service.endedTasks("workspace")).isEmpty();
+
+        when(task.state()).thenReturn(TaskState.COMPLETED);
+        assertThat(service.endedTasks("workspace")).as("nothing was written").isEmpty();
+        writes.written("agent_task");
+        assertThat(service.endedTasks("workspace")).containsExactly(taskId.toString());
     }
 
     @Test

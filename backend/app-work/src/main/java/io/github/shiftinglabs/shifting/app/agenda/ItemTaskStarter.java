@@ -26,6 +26,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs.Kind;
 import io.github.shiftinglabs.shifting.app.agent.InteractiveAgentTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.InteractiveTaskStart;
+import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.agent.IssueSourceInput;
 import io.github.shiftinglabs.shifting.app.agent.JiraSourceInput;
 import io.github.shiftinglabs.shifting.app.agent.TaskFile;
@@ -46,6 +47,7 @@ import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssueLocks;
 import org.springframework.stereotype.Component;
@@ -65,7 +67,7 @@ import static java.util.Objects.requireNonNull;
 /**
  * Starts a task for a work item, an issue or a Jira ticket the way the item's own Start button does: with the item's own first message,
  * the repository's development model unless another agent is named, and the user's saved automation. An issue or a ticket that already
- * has a task keeps it, and the start returns that task.
+ * has a task keeps it, and the start returns that task, until its work is over; then the start makes the next one.
  */
 @Component
 public class ItemTaskStarter
@@ -85,6 +87,7 @@ public class ItemTaskStarter
     private final RepositoryIssueStore issues;
     private final JiraService jira;
     private final WorkItemService work;
+    private final IssueDevelopmentService development;
 
     public ItemTaskStarter(
             InteractiveAgentTaskStarter starter,
@@ -94,7 +97,8 @@ public class ItemTaskStarter
             WorkItemStore workItems,
             RepositoryIssueStore issues,
             JiraService jira,
-            WorkItemService work)
+            WorkItemService work,
+            IssueDevelopmentService development)
     {
         this.starter = requireNonNull(starter, "starter is null");
         this.models = requireNonNull(models, "models is null");
@@ -104,6 +108,7 @@ public class ItemTaskStarter
         this.issues = requireNonNull(issues, "issues is null");
         this.jira = requireNonNull(jira, "jira is null");
         this.work = requireNonNull(work, "work is null");
+        this.development = requireNonNull(development, "development is null");
     }
 
     /** Where a new task starts, with what first message, from which source and with which files, which the message names. */
@@ -123,6 +128,12 @@ public class ItemTaskStarter
         public Start(String workspaceId, SentWords message, Optional<IssueSourceInput> issue, Optional<JiraSourceInput> jira, Optional<String> workItemId)
         {
             this(workspaceId, message, issue, jira, workItemId, ImmutableList.of());
+        }
+
+        /** The task of its issue or ticket that it comes after; empty when there was none, or when that one goes on. */
+        public Optional<String> replaces()
+        {
+            return issue.flatMap(IssueSourceInput::replaces).or(() -> jira.flatMap(JiraSourceInput::replaces));
         }
 
         /** The same start, source and links with {@code text} as its first message. */
@@ -168,7 +179,7 @@ public class ItemTaskStarter
                 RepositoryIssue issue = issues.find(workspaces, workspace, numbered.number())
                         .orElseThrow(() -> new IllegalArgumentException("That issue is not loaded; refresh its repository's issues on the Mac"));
                 yield new Start(workspace.id(), untyped(ISSUE_START.formatted(issue.title())), Optional.of(new IssueSourceInput(issue.id(), issue.number(), issue.updatedAt(),
-                        Optional.empty())), Optional.empty(), Optional.empty());
+                        before(workspace.id(), issue))), Optional.empty(), Optional.empty());
             }
             case JIRA -> {
                 JiraIssue ticket = ticket(ref);
@@ -180,10 +191,33 @@ public class ItemTaskStarter
                 String workspace = assigned.orElseThrow(() -> new IllegalArgumentException("Assign that ticket to a repository on the Mac first"));
                 checkArgument(workspaceId.map(workspace::equals).orElse(true), "That ticket belongs to another repository");
                 yield new Start(workspace, untyped(JIRA_START.formatted(ticket.key(), ticket.title())), Optional.empty(), Optional.of(new JiraSourceInput(ticket.connectionId(),
-                        ticket.cloudId(), ticket.id(), ticket.key(), ticket.title(), ticket.body(), ticket.updatedAt(), Optional.empty())), Optional.empty());
+                        ticket.cloudId(), ticket.id(), ticket.key(), ticket.title(), ticket.body(), ticket.updatedAt(), before(ticket))), Optional.empty());
             }
             default -> throw new IllegalArgumentException("A task starts from a work, issue or jira ref");
         };
+    }
+
+    /** The task of an issue or ticket that its next start comes after: the last one, once its work is over. */
+    public Optional<String> before(String ref)
+    {
+        // A ticket without a repository has no start to read it from yet.
+        return AgendaRefs.kind(ref) == Kind.JIRA ? before(ticket(ref)) : item(ref).replaces();
+    }
+
+    private Optional<String> before(String workspaceId, RepositoryIssue issue)
+    {
+        return development.metadata(workspaceId, issue.id()).developmentTask().filter(IssueDevelopmentService.TaskLink::ended).map(IssueDevelopmentService.TaskLink::taskId);
+    }
+
+    private static Optional<String> before(JiraIssue ticket)
+    {
+        return ticket.task().filter(JiraDtos.TaskLink::ended).map(JiraDtos.TaskLink::id);
+    }
+
+    /** Whether the work on an issue or ticket is finished, so that only the user's own start opens it again. */
+    public boolean finished(String ref)
+    {
+        return workItems.findByIdentity(options(ref).sourceId()).filter(item -> item.state() == WorkItem.State.DONE).isPresent();
     }
 
     private JiraIssue ticket(String ref)
@@ -361,13 +395,13 @@ public class ItemTaskStarter
             RepositoryIssue issue = issues.find(workspaces, workspace, number).orElseThrow(() -> new IllegalArgumentException("Refresh this source issue on the Mac"));
             checkArgument(source.identity().equals(WorkItemLink.issueIdentity(workspace.issueHost(), issue.id())), "Source issue identity changed");
             return new Start(workspaceId, untyped(ISSUE_START.formatted(issue.title())), Optional.of(new IssueSourceInput(issue.id(), issue.number(), issue.updatedAt(),
-                    Optional.empty())), Optional.empty(), Optional.empty());
+                    before(workspaceId, issue))), Optional.empty(), Optional.empty());
         }
         EpicSources.Ticket identity = EpicSources.ticket(source.identity()).orElseThrow();
         JiraIssue ticket = jira.cachedIssue(identity.cloudId(), identity.issueId()).orElseThrow(() -> new IllegalArgumentException("Refresh this source ticket on the Mac"));
         checkArgument(ticket.workspace().filter(value -> value.id().equals(workspaceId)).isPresent(), "Source ticket belongs to another workspace");
         return new Start(workspaceId, untyped(JIRA_START.formatted(ticket.key(), ticket.title())), Optional.empty(), Optional.of(new JiraSourceInput(ticket.connectionId(),
-                ticket.cloudId(), ticket.id(), ticket.key(), ticket.title(), ticket.body(), ticket.updatedAt(), Optional.empty())), Optional.empty());
+                ticket.cloudId(), ticket.id(), ticket.key(), ticket.title(), ticket.body(), ticket.updatedAt(), before(ticket))), Optional.empty());
     }
 
     /**

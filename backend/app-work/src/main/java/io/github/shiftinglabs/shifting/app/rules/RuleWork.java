@@ -607,6 +607,13 @@ public class RuleWork
         String key = "rule:" + rule.id() + ":" + run.key();
         TaskId taskId = new TaskId(stableId(key));
         ItemTaskStarter.Start item = starter.item(ref);
+        // Only the user starts again on an item, whether its last task is over or its work was finished without one.
+        if (item.replaces().isPresent()) {
+            return run.skip("Already has a task");
+        }
+        if (starter.finished(ref)) {
+            return run.skip("The work is already done");
+        }
         // This task only commits, so the rule's text stays outside the user's words: a rule that says push must not make it one.
         return starter.start(item.saying(item.message().followedBy("\n\n" + rule.rule().body())), Optional.empty(), taskId, key, DevelopmentAutomation.COMMIT_ONLY)
                 .map(started -> started.fresh() ? run.started(TASK + started.task().id()) : run.skip("Already has a task"))

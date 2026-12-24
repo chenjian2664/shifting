@@ -177,7 +177,7 @@ class TestAgendaDone
         assertThat(status(day(start, ImmutableMap.of()), start).state()).isEqualTo(AgendaDone.Status.State.OPEN);
         TaskId taskId = TaskId.random();
         when(issueDevelopment.metadata("ws1", 901)).thenReturn(new IssueDevelopmentService.Metadata("ISSUE:github.com:901", false,
-                Optional.of(new IssueDevelopmentService.TaskLink(taskId.toString(), "ws1"))));
+                Optional.of(new IssueDevelopmentService.TaskLink(taskId.toString(), "ws1", true))));
         assertThat(status(day(start, ImmutableMap.of()), start)).satisfies(status -> {
             assertThat(status.text()).contains("Started");
             assertThat(status.at()).isEmpty();

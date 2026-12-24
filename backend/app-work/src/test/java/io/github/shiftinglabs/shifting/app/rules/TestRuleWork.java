@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
+import io.github.shiftinglabs.shifting.app.agent.IssueSourceInput;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.brief.BriefService;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
@@ -660,6 +661,23 @@ class TestRuleWork
         when(starter.start(any(), any(), any(), anyString(), any(DevelopmentAutomation.class))).thenReturn(Optional.empty());
         work.start(view("rule-2", TASK_RULE), issue);
         assertThat(runs.findByRule("rule-2")).containsExactly(issue.skip("The agent is not ready"));
+    }
+
+    @Test
+    void neverStartsAgainOnAnItemThatHadATaskNorOpensFinishedWork()
+    {
+        RuleRun issue = RuleRun.suggested("rule-2", "issue:900:github.com", "acme/warehouse#12", "Fix the importer", AT);
+        when(starter.item("issue:acme/warehouse#12")).thenReturn(new ItemTaskStarter.Start("ws1", typed("Implement Fix the importer"),
+                Optional.of(new IssueSourceInput(900, 12, AT, Optional.of("ended-task"))), Optional.empty(), Optional.empty()));
+        work.start(view("rule-2", TASK_RULE), issue);
+        assertThat(runs.findByRule("rule-2")).containsExactly(issue.skip("Already has a task"));
+
+        when(starter.item("issue:acme/warehouse#12")).thenReturn(new ItemTaskStarter.Start("ws1", typed("Implement Fix the importer"),
+                Optional.of(new IssueSourceInput(900, 12, AT, Optional.empty())), Optional.empty(), Optional.empty()));
+        when(starter.finished("issue:acme/warehouse#12")).thenReturn(true);
+        work.start(view("rule-2", TASK_RULE), issue);
+        assertThat(runs.findByRule("rule-2")).containsExactly(issue.skip("The work is already done"));
+        verify(starter, never()).start(any(), any(), any(), anyString(), any(DevelopmentAutomation.class));
     }
 
     @Test

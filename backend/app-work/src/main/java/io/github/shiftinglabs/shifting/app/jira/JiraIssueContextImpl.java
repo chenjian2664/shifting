@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.jira;
 
 import io.github.shiftinglabs.shifting.app.service.recent.RecentItem;
 import io.github.shiftinglabs.shifting.app.service.recent.RecentTouchRecorder;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.RecentItemType;
 import io.github.shiftinglabs.shifting.core.domain.RecentReason;
 import io.github.shiftinglabs.shifting.core.domain.RecentTextKind;
@@ -50,20 +51,24 @@ public class JiraIssueContextImpl
     private final WorkspaceStore workspaces;
     private final WorkItemStore workItems;
     private final RecentTouchRecorder recent;
+    private final TaskPullRequestOwnership ownership;
 
-    public JiraIssueContextImpl(JiraCache cache, JiraIssueTaskStore tasks, WorkspaceStore workspaces, WorkItemStore workItems, RecentTouchRecorder recent)
+    public JiraIssueContextImpl(JiraCache cache, JiraIssueTaskStore tasks, WorkspaceStore workspaces, WorkItemStore workItems, RecentTouchRecorder recent,
+            TaskPullRequestOwnership ownership)
     {
         this.cache = requireNonNull(cache, "cache is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
         this.recent = requireNonNull(recent, "recent is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
     }
 
     @Override
     public JiraIssue metadata(JiraIssue issue)
     {
-        Optional<JiraDtos.TaskLink> task = tasks.findBySource(issue.cloudId(), issue.id()).map(link -> new JiraDtos.TaskLink(link.taskId(), link.workspaceId()));
+        Optional<JiraDtos.TaskLink> task = tasks.findBySource(issue.cloudId(), issue.id())
+                .map(link -> new JiraDtos.TaskLink(link.taskId(), link.workspaceId(), ownership.over(link.taskId())));
         Optional<JiraDtos.WorkspaceLink> workspace = assignedWorkspace(issue.cloudId(), issue.id())
                 .flatMap(workspaces::findById).map(value -> new JiraDtos.WorkspaceLink(value.id(), value.name()));
         return issue.withMetadata(isEpic(issue.cloudId(), issue.id()), task, workspace);

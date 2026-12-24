@@ -19,7 +19,6 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
-import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
@@ -27,6 +26,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
@@ -81,9 +81,10 @@ class TestJiraDevelopment
     private final TaskId taskId = TaskId.random();
     private final AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
     private final AtomicReference<JiraIssueTask> linked = new AtomicReference<>();
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final IssueDevelopmentService service = new IssueDevelopmentService(mock(IssueDevelopmentStore.class), mock(RepositoryIssueStore.class), workspaces,
             tasks, taskStore, unitOfWork, mock(WorkspaceIssueService.class), Clock.fixed(NOW, ZoneOffset.UTC), turns,
-            mock(WorkItemService.class), sources, jira, new WriteVersion());
+            mock(WorkItemService.class), sources, jira, new WriteVersion(), ownership);
 
     @BeforeEach
     void setUp()
@@ -207,7 +208,6 @@ class TestJiraDevelopment
         assertThatThrownBy(() -> service.start("workspace", next, another, "Try again", ignored -> task, () -> {}, false))
                 .isInstanceOf(AgentConflictException.class).hasMessageContaining("task is gone");
         when(taskStore.find(taskId)).thenReturn(Optional.of(task));
-        when(task.state()).thenReturn(TaskState.OPEN);
         assertThatThrownBy(() -> service.start("workspace", next, another, "Try again", ignored -> {
             throw new AssertionError("an open task is still the attempt");
         }, () -> {}, false)).isInstanceOf(AgentConflictException.class).hasMessageContaining("has not ended");
@@ -215,11 +215,7 @@ class TestJiraDevelopment
             throw new AssertionError("without Start another attempt the ticket's task opens");
         }, () -> {}, false)).isSameAs(task);
 
-        when(task.state()).thenReturn(TaskState.FAILED);
-        when(task.developmentContinuationUnfinished()).thenReturn(true);
-        assertThatThrownBy(() -> service.start("workspace", next, another, "Try again", ignored -> task, () -> {}, false))
-                .isInstanceOf(AgentConflictException.class).hasMessageContaining("has not ended");
-        when(task.developmentContinuationUnfinished()).thenReturn(false);
+        when(ownership.over(task)).thenReturn(true);
         assertThatThrownBy(() -> service.start("another-workspace", next, another, "Try again", ignored -> task, () -> {}, false))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("Task belongs to another workspace");
         AgentTask attempt = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));

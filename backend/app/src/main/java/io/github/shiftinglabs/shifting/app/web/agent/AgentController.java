@@ -526,12 +526,11 @@ public class AgentController
         log.info("Deleted task {} (correlation {})", id, correlationId);
     }
 
-    /** The task's assigned pull request, else those on its generated branch and on the checkout's current one, which the agent may have renamed. */
+    /** The task's assigned pull request, else those on its generated branch and on the checkout's current one, else, once its work is over, the saved ones. */
     @GetMapping("/tasks/{taskId}/pull-requests")
     public List<PullRequest> taskPullRequests(@PathVariable String taskId, @RequestParam String workspaceId)
     {
-        AgentTask task = taskService.getInteractive(workspaceId, TaskId.valueOf(taskId));
-        return ownership.pullRequests(task);
+        return ownership.listed(taskService.getInteractive(workspaceId, TaskId.valueOf(taskId)));
     }
 
     /** What each listed task's live checkout holds, by task id; a checkout that cannot be read is absent. */
@@ -596,7 +595,7 @@ public class AgentController
                 task.taskWorktree().ifPresent(worktree -> ownership.branches(worktree)
                         .forEach(branch -> pullRequestCatalog.syncRepositoryBranch(workspaceId, worktree.physicalRepository().owner(), branch)));
             }
-            List<PullRequest> owned = ownership.pullRequests(task);
+            List<PullRequest> owned = ownership.listed(task);
             // The task may end, or its checkout move on, before the next refresh of the repository.
             ownership.found(task, owned);
             return owned;

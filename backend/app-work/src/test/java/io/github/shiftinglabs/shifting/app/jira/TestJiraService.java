@@ -24,6 +24,7 @@ import io.github.shiftinglabs.shifting.app.service.recent.RecentTouchRecorder;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.RecentItemType;
@@ -94,7 +95,8 @@ class TestJiraService
     private final WorkItemStore workItems = mock(WorkItemStore.class);
     private final WorkItemService workService = mock(WorkItemService.class);
     private final ObjectProvider<WorkItemService> work = mock(ObjectProvider.class);
-    private final JiraIssueContextImpl context = new JiraIssueContextImpl(new JiraCache(settings, mapper), tasks, workspaces, workItems, recent);
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+    private final JiraIssueContextImpl context = new JiraIssueContextImpl(new JiraCache(settings, mapper), tasks, workspaces, workItems, recent, ownership);
     private final JiraClient client = new JiraIntegrationConfiguration().jiraClient(remote, cache, new JiraActivityLog(cache), context, new JiraSiteFields(remote));
     private final SourceAccess access = mock(SourceAccess.class);
     private final JiraService jira = new JiraService(client, context, tasks, workspaces, settingsProvider, workItems, work, cache, remote, access);
@@ -299,7 +301,7 @@ class TestJiraService
         verifyNoInteractions(remote);
         assertThat(jira.refreshIssue("connection", "cloud", "1001").workspace()).contains(new JiraDtos.WorkspaceLink("workspace", "Shifting"));
         JiraCache reopenedCache = new JiraCache(settings, mapper);
-        JiraIssueContextImpl reopenedContext = new JiraIssueContextImpl(new JiraCache(settings, mapper), tasks, workspaces, workItems, recent);
+        JiraIssueContextImpl reopenedContext = new JiraIssueContextImpl(new JiraCache(settings, mapper), tasks, workspaces, workItems, recent, ownership);
         try (JiraClient reopenedClient = new JiraIntegrationConfiguration().jiraClient(remote, reopenedCache, new JiraActivityLog(reopenedCache), reopenedContext,
                 new JiraSiteFields(remote))) {
             JiraService reopened = new JiraService(reopenedClient, reopenedContext, tasks, workspaces, settingsProvider, workItems, work, reopenedCache, remote, access);
@@ -366,7 +368,9 @@ class TestJiraService
         when(tasks.findBySource("cloud", "1001")).thenReturn(Optional.of(new JiraIssueTask("task", "workspace", source, "Implement", UPDATED)));
         assertThat(jira.issue("connection", "cloud", "1001").workspace()).contains(new JiraDtos.WorkspaceLink("workspace", "Shifting"));
         assertThatThrownBy(() -> jira.assignWorkspace("connection", "cloud", "1001", "other-workspace")).hasMessageContaining("another workspace");
-        assertThat(jira.assignWorkspace("connection", "cloud", "1001", "workspace").issue().task()).contains(new JiraDtos.TaskLink("task", "workspace"));
+        assertThat(jira.assignWorkspace("connection", "cloud", "1001", "workspace").issue().task()).contains(new JiraDtos.TaskLink("task", "workspace", false));
+        when(ownership.over("task")).thenReturn(true);
+        assertThat(jira.issue("connection", "cloud", "1001").task()).contains(new JiraDtos.TaskLink("task", "workspace", true));
         verifyNoInteractions(remote);
     }
 

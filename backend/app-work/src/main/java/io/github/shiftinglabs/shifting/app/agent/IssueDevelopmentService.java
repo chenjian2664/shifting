@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
 import io.github.shiftinglabs.shifting.core.domain.Failures;
@@ -57,6 +58,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.function.BooleanSupplier;
@@ -66,6 +68,7 @@ import java.util.function.Supplier;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
@@ -77,6 +80,8 @@ public class IssueDevelopmentService
 {
     private static final Logger log = LoggerFactory.getLogger(IssueDevelopmentService.class);
     private static final List<String> ISSUE_TABLES = ImmutableList.of("hosting_issue_rows", "hosting_issue_sync", "watched_repo_workspaces");
+    // What says that a task is over; its turns and queued messages write its own row too.
+    private static final List<String> TASK_TABLES = ImmutableList.of("issue_task", "agent_task", "pull_requests", "pull_request_task", "work_link");
 
     private final IssueDevelopmentStore sources;
     private final JiraIssueTaskStore jiraSources;
@@ -90,13 +95,16 @@ public class IssueDevelopmentService
     private final WorkspaceIssueService remote;
     private final Clock clock;
     private final WorkItemService workItems;
+    private final TaskPullRequestOwnership ownership;
     private final WriteVersion writes;
     private final Striped<Lock> sourceLocks = Striped.lock(64);
     private final Map<String, OpenIssues> openIssues = new ConcurrentHashMap<>();
+    private final Map<String, EndedTasks> endedTasks = new ConcurrentHashMap<>();
 
     public IssueDevelopmentService(IssueDevelopmentStore sources, RepositoryIssueStore issues, WorkspaceStore workspaces,
             AgentTaskService tasks, AgentTaskStore taskStore, AgentUnitOfWork unitOfWork, WorkspaceIssueService remote,
-            Clock clock, AgentTurnStore turns, WorkItemService workItems, JiraIssueTaskStore jiraSources, JiraService jira, WriteVersion writes)
+            Clock clock, AgentTurnStore turns, WorkItemService workItems, JiraIssueTaskStore jiraSources, JiraService jira, WriteVersion writes,
+            TaskPullRequestOwnership ownership)
     {
         this.writes = requireNonNull(writes, "writes is null");
         this.sources = requireNonNull(sources, "sources is null");
@@ -111,12 +119,13 @@ public class IssueDevelopmentService
         this.clock = requireNonNull(clock, "clock is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
         this.turns = requireNonNull(turns, "turns is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
     }
 
     public Metadata metadata(String workspaceId, long issueId)
     {
         String host = workspace(workspaceId).issueHost();
-        return metadata(host, issueId, sources.findEpic(host, issueId), sources.findTask(host, issueId));
+        return metadata(workspaceId, host, issueId, sources.findEpic(host, issueId), sources.findTask(host, issueId));
     }
 
     /** {@link #metadata(String, long)} for a page of issues, with one read of each store. */
@@ -126,13 +135,13 @@ public class IssueDevelopmentService
         Map<Long, IssueEpic> epics = sources.findEpics(host, issueIds);
         Map<Long, IssueTask> tasks = sources.findTasks(host, issueIds);
         return issueIds.stream().distinct().collect(toImmutableMap(identity(),
-                issueId -> metadata(host, issueId, Optional.ofNullable(epics.get(issueId)), Optional.ofNullable(tasks.get(issueId)))));
+                issueId -> metadata(workspaceId, host, issueId, Optional.ofNullable(epics.get(issueId)), Optional.ofNullable(tasks.get(issueId)))));
     }
 
-    private static Metadata metadata(String host, long issueId, Optional<IssueEpic> epic, Optional<IssueTask> task)
+    private Metadata metadata(String workspaceId, String host, long issueId, Optional<IssueEpic> epic, Optional<IssueTask> task)
     {
         return new Metadata(WorkItemLink.issueIdentity(host, issueId), epic.map(IssueEpic::isEpic).orElse(false),
-                task.map(link -> new TaskLink(link.taskId(), link.workspaceId())));
+                task.map(link -> new TaskLink(link.taskId(), link.workspaceId(), link.workspaceId().equals(workspaceId) && ownership.over(link.taskId()))));
     }
 
     public Metadata setEpic(String workspaceId, int number, boolean epic)
@@ -179,6 +188,25 @@ public class IssueDevelopmentService
     }
 
     private record OpenIssues(String version, RepositoryIssuePage page) {}
+
+    /**
+     * The tasks of the workspace's open issues whose work is over. A merge ends one without a write to the issues, so whoever holds the issues
+     * compares this too.
+     */
+    public Set<String> endedTasks(String workspaceId)
+    {
+        String version = writes.current(ISSUE_TABLES) + "-" + writes.current(TASK_TABLES);
+        EndedTasks cached = endedTasks.get(workspaceId);
+        if (cached == null || !cached.version().equals(version)) {
+            List<Long> open = attentionWithoutBodies(workspaceId).issues().stream().map(RepositoryIssue::id).collect(toImmutableList());
+            cached = new EndedTasks(version, metadata(workspaceId, open).values().stream().flatMap(issue -> issue.developmentTask().stream())
+                    .filter(TaskLink::ended).map(TaskLink::taskId).collect(toImmutableSet()));
+            endedTasks.put(workspaceId, cached);
+        }
+        return cached.taskIds();
+    }
+
+    private record EndedTasks(String version, Set<String> taskIds) {}
 
     public Optional<Source<HostedIssueSource>> source(String taskId)
     {
@@ -447,10 +475,10 @@ public class IssueDevelopmentService
             return Optional.of(retry.get());
         }
         checkArgument(previous.workspaceId().equals(workspaceId), "Task belongs to another workspace");
-        // An idle open task is still the attempt, and a delivery still under way belongs to it.
+        // An idle open task is still the attempt until its pull requests end, and a delivery still under way belongs to it.
         AgentTask current = taskStore.find(TaskId.valueOf(previous.taskId()))
                 .orElseThrow(() -> new AgentConflictException("The " + previous.subject() + "'s task is gone."));
-        if (!current.state().terminal() || current.developmentContinuationUnfinished()) {
+        if (!ownership.over(current)) {
             throw new AgentConflictException("The " + previous.subject() + "'s task has not ended. Continue it, or end it before starting another attempt.");
         }
         return Optional.empty();
@@ -476,7 +504,8 @@ public class IssueDevelopmentService
 
     public record Source<T>(T issue, Optional<String> initialTurnId, String instructions) {}
 
-    public record TaskLink(String taskId, String workspaceId) {}
+    /** {@code ended} says that the task's work is over, so that a start from this workspace makes the next one. */
+    public record TaskLink(String taskId, String workspaceId, boolean ended) {}
 
     /** {@code epicId} is the identity work items name this issue by once it is an Epic. */
     public record Metadata(String epicId, boolean isEpic, Optional<TaskLink> developmentTask) {}

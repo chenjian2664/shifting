@@ -25,18 +25,25 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.app.agent.InteractiveAgentTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.InteractiveTaskStart;
+import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
+import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink.PullRequestUpdates;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -85,7 +92,7 @@ class TestItemTaskStarter
         when(jira.cachedIssue("cloud", "7")).thenReturn(Optional.of(ticket));
         WorkItemService work = mock(WorkItemService.class);
         ItemTaskStarter starts = new ItemTaskStarter(starter, models, mock(AppSettingsService.class), workspaces, mock(WorkItemStore.class),
-                mock(RepositoryIssueStore.class), jira, work);
+                mock(RepositoryIssueStore.class), jira, work, mock(IssueDevelopmentService.class));
         String ref = AgendaRefs.jira("cloud", "7");
         Workspace open = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
         when(open.id()).thenReturn("ws");
@@ -141,6 +148,67 @@ class TestItemTaskStarter
     }
 
     @Test
+    void anIssueOrTicketWhoseTaskIsOverStartsTheNextOneAfterIt()
+    {
+        WorkspaceStore workspaces = mock(WorkspaceStore.class);
+        Workspace workspace = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(workspace.id()).thenReturn("ws");
+        when(workspace.issueHost()).thenReturn("github.com");
+        when(workspace.monitoredRepository()).thenReturn(RepoRef.of("owner", "repo"));
+        when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace));
+        when(workspaces.findById("ws")).thenReturn(Optional.of(workspace));
+        RepositoryIssueStore issues = mock(RepositoryIssueStore.class);
+        when(issues.find(workspaces, workspace, 31)).thenReturn(Optional.of(new RepositoryIssue(310, 31, "Blank error on a large upload", "", "ben", "", "",
+                ImmutableList.of(), ImmutableList.of(), 0, NOW, NOW, Optional.empty())));
+        JiraIssue ticket = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(ticket.connectionId()).thenReturn("site");
+        when(ticket.cloudId()).thenReturn("cloud");
+        when(ticket.id()).thenReturn("7");
+        when(ticket.key()).thenReturn("DEMO-7");
+        when(ticket.title()).thenReturn("Uploads fail over 10 MB");
+        when(ticket.body()).thenReturn("");
+        when(ticket.updatedAt()).thenReturn(NOW);
+        when(ticket.workspace()).thenReturn(Optional.of(new JiraDtos.WorkspaceLink("ws", "Repo")));
+        JiraService jira = mock(JiraService.class);
+        when(jira.cachedIssue("cloud", "7")).thenReturn(Optional.of(ticket));
+        WorkItemStore workItems = mock(WorkItemStore.class);
+        WorkItemLink source = GoalReferenceReader.issueLink(new HostedIssueSource("github.com", 310, "owner/repo", 31, "https://github.com/owner/repo/issues/31",
+                "Blank error on a large upload", "", NOW), NOW);
+        WorkItem item = new WorkItem("work", "ws", "Blank error on a large upload", WorkItem.Kind.DEVELOP, "", WorkItem.CompletionRule.MERGED_DELIVERY,
+                WorkItem.State.WORKING, 2, ImmutableList.of(source), ImmutableList.of(), NOW, NOW, WorkItem.Priority.NORMAL, ImmutableList.of(), Optional.empty(), 0,
+                ImmutableList.of(), Optional.empty());
+        when(workItems.find("work")).thenReturn(Optional.of(item));
+        IssueDevelopmentService development = mock(IssueDevelopmentService.class);
+        ItemTaskStarter starts = new ItemTaskStarter(mock(InteractiveAgentTaskStarter.class), mock(ModelSettingsService.class), mock(AppSettingsService.class), workspaces,
+                workItems, issues, jira, mock(WorkItemService.class), development);
+        String issueRef = "issue:owner/repo#31";
+        String ticketRef = AgendaRefs.jira("cloud", "7");
+
+        when(development.metadata("ws", 310)).thenReturn(metadata(false));
+        when(ticket.task()).thenReturn(Optional.of(new JiraDtos.TaskLink("task", "ws", false)));
+        assertThat(ImmutableList.of(starts.item(issueRef), starts.item(ticketRef), starts.workItem("ws", "work")))
+                .extracting(ItemTaskStarter.Start::replaces).containsOnly(Optional.empty());
+        assertThat(starts.before(issueRef)).isEmpty();
+
+        when(development.metadata("ws", 310)).thenReturn(metadata(true));
+        when(ticket.task()).thenReturn(Optional.of(new JiraDtos.TaskLink("task", "ws", true)));
+        assertThat(ImmutableList.of(starts.item(issueRef), starts.item(ticketRef), starts.workItem("ws", "work")))
+                .extracting(ItemTaskStarter.Start::replaces).containsOnly(Optional.of("task"));
+        assertThat(starts.before(issueRef)).contains("task");
+        when(ticket.workspace()).thenReturn(Optional.empty());
+        assertThat(starts.before(ticketRef)).as("a ticket without a repository says it too").contains("task");
+
+        assertThat(starts.finished(issueRef)).isFalse();
+        when(workItems.findByIdentity(source.identity())).thenReturn(Optional.of(item.withState(WorkItem.State.DONE)));
+        assertThat(starts.finished(issueRef)).isTrue();
+    }
+
+    private static IssueDevelopmentService.Metadata metadata(boolean ended)
+    {
+        return new IssueDevelopmentService.Metadata("ISSUE:github.com:310", false, Optional.of(new IssueDevelopmentService.TaskLink("task", "ws", ended)));
+    }
+
+    @Test
     void editedPromptReplacesOnlyTheFirstMessageAndKeepsTheItemLink()
     {
         InteractiveAgentTaskStarter starter = mock(InteractiveAgentTaskStarter.class);
@@ -165,7 +233,7 @@ class TestItemTaskStarter
                     Path.of("/tmp/item-task"), start.defaults(), NOW);
         });
         ItemTaskStarter starts = new ItemTaskStarter(starter, models, settings, workspaces, workItems, mock(RepositoryIssueStore.class), mock(JiraService.class),
-                mock(WorkItemService.class));
+                mock(WorkItemService.class), mock(IssueDevelopmentService.class));
         ItemTaskStarter.Start canonical = starts.workItem("ws1", "work");
 
         starts.startWorkItem(canonical, Optional.of(typed("Only the cart page")), "work", 2, new TaskId(UUID.randomUUID()), "edited", Runnable::run, () -> {});

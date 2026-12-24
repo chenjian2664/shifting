@@ -198,9 +198,15 @@ class TestCompanionWorkItemReader
         when(current.workspaceId()).thenReturn("workspace");
         when(current.taskId()).thenReturn(ended.toString());
         when(issueTasks.findTask("github.com", 70)).thenReturn(Optional.of(current));
-        doReturn(Optional.of(task(ended, "workspace", TaskState.FAILED))).when(tasks).find(ended);
-        assertThat(reader.detail("workspace", "work").startAvailability()).isEqualTo("sourceAttemptEnded");
+        doReturn(Optional.of(task(ended, "workspace", TaskState.OPEN))).when(tasks).find(ended);
+        assertThat(reader.detail("workspace", "work").startAvailability()).isEqualTo("existingTask");
         assertThatThrownBy(() -> reader.start("workspace", "work", 7, source)).hasMessageContaining("cannot start");
+        doReturn(Optional.of(task(ended, "workspace", TaskState.FAILED))).when(tasks).find(ended);
+        assertThat(reader.detail("workspace", "work").startAvailability()).isEqualTo("available");
+        assertThat(reader.start("workspace", "work", 7, source).issue()).isPresent();
+        when(items.find("work")).thenReturn(Optional.of(item(WorkItem.State.DONE, "Criteria", ImmutableList.of(link), ImmutableList.of(), ImmutableList.of())));
+        assertThat(reader.detail("workspace", "work").startAvailability()).as("the phone refuses a start on finished work").isEqualTo("terminal");
+        when(items.find("work")).thenReturn(Optional.of(item(WorkItem.State.PLANNED, "Criteria", ImmutableList.of(link), ImmutableList.of(), ImmutableList.of())));
         when(epics.marked("workspace", link.identity())).thenReturn(true);
         assertThat(reader.detail("workspace", "work").startAvailability()).isEqualTo("epic");
     }

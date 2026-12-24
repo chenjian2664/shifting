@@ -275,7 +275,7 @@ class TestAssistantActions
         when(turns.start(any())).thenAnswer(call -> turn(call.<StartAgentTurnCommand>getArgument(0).taskId()));
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         work = new AssistantWork(issueDevelopment, jira, epics, workItemService, workItems, workspaces, rows, attentionMarks, decisions);
-        ItemTaskStarter starts = new ItemTaskStarter(starter, models, settings, workspaces, workItems, issues, jira, workItemService);
+        ItemTaskStarter starts = new ItemTaskStarter(starter, models, settings, workspaces, workItems, issues, jira, workItemService, issueDevelopment);
         commands = new AssistantCommands(approvals, tasks, turns, starts, pullRequestTasks, pullRequests, workspaces, reviews, pulls, clock, guard, reviewer, reviewMessages,
                 hosting, new CardTalks(store, reviews, tasks, turnStore, queue, log, new TalkShares(copies, mock(LaneAgents.class), models, clock)), homeStarts, files, links);
         actions = new AssistantActions(store, permissions, approvals, approvalService, tasks, turns, starts, pullRequestTasks, notices, work, pulls, findings, mapper, clock,
@@ -1122,6 +1122,7 @@ class TestAssistantActions
         when(issues.find(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.eq(77))).thenReturn(Optional.of(new RepositoryIssue(901, 77,
                 "Snapshot ids in $snapshots", "body", "marlo-t", "", "https://github.com/owner/repository/issues/77",
                 ImmutableList.of(), ImmutableList.of(), 0, NOW, NOW.minusSeconds(60), Optional.empty())));
+        when(issueDevelopment.metadata("ws1", 901)).thenReturn(new IssueDevelopmentService.Metadata("ISSUE:github.com:901", false, Optional.empty()));
         act(message("start #77", ImmutableList.of(), Optional.of("issue:owner/repository#77")),
                 "{\"op\":\"start_task\",\"from\":\"issue:owner/repository#77\",\"words\":\"start #77\"}");
         InteractiveTaskStart issue = started();

@@ -734,6 +734,14 @@ class TestAgendaService
         ArgumentCaptor<TaskId> id = ArgumentCaptor.forClass(TaskId.class);
         verify(starts).start(eq(start), eq(Optional.empty()), id.capture(), anyString());
         verify(starts).startConfigured(ISSUE, choice, id.getValue(), "agenda:" + id.getValue().value(), Optional.of("Keep the old cache keys working"));
+
+        // Once that task is over, the next start of the day makes another one, and its repeated click finds that one.
+        when(starts.before(ISSUE)).thenReturn(Optional.of(id.getValue().toString()));
+        agenda.start(ISSUE);
+        agenda.start(ISSUE);
+        ArgumentCaptor<TaskId> again = ArgumentCaptor.forClass(TaskId.class);
+        verify(starts, times(3)).start(eq(start), eq(Optional.empty()), again.capture(), anyString());
+        assertThat(again.getAllValues().subList(1, 3)).containsOnly(again.getValue()).doesNotContain(id.getValue());
     }
 
     @Test

@@ -282,7 +282,7 @@ public class CompanionWorkItemReader
         if (!workspaceId.equals(linkedWorkspace)) {
             return "sourceUnavailable";
         }
-        return task(workspaceId, taskId).map(task -> task.state().terminal() ? "sourceAttemptEnded" : "existingTask").orElse("sourceUnavailable");
+        return task(workspaceId, taskId).map(task -> task.state().terminal() ? "available" : "existingTask").orElse("sourceUnavailable");
     }
 
     private Optional<AgentTask> task(String workspaceId, String id)

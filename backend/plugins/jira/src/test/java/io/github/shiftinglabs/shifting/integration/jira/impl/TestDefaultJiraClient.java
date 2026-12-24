@@ -253,7 +253,7 @@ class TestDefaultJiraClient
         JiraIssue doneParent = JiraMapping.issue("connection", "cloud", "https://example.atlassian.net", assigned(completedTicket("2001"), "me")).withChildren(true);
         JiraIssue theirs = JiraMapping.issue("connection", "cloud", "https://example.atlassian.net", assigned(completedTicket("4001"), "alice"));
         when(context.metadata(argThat(issue -> issue != null && issue.id().equals("2001"))))
-                .thenAnswer(call -> ((JiraIssue) call.getArgument(0)).withMetadata(true, Optional.of(new JiraDtos.TaskLink("task", "workspace")), Optional.empty()));
+                .thenAnswer(call -> ((JiraIssue) call.getArgument(0)).withMetadata(true, Optional.of(new JiraDtos.TaskLink("task", "workspace", true)), Optional.empty()));
         cache.write("connection.cloud.issue.1001", unassigned);
         cache.write("connection.cloud.issue.2001", doneParent);
         cache.write("connection.cloud.issue.4001", theirs);
@@ -272,8 +272,18 @@ class TestDefaultJiraClient
         assertThat(attention.getLast().isEpic()).isTrue();
         assertThat(attention.getLast().hasChildren()).isTrue();
         assertThat(attention.getLast().status().category()).isEqualTo("done");
-        assertThat(attention.getLast().task()).contains(new JiraDtos.TaskLink("task", "workspace"));
+        assertThat(attention.getLast().task()).contains(new JiraDtos.TaskLink("task", "workspace", true));
         verify(remote, never()).request(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void aTicketSavedWithoutSayingWhetherItsTaskIsOverStillReads()
+            throws Exception
+    {
+        JiraIssue linked = JiraMapping.issue("connection", "cloud", "https://example.atlassian.net", ticket())
+                .withMetadata(false, Optional.of(new JiraDtos.TaskLink("task", "workspace", true)), Optional.empty());
+        saved.put("jira.connection.cloud.issue.1001", cache.encode(linked).replace(",\"ended\":true", ""));
+        assertThat(jira.issue("connection", "cloud", "1001").task()).contains(new JiraDtos.TaskLink("task", "workspace", false));
     }
 
     @Test

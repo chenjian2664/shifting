@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskBranches;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -66,6 +67,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -92,6 +94,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -330,6 +333,53 @@ class TestAgentTaskHttpApi
         // Both refusals come before the issue fetch, and so before any worktree is prepared.
         verify(issueClient, never()).fetchOpenIssueSource("pat", workspace.monitoredRepository(), 9);
         verify(issueClient, never()).fetchOpenIssueSource("pat", workspace.monitoredRepository(), 10);
+    }
+
+    @Test
+    void anIssueStartsAgainOnceItsPullRequestMergedWhileItsTaskIsStillOpen()
+            throws Exception
+    {
+        when(credentials.resolveGitHubToken()).thenReturn("pat");
+        // The refresh below reads all open work, also what other tests started from a ticket.
+        when(jira.issue(anyString(), anyString(), anyString())).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND));
+        HostedIssueSource source = cachedIssue(workspaces.findById(workspaceId).orElseThrow(), 11);
+        String first = post("/agent/tasks", issueLaunch(source), null).getBody().required("id").asText();
+        awaitContinuationSettled(first);
+        String issues = "/api/workspaces/" + workspaceId + "/issues";
+        assertThat(get(issues + "/11").getBody().at("/developmentTask/ended").isBoolean()).isTrue();
+        assertThat(get(issues + "/11").getBody().at("/developmentTask/ended").asBoolean()).isFalse();
+        HttpHeaders held = headers();
+        held.setIfNoneMatch(get(issues + "/attention").getHeaders().getETag());
+        assertThat(rest.exchange(url(issues + "/attention"), HttpMethod.GET, new HttpEntity<>(held), JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.NOT_MODIFIED);
+
+        // The refresh that sees the merge ties the pull request to its task and finishes the work.
+        Instant merged = Instant.now();
+        saveListed(REPOSITORY, ImmutableList.of(new FetchedPullRequest(491L, REPOSITORY, 491, "PR 491", "contributor", "https://github.com/" + REPOSITORY + "/pull/491",
+                merged, merged, PullRequest.Origin.AUTHORED, ImmutableList.of(), ImmutableMap.of(), false, "merged", merged, merged, ImmutableList.of(), null, null,
+                tasks.get(TaskId.valueOf(first)).taskWorktree().orElseThrow().generatedBranch())));
+        events.publishEvent(new PullRequestsRefreshed());
+        String identity = WorkItemLink.issueIdentity("github.com", source.issueId());
+        await().untilAsserted(() -> assertThat(workItems.findByIdentity(identity)).map(WorkItem::state).contains(WorkItem.State.DONE));
+        await().untilAsserted(() -> assertThat(get(issues + "/11").getBody().at("/developmentTask/ended").asBoolean()).isTrue());
+        assertThat(tasks.get(TaskId.valueOf(first)).state()).isEqualTo(TaskState.OPEN);
+        assertThat(rest.exchange(url(issues + "/attention"), HttpMethod.GET, new HttpEntity<>(held), JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        assertThat(post("/agent/tasks", issueLaunch(source), null).getBody().required("id").asText()).as("without naming the old task it opens").isEqualTo(first);
+        Map<String, Object> again = new HashMap<>(issueLaunch(source));
+        again.put("issueSource", ImmutableMap.of("issueId", source.issueId(), "number", source.number(), "updatedAt", source.updatedAt().toString(), "replaces", first));
+        again.put("developmentAutomation", ImmutableMap.of("level", "DRAFT_PR"));
+        again.put("itemSettings", ImmutableMap.of("sourceId", identity, "revision", workItems.findByIdentity(identity).orElseThrow().revision(),
+                "completionRule", "MERGED_DELIVERY", "updates", ImmutableMap.of("commentOnPublish", true, "commentOnClose", false)));
+        ResponseEntity<JsonNode> next = post("/agent/tasks", again, null);
+        assertThat(next.getStatusCode()).as("create response: %s", next.getBody()).isEqualTo(HttpStatus.CREATED);
+        String second = next.getBody().required("id").asText();
+        assertThat(second).isNotEqualTo(first);
+        assertThat(get(issues + "/11").getBody().at("/developmentTask/taskId").asText()).isEqualTo(second);
+        WorkItem work = workItems.findByIdentity(identity).orElseThrow();
+        assertThat(work.state()).isEqualTo(WorkItem.State.WORKING);
+        assertThat(work.history()).extracting(WorkItemEvent::action).containsSubsequence("DELIVERED", "REOPEN", "LINKED");
+        assertThat(work.links()).extracting(WorkItemLink::identity).contains(WorkItemLink.taskIdentity(first), WorkItemLink.taskIdentity(second));
+        assertThat(work.links()).filteredOn(link -> link.updates().isPresent()).extracting(WorkItemLink::identity).containsExactly(WorkItemLink.taskIdentity(second));
     }
 
     @Test

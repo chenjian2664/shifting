@@ -338,8 +338,8 @@ public class AgendaService
     }
 
     /**
-     * Starts the task a pick or an item of the queue suggests, such as an issue or ticket assigned to the user, on the user's own click. An
-     * item starts at most one task a day: a click repeated after an unknown outcome finds the task the first one began.
+     * Starts the task a pick or an item of the queue suggests, such as an issue or ticket assigned to the user, on the user's own click. A
+     * click repeated on the same day after an unknown outcome finds the task the first one began, until that task's work is over.
      */
     public AgendaView start(String ref)
     {
@@ -351,7 +351,7 @@ public class AgendaService
     {
         LocalDate day = today();
         requireStart(day, ref, update);
-        TaskId taskId = new TaskId(stableId("agenda\n" + day + "\n" + ref));
+        TaskId taskId = new TaskId(stableId("agenda\n" + day + "\n" + ref + starts.before(ref).map(task -> "\nafter " + task).orElse("")));
         String key = "agenda:" + taskId.value();
         if (choice.isPresent()) {
             starts.startConfigured(ref, choice.orElseThrow(), taskId, key, words);

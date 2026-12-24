@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.web;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.agent.RepositorySignIn;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
@@ -69,7 +70,8 @@ class TestWorkspaceIssueDevelopmentController
                 ImmutableList.of("bug"), ImmutableList.of("alice"), 0, now, now, Optional.empty());
         when(issues.find("workspace", 7)).thenReturn(Optional.of(issue));
         when(development.metadata("workspace", 70))
-                .thenReturn(new IssueDevelopmentService.Metadata("ISSUE:github.com:70", false, Optional.of(new IssueDevelopmentService.TaskLink("task-id", "original-workspace"))));
+                .thenReturn(new IssueDevelopmentService.Metadata("ISSUE:github.com:70", false,
+                        Optional.of(new IssueDevelopmentService.TaskLink("task-id", "original-workspace", true))));
         mvc.perform(get("/api/workspaces/workspace/issues/7"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(70))
@@ -78,6 +80,7 @@ class TestWorkspaceIssueDevelopmentController
                 .andExpect(jsonPath("$.isEpic").value(false))
                 .andExpect(jsonPath("$.developmentTask.taskId").value("task-id"))
                 .andExpect(jsonPath("$.developmentTask.workspaceId").value("original-workspace"))
+                .andExpect(jsonPath("$.developmentTask.ended").value(true))
                 .andExpect(jsonPath("$.issue").doesNotExist());
     }
 
@@ -115,7 +118,7 @@ class TestWorkspaceIssueDevelopmentController
     }
 
     @Test
-    void attentionStaysNotModifiedUntilAnIssueTableChanges()
+    void attentionStaysNotModifiedUntilAnIssueTableChangesOrATaskIsOver()
             throws Exception
     {
         when(development.attentionWithoutBodies("workspace"))
@@ -123,6 +126,10 @@ class TestWorkspaceIssueDevelopmentController
         String etag = mvc.perform(get("/api/workspaces/workspace/issues/attention")).andExpect(status().isOk()).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
         writes.written("agent_turn");
         writes.written("pull_requests");
+        mvc.perform(get("/api/workspaces/workspace/issues/attention").header(HttpHeaders.IF_NONE_MATCH, etag)).andExpect(status().isNotModified());
+        when(development.endedTasks("workspace")).thenReturn(ImmutableSet.of("task-id"));
+        mvc.perform(get("/api/workspaces/workspace/issues/attention").header(HttpHeaders.IF_NONE_MATCH, etag)).andExpect(status().isOk());
+        when(development.endedTasks("workspace")).thenReturn(ImmutableSet.of());
         mvc.perform(get("/api/workspaces/workspace/issues/attention").header(HttpHeaders.IF_NONE_MATCH, etag)).andExpect(status().isNotModified());
         writes.written("issue_task");
         mvc.perform(get("/api/workspaces/workspace/issues/attention").header(HttpHeaders.IF_NONE_MATCH, etag)).andExpect(status().isOk());

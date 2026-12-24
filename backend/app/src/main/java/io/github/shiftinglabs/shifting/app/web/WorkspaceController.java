@@ -73,7 +73,8 @@ import static java.util.Objects.requireNonNull;
 @RequestMapping("/api/workspaces")
 public class WorkspaceController
 {
-    // Every table the issue attention page reads, so agent and pull request writes leave its version alone. A new read needs its table here.
+    // Every table the issue attention page reads, so agent and pull request writes leave its version alone; which tasks are over is asked apart. A new
+    // read needs its table here.
     private static final List<String> ISSUE_ATTENTION_TABLES =
             ImmutableList.of("hosting_issue_rows", "hosting_issue_sync", "issue_goal", "issue_task", "watched_repo_workspaces");
 
@@ -228,7 +229,7 @@ public class WorkspaceController
     public WorkspaceIssueHttpContract.Page attentionIssues(@PathVariable String workspaceId, WebRequest request)
     {
         // Home re-reads every open issue on a timer; this page is built from stored rows alone, without the issues' text.
-        if (request.checkNotModified(writes.current(ISSUE_ATTENTION_TABLES))) {
+        if (request.checkNotModified(writes.current(ISSUE_ATTENTION_TABLES) + "-" + issueDevelopment.endedTasks(workspaceId).hashCode())) {
             return null;
         }
         return WorkspaceIssueHttpContract.page(workspaceId, issueDevelopment.attentionWithoutBodies(workspaceId), issueDevelopment);

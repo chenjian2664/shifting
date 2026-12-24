@@ -78,7 +78,8 @@ public final class JiraDtos
 
     public record Parent(String id, String key, String title, Optional<String> type) {}
 
-    public record TaskLink(String id, String workspaceId) {}
+    /** {@code ended} says that the task's work is over, so that a start makes the next one; a ticket saved without it reads as not over. */
+    public record TaskLink(String id, String workspaceId, boolean ended) {}
 
     public record WorkspaceLink(String id, String name) {}
 
