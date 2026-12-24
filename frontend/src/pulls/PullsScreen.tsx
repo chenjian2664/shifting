@@ -33,7 +33,7 @@ import type { MoreChoice } from '../home/MoreMenu';
 import type { NavigationMode } from '../navigationHistory';
 import { useRecentTouch } from '../recent/useRecentTouch';
 import { say } from '../said';
-import type { AgentTaskDto, Bridge, HostingCapabilitiesDto, HostingServerDto, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, PullRequestDetailDto, PullRequestDto, PullRequestPageDto, PullRequestTaskLink, PullRequestViewer } from '../types';
+import type { AgentTaskDto, Bridge, HostingCapabilitiesDto, HostingServerDto, InlineReviewCommentDto, PullRequestDetailDto, PullRequestDto, PullRequestPageDto, PullRequestTaskLink, PullRequestViewer } from '../types';
 import { useMenu } from '@shifting/ui/useMenu';
 import UserAvatar from '../UserAvatar';
 import { useModalDialog } from '../useModalDialog';
@@ -82,7 +82,7 @@ import {
   type PullTab,
 } from './model';
 import { usePrivateThreads, type PrivateThreadSource } from './PrivateThread';
-import PullChanges, { PendingReviewCards, pendingManualComments, pullReviewThreads, type CommitRange, type DiffAgentComment } from './PullChanges';
+import PullChanges, { PendingReviewCards, pendingManualComments, pullReviewThreads, type DiffAgentComment } from './PullChanges';
 import PullOverview, { commentedCodeLines } from './PullOverview';
 import { useViewer } from './useViewer';
 import { reviewCommentDiffLines, useReviewCommentDiff } from './reviewCommentDiff';
@@ -98,7 +98,7 @@ import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './
 import { useNextTask } from './useNextTask';
 import { usePrCommentCommand } from './usePrCommentCommand';
 import { usePullCommentThreads } from './usePullCommentThreads';
-import { pullRequestDiffRevision, usePullRequestChanges } from './usePullRequestChanges';
+import { pullRequestDiffRevision, usePullRequestChanges, type PullRequestChangesSource } from './usePullRequestChanges';
 import { mergePullRequestDetailStatus, usePullRequestDetail } from './usePullRequestDetail';
 
 type AgentReviewContext = {
@@ -831,8 +831,7 @@ function PullsContent({
     active: paneOpen && detailTab === 'files' && detail !== null,
     revision: diffRevision,
   });
-  const { files: diffs, commits: diffCommits, commitRange: diffRange, loading: diffLoading } = changes;
-  const displayedDetailError = detailError ?? pendingReview.error ?? (detailTab === 'files' ? changes.error : null) ?? error;
+  const displayedDetailError = detailError ?? pendingReview.error ?? error;
 
   const updateSelectedDetail = useCallback<PullDetailUpdater>((repo, number, update) => {
     updateDetail(repo, number, current => {
@@ -1344,13 +1343,9 @@ function PullsContent({
               onReviewChange={updateReview}
               onAskAgent={askAgent}
               onOpenInReview={openFindingInReview}
-              diffs={diffs}
-              diffCommits={diffCommits}
-              diffRange={diffRange}
-              diffLoading={diffLoading}
+              changes={changes}
               reviewDraft={draft}
               pendingComments={pendingReviewComments}
-              onCommitRangeChange={changes.changeCommitRange}
               onPendingCommentsChange={setPendingReviewComments}
               contributorsWorkspaceId={scopedWorkspaceId}
               workspaceId={workspaceId}
@@ -1913,13 +1908,9 @@ function DetailBody({
   onReviewChange,
   onAskAgent,
   onOpenInReview,
-  diffs,
-  diffCommits,
-  diffRange,
-  diffLoading,
+  changes,
   reviewDraft,
   pendingComments,
-  onCommitRangeChange,
   onPendingCommentsChange,
   contributorsWorkspaceId,
   workspaceId,
@@ -1945,13 +1936,9 @@ function DetailBody({
   onReviewChange: (review: AgentReviewDto) => void;
   onAskAgent?: (comment: DiffAgentComment) => Promise<void>;
   onOpenInReview: (findingId: string) => void;
-  diffs: DiffFileDto[] | null;
-  diffCommits: DiffCommitDto[];
-  diffRange: CommitRange;
-  diffLoading: boolean;
+  changes: PullRequestChangesSource;
   reviewDraft: ReviewDraftDto | null;
   pendingComments: InlineReviewCommentDto[];
-  onCommitRangeChange: (range: CommitRange) => void;
   onPendingCommentsChange: PendingReviewCommentChange;
   contributorsWorkspaceId?: string;
   /** The workspace watching this pull request's repository, wherever the page opens. */
@@ -1962,22 +1949,15 @@ function DetailBody({
   onReviewPosted: (detail: PullRequestDetailDto) => void;
 }) {
   if (tab === 'files') {
-    if (diffs === null) return <div className="pull-detail__body">
-      <Loading>Loading files…</Loading>
-      <PendingReviewCards items={reviewDraft?.items ?? []} repository={detail.repo} viewer={viewer} onChange={onPendingCommentsChange} />
-    </div>;
     return <div className="pull-detail__body pull-detail__changes"><PullChanges
       toolbarTarget={toolbarTarget} defaultTreeOpen={defaultTreeOpen}
       localReview={localReview}
       onAskAgent={onAskAgent}
       onAskAgentDisabled={review?.task.mutationClaim === 'LOCAL_RUN' ? 'A run is using this working copy' : null}
-      repo={detail.repo} number={detail.number} workspaceId={contributorsWorkspaceId}
+      id={detail.id} repo={detail.repo} number={detail.number} workspaceId={contributorsWorkspaceId}
       canReview={canSubmitReview(pr, detail)}
       reviewThreads={pullReviewThreads(pr, detail, contributorsWorkspaceId, onRefresh, onDetailUpdate)}
-      files={diffs}
-      commits={diffCommits}
-      commitRange={diffRange}
-      loading={diffLoading}
+      changes={changes} counts={{ files: detail.changedFiles, additions: detail.additions, deletions: detail.deletions }}
       reviewDraft={reviewDraft}
       pendingComments={pendingComments}
       agentReview={review === null ? undefined : {
@@ -1987,7 +1967,6 @@ function DetailBody({
         onReviewChange,
         onOpenInReview,
       }}
-      onCommitRangeChange={onCommitRangeChange}
       onPendingCommentsChange={onPendingCommentsChange}
       onDetailChange={onReviewPosted}
     /></div>;

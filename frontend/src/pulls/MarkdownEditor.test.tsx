@@ -84,7 +84,7 @@ describe('suggestions', () => {
 
 describe('the Private label', () => {
   const PILL = '<span class="pull-diff-review__private"';
-  const lineComposer = (canReview: boolean, askAgent: boolean) => renderToStaticMarkup(<ReviewLineComposer heading="Add a comment on line R1"
+  const lineComposer = (canReview: boolean, askAgent: boolean) => renderToStaticMarkup(<ReviewLineComposer heading="Add a comment on line R1" place="words:Example.java"
     canReview={canReview} reviewDisabledReason="Outside this diff" body="" onBodyChange={() => {}} preview={false} onPreviewChange={() => {}}
     error={null} onError={() => {}} bodyRef={{ current: null }} submitting={false} posting={false}
     askAgent={askAgent ? { sending: false, disabledReason: 'The agent is reconnecting.', onSend: () => {} } : undefined}

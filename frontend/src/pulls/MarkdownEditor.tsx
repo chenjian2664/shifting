@@ -24,6 +24,9 @@ import { useMentions } from './useMentions';
 export type MarkdownCommand =
   | 'heading' | 'bold' | 'italic' | 'quote' | 'code' | 'link' | 'bullet' | 'number' | 'task';
 
+/** How text comes back that stood in a box before, which tells nothing of who wrote it. */
+const COMES_BACK = new Set(['historyUndo', 'historyRedo', 'insertFromYank']);
+
 const MARKDOWN_PREFIXES: Partial<Record<MarkdownCommand, string>> = {
   heading: '### ',
   quote: '> ',
@@ -309,8 +312,8 @@ export default function MarkdownEditor({
   header?: ReactNode;
   /** Every action here keeps the text between the user and the agent. */
   isPrivate?: boolean;
-  /** Hears of each paste where the words can go to people or to the agent, which gets it in quotation marks. */
-  onPasted?: (text: string) => void;
+  /** Hears of each paste where the words can go to people or to the agent, which gets it in quotation marks. It hears of all that stands there once some of it came back. */
+  onPasted?: (text: string, back: boolean) => void;
   /** Where the words post, when the page around the editor doesn't say. */
   destination?: ReactNode;
   /** Explains disabled actions; the live region stays mounted so a changed reason is announced. */
@@ -354,7 +357,11 @@ export default function MarkdownEditor({
         aria-label={ariaLabel}
         aria-describedby={statusId}
         placeholder={placeholder}
-        {...(isPrivate ? TO_AGENT : onPasted ? { onPaste: event => onPasted(textOf(event)), onDrop: event => onPasted(textOf(event)) } : {})}
+        {...(isPrivate ? TO_AGENT : onPasted && !busy ? {
+          onPaste: event => onPasted(textOf(event), false),
+          onDrop: event => onPasted(textOf(event), false),
+          onInput: event => { if (COMES_BACK.has((event.nativeEvent as InputEvent).inputType)) onPasted(event.currentTarget.value, true); },
+        } : {})}
         {...(mentions.open ? mentions.inputProps : {})}
         onBlur={mentions.dismiss}
         onChange={event => {

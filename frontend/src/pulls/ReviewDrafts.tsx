@@ -19,7 +19,7 @@ export type PendingReviewCommentChange = (change: PendingCommentChange) => void 
 export const PendingReviewComments = createContext<{ target: { repo: string; number: number } | null; comments: InlineReviewCommentDto[]; onChange: PendingReviewCommentChange } | null>(null);
 
 /** Where words that are not sent are kept, so they outlast the part of the page they are written in. */
-export type DraftStorage = { read: (key: string) => unknown; write: (key: string, value: unknown) => void; listen: (hear: () => void) => () => void };
+export type DraftStorage = { read: (key: string) => unknown; write: (key: string, value: unknown) => void; keys: () => Iterable<string>; listen: (hear: () => void) => () => void };
 export const ReviewDraftStorage = createContext<DraftStorage | null>(null);
 
 /** Keeps drafts in memory, the same for every part that shows them; `disk` holds them for the next window too. */
@@ -36,6 +36,7 @@ export function draftStorage(disk?: Pick<DraftStorage, 'read' | 'write'>): Draft
       disk?.write(key, value);
       hearers.forEach(hear => hear());
     },
+    keys: () => drafts.keys(),
     listen: hear => {
       hearers.add(hear);
       return () => { hearers.delete(hear); };

@@ -11,11 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useHostingPresentation, usePullRequestBridge } from './PullRequestWorkspace';
-import { shortSha } from '@shifting/ui/displayText';
+import { plural, shortSha } from '@shifting/ui/displayText';
 import { Bot, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, FileDiff, Folder, GitCommitHorizontal, Lock, MessageSquare, PanelLeft } from 'lucide-react';
-import { Fragment, useEffect, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { quotePastes } from '../agents/pasted';
 import Avatar from '../Avatar';
@@ -51,18 +51,20 @@ import BetterWordsButton from './BetterWordsButton';
 import CommentRow, { commentStepOf } from './CommentRow';
 import CodeExcerpt, { codeLanguage, SourceCode, type ReviewCommentLine } from './CodeExcerpt';
 import { buildFileTree, type FileTreeItem } from './fileTree';
-import { inlineReviewComment, NO_RANGE_SELECTION, rangeHeading, rangeSelectionReducer } from './lineRangeSelection';
+import { inlineReviewComment, rangeHeading } from './lineRangeSelection';
+import { useLineKeys, useLineWords, writtenFiles } from './lineWords';
 import LocalReviewThreadCard, { localReviewMatchesRevision } from './local-review/LocalReviewThreadCard';
 import type { LocalReviewThreadDto, LocalReviewThreads } from './local-review/types';
 import MarkdownBody, { type SuggestionBase } from './MarkdownBody';
 import MarkdownEditor, { CommentHeading } from './MarkdownEditor';
-import { ReviewThread, threadCommentedLines } from './PullOverview';
+import { commentedCodeLines, ReviewThread, threadCommentedLines } from './PullOverview';
 import { useNearView } from './useNearView';
 import { useViewer } from './useViewer';
 import type { PullDetailUpdater } from './pullDetail';
 import { errorMessage } from '../errorMessage';
 import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
-import { usePendingCommentEdit, type PendingReviewCommentChange } from './ReviewDrafts';
+import { ReviewDraftStorage, usePendingCommentEdit, useReviewDraft, wordsOf, type PendingReviewCommentChange } from './ReviewDrafts';
+import type { NewerChanges, PullRequestChangesSource } from './usePullRequestChanges';
 import { captureReviewCodeLines, reviewCommentDiffLines, useReviewCommentDiff, type ReviewCommentDiff } from './reviewCommentDiff';
 import { MAXIMUM_EXCERPT, pullRef, usePointTarget } from '../assistant/pointTargets';
 
@@ -97,17 +99,18 @@ const SINGLE_FILE_MODE_THRESHOLD = 20;
 const MULTI_FILE_LINE_LIMIT = 1000;
 const MULTI_FILE_CHARACTER_LIMIT = 128_000;
 
-function usesSingleFileMode(files: DiffFileDto[]): boolean {
-  if (files.length > SINGLE_FILE_MODE_THRESHOLD) return true;
+/** Whether these files are too many to show together; `room` stretches the limits. */
+function usesSingleFileMode(files: DiffFileDto[], room = 1): boolean {
+  if (files.length > SINGLE_FILE_MODE_THRESHOLD * room) return true;
   let lines = 0;
   let characters = 0;
   for (const file of files) {
     const patch = file.patch ?? '';
     characters += patch.length;
-    if (characters > MULTI_FILE_CHARACTER_LIMIT) return true;
+    if (characters > MULTI_FILE_CHARACTER_LIMIT * room) return true;
     // Count without parsing closed files or allocating a second copy of every patch line.
     for (let index = 0; index < patch.length; index++) {
-      if (patch.charCodeAt(index) === 10 && ++lines > MULTI_FILE_LINE_LIMIT) return true;
+      if (patch.charCodeAt(index) === 10 && ++lines > MULTI_FILE_LINE_LIMIT * room) return true;
     }
   }
   return false;
@@ -143,13 +146,8 @@ export type ReviewThreads = {
   onDetailUpdate: PullDetailUpdater;
 };
 
-type PullChangesProps = Omit<DiffViewerProps, 'review' | 'loadFileContent'> & ReviewOptions & {
-  commits: DiffCommitDto[];
-  commitRange: CommitRange;
-  loading: boolean;
-  reviewThreads: ReviewThreads;
-  onCommitRangeChange: (range: CommitRange) => void;
-};
+type PullChangesProps = Pick<DiffViewerProps, 'toolbarTarget' | 'defaultTreeOpen' | 'counts' | 'reviewThreads' | 'agentReview' | 'localReview' | 'onAskAgent' | 'onAskAgentDisabled'>
+  & ReviewOptions & { id: number; changes: Omit<PullRequestChangesSource, 'selectCommit' | 'retryFailedRead'> };
 
 type ReviewOptions = {
   repo: string;
@@ -174,6 +172,19 @@ export type DiffViewerProps = {
   commits?: DiffCommitDto[];
   commitRange?: CommitRange;
   loading?: boolean;
+  /** Names what the files show. Newer files under the same name take the place of these around the reader; without one, each new list starts afresh. */
+  view?: string;
+  /** What the pull request says it changes, for the toolbar until its files are read. */
+  counts?: { files: number; additions: number; deletions: number };
+  /** Why the files could not be read, or not all that was asked for. */
+  error?: string | null;
+  onRetry?: () => unknown;
+  /** The code has moved on since these files were read. */
+  behind?: boolean;
+  /** The newer files, which wait to be asked for. */
+  newer?: NewerChanges | null;
+  /** Told when the reader starts to use the files. */
+  onUse?: () => void;
   toolbarTarget?: HTMLElement | null;
   toolbarStart?: ReactNode;
   toolbarVisible?: boolean;
@@ -192,7 +203,10 @@ export type DiffViewerProps = {
   ) => Promise<DiffFileContentDto>;
 };
 
+/** The files a pull request changes, with what is written on them until it is sent. */
 export default function PullChanges({
+  changes,
+  id,
   repo,
   number,
   workspaceId,
@@ -204,55 +218,97 @@ export default function PullChanges({
   ...diff
 }: PullChangesProps) {
   const bridge = usePullRequestBridge();
+  const { behind, commits, commitRange } = changes;
+  const loadFileContent = async (path: string, baseSha?: string, headSha?: string) => {
+    if (baseSha !== undefined || !behind) return bridge.refreshPrDiffFileContent(repo, number, path, baseSha, headSha);
+    // Without refs the host answers from its newest files. These are older, so it reads them first, by their own.
+    const base = commits.at(0)?.parentSha, head = commits.at(-1)?.sha;
+    if (!base || !head) throw new Error('Show the new changes to read more of this file.');
+    await bridge.refreshPrDiffFiles(repo, number, base, head);
+    return bridge.refreshPrDiffFileContent(repo, number, path, base, head);
+  };
   return (
-    <DiffViewer
-      {...diff}
-      review={{
-        repo,
-        number,
-        workspaceId,
-        canReview,
-        reviewDraft,
-        pendingComments,
-        onPendingCommentsChange,
-        onDetailChange,
-      }}
-      loadFileContent={(path, baseSha, headSha) =>
-        bridge.refreshPrDiffFileContent(repo, number, path, baseSha, headSha)}
-    />
+    <ReviewDraftStorage value={wordsOf({ id, number })}>
+      <DiffViewer
+        {...diff}
+        files={changes.files} commits={commits} commitRange={commitRange} onCommitRangeChange={changes.changeCommitRange}
+        view={changes.view} behind={behind} newer={changes.newer} onUse={changes.onUse}
+        loading={changes.loading} error={changes.error} onRetry={changes.retry}
+        review={{
+          repo,
+          number,
+          workspaceId,
+          canReview,
+          reviewDraft,
+          pendingComments,
+          onPendingCommentsChange,
+          onDetailChange,
+        }}
+        loadFileContent={loadFileContent}
+      />
+    </ReviewDraftStorage>
   );
 }
+
+/** What the reader has open, for as long as the page shows the same thing; newer files take the place of the ones it began with. */
+type Reading = {
+  of: unknown;
+  /** The file they are at, which is the open one while files show one at a time. */
+  file: string | null;
+  closed: ReadonlySet<string>;
+  all: boolean;
+  /** Too many to show together. */
+  single: boolean;
+};
+const NOTHING_READ: Reading = { of: null, file: null, closed: new Set(), all: false, single: false };
 
 export function DiffViewer({
   files,
   commits = [],
   commitRange = null,
   loading = false,
+  view,
+  counts,
+  error = null,
+  onRetry,
+  behind = false,
+  newer = null,
+  onUse,
   toolbarTarget,
   toolbarStart,
   toolbarVisible = true,
   defaultTreeOpen = false,
   onCommitRangeChange,
   review,
-  reviewThreads,
+  reviewThreads: remoteThreads,
   agentReview,
   localReview,
   onAskAgent,
   onAskAgentDisabled,
   loadFileContent,
 }: DiffViewerProps) {
+  const reviewThreads = placedThreads(remoteThreads, commits, behind);
   const viewer = useViewer(Boolean(review?.canReview || review?.pendingComments.length || reviewThreads));
   const [treeOpenByMode, setTreeOpenByMode] = useState<{ compact?: boolean; expanded?: boolean }>({});
   const treeMode = defaultTreeOpen ? 'expanded' : 'compact';
   const treeOpen = treeOpenByMode[treeMode] ?? defaultTreeOpen;
-  const [selected, setSelected] = useState<string | null>(files[0]?.filename ?? null);
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  const [allFilesOpen, setAllFilesOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const start = view ?? files;
+  const [reading, setReading] = useState(NOTHING_READ);
+  const tooMany = useMemo(() => usesSingleFileMode(files, 2), [files]);
+  if (files.length > 0 && reading.of !== start) {
+    setReading({ ...NOTHING_READ, of: start, file: files.some(file => file.filename === reading.file) ? reading.file : files[0].filename, single: usesSingleFileMode(files) });
+  }
+  // Newer files show the way these do, so nothing folds by itself. Once there are far too many, only the file in view stays open.
+  else if (tooMany && !reading.single && reading.of === start) setReading({ ...reading, single: true, file: fileInView(scrollRef.current) ?? reading.file });
+  const { file: selected, closed, all: allFilesOpen, single: singleFileMode } = reading;
+  const openFile = useCallback((filename: string) => setReading(now => ({ ...now, file: filename, closed: reopened(now.closed, filename) })), []);
+  const unread = files.length === 0 && (loading || error !== null);
+  const ghosts = useGhostFiles(unread || commitRange !== null ? null : files);
+  useSwappedInPlace(scrollRef, files, view, newer !== null);
   const fileTreeId = useId();
   const filePane = useResizablePane(260, 160, 480);
   const treeItems = useMemo(() => buildFileTree(files, file => file.filename), [files]);
-  const singleFileMode = useMemo(() => usesSingleFileMode(files), [files]);
   const totals = useMemo(() => files.reduce((sum, file) => ({
     additions: sum.additions + file.additions,
     deletions: sum.deletions + file.deletions,
@@ -285,19 +341,14 @@ export function DiffViewer({
     ? item.publication !== null || !visibleReplyTargets.has(item.replyToCommentId)
     : !visibleFiles.has(item.path)) ?? [];
 
+  // Another choice of commits starts at its top. A view that shows again is not another one.
+  const place = view ?? `${baseSha}:${headSha}`;
+  const placed = useRef(place);
   useEffect(() => {
-    if (files.length === 0) setSelected(null);
-    else if (!files.some(file => file.filename === selected)) setSelected(files[0].filename);
-  }, [files, selected]);
-
-  useEffect(() => {
-    setClosed(new Set());
-    setAllFilesOpen(false);
-  }, [files]);
-
-  useEffect(() => {
+    if (placed.current === place) return;
+    placed.current = place;
     scrollRef.current?.scrollTo({ top: 0 });
-  }, [baseSha, headSha]);
+  }, [place]);
 
   useEffect(() => {
     if (nearView === null) return;
@@ -324,8 +375,7 @@ export function DiffViewer({
   // Open the file first, so a single-file view mounts the inline card or its file-end fallback.
   useEffect(() => {
     if (navigation === null || navigationPath === null || jumped.has(navigation)) return;
-    if (files.some(file => file.filename === navigationPath)) setSelected(navigationPath);
-    setClosed(previous => reopened(previous, navigationPath));
+    if (files.some(file => file.filename === navigationPath)) openFile(navigationPath);
     const scroll = () => {
       const target = scrollRef.current?.querySelector(`[data-finding-id="${CSS.escape(navigation.findingId)}"]`);
       if (!target) return;
@@ -337,11 +387,12 @@ export function DiffViewer({
     };
     // Two frames: the first mounts the file the click may just have opened, the second measures it.
     requestAnimationFrame(() => requestAnimationFrame(scroll));
-  }, [files, navigation, navigationPath]);
+  }, [files, navigation, navigationPath, openFile]);
 
   const [sidePane, setSidePane] = useState<'files' | 'comments'>('files');
   const [commentFilter, setCommentFilter] = useState<CommentFilter>('open');
-  const [focus, setFocus] = useState<{ key: string; token: number } | null>(null);
+  /** The comment picked in the list or by a step. */
+  const [focus, setFocus] = useState<string | null>(null);
   const reviewResult = agentReview?.review;
   const posted = useMemo(() => postedFindings(reviewResult), [reviewResult]);
   const threadActivities = reviewThreads?.activities;
@@ -349,7 +400,7 @@ export function DiffViewer({
   const comments = useMemo(() => diffComments({ activities: threadActivities ?? [], review: reviewResult, localThreads: localThreads ?? [],
     paths: files.map(file => file.filename) }), [threadActivities, reviewResult, localThreads, files]);
   const listedComments = filterComments(comments, commentFilter);
-  const commentAt = listedComments.findIndex(comment => comment.key === focus?.key);
+  const commentAt = listedComments.findIndex(comment => comment.key === focus);
   const commentCounts = useMemo(() => {
     const counts = new Map<string, { open: number; resolved: number }>();
     for (const comment of comments) {
@@ -363,14 +414,16 @@ export function DiffViewer({
   const openCounts = useMemo(() => new Map([...commentCounts].map(([path, count]) => [path, count.open])), [commentCounts]);
   const findingsShownAsThreads = useMemo(() => findingsOnThreads(threadActivities ?? [], posted), [threadActivities, posted]);
   const goToComment = (comment: DiffComment) => {
-    if (files.some(file => file.filename === comment.path)) {
-      setSelected(comment.path);
-      setClosed(previous => reopened(previous, comment.path));
-    }
-    setFocus(previous => ({ key: comment.key, token: (previous?.token ?? 0) + 1 }));
+    if (files.some(file => file.filename === comment.path)) openFile(comment.path);
+    setFocus(comment.key);
+    // Two frames, as for findings: a resolved comment shows and its file opens before it is measured.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      bring(scrollRef.current, scrollRef.current?.querySelector(`[data-comment-key="${CSS.escape(comment.key)}"]`), 96,
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', long.current);
+    }));
   };
   const stepThroughComments = (step: 1 | -1) => {
-    const next = stepComment(listedComments, focus?.key ?? null, step);
+    const next = stepComment(listedComments, focus, step);
     if (next !== null) goToComment(next);
   };
   const openSidePane = (pane: 'files' | 'comments') => {
@@ -378,15 +431,6 @@ export function DiffViewer({
     setSidePane(pane);
     setTreeOpenByMode(previous => ({ ...previous, [treeMode]: !closing }));
   };
-
-  useEffect(() => {
-    if (focus === null) return;
-    // Two frames, as for findings: a resolved comment shows and its file opens before it is measured.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      bring(scrollRef.current, scrollRef.current?.querySelector(`[data-comment-key="${CSS.escape(focus.key)}"]`), 96,
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', long.current);
-    }));
-  }, [focus]);
 
   useEffect(() => {
     if (comments.length === 0) return;
@@ -402,8 +446,7 @@ export function DiffViewer({
   });
 
   const pick = (filename: string) => {
-    setSelected(filename);
-    setClosed(previous => reopened(previous, filename));
+    openFile(filename);
     const scrollToFile = () => bring(scrollRef.current,
       scrollRef.current?.querySelector(`[data-file-card="${CSS.escape(filename)}"]`), 12, 'instant', long.current);
     if (singleFileMode) requestAnimationFrame(scrollToFile);
@@ -411,16 +454,12 @@ export function DiffViewer({
   };
 
   const toggle = (filename: string) => {
-    setClosed(previous => {
-      const next = new Set(previous);
-      const open = !previous.has(filename)
-        && (allFilesOpen || !singleFileMode || selected === filename);
-      if (open) next.add(filename);
-      else next.delete(filename);
-      return next;
-    });
-    setSelected(filename);
+    if (isFileOpen(filename)) setReading(now => ({ ...now, file: filename, closed: new Set([...now.closed, filename]) }));
+    else openFile(filename);
   };
+  // Until the files are read the pull request says how many there are. How many the chosen commits change is not known then.
+  const total = !unread ? { files: files.length, ...totals } : commitRange === null ? counts : undefined;
+  const news = newer === null ? '' : newer.commits === 0 ? 'New changes' : plural(newer.commits, 'new commit');
 
   const toolbar = toolbarVisible ? (
     <div className="pull-changes__toolbar">
@@ -433,17 +472,14 @@ export function DiffViewer({
         title={`${treeOpen ? 'Hide' : 'Show'} changed files`}
       >
         <PanelLeft size={14} aria-hidden="true" />
-        <span>{files.length} changed {files.length === 1 ? 'file' : 'files'}</span>
+        <span>{total === undefined ? 'Changed files' : plural(total.files, 'changed file')}</span>
       </button>
       {files.length > 0 && (
         <button
           type="button"
           className="pull-changes__bulk-toggle"
           onClick={() => {
-            setAllFilesOpen(!everyFileOpen);
-            setClosed(everyFileOpen
-              ? new Set(files.map(file => file.filename))
-              : new Set());
+            setReading(now => ({ ...now, all: !everyFileOpen, closed: new Set(everyFileOpen ? files.map(file => file.filename) : []) }));
           }}
           aria-label={`${everyFileOpen ? 'Collapse' : 'Expand'} all file diffs`}
           title={`${everyFileOpen ? 'Collapse' : 'Expand'} all file diffs`}
@@ -455,10 +491,17 @@ export function DiffViewer({
       {onCommitRangeChange && (
         <CommitPicker commits={commits} range={commitRange} onChange={onCommitRangeChange} />
       )}
-      <span className="pull-changes__totals">
-        <span>+{totals.additions}</span>
-        <span>−{totals.deletions}</span>
-      </span>
+      {newer !== null && <span className="pull-changes__newer" role="status">
+        <GitCommitHorizontal size={14} aria-hidden="true" />
+        <span className="pull-changes__newer-what">{news}</span>
+        {/* The press leaves the keyboard where it is, so a comment can be written on. */}
+        <Button variant="outline" size="xs" type="button" aria-label={`Show ${news.toLowerCase()}`} title="Show the newest files. You stay at the same line."
+          onMouseDown={event => event.preventDefault()} onClick={newer.show}>Show<span className="pull-changes__newer-few"> {newer.commits || ''} new</span></Button>
+      </span>}
+      {total !== undefined && <span className="pull-changes__totals">
+        <span>+{total.additions}</span>
+        <span>−{total.deletions}</span>
+      </span>}
       {comments.length > 0 && <div className="pull-changes__comment-step" role="group" aria-label="Step through review comments">
         <button type="button" className="pull-changes__comment-count" aria-pressed={treeOpen && sidePane === 'comments'}
           title={treeOpen && sidePane === 'comments' ? 'Hide the comment list' : 'Show the comment list'} onClick={() => openSidePane('comments')}>
@@ -475,7 +518,7 @@ export function DiffViewer({
   ) : null;
 
   return (
-    <div className="pull-changes">
+    <div className="pull-changes" onPointerDownCapture={onUse} onKeyDownCapture={onUse} onScrollCapture={onUse}>
       {toolbarTarget && toolbar ? createPortal(toolbar, toolbarTarget) : toolbar}
       <div className="pull-changes__panes">
         {treeOpen && <>
@@ -492,7 +535,7 @@ export function DiffViewer({
                 Comments <span>{comments.length - comments.filter(comment => comment.resolved).length} open</span></button>
             </div>}
             {sidePane === 'comments' && comments.length > 0
-              ? <CommentList comments={comments} filter={commentFilter} onFilter={setCommentFilter} current={focus?.key ?? null} onPick={goToComment} />
+              ? <CommentList comments={comments} filter={commentFilter} onFilter={setCommentFilter} current={focus} onPick={goToComment} />
               : <FileTreeItems items={treeItems} selected={selected} onPick={pick} openCounts={openCounts} />}
           </nav>
           <div
@@ -519,15 +562,19 @@ export function DiffViewer({
               </span>
             </footer>
           </article>}
-          {loading && <Loading>Loading selected commits…</Loading>}
+          {loading && <Loading>{commitRange === null ? 'Loading files…' : 'Loading the chosen commits…'}</Loading>}
+          {error !== null && files.length > 0 && <p className="pull-diff-file__content-error" role="alert">{error}</p>}
           {reviewThreads?.unavailable && <p className="pull-diff-file__content-error" role="alert">
             Review comments could not be loaded. Refresh the pull request to try again.
           </p>}
-          {!loading && files.length === 0 && <div className="hp-empty">No changed files reported.</div>}
-          {files.map(file => (
+          {!loading && files.length === 0 && (error !== null && onRetry !== undefined
+            ? <Failure title="Couldn’t load the changed files" why={error} onRetry={onRetry} />
+            : <div className="hp-empty">No changed files reported.</div>)}
+          {[...files, ...ghosts].map(file => (
             <DiffFileCard
-              key={`${file.filename}:${baseSha ?? 'base'}:${headSha ?? 'head'}`}
+              key={`${place}:${file.filename}`}
               file={file}
+              ghost={ghosts.includes(file)}
               baseSha={baseSha}
               headSha={headSha}
               review={review}
@@ -539,31 +586,31 @@ export function DiffViewer({
               fullDiff={commitRange === null}
               viewer={viewer}
               loadFileContent={loadFileContent}
-              open={isFileOpen(file.filename)}
+              open={isFileOpen(file.filename) || ghosts.includes(file)}
               nearView={nearView}
               chosen={selected === file.filename}
               sought={sought}
               onToggle={() => toggle(file.filename)}
-              focusKey={focus?.key ?? null}
+              focusKey={focus}
               posted={posted}
               commentCount={commentCounts.get(file.filename)}
             />
           ))}
           {/* Off the diff there is no line to keep a check on, so a resolved comment shows only when picked. */}
-          {displayedAgentReview && <UnplacedAgentFindings agentReview={displayedAgentReview} focusKey={focus?.key ?? null}
+          {displayedAgentReview && !unread && <UnplacedAgentFindings agentReview={displayedAgentReview} focusKey={focus}
             findings={findings.filter(finding => !files.some(file => file.filename === finding.path) && !findingsShownAsThreads.has(finding.id)
-              && (finding.state !== 'RESOLVED' || focus?.key === findingKey(finding) || finding.id === navigation?.findingId))}
+              && (finding.state !== 'RESOLVED' || focus === findingKey(finding) || finding.id === navigation?.findingId))}
             place="outside" label="Review findings on files outside this diff" />}
-          {reviewThreads && <UnplacedReviewThreads focusKey={focus?.key ?? null}
+          {reviewThreads && !unread && <UnplacedReviewThreads focusKey={focus}
             draw={activity => <DiffReviewThread reviewThreads={reviewThreads} activity={activity} viewer={viewer} review={review}
               agentReview={displayedAgentReview} finding={posted.get(threadRootId(activity) ?? -1)} open={activity.payload.resolved || undefined} />}
             activities={reviewThreads.activities.filter(activity => activity.eventType === 'review_thread'
-              && !files.some(file => file.filename === activity.payload.path) && (!activity.payload.resolved || focus?.key === threadKey(activity)))}
+              && !files.some(file => file.filename === activity.payload.path) && (!activity.payload.resolved || focus === threadKey(activity)))}
             label="Review comments on files outside this diff"
           />}
-          {localReview && <UnplacedLocalReviewThreads localReview={localReview} focusKey={focus?.key ?? null}
+          {localReview && !unread && <UnplacedLocalReviewThreads localReview={localReview} focusKey={focus}
             threads={localReview.threads.filter(thread => thread.learningAnchor == null && !files.some(file => file.filename === thread.path)
-              && (!thread.resolved || focus?.key === localKey(thread)))}
+              && (!thread.resolved || focus === localKey(thread)))}
             baseSha={baseSha} headSha={headSha} />}
           {review !== undefined && <PendingReviewCards items={pendingOutsideFiles} repository={review.repo} viewer={viewer}
             diff={{ files, headSha: headSha ?? null }} onChange={review.onPendingCommentsChange} />}
@@ -571,6 +618,103 @@ export function DiffViewer({
       </div>
     </div>
   );
+}
+
+type ThreadPlace = Pick<ReviewThreads['activities'][number]['payload'], 'line' | 'startLine' | 'outdated'>;
+/** Where threads were in the files of these commits, which a panel that is closed and opened again still shows. */
+const threadPlaces = new WeakMap<readonly DiffCommitDto[], ReadonlyMap<number | null, ThreadPlace>>();
+
+/** The host counts a thread's lines in its newest files. While older ones are on the page, each thread stays where it was in them. */
+function placedThreads(threads: ReviewThreads | undefined, commits: readonly DiffCommitDto[], behind: boolean): ReviewThreads | undefined {
+  if (threads === undefined) return undefined;
+  const isThread = (activity: ReviewThreads['activities'][number]) => activity.eventType === 'review_thread';
+  if (!behind) {
+    threadPlaces.set(commits, new Map(threads.activities.filter(isThread).map(({ remoteId, payload: { line, startLine, outdated } }) => [remoteId, { line, startLine, outdated }])));
+    return threads;
+  }
+  const places = threadPlaces.get(commits);
+  return { ...threads, activities: threads.activities.map(activity => !isThread(activity) ? activity : { ...activity, payload: { ...activity.payload,
+    // One written since then counts in the files it was written on, which are these.
+    ...places?.get(activity.remoteId) ?? { line: activity.payload.originalLine, startLine: activity.payload.originalStartLine, outdated: false } } }) };
+}
+
+/** Files that the pull request no longer changes, which stay on the page while a comment is being written on them. `files` are all that it changes. */
+function useGhostFiles(files: DiffFileDto[] | null): DiffFileDto[] {
+  const drafts = useContext(ReviewDraftStorage);
+  // One that shows stays while its box does, also when its words are erased for others.
+  const shown = useRef<readonly string[]>([]);
+  const written = () => drafts === null || files === null ? '' : writtenFiles(drafts).filter(([path, body]) => !files.some(file => file.filename === path)
+    && (body.trim() !== '' || shown.current.includes(path))).map(([path]) => path).join('\n');
+  const paths = useSyncExternalStore(drafts?.listen ?? HEAR_NOTHING, written, written);
+  shown.current = paths === '' ? [] : paths.split('\n');
+  return useMemo(() => paths === '' ? [] : paths.split('\n').map(filename => ({ filename, status: 'no longer changed', additions: 0, deletions: 0, patch: null })), [paths]);
+}
+const HEAR_NOTHING = () => () => {};
+
+/** A file's own header stays at the top of the view, over the lines behind it. */
+const HEADER_ROOM = 40;
+
+const inView = (element: Element, view: DOMRect) => {
+  const { top, bottom, height } = element.getBoundingClientRect();
+  return height > 0 && bottom > view.top + HEADER_ROOM && top < view.bottom;
+};
+
+const fieldsOf = (card: Element) => [...card.querySelectorAll('textarea')].filter(field => field.checkVisibility());
+
+/** What is in view, first what the reader is at: the words they are writing, words they left, then the lines from the top. */
+function readerAt(host: HTMLElement): HTMLElement[] {
+  const box = host.getBoundingClientRect(), cards = [...host.querySelectorAll<HTMLElement>('[data-comment-key]')];
+  const written = (isIt: (field: HTMLTextAreaElement) => boolean) => cards.filter(card => fieldsOf(card).some(isIt));
+  return [...written(field => field === document.activeElement), ...written(field => field.value.trim() !== ''), ...host.querySelectorAll<HTMLElement>('[data-diff-row]'),
+    ...cards, ...host.querySelectorAll<HTMLElement>('[data-file-card]')].filter(element => inView(element, box));
+}
+const fileInView = (host: HTMLElement | null) => host === null ? undefined
+  : readerAt(host).map(element => element.closest<HTMLElement>('[data-file-card]')).find(card => card !== null)?.dataset.fileCard;
+
+/** Where a line or a card is: one that is being written in, where its words are, whatever stands around them. */
+const topOf = (element: HTMLElement) => (element.dataset.commentKey === undefined ? element : fieldsOf(element)[0] ?? element).getBoundingClientRect().top;
+
+/**
+ * Newer files take the place of the ones on the page in one step. What the reader is writing stays at the same height, else the first line in
+ * view that is still there does, and the keyboard stays in the words. So it does while they still `wait`, as a narrow bar grows a line to say so.
+ */
+function useSwappedInPlace(scroller: RefObject<HTMLElement | null>, files: DiffFileDto[], view: string | undefined, wait: boolean): void {
+  const page = useRef({ files, view, wait });
+  const before = useRef<{ tops: [HTMLElement, number][]; typing: { card: string; field: string | null; from: number; to: number } | null } | null>(null);
+  if (page.current.files !== files || page.current.wait !== wait) {
+    const { files: last, view: of } = page.current;
+    page.current = { files, view, wait };
+    const host = scroller.current;
+    // Measured while the old files are still drawn, which a function component can do only here.
+    if (host !== null && view !== undefined && of === view && last.length > 0 && files.length > 0) {
+      const active = document.activeElement;
+      const field = active instanceof HTMLTextAreaElement && host.contains(active) ? active : null;
+      const holder = field?.closest<HTMLElement>('[data-comment-key]') ?? null;
+      before.current = {
+        tops: readerAt(host).map(element => [element, topOf(element)]),
+        typing: field === null || holder === null ? null : { card: holder.dataset.commentKey ?? '', field: field.ariaLabel, from: field.selectionStart, to: field.selectionEnd },
+      };
+    }
+  }
+  useLayoutEffect(() => {
+    const host = scroller.current, was = before.current;
+    before.current = null;
+    if (host === null || was === null) return;
+    const card = (key: string) => host.querySelector<HTMLElement>(`[data-comment-key="${CSS.escape(key)}"]`);
+    for (const [element, top] of was.tops) {
+      const now = element.isConnected ? element : element.dataset.commentKey === undefined ? null : card(element.dataset.commentKey);
+      if (now === null) continue;
+      host.scrollTop += topOf(now) - top;
+      break;
+    }
+    // A card drawn in another place is another element, which the keyboard does not follow by itself.
+    if (was.typing === null || document.activeElement instanceof HTMLTextAreaElement) return;
+    const { card: key, field: name, from, to } = was.typing;
+    const fields = fieldsOf(card(key) ?? host);
+    const field = fields.find(each => each.ariaLabel === name) ?? fields[0];
+    field?.focus({ preventScroll: true });
+    field?.setSelectionRange(from, to);
+  }, [files, scroller, wait]);
 }
 
 function FileTreeItems({ items, selected, onPick, openCounts, depth = 0 }: {
@@ -873,6 +1017,8 @@ function revealedGap(hidden: number, expansions: number, edge: 'leading' | 'betw
 
 export type ReviewLineComposerProps = {
   heading: string;
+  /** Names the box among those whose words are kept, so that what was pasted into it is kept with them. */
+  place: string;
   viewer?: PullRequestViewer | null;
   review?: { repo: string; workspaceId?: string };
   canReview: boolean;
@@ -890,14 +1036,21 @@ export type ReviewLineComposerProps = {
   posting: boolean;
   /** Gets the words for the agent, which are not those for people where some of them were pasted. */
   askAgent?: { sending: boolean; disabledReason?: string | null; onSend: (words: string) => void };
+  /** Whether it takes the keyboard as it opens; words that come back from where they were kept do not. */
+  autoFocus?: boolean;
   onCancel: () => void;
   onAddPending: () => void | Promise<void>;
   onPostNow: () => void;
 };
 
+/** What was pasted into a line's box, for the words as it last had them. */
+type Pasted = { body: string; parts: readonly string[] };
+export const NOTHING_PASTED: Pasted = { body: '', parts: [] };
+
 /** The line review-comment card; its state is owned by the caller so a host can keep a half-written comment. */
 export function ReviewLineComposer({
   heading,
+  place,
   viewer,
   review,
   canReview,
@@ -913,22 +1066,36 @@ export function ReviewLineComposer({
   submitting: parentSubmitting,
   posting,
   askAgent,
+  autoFocus = true,
   onCancel,
   onAddPending,
   onPostNow,
 }: ReviewLineComposerProps) {
   const staging = useAsyncAction();
+  // Moved to other lines, the words are written on from their end. A view that shows again has not taken the keyboard.
+  useLayoutEffect(() => {
+    const field = bodyRef.current;
+    if (field?.value && document.activeElement === field) field.setSelectionRange(field.value.length, field.value.length);
+  }, [bodyRef]);
   const submitting = parentSubmitting || staging.busy;
   const error = parentError ?? staging.error;
-  // Nobody knows any more what of a comment that was kept is pasted.
-  const pastes = useRef<string[]>(body.trim() === '' ? [] : [body]);
-  const ask = () => askAgent?.onSend(canReview ? quotePastes(body, pastes.current) : body);
+  const [pasted, setPasted] = useReviewDraft(`${place}:pasted`, NOTHING_PASTED);
+  // Of words that did not come through this box nobody knows what is pasted.
+  const partsOf = (had: Pasted) => had.body === body ? had.parts : body.trim() === '' ? [] : [body];
+  const parts = partsOf(pasted);
+  /** Whether words of others ever stood here. ⌘Z can bring them back, also into a box that was emptied. */
+  const mixed = useRef(false);
+  mixed.current ||= parts.length > 0;
+  const ask = () => askAgent?.onSend(quotePastes(body, parts));
   if (askAgent?.sending) return <p className="pr-local-review__note" role="status">Sending…</p>;
 
   return (
     <MarkdownEditor
       value={body}
-      onChange={onBodyChange}
+      onChange={next => {
+        setPasted(had => ({ body: next, parts: next.trim() === '' ? [] : partsOf(had) }));
+        onBodyChange(next);
+      }}
       ariaLabel={heading}
       placeholder={canReview ? 'Leave a review comment…' : 'Ask about this implementation…'}
       repository={review?.repo}
@@ -939,11 +1106,11 @@ export function ReviewLineComposer({
       textareaRef={bodyRef}
       header={<CommentHeading viewer={viewer}>{heading}</CommentHeading>}
       isPrivate={askAgent !== undefined && !canReview}
-      onPasted={askAgent === undefined ? undefined : text => { pastes.current.push(text); }}
+      onPasted={(text, back) => { if (!back || mixed.current) setPasted(had => ({ body, parts: [...partsOf(had), text] })); }}
       statusMessage={[askAgent?.disabledReason, canReview ? reviewDisabledReason : null].filter(Boolean).join(' ')}
       error={error}
       busy={submitting}
-      autoFocus
+      autoFocus={autoFocus}
       onSubmit={() => {
         if (!body.trim()) return;
         if (canReview) {
@@ -981,6 +1148,7 @@ function CommentCells({ children }: { children: ReactNode }) {
 
 function DiffFileCard({
   file: listed,
+  ghost,
   baseSha,
   headSha,
   review,
@@ -1002,6 +1170,8 @@ function DiffFileCard({
   commentCount,
 }: {
   file: DiffFileDto;
+  /** The pull request no longer changes this file, which shows only for the words still being written on it. */
+  ghost: boolean;
   baseSha?: string;
   headSha?: string;
   review?: ReviewOptions;
@@ -1042,16 +1212,29 @@ function DiffFileCard({
   const [contentLoading, setContentLoading] = useState(false);
   const [contentError, setContentError] = useState<string | null>(null);
   const [expansions, setExpansions] = useState<ReadonlyMap<string, number>>(new Map());
-  const [range, dispatchRange] = useReducer(rangeSelectionReducer, NO_RANGE_SELECTION);
-  const selection = range.selection;
-  const selectingRange = range.anchor !== null;
+  // Newer files bring other lines around the change, so what was unfolded there is read again when asked for.
+  const drawnFrom = listed.patch ?? `${baseSha}:${headSha}`;
+  const [unfoldedIn, setUnfoldedIn] = useState(drawnFrom);
+  const latestDrawnFrom = useRef(drawnFrom);
+  latestDrawnFrom.current = drawnFrom;
+  if (unfoldedIn !== drawnFrom) {
+    setUnfoldedIn(drawnFrom);
+    setExpansions(new Map());
+    setContent(null);
+    setContentLoading(false);
+    setContentError(null);
+  }
+  const words = useLineWords(file.filename, file.patch, headSha ?? null);
+  const { selection, selecting: selectingRange, adrift, dispatch: dispatchRange, body: reviewBody } = words;
+  /** The lines the comment is about: some of these files', or of the older one it was written on. */
+  const about = selection ?? adrift?.selection ?? null;
   const card = useRef<HTMLElement>(null);
   const hasCards = commentCount !== undefined || review?.reviewDraft?.items.some(item => item.path === file.filename) === true
     || review?.pendingComments.some(comment => comment.path === file.filename) === true;
   // Off the page, a file would lose what the user typed in a card or a comment box, and the text they selected.
   const place = useNearView(card, open && file.patch ? nearView : null, () => {
     const text = document.getSelection();
-    return selection !== null || hasCards || (text !== null && !text.isCollapsed && card.current !== null && text.containsNode(card.current, true));
+    return about !== null || hasCards || (text !== null && !text.isCollapsed && card.current !== null && text.containsNode(card.current, true));
   });
   // Cards and opened folds hold more text than the patch.
   const found = useMemo(() => sought !== '' && nearView !== null && (hasCards || content !== null || plainText(file.patch ?? '').includes(plainText(sought))),
@@ -1060,6 +1243,7 @@ function DiffFileCard({
   const away = open && !drawn;
   const room = useMemo(() => away ? roomFor(file.patch ?? '') : undefined, [file.patch, away]);
   const hunks = useMemo(() => drawn ? parseUnifiedDiff(file.patch) : [], [file.patch, drawn]);
+  const lineKeys = useLineKeys(useMemo(() => hunks.flatMap(hunk => hunk.rows), [hunks]));
   // The press can collapse the composer above it, moving rows under a still pointer; only real movement drags.
   const pressPoint = useRef<{ x: number; y: number } | null>(null);
   const dragOverRow = (oldLine: number | null, newLine: number | null) => (event: ReactMouseEvent) => {
@@ -1069,7 +1253,6 @@ function DiffFileCard({
     pressPoint.current = null;
     dispatchRange({ type: 'drag', oldLine, newLine });
   };
-  const [reviewBody, setReviewBody] = useState('');
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -1194,6 +1377,8 @@ function DiffFileCard({
   const current = (key: string) => key === focusKey ? ' is-current-comment' : '';
   const isPrivateFinding = (finding: ReviewFindingDto) => reviewResult !== undefined && draftItemFor(reviewResult.draft, finding.id)?.published !== true;
 
+  const unsent = useRef(false);
+  unsent.current = reviewBody.trim() !== '';
   useEffect(() => {
     if (!selectingRange) return;
     const finishSelection = () => dispatchRange({ type: 'finish' });
@@ -1201,7 +1386,8 @@ function DiffFileCard({
       if (event.key !== 'Escape') return;
       // Captured and handled first, so the screen's own Escape does not also exit zoom or close the pull request.
       event.preventDefault();
-      dispatchRange({ type: 'clear' });
+      // Words already written stay where they are.
+      dispatchRange({ type: unsent.current ? 'finish' : 'clear' });
     };
     window.addEventListener('mouseup', finishSelection);
     window.addEventListener('blur', finishSelection);
@@ -1211,24 +1397,27 @@ function DiffFileCard({
       window.removeEventListener('blur', finishSelection);
       window.removeEventListener('keydown', cancelSelection, true);
     };
-  }, [selectingRange]);
+  }, [dispatchRange, selectingRange]);
 
   const loadContent = async () => {
     if (content !== null) return content;
     if (loadFileContent === undefined) return null;
     setContentLoading(true);
     setContentError(null);
+    // Newer files may have come by the time it answers, and it is the text of these.
+    const current = () => latestDrawnFrom.current === drawnFrom;
     try {
       const value = await loadFileContent(file.filename, fullDiff ? undefined : baseSha, fullDiff ? undefined : headSha);
+      if (!current()) return null;
       setContent(value);
       return value;
     }
     catch (error) {
-      setContentError(errorMessage(error));
+      if (current()) setContentError(errorMessage(error));
       return null;
     }
     finally {
-      setContentLoading(false);
+      if (current()) setContentLoading(false);
     }
   };
 
@@ -1257,16 +1446,16 @@ function DiffFileCard({
     dispatchRange({ type: 'start', side, line, extend: press.shiftKey && multiLine, oldLine, newLine });
   };
 
-  const comment = (words = reviewBody) => selection === null ? null : inlineReviewComment(file.filename, words, selection, headSha ?? null);
+  const comment = (text = reviewBody) => about === null ? null : inlineReviewComment(file.filename, text, about, adrift === null ? headSha ?? null : adrift.headSha);
+  const writtenOn = adrift === null ? file.patch : adrift.patch;
   // Revealed unchanged lines can still go to the agent, but the host would refuse them as review comments.
-  const reviewBlocker = selection === null ? null : lineCommentBlocker(hunks, selection.side, selection.start, selection.end);
+  const reviewBlocker = about === null ? null : lineCommentBlocker(adrift === null ? hunks : parseUnifiedDiff(writtenOn), about.side, about.start, about.end);
 
   // Suggestions change the head file, so deleted (LEFT) lines cannot be suggested.
   const suggestionLines = selection?.side === 'RIGHT' ? sideLines('RIGHT', selection.start, selection.end) : null;
 
   const closeComposer = () => {
-    setReviewBody('');
-    dispatchRange({ type: 'clear' });
+    words.close();
     setPreview(false);
     commentKey.current = null;
   };
@@ -1274,7 +1463,7 @@ function DiffFileCard({
   const addPending = async () => {
     const value = comment();
     if (value === null || !review?.canReview || reviewBlocker !== null || submissionInFlight.current) return;
-    const codeLines = value.commitId === null ? [] : captureReviewCodeLines(file.patch, value);
+    const codeLines = value.commitId === null ? [] : captureReviewCodeLines(writtenOn, value);
     await review.onPendingCommentsChange({ kind: 'add', comment: codeLines.length > 0 ? { ...value, codeLines } : value });
     closeComposer();
   };
@@ -1300,11 +1489,12 @@ function DiffFileCard({
     }
   };
 
-  const askAgent = async (words: string) => {
-    const value = comment(words);
+  const askAgent = async (text: string) => {
+    const value = comment(text);
     if (value === null || onAskAgent === undefined || onAskAgentDisabled || submissionInFlight.current) return;
     submissionInFlight.current = true;
-    const lines = sideLines(value.side, value.startLine ?? value.line, value.line);
+    const lines = adrift === null ? sideLines(value.side, value.startLine ?? value.line, value.line)
+      : commentedCodeLines(writtenOn, value.side, value.startLine, value.line).map(line => line.text);
     const gutter = bodyRef.current?.closest('.pull-diff-file')?.querySelector<HTMLButtonElement>(
       `[aria-label="Select ${value.side === 'LEFT' ? 'old' : 'new'} line ${value.line}"]`);
     setSendingToAgent(true);
@@ -1323,8 +1513,36 @@ function DiffFileCard({
     }
   };
 
+  const wordsKey = `words:${file.filename}`;
+  const composer = about === null ? null : <ReviewLineComposer
+    heading={rangeHeading(about)}
+    place={wordsKey}
+    viewer={viewer}
+    review={review}
+    canReview={canReview}
+    reviewDisabledReason={reviewBlocker}
+    body={reviewBody}
+    onBodyChange={words.write}
+    preview={preview}
+    onPreviewChange={setPreview}
+    error={reviewError}
+    onError={setReviewError}
+    bodyRef={bodyRef}
+    suggestion={selection?.side === 'RIGHT' ? { startLine: selection.start, lines: suggestionLines } : undefined}
+    submitting={submitting}
+    posting={posting}
+    askAgent={onAskAgent === undefined ? undefined : {
+      sending: sendingToAgent,
+      disabledReason: onAskAgentDisabled,
+      onSend: text => { void askAgent(text); },
+    }}
+    autoFocus={words.opened && adrift === null}
+    onCancel={closeComposer}
+    onAddPending={addPending}
+    onPostNow={() => { void postNow(); }} />;
+
   // The rows from the first chosen line to the last are chosen, also those of the other side between them.
-  let choosing = false;
+  let choosing = false, composerPlaced = false;
   const codeRow = (displayRow: DisplayRow) => {
     const oldLine = displayRow.oldLine;
     const newLine = displayRow.newLine;
@@ -1332,7 +1550,7 @@ function DiffFileCard({
     const chosenLine = selection === null ? null : selection.side === 'LEFT' ? oldLine : newLine;
     const composerAfter = chosenLine !== null && chosenLine === selection?.end;
     const rowSelected = choosing ||= chosenLine !== null && chosenLine === selection?.start;
-    if (composerAfter) choosing = false;
+    if (composerAfter) { choosing = false; composerPlaced = true; }
     const rowComments = commentsAt(oldLine, newLine);
     rowComments.forEach(comment => placedPending.add(comment.draftItemId));
     const rowSide: ReviewSide | null = newLine !== null ? 'RIGHT' : oldLine !== null ? 'LEFT' : null;
@@ -1437,31 +1655,8 @@ function DiffFileCard({
           />
         ))}
         {composerAfter && !selectingRange && (
-          <tr ref={picked} className={`is-review-composer is-${displayRow.kind}`}><CommentCells>
-            <ReviewLineComposer
-              heading={rangeHeading(selection)}
-              viewer={viewer}
-              review={review}
-              canReview={canReview}
-              reviewDisabledReason={reviewBlocker}
-              body={reviewBody}
-              onBodyChange={setReviewBody}
-              preview={preview}
-              onPreviewChange={setPreview}
-              error={reviewError}
-              onError={setReviewError}
-              bodyRef={bodyRef}
-              suggestion={selection.side === 'RIGHT' ? { startLine: selection.start, lines: suggestionLines } : undefined}
-              submitting={submitting}
-              posting={posting}
-              askAgent={onAskAgent === undefined ? undefined : {
-                sending: sendingToAgent,
-                disabledReason: onAskAgentDisabled,
-                onSend: words => { void askAgent(words); },
-              }}
-              onCancel={closeComposer}
-              onAddPending={addPending}
-              onPostNow={() => { void postNow(); }} />
+          <tr ref={picked} className={`is-review-composer is-${displayRow.kind}`} data-comment-key={wordsKey}><CommentCells>
+            {composer}
           </CommentCells></tr>
         )}
       </Fragment>
@@ -1482,6 +1677,7 @@ function DiffFileCard({
 
   let previousOld = 1;
   let previousNew = 1;
+  let drawnLines = 0;
   // A fully opened gap joins a hunk to the rows above it, so the run a scope line may repeat starts at the last gap still folded.
   let visibleFrom = 1;
   const lastHunk = hunks[hunks.length - 1];
@@ -1521,7 +1717,7 @@ function DiffFileCard({
           {blocks.map((kind, index) => <i className={`is-${kind}`} key={index} />)}
         </span>
       </div>
-      {drawn && file.patch === null && (
+      {drawn && file.patch === null && !ghost && (
         <div className="pull-diff-file__empty" role={contentError ? 'alert' : undefined}>
           {!leftOut ? 'Binary file or diff unavailable.' : <>
             {contentError ?? 'GitHub left this diff out because of its size.'}{' '}
@@ -1543,7 +1739,7 @@ function DiffFileCard({
               <col />
             </colgroup>
             <tbody>
-            {hunks.map((hunk, hunkIndex) => {
+            {hunks.flatMap((hunk, hunkIndex) => {
               const oldStart = previousOld;
               const newStart = previousNew;
               const hiddenLines = Math.max(0, Math.min(hunk.oldStart - oldStart, hunk.newStart - newStart));
@@ -1553,28 +1749,27 @@ function DiffFileCard({
               const gap = revealedGap(hiddenLines, expansions.get(gapKey) ?? 0, hunkIndex === 0 ? 'leading' : 'between');
               const remaining = hiddenLines - gap.top - gap.bottom;
               if (remaining > 0) visibleFrom = hunk.newStart - gap.bottom;
-              return (
-                <Fragment key={`${hunk.header}:${hunkIndex}`}>
-                  {contextRows(gapKey, oldStart, newStart, 0, gap.top)}
-                  {remaining > 0 && (
-                    <tr className="is-gap"><td colSpan={3}>
-                      {loadFileContent === undefined
-                        ? `↕ ${remaining} unmodified lines`
-                        : <button type="button" disabled={contentLoading}
-                            onClick={() => { void expand(gapKey); }}>↕ {remaining} unmodified lines</button>}
-                    </td></tr>
-                  )}
-                  {contextRows(gapKey, oldStart, newStart, hiddenLines - gap.bottom, hiddenLines)}
-                  {hunkScope(hunks, hunkIndex, newLines, visibleFrom).map(scope => (
-                    <tr className="is-scope" key={`scope:${scope.newLine ?? 'name'}`}>
-                      <td className="is-line">{scope.oldLine}</td>
-                      <td className="is-line">{scope.newLine}</td>
-                      <td className="is-source"><span /><SourceCode text={scope.text} language={language} /></td>
-                    </tr>
-                  ))}
-                  {hunk.rows.map((row, rowIndex) => codeRow({ ...row, key: `${hunkIndex}:${rowIndex}` }))}
-                </Fragment>
-              );
+              // One flat list, so a line keeps its row also when newer files put it in another part of the diff.
+              return [
+                ...contextRows(gapKey, oldStart, newStart, 0, gap.top),
+                remaining > 0 && (
+                  <tr className="is-gap" key={gapKey}><td colSpan={3}>
+                    {loadFileContent === undefined
+                      ? `↕ ${remaining} unmodified lines`
+                      : <button type="button" disabled={contentLoading}
+                          onClick={() => { void expand(gapKey); }}>↕ {remaining} unmodified lines</button>}
+                  </td></tr>
+                ),
+                ...contextRows(gapKey, oldStart, newStart, hiddenLines - gap.bottom, hiddenLines),
+                ...hunkScope(hunks, hunkIndex, newLines, visibleFrom).map(scope => (
+                  <tr className="is-scope" key={`scope:${hunkIndex}:${scope.newLine ?? 'name'}`}>
+                    <td className="is-line">{scope.oldLine}</td>
+                    <td className="is-line">{scope.newLine}</td>
+                    <td className="is-source"><span /><SourceCode text={scope.text} language={language} /></td>
+                  </tr>
+                )),
+                ...hunk.rows.map(row => codeRow({ ...row, key: `line:${lineKeys[drawnLines++]}` })),
+              ];
             })}
             {contextRows('trailing', trailingOld, trailingNew, 0, trailingShown)}
             {loadFileContent !== undefined && (trailingCount === null || trailingShown < trailingCount) && (
@@ -1589,6 +1784,17 @@ function DiffFileCard({
           </table>
         </div>
       )}
+      {drawn && about !== null && !selectingRange && !composerPlaced && <section className="pull-diff-threads" aria-label="Your comment on lines not shown above">
+        {adrift !== null && <p>{ghost ? 'The new commits leave this file as it was before.'
+          : `${about.start === about.end ? 'This line' : 'These lines'} ${fullDiff ? 'changed' : 'didn’t change in the chosen commits'}. Press + on another line to move your comment there.`}</p>}
+        <div data-comment-key={wordsKey}>
+          <ReviewThreadCard className="pull-diff-adrift" resolved={false} defaultOpen controls={null}
+            title={<ReviewThreadCodeTitle path={file.filename} line={about.end} startLine={about.start} />}
+            code={<CodeExcerpt path={file.filename} lines={commentedCodeLines(writtenOn, about.side, about.start, about.end)} />}>
+            {composer}
+          </ReviewThreadCard>
+        </div>
+      </section>}
       {drawn && reviewThreads && <UnplacedReviewThreads focusKey={focusKey}
         draw={activity => <DiffReviewThread reviewThreads={reviewThreads} activity={activity} viewer={viewer} review={review}
           agentReview={agentReview} finding={findingOf(activity)} open={activity.payload.resolved || undefined} />}

@@ -15,7 +15,7 @@
 import { Loading } from '@shifting/ui/slate';
 import React, { type ComponentProps } from 'react';
 import type { LocalReviewThreads } from '../pulls/local-review/types';
-import PullChanges, { DiffViewer, pullReviewThreads, type AgentReviewProjection, type CommitRange, type DiffAgentComment } from '../pulls/PullChanges';
+import PullChanges, { pullReviewThreads, type AgentReviewProjection, type CommitRange, type DiffAgentComment } from '../pulls/PullChanges';
 import type { PendingReviewCommentChange } from '../pulls/ReviewDrafts';
 import type { ReviewDraftDto } from '../pulls/agent-review/contracts';
 import PullOverview from '../pulls/PullOverview';
@@ -24,9 +24,8 @@ import { usePrivateThreads, type PrivateThreadSource } from '../pulls/PrivateThr
 import { useReviewCommentHistory } from '../pulls/useReviewCommentHistory';
 import { canSubmitReview } from '../pulls/model';
 import type { PullRequestDetailSource } from '../pulls/usePullRequestDetail';
+import type { PullRequestChangesSource } from '../pulls/usePullRequestChanges';
 import type {
-  DiffCommitDto,
-  DiffFileDto,
   InlineReviewCommentDto,
   PullRequestDetailDto,
   PullRequestDto,
@@ -69,20 +68,21 @@ export const NO_PULL_REQUEST_DETAIL: TaskPullRequestDetail = {
   replace: () => {},
 };
 
-export interface TaskPullRequestChanges {
-  files: DiffFileDto[];
-  commits: DiffCommitDto[];
-  selectCommit: (sha: string) => void;
-  loading: boolean;
-  error: string | null;
-}
+export type TaskPullRequestChanges = Omit<PullRequestChangesSource, 'commitRange' | 'changeCommitRange'>;
 
 export const NO_PULL_REQUEST_CHANGES: TaskPullRequestChanges = {
   files: [],
   commits: [],
-  selectCommit: () => {},
+  view: '',
+  behind: false,
+  newer: null,
   loading: false,
   error: null,
+  selectCommit: () => {},
+  onUse: () => {},
+  refresh: async () => null,
+  retry: () => {},
+  retryFailedRead: () => {},
 };
 
 /**
@@ -138,10 +138,9 @@ export function TaskPullRequestView({
 /**
  * The pull request's diff in the panel — the same diff the full-width page renders.
  *
- * This mounts `PullChanges` rather than the bare `DiffViewer` underneath it, so reviewing a task's
- * own pull request beside its conversation offers what reviewing anyone else's does: the commit
- * range picker, the inline comment gutter, and the review threads already on the diff. Without the
- * detail there is nothing to hang threads on, so it falls back to the plain viewer.
+ * Reviewing a task's own pull request beside its conversation offers what reviewing anyone else's
+ * does: the commit range picker, the inline comment gutter, and the review threads already on the
+ * diff. Until its detail is read there are no threads to hang there, and nothing can be posted.
  */
 export function TaskChangesView({
   pr, detail, changes, workspaceId, commitRange, reviewDraft, pendingComments, agentReview, toolbarTarget,
@@ -171,30 +170,20 @@ export function TaskChangesView({
   const pullRequestReview = localReview === undefined ? undefined : { ...localReview,
     threads: localReview.threads.filter(thread => thread.repo.toLowerCase() === pr.repo.toLowerCase() && thread.number === pr.number),
   };
-  const loadFileContent = (path: string, baseSha?: string, headSha?: string) =>
-    window.bridge.refreshPrDiffFileContent(pr.repo, pr.number, path, baseSha, headSha, workspaceId);
-  const diff = { toolbarTarget,
-    files: changes.files, commits: changes.commits, loading: changes.loading, commitRange, onCommitRangeChange,
-    localReview: pullRequestReview, agentReview, onAskAgent, onAskAgentDisabled };
   return (
-    <>
-      {changes.error !== null && <div className="agt-note" role="alert">{changes.error}</div>}
-      {detail === null ? (
-        <DiffViewer {...diff} loadFileContent={loadFileContent}
-          review={{ repo: pr.repo, number: pr.number, workspaceId, canReview: false, reviewDraft, pendingComments, onPendingCommentsChange, onDetailChange }} />
-      ) : (
-        <PullChanges
-          {...diff}
-          repo={detail.repo} number={detail.number} workspaceId={workspaceId}
-          canReview={canSubmitReview(pr, detail)}
-          reviewThreads={pullReviewThreads(pr, detail, workspaceId, onRefresh, onDetailUpdate)}
-          reviewDraft={reviewDraft}
-          pendingComments={pendingComments}
-          onPendingCommentsChange={onPendingCommentsChange}
-          onDetailChange={onDetailChange}
-        />
-      )}
-    </>
+    <PullChanges
+      toolbarTarget={toolbarTarget}
+      changes={{ ...changes, commitRange, changeCommitRange: onCommitRangeChange }}
+      counts={detail === null ? undefined : { files: detail.changedFiles, additions: detail.additions, deletions: detail.deletions }}
+      localReview={pullRequestReview} agentReview={agentReview} onAskAgent={onAskAgent} onAskAgentDisabled={onAskAgentDisabled}
+      id={pr.id} repo={pr.repo} number={pr.number} workspaceId={workspaceId}
+      canReview={detail !== null && canSubmitReview(pr, detail)}
+      reviewThreads={detail === null ? undefined : pullReviewThreads(pr, detail, workspaceId, onRefresh, onDetailUpdate)}
+      reviewDraft={reviewDraft}
+      pendingComments={pendingComments}
+      onPendingCommentsChange={onPendingCommentsChange}
+      onDetailChange={onDetailChange}
+    />
   );
 }
 

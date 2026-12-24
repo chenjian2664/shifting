@@ -29,7 +29,7 @@ import fixture from './fixtures/agent-events-v2.json';
 import { parseAgentEventSequence, type AgentEventEnvelope } from './events';
 import { initialAgentTaskState, type AgentTaskState } from './model';
 import { taskMenu } from './AgentTaskBody';
-import { samePullRequest, taskPullRequest, type TaskPullRequestChanges } from './TaskPullRequestPanel';
+import { NO_PULL_REQUEST_CHANGES, samePullRequest, taskPullRequest } from './TaskPullRequestPanel';
 import { displayModelName } from '../settings/model';
 import { projectTranscript, turnKey } from './transcript';
 import { pr, prDetail } from '../pulls/fixtures/pullRequest';
@@ -726,8 +726,8 @@ describe('agent task side panel', () => {
 
   it.each(['files', 'changes'] as const)('shows the published review diff for a linked task on %s', panelTab => {
     const pr = pullRequest(482, 'Fix preview output limit');
-    const changes: TaskPullRequestChanges = {
-      selectCommit: () => {},
+    const changes = {
+      ...NO_PULL_REQUEST_CHANGES,
       files: [{
         filename: 'src/Example.java',
         status: 'modified',
@@ -735,9 +735,6 @@ describe('agent task side panel', () => {
         deletions: 0,
         patch: '@@ -1,1 +1,2 @@\n line one\n+line two',
       }],
-      commits: [],
-      loading: false,
-      error: null,
     };
     const withoutDetail = renderBody(state, {
       panelOpen: true, panelTab, pullRequests: [pr],
@@ -773,12 +770,12 @@ describe('agent task side panel', () => {
       panelOpen: true, panelTab: 'files',
       pullRequests: [pullRequest(482, 'Fix preview output limit')],
       pullRequestChanges: {
-        files: [], selectCommit: () => {}, loading: false, error: 'Comparison failed',
+        ...NO_PULL_REQUEST_CHANGES, error: 'Comparison failed',
         commits: [{ sha: 'abcdef1', parentSha: 'abcdef0', message: 'Fix output', author: 'alice', authoredAt: null }],
       },
       pullRequestCommitRange: { start: 0, end: 0 },
     });
-    expect(markup).toContain('role="alert">Comparison failed');
+    expect(markup).toMatch(/role="alert">.*Couldn’t load the changed files.*Comparison failed.*Try again/);
     expect(markup).toContain('All commits');
     expect(markup).toContain('aria-label="Deselect abcdef1: Fix output"');
   });
@@ -788,10 +785,10 @@ describe('agent task side panel', () => {
       onAskAgent: async () => {},
       panelOpen: true, panelTab: 'files',
       pullRequests: [pullRequest(482, 'Fix preview output limit')],
-      pullRequestChanges: { files: [{
+      pullRequestChanges: { ...NO_PULL_REQUEST_CHANGES, files: [{
         filename: 'src/Example.java', status: 'modified', additions: 1, deletions: 0,
         patch: '@@ -1,1 +1,2 @@\n line one\n+line two',
-      }], selectCommit: () => {}, commits: [], loading: false, error: null },
+      }] },
     });
     expect(markup).toContain('src/Example.java');
     expect(markup).not.toContain('aria-label="Add a comment on new line 2"');

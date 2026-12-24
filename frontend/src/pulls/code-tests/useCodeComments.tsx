@@ -21,6 +21,7 @@ import type { AgentReviewDto, ReviewFindingDto } from '../agent-review/contracts
 import ReviewFindingCard, { type FindingActions } from '../agent-review/ReviewFindingCard';
 import { useFindingActions } from '../agent-review/useFindingActions';
 import {
+  NOTHING_PASTED,
   PendingReviewCard,
   PLACEHOLDER_REVIEW,
   ReviewLineComposer,
@@ -118,6 +119,8 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
   const [sending, setSending] = useState(false);
   // Made on the first Comment now and kept as long as the box's text, so a retry is never a second comment.
   const [commentKey, setCommentKey] = useReviewDraft<string | null>('codeComment:key', null);
+  // The box keeps what was pasted into it beside its words, and it goes with them.
+  const [, setPasted] = useReviewDraft('codeComment:pasted', NOTHING_PASTED);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   // One action state for every finding card, as on Changes, so two cards cannot race the same review draft version.
   const defaultFindingActions = useFindingActions({
@@ -138,12 +141,19 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
   const active = rangePath === path ? range.selection : null;
   const selecting = range.anchor !== null;
 
-  const close = () => {
+  /** Puts the box away. Once its words were `sent`, what was written since stays, at its lines. */
+  const close = (sent?: string) => {
+    let later = false;
+    setBody(current => {
+      later = sent !== undefined && current !== sent;
+      return later ? current : '';
+    });
+    if (later) return;
     dispatchRange({ type: 'clear' });
-    setBody('');
     setPreview(false);
     setError(null);
     setCommentKey(null);
+    setPasted(NOTHING_PASTED);
   };
 
   const onComment = options.canReview || options.onAskAgent !== undefined
@@ -245,6 +255,7 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
     return (
       <ReviewLineComposer
         heading={rangeHeading(active)}
+        place="codeComment"
         viewer={options.viewer}
         review={{ repo: options.repo, workspaceId: options.workspaceId }}
         canReview={options.canReview}
@@ -269,18 +280,18 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
             setSending(true);
             setError(null);
             void options.onAskAgent({ comment: value, baseSha: null, code: lines.slice(active.start - 1, active.end).join('\n') })
-              .then(close)
+              .then(() => close(body))
               .catch(failure => setError(errorMessage(failure)))
               .finally(() => setSending(false));
           },
         }}
-        onCancel={close}
+        onCancel={() => close()}
         onAddPending={async () => {
           if (blocker !== null) return;
           const value = comment(context.sourceHead, true);
           if (value === null) return;
           await options.onPendingChange({ kind: 'add', comment: value });
-          close();
+          close(body);
         }}
         onPostNow={() => {
           const value = comment(context.sourceHead);
@@ -290,7 +301,7 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
           const key = commentKey ?? crypto.randomUUID();
           setCommentKey(key);
           void submitInlineReviewComment(bridge, options.repo, options.number, value, key, options.onDetailChange)
-            .then(close)
+            .then(() => close())
             .catch(failure => setError(errorMessage(failure)))
             .finally(() => setPosting(false));
         }} />

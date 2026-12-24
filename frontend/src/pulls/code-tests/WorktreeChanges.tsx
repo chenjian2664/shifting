@@ -127,7 +127,7 @@ export default function WorktreeChanges({ host, active = true, reviewNavigation,
       <button type="button" onClick={() => setReload(value => value + 1)}>Retry</button>
     </div>}
     {data?.truncated && <div className="ct-banner" role="status">This comparison reached the display limit. Some changes are omitted.</div>}
-    <DiffViewer files={data?.files ?? []} loading={data === null && loading}
+    <DiffViewer files={data?.files ?? []} view={key} loading={data === null && loading}
       toolbarTarget={toolbarTarget} toolbarStart={toolbar} toolbarVisible={active} defaultTreeOpen={defaultTreeOpen}
       agentReview={showFindings ? { review, viewer: null, headSha: data?.headSha, navigation: reviewNavigation ?? null, onReviewChange, onOpenInReview } : undefined} />
   </div>;

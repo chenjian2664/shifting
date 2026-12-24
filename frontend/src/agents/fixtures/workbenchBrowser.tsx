@@ -20,7 +20,7 @@ import { prepareAgentInput } from '../preparedInput';
 import { installDesktopFixture } from '../../ide/fixtures/desktop';
 import AgentTaskScreen from '../AgentTaskScreen';
 import { AgentTaskBody } from '../AgentTaskBody';
-import { NO_PULL_REQUEST_DETAIL } from '../TaskPullRequestPanel';
+import { NO_PULL_REQUEST_CHANGES, NO_PULL_REQUEST_DETAIL } from '../TaskPullRequestPanel';
 import ReviewTaskScreen from '../ReviewTaskScreen';
 import { TaskCard } from '../TaskCard';
 import CherryPickTaskScreen from '../../commits/CherryPickTaskScreen';
@@ -97,7 +97,7 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
     linkPullRequest = () => setLinked(true);
     return <AgentTaskBody {...TASK_BODY_NOOPS} models={[]} state={{ ...initialAgentTaskState(), task, connection: 'open' }}
       panelOpen panelTab={tab} onSelectPanelTab={setTab} repository="owner/repo" pullRequests={linked ? [publishedPr] : []}
-      pullRequestChanges={{ files: publishedFiles, commits: [], loading: false, error: null, selectCommit: () => {} }} />;
+      pullRequestChanges={{ ...NO_PULL_REQUEST_CHANGES, files: publishedFiles }} />;
   };
   const click = (label: string): void => {
     const button = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Side panel"] button, button')].filter(item => item.closest('[aria-label="Open pages"]') === null).find(item => (item.textContent?.trim() === label || item.getAttribute('aria-label') === label) && !item.closest('[hidden]'));

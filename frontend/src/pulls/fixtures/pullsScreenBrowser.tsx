@@ -258,9 +258,9 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
       'Returning to Changes must preserve the selected commit');
     detail = { ...detail, additions: 2 };
     await tick();
-    assert(host.querySelector('[aria-label="Select one: one"]') !== null
+    assert(host.querySelector<HTMLInputElement>('[aria-label="Deselect one: one"]')?.checked === true
       && host.querySelector('[aria-label="Submit review, 1 pending review comment"]') !== null,
-    'Changed code must reset its obsolete range while keeping the staged review');
+    'Changed code must leave the chosen commit and the staged review alone');
 
     view('Overview').click(); await settle();
     const zoom = fixtureElement<HTMLButtonElement>('[aria-label="Zoom pull request details"]', host, 'The list pane must offer the zoom action');

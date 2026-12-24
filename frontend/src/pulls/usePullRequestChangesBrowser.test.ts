@@ -30,7 +30,7 @@ it('loads selected PR commits and rejects stale comparison responses in Chromium
   expect(results).toEqual([
     'Select a commit and return to all commits',
     'Ignore out-of-order comparison responses',
-    'Reset selections across PR and head changes',
+    'Keep chosen commits across a push, and drop them with their pull request',
     'Keep failed and invalid comparisons distinct from all commits',
     'Defer hidden reads until activated',
     'Select a published commit before first opening Changes',

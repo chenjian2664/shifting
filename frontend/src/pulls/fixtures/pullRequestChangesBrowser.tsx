@@ -75,46 +75,52 @@ async function runHook(): Promise<string[]> {
     assert(current().commitRange === null && current().files[0]?.filename === 'all', 'All commits must restore the cached complete diff');
     completed.push('Select a commit and return to all commits');
 
-    click('First');
-    await settle();
     click('Second');
     await settle();
-    comparisons[2].resolve([file('second-only')]);
+    click('First');
+    assert(current().files[0]?.filename === 'first-only' && !current().loading, 'Commits just compared must show again at once');
+    comparisons[1].resolve([file('late-second')]);
     await settle();
-    comparisons[1].resolve([file('late-first')]);
-    await settle();
-    assert(current().files[0]?.filename === 'second-only' && current().commitRange?.start === 1, 'An earlier commit response must not replace the latest selection');
+    assert(current().files[0]?.filename === 'first-only' && current().commitRange?.start === 0, 'An earlier commit response must not replace the latest selection');
     completed.push('Ignore out-of-order comparison responses');
 
-    click('First');
+    click('Second');
     await settle();
     repository = 'owner/second';
     defaultFile = 'other-pr';
     render();
     assert(current().commitRange === null && current().files.length === 0, 'Changing PR must discard the previous selection and files before effects run');
     await settle();
-    comparisons[3].reject(new Error('late failure from the old PR'));
+    comparisons[2].reject(new Error('late failure from the old PR'));
     await settle();
     assert(current().files[0]?.filename === 'other-pr' && current().error === null, 'An earlier PR failure must not affect the current PR');
     click('Second');
     await settle();
+    current().onUse();
     revision = 'head-two';
     defaultFile = 'new-head';
     render();
     await settle();
-    comparisons[4].resolve([file('old-head')]);
+    comparisons[3].resolve([file('old-head')]);
     await settle();
-    assert(current().commitRange === null && current().files[0]?.filename === 'new-head', 'A new head must reset the range and reject the older comparison');
-    completed.push('Reset selections across PR and head changes');
+    assert(current().commitRange?.start === 1 && current().files[0]?.filename === 'old-head' && current().newer !== null, 'A new head must leave the chosen commits alone and wait');
+    flushSync(() => current().newer?.show());
+    assert(current().commitRange === null && current().files[0]?.filename === 'new-head' && current().newer === null, 'Asked for, it must show the whole pull request');
+    completed.push('Keep chosen commits across a push, and drop them with their pull request');
 
     click('First');
     await settle();
-    comparisons[5].reject(new Error('Comparison unavailable'));
+    comparisons[4].reject(new Error('Comparison unavailable'));
     await settle();
     assert(current().files.length === 0 && current().error === 'Comparison unavailable' && !current().loading, 'A failed comparison must not show the complete diff under a selected commit');
     flushSync(() => current().retryFailedRead());
     await settle();
-    assert(comparisons.length === 6 && current().commitRange?.start === 0 && current().error === 'Comparison unavailable', 'Detail refresh must not retry or reset a selected comparison');
+    assert(comparisons.length === 5 && current().commitRange?.start === 0 && current().error === 'Comparison unavailable', 'Detail refresh must not retry or reset a selected comparison');
+    flushSync(() => { current().retry(); });
+    assert(current().loading && current().commitRange?.start === 0, 'Trying again must ask for the same commits');
+    await settle();
+    comparisons[5].reject(new Error('Comparison unavailable'));
+    await settle();
     click('Refresh');
     await settle();
     assert(current().commitRange === null && current().files[0]?.filename === 'new-head' && current().error === null, 'Refresh must clear the failed selection and reload cached changes');
@@ -123,7 +129,7 @@ async function runHook(): Promise<string[]> {
     await settle();
     click('First');
     await settle();
-    assert(comparisons.length === 6 && current().files.length === 0 && current().error?.includes('Git history') === true, 'A missing parent must report an error without requesting an invalid comparison');
+    assert(Number(comparisons.length) === 6 && current().files.length === 0 && current().error?.includes('Git history') === true, 'A missing parent must report an error without requesting an invalid comparison');
     completed.push('Keep failed and invalid comparisons distinct from all commits');
 
     active = false;
@@ -135,6 +141,8 @@ async function runHook(): Promise<string[]> {
     active = true;
     render();
     await until(() => defaultReads === readsBeforeRefresh + 1 && current().files[0]?.filename === 'new-head', 'Activating changes must load the invalidated snapshot');
+    // The files stay on the page while they are read again, so only a moment later is the read over.
+    await settle();
     active = false;
     render();
     await settle();
