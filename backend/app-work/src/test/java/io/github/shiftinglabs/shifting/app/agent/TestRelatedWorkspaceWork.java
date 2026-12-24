@@ -730,6 +730,29 @@ class TestRelatedWorkspaceWork
     }
 
     @Test
+    void aSplitThatIsStartedAgainAfterItsTaskWasDeletedGetsAnotherId()
+    {
+        splitHere();
+        var service = service();
+        var offered = service.suggest(source.id().toString(), sourceTurn.id(), split("offer"));
+        // Its first task worked on a pull request, whose history still holds what the user asked it.
+        when(ownership.spent(TaskId.valueOf(offered.linkId()))).thenReturn(true);
+        when(turns.findActive(source.id())).thenReturn(Optional.empty());
+
+        var choice = new RelatedWorkspaceWork.Choice(new AgentLaneId("claude"), "chosen-model", Optional.of("medium"), false, "Fix the parse on main, with a test");
+        var started = service.startSuggested("warehouse", offered.linkId(), choice);
+        assertThat(started.state()).isEqualTo("RUNNING");
+        assertThat(started.targetTaskId()).isNotNull().isNotEqualTo(offered.linkId());
+        assertThat(service.list("warehouse")).singleElement().satisfies(only -> {
+            assertThat(only.linkId()).isEqualTo(started.targetTaskId());
+            assertThat(only.question()).isEqualTo("Fix the parse on main, with a test");
+        });
+        // The next click finds the new one started.
+        assertThat(service.startSuggested("warehouse", started.linkId(), choice).targetTaskId()).isEqualTo(started.targetTaskId());
+        verify(taskService, times(1)).createInteractive(any());
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void automatedTurnsMaySuggestButNotStart()
     {

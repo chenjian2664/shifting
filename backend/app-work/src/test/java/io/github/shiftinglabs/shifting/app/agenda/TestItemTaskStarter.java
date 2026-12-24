@@ -229,6 +229,13 @@ class TestItemTaskStarter
         assertThat(starts.finished(issueRef)).isFalse();
         when(workItems.findByIdentity(source.identity())).thenReturn(Optional.of(item.withState(WorkItem.State.DONE)));
         assertThat(starts.finished(issueRef)).isTrue();
+
+        // The first task was unlinked from the ticket since.
+        TaskId unlinked = TaskId.random();
+        assertThat(starts.has(ticketRef, unlinked)).isFalse();
+        assertThat(starts.has(issueRef, unlinked)).isTrue();
+        when(ticket.task()).thenReturn(Optional.of(new JiraDtos.TaskLink(unlinked.toString(), "ws", false)));
+        assertThat(starts.has(ticketRef, unlinked)).isTrue();
     }
 
     private static IssueDevelopmentService.Metadata metadata(boolean ended)

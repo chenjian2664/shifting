@@ -43,6 +43,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
@@ -67,6 +68,7 @@ import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -106,7 +108,8 @@ class TestPullRequestTaskService
     private final GitCommandRunner git = mock(GitCommandRunner.class);
     private final PullRequestDetail detail = mock(PullRequestDetail.class, withSettings().mockMaker(MockMakers.INLINE));
     private final AtomicReference<AgentTask> created = new AtomicReference<>();
-    private final PullRequestTaskService service = new PullRequestTaskService(assignments, taskStore, tasks, workspaces, repositories, worktrees,
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+    private final PullRequestTaskService service = new PullRequestTaskService(assignments, taskStore, ownership, tasks, workspaces, repositories, worktrees,
             pullRequests, refresh, credentials, models, settings, lanes, git);
 
     @BeforeEach
@@ -118,6 +121,7 @@ class TestPullRequestTaskService
         when(pullRequests.prepareRead("workspace", "upstream/repo", 7)).thenReturn(selected);
         when(pullRequests.requestHeadRef(selected)).thenReturn("refs/pull/7/head");
         when(pullRequests.getPullRequestDetail(selected)).thenReturn(detail);
+        when(ownership.startedId(anyString(), any())).thenAnswer(call -> new TaskId(stableId(call.getArgument(0))));
         when(detail.repo()).thenReturn("upstream/repo");
         when(detail.number()).thenReturn(7);
         when(detail.author()).thenReturn("Alice");

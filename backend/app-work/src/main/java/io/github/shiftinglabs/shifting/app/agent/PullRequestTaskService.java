@@ -39,6 +39,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceOperationLocks;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
@@ -60,7 +61,6 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 import static com.google.common.base.Preconditions.checkArgument;
-import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static java.util.Objects.requireNonNull;
 
@@ -74,6 +74,7 @@ public class PullRequestTaskService
 
     private final PullRequestTaskStore assignments;
     private final AgentTaskStore taskStore;
+    private final TaskPullRequestOwnership ownership;
     private final AgentTaskService tasks;
     private final WorkspaceStore workspaces;
     private final WorkspaceRepositoryService repositories;
@@ -86,13 +87,14 @@ public class PullRequestTaskService
     private final LaneAgents lanes;
     private final GitCommandRunner git;
 
-    public PullRequestTaskService(PullRequestTaskStore assignments, AgentTaskStore taskStore, AgentTaskService tasks,
+    public PullRequestTaskService(PullRequestTaskStore assignments, AgentTaskStore taskStore, TaskPullRequestOwnership ownership, AgentTaskService tasks,
             WorkspaceStore workspaces, WorkspaceRepositoryService repositories, ManagedWorktreeService worktrees,
             PullRequestService pullRequests, PullRequestRefreshService refresh, CredentialService credentials, ModelSettingsService models, AppSettingsService settings,
             LaneAgents lanes, GitCommandRunner git)
     {
         this.assignments = requireNonNull(assignments, "assignments is null");
         this.taskStore = requireNonNull(taskStore, "taskStore is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.repositories = requireNonNull(repositories, "repositories is null");
@@ -196,7 +198,7 @@ public class PullRequestTaskService
             String message = initialContext(selected.session().access().server().provider(), detail, head, base);
             // A crash between task insertion and association insertion must not provision a second worktree on retry.
             String continuation = existing.map(task -> ":after:" + task.id()).orElse("");
-            TaskId id = TaskId.valueOf(stableId("assigned-pr:" + workspaceId + ":" + repository + "#" + number + continuation).toString());
+            TaskId id = ownership.startedId("assigned-pr:" + workspaceId + ":" + repository + "#" + number + continuation, _ -> true);
             DevelopmentAutomation saved = settings.developmentAutomation();
             DevelopmentAutomation automation = new DevelopmentAutomation(saved.autoCommit(), launch.flatMap(Launch::automation).orElse(saved.level()), saved.ciLaneId());
             AgentTaskDefaults taskDefaults = new AgentTaskDefaults(Optional.of(model), effort, AgentPermissionPolicy.AUTO)

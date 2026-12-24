@@ -480,6 +480,26 @@ class TestTaskPullRequestOwnership
         assertThat(ownership.owns(task, "owner/repo", 7, false)).isFalse();
     }
 
+    @Test
+    void theNextTaskTakesNoIdUnderWhichSomethingOfADeletedOneStayed()
+    {
+        String seed = "assigned-pr:workspace:owner/repo#12";
+        TaskId first = ownership.startedId(seed, _ -> true);
+        // A click that is repeated finds the task the first one began.
+        assertThat(ownership.startedId(seed, _ -> true)).isEqualTo(first);
+        when(tasks.find(first)).thenReturn(Optional.of(task));
+        // One that no longer belongs to it goes on under its id.
+        assertThat(ownership.startedId(seed, id -> !id.equals(first))).isNotEqualTo(first);
+        saved.add(new WorkLink(WorkLink.task(first.toString()), WORKS_ON, WorkLink.pullRequest(42, 12), "workspace", NOW, "owner/repo#12 Raise the limit", Optional.empty()));
+        assertThat(ownership.startedId(seed, _ -> true)).isEqualTo(first);
+
+        when(tasks.find(first)).thenReturn(Optional.empty());
+        TaskId second = ownership.startedId(seed, _ -> true);
+        assertThat(second).isNotEqualTo(first);
+        saved.add(new WorkLink(WorkLink.task(second.toString()), WORKS_ON, WorkLink.pullRequest(42, 12), "workspace", NOW, "owner/repo#12 Raise the limit", Optional.empty()));
+        assertThat(ownership.startedId(seed, _ -> true)).isNotIn(first, second);
+    }
+
     /** Shifting knows upstream/repo as another repository than the one that the workspace watches. */
     private void unlinkedUpstream()
     {

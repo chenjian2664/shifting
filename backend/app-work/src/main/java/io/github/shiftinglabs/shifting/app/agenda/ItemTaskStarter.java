@@ -211,6 +211,12 @@ public class ItemTaskStarter
         return AgendaRefs.kind(ref) == Kind.JIRA ? before(ticket(ref)) : item(ref).replaces();
     }
 
+    /** Whether a task that was started on an item is still its own. One that was unlinked from its ticket goes on without it. */
+    public boolean has(String ref, TaskId task)
+    {
+        return AgendaRefs.kind(ref) != Kind.JIRA || ticket(ref).task().filter(link -> link.id().equals(task.toString())).isPresent();
+    }
+
     private Optional<String> before(String workspaceId, RepositoryIssue issue)
     {
         return development.metadata(workspaceId, issue.id()).developmentTask().filter(IssueDevelopmentService.TaskLink::ended).map(IssueDevelopmentService.TaskLink::taskId);

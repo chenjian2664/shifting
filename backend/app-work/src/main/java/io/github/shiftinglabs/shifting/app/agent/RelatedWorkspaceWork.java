@@ -428,8 +428,9 @@ public class RelatedWorkspaceWork
      * @param sent the user read the request on its card and sent it
      * @param authorized checked again around each step that can wait
      */
-    private View launch(String workspaceId, Link link, boolean sent, Runnable authorized)
+    private View launch(String workspaceId, Link saved, boolean sent, Runnable authorized)
     {
+        Link link = ownership.spent(TaskId.valueOf(saved.targetTaskId())) ? retarget(workspaceId, saved, TaskId.random()) : saved;
         Request request = link.request();
         requireDestination(workspaceId, link);
         settings.put(SOURCE + link.targetTaskId(), workspaceId);
@@ -498,13 +499,8 @@ public class RelatedWorkspaceWork
         checkArgument(!task.id().toString().equals(link.sourceTaskId()), "This task already works on PR #%s", number);
         Link current = link;
         if (!task.id().toString().equals(link.targetTaskId())) {
-            current = link.withTarget(task.id().toString());
-            Link replaced = current;
-            WorkspaceOperationLocks.withLock(workspaceId, () -> JsonSettings.write(settings, mapper, PREFIX + workspaceId, ImmutableList.<Link>builder()
-                    .addAll(links(workspaceId).stream().filter(value -> !value.targetTaskId().equals(link.targetTaskId()) && !value.targetTaskId().equals(replaced.targetTaskId()))
-                            .collect(toImmutableList()))
-                    .add(replaced).build()));
-            settings.put(SOURCE + replaced.targetTaskId(), workspaceId);
+            current = retarget(workspaceId, link, task.id());
+            settings.put(SOURCE + current.targetTaskId(), workspaceId);
         }
         String key = "related-work:" + current.targetTaskId();
         if (turns.findByIdempotencyKey(task.id(), key).isEmpty()) {
@@ -626,6 +622,17 @@ public class RelatedWorkspaceWork
                 throw new IllegalStateException("Cannot read linked work", failure);
             }
         }).orElse(ImmutableList.of());
+    }
+
+    /** The link with another task in the place of its own. */
+    private Link retarget(String workspaceId, Link link, TaskId target)
+    {
+        Link replaced = link.withTarget(target.toString());
+        WorkspaceOperationLocks.withLock(workspaceId, () -> JsonSettings.write(settings, mapper, PREFIX + workspaceId, ImmutableList.<Link>builder()
+                .addAll(links(workspaceId).stream().filter(value -> !value.targetTaskId().equals(link.targetTaskId()) && !value.targetTaskId().equals(replaced.targetTaskId()))
+                        .collect(toImmutableList()))
+                .add(replaced).build()));
+        return replaced;
     }
 
     private void save(String workspaceId, Link link)

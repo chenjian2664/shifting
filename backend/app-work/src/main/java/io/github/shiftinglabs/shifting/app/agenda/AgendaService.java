@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.app.activity.Growth;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.RefInfo;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
 import io.github.shiftinglabs.shifting.app.story.StoryLinks;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.Activity;
 import io.github.shiftinglabs.shifting.core.domain.AgendaCalendar;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
@@ -66,7 +67,6 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
-import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingUrls.checkRepositoryPath;
 import static java.util.Objects.requireNonNull;
 
@@ -104,6 +104,7 @@ public class AgendaService
     private final Growth growth;
     private final Finishes finishes;
     private final ItemTaskStarter starts;
+    private final TaskPullRequestOwnership ownership;
     private final Lessons lessons;
     private final ActivityStore activities;
     private final StoryLinks stories;
@@ -115,8 +116,8 @@ public class AgendaService
     private volatile List<AgendaItem> waiting = ImmutableList.of();
 
     public AgendaService(AgendaStore store, AgendaReader reader, AgendaCalendarReader calendars, AgendaDone done, AgendaSettings settings, PickSettingsService picks,
-            AimParts aimParts, AimProgress progress, AreaProfiles areas, Growth growth, Finishes finishes, ItemTaskStarter starts, Lessons lessons, ActivityStore activities,
-            StoryLinks stories, EventReadStore reads, PickLive live, AssistantSettings assistant, Clock clock)
+            AimParts aimParts, AimProgress progress, AreaProfiles areas, Growth growth, Finishes finishes, ItemTaskStarter starts, TaskPullRequestOwnership ownership,
+            Lessons lessons, ActivityStore activities, StoryLinks stories, EventReadStore reads, PickLive live, AssistantSettings assistant, Clock clock)
     {
         this.store = requireNonNull(store, "store is null");
         this.reader = requireNonNull(reader, "reader is null");
@@ -130,6 +131,7 @@ public class AgendaService
         this.growth = requireNonNull(growth, "growth is null");
         this.finishes = requireNonNull(finishes, "finishes is null");
         this.starts = requireNonNull(starts, "starts is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
         this.lessons = requireNonNull(lessons, "lessons is null");
         this.activities = requireNonNull(activities, "activities is null");
         this.stories = requireNonNull(stories, "stories is null");
@@ -351,7 +353,8 @@ public class AgendaService
     {
         LocalDate day = today();
         requireStart(day, ref, update);
-        TaskId taskId = new TaskId(stableId("agenda\n" + day + "\n" + ref + starts.before(ref).map(task -> "\nafter " + task).orElse("")));
+        TaskId taskId = ownership.startedId("agenda\n" + day + "\n" + ref + starts.before(ref).map(task -> "\nafter " + task).orElse(""),
+                task -> starts.has(ref, task));
         String key = "agenda:" + taskId.value();
         if (choice.isPresent()) {
             starts.startConfigured(ref, choice.orElseThrow(), taskId, key, words);

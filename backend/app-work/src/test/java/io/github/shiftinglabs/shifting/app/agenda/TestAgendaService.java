@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.app.assistant.AssistantPermissions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.app.story.StoryLinks;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.Activity;
 import io.github.shiftinglabs.shifting.core.domain.AgendaCalendar;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
@@ -80,6 +81,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_COM;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -162,9 +164,11 @@ class TestAgendaService
         AgendaDone done = new AgendaDone(cachedPulls, mock(WorkItemStore.class), mock(EpicStore.class), mock(RecentStore.class),
                 mock(ObjectProvider.class), workspaces, identities, mock(RepositoryIssueStore.class), mock(IssueDevelopmentService.class), mock(AgentTaskStore.class),
                 picks, reads, mock(OwnWords.class), clock);
+        TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+        when(ownership.startedId(anyString(), any())).thenAnswer(call -> new TaskId(stableId(call.getArgument(0))));
         agenda = new AgendaService(store, reader, calendars, done, new AgendaSettings(settings, AgendaFixtures.mapper()), picks, mock(AimParts.class),
                 mock(AimProgress.class), areas, growth,
-                mock(Finishes.class), starts, mock(Lessons.class), activities, mock(StoryLinks.class), reads, live,
+                mock(Finishes.class), starts, ownership, mock(Lessons.class), activities, mock(StoryLinks.class), reads, live,
                 new AssistantSettings(settings, AgendaFixtures.mapper()), clock);
     }
 

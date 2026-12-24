@@ -45,12 +45,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static java.util.Comparator.comparingInt;
@@ -148,6 +150,27 @@ public class TaskPullRequestOwnership
         return worksOn.stream().allMatch(Optional::isPresent) && allEnded(worksOn.stream().flatMap(Optional::stream).collect(toImmutableList())).isPresent()
                 && task.worktreeMutationClaim().isEmpty() && !task.developmentContinuationUnfinished() && !task.developmentDeliveryPending()
                 && turns.findActive(task.id()).isEmpty() && queue.pending(task.id(), 1).isEmpty();
+    }
+
+    /**
+     * The id of the task that a button starts, computed from what it starts, so that a click repeated after an unknown outcome finds the task it
+     * began. A deleted task's is not used again when it is {@link #spent}.
+     *
+     * @param current whether a task that exists still belongs to what is started; one that was unlinked from it keeps its id, too
+     */
+    public TaskId startedId(String seed, Predicate<TaskId> current)
+    {
+        TaskId id = new TaskId(stableId(seed));
+        return spent(id) || tasks.find(id).isPresent() && !current.test(id) ? startedId(seed + "\nafter " + id, current) : id;
+    }
+
+    /**
+     * Whether a task was deleted and something of it stayed, such as its messages in the history of its pull request. That is saved under its id,
+     * so another task gets another one.
+     */
+    public boolean spent(TaskId taskId)
+    {
+        return tasks.find(taskId).isEmpty() && !links.from(WorkLink.task(taskId.toString())).isEmpty();
     }
 
     /** {@link #over(AgentTask)} for a task by its id; one that is gone is not. */
