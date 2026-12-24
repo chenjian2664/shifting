@@ -18,6 +18,7 @@ import { AgentHomeView } from './AgentHome';
 import { AgentTaskList, artifactsQuestion } from './AgentTasksView';
 import { NO_AGENT_CAPABILITIES } from './capabilities';
 import { previewTask } from './fixtures/previewBridge';
+import { noteBlock, pullLine } from './pageBlocks';
 import { NO_EARLY_INPUT, type TaskStart } from './StartingAgentTask';
 import type { ModelOptionDto, ModelProviderDto } from '../types';
 
@@ -73,6 +74,43 @@ describe('asking Artifacts from Home', () => {
     expect(markup).not.toContain('aria-label="Send — creates the task"');
     expect(render('@artifacts ', ask)).toMatch(/aria-label="Ask in Artifacts"[^>]*disabled/);
     expect(render('@artifacts What is a checkpoint?')).toContain('aria-label="Send — creates the task"');
+  });
+});
+
+describe('the box of a task that goes on from a pull request', () => {
+  const pull = pullLine('Raise the <b>limit</b>', 'owner/repo#12', 'merged', 'https://github.com/owner/repo/pull/12');
+  const chips = [pull, noteBlock('2 open findings', 'src/limits.ts R12 · High · Read once\nAt startup.'), noteBlock('1 open thread', 'src/limits.ts:R12 · ben: also for the API?')].join('\n\n');
+  const render = (draft: string, over: Partial<typeof props> = {}) => renderToStaticMarkup(<AgentTaskList {...props} images={[]} repository="owner/repo" draft={draft} {...over} />);
+  const names = (markup: string) => [...markup.matchAll(/class="ctx-chip__name">([^<]*)<\/span><span class="ctx-chip__detail">([^<]*)</g)].map(match => match.slice(1));
+  const send = (markup: string) => /<button[^>]*aria-label="Send — creates the task"[^>]*>/.exec(markup)?.[0];
+
+  it('names the pull request, its findings and its threads, and waits for what to do', () => {
+    const markup = render(chips);
+    expect(names(markup)).toEqual([['#12', 'Raise the &lt;b&gt;limit&lt;/b&gt; · merged'], ['2 open findings', 'from its review'], ['1 open thread', 'ben: also for the API?']]);
+    expect(markup).toMatch(/agt-pr-icon is-merged[^>]*aria-label="Merged pull request"/);
+    expect(markup).toContain('data-bot="reviewer"');
+    expect(markup).toContain('aria-label="Leave out #12"');
+    expect(markup).toContain('placeholder="What should the next task do?"');
+    expect(send(markup)).toMatch(/title="Say what to do first" disabled/);
+    // Its repository is the pull request's, so the task cannot start in another one.
+    expect(markup).toMatch(/aria-label="Repository: owner\/repo"[^>]*disabled/);
+
+    const said = send(render(`Limit it by plan\n\n${chips}`));
+    expect(said).toContain('title="Sends the first message, which creates the task"');
+    expect(said).not.toContain('disabled');
+  });
+
+  it('is an ordinary box again without the pull request', () => {
+    const markup = render('Limit it by plan');
+    expect(markup).toContain('placeholder="Describe a task…"');
+    expect(markup).not.toMatch(/aria-label="Repository: owner\/repo"[^>]*disabled/);
+  });
+
+  it('shows the chips beside the words while the task starts', () => {
+    const markup = render(`Limit it by plan\n\n${chips}`, starting());
+    expect(names(markup).map(([name]) => name)).toEqual(['#12', '2 open findings', '1 open thread']);
+    expect(markup).toContain('<div>Limit it by plan</div>');
+    expect(markup).not.toContain('Leave out');
   });
 });
 

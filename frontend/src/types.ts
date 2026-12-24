@@ -1377,6 +1377,8 @@ export type CreateAgentTaskRequest = {
   issueSource?: IssueTaskSourceRequest;
   /** The work item a task without a source is for; the task becomes its attempt. */
   workItemId?: string;
+  /** The merged or closed pull request the task goes on from. */
+  cameFrom?: { repo: string; number: number };
   developmentAutomation?: DevelopmentAutomationDto;
   /** Client-generated identity makes task provisioning safe to replay after a lost response. */
   taskId: string;

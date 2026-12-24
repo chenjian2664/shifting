@@ -11,14 +11,24 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { FileText, Image } from 'lucide-react';
-import { useState } from 'react';
+import { FileText, Image, MessageSquare } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import BotFace from '../BotFace';
 import { ContextChip } from '../ContextChip';
-import { pageDetail, savedPath, type PageBlock } from './pageBlocks';
+import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
+import { openPoints, pageDetail, savedPath, type PageBlock } from './pageBlocks';
+
+function chipIcon(page: PageBlock): ReactNode {
+  if (page.kind === 'pull') return <PullRequestStateIcon pullRequest={{ state: page.state, draft: false }} size={14} />;
+  const open = openPoints(page);
+  if (open === 'finding') return <BotFace who="reviewer" size={14} />;
+  const Icon = open === 'thread' ? MessageSquare : page.kind === 'picture' ? Image : FileText;
+  return <Icon size={14} aria-hidden="true" />;
+}
 
 /**
- * What web pages attached to a message, one chip each, in place of the lines the agent reads. A picture shows its thumbnail; a page's
- * text opens below the chips.
+ * What web pages and buttons attached to a message, one chip each, in place of the lines the agent reads. A picture shows its thumbnail; a
+ * page's text opens below the chips.
  */
 export default function PageChips({ pages, thumbnail, onRemove, disabled = false }: {
   pages: PageBlock[];
@@ -36,13 +46,13 @@ export default function PageChips({ pages, thumbnail, onRemove, disabled = false
         const picture = page.kind === 'picture' ? thumbnail?.(page.name) : undefined;
         // A note of one line is its own title, so there is nothing more to open.
         const opens = 'text' in page && page.text !== page.title;
-        return <ContextChip key={`${index}:${page.source.length}`} name={page.title} detail={'text' in page && !opens ? undefined : pageDetail(page)}
-          icon={picture !== undefined ? <img className="page-chips__thumb" src={picture} alt="" />
-            : page.kind === 'picture' ? <Image size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
-          title={savedPath(page) === null ? page.url : `${page.url}\nSaved as ${savedPath(page)}; the agent reads the parts it needs.`.trim()}
+        const name = page.kind === 'pull' ? `${page.mark}${page.number}` : page.title;
+        return <ContextChip key={`${index}:${page.source.length}`} name={name} wholeName={page.kind === 'pull' || openPoints(page) !== undefined} detail={'text' in page && !opens ? undefined : pageDetail(page)}
+          icon={picture !== undefined ? <img className="page-chips__thumb" src={picture} alt="" /> : chipIcon(page)}
+          title={page.kind === 'pull' ? `${pageDetail(page)}\n${page.url}` : savedPath(page) === null ? page.url : `${page.url}\nSaved as ${savedPath(page)}; the agent reads the parts it needs.`.trim()}
           open={opens ? open === index : undefined}
           onOpen={opens ? () => setOpen(current => current === index ? null : index) : undefined}
-          removeLabel={`Leave out ${page.title}`}
+          removeLabel={`Leave out ${name}`}
           onRemove={onRemove === undefined || disabled ? undefined : () => { setOpen(null); onRemove(page); }} />;
       })}
       {shown !== undefined && 'text' in shown && <div className="page-chips__text" role="region" aria-label={`Text of ${shown.title}`}>

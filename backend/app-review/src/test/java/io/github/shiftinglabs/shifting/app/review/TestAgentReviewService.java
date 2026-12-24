@@ -532,6 +532,10 @@ class TestAgentReviewService
         assertThat(result.runs().getFirst().headSha()).isEqualTo(HEAD);
         assertThat(result.runs().getFirst().commits()).extracting(commit -> commit.sha()).containsExactly(HEAD);
         assertThat(fixture.service.findForTask(WORKSPACE, source.id().toString()).orElseThrow().review().id()).isEqualTo(result.review().id());
+        // It stays when the task that it was for is deleted.
+        when(fixture.tasks.getInteractive(WORKSPACE, source.id())).thenThrow(new AgentTaskNotFoundException(source.id()));
+        assertThat(fixture.service.findForTask(WORKSPACE, source.id().toString())).isPresent();
+        doReturn(source).when(fixture.tasks).getInteractive(WORKSPACE, source.id());
         assertThat(fixture.service.startForTask(WORKSPACE, source.id().toString()).review().id()).isEqualTo(result.review().id());
         verify(fixture.models).agentModel(AgentModelType.REVIEW, Optional.of(WORKSPACE));
         verify(fixture.tasks).createShared(argThat(command -> command.startCommit().equals(HEAD) && !command.taskId().equals(source.id())), eq(source.id()));

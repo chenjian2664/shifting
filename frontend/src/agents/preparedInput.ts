@@ -56,6 +56,15 @@ export function prepareNewTaskInput(workspaceId: string, input: NewTaskInput): v
   window.dispatchEvent(new Event(CHANGED));
 }
 
+/** App's one listener goes to the workspace's new-task box, whatever is in front of it. */
+export const OPEN_NEW_TASK = 'shifting:open-new-task';
+
+/** Puts something into a workspace's new-task box and shows the box, with the cursor in it. Nothing starts before the user sends it. */
+export function openNewTask(workspaceId: string, input: NewTaskInput): void {
+  prepareNewTaskInput(workspaceId, input);
+  window.dispatchEvent(new CustomEvent<string>(OPEN_NEW_TASK, { detail: workspaceId }));
+}
+
 export function usePreparedNewTaskInput(workspaceId: string | null, append: (input: NewTaskInput) => void): void {
   const receive = useRef(append);
   receive.current = append;

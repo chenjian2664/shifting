@@ -99,7 +99,7 @@ import { AGENDA_CHANGED } from './home/useTodayAgenda';
 import type { AppNotice, NoticeSnapshot } from './notices/contracts';
 import type { About } from './ContextChip';
 import WorkItemsPage from './workitems/WorkItemsPage';
-import { prepareAgentInput, prepareNewTaskInput } from './agents/preparedInput';
+import { OPEN_NEW_TASK, prepareAgentInput, prepareNewTaskInput } from './agents/preparedInput';
 import { holdAttentionPrs, readAttentionPrs } from './home/attentionPrs';
 import {
   workspaceIssueRoute,
@@ -924,10 +924,24 @@ function AppContent() {
     setComposerFocus({ route, workspaceId });
   }, [navigatePage, navigateTo, taskSwitcher]);
 
+  // What a page hands to a workspace's new-task box shows with the box. The list of archived tasks has none.
+  useEffect(() => {
+    const show = (event: Event) => {
+      const workspaceId = (event as CustomEvent<string>).detail;
+      const route = workspaceRoute(workspaceId, 'tasks');
+      document.querySelector<HTMLButtonElement>('[data-task-list="active"][aria-selected="false"]')?.click();
+      openPage(route);
+      setComposerFocus({ route, workspaceId });
+    };
+    window.addEventListener(OPEN_NEW_TASK, show);
+    return () => window.removeEventListener(OPEN_NEW_TASK, show);
+  }, [openPage]);
+
   useEffect(() => {
     if (composerFocus === null) return;
     const focus = () => {
-      if (composerFocus.workspaceId !== undefined && workspace?.id !== composerFocus.workspaceId) return;
+      // The address changes before the page does, and the page that goes away may have such a box too, as Overview has.
+      if (composerFocus.workspaceId !== undefined && (workspace?.id !== composerFocus.workspaceId || workspaceTab !== 'tasks')) return;
       const input = composer(TASK_COMPOSER);
       if (window.location.hash !== composerFocus.route || !input) return;
       input.focus();
@@ -942,7 +956,7 @@ function AppContent() {
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'inert', 'style'] });
     window.addEventListener('hashchange', changed);
     return () => { observer.disconnect(); window.removeEventListener('hashchange', changed); };
-  }, [composerFocus, workspace?.id]);
+  }, [composerFocus, workspace?.id, workspaceTab]);
 
   // A page the Assistant opened is where the talk goes on: its composer takes focus as it draws, until the user clicks or types.
   useEffect(() => {

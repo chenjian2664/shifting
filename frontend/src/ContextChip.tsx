@@ -27,9 +27,11 @@ export const withAbout = (about: About | null, typed: string): string => about =
  * One thing a message goes with, inside its composer: its icon, its name and a quieter detail, with × to leave it out. With `onOpen`
  * the chip is a button that shows what it holds.
  */
-export function ContextChip({ icon, name, detail, title, removeLabel, onRemove, onOpen, open }: {
+export function ContextChip({ icon, name, wholeName = false, detail, title, removeLabel, onRemove, onOpen, open }: {
   icon: ReactNode;
   name: string;
+  /** A name that is a number or a count stays whole; only the detail is cut. */
+  wholeName?: boolean;
   detail?: string;
   title?: string;
   removeLabel?: string;
@@ -43,7 +45,7 @@ export function ContextChip({ icon, name, detail, title, removeLabel, onRemove, 
     {detail !== undefined && detail !== '' && <span className="ctx-chip__detail">{detail}</span>}
   </>;
   return (
-    <span className={`ctx-chip${open ? ' is-open' : ''}`} title={title}>
+    <span className={`ctx-chip${open ? ' is-open' : ''}${wholeName ? ' has-whole-name' : ''}`} title={title}>
       {onOpen === undefined ? label : <button type="button" className="ctx-chip__open" aria-expanded={open} onClick={onOpen}>{label}</button>}
       {onRemove !== undefined && <button type="button" className="ctx-chip__x" aria-label={removeLabel} title={removeLabel} onClick={onRemove}>
         <X size={12} aria-hidden="true" /></button>}

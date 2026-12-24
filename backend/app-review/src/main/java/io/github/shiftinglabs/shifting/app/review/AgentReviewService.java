@@ -235,10 +235,9 @@ public class AgentReviewService
         return store.findOpenReview(workspaceId, normalize(repo), number).map(review -> projection(review.id()));
     }
 
-    /** The newest review linked to this workspace's development task, including retained ended reviews. */
+    /** The newest review linked to this workspace's development task, including retained ended reviews, which stay when the task is deleted. */
     public Optional<AgentReviewProjection> findForTask(String workspaceId, String sourceTaskId)
     {
-        tasks.getInteractive(workspaceId, TaskId.valueOf(sourceTaskId));
         return store.listReviews(workspaceId).stream().filter(review -> review.sourceTaskId().equals(Optional.of(sourceTaskId)))
                 .findFirst().map(review -> projection(review.id()));
     }

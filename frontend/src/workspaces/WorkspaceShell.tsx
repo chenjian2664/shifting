@@ -16,6 +16,7 @@ import AgentHome from '../agents/AgentHome';
 import type { TaskAttention } from '../agents/attention';
 import AgentTaskScreen from '../agents/AgentTaskScreen';
 import AgentTasksView from '../agents/AgentTasksView';
+import { OPEN_NEW_TASK } from '../agents/preparedInput';
 import ReviewTaskScreen from '../agents/ReviewTaskScreen';
 import TaskOverview from '../agents/TaskOverview';
 import { workItemsByTask } from '../agents/taskList';
@@ -231,6 +232,21 @@ function WorkspaceContent({ mcpServerId, mcpDraft, mcpAbout, onMcpLaunchTaken, w
     take();
     window.addEventListener(EPIC_START, take);
     return () => window.removeEventListener(EPIC_START, take);
+  }, [workspace.id]);
+
+  // What a page hands to the new-task box goes into the plain one, so a work item's box and the cards of this page make room for it.
+  useEffect(() => {
+    const makeRoom = (event: Event): void => {
+      if ((event as CustomEvent<string>).detail !== workspace.id) return;
+      setStartWork(undefined);
+      setStartLaunch(undefined);
+      setStartNow(undefined);
+      setOpenReview(null);
+      setOpenCherryPick(null);
+      setOverviewOpen(false);
+    };
+    window.addEventListener(OPEN_NEW_TASK, makeRoom);
+    return () => window.removeEventListener(OPEN_NEW_TASK, makeRoom);
   }, [workspace.id]);
 
   const page = relatedWorkspaceId !== null && (tab === 'commits' || tab === 'context')

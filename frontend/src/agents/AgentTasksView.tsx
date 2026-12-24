@@ -455,7 +455,6 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     setDraft(current => addToDraft(current, input.text));
     setError(null);
   }, [bridge, imagesAccepted]);
-  usePreparedNewTaskInput(sourceIssueNumber === null && sourceJira === null && workItemId === undefined ? workspaceId : null, addInput);
   const attach = useCallback(async (source: 'picker' | 'clipboard' = 'picker') => {
     if (busyRef.current || source === 'clipboard' && !imagesAccepted) return;
     busyRef.current = true;
@@ -537,7 +536,9 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     const flight = { taskId: request.taskId, idempotencyKey: request.idempotencyKey, stopped: false };
     sending.current = flight;
     const pageIds = pages.flatMap(page => pageDrafts.current.get(savedPath(page) ?? '') ?? []);
-    const sent = { ...request, typed: words, ...(pageIds.length === 0 ? {} : { draftPageIds: pageIds }) };
+    const pull = pages.find(page => page.kind === 'pull');
+    const sent = { ...request, typed: words, ...(pageIds.length === 0 ? {} : { draftPageIds: pageIds }),
+      ...(pull === undefined ? {} : { cameFrom: { repo: pull.repo, number: pull.number } }) };
     // The create call blocks until the first turn is running; the backend names the step it is in meanwhile.
     let watching = true;
     const watch = setInterval(() => {
@@ -696,6 +697,8 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     error,
     /** The start to show in the composer's place, also while a decided one waits for the composer to load. */
     start,
+    /** Adds what another page prepared for a new task. Only the Tasks page takes that: Overview and its composer are gone once the app goes there. */
+    addInput,
   };
 }
 
@@ -782,6 +785,8 @@ export default function AgentTasksView({
   const live = useCallback((): AgentBridgePort => explicitBridge ?? window.bridge, [explicitBridge]);
   const creation = useAgentTaskCreation({ workspaceId, repository, initialLaunch: launch, bridge: live, onOpenTask, sourceIssueNumber, onOpenCreatedTask, given, replaces,
     workItemId, autoStart, onAutoStart, taskAttention, active });
+  // A box for an item is about that item, and one whose task is starting shows the message it sent.
+  usePreparedNewTaskInput(sourceIssueNumber === null && workItemId === undefined && creation.start === null ? workspaceId : null, creation.addInput);
   const { onSelectMcpServers, onDraftChange, onAboutChange } = creation.composer;
   useEffect(() => {
     if (active === false || (!mcpServerId && !mcpDraft && !mcpAbout) || autoStart || sourceIssueNumber != null) return;
@@ -928,6 +933,9 @@ export function TaskComposer({
   const disabled = busy && !attaching;
   // What web pages attached waits after the words as chips; the field holds only the words.
   const { words, pages } = splitPages(draft);
+  // What a pull request left open asks for nothing by itself, so a task that goes on from one starts with the user's words.
+  const goesOn = pages.some(page => page.kind === 'pull');
+  const unsaid = goesOn && words.trim() === '';
   const changeWords = (text: string): void => onDraftChange(joinPages(text, pages));
   const pictureNames = new Set(pages.flatMap(page => page.kind === 'picture' ? [page.name] : []));
   const removePage = (page: PageBlock): void => {
@@ -1001,15 +1009,16 @@ export function TaskComposer({
         </div>
       )}
       {sourceAttachment}
-      <Composer {...suggestions.inputProps} variant="fat" className="is-new-task" inputRef={inputRef} aria-label="Describe a task" placeholder={given === null ? 'Describe a task…' : 'Add instructions…'}
+      <Composer {...suggestions.inputProps} variant="fat" className="is-new-task" inputRef={inputRef} aria-label="Describe a task"
+        placeholder={given !== null ? 'Add instructions…' : goesOn ? 'What should the next task do?' : 'Describe a task…'}
         value={visibleDraft} disabled={disabled} busy={busy || asking} onSubmit={submit}
         inlineHighlights={[...(selected === null || reference === null ? [] : [{
           start: selected.start, end: selected.end, className: 'agt-compose__reference',
           link: { href: reference.item.url, title: reference.item.title, onOpen: () => { void window.bridge.openInAppBrowser(reference.item.url); } },
         }]), ...picks.highlights]}
-        submitEnabled={question !== null ? question !== '' && !busy && !asking : !busy && blocker === null && selection !== null && (draft.trim() !== '' || given !== null)}
+        submitEnabled={question !== null ? question !== '' && !busy && !asking : !busy && blocker === null && selection !== null && !unsaid && (draft.trim() !== '' || given !== null)}
         submitLabel={question !== null ? 'Ask in Artifacts' : 'Send — creates the task'}
-        submitTitle={question !== null ? 'Starts an Artifacts conversation with this question' : 'Sends the first message, which creates the task'}
+        submitTitle={question !== null ? 'Starts an Artifacts conversation with this question' : unsaid ? 'Say what to do first' : 'Sends the first message, which creates the task'}
         header={<>
           <AboutChip about={about} onRemove={() => onAboutChange?.(null)} />
           {given !== null && <PageChips pages={[givenBlock(given)]} disabled={busy} onRemove={onLeaveOutGiven} />}
@@ -1055,7 +1064,7 @@ export function TaskComposer({
           onOpenSettings={onOpenSettings !== undefined || providers.some(provider => isDeepSeekKeyLane(provider.id)) ? openProviderSettings : undefined}
           disabled={busy} modelLabel="Model and effort for the new task" />}>
         <AddWork draft={visibleDraft} inputRef={inputRef} onDraftChange={changeVisibleDraft} onAttach={onAttach} disabled={busy} />
-        {shortcuts && <TaskShortcuts draft={draft} onDraftChange={onDraftChange} disabled={busy} backports={backport} reference={reference} onReferenceChange={onReferenceChange} />}
+        {shortcuts && <TaskShortcuts draft={words} onDraftChange={changeWords} disabled={busy} backports={backport} reference={reference} onReferenceChange={onReferenceChange} />}
       </Composer>
     </div>
   );

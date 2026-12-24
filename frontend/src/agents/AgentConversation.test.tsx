@@ -23,6 +23,7 @@ import { ciActivity, ciAutofixRequest, ciMessage, ciMessageUnavailable } from '.
 import { parseAgentDevelopmentCi, parseAgentTask, parseAgentTurn, parseCiAutofixRun } from './contracts';
 import { taskStatePill } from './taskStatus';
 import { initialAgentTaskState, type AgentTaskState } from './model';
+import { pullLine } from './pageBlocks';
 import { taskMenu } from './AgentTaskBody';
 import { parseAgentEventSequence, type AgentEventEnvelope } from './events';
 import { agentTurn, previewTask } from './fixtures/previewBridge';
@@ -610,6 +611,18 @@ describe('generated development request presentation', () => {
     expect(markup).toContain('aria-expanded="false">Notes from the Assistant');
     // Folded: the notes are context the task read, never the user's request.
     expect(markup).not.toContain('Home reads its lists');
+  });
+
+  it('shows the pull request a task goes on from as a chip over the words that were sent', () => {
+    const text = `Limit it by plan\n\n${pullLine('Raise the limit', 'owner/repo#12', 'closed', 'https://github.com/owner/repo/pull/12')}`;
+    const markup = renderToStaticMarkup(<TurnView
+      turn={{ turnId: baseTurn.id, ordinal: 1, blocks: [], answer: null, startedAt: null, endedAt: null, outcome: null,
+        users: [{ id: 'start', text, attachments: [], delivery: 'TURN', at: '2026-01-01T12:00:00Z' }] }}
+      first={false} open={false} now={0} models={[]} durableTurns={{}} activityChoice={{}} previews={{}} agentLabels={{}}
+      onToggle={() => {}} onToggleActivity={() => {}} />);
+    expect(markup).toMatch(/agt-pr-icon is-closed[\s\S]*<span class="ctx-chip__name">#12<\/span><span class="ctx-chip__detail">Raise the limit · closed<\/span>/);
+    expect(markup).toContain('<div>Limit it by plan</div>');
+    expect(markup).not.toContain('which this task goes on from');
   });
 
   it('uses Idle for settled runtime and preserves live automation and recovery precedence in task cards', () => {

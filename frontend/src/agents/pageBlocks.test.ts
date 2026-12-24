@@ -13,7 +13,7 @@
  */
 import { expect, it } from 'vitest';
 import { textLine } from '../browserTabs';
-import { addToDraft, fenced, givenBlock, joinPages, messageDraft, noteBlock, PAGE_NOTE, pageDetail, savedPath, splitPages, startWords, uploadLine } from './pageBlocks';
+import { addToDraft, fenced, givenBlock, joinPages, messageDraft, noteBlock, PAGE_NOTE, pageDetail, pullLine, savedPath, splitPages, startWords, uploadLine } from './pageBlocks';
 
 const picture = `Picture of “release.yml · Run #42” from https://ci.example.com/runs/42, attached as release-yml-run-42.png. ${PAGE_NOTE}`;
 const text = `Text of “release.yml · Run #42” from https://ci.example.com/runs/42. ${PAGE_NOTE}\n\`\`\`\`\nnpm ERR! code E403\n\`\`\`js\nx()\n\`\`\`\n\`\`\`\``;
@@ -121,4 +121,40 @@ it('names a note by its address or its one word', () => {
   expect(detail('http://localhost:PORT/admin')).toBe('http://localhost:PORT/admin');
   expect(detail('DEMO-7')).toBe('DEMO-7');
   expect(detail('push to main')).toBe('12 characters');
+});
+
+const merged = pullLine('Raise the “upload”\nlimit', 'owner/repo#12', 'merged', 'https://github.com/owner/repo/pull/12');
+const findings = noteBlock('2 open findings', 'src/limits.ts R12 · High · The limit is read once\nIt is read at startup.\n\nWhole change · No test');
+const threads = noteBlock('1 open thread', 'src/limits.ts:R12 · ben: also for the API?');
+
+it('keeps the pull request a task goes on from beside the words, with what is still open on it', () => {
+  expect(merged).toBe('Pull request “Raise the upload limit” (owner/repo#12, merged), which this task goes on from: https://github.com/owner/repo/pull/12');
+  const { words, pages } = splitPages(`Now by plan.\n\n${[merged, findings, threads].join('\n\n')}`);
+  expect(words).toBe('Now by plan.');
+  expect(pages).toMatchObject([
+    { kind: 'pull', title: 'Raise the upload limit', repo: 'owner/repo', mark: '#', number: 12, state: 'merged', url: 'https://github.com/owner/repo/pull/12' }, { kind: 'note' }, { kind: 'note' }]);
+  expect(pages.map(pageDetail)).toEqual(['Raise the upload limit · merged', 'from its review', 'ben: also for the API?']);
+  // A message put back in its box keeps the chip, and none of it turns into words.
+  expect(messageDraft(`Now by plan.\n\n${merged}`, 'Now by plan.')).toBe(`Now by plan.\n\n${merged}`);
+  expect(splitPages(pullLine('Limits', 'group/sub/app!7', 'closed', 'https://gitlab.demo.example/group/sub/app/-/merge_requests/7')).pages)
+    .toMatchObject([{ kind: 'pull', repo: 'group/sub/app', mark: '!', number: 7, state: 'closed' }]);
+});
+
+it('takes no other line for that pull request', () => {
+  for (const line of [
+    `${merged} and then some`, 'Pull request “Raise it” (owner/repo#12, open), which this task goes on from: https://github.com/owner/repo/pull/12',
+    'Pull request “Raise it” (repo#12, merged), which this task goes on from: https://github.com/owner/repo/pull/12',
+    'Pull request “Raise it” (owner/repo#99999999999, merged), which this task goes on from: https://github.com/owner/repo/pull/12',
+    'Pull request “Raise it” (owner/repo#12, merged)',
+  ]) expect(splitPages(`Now by plan.\n\n${line}`)).toEqual({ words: `Now by plan.\n\n${line}`, pages: [] });
+});
+
+it('goes on from one pull request at a time', () => {
+  const next = pullLine('Stream uploads', 'owner/repo#14', 'closed', 'https://github.com/owner/repo/pull/14');
+  const draft = addToDraft(`Now by plan.\n\n${[merged, findings, threads, text].join('\n\n')}`, next);
+  expect(draft).toBe(`Now by plan.\n\n${text}\n\n${next}`);
+  // The same one, asked for again, stands there once and as it is now.
+  expect(addToDraft(draft, `${next}\n\n${threads}`)).toBe(`Now by plan.\n\n${text}\n\n${next}\n\n${threads}`);
+  // Anything else joins it.
+  expect(addToDraft(`${merged}\n\n${findings}`, file)).toBe(`${merged}\n\n${findings}\n\n${file}`);
 });

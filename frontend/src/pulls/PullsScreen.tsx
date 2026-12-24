@@ -95,6 +95,7 @@ import PullRowItem from './PullRowItem';
 import { PendingReviewComments, type PendingReviewCommentChange } from './ReviewDrafts';
 import { usePendingReviewComments, useReviewDraft } from './usePendingReviewComments';
 import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
+import { useNextTask } from './useNextTask';
 import { usePrCommentCommand } from './usePrCommentCommand';
 import { usePullCommentThreads } from './usePullCommentThreads';
 import { pullRequestDiffRevision, usePullRequestChanges } from './usePullRequestChanges';
@@ -1082,7 +1083,8 @@ function PullsContent({
   const beside = reviewWorkspace !== undefined && talkShown;
   const details = usePullDetails(agentView ? null : detailTab, selectedPr === null ? '' : `${selectedPr.repo}#${selectedPr.number}`);
   useAttentionVisit(detail === null || selectedPr === null ? null : pullRequestItem(selectedPr, 'updated', scopedWorkspaceId ?? null));
-  const work = usePullWork({ developerTask, review, actions: taskActions, onOpen: target => withCodeDrafts(() => openInPlace(target, asPage)),
+  const nextTask = useNextTask({ pr: selectedPr, detail, workspaceId, mine: authoredByViewer || developerTask !== null || review !== null, developerTask, leave: withCodeDrafts });
+  const work = usePullWork({ developerTask, review, actions: nextTask.shown ? { ...taskActions, choices: nextTask.choices } : taskActions, onOpen: target => withCodeDrafts(() => openInPlace(target, asPage)),
     ...reviewWorkspace === undefined ? {} : { reviewOpen: talkShown, onShowReview: () => setTalkOpen(true) } });
   const actions = reviewWorkspace !== undefined ? reviewWorkspace.actions : zoomLayer ? !asPage && <ZoomActions {...zoom} label="pull request details" className="work-head__action" />
     : <Button variant="ghost" size="icon-sm" type="button" title="Open larger · Esc returns" aria-label="Zoom pull request details" onClick={() => setDetailZoomed(true)}><Maximize2 aria-hidden="true" /></Button>;
@@ -1095,6 +1097,7 @@ function PullsContent({
       {(reviewReady || !authoredByViewer) && submitReview}
       {detail !== null && <MergeButton key={detail.id} pr={selectedPr} detail={detail} onRefresh={refresh} onDetailUpdate={updateSelectedDetail} mergeVerdict={review?.mergeVerdict}
         conflictFix={reviewWorkspace === undefined && workspaceId !== undefined ? { workspaceId, developerTask: currentReviewContext?.developerTask ?? null, authored: authoredByViewer } : undefined} />}
+      {nextTask.button}
     </>}
     details={detail === null ? undefined : { shown: details.shown, onToggle: details.onToggle, status: work.tasks.find(task => task.status !== null)?.status }}
     views={<PullRequestViews tab={agentView ? null : detailTab} changes="files" codeDisabled={codeTabShown || codeTaskLoading ? undefined : 'Watch this repository to explore its code'}
@@ -1103,7 +1106,7 @@ function PullsContent({
         if (next === 'files' && detailTab !== 'files') recordDiffOpened();
         setDetailTab(next);
       }} end={detail !== null && <LineDelta additions={detail.additions} deletions={detail.deletions} />} />}
-    choices={reviewable && authoredByViewer && !reviewReady ? [{ id: 'submit', label: 'Submit review', icon: <MessageSquareCheck aria-hidden="true" />, hint: '', run: () => setReviewSheet(true) }] : []}
+    choices={reviewable && authoredByViewer && !reviewReady ? [{ id: 'submit', label: 'Submit review', icon: <MessageSquareCheck aria-hidden="true" />, hint: '', run: () => setReviewSheet(true) }] : nextTask.choices}
     taskChoices={beside ? undefined : reviewWorkspace?.choices}
     actions={beside ? undefined : actions} />;
   const askAgent = detail === null ? undefined : codeTask !== null ? async (comment: DiffAgentComment) => {
@@ -1251,6 +1254,7 @@ function PullsContent({
             </>}><span className="tb-slot" ref={setAgentTabTarget} /></PageTabs>}
           {!(beside && agentView) && header}
           {taskActions.dialog}
+          {nextTask.toast}
           {detailTab === 'files' && <ChangesTools onToolbar={setChangesToolbar} />}
           {reviewWorkspace !== undefined && <div className="agt-panel__scroll" ref={setAgentBodyTarget} hidden={!agentView} />}
           {displayedDetailError && <ErrorDetails className="pull-detail__error" message={displayedDetailError} />}
