@@ -194,7 +194,7 @@ class TestJiraService
             doReturn(progressing).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001?"), eq("GET"), any());
             return json("{}");
         }).when(remote).request(eq("connection"), eq("cloud"), eq("/rest/api/3/issue/1001/transitions"), eq("POST"), any());
-        assertThat(jira.startDevelopment(ticketIssue("connection")).status().category()).isEqualTo("indeterminate");
+        assertThat(jira.startDevelopment(ticketIssue("connection"), () -> {}).status().category()).isEqualTo("indeterminate");
         verify(remote).request("connection", "cloud", "/rest/api/3/issue/1001/transitions", "POST",
                 Optional.of(ImmutableMap.of("transition", ImmutableMap.of("id", "21"), "fields", ImmutableMap.of())));
     }
@@ -232,12 +232,12 @@ class TestJiraService
     void unavailableOrRequiredTransitionDoesNotWriteToJira()
             throws Exception
     {
-        assertThatThrownBy(() -> jira.startDevelopment(ticketIssue("connection"))).hasMessageContaining("Move this ticket to In Progress");
+        assertThatThrownBy(() -> jira.startDevelopment(ticketIssue("connection"), () -> {})).hasMessageContaining("Move this ticket to In Progress");
         doReturn(json("""
                 {"transitions":[{"id":"21","name":"Start work","to":{"id":"3","name":"In Progress","statusCategory":{"key":"indeterminate"}},
                 "fields":{"customfield_1":{"name":"Estimate","required":true,"schema":{"type":"number"}}}}]}
                 """)).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001/transitions"), eq("GET"), any());
-        assertThatThrownBy(() -> jira.startDevelopment(ticketIssue("connection"))).hasMessageContaining("required fields");
+        assertThatThrownBy(() -> jira.startDevelopment(ticketIssue("connection"), () -> {})).hasMessageContaining("required fields");
         verify(remote, never()).request(anyString(), anyString(), anyString(), eq("POST"), any());
     }
 

@@ -60,6 +60,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -129,7 +130,6 @@ class TestJiraDevelopment
         }, () -> {
             throw new IllegalArgumentException("Authorization expired");
         }, true)).hasMessage("Authorization expired");
-        verify(jira, never()).startDevelopment(any());
         verify(taskStore, never()).insert(any());
     }
 
@@ -155,9 +155,9 @@ class TestJiraDevelopment
         JiraIssue working = issue(SOURCE.title(), false, "indeterminate", NOW.plusSeconds(1));
         when(jira.issue("connection", "cloud", "10001")).thenReturn(todo);
         when(jira.refreshIssue("connection", "cloud", "10001")).thenReturn(todo);
-        when(jira.startDevelopment(todo)).thenReturn(working);
+        when(jira.startDevelopment(eq(todo), any())).thenReturn(working);
         assertThat(service.start("workspace", taskId, INPUT, "Implement", accepted -> {
-            verify(jira).startDevelopment(todo);
+            verify(jira).startDevelopment(eq(todo), any());
             assertThat(accepted.updatedAt()).isEqualTo(working.updatedAt());
             return task;
         }, () -> {}, false)).isSameAs(task);
@@ -230,7 +230,7 @@ class TestJiraDevelopment
     {
         JiraIssue todo = issue(SOURCE.title(), false, "new", NOW);
         when(jira.refreshIssue("connection", "cloud", "10001")).thenReturn(todo);
-        when(jira.startDevelopment(todo)).thenThrow(new IllegalStateException("Transition unavailable"));
+        when(jira.startDevelopment(eq(todo), any())).thenThrow(new IllegalStateException("Transition unavailable"));
         assertThatThrownBy(() -> service.start("workspace", taskId, INPUT, "Implement", accepted -> { throw new AssertionError("must not create"); }, () -> {}, false))
                 .hasMessageContaining("Transition unavailable");
         verify(taskStore, never()).insert(any());

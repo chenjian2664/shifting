@@ -47,6 +47,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -66,7 +67,8 @@ class TestInteractiveTaskAdmission
     private final AgentTurnService turns = mock(AgentTurnService.class);
     private final AgentTaskStartupProgress progress = new AgentTaskStartupProgress();
     private final SentSources sources = mock(SentSources.class);
-    private final InteractiveAgentTaskStarter starter = new InteractiveAgentTaskStarter(creator, mock(IssueDevelopmentService.class), work, tasks, taskStore, turns,
+    private final IssueDevelopmentService development = mock(IssueDevelopmentService.class);
+    private final InteractiveAgentTaskStarter starter = new InteractiveAgentTaskStarter(creator, development, work, tasks, taskStore, turns,
             mock(AgentResourceService.class), mock(ModelSettingsService.class), progress,
             mock(RecentTouchRecorder.class),
             mock(InteractiveTaskNaming.class), sources);
@@ -160,6 +162,25 @@ class TestInteractiveTaskAdmission
         assertThatThrownBy(() -> starter.start(input)).hasMessage("The agent closed");
         // The mark ended with its start, so it stops nothing later.
         assertThat(progress.isStopped(id)).isFalse();
+    }
+
+    @Test
+    void aStartThatWasStoppedMovesNoTicket()
+    {
+        InteractiveTaskStart ticket = new InteractiveTaskStart(id, "workspace", typed("Implement DEMO-7"), AgentLaneId.CODEX_CLI, defaults, "ticket:request", Optional.empty(),
+                Optional.empty(), Optional.of(new JiraSourceInput("connection", "cloud", "7", "DEMO-7", "Uploads fail", "", Instant.EPOCH, Optional.empty())), Optional.empty(),
+                ImmutableList.of(), ImmutableList.of());
+        List<String> moved = new ArrayList<>();
+        when(development.start(any(), any(), any(JiraSourceInput.class), any(), any(), any(), anyBoolean())).thenAnswer(call -> {
+            // The user presses Stop while the ticket is read.
+            progress.stop(id);
+            call.<Runnable>getArgument(5).run();
+            moved.add("In Progress");
+            return task;
+        });
+        assertThatThrownBy(() -> starter.start(ticket)).isInstanceOf(AgentTaskStartStoppedException.class);
+        assertThatThrownBy(() -> starter.start(ticket, Runnable::run, () -> {}, () -> {})).isInstanceOf(AgentTaskStartStoppedException.class);
+        assertThat(moved).isEmpty();
     }
 
     @Test

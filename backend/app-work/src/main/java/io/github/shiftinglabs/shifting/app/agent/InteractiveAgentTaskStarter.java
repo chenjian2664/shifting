@@ -134,8 +134,10 @@ public class InteractiveAgentTaskStarter
                 .map(source -> issueDevelopment.start(start.workspaceId(), start.taskId(), source, message,
                         accepted -> create(start, Optional.of(accepted), Optional.empty(), admission), admission.isPresent()))
                 .or(() -> start.jiraSource().map(source -> issueDevelopment.start(start.workspaceId(), start.taskId(), source, message,
-                        accepted -> create(start, Optional.empty(), Optional.of(accepted), admission), admission.map(Admission::beforeEffect).orElse(() -> {}),
-                        admission.isPresent())))
+                        accepted -> create(start, Optional.empty(), Optional.of(accepted), admission), () -> {
+                            startupProgress.checkNotStopped(start.taskId());
+                            admission.map(Admission::beforeEffect).ifPresent(Runnable::run);
+                        }, admission.isPresent())))
                 .orElseGet(() -> create(start, Optional.empty(), Optional.empty(), admission));
     }
 

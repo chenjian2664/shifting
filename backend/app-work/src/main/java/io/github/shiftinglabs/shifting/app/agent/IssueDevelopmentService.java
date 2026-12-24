@@ -384,7 +384,7 @@ public class IssueDevelopmentService
                 throw new AgentConflictException("Task already exists without this Jira source: " + taskId);
             }
             if ("new".equalsIgnoreCase(fresh.status().category())) {
-                fresh = requireObservedVersion ? jira.startDevelopment(fresh, beforeTransition) : jira.startDevelopment(fresh);
+                fresh = jira.startDevelopment(fresh, beforeTransition);
                 requireRunnable(fresh, input, workspaceId);
             }
             return create.apply(new JiraIssueSource(input.connectionId(), fresh.cloudId(), fresh.id(), fresh.key(), fresh.url(), fresh.title(), fresh.body(), fresh.updatedAt()));

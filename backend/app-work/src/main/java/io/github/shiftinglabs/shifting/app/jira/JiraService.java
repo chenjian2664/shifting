@@ -134,11 +134,6 @@ public class JiraService
     }
 
     /** The accepted Start development action also moves a To Do ticket into its workflow's working status. */
-    public JiraIssue startDevelopment(JiraIssue issue)
-    {
-        return startDevelopment(issue, () -> {});
-    }
-
     public JiraIssue startDevelopment(JiraIssue issue, Runnable beforeWrite)
     {
         return JiraIssueLocks.withLock(issue.cloudId(), issue.id(), () -> {
