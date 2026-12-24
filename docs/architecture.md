@@ -82,12 +82,12 @@ with its message in the queue, after a restart and once the task's folder is gon
 the composer can take it off again. The composer and the task show the two as one
 chip, none of it counts as the user's words, and the backend knows a page and its
 links by the wording of these lines. Text the user marked on a page says in its first
-line which page it is from. A page that slept loads again before it is read, for Ask
-and for a task alike, and one that does not load within 10 seconds counts as unread.
-Ask's two task buttons attach pages this way too, while the browser is still in front,
-and fall back to the bare address. A page goes to the task on screen, or to the last
-repository used that may have it, and main asks before any of it is stored in a task's
-folder.
+line which page it is from, by the address that page gave together with the text. A
+page that slept loads again before it is read, for Ask and for a task alike, and one
+that does not load within 10 seconds counts as unread. Ask's two task buttons attach
+pages this way too, while the browser is still in front, and fall back to the bare
+address. A page goes to the task on screen, or to the last repository used that may
+have it, and main asks before any of it is stored in a task's folder.
 
 For an included front page, the Jira integration can offer a ticket by its
 HTTPS `/browse/` link. The backend checks the single matching connected
@@ -206,7 +206,7 @@ not know shows as a link.
 assignments and branch names together, and which pull requests a task has, from its
 assignment or else its branches. Whatever runs, waits or stops for a task's pull
 request asks the second one, so nothing happens because of a saved link. The
-`work_link` table keeps five kinds of facts, each once, by the two things it joins. A
+`work_link` table keeps six kinds of facts, each once, by the two things it joins. A
 task *works on* a pull request: saved when Shifting opens it or delivers to it, when
 the task's page looks for its pull requests, and with each pull request refresh for
 every open task, which also finds one opened by hand or right before a stop. One that
@@ -214,29 +214,40 @@ takes another's place is saved for every task of that one. And something *came f
 something else: a task from a Slack message, a web page that was attached, an ended
 task or the merged or closed pull request it goes on from, a ticket from an agent's
 answer, a pull request from the one it replaced or brings over as a backport. A task
-*read* what its agent opened, the user *named* what their words bring to it, and what
-could *not* be *read* stays with the reason until it opens. A start from an issue, a
-ticket, a work item, a pull request or a task that split it off stays in its own
-table. A pull request is named by its hosting repository's own row and its number, so
-a renamed repository keeps its history, and a workspace that switches between a fork
-and its upstream does not mix theirs.
+*read* what its agent opened, and each earlier task whose last answer its start list
+told. The user *named* what their words bring to it, and what could *not* be *read*
+stays with the reason until it opens, by its key or by its address. And a task was
+*told* something of a Jira site or a website, of which the link holds only the site;
+no screen shows it, and only the user's limits below ask for it. A start from an
+issue, a ticket, a work item, a pull request or a task that split it off stays in its
+own table. A pull request is named by its hosting repository's own row and its number,
+so a renamed repository keeps its history, and a workspace that switches between a
+fork and its upstream does not mix theirs.
 
-Deleting a task removes its conversation, what Home saved of it, the private talks
-about it and its links. When the task has a pull request, four things stay in
+Deleting a task removes its conversation, what Home and the Assistant saved of it, the
+private talks about it and its links. What only the user can end refuses that before
+anything is gone: a turn at work, a run in its editor, a review of the task's checkout
+or a rebase. The agent's own copy of the conversation goes 30 days after its last use,
+as every one does. When the task has a pull request, four things stay in
 `decision_event`, under that pull request: what the task came from, that it worked
 there, the user's own words of each message without what stood beside them, and its
-last answer. A start that nobody typed keeps its place among them without its words.
-All are saved once nothing refuses the delete any more and before anything is gone.
-The rest of what Home saved of the task goes in the last step, together with the task,
-so a delete that fails before that takes nothing away. The links that say what the
-task came from and what it worked on stay with them, also for a start that is
-otherwise kept in a table of its own. So a task that goes on from the deleted one, and
-`look_up` on the pull request, still lead back to the first thing. What its agent read
-goes, unless a memory is in the task's words, which goes no further than that; and
-nothing offers to open the task. The attempt before a deleted one is the issue's or
-ticket's last task again, unless the user had unlinked it. A start the user stopped
-leaves nothing, and the work it was for stands as it did before. Deleting a workspace
-removes these rows and links with the rest.
+last answer. Of a message from before messages said what was typed, attached pages and
+Slack messages are cut out. A start that nobody typed keeps its place among them
+without its words. All are saved once nothing refuses the delete any more and before
+anything is gone, under the task's id, which no other task gets then. The rest of what
+Home saved of the task goes in the last step, together with the task, so a delete that
+fails before that takes nothing away. The links that say what the task came from and
+what it worked on stay with them, also for a start that is otherwise kept in a table
+of its own. So a task that goes on from the deleted one, and `look_up` on the pull
+request, still lead back to the first thing. What its agent read goes; only the sites
+it had something of stay, so that nothing in its words goes further than they may,
+also not a memory. Nothing offers to open the task. The attempt before a deleted one
+is the issue's or ticket's last task again, unless the user had unlinked it. A start
+the user stopped leaves nothing, and the work it was for stands as it did before, with
+its own revision, so the words that came back can be sent again. A work item that the
+start made is gone, and so is the repository it gave a ticket. When something else was
+saved meanwhile, only what the start changed is undone. Deleting a workspace removes
+these rows and links with the rest.
 
 `look_up` is the one tool that opens what a task's work touches and shows what that
 links to. `LookUp` asks its readers: `HostedItems` for issues and requests on the
@@ -262,11 +273,15 @@ in a task's first turn, and again once the provider has shortened the conversati
 between, a message brings one line for each thing it names and for the task's own pull
 request. The list says what the work started from, what the user named, what those
 link to, earlier work on the same things, what could not be read and why, and where
-the work stands. Then come the texts of what it started from and what the user named,
-at most 8,000 characters in all, between marks that no text can imitate. The readers
-and rules of `look_up` decide what stands there. The first turn reads side by side for
-at most five seconds in all; what is late, and every later turn, is told as it is
-saved. A start from a ticket holds that ticket and has just read it, so the list takes
+the work stands. What the message itself names always stands there, up to ten things,
+and what was named before gives way to it. Of what could not be read the agent hears
+of two things and how many more there are; the task's page has all of it. Then come
+the texts of what it started from and what the user named, at most 8,000 characters in
+all, between marks that no text can imitate. The readers and rules of `look_up` decide
+what stands there. The first turn reads side by side for at most five seconds in all;
+what is late, and every later turn, is told as it is saved. A start that makes a new
+task from a ticket first reads what was said on it, for at most five seconds and
+before it holds the ticket; what is late is saved after the start. The list then takes
 the saved copy. The list never fails a turn. What was told is saved on the turn as
 `TurnStart`, which is how the next turn knows that the conversation still has it.
 
@@ -280,22 +295,33 @@ The user can keep a Jira site, or a website with everything under it, out of
 repositories. `SourceAccess` keeps one line for each source in the settings: all
 repositories, or the chosen ones. Without a line every repository may use it. For an
 address the line of the Jira site it is on decides, else that of the closest domain
-above it. A line for all repositories also makes a website's pages public; what is on
-a Jira site stays private. Readers ask before any cache and before anything is read,
-so a changed limit holds from the next read, and a closed thing keeps only the name
-that a text already has. A start on a ticket, an attached page and a picked item are
-refused with the reason, whichever way the message comes, and one that waits in line
-pauses. What a task wrote is as closed as what it came from, what the user named in it
-and what its agent opened, and as the same of the tasks before it, of those whose
-answers it read, and for a reviewer of those whose work it reads. `HeldSources` tells
-that from saved links for another task's answer, for a memory by the task that wrote
-its words last, and for what the Assistant writes, by everything its conversation was
-handed, asked about or heard from. The Assistant's notes and questions then stay out
-of the task it starts, and a CI repair gets only the words of the development task
-that are surely the user's. Work that a task hands to such a repository waits on its
-card until the user has read the request and sent it. A list of limits that cannot be
-read closes every source. Settings name the open tasks that have something of a source
-already, because that stays in their conversations.
+above it; a website above a connected Jira site cannot be limited, since the site has
+its own line. A line for all repositories also makes a website's pages public; what is
+on a Jira site stays private. Readers ask before any cache and before anything is
+read, so a changed limit holds from the next read, and a closed thing keeps only the
+name that a text already has. A start on a ticket, an attached page and a picked item
+are refused with the reason, whichever way the message comes, and one that waits in
+line pauses. What a task wrote is as closed as what it came from, what the user named
+in it or sent along, what its agent opened, and what it was told in others' words: the
+answer of an earlier task or one it asked, a request from another repository, a
+memory, a work item that an agent wrote, the tasks whose change it reviews, the
+reviewers of its own change, the Assistant's notes, or what Ask answered with all that
+its conversation had read. `HeldSources` tells that from saved links. Whenever such
+words reach a task, the sites they may retell are saved with that task, whoever may
+use them then, so a later limit finds them and deleting the other task opens nothing.
+A title in a list does not count. A memory is as closed as the task that wrote its
+words last, and the reason of a report on it as the task that gave it. A work item is
+as closed as the task that wrote it, deleted or not, until the user changes it. What
+the Assistant writes is as closed as everything its conversation was handed, asked
+about or heard from. The Assistant's notes and questions then stay out of the task it
+starts, and a CI repair gets only the words of the development task that are surely
+the user's. Work that a task hands to such a repository waits on its card until the
+user has read the request and sent it, which makes it their own text. A list of limits
+that cannot be read closes every source. Settings can then only read it again or, once
+confirmed, delete it unread; no single line can be changed. A Cloud host that does not
+know limits yet answers 404 and has none; after any other failure a page stays out.
+Settings name the open tasks that have something of a source already, because that
+stays in their conversations.
 
 Answering a root agent's question retires its provisional question in the
 same transaction while preserving the delivery hold. Home and the task

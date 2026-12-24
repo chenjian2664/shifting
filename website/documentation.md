@@ -1558,7 +1558,9 @@ says when it can't, and a new task goes to the last repository you used that may
 have the page. Agents in other repositories get none of its text. A website that
 is not listed may be used by every repository. **All repositories** on a listed
 website also says that its pages are public, so choose that only for pages
-anyone may read.
+anyone may read. If Shifting can no longer read these choices, nothing from a
+Jira site or a website opens. The page then offers **Try again** and **Remove
+all limits**, which opens them all to every repository until you choose again.
 
 After you sign in on a site, a bar offers to save the password: **Save**,
 **Never for this site** or **Not now**; a changed password offers **Update**.
@@ -1873,6 +1875,9 @@ and what it printed. Tasks that start together share one sign-in.
    Another repository takes your words to its own new task.
 3. Press **Send**. The task gets its own branch and working copy.
 
+The box on **Tasks** keeps what you have not sent, with its files and chips,
+while you look something up elsewhere in the app.
+
 Tasks and Home share the agent, model, effort and automation level from
 your last successful start in this workspace on this device. The composer
 also restores **Fast mode** when the selected model still offers it.
@@ -2037,8 +2042,9 @@ A row's **…** menu, also on right-click, pins, renames, marks complete, archiv
 or deletes the task, and right-clicking a task's button opens that task's menu;
 deleting asks first and names what goes for good and what stays. When the task
 has a pull request, what you asked in it and its last answer stay in that pull
-request's history, and you can't remove them later. A pull request row's menu
-opens the pull request on GitHub, copies its link, or opens its task. A finished
+request's history, and you can't remove them later. The agent's own copy of the
+conversation goes 30 days after its last turn. A pull request row's menu opens
+the pull request on GitHub, copies its link, or opens its task. A finished
 review, backport or CI fix has **Remove from list**, which hides its row until
 it runs again. The **Working** heading's menu archives every finished task at
 once. To keep an older task in the work list, pin it from its menu, its title
@@ -2208,9 +2214,9 @@ details lists those around its task: those of tasks it started or that started
 it, those its messages mention, and ones you add with **+**. Links stay in
 Shifting; nothing is written to GitHub.
 
-When a task has read something that the related repository may not use, such as
-a ticket from a Jira site you limited, its request waits on the card. Read it,
-then press **Start task**, or leave it.
+When a task has read or was told something that the related repository may not
+use, such as a ticket from a Jira site you limited, its request waits on the
+card. Read it, then press **Start task**, or leave it.
 
 1. In **Commits → History**, pick upstream commits or a merged PR.
 2. Choose **Cherry-pick**, check the **Dry run**, then **Start cherry-pick**.
