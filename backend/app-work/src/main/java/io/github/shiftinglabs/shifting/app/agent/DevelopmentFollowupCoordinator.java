@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.app.service.ai.AgentAttribution;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.domain.CreatedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
@@ -84,15 +85,18 @@ public class DevelopmentFollowupCoordinator
     private final IssueDevelopmentService development;
     private final TextOnlyHelper textOnly;
     private final ReviewRound reviewRound;
+    private final TaskPullRequestOwnership ownership;
     private final ConcurrentMap<TaskId, Accepted> accepted = new ConcurrentHashMap<>();
     private final ConcurrentMap<TaskId, PendingPublication> publications = new ConcurrentHashMap<>();
 
     public DevelopmentFollowupCoordinator(AgentTurnService turns, AgentTurnStore turnStore, DevelopmentGitInspector git, @Qualifier(IO_EXECUTOR) Executor executor,
             CiAutofixService ciAutofix, WorkspaceHostingService hosting, HostingIntegrations integrations, Clock clock,
             DevelopmentBranchService branches, ReviewFixService reviewFixes,
-            HostingConnectionService connections, PullRequestReplacementStore replacements, IssueDevelopmentService development, TextOnlyHelper textOnly, ReviewRound reviewRound)
+            HostingConnectionService connections, PullRequestReplacementStore replacements, IssueDevelopmentService development, TextOnlyHelper textOnly, ReviewRound reviewRound,
+            TaskPullRequestOwnership ownership)
     {
         this.reviewRound = requireNonNull(reviewRound, "reviewRound is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
         this.development = requireNonNull(development, "development is null");
         this.textOnly = requireNonNull(textOnly, "textOnly is null");
         this.reviewFixes = requireNonNull(reviewFixes, "reviewFixes is null");
@@ -384,6 +388,7 @@ public class DevelopmentFollowupCoordinator
 
     private void updateSource(DevelopmentTurnCompletion completion, PullRequestIdentity pullRequest)
     {
+        ownership.opened(completion.task(), pullRequest.pullRequest().number());
         checkState(owns(completion), "Development automation was stopped");
         development.pullRequestPublished(completion.task().id().toString(), pullRequest);
     }

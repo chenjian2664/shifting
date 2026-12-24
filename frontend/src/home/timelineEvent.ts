@@ -38,7 +38,7 @@ const quote = (text: string): EventAttachment | undefined => text.trim() === '' 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** What passed between the user and their agents: nobody else sees it. What the user did on a card may have reached the host. */
-const PRIVATE = /^(request|finished|report|question|failed|approval|resolved|discussion|review-message|talk|review-stopped|review-result|activity):/;
+const PRIVATE = /^(started|request|finished|report|question|failed|approval|resolved|discussion|review-message|talk|review-stopped|review-result|activity):/;
 export const isPrivate = ({ id, label }: TimelineEntry): boolean => PRIVATE.test(id) || (id.startsWith('decision:') && label === 'You answered');
 
 /**

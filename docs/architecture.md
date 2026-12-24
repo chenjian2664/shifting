@@ -159,7 +159,24 @@ The selected card previews its own task's retained requests, decisions and
 replies. Opening the timeline adds cached PR activity and pages through the
 selected task's log for plans, updates and work steps. Only current requests
 supply controls. Updates lists open histories independently of the last
-day's Finished receipts.
+day's Finished receipts. A history needs no card: it also reads every task of
+the pull request and what each one started from, back to the first thing.
+
+`TaskPullRequestOwnership` says which tasks a pull request has, from saved links,
+assignments and branch names together, and which pull requests a task has, from its
+assignment or else its branches. Whatever runs, waits or stops for a task's pull
+request asks the second one, so nothing happens because of a saved link. The
+`work_link` table keeps two kinds of facts, each once, by the two things it joins. A
+task *works on* a pull request: saved when Shifting opens it or delivers to it, when
+the task's page looks for its pull requests, and with each pull request refresh for
+every open task, which also finds one opened by hand or right before a stop. One
+that takes another's place is saved for every task of that one. And something *came
+from* something else: a task from a Slack message or an ended task, a ticket from an
+agent's answer, a pull request from the one it replaced or brings over as a
+backport. A start from an issue, a ticket, a work item, a pull request or a task that
+split it off stays in its own table. A pull request is named by its hosting
+repository's own row and its number, so a renamed repository keeps its history, and a
+workspace that switches between a fork and its upstream does not mix theirs.
 
 Answering a root agent's question retires its provisional question in the
 same transaction while preserving the delivery hold. Home and the task

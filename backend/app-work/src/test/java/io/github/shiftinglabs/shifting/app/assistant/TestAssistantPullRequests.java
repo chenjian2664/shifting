@@ -14,6 +14,13 @@
 package io.github.shiftinglabs.shifting.app.assistant;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.notices.ResultDigest;
 import io.github.shiftinglabs.shifting.app.review.ReviewPublicationService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures;
@@ -22,6 +29,7 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.CreatedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.MergeResult;
@@ -30,7 +38,6 @@ import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RepoUser;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryLabel;
@@ -49,18 +56,19 @@ import io.github.shiftinglabs.shifting.core.review.ReviewDraftItem;
 import io.github.shiftinglabs.shifting.core.review.ReviewPublication;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -97,11 +105,12 @@ class TestAssistantPullRequests
     private final Workspace repository = new Workspace("ws1", "Repository", 1, RepoRef.of("owner", "repository"), Optional.empty(), Optional.empty(), 1,
             RepoRef.of("owner", "repository"), Workspace.Topology.DIRECT, "master", "https://github.com/owner/repository.git", Optional.empty(), Optional.empty(),
             "/managed/repository", Optional.empty(), Optional.empty(), 0, NOW, NOW, HostingServer.GITHUB_COM);
-    private final PullRequestTaskStore tasks = mock(PullRequestTaskStore.class);
+    private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final HostingIntegrations integrations = mock(HostingIntegrations.class);
     private final PullRequestContentReader contents = mock(PullRequestContentReader.class);
     private final PullRequestWriter writer = mock(PullRequestWriter.class);
-    private final AssistantPullRequests pulls = new AssistantPullRequests(service, reviews, pullRequests, details, workspaces, tasks, integrations);
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+    private final AssistantPullRequests pulls = new AssistantPullRequests(service, reviews, pullRequests, details, workspaces, tasks, integrations, ownership);
 
     @BeforeEach
     void setUp()
@@ -212,9 +221,11 @@ class TestAssistantPullRequests
 
         AssistantWork.Done done = pulls.renameBranch(REF, "fix-cache-v2");
 
-        var order = inOrder(writer, service);
+        var order = inOrder(writer, service, ownership);
         order.verify(writer).createBranch(any(), eq(RepoRef.of("owner", "repository")), eq("fix-cache-v2"), eq(HEAD));
         order.verify(writer).create(any(), any(), any(), any(), any(), any(), eq(false));
+        // Saved before the old one closes, so a failure there loses nothing.
+        order.verify(ownership).replaced(Optional.empty(), "ws1", 58, 59);
         order.verify(writer).close(any(), eq(58));
         order.verify(service).refreshForAction(moved);
         assertThat(done).isEqualTo(new AssistantWork.Done("Moved “Fix the cache” to #59 on fix-cache-v2; closed #58", Optional.of("owner/repository#59 · #58's branch kept"),
@@ -242,7 +253,10 @@ class TestAssistantPullRequests
         assertThatThrownBy(() -> pulls.renameBranch(REF, "fix-cache")).hasMessage("It's already on fix-cache");
         fresh("open", false, "octocat", HEAD, ImmutableList.of());
         assertThatThrownBy(() -> pulls.renameBranch(REF, "fix-cache-v2")).hasMessage("Only your own pull request can move to a new branch");
-        when(tasks.find("ws1", REPO, 58)).thenReturn(Optional.of(mock(PullRequestTask.class, withSettings().mockMaker(MockMakers.INLINE))));
+        AgentTask maker = created(TaskId.random(), Optional.of("ws1"), true, "Fix the cache", AgentLaneId.CODEX_CLI, new RepositoryIdentity("owner", "repository"),
+                Path.of("/tmp/cache"), AgentPermissionPolicy.AUTO, NOW);
+        when(ownership.taskIds("ws1", 58)).thenReturn(ImmutableSet.of(maker.id().toString()));
+        when(tasks.find(maker.id())).thenReturn(Optional.of(maker));
         assertThatThrownBy(() -> pulls.renameBranch(REF, "fix-cache-v2")).hasMessageContaining("A task follows this pull request");
         verify(writer, never()).createBranch(any(), any(), any(), any());
         verify(writer, never()).close(any(), anyInt());

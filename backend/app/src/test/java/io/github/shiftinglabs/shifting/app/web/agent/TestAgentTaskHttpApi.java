@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.app.agent.RepositorySignIn;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
 import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceCodeSyncResult;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
@@ -55,6 +56,7 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -62,9 +64,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
+import java.net.URI;
+import java.net.URLEncoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -91,6 +96,9 @@ class TestAgentTaskHttpApi
 {
     @Autowired
     private RepositorySignIn signIn;
+
+    @Autowired
+    private ApplicationEventPublisher events;
 
     @Test
     void aSelectedMcpServerReachesTheAgentAndLeavesTheNextTurnWhenDeselected()
@@ -467,6 +475,35 @@ class TestAgentTaskHttpApi
     }
 
     @Test
+    void thePullRequestsHistoryKeepsATaskWhoseBranchIsGone()
+            throws Exception
+    {
+        Map<String, Object> request = new HashMap<>(createTaskBody("codex", "test-model", "Raise the upload limit"));
+        request.put("typed", "Raise the upload limit");
+        String taskId = post("/agent/tasks", request, null).getBody().required("id").asText();
+        TaskWorktree worktree = tasks.get(TaskId.valueOf(taskId)).taskWorktree().orElseThrow();
+        String branch = "raise-limit-" + taskId;
+        run("git", "-C", worktree.canonicalWorktree().toString(), "branch", "-m", branch);
+        // Opened by hand, so only the refresh finds it.
+        saveListed(REPOSITORY, ImmutableList.of(fetchedPullRequest(REPOSITORY, 489, branch, "contributor", Instant.now())));
+        events.publishEvent(new PullRequestsRefreshed());
+        await().untilAsserted(() -> assertThat(history(489)).contains("You asked the dev agent: Raise the upload limit"));
+
+        run("git", "-C", worktree.canonicalWorktree().toString(), "branch", "-m", "something-else-" + taskId);
+
+        assertThat(get("/agent/tasks/" + taskId + "/pull-requests?workspaceId=" + workspaceId).getBody()).isEmpty();
+        assertThat(history(489)).contains("You asked the dev agent: Raise the upload limit");
+        assertThat(history(490)).isEmpty();
+    }
+
+    private List<String> history(int number)
+    {
+        String work = URLEncoder.encode("pr:" + workspaceId + ":" + REPOSITORY + "#" + number, UTF_8);
+        JsonNode rows = rest.exchange(URI.create(url("/api/home/timeline?work=" + work)), HttpMethod.GET, new HttpEntity<>(headers()), JsonNode.class).getBody();
+        return StreamSupport.stream(rows.spliterator(), false).map(row -> row.required("label").asText() + ": " + row.required("text").asText()).toList();
+    }
+
+    @Test
     void refreshesARenamedTaskBranchBeforeSearchHasItsHeadRef()
             throws Exception
     {
@@ -577,7 +614,11 @@ class TestAgentTaskHttpApi
 
     private static FetchedPullRequest fetchedPullRequest(String repository, int number, String headRef, String author)
     {
-        Instant at = Instant.parse("2026-09-01T00:00:00Z");
+        return fetchedPullRequest(repository, number, headRef, author, Instant.parse("2026-09-01T00:00:00Z"));
+    }
+
+    private static FetchedPullRequest fetchedPullRequest(String repository, int number, String headRef, String author, Instant at)
+    {
         return new FetchedPullRequest(
                 (long) number,
                 repository,

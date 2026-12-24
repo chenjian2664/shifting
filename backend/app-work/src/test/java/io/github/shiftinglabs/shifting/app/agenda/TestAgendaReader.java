@@ -135,7 +135,7 @@ class TestAgendaReader
                 PrTimelinePayload.empty().toBuilder().state("CHANGES_REQUESTED").build(), Optional.empty());
         PrTimelineEvent during = new PrTimelineEvent(2L, "commented", "sam", NOW.minusSeconds(4000), "This breaks too", Optional.empty());
         // The task was asked 7200 seconds ago and pushed 3400 seconds ago.
-        when(words.lastPush(any(), any(), any())).thenReturn(Optional.of(new OwnWords.Run(NOW.minusSeconds(7200), Optional.of(NOW.minusSeconds(3300)))));
+        when(words.lastPush(any(), any())).thenReturn(Optional.of(new OwnWords.Run(NOW.minusSeconds(7200), Optional.of(NOW.minusSeconds(3300)))));
 
         when(details.find(own.id())).thenReturn(Optional.of(detail(ImmutableList.of(requested, during))));
         AgendaSnapshot.Mine waits = reader().waiting().mine().getFirst();

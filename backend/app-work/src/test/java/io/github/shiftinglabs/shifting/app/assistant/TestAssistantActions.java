@@ -106,6 +106,7 @@ import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.ServedRef;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequest;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
@@ -115,6 +116,7 @@ import io.github.shiftinglabs.shifting.core.store.HomeTaskStartStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
@@ -229,6 +231,7 @@ class TestAssistantActions
     @TempDir
     private Path folder;
     private AssistantFiles files;
+    private final WorkLinkStore links = mock(WorkLinkStore.class);
     private AssistantActions actions;
     private AssistantWork work;
 
@@ -267,7 +270,7 @@ class TestAssistantActions
         work = new AssistantWork(issueDevelopment, jira, epics, workItemService, workItems, workspaces, rows, attentionMarks, decisions);
         actions = new AssistantActions(store, permissions, approvals, approvalService, tasks, turns, new ItemTaskStarter(starter, models, settings, workspaces, workItems,
                 issues, jira, workItemService), pullRequestTasks, pullRequests, workspaces, notices, reviews, work, pulls, findings, mapper, clock, guard, reviewer, reviewMessages,
-                hosting, new CardTalks(store, reviews, tasks, turnStore, queue, log, new TalkShares(copies, mock(LaneAgents.class), models, clock)), homeStarts, files);
+                hosting, new CardTalks(store, reviews, tasks, turnStore, queue, log, new TalkShares(copies, mock(LaneAgents.class), models, clock)), homeStarts, files, links);
     }
 
     @Test
@@ -1304,12 +1307,15 @@ class TestAssistantActions
         when(ended.state()).thenReturn(TaskState.COMPLETED);
         when(ended.archivedAt()).thenReturn(Optional.empty());
         when(ended.workspaceId()).thenReturn(Optional.of("ws1"));
+        when(ended.title()).thenReturn("Cover the parser");
         when(tasks.find(endedId)).thenReturn(Optional.of(ended));
         AssistantItem next = actions.sendToAgent("c1", typed("@dev also cover the empty case"), Optional.of("task:" + endedId), "k3", ImmutableList.of(), ImmutableList.of());
         assertThat(next.text()).startsWith("Started a new task");
         assertThat(started().message()).isEqualTo(typed("also cover the empty case"));
         assertThat(started().workspaceId()).isEqualTo("ws1");
         assertThat(started().idempotencyKey()).isEqualTo("assistant-agent:c1:k3");
+        String nextTask = WorkLink.task(started().taskId().toString());
+        verify(links).save(new WorkLink(nextTask, WorkLink.Kind.CAME_FROM, WorkLink.task(endedId.toString()), "ws1", NOW, "task “Cover the parser”", Optional.empty()));
     }
 
     @Test

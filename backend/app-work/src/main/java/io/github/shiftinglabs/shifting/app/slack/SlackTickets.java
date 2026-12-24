@@ -26,7 +26,9 @@ import io.github.shiftinglabs.shifting.app.service.settings.JsonSettings;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.SlackHandoff;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.support.JsonContracts;
@@ -34,6 +36,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -71,9 +74,11 @@ public class SlackTickets
     private final JiraService jira;
     private final JiraConnections connections;
     private final AppSettingsStore settings;
+    private final WorkLinkStore links;
+    private final Clock clock;
 
     public SlackTickets(SlackHandoffs handoffs, SlackCards cards, SlackThreads threads, TextOnlyHelper textOnly, ModelSettingsService models, JiraService jira,
-            JiraConnections connections, AppSettingsStore settings)
+            JiraConnections connections, AppSettingsStore settings, WorkLinkStore links, Clock clock)
     {
         this.handoffs = requireNonNull(handoffs, "handoffs is null");
         this.cards = requireNonNull(cards, "cards is null");
@@ -83,6 +88,8 @@ public class SlackTickets
         this.jira = requireNonNull(jira, "jira is null");
         this.connections = requireNonNull(connections, "connections is null");
         this.settings = requireNonNull(settings, "settings is null");
+        this.links = requireNonNull(links, "links is null");
+        this.clock = requireNonNull(clock, "clock is null");
     }
 
     /** Where the user's last ticket from Slack went, which the next one starts from. */
@@ -139,12 +146,15 @@ public class SlackTickets
         SlackHandoff handoff = handoff(card);
         checkArgument(handoff.ticket().isEmpty(), "This answer already has a ticket");
         Destination to = request.destination();
-        String link = handoffs.view(handoff).map(view -> "\n\nInvestigated in Shifting: " + view.title()).orElse("");
+        Optional<SlackHandoffView> answered = handoffs.view(handoff);
+        String link = answered.map(view -> "\n\nInvestigated in Shifting: " + view.title()).orElse("");
         String thread = permalink(card).map(url -> "\n\nFrom Slack: " + url).orElse("");
         JiraIssueSource created = jira.publishWorkItem(to.connectionId(), to.cloudId(), to.project(), to.typeId(), request.title().strip(),
                 request.description().strip() + thread + link);
         SlackHandoff.Ticket ticket = new SlackHandoff.Ticket(to.connectionId(), to.cloudId(), created.issueId(), created.key(), created.title());
         handoffs.save(handoff.withTicket(ticket));
+        answered.ifPresent(view -> view.workspaceId().ifPresent(workspace -> links.save(new WorkLink(WorkLink.jira(ticket.cloudId(), ticket.issueId()), WorkLink.Kind.CAME_FROM,
+                WorkLink.task(handoff.taskId()), workspace, clock.instant(), WorkLink.taskTitle(view.title()), Optional.empty()))));
         JsonSettings.write(settings, JSON, LAST_KEY, to);
         ImmutableMap.Builder<String, Object> fields = ImmutableMap.builder();
         if (!request.labels().isEmpty()) {

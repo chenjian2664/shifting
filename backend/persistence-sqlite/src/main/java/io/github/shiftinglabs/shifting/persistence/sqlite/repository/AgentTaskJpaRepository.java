@@ -36,6 +36,9 @@ public interface AgentTaskJpaRepository
 
     List<AgentTaskEntity> findByWorkspaceIdOrderByCreatedAtAsc(String workspaceId);
 
+    @Query("SELECT task.id FROM AgentTaskEntity task WHERE task.workspaceId = :workspaceId AND task.interactive = true AND task.generatedBranch = :branch")
+    Set<String> findIdsByGeneratedBranch(@Param("workspaceId") String workspaceId, @Param("branch") String branch);
+
     List<AgentTaskEntity> findByStateNotInOrderByCreatedAtAsc(Collection<TaskState> states);
 
     interface WorkflowPull

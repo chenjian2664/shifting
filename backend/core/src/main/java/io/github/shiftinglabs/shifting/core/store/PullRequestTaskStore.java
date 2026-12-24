@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.core.store;
 
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -24,8 +25,8 @@ public interface PullRequestTaskStore
     /** The newest conversation for this PR; earlier conversations keep their own assignment and context. */
     Optional<PullRequestTask> find(String workspaceId, String repo, int number);
 
-    /** All conversations assigned to this pull request, including those preceding the current task. */
-    Set<String> taskIds(String workspaceId, String repo, int number);
+    /** All conversations assigned to a pull request with this number, including those preceding the current task, each with the repository's path then. */
+    List<PullRequestTask> findAll(String workspaceId, int number);
 
     Optional<PullRequestTask> findByTaskId(String taskId);
 

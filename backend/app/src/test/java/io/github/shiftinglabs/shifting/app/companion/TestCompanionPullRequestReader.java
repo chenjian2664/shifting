@@ -16,10 +16,12 @@ package io.github.shiftinglabs.shifting.app.companion;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TaskSummary;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -29,6 +31,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.pr.UnsavedPullRequests;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
@@ -37,7 +40,6 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail.CiStatus;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
@@ -45,7 +47,6 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestListPage;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -81,11 +82,11 @@ class TestCompanionPullRequestReader
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
     private final PullRequestService pulls = mock(PullRequestService.class);
     private final PullRequestRefreshService refresh = mock(PullRequestRefreshService.class);
-    private final PullRequestTaskStore assignments = mock(PullRequestTaskStore.class);
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
-    private final CompanionComputers computers = new CompanionComputers(workspaces, tasks, assignments, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final CompanionComputers computers = new CompanionComputers(workspaces, tasks, ownership, Clock.fixed(NOW, ZoneOffset.UTC));
     private final UnsavedPullRequests unsaved = mock(UnsavedPullRequests.class);
-    private final CompanionPullRequestReader reader = new CompanionPullRequestReader(catalog, workspaces, pulls, refresh, assignments, tasks, computers, unsaved,
+    private final CompanionPullRequestReader reader = new CompanionPullRequestReader(catalog, workspaces, pulls, refresh, ownership, tasks, computers, unsaved,
             MAPPER, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
@@ -128,8 +129,13 @@ class TestCompanionPullRequestReader
         when(pulls.hasMergeQueue(route, "main")).thenReturn(true);
         AgentTask task = created(TaskId.random(), Optional.of("workspace"), true, "Fix the upload limit", AgentLaneId.CODEX_CLI,
                 RepositoryIdentity.valueOf("example/project"), Path.of("/tmp/project"), AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW);
-        when(assignments.find("workspace", "example/project", 7))
-                .thenReturn(Optional.of(new PullRequestTask(task.id().toString(), "workspace", "example/project", 7, "Opened from the task")));
+        // A newer one that has ended gives way to the one at work.
+        AgentTask ended = created(TaskId.random(), Optional.of("workspace"), true, "Another try", AgentLaneId.CODEX_CLI,
+                RepositoryIdentity.valueOf("example/project"), Path.of("/tmp/another"), AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW.plusSeconds(60));
+        ended = ended.complete(new TaskSummary("Done", Optional.empty(), ended.metrics(), Optional.empty(), ImmutableList.of()), NOW.plusSeconds(120),
+                NOW.plus(Duration.ofDays(30)));
+        when(ownership.taskIds("workspace", 7)).thenReturn(ImmutableSet.of(ended.id().toString(), task.id().toString()));
+        when(tasks.find(ended.id())).thenReturn(Optional.of(ended));
         when(tasks.find(task.id())).thenReturn(Optional.of(task));
 
         CompanionReadContract.PullRequestDetail page = reader.pullRequest("workspace", 7);
@@ -153,6 +159,7 @@ class TestCompanionPullRequestReader
         assertThat(MAPPER.writeValueAsString(page)).contains("\"taskID\":\"" + task.id() + "\"", "\"linkedTask\":{\"workspaceID\":\"workspace\"");
 
         // A task that isn't the user's own, such as a review's, is not the one that opened it.
+        when(ownership.taskIds("workspace", 7)).thenReturn(ImmutableSet.of(task.id().toString()));
         when(tasks.find(task.id())).thenReturn(Optional.of(created(task.id(), Optional.of("workspace"), false, "Review", AgentLaneId.CODEX_CLI,
                 RepositoryIdentity.valueOf("example/project"), Path.of("/tmp/project"), AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW)));
         assertThat(reader.pullRequest("workspace", 7).linkedTask()).isEmpty();

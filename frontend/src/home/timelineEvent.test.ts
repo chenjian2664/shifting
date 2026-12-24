@@ -45,6 +45,9 @@ describe('timelineEvent', () => {
 
   it('tells what only the user sees from what they did on the pull request', () => {
     const shown = (id: string, label: string) => isPrivate(row(id, label, 'words'));
+    expect(shown('started:TASK:t1', 'Started from')).toBe(true);
+    expect(timelineEvent(row('started:TASK:t1', 'Started from', 'Slack, #support → DEMO-7 Uploads fail'))).toEqual(
+      { icon: 'notice', tone: 'neutral', action: 'Started from', attachment: { kind: 'quote', text: 'Slack, #support → DEMO-7 Uploads fail' } });
     expect([shown('request:t1:1', 'You asked the dev agent'), shown('talk:m1', 'Assistant · Private reply'), shown('decision:1', 'You answered')]).toEqual([true, true, true]);
     expect([shown('decision:1', 'Reply sent'), shown('agenda:1', 'Mention')]).toEqual([false, false]);
   });

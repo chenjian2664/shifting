@@ -516,6 +516,9 @@ class TestRelatedWorkspaceWork
         AgentTask target = taskData.get(TaskId.valueOf(view.targetTaskId()));
         assertThat(target.workspaceId()).contains("warehouse");
         assertThat(target.worktree()).isNotEqualTo(source.worktree());
+        AgentTask started = created(target.id(), target.workspaceId(), true, target.title(), target.laneId(), target.repository(), target.worktree(), target.defaults(),
+                Instant.now());
+        assertThat(service.sourceTask(started)).contains(source);
         verify(relationships, never()).requireRelated(anyString(), anyString());
         assertThatThrownBy(() -> bridge.call().apply("""
                 {"action":"START","operationKey":"look","purpose":"INVESTIGATE","question":"Check API behavior","commit":"%s","revision":"v1"}
@@ -546,6 +549,8 @@ class TestRelatedWorkspaceWork
 
         var view = service.read(source.id().toString(), sourceTurn.id(), "pr-102");
         assertThat(view.targetTaskId()).isEqualTo(pullRequestTask.id().toString());
+        // It was at work before the split asked, so the split did not start it.
+        assertThat(service.sourceTask(pullRequestTask)).isEmpty();
         assertThat(service.list("warehouse")).singleElement().extracting(RelatedWorkspaceWork.View::targetTaskId).isEqualTo(pullRequestTask.id().toString());
         verify(taskService, never()).createInteractive(any());
         verify(pullRequestTasks, times(1)).assign(eq("warehouse"), eq("other/project"), eq(102), eq(false), any());

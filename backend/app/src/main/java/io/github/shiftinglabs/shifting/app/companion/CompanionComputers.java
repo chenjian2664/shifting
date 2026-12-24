@@ -18,8 +18,9 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.companion.CompanionComputerContract.ComputerStatus;
 import io.github.shiftinglabs.shifting.app.companion.CompanionComputerContract.Repository;
 import io.github.shiftinglabs.shifting.app.companion.CompanionComputerContract.Task;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Service;
 
@@ -32,7 +33,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.identity;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.text;
 import static java.util.Objects.requireNonNull;
@@ -47,6 +47,9 @@ public class CompanionComputers
     /** Older than this, a Mac's word is dropped: it stopped sending, as when its phones went back to iCloud. */
     static final Duration KEPT = Duration.ofMinutes(15);
 
+    static final Comparator<AgentTask> CURRENT_FIRST = Comparator.comparing((AgentTask task) -> task.state().terminal()).thenComparing(AgentTask::createdAt,
+            Comparator.reverseOrder());
+
     private record Held(ComputerStatus status, long at) {}
 
     /** What a Mac said its task is. */
@@ -54,15 +57,15 @@ public class CompanionComputers
 
     private final WorkspaceStore workspaces;
     private final AgentTaskStore tasks;
-    private final PullRequestTaskStore assignments;
+    private final TaskPullRequestOwnership ownership;
     private final Clock clock;
     private final Map<String, Held> held = new ConcurrentHashMap<>();
 
-    public CompanionComputers(WorkspaceStore workspaces, AgentTaskStore tasks, PullRequestTaskStore assignments, Clock clock)
+    public CompanionComputers(WorkspaceStore workspaces, AgentTaskStore tasks, TaskPullRequestOwnership ownership, Clock clock)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
-        this.assignments = requireNonNull(assignments, "assignments is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -78,11 +81,13 @@ public class CompanionComputers
                 continue;
             }
             repositories.add(new Repository(workspace.id(), repository, workspace.provider().name(), workspace.server().host()));
-            List<AgentTask> interactive = tasks.listByWorkspace(workspace.id()).stream().filter(AgentTask::interactive).toList();
-            Map<String, Integer> numbers = assignments.findAssignedNumbers(workspace.id(), interactive.stream().map(task -> task.id().toString()).collect(toImmutableSet()));
+            // A pull request may have had several tasks: a host names the first it finds, which is the one at work, else the latest.
+            List<AgentTask> interactive = tasks.listByWorkspace(workspace.id()).stream().filter(AgentTask::interactive).sorted(CURRENT_FIRST)
+                    .limit(CompanionComputerContract.MAX_TASKS).toList();
+            Map<String, PullRequest> pulls = ownership.linkedPullRequests(workspace.id(), interactive);
             for (AgentTask task : interactive) {
-                Optional.ofNullable(numbers.get(task.id().toString())).filter(number -> number > 0).ifPresent(number -> opened.add(
-                        new Task(task.id().toString(), workspace.id(), text(task.title(), 2000), task.state().name(), number)));
+                Optional.ofNullable(pulls.get(task.id().toString())).ifPresent(pr -> opened.add(
+                        new Task(task.id().toString(), workspace.id(), text(task.title(), 2000), task.state().name(), pr.number())));
             }
         }
         return new ComputerStatus(1, repositories, opened.stream().limit(CompanionComputerContract.MAX_TASKS).toList());

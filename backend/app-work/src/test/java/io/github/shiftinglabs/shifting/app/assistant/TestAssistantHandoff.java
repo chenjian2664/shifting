@@ -32,10 +32,14 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt;
 import io.github.shiftinglabs.shifting.core.domain.SlackHandoff;
 import io.github.shiftinglabs.shifting.core.domain.SlackMessage;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -44,12 +48,14 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -74,7 +80,8 @@ class TestAssistantHandoff
     private final AssistantActionGuard guard = mock(AssistantActionGuard.class);
     private final AssistantFiles files = new AssistantFiles(new AgentProperties(Path.of("/tmp/handoff-files"), Duration.ZERO, "", "codex", Path.of("/tmp/codex-home"), "claude",
             Path.of("/tmp/claude-home")));
-    private final AssistantHandoff handoff = new AssistantHandoff(starts, settings, handoffs, cards, guard, files, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
+    private final WorkLinkStore links = mock(WorkLinkStore.class);
+    private final AssistantHandoff handoff = new AssistantHandoff(starts, settings, handoffs, cards, guard, files, links, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
     private final List<AssistantItem> items = new ArrayList<>();
 
     @BeforeEach
@@ -103,7 +110,11 @@ class TestAssistantHandoff
         verify(starts).freeText(eq("ws1"), brief.capture());
         assertThat(brief.getValue().words()).isEqualTo("is this a bug? check on release-4.12");
         // Nothing the task leaves is committed, pushed or proposed, whatever the user's automation is.
-        verify(starts, times(1)).start(any(), eq(Optional.empty()), any(), eq("slack-handoff:c1:key-1"), eq(DevelopmentAutomation.LOCAL_ONLY));
+        InOrder order = inOrder(links, starts);
+        String task = UUID.nameUUIDFromBytes("slack-handoff:c1:key-1".getBytes(StandardCharsets.UTF_8)).toString();
+        order.verify(links).save(new WorkLink(WorkLink.task(task), WorkLink.Kind.CAME_FROM, WorkLink.slack(CARD), "ws1", NOW, "Slack, #support",
+                Optional.of("https://example.slack.com/archives/C0SUPPORT/p1796720000000100")));
+        order.verify(starts, times(1)).start(any(), eq(Optional.empty()), any(), eq("slack-handoff:c1:key-1"), eq(DevelopmentAutomation.LOCAL_ONLY));
         assertThat(brief.getValue().text())
                 .contains("with these words; do what they ask, and no more:\nis this a bug? check on release-4.12\n\n")
                 .contains("1. Is hive.s3.max-connections the right setting?\n2. Is the 403 a bug?")

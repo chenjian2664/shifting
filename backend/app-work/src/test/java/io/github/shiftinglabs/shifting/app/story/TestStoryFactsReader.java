@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.story;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentApproval;
 import io.github.shiftinglabs.shifting.agent.core.AgentAttention;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
@@ -40,9 +41,9 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
-import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussionStore;
 import io.github.shiftinglabs.shifting.core.domain.AssistantConversation;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
@@ -103,7 +104,8 @@ class TestStoryFactsReader
     private final PrDetailStore details = mock(PrDetailStore.class);
     private final GainStore gains = mock(GainStore.class);
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
-    private final PullRequestTaskService pullRequestTasks = mock(PullRequestTaskService.class);
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+    private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
     private final TaskLogStore logs = mock(TaskLogStore.class);
     private final AgentAttentionStore attention = mock(AgentAttentionStore.class);
@@ -112,7 +114,7 @@ class TestStoryFactsReader
     private final AssistantStore assistant = mock(AssistantStore.class);
     private final CredentialService credentials = mock(CredentialService.class);
     private final StoryFactsReader reader = new StoryFactsReader(pullRequests, details, gains, mock(ActivityStore.class), workspaces, mock(WorkItemStore.class),
-            pullRequestTasks, mock(AgentTaskStore.class), new TaskRequests(turns, logs), attention, approvals, mock(TaskDiscussionStore.class), mock(AgentReviewStore.class),
+            ownership, tasks, new TaskRequests(turns, logs), attention, approvals, mock(TaskDiscussionStore.class), mock(AgentReviewStore.class),
             memories, assistant, mock(ArtifactStore.class), credentials, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
@@ -144,7 +146,8 @@ class TestStoryFactsReader
 
         AgentTask task = created(TaskId.random(), Optional.of("ws1"), true, "Pushdown for the connector", AgentLaneId.CODEX_CLI, new RepositoryIdentity("owner", "repo"),
                 Path.of("/tmp/story-task"), AgentPermissionPolicy.AUTO, at("2026-11-02T10:00"));
-        when(pullRequestTasks.find("ws1", "owner/repo", 41)).thenReturn(Optional.of(task));
+        when(ownership.taskIds("ws1", 41)).thenReturn(ImmutableSet.of(task.id().toString()));
+        when(tasks.find(task.id())).thenReturn(Optional.of(task));
         TurnId mine = TurnId.random();
         TurnId machine = TurnId.random();
         ImmutableList<AgentTurn> both = ImmutableList.of(turn(mine, "turn-1"), turn(machine, "review-fix:" + task.id() + ":7"));

@@ -108,14 +108,22 @@ public class SqliteDecisionEventStore
     @Transactional(readOnly = true)
     public List<DecisionEvent> history(String work)
     {
-        List<DecisionEventEntity> rows = events.findByWorkOrderByOccurredAtDescIdDesc(work);
+        List<DecisionEventEntity> rows = rows(work);
         if (rows.isEmpty() && work.startsWith("task:")) {
             var pulls = events.pulls(ImmutableSet.of(work.substring("task:".length())));
             if (pulls.size() == 1) {
-                rows = events.findByWorkOrderByOccurredAtDescIdDesc(pulls.getFirst().getWork());
+                rows = rows(pulls.getFirst().getWork());
             }
         }
         return rows.stream().map(DecisionEventEntity::toDomain).collect(toImmutableList());
+    }
+
+    /** A workspace's pull request also has what was saved under another path of its repository. */
+    private List<DecisionEventEntity> rows(String work)
+    {
+        int path = work.startsWith("pr:") ? work.indexOf(':', "pr:".length()) + 1 : 0;
+        return path == 0 ? events.findByWorkOrderByOccurredAtDescIdDesc(work)
+                : events.findByWorkStartsWithAndWorkEndsWithOrderByOccurredAtDescIdDesc(work.substring(0, path), work.substring(work.lastIndexOf('#')));
     }
 
     @Override

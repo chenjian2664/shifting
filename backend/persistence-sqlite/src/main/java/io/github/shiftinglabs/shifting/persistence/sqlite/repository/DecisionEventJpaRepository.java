@@ -31,6 +31,8 @@ public interface DecisionEventJpaRepository
 
     List<DecisionEventEntity> findByWorkOrderByOccurredAtDescIdDesc(String work);
 
+    List<DecisionEventEntity> findByWorkStartsWithAndWorkEndsWithOrderByOccurredAtDescIdDesc(String start, String end);
+
     @Query("""
             SELECT DISTINCT e.taskId AS taskId, e.workspaceId AS workspaceId, e.work AS work
             FROM DecisionEventEntity e WHERE e.taskId IN :tasks AND e.work LIKE 'pr:%'

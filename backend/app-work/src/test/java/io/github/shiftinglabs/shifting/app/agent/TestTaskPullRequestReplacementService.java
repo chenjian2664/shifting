@@ -240,6 +240,7 @@ class TestTaskPullRequestReplacementService
         order.verify(ci).startDevelopment(any(), eq(id), eq(remoteReplacement.orElseThrow()), eq(Instant.EPOCH));
         verify(autoMerge).pullRequestReplaced(id.toString(), HEAD);
         verify(followup).pullRequestReplaced(task, turn.id());
+        verify(ownership).replaced(Optional.of(task), "workspace", 11, 12);
     }
 
     @Test

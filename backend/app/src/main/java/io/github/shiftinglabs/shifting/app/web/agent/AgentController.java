@@ -88,7 +88,6 @@ import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
 import io.github.shiftinglabs.shifting.core.domain.AssistantAsk;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
-import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.store.AssistantStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.TaskListDetailsStore;
@@ -509,10 +508,7 @@ public class AgentController
         log.info("Deleted task {} (correlation {})", id, correlationId);
     }
 
-    /**
-     * The pull requests on the generated branch and the verified checkout's current branch,
-     * which may have been renamed by the agent while opening its pull request.
-     */
+    /** The task's assigned pull request, else those on its generated branch and on the checkout's current one, which the agent may have renamed. */
     @GetMapping("/tasks/{taskId}/pull-requests")
     public List<PullRequest> taskPullRequests(@PathVariable String taskId, @RequestParam String workspaceId)
     {
@@ -577,14 +573,15 @@ public class AgentController
             if (assignment.isPresent()) {
                 var pr = assignment.orElseThrow();
                 pullRequestCatalog.observeWorkspacePullRequest(workspaceId, pr.number());
-                return ownership.assignedPullRequests(task).orElseThrow();
             }
-            return task.taskWorktree().map(worktree -> {
-                List<String> branches = ownership.branches(worktree);
-                RepoRef repository = ownership.repository(workspaceId);
-                branches.forEach(branch -> pullRequestCatalog.syncRepositoryBranch(workspaceId, worktree.physicalRepository().owner(), branch));
-                return ownership.branchPullRequests(repository, worktree, branches);
-            }).orElse(ImmutableList.of());
+            else {
+                task.taskWorktree().ifPresent(worktree -> ownership.branches(worktree)
+                        .forEach(branch -> pullRequestCatalog.syncRepositoryBranch(workspaceId, worktree.physicalRepository().owner(), branch)));
+            }
+            List<PullRequest> owned = ownership.pullRequests(task);
+            // The task may end, or its checkout move on, before the next refresh of the repository.
+            ownership.found(task, owned);
+            return owned;
         });
     }
 

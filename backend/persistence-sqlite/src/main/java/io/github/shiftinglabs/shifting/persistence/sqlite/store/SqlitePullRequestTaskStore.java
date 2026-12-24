@@ -22,12 +22,14 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static java.util.Objects.requireNonNull;
 
@@ -51,9 +53,9 @@ public class SqlitePullRequestTaskStore
 
     @Override
     @Transactional(readOnly = true)
-    public Set<String> taskIds(String workspaceId, String repo, int number)
+    public List<PullRequestTask> findAll(String workspaceId, int number)
     {
-        return repository.taskIds(workspaceId, repo.toLowerCase(Locale.ROOT), number);
+        return repository.findByWorkspaceIdAndNumber(workspaceId, number).stream().map(PullRequestTaskEntity::toDomain).collect(toImmutableList());
     }
 
     @Override

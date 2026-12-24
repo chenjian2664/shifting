@@ -35,6 +35,8 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Fix;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Operation;
 import io.github.shiftinglabs.shifting.core.domain.SlackHandoff;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -86,11 +88,12 @@ class AssistantHandoff
     private final SlackCards cards;
     private final AssistantActionGuard guard;
     private final AssistantFiles files;
+    private final WorkLinkStore links;
     private final ObjectMapper mapper;
     private final Clock clock;
 
     AssistantHandoff(ItemTaskStarter starts, AssistantSettings permissions, SlackHandoffs handoffs, SlackCards cards, AssistantActionGuard guard, AssistantFiles files,
-            ObjectMapper mapper, Clock clock)
+            WorkLinkStore links, ObjectMapper mapper, Clock clock)
     {
         this.starts = requireNonNull(starts, "starts is null");
         this.permissions = requireNonNull(permissions, "permissions is null");
@@ -98,6 +101,7 @@ class AssistantHandoff
         this.cards = requireNonNull(cards, "cards is null");
         this.guard = requireNonNull(guard, "guard is null");
         this.files = requireNonNull(files, "files is null");
+        this.links = requireNonNull(links, "links is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
@@ -179,8 +183,11 @@ class AssistantHandoff
             guard.before(key, "handoff", Operation.START_TASK, workspace);
             // The task investigates only: whatever the user's automation does with other tasks, nothing it leaves is committed, pushed or proposed.
             ItemTaskStarter.Start asked = starts.freeText(workspace.substring("ws:".length()), brief(card, message.said(), questions, branch));
-            Optional<ItemTaskStarter.Started> start = starts.start(files.with(asked, message.conversationId(), message.files()), text(body, "agent"),
-                    new TaskId(UUID.nameUUIDFromBytes(input.getBytes(StandardCharsets.UTF_8))), input, DevelopmentAutomation.LOCAL_ONLY);
+            TaskId taskId = new TaskId(UUID.nameUUIDFromBytes(input.getBytes(StandardCharsets.UTF_8)));
+            // Before the start, since a stop right after it would lose what the task came from.
+            links.save(origin(taskId, workspace.substring("ws:".length()), card));
+            Optional<ItemTaskStarter.Started> start = starts.start(files.with(asked, message.conversationId(), message.files()), text(body, "agent"), taskId, input,
+                    DevelopmentAutomation.LOCAL_ONLY);
             guard.after(key, "handoff", start.isPresent());
             if (start.isEmpty()) {
                 return reply("refused", "That agent isn't ready");
@@ -203,6 +210,13 @@ class AssistantHandoff
         catch (AssistantActionGuard.Refused refused) {
             return reply("refused", refused.getMessage());
         }
+    }
+
+    private WorkLink origin(TaskId task, String workspaceId, String card)
+    {
+        Optional<SlackCards.Card> found = cards.cards().stream().filter(value -> value.key().equals(card)).findFirst();
+        return new WorkLink(WorkLink.task(task.toString()), WorkLink.Kind.CAME_FROM, WorkLink.slack(card), workspaceId, clock.instant(),
+                found.map(value -> "Slack, " + value.channelName()).orElse("Slack"), found.map(value -> value.posts().getFirst().permalink()));
     }
 
     /**

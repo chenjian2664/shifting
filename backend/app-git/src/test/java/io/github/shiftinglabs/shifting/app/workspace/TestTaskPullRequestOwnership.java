@@ -22,25 +22,39 @@ import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TitleSource;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
+import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
+import java.net.URI;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -56,7 +70,29 @@ class TestTaskPullRequestOwnership
     private final PullRequestTaskStore assignments = mock(PullRequestTaskStore.class);
     private final PullRequestStore pullRequests = mock(PullRequestStore.class);
     private final ManagedWorktreeService worktrees = mock(ManagedWorktreeService.class, withSettings().mockMaker(MockMakers.INLINE));
-    private final TaskPullRequestOwnership ownership = new TaskPullRequestOwnership(workspaces, assignments, pullRequests, worktrees);
+    private final AgentTaskStore tasks = mock(AgentTaskStore.class);
+    private final HostingIdentityStore identities = mock(HostingIdentityStore.class);
+    private final List<WorkLink> saved = new ArrayList<>();
+    private final TaskPullRequestOwnership ownership = new TaskPullRequestOwnership(workspaces, assignments, pullRequests, worktrees, tasks, new WorkLinkStore()
+    {
+        @Override
+        public void save(WorkLink link)
+        {
+            saved.add(link);
+        }
+
+        @Override
+        public List<WorkLink> from(String key)
+        {
+            return saved.stream().filter(link -> link.from().equals(key)).toList();
+        }
+
+        @Override
+        public List<WorkLink> to(String key)
+        {
+            return saved.stream().filter(link -> link.to().equals(key)).toList();
+        }
+    }, identities, Clock.fixed(NOW, ZoneOffset.UTC));
     private final TaskId taskId = TaskId.random();
     private final TaskWorktree worktree = new TaskWorktree(taskId, "workspace", new RepositoryIdentity("owner", "repo"), Path.of("/managed/worktrees", taskId.toString()),
             "shifting/task/" + taskId, "a".repeat(40));
@@ -69,6 +105,7 @@ class TestTaskPullRequestOwnership
         Workspace workspace = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
         when(workspace.id()).thenReturn("workspace");
         when(workspace.monitoredRepository()).thenReturn(RepoRef.of("owner", "repo"));
+        when(workspace.server()).thenReturn(HostingServer.GITHUB_COM);
         when(workspaces.findById("workspace")).thenReturn(Optional.of(workspace));
         when(workspaces.findHostingRepositoryId("workspace")).thenReturn(Optional.of(42L));
         when(worktrees.currentBranch(worktree)).thenReturn(Optional.of("renamed"));
@@ -136,6 +173,139 @@ class TestTaskPullRequestOwnership
     }
 
     @Test
+    void aPullRequestKeepsEveryTaskThatWorkedOnItAfterRenamesAndRemovedWorktrees()
+    {
+        String assigned = TaskId.random().toString();
+        String opened = TaskId.random().toString();
+        PullRequest pull = pullRequest(7, "open", PullRequest.Origin.AUTHORED);
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pull));
+        when(assignments.findAll("workspace", 7)).thenReturn(ImmutableList.of(new PullRequestTask(assigned, "workspace", "owner/repo", 7, "context")));
+        when(tasks.findIdsByGeneratedBranch("workspace", worktree.generatedBranch())).thenReturn(ImmutableSet.of(opened));
+        ownership.found(task, ImmutableList.of(pull));
+
+        assertThat(ownership.taskIds("workspace", 7)).containsExactlyInAnyOrder(taskId.toString(), assigned, opened);
+        assertThat(ownership.taskIds("workspace", 8)).isEmpty();
+        assertThat(saved).containsExactly(new WorkLink(WorkLink.task(taskId.toString()), WORKS_ON, WorkLink.pullRequest(42, 7), "workspace", NOW, "owner/repo#7 Task",
+                Optional.of("https://github.com/owner/repo/pull/7")));
+        // Nothing of the task's branches matches any more, and what a task acts on never comes from a saved link.
+        assertThat(ownership.pullRequests(task)).isEmpty();
+        assertThat(ownership.linkedPullRequest(task)).isEmpty();
+    }
+
+    @Test
+    void anAssignmentCountsUnderTheRepositorysEarlierNameButNotUnderAnotherRepositorys()
+    {
+        String renamed = TaskId.random().toString();
+        String upstream = TaskId.random().toString();
+        when(assignments.findAll("workspace", 7)).thenReturn(ImmutableList.of(new PullRequestTask(renamed, "workspace", "owner/before", 7, "context"),
+                new PullRequestTask(upstream, "workspace", "upstream/repo", 7, "context")));
+        // The fork watched its upstream until it was unlinked; both have a pull request #7.
+        when(identities.findRepositories(HostingServer.GITHUB_COM, "upstream/repo")).thenReturn(ImmutableList.of(new HostingRepository(43, 1, "43", "upstream/repo",
+                URI.create("https://github.com/upstream/repo"), URI.create("https://github.com/upstream/repo.git"), Optional.empty(), Optional.empty())));
+
+        assertThat(ownership.taskIds("workspace", 7)).containsExactly(renamed);
+        assertThat(ownership.names("workspace", "Owner/Repo")).isTrue();
+        assertThat(ownership.names("removed", "owner/repo")).isFalse();
+    }
+
+    @Test
+    void aPullRequestTheCheckoutOnlyLooksAtIsNotTheTasksOwn()
+    {
+        Instant start = task.createdAt();
+        ownership.found(task, ImmutableList.of(onBranch(5, "renamed", start.minusSeconds(60))));
+        assertThat(saved).isEmpty();
+
+        // Another task opened it.
+        PullRequest theirs = onBranch(6, "renamed", start.plusSeconds(60));
+        when(pullRequests.findByHostingRepository(42L, 6)).thenReturn(Optional.of(theirs));
+        when(tasks.findIdsByGeneratedBranch("workspace", "renamed")).thenReturn(ImmutableSet.of(TaskId.random().toString()));
+        ownership.found(task, ImmutableList.of(theirs));
+        assertThat(saved).isEmpty();
+
+        // The agent opened it on a branch it named itself, also again with the next refresh.
+        PullRequest own = onBranch(8, "part-2", start.plusSeconds(60));
+        ownership.found(task, ImmutableList.of(own));
+        ownership.found(task, ImmutableList.of(own));
+        assertThat(saved).extracting(WorkLink::to).containsOnly(WorkLink.pullRequest(42, 8));
+    }
+
+    @Test
+    void aTaskStartedFromAPullRequestKeepsItAndTheOneItOpenedSince()
+    {
+        PullRequest assigned = onBranch(5, "someone-elses", task.createdAt().minusSeconds(60));
+        when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "owner/repo", 5, "context")));
+        when(pullRequests.findByHostingRepository(42L, 5)).thenReturn(Optional.of(assigned));
+        when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of(pullRequest(9, "open", PullRequest.Origin.AUTHORED)));
+
+        ownership.found(task, ownership.pullRequests(task));
+
+        assertThat(ownership.pullRequests(task)).containsExactly(assigned);
+        assertThat(saved).extracting(WorkLink::to).containsExactly(WorkLink.pullRequest(42, 5), WorkLink.pullRequest(42, 9));
+    }
+
+    @Test
+    void anOpenedPullRequestIsSavedBeforeShiftingHasReadIt()
+    {
+        ownership.opened(task, 7);
+
+        assertThat(saved).containsExactly(new WorkLink(WorkLink.task(taskId.toString()), WORKS_ON, WorkLink.pullRequest(42, 7), "workspace", NOW, "owner/repo#7",
+                Optional.of("https://github.com/owner/repo/pull/7")));
+        assertThat(ownership.taskIds("workspace", 7)).containsExactly(taskId.toString());
+    }
+
+    @Test
+    void aReplacementKeepsEveryTaskOfThePullRequestWhosePlaceItTook()
+    {
+        String maker = TaskId.random().toString();
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pullRequest(7, "closed", PullRequest.Origin.AUTHORED)));
+        when(tasks.findIdsByGeneratedBranch("workspace", worktree.generatedBranch())).thenReturn(ImmutableSet.of(maker));
+
+        ownership.replaced(Optional.of(task), "workspace", 7, 9);
+
+        assertThat(ownership.taskIds("workspace", 9)).containsExactlyInAnyOrder(taskId.toString(), maker);
+        assertThat(ownership.taskIds("workspace", 7)).containsExactlyInAnyOrder(taskId.toString(), maker);
+        assertThat(saved).filteredOn(link -> link.kind() == CAME_FROM).extracting(WorkLink::from, WorkLink::to, WorkLink::title)
+                .containsExactly(tuple(WorkLink.pullRequest(42, 9), WorkLink.pullRequest(42, 7), "owner/repo#7 Task"));
+
+        // The Assistant moves one that no task is at work on.
+        ownership.replaced(Optional.empty(), "workspace", 9, 11);
+        assertThat(ownership.taskIds("workspace", 11)).containsExactlyInAnyOrder(taskId.toString(), maker);
+    }
+
+    @Test
+    void aBackportComesFromAPullRequestOfAnotherWorkspace()
+    {
+        when(workspaces.findHostingRepositoryId("fork")).thenReturn(Optional.of(50L));
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pullRequest(7, "merged", PullRequest.Origin.AUTHORED)));
+
+        ownership.cameFrom("fork", 19, "workspace", 7);
+
+        // It goes when the fork is removed, not when its source is.
+        assertThat(saved).containsExactly(new WorkLink(WorkLink.pullRequest(50, 19), CAME_FROM, WorkLink.pullRequest(42, 7), "fork", NOW, "owner/repo#7 Task",
+                Optional.of("https://github.com/owner/repo/pull/7")));
+        ownership.cameFrom("removed", 19, "workspace", 7);
+        assertThat(saved).hasSize(1);
+    }
+
+    @Test
+    void onlyAnAssignedPullRequestOlderThanTheTaskIsWhatItStartedFrom()
+    {
+        when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "owner/repo", 7, "context")));
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pullRequest(7, "open", PullRequest.Origin.AUTHORED)));
+        assertThat(ownership.startedFrom(task)).map(WorkLink::to).contains(WorkLink.pullRequest(42, 7));
+
+        AgentTask older = created(taskId, true, "Task", TitleSource.USER, AgentLaneId.CODEX_CLI, worktree, AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO),
+                NOW.minusSeconds(60));
+        assertThat(ownership.startedFrom(older)).isEmpty();
+
+        // The assignment is of the upstream that the workspace watched before.
+        when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "upstream/repo", 7, "context")));
+        when(identities.findRepositories(HostingServer.GITHUB_COM, "upstream/repo")).thenReturn(ImmutableList.of(new HostingRepository(43, 1, "43", "upstream/repo",
+                URI.create("https://github.com/upstream/repo"), URI.create("https://github.com/upstream/repo.git"), Optional.empty(), Optional.empty())));
+        assertThat(ownership.startedFrom(task)).isEmpty();
+    }
+
+    @Test
     void theLinkedPullRequestIsTheOneTheGeneratedBranchDeliveredEvenWhenANewerAuthoredOneIsOpen()
     {
         when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of(pullRequest(10, "merged", PullRequest.Origin.OTHER)));
@@ -198,8 +368,18 @@ class TestTaskPullRequestOwnership
 
     private PullRequest pullRequest(int number, String state, PullRequest.Origin origin)
     {
-        return new PullRequest(number, "owner/repo", number, "Task", "owner", "https://github.com/owner/repo/pull/" + number, NOW, NOW, origin,
+        return pullRequest(number, state, origin, worktree.generatedBranch(), NOW);
+    }
+
+    private static PullRequest onBranch(int number, String branch, Instant createdAt)
+    {
+        return pullRequest(number, "open", PullRequest.Origin.AUTHORED, branch, createdAt);
+    }
+
+    private static PullRequest pullRequest(int number, String state, PullRequest.Origin origin, String branch, Instant createdAt)
+    {
+        return new PullRequest(number, "owner/repo", number, "Task", "owner", "https://github.com/owner/repo/pull/" + number, createdAt, NOW, origin,
                 ImmutableList.of(), ImmutableMap.of(), false, null, null, null, ImmutableList.of(), null, 1, 1, 0, state, null, null, null, null, NOW,
-                worktree.generatedBranch(), null, null, null, null);
+                branch, null, null, null, null);
     }
 }

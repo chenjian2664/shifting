@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.core.domain.CompanionSourceDeletion;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.AgentTaskEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.AgentTurnEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.AgentApprovalJpaRepository;
@@ -44,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -162,6 +164,12 @@ public class SqliteAgentTaskStore
     }
 
     @Override
+    public Set<String> findIdsByGeneratedBranch(String workspaceId, String branch)
+    {
+        return repository.findIdsByGeneratedBranch(workspaceId, branch);
+    }
+
+    @Override
     public List<AgentTask> listLive()
     {
         return repository.findByStateNotInOrderByCreatedAtAsc(TERMINAL_STATES).stream()
@@ -229,6 +237,7 @@ public class SqliteAgentTaskStore
                 .setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM PullRequestTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM PullRequestReplacementEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
+        entities.createQuery("DELETE FROM WorkLinkEntity row WHERE row.fromItem = :task OR row.toItem = :task").setParameter("task", WorkLink.task(id)).executeUpdate();
         entities.createQuery("DELETE FROM TurnSnapshotEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM IssueTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM JiraIssueTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();

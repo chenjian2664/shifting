@@ -505,8 +505,20 @@ public class RelatedWorkspaceWork
     public Optional<View> incoming(String workspaceId, String taskId)
     {
         taskService.getInteractive(workspaceId, TaskId.valueOf(taskId));
-        return settings.get(SOURCE + taskId).flatMap(source -> links(source).stream().filter(link -> link.targetTaskId().equals(taskId))
-                .findFirst().map(link -> view(source, link)));
+        return settings.get(SOURCE + taskId).flatMap(source -> starting(source, taskId).map(link -> view(source, link)));
+    }
+
+    /** The task that split this one off, while it is still there. A split that took over a pull request whose task was already at work did not start it. */
+    public Optional<AgentTask> sourceTask(AgentTask task)
+    {
+        String taskId = task.id().toString();
+        return settings.get(SOURCE + taskId).flatMap(source -> starting(source, taskId)).filter(link -> !link.createdAt().isAfter(task.createdAt()))
+                .flatMap(link -> tasks.find(TaskId.valueOf(link.sourceTaskId())));
+    }
+
+    private Optional<Link> starting(String workspaceId, String targetTaskId)
+    {
+        return links(workspaceId).stream().filter(link -> link.targetTaskId().equals(targetTaskId)).findFirst();
     }
 
     private Destination requireDestination(String workspaceId, Link link)

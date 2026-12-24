@@ -14,18 +14,15 @@
 package io.github.shiftinglabs.shifting.app.agenda;
 
 import com.google.common.collect.ImmutableList;
-import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
-import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.app.service.recent.PrMovement;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -33,7 +30,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -47,18 +43,12 @@ import static java.util.Objects.requireNonNull;
 @Component
 class OwnWords
 {
-    private static final int RECENT_TASKS = 200;
-
-    private final AgentTaskStore tasks;
     private final AgentTurnStore turns;
-    private final PullRequestTaskStore assignments;
     private final TaskPullRequestOwnership ownership;
 
-    OwnWords(AgentTaskStore tasks, AgentTurnStore turns, PullRequestTaskStore assignments, TaskPullRequestOwnership ownership)
+    OwnWords(AgentTurnStore turns, TaskPullRequestOwnership ownership)
     {
-        this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
-        this.assignments = requireNonNull(assignments, "assignments is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
     }
 
@@ -68,38 +58,17 @@ class OwnWords
     /** Someone's words that wait on the user. */
     record Words(String from, Instant at) {}
 
-    /** The tasks a push is looked for in, read once for several pull requests. */
-    List<AgentTask> recent()
-    {
-        return tasks.listRecent(RECENT_TASKS).stream().filter(AgentTask::interactive).collect(toImmutableList());
-    }
-
     /** The task's work that made the pull request's last push; empty when the user, or nothing known, made it. */
-    Optional<Run> lastPush(PullRequest pr, Optional<String> workspaceId, List<AgentTask> recent)
+    Optional<Run> lastPush(PullRequest pr, Optional<String> workspaceId)
     {
         if (pr.headPushedAt() == null || workspaceId.isEmpty()) {
             return Optional.empty();
         }
         Instant pushed = pr.headPushedAt();
-        return tasksOn(pr, workspaceId.orElseThrow(), recent).stream()
-                .map(turns::list)
+        return ownership.taskIds(workspaceId.orElseThrow(), pr.number()).stream()
+                .map(id -> turns.list(TaskId.valueOf(id)))
                 .flatMap(history -> history.stream().filter(turn -> ranAt(turn, pushed)).map(turn -> run(turn, history)))
                 .max(Comparator.comparing(Run::asked));
-    }
-
-    private Set<TaskId> tasksOn(PullRequest pr, String workspaceId, List<AgentTask> recent)
-    {
-        Set<TaskId> found = new LinkedHashSet<>();
-        assignments.taskIds(workspaceId, pr.repo(), pr.number()).forEach(id -> found.add(TaskId.valueOf(id)));
-        // A task that opened the pull request itself is linked by its branch, not by an assignment.
-        Map<String, PullRequest> linked = ownership.linkedPullRequests(workspaceId,
-                recent.stream().filter(task -> task.workspaceId().filter(workspaceId::equals).isPresent()).collect(toImmutableList()));
-        linked.forEach((id, other) -> {
-            if (other.id() == pr.id()) {
-                found.add(TaskId.valueOf(id));
-            }
-        });
-        return found;
     }
 
     private static boolean ranAt(AgentTurn turn, Instant moment)

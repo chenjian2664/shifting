@@ -45,6 +45,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -125,7 +126,8 @@ class TestPullRequestEndWatcher
         AgentTask due = lastActive(NOW.minus(14, DAYS));
         AgentTask recent = lastActive(NOW.minus(14, DAYS).plusSeconds(1));
         when(tasks.listLive()).thenReturn(ImmutableList.of(due, recent));
-        when(ownership.pullRequests(due)).thenReturn(ImmutableList.of(pullRequest(15, "OPEN"), pullRequest(14, "merged", CREATED)));
+        List<PullRequest> owned = ImmutableList.of(pullRequest(15, "OPEN"), pullRequest(14, "merged", CREATED));
+        when(ownership.pullRequests(due)).thenReturn(owned);
         when(ownership.pullRequests(recent)).thenReturn(ImmutableList.of(pullRequest(16, "open")));
         String openHead = "a".repeat(40);
         String mergedHead = "b".repeat(40);
@@ -135,6 +137,8 @@ class TestPullRequestEndWatcher
 
         verify(completions).completeAndArchiveIdleTask(due.id(), due.version(), ImmutableSet.of(openHead, mergedHead));
         verifyNoMoreInteractions(completions);
+        // One opened by hand, or right before Shifting stopped, is saved as the task's own here.
+        verify(ownership).found(due, owned);
     }
 
     @Test

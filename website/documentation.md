@@ -185,11 +185,13 @@ workspace holds a repository’s tasks, PRs, work items, commits, and memory.
   that opens the conversation. Then the activity, oldest first, with
   the middle folded behind **Show N more events**. It starts with the pull request being
   opened, with its commits, its description, and **N files changed**, which
-  lists them. A pull request's events look
+  lists them. When an agent made it, what the work started from, such as a
+  ticket or a Slack message, and what you asked come before that. A pull
+  request's events look
   as on its page: pushes, labels, comments, and each review with its threads on
-  their code, where a resolved thread folds to one line. What you asked agents,
-  their questions and answers, and private reviews sit between them, with a lock
-  on what only you see. A thread with a later reply moves to that reply and
+  their code, where a resolved thread folds to one line. What you ask agents
+  later, their questions and answers, and private reviews sit between them, with
+  a lock on what only you see. A thread with a later reply moves to that reply and
   leaves a line at its old place; click the line to go to it. The activity ends
   in the request itself, in a box with how long it has waited; the box's edge
   turns amber when you reach it. Its first line asks what to do, such as

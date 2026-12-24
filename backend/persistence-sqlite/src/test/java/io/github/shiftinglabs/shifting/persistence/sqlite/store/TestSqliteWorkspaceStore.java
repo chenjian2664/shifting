@@ -41,6 +41,7 @@ import io.github.shiftinglabs.shifting.core.domain.RecentTouch;
 import io.github.shiftinglabs.shifting.core.domain.RemoteSource;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.domain.Workspace.Topology;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccount;
@@ -69,6 +70,7 @@ import io.github.shiftinglabs.shifting.persistence.sqlite.entity.RecentTouchEnti
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.RemoteSourceEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.WorkItemEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.WorkItemIdentityEntity;
+import io.github.shiftinglabs.shifting.persistence.sqlite.entity.WorkLinkEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.WorkspaceEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.WorkspaceJpaRepository;
 import jakarta.persistence.EntityManager;
@@ -329,6 +331,7 @@ class TestSqliteWorkspaceStore
             String work = "pr:" + id + ":upstream/project#1";
             DecisionEvent event = new DecisionEvent(work, Optional.of(id), Optional.empty(), Optional.empty(), "review", "Title", "Review", "Ready", NOW);
             entities.persist(new DecisionEventEntity(work, event));
+            entities.persist(new WorkLinkEntity(new WorkLink("PULL:300:2", WorkLink.Kind.CAME_FROM, "PULL:300:1:" + id, id, NOW, "upstream/project#1", Optional.empty())));
             entities.persist(new WorkItemIdentityEntity(id + ":source", id + ":work"));
             entities.persist(new MemoryEntity(new Memory(workspace == removed ? "m1" : "m2", id, Memory.Kind.RULE, "Rule", "Rule", ImmutableList.of(),
                     ImmutableList.of(MemorySource.page("https://github.com/owner/project", "", NOW, Optional.empty())), new Memory.Origin(true, "You", Optional.empty()), 1,
@@ -351,7 +354,7 @@ class TestSqliteWorkspaceStore
         assertThat(store.findAllRetained()).containsExactly(retained);
         assertThat(store.isWatched(retained.id())).isFalse();
         for (Class<?> type : ImmutableList.of(CommitRefreshMetadataEntity.class, RemoteSourceEntity.class, WorkItemEntity.class, EpicEntity.class, MemoryEntity.class,
-                DecisionEventEntity.class)) {
+                DecisionEventEntity.class, WorkLinkEntity.class)) {
             assertThat(select("SELECT e.workspaceId FROM " + type.getSimpleName() + " e", String.class)).containsExactly(retained.id());
         }
         assertThat(select("SELECT i.workItemId FROM WorkItemIdentityEntity i", String.class)).containsExactly(retained.id() + ":work");

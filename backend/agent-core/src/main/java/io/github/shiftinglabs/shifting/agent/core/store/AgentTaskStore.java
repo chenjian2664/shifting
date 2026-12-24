@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Persistence port for durable agent task lifecycle facts.
@@ -83,6 +84,9 @@ public interface AgentTaskStore
 
     /** Lists every task owned by the workspace, including archived and workflow tasks, oldest first. */
     List<AgentTask> listByWorkspace(String workspaceId);
+
+    /** The ids of the workspace's interactive tasks whose worktree was made on this branch. */
+    Set<String> findIdsByGeneratedBranch(String workspaceId, String branch);
 
     /**
      * Returns every non-terminal task for startup lease reconstruction.

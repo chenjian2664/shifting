@@ -222,9 +222,9 @@ class TestAgendaDone
 
         // The review came after the task that pushed was asked, so the push never saw it.
         Instant left = review.at().orElse(Instant.EPOCH);
-        when(words.lastPush(any(), any(), any())).thenReturn(Optional.of(new OwnWords.Run(left.minusSeconds(60), Optional.empty())));
+        when(words.lastPush(any(), any())).thenReturn(Optional.of(new OwnWords.Run(left.minusSeconds(60), Optional.empty())));
         assertThat(done.waiting(review, PickSettings.DEFAULT, Optional.empty()).open()).isTrue();
-        when(words.lastPush(any(), any(), any())).thenReturn(Optional.of(new OwnWords.Run(left.plusSeconds(60), Optional.empty())));
+        when(words.lastPush(any(), any())).thenReturn(Optional.of(new OwnWords.Run(left.plusSeconds(60), Optional.empty())));
         assertThat(done.waiting(review, PickSettings.DEFAULT, Optional.empty()).open()).isFalse();
     }
 

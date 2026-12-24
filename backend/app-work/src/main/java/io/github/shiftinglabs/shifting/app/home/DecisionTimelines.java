@@ -14,14 +14,16 @@
 package io.github.shiftinglabs.shifting.app.home;
 
 import com.google.common.collect.HashMultimap;
-import com.google.common.collect.ImmutableList;
 import com.google.common.collect.SetMultimap;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.home.DecisionHistory.Entry;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.DecisionEventStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -49,14 +51,17 @@ public class DecisionTimelines
     private final AgentTaskStore tasks;
     private final WorkspaceStore workspaces;
     private final PullRequestStore pulls;
+    private final TaskPullRequestOwnership ownership;
 
-    public DecisionTimelines(DecisionEventStore events, DecisionHistory history, AgentTaskStore tasks, WorkspaceStore workspaces, PullRequestStore pulls)
+    public DecisionTimelines(DecisionEventStore events, DecisionHistory history, AgentTaskStore tasks, WorkspaceStore workspaces, PullRequestStore pulls,
+            TaskPullRequestOwnership ownership)
     {
         this.events = requireNonNull(events, "events is null");
         this.history = requireNonNull(history, "history is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.pulls = requireNonNull(pulls, "pulls is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
     }
 
     public void record(List<DecisionEvent> observations)
@@ -83,20 +88,32 @@ public class DecisionTimelines
         events.save(observations);
     }
 
+    /** Everything kept about a pull request or a task, newest first, also when no card on Home ever showed it. */
     public List<Entry> timeline(String work)
     {
-        List<DecisionEvent> saved = events.history(work);
-        if (saved.isEmpty()) {
-            return ImmutableList.of();
-        }
-        DecisionEvent latest = saved.getFirst();
+        List<DecisionEvent> saved = events.history(work).stream().filter(this::sameRepository).collect(toImmutableList());
         Set<String> taskIds = saved.stream().flatMap(event -> event.taskId().stream()).collect(toImmutableSet());
         Set<String> reviewIds = saved.stream().flatMap(event -> event.reviewId().stream()).collect(toImmutableSet());
         Map<String, Entry> entries = new LinkedHashMap<>();
         saved.forEach(event -> entries.put(event.id(), new Entry(event.id(), event.at(), event.label(), event.text(), event.taskId(), event.reviewId())));
         // A source answer or resolved approval carries more detail than the short notification that announced it.
-        history.read(latest.work(), latest.workspaceId(), taskIds, reviewIds).forEach(entry -> entries.put(entry.id(), entry));
+        String shown = saved.isEmpty() ? work : saved.getFirst().work();
+        Optional<String> workspaceId = saved.isEmpty() ? workspace(work) : saved.getFirst().workspaceId();
+        history.read(shown, workspaceId, taskIds, reviewIds).forEach(entry -> entries.put(entry.id(), entry));
         return entries.values().stream().sorted(comparing(Entry::at).reversed().thenComparing(Entry::id)).collect(toImmutableList());
+    }
+
+    /** A renamed repository keeps its history. One that the workspace watched before has pull requests with the same numbers. */
+    private boolean sameRepository(DecisionEvent event)
+    {
+        return AgendaRefs.numbered(event.work()).filter(pull -> pull.workspaceId().filter(workspace -> !ownership.names(workspace, pull.repo())).isPresent()).isEmpty();
+    }
+
+    /** The workspace a pull request's or a task's key names; none for an account's own pull request, which has no local task. */
+    private Optional<String> workspace(String work)
+    {
+        return work.startsWith("task:") ? tasks.find(TaskId.valueOf(AgendaRefs.id(work))).flatMap(AgentTask::workspaceId)
+                : AgendaRefs.numbered(work).flatMap(AgendaRefs.Numbered::workspaceId).flatMap(workspaces::findById).map(Workspace::id);
     }
 
     /** Between asks a card is still readable in Updates, until the task ends or the pull request closes. */

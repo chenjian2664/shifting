@@ -13,21 +13,28 @@
  */
 package io.github.shiftinglabs.shifting.app.workspace;
 
-import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Multimaps;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRows;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
+import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -38,26 +45,43 @@ import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static java.util.Comparator.comparingInt;
 import static java.util.Objects.requireNonNull;
 
-/** Which pull requests belong to an interactive task, for the surfaces that act on the task's worktree for that pull request. */
+/**
+ * Which pull requests an interactive task has, by its assignment or else its branches, and which tasks a pull request has, by saved links,
+ * assignments and branch names together. The surfaces that act on a task's worktree for one pull request ask for the one it owns or links.
+ */
 @Component
 public class TaskPullRequestOwnership
 {
+    private static final int TITLE = 200;
+
     private final WorkspaceStore workspaces;
     private final PullRequestTaskStore assignments;
     private final PullRequestStore pullRequests;
     private final PullRequestRows rows;
     private final ManagedWorktreeService worktrees;
+    private final AgentTaskStore tasks;
+    private final WorkLinkStore links;
+    private final HostingIdentityStore identities;
+    private final Clock clock;
 
-    public TaskPullRequestOwnership(WorkspaceStore workspaces, PullRequestTaskStore assignments, PullRequestStore pullRequests, ManagedWorktreeService worktrees)
+    public TaskPullRequestOwnership(WorkspaceStore workspaces, PullRequestTaskStore assignments, PullRequestStore pullRequests, ManagedWorktreeService worktrees,
+            AgentTaskStore tasks, WorkLinkStore links, HostingIdentityStore identities, Clock clock)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.assignments = requireNonNull(assignments, "assignments is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.rows = new PullRequestRows(pullRequests, workspaces);
         this.worktrees = requireNonNull(worktrees, "worktrees is null");
+        this.tasks = requireNonNull(tasks, "tasks is null");
+        this.links = requireNonNull(links, "links is null");
+        this.identities = requireNonNull(identities, "identities is null");
+        this.clock = requireNonNull(clock, "clock is null");
     }
 
     /**
@@ -84,16 +108,108 @@ public class TaskPullRequestOwnership
 
     /**
      * The assigned pull request, else the stored rows on the generated branch and on the worktree's current branch (that one only
-     * when {@code AUTHORED}), newest number first; empty without a worktree. What {@code GET /agent/tasks/{taskId}/pull-requests} serves.
+     * when {@code AUTHORED}), newest number first. What runs, waits or ends by a task's pull request asks this, so no saved link is in it.
      */
     public List<PullRequest> pullRequests(AgentTask task)
     {
-        return assignedPullRequests(task).orElseGet(() -> task.taskWorktree()
-                .map(worktree -> branchPullRequests(repository(worktree.workspaceId()), worktree, branches(worktree)))
-                .orElse(ImmutableList.of()));
+        return assignedPullRequests(task).orElseGet(() -> branchPullRequests(task));
     }
 
-    /** The pull request the task links: the assigned one, else the newest live one on the generated branch. What the task response names. */
+    /** Every interactive task that works or worked on the workspace's pull request. */
+    public Set<String> taskIds(String workspaceId, int number)
+    {
+        ImmutableSet.Builder<String> found = ImmutableSet.builder();
+        key(workspaceId, number).ifPresent(key -> links.to(key).stream()
+                .filter(link -> link.kind() == WORKS_ON)
+                .flatMap(link -> WorkLink.taskId(link.from()).stream())
+                .forEach(found::add));
+        assignments.findAll(workspaceId, number).stream().filter(assigned -> names(workspaceId, assigned.repo())).map(PullRequestTask::taskId).forEach(found::add);
+        find(workspaceId, number).map(PullRequest::headRef).ifPresent(branch -> found.addAll(tasks.findIdsByGeneratedBranch(workspaceId, branch)));
+        return found.build();
+    }
+
+    /**
+     * Whether a saved path names the workspace's repository: as it is called today, or as it was before it was renamed. A path that is
+     * another repository's is neither: a fork can switch between its own pull requests and its upstream's, which use the same numbers.
+     */
+    public boolean names(String workspaceId, String path)
+    {
+        return workspaces.findById(workspaceId).filter(workspace -> workspace.monitoredRepository().fullName().equalsIgnoreCase(path)
+                || identities.findRepositories(workspace.server(), path).isEmpty()).isPresent();
+    }
+
+    /** The key saved links name the workspace's pull request by. */
+    public Optional<String> key(String workspaceId, int number)
+    {
+        return workspaces.findHostingRepositoryId(workspaceId).map(repository -> WorkLink.pullRequest(repository, number));
+    }
+
+    /** The pull request the task was started from. An assigned one that is newer than the task is the task's own. */
+    public Optional<WorkLink> startedFrom(AgentTask task)
+    {
+        String workspaceId = task.workspaceId().orElseThrow();
+        return assignments.findByTaskId(task.id().toString()).filter(assigned -> names(workspaceId, assigned.repo()))
+                .flatMap(assigned -> find(workspaceId, assigned.number()))
+                .filter(pr -> !pr.createdAt().isAfter(task.createdAt()))
+                .flatMap(pr -> link(WorkLink.task(task.id().toString()), CAME_FROM, workspaceId, workspaceId, pr.number(), task.createdAt()));
+    }
+
+    /**
+     * Saves the pull requests a refresh found for the task, so its history keeps them when a branch is renamed or the worktree goes. The
+     * worktree may be on a branch just for a look, so one that is neither assigned nor on the task's generated branch is saved only when it is
+     * newer than the task and no other task has it. One the user opened elsewhere meanwhile cannot be told from the task's own.
+     */
+    public void found(AgentTask task, List<PullRequest> owned)
+    {
+        String id = task.id().toString();
+        String workspaceId = task.workspaceId().orElseThrow();
+        Optional<Integer> assigned = assignments.findByTaskId(id).map(PullRequestTask::number);
+        Set<String> branch = task.taskWorktree().map(TaskWorktree::generatedBranch).stream().collect(toImmutableSet());
+        // A task that was started from a pull request may have opened another one since.
+        Stream.concat(owned.stream(), assigned.isPresent() ? branchPullRequests(task).stream() : Stream.empty())
+                .filter(pr -> assigned.filter(number -> number == pr.number()).isPresent() || pr.headRef() != null && branch.contains(pr.headRef())
+                        || pr.createdAt().isAfter(task.createdAt()) && taskIds(workspaceId, pr.number()).stream().allMatch(id::equals))
+                .forEach(pr -> worksOn(id, workspaceId, pr.number()));
+    }
+
+    /** Saves that Shifting opened the pull request for the task, or delivered to it. */
+    public void opened(AgentTask task, int number)
+    {
+        worksOn(task.id().toString(), task.workspaceId().orElseThrow(), number);
+    }
+
+    /** Saves that a pull request took another's place, so every task of that one is one of this too, with the task that moved it. */
+    public void replaced(Optional<AgentTask> mover, String workspaceId, int previous, int replacement)
+    {
+        mover.ifPresent(task -> worksOn(task.id().toString(), workspaceId, previous));
+        taskIds(workspaceId, previous).forEach(id -> worksOn(id, workspaceId, replacement));
+        cameFrom(workspaceId, replacement, workspaceId, previous);
+    }
+
+    /** Saves that a pull request goes on from another one, such as a backport's from the one it brings over from another workspace. */
+    public void cameFrom(String workspaceId, int number, String sourceWorkspaceId, int source)
+    {
+        key(workspaceId, number).flatMap(key -> link(key, CAME_FROM, workspaceId, sourceWorkspaceId, source, clock.instant())).ifPresent(links::save);
+    }
+
+    private void worksOn(String taskId, String workspaceId, int number)
+    {
+        link(WorkLink.task(taskId), WORKS_ON, workspaceId, workspaceId, number, clock.instant()).ifPresent(links::save);
+    }
+
+    /** A link from something in {@code ownerId} to a pull request, with its title once Shifting has it; none when the workspace has no repository. */
+    private Optional<WorkLink> link(String from, WorkLink.Kind kind, String ownerId, String workspaceId, int number, Instant at)
+    {
+        return workspaces.findById(workspaceId).flatMap(workspace -> key(workspaceId, number).map(key -> {
+            String repository = workspace.monitoredRepository().fullName();
+            String title = repository + "#" + number + rows.find(workspace, number).map(pr -> " " + pr.title()).orElse("");
+            HostingServer server = workspace.server();
+            return new WorkLink(from, kind, key, ownerId, at, clip(title, TITLE), Optional.of(server.provider().pullRequestUrl(server.webBaseUrl(), repository,
+                    number).toString()));
+        }));
+    }
+
+    /** The pull request the task links: the assigned one, else the newest live one on the generated branch, never a saved link's. What the task response names. */
     public Optional<PullRequest> linkedPullRequest(AgentTask task)
     {
         return assignedPullRequests(task).flatMap(assigned -> assigned.stream().findFirst())
@@ -148,11 +264,12 @@ public class TaskPullRequestOwnership
     }
 
     /** A renamed branch can share a common name with another author's fork, so a current-branch match counts only for the user's own pull request. */
-    public List<PullRequest> branchPullRequests(RepoRef repository, TaskWorktree worktree, List<String> branches)
+    private List<PullRequest> branchPullRequests(AgentTask task)
     {
-        return branches.stream()
-                .flatMap(branch -> byHead(worktree.workspaceId(), repository.fullName(), branch).stream()
-                        .filter(pr -> branch.equals(worktree.generatedBranch()) || pr.origin() == PullRequest.Origin.AUTHORED))
+        return task.taskWorktree().stream()
+                .flatMap(worktree -> branches(worktree).stream()
+                        .flatMap(branch -> byHead(worktree.workspaceId(), repository(worktree.workspaceId()).fullName(), branch).stream()
+                                .filter(pr -> branch.equals(worktree.generatedBranch()) || pr.origin() == PullRequest.Origin.AUTHORED)))
                 .sorted(comparingInt(PullRequest::number).reversed())
                 .collect(toImmutableList());
     }

@@ -77,6 +77,7 @@ class TestManagedWorktreeService
     private RecordingGitCommandRunner git;
     private ManagedWorktreeService service;
     private final WorktreeProcesses ide = mock(WorktreeProcesses.class);
+    private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
     private Path repository;
     private String startCommit;
 
@@ -97,7 +98,6 @@ class TestManagedWorktreeService
         run(repository, "commit", "-m", "Start");
         startCommit = run(repository, "rev-parse", "HEAD").output().strip();
 
-        WorkspaceStore workspaces = mock(WorkspaceStore.class);
         when(workspaces.findById(WORKSPACE_ID)).thenReturn(Optional.of(workspace()));
         service = new ManagedWorktreeService(paths, workspaces, git, ide);
     }
@@ -267,6 +267,24 @@ class TestManagedWorktreeService
         Files.delete(worktree.canonicalWorktree().resolve(".git"));
 
         assertThatThrownBy(() -> service.currentBranch(worktree)).isInstanceOf(AgentStorageException.class);
+    }
+
+    @Test
+    void readsTheBranchOfATaskFromBeforeItsRepositoryWasRenamed()
+    {
+        TaskWorktree worktree = service.provision(command(TaskId.random()));
+        run(worktree.canonicalWorktree(), "branch", "-m", "published-change");
+        RepoRef renamed = RepoRef.of(REPOSITORY.owner(), "renamed");
+        String origin = "https://github.com/" + renamed.fullName() + ".git";
+        run(repository, "remote", "set-url", "origin", origin);
+        Workspace now = workspace();
+        when(workspaces.findById(WORKSPACE_ID)).thenReturn(Optional.of(new Workspace(now.id(), now.name(), 1, renamed, Optional.empty(), Optional.empty(), 1, renamed,
+                now.topology(), now.defaultBranch(), origin, Optional.empty(), Optional.empty(), now.localRepositoryPath(), now.lastCodeSyncAt(), now.lastMetadataSyncAt(), 0,
+                now.createdAt(), now.updatedAt(), now.server())));
+
+        assertThat(service.currentBranch(worktree)).contains("published-change");
+        // Removing a folder still asks for the repository it was made in.
+        assertThatThrownBy(() -> service.cleanup(worktree)).isInstanceOf(InvalidAgentRequestException.class).hasMessageContaining("does not match the workspace origin");
     }
 
     @Test

@@ -229,7 +229,7 @@ class AgendaDone
     /** Whether the last push answers what was asked then: one a task made answers only what came before the task was asked. */
     private boolean answers(PullRequest pr, AgendaItem item, Instant asked)
     {
-        return OwnWords.answeredUntil(pr, words.lastPush(pr, item.workspaceId(), words.recent())).isAfter(asked);
+        return OwnWords.answeredUntil(pr, words.lastPush(pr, item.workspaceId())).isAfter(asked);
     }
 
     /** A comment the user wrote on someone else's pull request, as Recent recorded it. */

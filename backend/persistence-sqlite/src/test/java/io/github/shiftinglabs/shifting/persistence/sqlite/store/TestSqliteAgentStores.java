@@ -73,6 +73,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentTurnFailureKind;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.LocalRun;
 import io.github.shiftinglabs.shifting.persistence.sqlite.NativeSql;
@@ -118,6 +119,9 @@ class TestSqliteAgentStores
 
     @Autowired
     private SqlitePullRequestTaskStore pullRequestTasks;
+
+    @Autowired
+    private SqliteWorkLinkStore links;
 
     @Autowired
     private SqliteAgentTurnStore turnStore;
@@ -421,6 +425,23 @@ class TestSqliteAgentStores
         assertThat(taskStore.listRecentInteractive("workspace-a", 10)).containsExactly(expected);
         assertThat(taskStore.listByWorkspace("workspace-a")).containsExactly(expected, internal);
         assertThat(taskStore.listByWorkspace("workspace-b")).containsExactly(otherWorkspace);
+    }
+
+    @Test
+    void findsTheInteractiveTasksThatWereMadeOnABranch()
+    {
+        Instant now = Instant.parse("2026-08-16T00:00:00Z");
+        TaskId id = TaskId.random();
+        TaskWorktree worktree = new TaskWorktree(id, "workspace-a", new RepositoryIdentity("owner", "repo"), Path.of("/managed/worktrees", id.toString()),
+                "ana/shifting/raise-limit", "a".repeat(40));
+        AgentTaskDefaults defaults = AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO);
+        taskStore.insert(created(id, true, "Raise the limit", TitleSource.USER, AgentLaneId.CODEX_CLI, worktree, defaults, now));
+        // A repair that shares the worktree is the task's own work, not a task of the pull request beside it.
+        taskStore.insert(created(TaskId.random(), false, "Repair", TitleSource.USER, AgentLaneId.CODEX_CLI, worktree, defaults, now));
+
+        assertThat(taskStore.findIdsByGeneratedBranch("workspace-a", "ana/shifting/raise-limit")).containsExactly(id.toString());
+        assertThat(taskStore.findIdsByGeneratedBranch("workspace-b", "ana/shifting/raise-limit")).isEmpty();
+        assertThat(taskStore.findIdsByGeneratedBranch("workspace-a", "main")).isEmpty();
     }
 
     @Test
@@ -898,8 +919,8 @@ class TestSqliteAgentStores
         entityManager.clear();
 
         assertThat(pullRequestTasks.find("workspace", "OWNER/REPO", 7)).contains(newLink);
-        assertThat(pullRequestTasks.taskIds("workspace", "OWNER/REPO", 7)).containsExactlyInAnyOrder(oldLink.taskId(), newLink.taskId());
-        assertThat(pullRequestTasks.taskIds("other-workspace", "owner/repo", 7)).isEmpty();
+        assertThat(pullRequestTasks.findAll("workspace", 7)).containsExactlyInAnyOrder(oldLink, newLink);
+        assertThat(pullRequestTasks.findAll("other-workspace", 7)).isEmpty();
         assertThat(pullRequestTasks.findByTaskId(earlier.id().toString())).contains(oldLink);
         assertThat(pullRequestTasks.findByTaskId(latest.id().toString())).contains(newLink);
         assertThat(pullRequestTasks.find("other-workspace", "owner/repo", 7)).isEmpty();
@@ -949,9 +970,18 @@ class TestSqliteAgentStores
                 .setParameter("at", now)
                 .executeUpdate();
 
+        // What the task came from and what came from the task go with it, but not another task's link to the same ticket.
+        String ticket = WorkLink.jira("cloud", "10042");
+        links.save(new WorkLink(WorkLink.task(task.id().toString()), WorkLink.Kind.CAME_FROM, ticket, "workspace", now, "DEMO-7", Optional.empty()));
+        links.save(new WorkLink(ticket, WorkLink.Kind.CAME_FROM, WorkLink.task(task.id().toString()), "workspace", now, "task “Task”", Optional.empty()));
+        WorkLink others = new WorkLink(WorkLink.task(other.id().toString()), WorkLink.Kind.CAME_FROM, ticket, "workspace", now, "DEMO-7", Optional.empty());
+        links.save(others);
+
         taskStore.delete(task.id());
         entityManager.clear();
 
+        assertThat(links.to(ticket)).containsExactly(others);
+        assertThat(links.from(ticket)).isEmpty();
         assertThat(entityManager.createQuery("select r.id from LocalRunEntity r", String.class).getResultList()).containsExactly("run-review");
         assertThat(entityManager.createQuery("select o.id from LocalRunOutputEntity o", String.class).getResultList()).containsExactly("run-review");
         assertThat(taskStore.find(task.id())).isEmpty();

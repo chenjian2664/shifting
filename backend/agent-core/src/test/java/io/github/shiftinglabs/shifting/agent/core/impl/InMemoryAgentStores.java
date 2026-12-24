@@ -61,6 +61,7 @@ import java.util.function.Supplier;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.mapping;
@@ -212,6 +213,15 @@ final class InMemoryAgentStores
                 .sorted(Comparator.comparing(AgentTask::updatedAt).reversed())
                 .limit(limit)
                 .collect(toImmutableList());
+    }
+
+    @Override
+    public synchronized Set<String> findIdsByGeneratedBranch(String workspaceId, String branch)
+    {
+        return listByWorkspace(workspaceId).stream()
+                .filter(task -> task.interactive() && task.taskWorktree().filter(worktree -> worktree.generatedBranch().equals(branch)).isPresent())
+                .map(task -> task.id().toString())
+                .collect(toImmutableSet());
     }
 
     @Override

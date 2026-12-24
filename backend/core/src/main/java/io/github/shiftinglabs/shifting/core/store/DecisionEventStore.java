@@ -22,7 +22,10 @@ public interface DecisionEventStore
     /** Repeated observations update the same event without moving it in time. */
     void save(List<DecisionEvent> events);
 
-    /** Newest first. A task with one linked pull request shares its history. */
+    /**
+     * Newest first. A task with one linked pull request shares its history. A pull request's holds what was saved for its workspace and number
+     * under any repository path, since the repository may have been renamed.
+     */
     List<DecisionEvent> history(String work);
 
     /** The most recent event on each card, newest first. */

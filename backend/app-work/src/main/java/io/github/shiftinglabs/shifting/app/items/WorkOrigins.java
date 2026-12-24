@@ -1,0 +1,148 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.items;
+
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
+import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
+import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
+import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Queue;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static java.util.Objects.requireNonNull;
+
+/**
+ * What the user's work came from: what a start carried, and what that came from in turn, back to the first. A start from an issue, a ticket, a
+ * work item, a pull request or a task that split it off is read from where that start is kept. One from a Slack message or an ended task, a
+ * ticket made from an answer, and a pull request that goes on from another have a saved link.
+ */
+@Component
+public class WorkOrigins
+{
+    // Longer than any real walk; it only bounds the reads.
+    private static final int STEPS = 20;
+    private static final int TITLE = 200;
+
+    private final WorkLinkStore links;
+    private final AgentTaskStore tasks;
+    private final IssueDevelopmentStore issues;
+    private final JiraIssueTaskStore tickets;
+    private final WorkItemStore workItems;
+    private final TaskPullRequestOwnership ownership;
+    private final RelatedWorkspaceWork splits;
+
+    public WorkOrigins(WorkLinkStore links, AgentTaskStore tasks, IssueDevelopmentStore issues, JiraIssueTaskStore tickets, WorkItemStore workItems,
+            TaskPullRequestOwnership ownership, RelatedWorkspaceWork splits)
+    {
+        this.links = requireNonNull(links, "links is null");
+        this.tasks = requireNonNull(tasks, "tasks is null");
+        this.issues = requireNonNull(issues, "issues is null");
+        this.tickets = requireNonNull(tickets, "tickets is null");
+        this.workItems = requireNonNull(workItems, "workItems is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
+        this.splits = requireNonNull(splits, "splits is null");
+    }
+
+    /**
+     * What the thing with this key came from, nearest first, each once; empty when nothing was saved, as for work that began with the user's words.
+     *
+     * @param known the key of what the reader has already, which is neither listed nor followed
+     */
+    public List<WorkLink> of(String key, Optional<String> known)
+    {
+        ImmutableList.Builder<WorkLink> found = ImmutableList.builder();
+        Set<String> seen = new HashSet<>();
+        known.ifPresent(seen::add);
+        seen.add(key);
+        Queue<String> open = new ArrayDeque<>(ImmutableList.of(key));
+        for (int step = 0; step < STEPS && !open.isEmpty(); step++) {
+            direct(open.remove()).filter(link -> kept(link.to()) && seen.add(link.to())).forEach(link -> {
+                found.add(link);
+                open.add(link.to());
+            });
+        }
+        return found.build();
+    }
+
+    /** A deleted task leaves the line, also when a version without saved links deleted it. */
+    private boolean kept(String key)
+    {
+        return WorkLink.taskId(key).filter(id -> tasks.find(TaskId.valueOf(id)).isEmpty()).isEmpty();
+    }
+
+    private Stream<WorkLink> direct(String key)
+    {
+        Stream<WorkLink> saved = links.from(key).stream().filter(link -> link.kind() == CAME_FROM);
+        return Stream.concat(saved, WorkLink.taskId(key).flatMap(id -> tasks.find(TaskId.valueOf(id))).filter(AgentTask::interactive).stream().flatMap(this::started));
+    }
+
+    /** The start as its own table keeps it. An issue or a ticket also has a work item, which is the same start. */
+    private Stream<WorkLink> started(AgentTask task)
+    {
+        String id = task.id().toString();
+        Optional<WorkLink> item = issues.findByTaskId(id).map(start -> issue(task, start.source()))
+                .or(() -> tickets.findByTaskId(id).map(start -> ticket(task, start.source())))
+                .or(() -> workItems.findByIdentity(WorkLink.task(id)).filter(work -> carried(work, task))
+                        .map(work -> link(task, "WORK:" + work.id(), work.title(), Optional.empty())));
+        return Stream.of(item, ownership.startedFrom(task), split(task)).flatMap(Optional::stream);
+    }
+
+    /** A start saves the task on its work item as of the task's own creation; a task that is linked by hand or put in an Epic is saved later. */
+    private static boolean carried(WorkItem work, AgentTask task)
+    {
+        return work.links().stream().map(WorkItemLink::reference)
+                .anyMatch(link -> link.kind() == GoalItemKind.TASK && link.key().equals(task.id().toString()) && !link.addedAt().isAfter(task.createdAt()));
+    }
+
+    private static WorkLink issue(AgentTask task, HostedIssueSource issue)
+    {
+        return link(task, WorkItemLink.issueIdentity(issue.host(), issue.issueId()), issue.repo() + "#" + issue.number() + " " + issue.title(), Optional.of(issue.url()));
+    }
+
+    private static WorkLink ticket(AgentTask task, JiraIssueSource ticket)
+    {
+        return link(task, WorkLink.jira(ticket.cloudId(), ticket.issueId()), ticket.key() + " " + ticket.title(), Optional.of(ticket.url()));
+    }
+
+    private Optional<WorkLink> split(AgentTask task)
+    {
+        return splits.sourceTask(task).map(source -> link(task, WorkLink.task(source.id().toString()), WorkLink.taskTitle(source.title()), Optional.empty()));
+    }
+
+    private static WorkLink link(AgentTask task, String to, String title, Optional<String> address)
+    {
+        return new WorkLink(WorkLink.task(task.id().toString()), CAME_FROM, to, task.workspaceId().orElseThrow(), task.createdAt(), clip(title, TITLE), address);
+    }
+}

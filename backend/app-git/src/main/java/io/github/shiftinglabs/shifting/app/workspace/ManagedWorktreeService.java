@@ -222,8 +222,8 @@ public final class ManagedWorktreeService
             if (!Files.isDirectory(checkout, LinkOption.NOFOLLOW_LINKS)) {
                 throw invalid("Task worktree is not a directory");
             }
+            // The repository may have been renamed since the task began, so its name is not compared.
             Workspace workspace = requireWorkspace(worktree.workspaceId());
-            verifyPhysicalRepository(workspace, worktree.physicalRepository());
             if (shownRepositories.getIfPresent(workspace) == null) {
                 shownRepositories.put(workspace, verifyManagedRepository(workspace));
             }

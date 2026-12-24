@@ -38,17 +38,24 @@ import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
 import io.github.shiftinglabs.shifting.app.home.DecisionHistory.Entry;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage;
+import io.github.shiftinglabs.shifting.core.discussion.ReviewCommentAnchor;
+import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussion;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussionStore;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewMessage;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 
@@ -58,6 +65,8 @@ import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -71,21 +80,28 @@ class TestDecisionHistory
     private static final String PULL = "pr:workspace:owner/repo#42";
     private static final Optional<String> WORKSPACE = Optional.of("workspace");
 
-    private final PullRequestTaskStore pullTasks = mock(PullRequestTaskStore.class);
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+    private final WorkOrigins origins = mock(WorkOrigins.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
     private final TaskRequests requests = mock(TaskRequests.class);
     private final AgentApprovalStore approvals = mock(AgentApprovalStore.class);
     private final TaskDiscussionStore discussions = mock(TaskDiscussionStore.class);
     private final AgentReviewStore reviews = mock(AgentReviewStore.class);
-    private final DecisionHistory history = new DecisionHistory(pullTasks, tasks, turns, requests, approvals, discussions, reviews);
+    private final DecisionHistory history = new DecisionHistory(ownership, origins, tasks, turns, requests, approvals, discussions, reviews);
     private final AgentTask task = created(TaskId.random(), WORKSPACE, true, "Retry uploads", AgentLaneId.CODEX_CLI, new RepositoryIdentity("owner", "repo"),
             Path.of("/tmp/retry"), AgentPermissionPolicy.AUTO, NOW);
+
+    @BeforeEach
+    void setUp()
+    {
+        when(ownership.names(eq("workspace"), argThat(path -> path != null && (path.equalsIgnoreCase("owner/repo") || path.equals("owner/before"))))).thenReturn(true);
+    }
 
     @Test
     void combinesTheAssignedTaskWithAllPrivateReviewMessagesAndOneAnswerPerTurn()
     {
-        when(pullTasks.taskIds("workspace", "owner/repo", 42)).thenReturn(ImmutableSet.of(task.id().toString()));
+        when(ownership.taskIds("workspace", 42)).thenReturn(ImmutableSet.of(task.id().toString()));
         when(tasks.find(task.id())).thenReturn(Optional.of(task));
         TurnId id = TurnId.random();
         AgentTurn turn = mock(AgentTurn.class, withSettings().mockMaker(MockMakers.INLINE));
@@ -177,11 +193,87 @@ class TestDecisionHistory
     }
 
     @Test
+    void beginsWithWhatStartedTheWorkBackToTheFirstThing()
+    {
+        String pull = WorkLink.pullRequest(8, 42);
+        String key = WorkLink.task(task.id().toString());
+        when(ownership.key("workspace", 42)).thenReturn(Optional.of(pull));
+        when(ownership.taskIds("workspace", 42)).thenReturn(ImmutableSet.of(task.id().toString()));
+        when(tasks.find(task.id())).thenReturn(Optional.of(task));
+        when(origins.of(key, Optional.of(pull))).thenReturn(ImmutableList.of(link(key, "DEMO-7 Uploads fail", 0), link("to DEMO-7 Uploads fail", "Slack, #support", 0),
+                link(key, "task “Raise all limits”", 0)));
+        when(origins.of(pull, Optional.empty())).thenReturn(ImmutableList.of(link(pull, "owner/repo#39 Raise the limit", 60)));
+
+        assertThat(history.read(PULL, WORKSPACE, ImmutableSet.of(), ImmutableSet.of())).containsExactly(
+                new Entry("started:" + key, NOW, "Started from", "Slack, #support → DEMO-7 Uploads fail and task “Raise all limits”", Optional.of(task.id().toString())),
+                new Entry("started:" + pull, NOW.plusSeconds(60), "Started from", "owner/repo#39 Raise the limit", Optional.empty()));
+    }
+
+    @Test
+    void readsWhatWasSavedUnderTheRepositorysEarlierNameAndNothingOfAnotherRepository()
+    {
+        when(ownership.taskIds("workspace", 42)).thenReturn(ImmutableSet.of(task.id().toString()));
+        when(tasks.find(task.id())).thenReturn(Optional.of(task));
+        List<TaskDiscussion> talks = ImmutableList.of(talk("before", "owner/before", 42), talk("upstream", "upstream/repo", 42), talk("other", "owner/repo", 43));
+        when(discussions.listByTask(task.id().toString())).thenReturn(talks);
+        AgentReview before = pullRequestReview("before", "workspace", "owner/before", 42, TaskId.random().toString(), NOW);
+        AgentReview upstream = pullRequestReview("upstream", "workspace", "upstream/repo", 42, TaskId.random().toString(), NOW);
+        when(reviews.listReviews("workspace")).thenReturn(ImmutableList.of(before, upstream));
+        when(reviews.listMessages(before.id())).thenReturn(ImmutableList.of(new ReviewMessage("q", before.id(), Optional.empty(), ReviewMessage.Author.USER, "Safe?", 1, "run",
+                Optional.empty(), Optional.empty(), 0, NOW, Optional.empty())));
+
+        assertThat(history.read(PULL, WORKSPACE, ImmutableSet.of(), ImmutableSet.of())).extracting(Entry::text).containsExactly("Asked in before", "Safe?");
+        verify(reviews, never()).listMessages("upstream");
+    }
+
+    private static TaskDiscussion talk(String id, String repo, int number)
+    {
+        TaskDiscussion talk = mock(TaskDiscussion.class, withSettings().mockMaker(MockMakers.INLINE));
+        ReviewCommentAnchor comment = mock(ReviewCommentAnchor.class, withSettings().mockMaker(MockMakers.INLINE));
+        DiscussionMessage message = mock(DiscussionMessage.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(comment.repo()).thenReturn(repo);
+        when(comment.number()).thenReturn(number);
+        when(message.id()).thenReturn("m");
+        when(message.author()).thenReturn(DiscussionMessage.Author.USER);
+        when(message.body()).thenReturn("Asked in " + id);
+        when(message.createdAt()).thenReturn(NOW);
+        when(talk.id()).thenReturn(id);
+        when(talk.comment()).thenReturn(Optional.of(comment));
+        when(talk.messages()).thenReturn(ImmutableList.of(message));
+        return talk;
+    }
+
+    @Test
+    void listsATaskOfAnotherWorkspaceOnTheSameRepository()
+    {
+        AgentTask fork = created(TaskId.random(), Optional.of("fork"), true, "Retry uploads", AgentLaneId.CODEX_CLI, new RepositoryIdentity("ana", "repo"), Path.of("/tmp/fork"),
+                AgentPermissionPolicy.AUTO, NOW);
+        AgentTask elsewhere = created(TaskId.random(), Optional.of("elsewhere"), true, "Other", AgentLaneId.CODEX_CLI, new RepositoryIdentity("ana", "other"),
+                Path.of("/tmp/other"), AgentPermissionPolicy.AUTO, NOW);
+        String pull = WorkLink.pullRequest(8, 42);
+        when(ownership.key("workspace", 42)).thenReturn(Optional.of(pull));
+        when(ownership.key("fork", 42)).thenReturn(Optional.of(pull));
+        when(ownership.key("elsewhere", 42)).thenReturn(Optional.of(WorkLink.pullRequest(9, 42)));
+        when(ownership.taskIds("workspace", 42)).thenReturn(ImmutableSet.of(fork.id().toString(), elsewhere.id().toString()));
+        for (AgentTask each : ImmutableList.of(fork, elsewhere)) {
+            when(tasks.find(each.id())).thenReturn(Optional.of(each));
+            when(requests.read(each.id())).thenReturn(ImmutableList.of(new TaskRequests.Request("turn", NOW, typed("In " + each.workspaceId().orElseThrow()), Optional.empty())));
+        }
+
+        assertThat(history.read(PULL, WORKSPACE, ImmutableSet.of(), ImmutableSet.of())).extracting(Entry::text).containsExactly("In fork");
+    }
+
+    private static WorkLink link(String from, String title, int seconds)
+    {
+        return new WorkLink(from, WorkLink.Kind.CAME_FROM, "to " + title, "workspace", NOW.plusSeconds(seconds), title, Optional.empty());
+    }
+
+    @Test
     void restrictsPrivateHistoryToTheWorkspaceAndPullRequest()
     {
         assertThat(history.read(PULL, Optional.empty(), ImmutableSet.of(), ImmutableSet.of())).isEmpty();
         assertThat(history.read(PULL, Optional.of("other"), ImmutableSet.of(), ImmutableSet.of())).isEmpty();
-        verifyNoInteractions(pullTasks, tasks, reviews);
+        verifyNoInteractions(ownership, tasks, reviews);
 
         when(tasks.find(task.id())).thenReturn(Optional.of(task));
         when(reviews.listReviews("workspace")).thenReturn(ImmutableList.of(

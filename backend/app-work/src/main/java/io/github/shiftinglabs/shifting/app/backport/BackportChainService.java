@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
@@ -53,6 +54,7 @@ import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickExecutionStore;
 import io.github.shiftinglabs.shifting.core.cherrypick.CherryPickItem;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.hosting.HostingCapabilities;
@@ -117,6 +119,7 @@ public class BackportChainService
     private final GitCommandRunner git;
     private final BackportDrafts drafts;
     private final PullRequestStore pullRequests;
+    private final TaskPullRequestOwnership ownership;
     // ponytail: in memory, so a restart asks the hosting service about each waiting pull request once more.
     private final Map<PullRequestRef, Instant> readOpen = new ConcurrentHashMap<>();
     private final Striped<Lock> locks = Striped.lock(64);
@@ -127,7 +130,8 @@ public class BackportChainService
             WorkspaceRemoteSourceService remotes, ModelSettingsService models, HostingIntegrations integrations,
             WorkspaceHostingService hosting, MergedPullRequestResolver landed, CherryPickPreviewService previews,
             CherryPickExecutionService executions, CherryPickExecutionStore executionStore, WorkspacePullRequestService delivery,
-            CiAutofixStore ciStore, CiAutofixService ciAutofix, Clock clock, GitCommandRunner git, BackportDrafts drafts, PullRequestStore pullRequests)
+            CiAutofixStore ciStore, CiAutofixService ciAutofix, Clock clock, GitCommandRunner git, BackportDrafts drafts, PullRequestStore pullRequests,
+            TaskPullRequestOwnership ownership)
     {
         this.chains = requireNonNull(chains, "chains is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
@@ -151,6 +155,7 @@ public class BackportChainService
         this.git = requireNonNull(git, "git is null");
         this.drafts = requireNonNull(drafts, "drafts is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
     }
 
     public record SourcePullRequest(String workspaceId, int number)
@@ -267,8 +272,10 @@ public class BackportChainService
             });
             Route sourceRoute = route(source.map(value -> value.workspaceId().orElseThrow())
                     .orElseGet(() -> resolveDestination(request.sourcePullRequest().orElseThrow().workspaceId())));
-            Optional<PullRequestRef> sourcePr = request.sourcePullRequest().map(value -> PullRequestRef.of(
-                    sourceRoute.repository().owner(), sourceRoute.repository().repo(), value.number()));
+            // Without one that is open or merged, the chain waits for a pull request on the conversation's own branch.
+            Optional<PullRequestRef> sourcePr = request.sourcePullRequest().map(SourcePullRequest::number)
+                    .or(() -> source.flatMap(ownership::linkedPullRequest).filter(pr -> !"closed".equalsIgnoreCase(pr.state())).map(PullRequest::number))
+                    .map(number -> PullRequestRef.of(sourceRoute.repository().owner(), sourceRoute.repository().repo(), number));
             Optional<PullRequestIdentity> identity = sourcePr.map(pr -> identity(sourceRoute, pr));
             identity.ifPresent(pr -> {
                 checkArgument(pr.pullRequest().equals(sourcePr.orElseThrow()) && pr.baseRepository().equals(sourceRoute.repository())
@@ -613,6 +620,7 @@ public class BackportChainService
                     chain = chains.save(chain.withHop(index, hop.publishing(), clock.instant()));
                 }
                 int published = delivery.deliverChain(chain.id(), index, uncertain);
+                ownership.cameFrom(hop.route().workspaceId(), published, chain.sourceRoute(index).workspaceId(), chain.sourcePr(index).orElseThrow().number());
                 chains.save(require(chain.id()).withHop(index, require(chain.id()).hops().get(index).withPullRequest(
                         PullRequestRef.of(hop.route().repository().owner(), hop.route().repository().repo(), published)), clock.instant()));
                 return;

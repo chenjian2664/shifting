@@ -25,14 +25,18 @@ import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.SlackHandoff;
 import io.github.shiftinglabs.shifting.core.domain.SlackMessage;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -61,7 +65,8 @@ class TestSlackTickets
     private final JiraService jira = mock(JiraService.class);
     private final JiraConnections connections = mock(JiraConnections.class);
     private final InMemoryAppSettingsStore settings = new InMemoryAppSettingsStore();
-    private final SlackTickets tickets = new SlackTickets(handoffs, cards, threads, text, models, jira, connections, settings);
+    private final WorkLinkStore links = mock(WorkLinkStore.class);
+    private final SlackTickets tickets = new SlackTickets(handoffs, cards, threads, text, models, jira, connections, settings, links, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void setUp()
@@ -119,6 +124,8 @@ class TestSlackTickets
         verify(jira).update("conn-1", "cloud-1", "10042", NOW, ImmutableMap.of("labels", ImmutableList.of("hive", "s3"), "assignee", "acct-sam"));
         SlackHandoff.Ticket ticket = new SlackHandoff.Ticket("conn-1", "cloud-1", "10042", "DEMO-31", "S3 list calls retry 403 until the query times out");
         verify(handoffs).save(HANDOFF.withTicket(ticket));
+        verify(links).save(new WorkLink(WorkLink.jira("cloud-1", "10042"), WorkLink.Kind.CAME_FROM, WorkLink.task(HANDOFF.taskId()), "ws1", NOW,
+                "task “Confirm the Hive S3 403 retry setting”", Optional.empty()));
         assertThat(created).isEqualTo(new SlackTickets.Created(ticket, "https://demo.atlassian.net/browse/DEMO-31", Optional.empty()));
         // The next ticket from Slack starts in the same project and type.
         assertThat(settings.get("slack.jira.last")).hasValueSatisfying(saved -> assertThat(saved).contains("\"project\":\"DEMO\"").contains("\"typeId\":\"10004\""));

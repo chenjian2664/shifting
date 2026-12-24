@@ -66,11 +66,13 @@ import io.github.shiftinglabs.shifting.core.domain.HomeTaskStart;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.ServedRef;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.AssistantStore;
 import io.github.shiftinglabs.shifting.core.store.HomeTaskStartStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -207,6 +209,7 @@ class AssistantActions
     private final CardTalks talks;
     private final HomeTaskStartStore homeStarts;
     private final AssistantFiles files;
+    private final WorkLinkStore links;
 
     AssistantActions(
             AssistantStore store,
@@ -232,7 +235,8 @@ class AssistantActions
             WorkspaceHostingService hosting,
             CardTalks talks,
             HomeTaskStartStore homeStarts,
-            AssistantFiles files)
+            AssistantFiles files,
+            WorkLinkStore links)
     {
         this.store = requireNonNull(store, "store is null");
         this.permissions = requireNonNull(permissions, "permissions is null");
@@ -258,6 +262,7 @@ class AssistantActions
         this.talks = requireNonNull(talks, "talks is null");
         this.homeStarts = requireNonNull(homeStarts, "homeStarts is null");
         this.files = requireNonNull(files, "files is null");
+        this.links = requireNonNull(links, "links is null");
     }
 
     /**
@@ -630,6 +635,9 @@ class AssistantActions
             // An ended task takes no new turn, so the words start the next one in its repository.
             String workspace = task.workspaceId().orElseThrow(() -> new IllegalArgumentException("That task has no repository to start the next one in"));
             TaskId next = new TaskId(UUID.nameUUIDFromBytes(input.getBytes(StandardCharsets.UTF_8)));
+            // Before the start, since a stop right after it would lose what the task came from.
+            links.save(new WorkLink(WorkLink.task(next.toString()), WorkLink.Kind.CAME_FROM, WorkLink.task(taskId), workspace, clock.instant(),
+                    WorkLink.taskTitle(clip(task.title(), 200)), Optional.empty()));
             ItemTaskStarter.Started started = starts.start(files.with(starts.freeText(workspace, words), conversationId, added), Optional.empty(), next, input)
                     .orElseThrow(() -> new AgentConflictException("The agent for that repository isn't ready"));
             startedFromHome(started, words.text());

@@ -45,6 +45,7 @@ import io.github.shiftinglabs.shifting.app.review.ReviewRound;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRunId;
@@ -137,8 +138,9 @@ class TestDevelopmentFollowupCoordinator
     private final TextOnlyHelper helper = mock(TextOnlyHelper.class);
     private final ReviewRound reviewRound = mock(ReviewRound.class);
     private List<ReviewThreadReply> reviewReplies = ImmutableList.of();
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final DevelopmentFollowupCoordinator coordinator = new DevelopmentFollowupCoordinator(
-            turns, turnStore, git, pending::add, ci, hosting, dispatch, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound);
+            turns, turnStore, git, pending::add, ci, hosting, dispatch, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound, ownership);
     private final TaskId taskId = TaskId.random();
     private final TaskWorktree worktree = new TaskWorktree(taskId, "workspace", new RepositoryIdentity("owner", "repo"),
             Path.of("/tmp", taskId.toString()), "shifting/task/" + taskId, BASE);
@@ -699,6 +701,7 @@ class TestDevelopmentFollowupCoordinator
         verify(turns, never()).failDevelopmentContinuation(any(), any(), anyString());
         verify(ci, never()).startDevelopment(any(), any(), any(), any());
         verify(development).pullRequestPublished(taskId.toString(), pr(HEAD, true));
+        verify(ownership).opened(any(), eq(pr(HEAD, true).pullRequest().number()));
     }
 
     @Test
@@ -1124,7 +1127,7 @@ class TestDevelopmentFollowupCoordinator
         var rejected = new DevelopmentFollowupCoordinator(turns, turnStore, git, ignored -> {
             throw new RejectedExecutionException("stopped");
         },
-                ci, hosting, dispatch, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound);
+                ci, hosting, dispatch, clock, branches, reviewFixes, connections, replacements, development, helper, reviewRound, ownership);
         rejected.completed(outcome);
         verify(turns).failDevelopmentContinuation(eq(taskId), eq(source.id()), contains("Could not start"));
     }

@@ -16,7 +16,6 @@ package io.github.shiftinglabs.shifting.app.agenda;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
-import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSnapshot.Ask;
@@ -460,7 +459,6 @@ public class AgendaReader
     private List<Mine> mine(Pulls pulls, Optional<String> viewer, Map<String, String> taskByPull, Map<String, RefInfo> refs)
     {
         Map<Long, PrActivitySummary> latest = pulls.latest();
-        List<AgentTask> recent = read("recent tasks", words::recent, ImmutableList.of());
         return pulls.involved().stream()
                 .filter(pr -> pr.mine(viewer) && open(pr))
                 .map(pr -> {
@@ -469,7 +467,7 @@ public class AgendaReader
                             .flatMap(PrActivitySummary::actor).map(ImmutableList::of).orElse(ImmutableList.of());
                     Optional<String> decision = Optional.ofNullable(pr.reviewDecision()).map(AgendaReader::lower);
                     Standing standing = standing(pr, decision, Optional.ofNullable(latest.get(pr.id())), viewer,
-                            Optional.ofNullable(refs.get(ref)).flatMap(RefInfo::workspaceId), recent);
+                            Optional.ofNullable(refs.get(ref)).flatMap(RefInfo::workspaceId));
                     Review review = new Review(decision, by, pr.requestedReviewers(), standing.answered());
                     return new Mine(ref, clip(pr.title(), TITLE), pr.draft(), review,
                             Optional.ofNullable(pr.ciStatus()).map(status -> lower(status.name())),
@@ -509,12 +507,11 @@ public class AgendaReader
      * What others said on the user's own pull request that still waits on them. The newest activity answers most of them at once; the stored
      * timeline is read only for who else waits, for a formal request, and for what came while a task worked on its last push.
      */
-    private Standing standing(PullRequest pr, Optional<String> decision, Optional<PrActivitySummary> latest, Optional<String> viewer, Optional<String> workspaceId,
-            List<AgentTask> recent)
+    private Standing standing(PullRequest pr, Optional<String> decision, Optional<PrActivitySummary> latest, Optional<String> viewer, Optional<String> workspaceId)
     {
         Optional<Feedback> newest = feedback(pr, latest, viewer);
         boolean formal = decision.filter("changes_requested"::equals).isPresent();
-        Optional<OwnWords.Run> push = read("last push of " + pr.id(), () -> words.lastPush(pr, workspaceId, recent), Optional.<OwnWords.Run>empty());
+        Optional<OwnWords.Run> push = read("last push of " + pr.id(), () -> words.lastPush(pr, workspaceId), Optional.<OwnWords.Run>empty());
         if (viewer.isEmpty() || newest.isEmpty() && !formal && push.isEmpty()) {
             return new Standing(newest, false);
         }

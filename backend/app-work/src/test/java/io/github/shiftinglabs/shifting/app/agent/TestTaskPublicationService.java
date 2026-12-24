@@ -356,6 +356,7 @@ class TestTaskPublicationService
         assertThat(prepared.execute().get()).isEqualTo("Pushed bbbbbbbbbbbb to " + WHERE + ". Created draft pull request https://github.com/owner/repo/pull/12.");
         verify(git).pushDevelopmentHead(eq(worktree), any(), eq(HEAD), eq(Optional.empty()));
         verify(writer).create(any(), eq(HEAD_REPOSITORY), eq(BRANCH), eq("main"), eq("Fix ordering"), eq("Why it changed"), eq(true));
+        verify(ownership).opened(any(), eq(12));
     }
 
     @Test

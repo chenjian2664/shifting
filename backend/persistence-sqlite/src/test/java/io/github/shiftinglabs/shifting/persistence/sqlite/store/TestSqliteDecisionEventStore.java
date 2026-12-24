@@ -93,6 +93,19 @@ class TestSqliteDecisionEventStore
     }
 
     @Test
+    void aRenamedRepositorysPullRequestKeepsWhatWasSavedBefore()
+    {
+        DecisionEvent before = event("pr:ws:owner/before#42", "answer", "Yes", 1);
+        DecisionEvent after = event(PULL, "update", "New commit", 2);
+        store.save(ImmutableList.of(before));
+        store.save(ImmutableList.of(after, event("pr:ws:owner/repo#142", "other", "Another number", 3), new DecisionEvent("pr:owner/repo#42", Optional.empty(), Optional.empty(),
+                Optional.empty(), "account", "Title", "Comment", "", FIRST)));
+
+        assertThat(store.history(PULL)).containsExactly(after, before);
+        assertThat(store.history("pr:owner/repo#42")).extracting(DecisionEvent::id).containsExactly("account");
+    }
+
+    @Test
     void theSameTaskIdInAnotherWorkspaceDoesNotTakeItsHistory()
     {
         DecisionEvent question = event(TASK, "question", "Push?", 1);

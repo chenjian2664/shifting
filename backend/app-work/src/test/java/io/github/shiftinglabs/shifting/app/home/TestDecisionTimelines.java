@@ -21,8 +21,10 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.home.DecisionHistory.Entry;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.DecisionEventStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -52,7 +54,8 @@ class TestDecisionTimelines
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
     private final PullRequestStore pulls = mock(PullRequestStore.class);
-    private final DecisionTimelines timelines = new DecisionTimelines(events, history, tasks, workspaces, pulls);
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+    private final DecisionTimelines timelines = new DecisionTimelines(events, history, tasks, workspaces, pulls, ownership);
 
     @Test
     void thePullRequestOutlivesItsTaskAndUsesOnlyItsOwnCachedRow()
@@ -126,7 +129,10 @@ class TestDecisionTimelines
         DecisionEvent comment = new DecisionEvent(PULL, WORKSPACE, Optional.empty(), Optional.empty(), "comment", "Title", "Comment", "Another case?", NOW.plusSeconds(3));
         DecisionEvent result = new DecisionEvent(PULL, WORKSPACE, Optional.of(dev), Optional.empty(), "finished:dev", "Title", "Finished turn", "Done", NOW.plusSeconds(1));
         DecisionEvent review = new DecisionEvent(PULL, WORKSPACE, Optional.of(reviewer), Optional.of("review"), "verdict", "Title", "Review", "One finding", NOW);
-        when(events.history("task:" + dev)).thenReturn(ImmutableList.of(comment, result, review));
+        // The workspace watched this one before; it has a pull request with the same number.
+        DecisionEvent upstream = new DecisionEvent("pr:workspace:upstream/repo#42", WORKSPACE, Optional.empty(), Optional.empty(), "theirs", "Title", "Comment", "Merge it", NOW);
+        when(ownership.names("workspace", "owner/repo")).thenReturn(true);
+        when(events.history("task:" + dev)).thenReturn(ImmutableList.of(upstream, comment, result, review));
         Entry answer = new Entry("finished:dev", NOW.plusSeconds(2), "Dev agent", "Added a regression test.", Optional.of(dev));
         Entry request = new Entry("request:dev", NOW.plusSeconds(1), "You asked", "Cover the empty input.", Optional.of(dev));
         when(history.read(PULL, WORKSPACE, ImmutableSet.of(dev, reviewer), ImmutableSet.of("review"))).thenReturn(ImmutableList.of(request, answer));
@@ -136,6 +142,28 @@ class TestDecisionTimelines
                 answer,
                 request,
                 new Entry("verdict", NOW, "Review", "One finding", Optional.of(reviewer), Optional.of("review")));
+    }
+
+    @Test
+    void readsTheHistoryOfWorkNoCardEverShowed()
+    {
+        Workspace workspace = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(workspace.id()).thenReturn("workspace");
+        when(workspaces.findById("workspace")).thenReturn(Optional.of(workspace));
+        Entry request = new Entry("request:dev", NOW, "You asked", "Cover the empty input.", Optional.of("dev"));
+        when(history.read(PULL, WORKSPACE, ImmutableSet.of(), ImmutableSet.of())).thenReturn(ImmutableList.of(request));
+        assertThat(timelines.timeline(PULL)).containsExactly(request);
+
+        TaskId id = TaskId.random();
+        AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(task.workspaceId()).thenReturn(WORKSPACE);
+        when(tasks.find(id)).thenReturn(Optional.of(task));
+        when(history.read("task:" + id, WORKSPACE, ImmutableSet.of(), ImmutableSet.of())).thenReturn(ImmutableList.of(request));
+        assertThat(timelines.timeline("task:" + id)).containsExactly(request);
+
+        // An account's own pull request outside every workspace has no task here.
+        assertThat(timelines.timeline(ACCOUNT_PULL)).isEmpty();
+        verify(history).read(ACCOUNT_PULL, Optional.empty(), ImmutableSet.of(), ImmutableSet.of());
     }
 
     @Test

@@ -212,6 +212,7 @@ public class TaskPullRequestReplacementService
                         PullRequestTask next = new PullRequestTask(id.toString(), verified.workspaceId(), verified.baseRepository().fullName(),
                                 replacement.pullRequest().number(), PullRequestTaskService.initialContext(detail, verified.headSha(), baseline.route().baseSha()));
                         checkState(assignments.reassign(next, previous), "The task's PR assignment changed during replacement");
+                        ownership.replaced(Optional.of(task), verified.workspaceId(), verified.previousNumber(), replacement.pullRequest().number());
                         replacements.save(verified);
                         return null;
                     }));

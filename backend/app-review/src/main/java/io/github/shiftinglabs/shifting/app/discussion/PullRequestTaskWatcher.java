@@ -140,6 +140,8 @@ public class PullRequestTaskWatcher
                     continue;
                 }
                 List<PullRequest> owned = ownership.pullRequests(task);
+                // Also for one opened by hand, and for one Shifting opened right before it stopped.
+                ownership.found(task, owned);
                 boolean allEnded = !owned.isEmpty() && owned.stream().allMatch(PullRequestTaskWatcher::ended);
                 if (commentsRefreshed && !allEnded) {
                     reviewFixes.request(task);

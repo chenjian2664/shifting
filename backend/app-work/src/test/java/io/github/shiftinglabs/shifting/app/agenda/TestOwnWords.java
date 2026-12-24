@@ -14,21 +14,17 @@
 package io.github.shiftinglabs.shifting.app.agenda;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
-import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
-import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
@@ -36,8 +32,6 @@ import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
@@ -49,11 +43,9 @@ class TestOwnWords
     private static final Instant ENDED = ASKED.plusSeconds(3600);
     private static final Optional<OwnWords.Run> TASK = Optional.of(new OwnWords.Run(ASKED, Optional.of(ENDED)));
 
-    private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
-    private final PullRequestTaskStore assignments = mock(PullRequestTaskStore.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
-    private final OwnWords words = new OwnWords(tasks, turns, assignments, ownership);
+    private final OwnWords words = new OwnWords(turns, ownership);
 
     @Test
     void aPushByATaskNeverAnswersWhatCameWhileItWorked()
@@ -98,21 +90,17 @@ class TestOwnWords
     void aStepShiftingRanItselfBelongsToTheTurnTheUserAskedFor()
     {
         TaskId taskId = TaskId.random();
-        AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
-        when(task.id()).thenReturn(taskId);
-        when(task.workspaceId()).thenReturn(Optional.of("ws1"));
         PullRequest pull = pull(ENDED.plusSeconds(30));
         AgentTurn asked = turn(ASKED, Optional.of(ENDED), Optional.empty());
         AgentTurn published = turn(ENDED.plusSeconds(5), Optional.of(ENDED.plusSeconds(200)),
                 Optional.of(new DevelopmentTurnOrigin(DevelopmentTurnOrigin.Kind.CREATE_DRAFT_PR, asked.id())));
         when(turns.list(taskId)).thenReturn(ImmutableList.of(asked, published));
-        when(assignments.taskIds("ws1", "owner/repo", 41)).thenReturn(ImmutableSet.of());
-        when(ownership.linkedPullRequests(eq("ws1"), any())).thenReturn(ImmutableMap.of(taskId.toString(), pull));
+        when(ownership.taskIds("ws1", 41)).thenReturn(ImmutableSet.of(taskId.toString()));
 
-        assertThat(words.lastPush(pull, Optional.of("ws1"), ImmutableList.of(task))).map(OwnWords.Run::asked).contains(ASKED);
+        assertThat(words.lastPush(pull, Optional.of("ws1"))).map(OwnWords.Run::asked).contains(ASKED);
         // A push with no turn running at the time is the user's own.
-        assertThat(words.lastPush(pull(ENDED.plusSeconds(900)), Optional.of("ws1"), ImmutableList.of(task))).isEmpty();
-        assertThat(words.lastPush(pull, Optional.empty(), ImmutableList.of(task))).isEmpty();
+        assertThat(words.lastPush(pull(ENDED.plusSeconds(900)), Optional.of("ws1"))).isEmpty();
+        assertThat(words.lastPush(pull, Optional.empty())).isEmpty();
     }
 
     private static AgentTurn turn(Instant created, Optional<Instant> ended, Optional<DevelopmentTurnOrigin> origin)

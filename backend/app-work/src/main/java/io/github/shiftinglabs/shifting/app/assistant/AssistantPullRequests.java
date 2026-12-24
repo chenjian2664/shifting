@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.app.assistant;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.notices.ResultDigest;
 import io.github.shiftinglabs.shifting.app.review.ReviewPublicationService;
@@ -21,6 +23,7 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.MergeResult;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
@@ -35,7 +38,6 @@ import io.github.shiftinglabs.shifting.core.hosting.WriteAuthorization;
 import io.github.shiftinglabs.shifting.core.review.ReviewDraft;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Component;
 
@@ -76,11 +78,12 @@ class AssistantPullRequests
     private final PullRequestStore pullRequests;
     private final PrDetailStore details;
     private final WorkspaceStore workspaces;
-    private final PullRequestTaskStore tasks;
+    private final AgentTaskStore tasks;
     private final HostingIntegrations integrations;
+    private final TaskPullRequestOwnership ownership;
 
     AssistantPullRequests(PullRequestService service, ReviewPublicationService reviews, PullRequestStore pullRequests, PrDetailStore details, WorkspaceStore workspaces,
-            PullRequestTaskStore tasks, HostingIntegrations integrations)
+            AgentTaskStore tasks, HostingIntegrations integrations, TaskPullRequestOwnership ownership)
     {
         this.service = requireNonNull(service, "service is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
@@ -89,6 +92,7 @@ class AssistantPullRequests
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.integrations = requireNonNull(integrations, "integrations is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
     }
 
     @FunctionalInterface
@@ -336,7 +340,7 @@ class AssistantPullRequests
     /**
      * Moves the user's own open pull request to a new branch at the head commit they last saw. GitHub closes a pull request whose head branch
      * is renamed, so a new one from the new branch takes its title, description and draft state, and then it closes, keeping its branch;
-     * reviews, comments and labels stay with it. A retry reuses the branch and pull request an earlier attempt made. One a task follows is
+     * reviews, comments and labels stay with it. A retry reuses the branch and pull request an earlier attempt made. One a task is at work on is
      * the task's to move, so the task follows it.
      */
     AssistantWork.Done renameBranch(String ref, String branch)
@@ -344,7 +348,8 @@ class AssistantPullRequests
         checkArgument(branch.length() <= 200 && BRANCH.matcher(branch).matches() && !branch.contains("..") && !branch.endsWith(".lock"),
                 "“%s” isn't a branch name Shifting can use", branch);
         Found found = resolve(ref);
-        checkState(tasks.find(found.workspace().id(), found.repo(), found.number()).isEmpty(),
+        checkState(ownership.taskIds(found.workspace().id(), found.number()).stream().flatMap(id -> tasks.find(TaskId.valueOf(id)).stream())
+                        .allMatch(task -> task.state().terminal() || task.archivedAt().isPresent()),
                 "A task follows this pull request; ask the task to move it, so the task follows the new one");
         Read pr = openAsSeen(found);
         checkState(Optional.ofNullable(pr.detail().author()).filter(found.route().login()::equalsIgnoreCase).isPresent(), "Only your own pull request can move to a new branch");
@@ -359,6 +364,7 @@ class AssistantPullRequests
                 .mapToInt(earlier -> earlier.pullRequest().number())
                 .findFirst()
                 .orElseGet(() -> openOnBranch(hosting, target, current, branch, pr.detail().title(), found.number()));
+        ownership.replaced(Optional.empty(), found.workspace().id(), found.number(), number);
         try {
             hosting.writer().close(target, found.number());
         }

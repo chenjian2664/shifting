@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.pr.UnsavedPullRequests;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
@@ -43,7 +44,6 @@ import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestListPage;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -82,7 +82,7 @@ public class CompanionPullRequestReader
     private final WorkspaceStore workspaces;
     private final PullRequestService pulls;
     private final PullRequestRefreshService refresh;
-    private final PullRequestTaskStore assignments;
+    private final TaskPullRequestOwnership ownership;
     private final AgentTaskStore tasks;
     private final CompanionComputers computers;
     private final UnsavedPullRequests unsaved;
@@ -90,13 +90,13 @@ public class CompanionPullRequestReader
     private final Clock clock;
 
     public CompanionPullRequestReader(CompanionCatalogService catalog, WorkspaceStore workspaces, PullRequestService pulls, PullRequestRefreshService refresh,
-            PullRequestTaskStore assignments, AgentTaskStore tasks, CompanionComputers computers, UnsavedPullRequests unsaved, ObjectMapper mapper, Clock clock)
+            TaskPullRequestOwnership ownership, AgentTaskStore tasks, CompanionComputers computers, UnsavedPullRequests unsaved, ObjectMapper mapper, Clock clock)
     {
         this.catalog = requireNonNull(catalog, "catalog is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.pulls = requireNonNull(pulls, "pulls is null");
         this.refresh = requireNonNull(refresh, "refresh is null");
-        this.assignments = requireNonNull(assignments, "assignments is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.computers = requireNonNull(computers, "computers is null");
         this.unsaved = requireNonNull(unsaved, "unsaved is null");
@@ -407,10 +407,7 @@ public class CompanionPullRequestReader
                 events, hasNext, truncated, page == 1 ? Optional.of(threads) : Optional.empty());
     }
 
-    /**
-     * The task the pull request was opened from, by the assignment the task made, a review not being one: this host's own, else one a
-     * Mac of the account said it has.
-     */
+    /** The task that works on the pull request, else the last one that did, a review not being one: this host's own, else one a Mac of the account said it has. */
     private Optional<PullRequestTaskLink> task(Source source, int number)
     {
         return source.workspace().flatMap(workspace -> hostTask(workspace, source, number)).or(() -> computers.task(source.serverHost(), source.fullName(), number)
@@ -420,16 +417,10 @@ public class CompanionPullRequestReader
 
     private Optional<PullRequestTaskLink> hostTask(Workspace workspace, Source source, int number)
     {
-        return assignments.find(workspace.id(), workspace.monitoredRepository().fullName(), number)
-                .flatMap(assignment -> {
-                    try {
-                        return tasks.find(TaskId.valueOf(assignment.taskId()));
-                    }
-                    catch (IllegalArgumentException invalid) {
-                        return Optional.empty();
-                    }
-                })
+        return ownership.taskIds(workspace.id(), number).stream()
+                .flatMap(id -> tasks.find(TaskId.valueOf(id)).stream())
                 .filter(task -> task.interactive() && task.workspaceId().filter(workspace.id()::equals).isPresent())
+                .min(CompanionComputers.CURRENT_FIRST)
                 .map(task -> new PullRequestTaskLink(workspace.id(), source.accountId(), source.repositoryId(), number, task.id().toString(),
                         text(task.title(), 2000), task.state().name(), Optional.empty()));
     }

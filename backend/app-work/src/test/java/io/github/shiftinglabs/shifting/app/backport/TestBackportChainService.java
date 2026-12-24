@@ -45,6 +45,7 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
@@ -84,6 +85,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.MockMakers;
 import org.mockito.Mockito;
 
 import java.net.URI;
@@ -120,6 +122,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class TestBackportChainService
 {
@@ -150,6 +153,7 @@ class TestBackportChainService
     private final CiAutofixStore ciStore = mock(CiAutofixStore.class);
     private final CiAutofixService ci = mock(CiAutofixService.class);
     private final PullRequestStore pullRequests = mock(PullRequestStore.class);
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final Map<String, BackportChain> saved = new ConcurrentHashMap<>();
     private final Map<String, CherryPickExecution> children = new ConcurrentHashMap<>();
     private final Map<String, Workspace> workspaceData = new ConcurrentHashMap<>();
@@ -395,6 +399,30 @@ class TestBackportChainService
             assertThat(child.range().sourceTipSha()).isEqualTo(P3_SHA);
         });
         verify(delivery, times(2)).deliverChain(anyString(), anyInt(), eq(false));
+        // Each comes from the one it brings over.
+        verify(ownership).cameFrom("p3", 3, "p4", 4);
+        verify(ownership).cameFrom("p2", 2, "p3", 3);
+    }
+
+    @Test
+    void aTasksOwnPullRequestIsTheSourceWhateverItsBranchIsCalled()
+    {
+        remote.put(4, identity(4, PullRequestIdentity.State.OPEN, "someone-elses-branch"));
+        when(prs.identitiesByHead(any(), any(), anyString())).thenReturn(ImmutableList.of());
+        PullRequest linked = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(linked.number()).thenReturn(4);
+        when(linked.state()).thenReturn("closed");
+        when(ownership.linkedPullRequest(source)).thenReturn(Optional.of(linked));
+        var service = service();
+
+        // One that was closed is not what the user wants to bring over, so it waits for the next one of the task's branch.
+        assertThat(save(service, "p3").sourcePullRequest()).isEmpty();
+
+        saved.clear();
+        when(linked.state()).thenReturn("open");
+        var chain = save(service, "p3");
+        assertThat(chain.sourcePullRequest()).contains(remote.get(4).pullRequest());
+        assertThat(chain.sourceBranch()).isEqualTo("someone-elses-branch");
     }
 
     @ParameterizedTest
@@ -803,7 +831,7 @@ class TestBackportChainService
         return new BackportChainService(chains, workspaces, tasks, turns, related, relationships, repositories, remotes, models,
                 integrations(pullRequests(GITHUB, prs, mock(PullRequestWriter.class)), pullRequests(GITLAB, mock(PullRequestContentReader.class),
                         mock(PullRequestWriter.class))), hosting, landed, previews, executions, executionStore, delivery, ciStore, ci,
-                Clock.fixed(NOW, ZoneOffset.UTC), git, drafts, pullRequests);
+                Clock.fixed(NOW, ZoneOffset.UTC), git, drafts, pullRequests, ownership);
     }
 
     private static Workspace workspace(int number)

@@ -31,9 +31,9 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.QuestionToolInput;
 import io.github.shiftinglabs.shifting.app.activity.Growth;
-import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussion;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussionStore;
@@ -84,6 +84,7 @@ import java.util.stream.Stream;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -110,7 +111,7 @@ public class StoryFactsReader
     private final ActivityStore activities;
     private final WorkspaceStore workspaces;
     private final WorkItemStore workItems;
-    private final PullRequestTaskService pullRequestTasks;
+    private final TaskPullRequestOwnership ownership;
     private final AgentTaskStore tasks;
     private final TaskRequests requests;
     private final AgentAttentionStore attention;
@@ -124,7 +125,7 @@ public class StoryFactsReader
     private final Clock clock;
 
     public StoryFactsReader(PullRequestStore pullRequests, PrDetailStore details, GainStore gains, ActivityStore activities, WorkspaceStore workspaces,
-            WorkItemStore workItems, PullRequestTaskService pullRequestTasks, AgentTaskStore tasks, TaskRequests requests, AgentAttentionStore attention,
+            WorkItemStore workItems, TaskPullRequestOwnership ownership, AgentTaskStore tasks, TaskRequests requests, AgentAttentionStore attention,
             AgentApprovalStore approvals, TaskDiscussionStore discussions, AgentReviewStore reviews, MemoryStore memories, AssistantStore assistant, ArtifactStore artifacts,
             CredentialService credentials, Clock clock)
     {
@@ -134,7 +135,7 @@ public class StoryFactsReader
         this.activities = requireNonNull(activities, "activities is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
-        this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.requests = requireNonNull(requests, "requests is null");
         this.attention = requireNonNull(attention, "attention is null");
@@ -247,8 +248,8 @@ public class StoryFactsReader
             String repo = numbered.get().repoFullName();
             int number = numbered.get().number();
             Optional<PullRequest> pr = pullRequests.findIdByRepoAndNumber(repo, number).flatMap(pullRequests::findById);
-            List<AgentTask> behind = Optional.ofNullable(watched.get(lower(repo))).flatMap(workspace -> pullRequestTasks.find(workspace.id(), repo, number)).stream()
-                    .collect(toImmutableList());
+            List<AgentTask> behind = Optional.ofNullable(watched.get(lower(repo))).stream().flatMap(workspace -> ownership.taskIds(workspace.id(), number).stream())
+                    .flatMap(id -> taskId(id).flatMap(tasks::find).stream()).filter(AgentTask::interactive).sorted(comparing(AgentTask::createdAt)).collect(toImmutableList());
             String title = pr.map(PullRequest::title).or(() -> best.map(Gain::title)).orElse(subject);
             Instant finished = pr.flatMap(value -> Optional.ofNullable(value.mergedAt())).or(() -> best.map(Gain::at)).orElse(clock.instant());
             return Optional.of(new Entry(pr.map(value -> value.repo() + "#" + value.number()).orElse(subject), title, Optional.of(pr.map(PullRequest::repo).orElse(repo)), pr,

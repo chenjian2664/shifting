@@ -234,7 +234,8 @@ public class TaskPublicationService
     {
         String head = prepared.local().headSha();
         DevelopmentPublicationRoute route = prepared.route();
-        DevelopmentBaseline current = git.capture(requireTask(id, turnId));
+        AgentTask task = requireTask(id, turnId);
+        DevelopmentBaseline current = git.capture(task);
         checkState(current.route().equals(route) && current.local().headSha().equals(head) && current.local().uncommittedFileCount() == 0,
                 "The task's branch or commit changed after the pull request was prepared; ask again");
         DevelopmentPublicationFacts facts = git.inspectPublication(current.worktree(), route);
@@ -246,6 +247,7 @@ public class TaskPublicationService
                 "The publication repository changed");
         HostingTarget target = selected.target();
         CreatedPullRequest created = integrations.of(target).writer().create(target, route.headRepository(), route.headBranch(), route.baseBranch(), title, body, true);
+        ownership.opened(task, created.number());
         return pushed + "Created draft pull request " + created.url() + ".";
     }
 

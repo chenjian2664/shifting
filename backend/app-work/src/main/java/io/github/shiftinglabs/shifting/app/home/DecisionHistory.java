@@ -28,16 +28,18 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.QuestionToolInput;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussion;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussionStore;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
 import io.github.shiftinglabs.shifting.core.review.ReviewMessage;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
-import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -48,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Comparator.comparing;
@@ -58,7 +61,8 @@ import static java.util.stream.Collectors.joining;
 @Service
 public class DecisionHistory
 {
-    private final PullRequestTaskStore pullTasks;
+    private final TaskPullRequestOwnership ownership;
+    private final WorkOrigins origins;
     private final AgentTaskStore tasks;
     private final AgentTurnStore turns;
     private final TaskRequests requests;
@@ -66,10 +70,11 @@ public class DecisionHistory
     private final TaskDiscussionStore discussions;
     private final AgentReviewStore reviews;
 
-    public DecisionHistory(PullRequestTaskStore pullTasks, AgentTaskStore tasks, AgentTurnStore turns, TaskRequests requests, AgentApprovalStore approvals,
-            TaskDiscussionStore discussions, AgentReviewStore reviews)
+    public DecisionHistory(TaskPullRequestOwnership ownership, WorkOrigins origins, AgentTaskStore tasks, AgentTurnStore turns, TaskRequests requests,
+            AgentApprovalStore approvals, TaskDiscussionStore discussions, AgentReviewStore reviews)
     {
-        this.pullTasks = requireNonNull(pullTasks, "pullTasks is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
+        this.origins = requireNonNull(origins, "origins is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
         this.requests = requireNonNull(requests, "requests is null");
@@ -87,7 +92,7 @@ public class DecisionHistory
         }
     }
 
-    /** A PR may have had several tasks. A task may already have a private review when it opens its first PR. */
+    /** A PR may have had several tasks, each with what it started from. A task may already have a private review when it opens its first PR. */
     public List<Entry> read(String work, Optional<String> workspaceId, Set<String> taskIds, Set<String> reviewIds)
     {
         if (workspaceId.isEmpty()) {
@@ -96,11 +101,11 @@ public class DecisionHistory
         String workspace = workspaceId.orElseThrow();
         String prefix = "pr:" + workspace + ":";
         Optional<PullRequestRef> pull = work.startsWith(prefix) ? PullRequestRef.parse(work.substring(prefix.length())) : Optional.empty();
+        Optional<String> pullKey = pull.flatMap(ref -> ownership.key(workspace, ref.number()));
         Set<String> linked = new LinkedHashSet<>();
         if (pull.isPresent()) {
             linked.addAll(taskIds);
-            PullRequestRef ref = pull.orElseThrow();
-            linked.addAll(pullTasks.taskIds(workspace, ref.repoFullName(), ref.number()));
+            linked.addAll(ownership.taskIds(workspace, pull.orElseThrow().number()));
         }
         else if (work.startsWith("task:")) {
             linked.add(work.substring("task:".length()));
@@ -110,6 +115,8 @@ public class DecisionHistory
         }
 
         List<Entry> entries = new ArrayList<>();
+        // One that took another's place goes on from it.
+        pullKey.ifPresent(key -> addOrigin(key, Optional.empty(), Optional.empty(), entries));
         List<AgentReview> related = reviews.listReviews(workspace).stream()
                 .filter(review -> review.workspaceId().equals(workspace) && matches(review, pull, linked, reviewIds))
                 .collect(toImmutableList());
@@ -126,31 +133,47 @@ public class DecisionHistory
             catch (IllegalArgumentException ignored) {
                 continue;
             }
-            tasks.find(id).filter(task -> task.workspaceId().equals(workspaceId)).ifPresent(task -> addTask(task, pull, entries));
+            // Two workspaces can watch one repository, and either may have worked on its pull request.
+            tasks.find(id).filter(task -> task.workspaceId().equals(workspaceId) || pullKey.isPresent()
+                            && task.workspaceId().flatMap(owner -> ownership.key(owner, pull.orElseThrow().number())).equals(pullKey))
+                    .ifPresent(task -> addTask(task, pull, pullKey, entries));
         }
         return entries.stream().sorted(comparing(Entry::at).thenComparing(Entry::id)).collect(toImmutableList());
     }
 
-    private static boolean matches(AgentReview review, Optional<PullRequestRef> pull, Set<String> linked, Set<String> reviewIds)
+    private boolean matches(AgentReview review, Optional<PullRequestRef> pull, Set<String> linked, Set<String> reviewIds)
     {
         if (pull.isPresent() && review.number().isPresent()) {
-            PullRequestRef ref = pull.orElseThrow();
-            return review.repo().equalsIgnoreCase(ref.repoFullName()) && review.number().getAsInt() == ref.number();
+            return review.number().getAsInt() == pull.orElseThrow().number() && ownership.names(review.workspaceId(), review.repo());
         }
         return linked.contains(review.taskId()) || review.sourceTaskId().filter(linked::contains).isPresent() || (pull.isPresent() && reviewIds.contains(review.id()));
     }
 
-    private void addTask(AgentTask task, Optional<PullRequestRef> pull, List<Entry> entries)
+    /** What the task or the pull request came from, back to the first, without the pull request whose history this is. */
+    private void addOrigin(String key, Optional<AgentTask> task, Optional<String> pullKey, List<Entry> entries)
+    {
+        List<WorkLink> from = origins.of(key, pullKey);
+        if (!from.isEmpty()) {
+            entries.add(new Entry("started:" + key, task.map(AgentTask::createdAt).orElseGet(() -> from.getFirst().at()), "Started from",
+                    path(key, from), task.map(started -> started.id().toString())));
+        }
+    }
+
+    /** What the thing with this key came from, each after what that came from in turn. */
+    private static String path(String key, List<WorkLink> from)
+    {
+        return from.stream().filter(link -> link.from().equals(key))
+                .map(link -> Stream.of(path(link.to(), from), link.title()).filter(text -> !text.isEmpty()).collect(joining(" → "))).collect(joining(" and "));
+    }
+
+    private void addTask(AgentTask task, Optional<PullRequestRef> pull, Optional<String> pullKey, List<Entry> entries)
     {
         TaskId id = task.id();
         approvals.listResolved(id).forEach(approval -> addDecision(approval, entries));
         for (TaskDiscussion discussion : discussions.listByTask(id.toString())) {
-            if (pull.isPresent() && discussion.comment().isPresent()) {
-                var comment = discussion.comment().orElseThrow();
-                PullRequestRef ref = pull.orElseThrow();
-                if (!comment.repo().equalsIgnoreCase(ref.repoFullName()) || comment.number() != ref.number()) {
-                    continue;
-                }
+            if (pull.isPresent() && discussion.comment().filter(comment -> comment.number() != pull.orElseThrow().number()
+                    || !ownership.names(task.workspaceId().orElseThrow(), comment.repo())).isPresent()) {
+                continue;
             }
             for (DiscussionMessage message : discussion.messages()) {
                 String label = message.author() == DiscussionMessage.Author.USER ? "You asked privately" : "Private reply";
@@ -161,6 +184,7 @@ public class DecisionHistory
         if (!task.interactive()) {
             return;
         }
+        addOrigin(WorkLink.task(id.toString()), Optional.of(task), pullKey, entries);
         Map<String, String> answers = new HashMap<>();
         Map<String, Integer> counts = new HashMap<>();
         try {
