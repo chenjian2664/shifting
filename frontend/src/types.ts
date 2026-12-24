@@ -3469,7 +3469,8 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   saveMcpServer: (id: string | null, input: McpServerInput) => Promise<McpServerDto[]>;
   removeMcpServer: (id: string) => Promise<McpServerDto[]>;
   /** Fails when the saved list no longer reads: then every source is closed, and no screen may show it as none. */
-  getSourceLimits: () => Promise<SourceLimitDto[]>;
+  /** Null from an older Cloud host, which has no limits. */
+  getSourceLimits: () => Promise<SourceLimitDto[] | null>;
   saveSourceLimit: (limit: Omit<SourceLimitDto, 'host'>) => Promise<SourceLimitDto[]>;
   removeSourceLimit: (kind: SourceLimitDto['kind'], id: string) => Promise<SourceLimitDto[]>;
   /** Opens every source to every repository again. It works on a list that no longer reads too, which nothing else changes. */

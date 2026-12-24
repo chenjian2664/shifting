@@ -1397,11 +1397,12 @@ function registerIpc(): void {
     const bytes = await readClipboardImagePng();
     return bytes === null ? [] : [await uploadAgentImage(taskId, workspaceId, 'pasted-image.png', 'image/png', bytes)];
   });
-  // An older Cloud host answers 404: it can neither save nor apply a limit, so it has none. After any other failure nobody knows, and the page stays out.
-  const closedRepositories = (url: string) => backendJson(url).then(parseRepositoryIds, (failure: unknown): string[] => {
-    if (failure instanceof BackendHttpError && failure.status === 404) return [];
+  // An older Cloud host answers 404: it can neither save nor apply a limit, so it has none. After any other failure nobody knows.
+  const limitsOr = <T, N>(none: N, answer: Promise<T>): Promise<T | N> => answer.catch((failure: unknown) => {
+    if (failure instanceof BackendHttpError && failure.status === 404) return none;
     throw failure;
   });
+  const closedRepositories = (url: string) => limitsOr<string[], string[]>([], backendJson(url).then(parseRepositoryIds));
   // Asked before any of a page is kept in a task's folder, where its agent could read it.
   const requireOpenTo = async (workspaceId: string, address: string) => {
     const closed = await closedRepositories(`${backendBase()}/api/settings/source-limits/closed?${new URLSearchParams({ address })}`);
@@ -2008,7 +2009,7 @@ function registerIpc(): void {
     }
     return `${backendBase()}/api/settings/source-limits${path}?${new URLSearchParams(query)}`;
   };
-  ipcMain.handle('source-limits:list', event => backendJson(sourceLimitsUrl(event)).then(parseSourceLimits));
+  ipcMain.handle('source-limits:list', event => limitsOr(null, backendJson(sourceLimitsUrl(event)).then(parseSourceLimits)));
   ipcMain.handle('source-limits:save', (event, limit: Omit<SourceLimitDto, 'host'>) => backendJson(sourceLimitsUrl(event), jsonInit('PUT', limit)).then(parseSourceLimits));
   ipcMain.handle('source-limits:remove', (event, kind: string, id: string) =>
     backendJson(sourceLimitsUrl(event, '', { kind, id }), { method: 'DELETE' }).then(parseSourceLimits));

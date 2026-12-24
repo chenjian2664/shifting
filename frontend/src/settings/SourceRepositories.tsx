@@ -66,9 +66,12 @@ export function ClosedRepositories({ count }: { count: number }) {
   return <p className="setw-repos__tail">{plural(count, 'repository', 'repositories')} may not use tickets from this Jira site. <a href={settingsRoute('jira')}>Jira settings</a></p>;
 }
 
-/** The saved limits. A list that no longer reads is an error, never an empty one, since every source is closed then. */
+/**
+ * The saved limits; undefined until they are read, and null from a host that has none to set. A list that no longer reads is an error, never an
+ * empty one, since every source is closed then.
+ */
 function useSourceLimits() {
-  const [lines, setLines] = useState<SourceLimitDto[] | null>(null);
+  const [lines, setLines] = useState<SourceLimitDto[] | null>();
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     setError(null);
@@ -103,6 +106,7 @@ function Sources({ title, sources, limits, adds = false, foot }: {
   const [open, setOpen] = useState<Source | 'new' | null>(null);
   const [removing, setRemoving] = useState(false);
   const { lines, setLines, error, load, removeAll } = limits;
+  if (lines === null && sources.length === 0) return null;
   const lineOf = (source: Source) => lines?.find(line => line.kind === source.kind && line.id === source.id);
   const summary = (line: SourceLimitDto | undefined) => line === undefined || line.allRepositories ? 'All repositories'
     : line.workspaceIds.length === 0 ? 'No repository' : plural(line.workspaceIds.length, 'repository', 'repositories');
@@ -110,14 +114,15 @@ function Sources({ title, sources, limits, adds = false, foot }: {
     <div className="setw-section"><span className="setw-section-title">{title}</span></div>
     {error !== null ? <div className="setw-error" role="alert">{error} <Button variant="outline" type="button" className="setw-btn" onClick={load}>Try again</Button>
       <Button variant="outline" type="button" className="setw-btn" onClick={() => setRemoving(true)}>Remove all limits</Button></div>
-      : lines !== null && <SettingsCard footer={adds ? <AddAction label="Add a website" onClick={() => setOpen('new')} /> : undefined}>
+      : lines !== undefined && <SettingsCard footer={adds ? <AddAction label="Add a website" onClick={() => setOpen('new')} /> : undefined}>
         {sources.map(source => <div key={source.id} className="setw-row">
           {source.kind === 'JIRA' ? <Ticket size={16} className="setw-source-icon" aria-hidden="true" /> : <Globe size={16} className="setw-source-icon" aria-hidden="true" />}
           <div className="setw-row-main">
             <div className="setw-row-title">{source.name}</div>
-            <div className="setw-row-sub">{source.detail} · {summary(lineOf(source))}</div>
+            <div className="setw-row-sub">{source.detail}{lines !== null && ` · ${summary(lineOf(source))}`}</div>
           </div>
-          <div className="setw-row-controls"><Button variant="outline" type="button" className="setw-btn" aria-label={`Edit ${source.name}`} onClick={() => setOpen(source)}>Edit</Button></div>
+          {lines !== null && <div className="setw-row-controls">
+            <Button variant="outline" type="button" className="setw-btn" aria-label={`Edit ${source.name}`} onClick={() => setOpen(source)}>Edit</Button></div>}
         </div>)}
       </SettingsCard>}
     {foot !== undefined && error === null && <div className="setw-footnote">{foot}</div>}

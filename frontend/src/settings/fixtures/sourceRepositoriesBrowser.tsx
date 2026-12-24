@@ -29,13 +29,13 @@ export const REPOSITORIES: WorkspaceDto[] = [repository('service', 'service'), r
 const SITES = [{ id: 'cloud', name: 'Demo', url: 'https://demo.atlassian.net' }, { id: 'labs', name: 'Demo Labs', url: 'https://demo-labs.atlassian.net' }];
 
 let root: Root | undefined;
-let limits: SourceLimitDto[];
+let limits: SourceLimitDto[] | null;
 let tasks: SourceTaskDto[];
 let failing: string | null;
 let tasksFail: boolean;
 const writes: string[] = [];
 
-export async function mount(saved: SourceLimitDto[], read: SourceTaskDto[] = [], shown = <><JiraSites sites={[...SITES, SITES[0]]} /><WebsitesCard /></>) {
+export async function mount(saved: SourceLimitDto[] | null, read: SourceTaskDto[] = [], shown = <><JiraSites sites={[...SITES, SITES[0]]} /><WebsitesCard /></>) {
   root?.unmount();
   document.body.replaceChildren();
   limits = saved;
@@ -57,12 +57,12 @@ export async function mount(saved: SourceLimitDto[], read: SourceTaskDto[] = [],
     saveSourceLimit: async limit => {
       writes.push(JSON.stringify(limit));
       if (limit.id === 'com') throw new Error('Enter a website such as docs.demo.example');
-      limits = [...limits.filter(line => line.id !== limit.id), { ...limit, host: limit.kind === 'JIRA' ? 'demo.atlassian.net' : limit.id }];
+      limits = [...(limits ?? []).filter(line => line.id !== limit.id), { ...limit, host: limit.kind === 'JIRA' ? 'demo.atlassian.net' : limit.id }];
       return limits;
     },
     removeSourceLimit: async (_kind, id) => {
       writes.push(`remove ${id}`);
-      limits = limits.filter(line => line.id !== id);
+      limits = (limits ?? []).filter(line => line.id !== id);
       return limits;
     },
     removeAllSourceLimits: async () => {
@@ -106,6 +106,11 @@ export async function run() {
       assert(rows().join('|') === 'Demo: demo.atlassian.net · 2 repositories|Demo Labs: demo-labs.atlassian.net · All repositories|old.atlassian.net: Not connected · 1 repository'
         + '|demo.example: and everything under it · 2 repositories|docs.demo.example: and everything under it · All repositories', `Rows: ${rows().join('|')}`);
       noSideways();
+    },
+    async 'offers no limits on a host that has none to set'() {
+      await mount(null);
+      assert(rows().join('|') === 'Demo: demo.atlassian.net|Demo Labs: demo-labs.atlassian.net', `Only the connected sites: ${rows().join('|')}`);
+      assert(document.querySelectorAll('button, [role=alert]').length === 0 && !document.body.textContent?.includes('Websites'), `With nothing to set, and no error: ${document.body.textContent}`);
     },
     async 'never shows a list it could not read as no limits'() {
       await mount([]);
