@@ -105,16 +105,16 @@ extension ChatMessage {
     deleted ? String(localized: "Message deleted") : text.isEmpty ? files.map(ChatText.inShort) ?? "" : ChatText.words(text)
   }
 
-  /// That someone came to the server with your invite, where their name stands beside it.
-  static let came = String(localized: "Joined with your invite")
+  /// That someone came to the server with your code, where their name stands beside it.
+  static let came = String(localized: "Joined with your code")
 
   /// What someone did in a chat instead of saying something, as a line in it. Between two people, whoever joined came to the server with
-  /// the other's invite.
+  /// the other's code.
   func eventText(you: GitHubUser?, between: Bool) -> String {
     let yours = from.id == you?.id
     let who = yours ? String(localized: "You") : from.login
     return switch event {
-    case .joined where between: yours ? String(localized: "You joined with \(text)’s invite") : String(localized: "\(who) joined with your invite")
+    case .joined where between: yours ? String(localized: "You joined with \(text)’s code") : String(localized: "\(who) joined with your code")
     case .joined: text.isEmpty ? String(localized: "\(who) joined with a link") : String(localized: "\(who) joined with a link from \(text)")
     case .added: String(localized: "\(who) added \(text.components(separatedBy: ", ").map { $0 == you?.login ? String(localized: "you") : $0 }.joined(separator: ", "))")
     case .removed: String(localized: "\(who) removed \(text)")

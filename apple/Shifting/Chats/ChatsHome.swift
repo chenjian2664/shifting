@@ -54,8 +54,8 @@ struct ChatsHome: View {
           }
         }
         if !hasServer {
-          SlateEmpty(icon: "server", title: String(localized: "Chat runs on your team’s or company’s own server")) {
-            Text("Message the people you work with on GitHub. Join the server on your Mac, in Settings › Remote server, with an invite from its admin. This iPhone then uses it too.")
+          SlateEmpty(icon: "messages-square", title: String(localized: "Turn on Chats on your Mac first")) {
+            Text("Message the people you work with on GitHub. Open Chats on your Mac and follow the steps there. This iPhone then has them too.")
               .slateText(.muted).foregroundStyle(Slate.mutedForeground).multilineTextAlignment(.center)
           }
         } else if !chats.isOn {
