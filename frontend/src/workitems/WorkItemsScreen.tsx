@@ -22,7 +22,7 @@ import { ChevronRight, CircleCheck, CircleDot, CircleDotDashed, CircleX, Externa
 import { LocalBadge, Pill, SourceIcon } from '../cards/Card';
 import type { WorkspaceDto } from '../types';
 import { type CompletionRule, type WorkItemDto, type WorkItemKind, type WorkItemPriority, type GoalItemDto, type Publication, type UnifiedWorkItem } from './contracts';
-import { GOAL_SOURCES, KIND_LABELS, isOpen, progressWidths, summarize, waitingOn } from './model';
+import { GOAL_SOURCES, KIND_LABELS, isOpen, progressWidths, summarize, tasksOf, waitingOn } from './model';
 import { GOALS_CHANGED } from './changes';
 import { zoomReference } from '../githubReference';
 import type { AttentionTone } from '../home/attention';
@@ -80,7 +80,7 @@ const EVENTS: Record<string, [string, typeof Plus, string]> = {
 };
 const remoteOf = (work: WorkItemDto) => work.links.find(link => link.kind === 'ISSUE' || link.kind === 'JIRA');
 /** The attempt under way; another starts only once it ends. */
-const taskOf = (work: WorkItemDto) => work.links.findLast(link => link.kind === 'TASK' && link.state !== 'ENDED');
+const taskOf = (work: WorkItemDto) => tasksOf(work).findLast(link => link.state !== 'ENDED');
 const settledWord = (work: WorkItemDto) => `${work.state === 'DONE' ? 'finished' : work.state === 'DROPPED' ? 'closed' : 'updated'} ${relativeTime(work.updatedAt)}`;
 
 function StateIcon({ state, size = 16 }: { state: WorkItemDto['state']; size?: number }) {

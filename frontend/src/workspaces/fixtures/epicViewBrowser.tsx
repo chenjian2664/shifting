@@ -209,7 +209,8 @@ export async function run(): Promise<boolean> {
     };
     items = [
       work('p', 'Invalidate on DDL', 'WORKING', 0, { links: [link('ISSUE', 'owner/repository#24931', '#24931', 'WORKING', 'Open')] }),
-      work('q', 'Old parent link', 'PLANNED', 1, { links: [link('ISSUE', 'owner/repository#24970', '#24970', 'IDLE', 'Open'), link('TASK', 'task-9', 'Task', 'ENDED', 'Ended')] }),
+      work('q', 'Old parent link', 'PLANNED', 1, { links: [link('ISSUE', 'owner/repository#24970', '#24970', 'IDLE', 'Open'), link('TASK', 'task-9', 'Task', 'ENDED', 'Ended'),
+        link('TASK', 'task-10', 'Task', 'UNKNOWN', 'Unavailable')] }),
       work('o', 'Docs site update', 'PLANNED', 2, { links: [link('ISSUE', 'other/docs#3', 'other/docs#3', 'IDLE', 'Open')] }),
     ];
     window.bridge = {
@@ -244,6 +245,7 @@ export async function run(): Promise<boolean> {
     assert(rows().length === 3, 'Nothing joins on its own');
     button('Run Invalidate on DDL').click(); await settle();
     assert(calls.at(-1) === 'start issue 24931 [Invalidate on DDL] undefined', `Work from an issue starts as the issue's task: ${calls.at(-1)}`);
+    assert(row('Old parent link').querySelectorAll('.epic-row__task').length === 1, 'Nothing offers to open a deleted task');
     button('Run Old parent link').click(); await settle();
     assert(calls.at(-1) === 'start issue 24970 [Old parent link] task-9', `Another attempt names the ended one: ${calls.at(-1)}`);
     assert(row('Docs site update').querySelector('[aria-label^="Run "]') === null, 'An issue of another repository does not run from here');

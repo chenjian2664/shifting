@@ -158,7 +158,8 @@ export async function contextLinks() {
   let work: WorkItemDto = { ...local('owner', reference.title, 'Retained acceptance criteria.'), revision: 4, epicId: 'LOCAL:parent', blockedBy: ['blocker'],
     contextLinks: [{ targetId: 'ISSUE:github.com:50', title: 'Before publication' }, { targetId: 'removed', title: 'Removed reference' }],
     links: [{ ...reference, state: 'IDLE', status: 'Open', blocked: false, url: null, activity: null },
-      { kind: 'TASK', key: 'attempt', label: 'Task', title: 'Existing attempt', addedAt: now, state: 'ENDED', status: 'Completed', blocked: false, url: null, activity: null }] };
+      { kind: 'TASK', key: 'attempt', label: 'Task', title: 'Existing attempt', addedAt: now, state: 'ENDED', status: 'Completed', blocked: false, url: null, activity: null },
+      { kind: 'TASK', key: 'deleted', label: 'Task', title: 'Deleted attempt', addedAt: now, state: 'UNKNOWN', status: 'Unavailable', blocked: false, url: null, activity: null }] };
   const retained = JSON.stringify({ links: work.links, epicId: work.epicId, blockedBy: work.blockedBy });
   const related: UnifiedWorkItem[] = [projected(local('local-reference', 'Local design notes', 'Details.')),
     { id: 'ISSUE:github.com:43', source: 'ISSUE', title: 'GitHub regression request', description: 'Details.', status: 'Open', closed: false, updatedAt: now,
@@ -213,6 +214,7 @@ export async function contextLinks() {
     root.render(<LocalWorkItems workspace={workspace} zoomedItemId={work.id} />);
     await until(() => document.querySelector('.work-items__context-links [role="alert"]') !== null, 'Failed lookup is visible');
     assert(catalogReads.every(localOnly => localOnly), 'Opening local work does not load the remote catalog');
+    assert([...document.querySelectorAll('button')].every(value => value.textContent?.trim() !== 'View task'), 'A deleted task is not the one at work');
     assert(document.querySelector('[aria-label="Unlink Before publication"]') !== null, 'Saved links can still be removed when lookup fails');
     button('Retry').click();
     await until(() => document.querySelector('.work-items__context-links')?.textContent?.includes('Published local reference') === true, 'Retry resolves current titles');

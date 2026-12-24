@@ -29,6 +29,11 @@ export function numberedKey(repo: string, number: number): string {
   return `${repo.toLowerCase()}#${number}`;
 }
 
+/** The work's tasks that still exist, the oldest first. Of a deleted one only the link is left. */
+export function tasksOf(work: Pick<WorkItemDto, 'links'>): GoalItemDto[] {
+  return work.links.filter(link => link.kind === 'TASK' && link.state !== 'UNKNOWN');
+}
+
 /** What an attention card is, as a goal item; null for a card no goal can hold. */
 export function goalRef(item: AttentionItem): GoalRef | null {
   if (item.task !== undefined) return { kind: 'TASK', key: item.task.dto.id };

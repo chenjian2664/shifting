@@ -22,7 +22,7 @@ import { CardActions, CardAge, IconButton, ItemRow, LinkKey, LocalBadge, Pill, S
 import type { EpicChildDto, EpicProposalDto, EpicRecordDto, WorkItemDecision, WorkItemDto, GoalItemDto, GoalItemKind } from '../workitems/contracts';
 import { openGoalItem, startTicket } from '../workitems/open';
 import { Candidate, useCandidates } from '../workitems/Candidate';
-import { GOAL_SOURCES, goalRef, isOpen, itemNeedsYou, progressWidths, refKey, summarize, waitingOn } from '../workitems/model';
+import { GOAL_SOURCES, goalRef, isOpen, itemNeedsYou, progressWidths, refKey, summarize, tasksOf, waitingOn } from '../workitems/model';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import type { AttentionTone } from '../home/attention';
@@ -177,7 +177,7 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
   const accept = (ids: string[]): void => settle(ids, children.acceptProposal, `Added ${ids.length} Local work item${ids.length === 1 ? '' : 's'} to this Epic.`);
   /** How the work starts, at once and without a composer step: as its issue's or ticket's task, or a task named by its title; null when it cannot start here. */
   const starter = (item: WorkItemDto): (() => void) | null => {
-    const last = item.links.filter((link) => link.kind === 'TASK').at(-1);
+    const last = tasksOf(item).at(-1);
     const replaces = last?.state === 'ENDED' ? last.key : undefined;
     const instruction = item.acceptanceCriteria.trim() === '' ? item.title : item.acceptanceCriteria;
     const issue = item.links.find((link) => link.kind === 'ISSUE');
@@ -478,7 +478,7 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, onRun, fi
   const mates = items.filter((other) => other.id !== item.id && other.state !== 'DROPPED' && !item.blockedBy.includes(other.id));
   const blockers = items.filter((other) => item.blockedBy.includes(other.id));
   // An attempt that has not ended is the work's task; another starts only once it ends.
-  const task = item.links.filter((link) => link.kind === 'TASK').at(-1);
+  const task = tasksOf(item).at(-1);
   const current = task !== undefined && task.state !== 'ENDED' ? task : null;
   const side = upstream === null ? undefined : upstream.former ? 'no longer a child' : `${upstream.child.kind === 'JIRA' ? 'Jira' : provider}: ${upstream.child.status}`;
   // Closing upstream never makes work Done on its own; it offers the same one-click Accept a merged PR does.
@@ -495,7 +495,7 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, onRun, fi
       marks={source === undefined ? <LocalBadge /> : <LinkKey source={GOAL_SOURCES[source.kind]} name={source.label} size={12} />}
       meta={<>
         <span className="epic-row__state" title={words}>{STATE_WORDS[item.state]}</span>
-        {item.links.filter(link => link.kind === 'TASK').map(link => <button key={link.key} type="button" className="epic-row__task"
+        {tasksOf(item).map(link => <button key={link.key} type="button" className="epic-row__task"
           aria-label={`Open task ${link.title}`} onClick={event => { event.stopPropagation(); onOpenTask(link.key); }}>
           <SquareTerminal size={14} aria-hidden="true" /><span>{link.title}</span><span>{link.status}</span>
         </button>)}
