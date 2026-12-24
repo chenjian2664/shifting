@@ -232,9 +232,9 @@ class TestAgentInputHttpApi
                 "expectedVersion", taskVersion(taskId)), "a-strangers-comment").getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         assertThat(driver.heldProviderTurn().input().text()).contains("Same as").doesNotContain("work item", "The largest upload is 10 MB.");
         assertThat(driver.heldProviderTurn().session().options().deniedCommands()).doesNotContain("gh");
-        // Neither the key nor the database is for any session.
+        // The key, the database, what speaks for the person and what a task host is known by are for no session.
         assertThat(closedFiles.paths()).extracting(path -> path.getFileName().toString()).anyMatch(name -> name.endsWith(".db")).anyMatch(name -> name.endsWith(".db-wal"))
-                .anyMatch(name -> name.endsWith(".db-shm"));
+                .anyMatch(name -> name.endsWith(".db-shm")).contains("session-token", "desktop-session-token", "host-link");
         assertThat(driver.heldProviderTurn().session().options().deniedReads()).containsAll(closedFiles.paths());
         driver.completeHeldTurn();
         awaitContinuationSettled(taskId);

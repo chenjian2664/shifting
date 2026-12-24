@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.agent.runtime;
 
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Streams;
 import io.github.shiftinglabs.codej.SessionOptions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -24,15 +26,21 @@ import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 
-/** Files no agent's session may read: the key opens every credential Shifting saves, and the database holds every saved ticket and page. */
+/**
+ * Files no agent's session may read: the key opens every credential Shifting saves, the database holds every saved ticket and page, a
+ * session token speaks for the person, and a task host's folder has the keys it's known by.
+ */
 @Component
 public class ClosedFiles
 {
+    /** Beside the key in the data folder: the token {@code dev.sh} leaves for its shell, and a task host's own with the folder of its phone part. */
+    private static final List<String> BESIDE_THE_KEY = ImmutableList.of("desktop-session-token", "session-token", "host-link");
     private final List<Path> paths;
 
     public ClosedFiles(@Value("${shifting.credentials.key-file}") String credentialKey, @Value("${spring.datasource.url}") String databaseUrl)
     {
-        this.paths = Stream.concat(Stream.of(Path.of(credentialKey)), databaseFile(databaseUrl).stream()
+        Path key = Path.of(credentialKey);
+        this.paths = Streams.concat(Stream.of(key), BESIDE_THE_KEY.stream().map(key::resolveSibling), databaseFile(databaseUrl).stream()
                 .flatMap(file -> Stream.of("", "-wal", "-shm").map(end -> Path.of(file + end)))).collect(toImmutableList());
     }
 
