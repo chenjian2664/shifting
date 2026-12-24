@@ -404,7 +404,8 @@ function retainDraftFile(name: string, bytes: Buffer): { id: string; path: strin
 
 /** Saves a file in a task's folder, where its message names it. */
 const saveTaskFile = (taskId: string, workspaceId: string, name: string, mediaType: string, body: Uint8Array): Promise<{ path: string; bytes: number }> =>
-  backendJson(taskUrl(taskId, '/pages', { workspaceId }), { method: 'POST', headers: { 'Content-Type': mediaType, 'X-Page-Name': name }, body: new Uint8Array(body) });
+  // A window onto a Cloud host passes on only a few headers, and this is the one for a name.
+  backendJson(taskUrl(taskId, '/pages', { workspaceId }), { method: 'POST', headers: { 'Content-Type': mediaType, 'X-Attachment-Name': name }, body: new Uint8Array(body) });
 
 async function pickFiles(imagesAccepted: boolean, imagesLeft = () => MAX_DRAFT_ATTACHMENTS): Promise<{ images: Omit<AgentDraftAttachmentDto, 'id'>[]; files: PickedFile[] }> {
   if (mainWindow === null) return { images: [], files: [] };

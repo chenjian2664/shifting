@@ -648,7 +648,7 @@ public class AgentController
     public ResponseEntity<SavedTaskFile> storeFile(
             @PathVariable String taskId,
             @RequestParam String workspaceId,
-            @RequestHeader("X-Page-Name") String name,
+            @RequestHeader("X-Attachment-Name") String name,
             @RequestBody byte[] bytes)
     {
         AgentTask task = taskService.getInteractive(workspaceId, TaskId.valueOf(taskId));

@@ -529,7 +529,7 @@ it('gives a task a page\'s text: short in the message, long as a file in its fol
   });
   expect(asked).toEqual(Array(2).fill(`http://127.0.0.1:9527/api/settings/source-limits/closed?address=${encodeURIComponent(page.url)}`));
   const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-  expect([url, init.method, new Headers(init.headers).get('X-Page-Name'), Buffer.from(init.body as Uint8Array).toString()]).toEqual([
+  expect([url, init.method, new Headers(init.headers).get('X-Attachment-Name'), Buffer.from(init.body as Uint8Array).toString()]).toEqual([
     'http://127.0.0.1:9527/agent/tasks/task/pages?workspaceId=workspace', 'POST', 'run-42.txt', 'x'.repeat(9000),
   ]);
   take.mockReturnValueOnce({ ...page, text: 'y'.repeat(9000) });
