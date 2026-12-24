@@ -1008,6 +1008,12 @@ public class PullRequestService
         return refreshDetailOnce(route, RefreshPolicy.opened());
     }
 
+    /** Keeps a link's card current; {@code opened} is a review comment's, whose thread is read as opening the pull request would. */
+    DetailRefresh refreshPullRequestPreviewFromRemote(PullRequestRead route, boolean opened)
+    {
+        return refreshDetailOnce(route, opened ? RefreshPolicy.commentPreview() : RefreshPolicy.preview());
+    }
+
     DetailRefresh refreshPullRequestChecksFromRemote(PullRequestRead route)
     {
         return refreshDetailOnce(route, RefreshPolicy.checks());

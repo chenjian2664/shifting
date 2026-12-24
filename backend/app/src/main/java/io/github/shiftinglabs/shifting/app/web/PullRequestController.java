@@ -170,19 +170,24 @@ public class PullRequestController
         return preview ? pullRequests.previewPullRequestDetail(read) : pullRequests.openPullRequestDetail(read);
     }
 
+    /** {@code preview} is a link's card, as on {@link #detail}; {@code opened} asks for a fresh discussion, on a card too. */
     @PostMapping("/prs/detail/refresh")
     public PullRequestDetailRefresh refreshDetail(
             @RequestParam("repo") String repo,
             @RequestParam("number") int number,
             @RequestParam(value = "checksOnly", defaultValue = "false") boolean checksOnly,
             @RequestParam(value = "opened", defaultValue = "false") boolean opened,
+            @RequestParam(value = "preview", defaultValue = "false") boolean preview,
             PullRequestRoute route)
     {
-        if (opened) {
-            return refreshService.refreshOpenedDetail(pullRequests.prepareRead(route, repo, number));
+        PullRequestRead read = pullRequests.prepareRead(route, repo, number);
+        if (preview) {
+            return refreshService.refreshPreview(read, opened);
         }
-        return checksOnly ? refreshService.refreshChecks(pullRequests.prepareRead(route, repo, number))
-                : refreshService.refreshDetail(pullRequests.prepareRead(route, repo, number));
+        if (opened) {
+            return refreshService.refreshOpenedDetail(read);
+        }
+        return checksOnly ? refreshService.refreshChecks(read) : refreshService.refreshDetail(read);
     }
 
     @PostMapping("/prs/detail/refresh-all")

@@ -140,6 +140,24 @@ class TestPullRequestRefreshControllers
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void aLinkPreviewIsRefreshedAsOne(boolean opened)
+            throws Exception
+    {
+        PullRequestRefreshService refresh = mock(PullRequestRefreshService.class);
+        when(refresh.refreshPreview(read("owner/repo", 7), opened)).thenReturn(PullRequestDetailRefresh.full(detail()));
+
+        routed(new PullRequestController(pullRequests(), refresh)).build()
+                .perform(post("/prs/detail/refresh").queryParam("repo", "owner/repo").queryParam("number", "7")
+                        .queryParam("opened", String.valueOf(opened)).queryParam("preview", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.full").value(true));
+
+        verify(refresh).refreshPreview(read("owner/repo", 7), opened);
+        verifyNoMoreInteractions(refresh);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void aLinkPreviewReadsTheDetailWithoutMarkingItViewed(boolean preview)
             throws Exception
     {

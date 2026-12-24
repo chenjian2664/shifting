@@ -2941,7 +2941,8 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   updatePrReviewer: (repo: string, number: number, login: string, requested: boolean, route?: PullRequestRoute) => Promise<void>;
   fetchMergeMode: (repo: string, branch: string, route?: PullRequestRoute) => Promise<MergeModeDto>;
   fetchPrConflicts: (repo: string, number: number, route?: PullRequestRoute) => Promise<PullRequestConflictsDto>;
-  refreshPullRequestDetailByRef: (repo: string, number: number, checksOnly?: boolean, opened?: boolean, route?: PullRequestRoute) => Promise<PullRequestDetailRefreshDto>;
+  /** `preview` refreshes a link's card, which shows no diff, so none is read. */
+  refreshPullRequestDetailByRef: (repo: string, number: number, checksOnly?: boolean, opened?: boolean, route?: PullRequestRoute, preview?: boolean) => Promise<PullRequestDetailRefreshDto>;
   refreshAllPullRequestDetailByRef: (repo: string, number: number, route?: PullRequestRoute) => Promise<PullRequestDetailDto>;
   fetchPrDiffFiles: (
     repo: string,

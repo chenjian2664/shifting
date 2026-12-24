@@ -91,7 +91,17 @@ public class PullRequestRefreshService
 
     public PullRequestDetailRefresh refreshDetail(PullRequestRead route)
     {
-        PullRequestService.DetailRefresh refresh = pullRequests.refreshPullRequestDetailFromRemote(route);
+        return changed(route, pullRequests.refreshPullRequestDetailFromRemote(route));
+    }
+
+    /** Refreshes a link's card, which shows no diff, so none is read; {@code opened} also brings its review comments up to date. */
+    public PullRequestDetailRefresh refreshPreview(PullRequestRead route, boolean opened)
+    {
+        return changed(route, pullRequests.refreshPullRequestPreviewFromRemote(route, opened));
+    }
+
+    private PullRequestDetailRefresh changed(PullRequestRead route, PullRequestService.DetailRefresh refresh)
+    {
         published(route, refresh.detail().id());
         return refresh.full() ? PullRequestDetailRefresh.full(refresh.detail()) : PullRequestDetailRefresh.status(refresh.detail());
     }
@@ -103,9 +113,7 @@ public class PullRequestRefreshService
 
     public PullRequestDetailRefresh refreshChecks(PullRequestRead route)
     {
-        PullRequestService.DetailRefresh refresh = pullRequests.refreshPullRequestChecksFromRemote(route);
-        published(route, refresh.detail().id());
-        return refresh.full() ? PullRequestDetailRefresh.full(refresh.detail()) : PullRequestDetailRefresh.status(refresh.detail());
+        return changed(route, pullRequests.refreshPullRequestChecksFromRemote(route));
     }
 
     public PullRequestDetailRefresh refreshOpenedDetail(PullRequestRead route)

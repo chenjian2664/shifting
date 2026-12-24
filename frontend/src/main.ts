@@ -2570,9 +2570,9 @@ function registerIpc(): void {
     backendJson(`${backendBase()}/prs/merge-mode?${new URLSearchParams({ repo, branch, ...routeQuery(route) })}`));
   ipcMain.handle('prs:conflicts', (_event, repo: string, number: number, route?: PullRequestRoute) =>
     backendJson(prUrl('/prs/conflicts', repo, number, {}, route), { signal: AbortSignal.timeout(4 * 60_000) }));
-  ipcMain.handle('prs:detail:refresh:by-ref', (_event, repo: string, number: number, checksOnly?: boolean, opened?: boolean, route?: PullRequestRoute) =>
+  ipcMain.handle('prs:detail:refresh:by-ref', (_event, repo: string, number: number, checksOnly?: boolean, opened?: boolean, route?: PullRequestRoute, preview?: boolean) =>
     backendJson(prUrl('/prs/detail/refresh', repo, number, {
-      ...(checksOnly === true ? { checksOnly: 'true' } : {}), ...(opened === true ? { opened: 'true' } : {}),
+      ...(checksOnly === true ? { checksOnly: 'true' } : {}), ...(opened === true ? { opened: 'true' } : {}), ...(preview === true ? { preview: 'true' } : {}),
     }, route), { method: 'POST' }));
   ipcMain.handle('prs:detail:refresh-all:by-ref', (_event, repo: string, number: number, route?: PullRequestRoute) => {
     const url = prUrl('/prs/detail/refresh-all', repo, number, {}, route);

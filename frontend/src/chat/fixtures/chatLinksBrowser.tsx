@@ -59,7 +59,7 @@ const ITEMS: Record<string, ComposerItemDto[]> = {
 };
 
 const did: ChatAction[] = [];
-const refreshed: [number, boolean | undefined][] = [];
+const refreshed: [number, boolean | undefined, boolean | undefined][] = [];
 const zoomed: unknown[] = [];
 
 export async function run(): Promise<{ passed: true }> {
@@ -68,7 +68,7 @@ export async function run(): Promise<{ passed: true }> {
   const bridge: Record<string, unknown> = {
     getChat: async () => ({ number: 1, state: STATE }), chat: async (action: ChatAction) => { did.push(action); },
     fetchPullRequestDetailByRef: async (repo: string, number: number) => { if (repo !== 'harbor/mirror' || !(number in PULLS)) throw new Error('Not Found'); return PULLS[number]; },
-    refreshPullRequestDetailByRef: async (_repo: string, number: number, _checks: boolean, comments?: boolean) => { refreshed.push([number, comments]); return { full: true, detail: PULLS[number], status: null }; },
+    refreshPullRequestDetailByRef: async (_repo: string, number: number, _checks: boolean, comments?: boolean, _route?: undefined, preview?: boolean) => { refreshed.push([number, comments, preview]); return { full: true, detail: PULLS[number], status: null }; },
     fetchGitHubIssuePreview: async (_owner: string, repo: string, number: number) => {
       if (repo !== 'mirror') throw new Error('Not Found');
       return { title: number === 455 ? 'Downloads never retry after a 503' : PULLS[number].title, body: '', author: 'kim-example', labels: [], updatedAt: '2026-12-22T09:20:00', state: 'open', pullRequest: number !== 455, htmlUrl: '', authorAvatarUrl: '' };
@@ -96,6 +96,7 @@ export async function run(): Promise<{ passed: true }> {
   assert(/^Draft.*3 files.*1 running/s.test(cards[3]), `The draft with a check running: ${cards[3]}`);
   assert(host.querySelector('.slate-msg-body a[href$="/pull/491"]')?.textContent === 'harbor/mirror #491', 'The words keep the short name; the card has the title');
   assert(refreshed.some(([number, comments]) => number === 482 && comments === true), 'A review comment’s card brings the comments up to date');
+  assert(refreshed.every(([, , preview]) => preview === true), `No card asks for a diff: ${JSON.stringify(refreshed)}`);
   element<HTMLButtonElement>('.chat-embed .slate-prs-title', host).click();
   assert(JSON.stringify(zoomed.at(-1)) === JSON.stringify({ kind: 'pull', repo: 'harbor/mirror', number: 482 }), 'A card opens its pull request');
 

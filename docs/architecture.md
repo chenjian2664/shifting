@@ -920,8 +920,8 @@ remain where they predate this integration.
 The first read of a request that someone waits for asks for its discussion, write
 access and checks side by side, and saves them in the order any refresh does. GitHub's
 answer for a request describes its repository too, so one that nothing here knows is
-read with the request. A link's card is answered without the diff, which opening the
-request reads; of a pasted list, two new cards are read at a time.
+read with the request. A link's card is answered and kept current without the diff,
+which opening the request reads; of a pasted list, two new cards are read at a time.
 
 Scheduled refresh visits each watched workspace so explicit account bindings work
 without a global credential, including workspaces for the same repository using

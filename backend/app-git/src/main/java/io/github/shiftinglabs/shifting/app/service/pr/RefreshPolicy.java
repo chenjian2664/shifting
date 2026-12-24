@@ -36,6 +36,12 @@ record RefreshPolicy(Duration freshness, Duration discussionFreshness, boolean c
         return new RefreshPolicy(Duration.ofSeconds(60), Duration.ofMinutes(30), false, false, false, false);
     }
 
+    /** For a review comment's card, which shows its thread as it is now. */
+    static RefreshPolicy commentPreview()
+    {
+        return new RefreshPolicy(Duration.ofSeconds(60), Duration.ofSeconds(60), false, false, false, false);
+    }
+
     static RefreshPolicy background(Duration freshness)
     {
         return new RefreshPolicy(freshness, Duration.ofMinutes(30), false, false, true, true);

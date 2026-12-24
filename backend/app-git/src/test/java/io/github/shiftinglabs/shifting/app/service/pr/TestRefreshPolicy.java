@@ -51,6 +51,9 @@ class TestRefreshPolicy
                 // A preview leaves the diff out, which whoever opens the pull request meanwhile still needs.
                 Arguments.of(RefreshPolicy.detail(), RefreshPolicy.preview(), false),
                 Arguments.of(RefreshPolicy.opened(), RefreshPolicy.preview(), false),
+                Arguments.of(RefreshPolicy.opened(), RefreshPolicy.commentPreview(), false),
+                Arguments.of(RefreshPolicy.commentPreview(), RefreshPolicy.opened(), true),
+                Arguments.of(RefreshPolicy.commentPreview(), RefreshPolicy.preview(), false),
                 Arguments.of(RefreshPolicy.checks(), new RefreshPolicy(Duration.ofSeconds(30), Duration.ofHours(1), true, false, false, true), true));
     }
 }

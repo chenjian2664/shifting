@@ -3010,7 +3010,7 @@ class TestPullRequestService
     }
 
     @Test
-    void aFirstPreviewDoesNotWaitForTheDiffWhichOpeningReadsOnce()
+    void aLinksCardNeverReadsTheDiffWhichOpeningReadsOnce()
     {
         cacheDetail(null, PrDetailFreshness.unknown());
         PullRequestRef ref = PullRequestRef.of("owner", "repo", 7);
@@ -3028,6 +3028,9 @@ class TestPullRequestService
         PullRequestRead route = service.prepareRead("owner/repo", 7);
 
         assertThat(service.previewPullRequestDetail(route).body()).isEqualTo("body");
+        // As the chat does while the card is on screen, a review comment's card too.
+        service.refreshPullRequestPreviewFromRemote(route, false);
+        service.refreshPullRequestPreviewFromRemote(route, true);
 
         verify(gitHub).fetchPrIssueComments("pat", ref);
         verify(gitHub, never()).fetchPrDiffFiles(anyString(), any(), anyList(), any());

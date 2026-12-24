@@ -52,7 +52,7 @@ async function read(reference: GitHubReference, comments: boolean): Promise<void
   const stored = await loadPreview(reference);
   hold(key, stored);
   if (stored?.kind !== 'pull') return;
-  await window.bridge.refreshPullRequestDetailByRef(`${reference.owner}/${reference.repo}`, reference.number, false, comments);
+  await window.bridge.refreshPullRequestDetailByRef(`${reference.owner}/${reference.repo}`, reference.number, false, comments, undefined, true);
   hold(key, await loadPreview(reference));
 }
 

@@ -438,7 +438,7 @@ it.each([
   }
 });
 
-it('forwards PR opening freshness separately from periodic and checks-only refreshes', async () => {
+it('forwards PR opening freshness separately from periodic, checks-only and link card refreshes', async () => {
   await startMain();
   const fetch = vi.fn(async () => new Response('{}'));
   vi.stubGlobal('fetch', fetch);
@@ -452,6 +452,9 @@ it('forwards PR opening freshness separately from periodic and checks-only refre
     expect.objectContaining({ method: 'POST' }));
   await refresh?.({}, 'owner/repo', 7, true);
   expect(fetch).toHaveBeenLastCalledWith('http://127.0.0.1:9527/prs/detail/refresh?repo=owner%2Frepo&number=7&checksOnly=true',
+    expect.objectContaining({ method: 'POST' }));
+  await refresh?.({}, 'owner/repo', 7, false, true, undefined, true);
+  expect(fetch).toHaveBeenLastCalledWith('http://127.0.0.1:9527/prs/detail/refresh?repo=owner%2Frepo&number=7&opened=true&preview=true',
     expect.objectContaining({ method: 'POST' }));
 });
 
