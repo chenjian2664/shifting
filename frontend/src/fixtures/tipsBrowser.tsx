@@ -143,10 +143,10 @@ const scenarios: Record<string, () => Promise<void>> = {
       <div data-tips="beside" style={{ position: 'fixed', left: 4, top: 100 }}><Icon label="Home" title={'Home\nWhat waits for you'} /></div>
       <div title="A long row says its words where the hand is" style={{ position: 'fixed', left: 60, right: 60, top: 200, height: 30 }}>Row</div>
       <Icon label="Reload" title="Reload (⌘R)" style={{ position: 'fixed', left: 400, top: 2 }} />
-      <div className="inapp-browser__slot" style={{ position: 'fixed', left: 380, width: 200, top: 31, height: 80 }} />
+      <div data-native-view="" style={{ position: 'fixed', left: 380, width: 200, top: 31, height: 80 }} />
       <Icon label="Page menu" title="Page menu" style={{ position: 'fixed', left: 660, top: 35, height: 28 }} />
       <Icon label="Leave" title="Back to Pull requests (Esc). Your pages stay open." style={{ position: 'fixed', left: 700, top: 35, height: 28 }} />
-      <div className="inapp-browser__slot" style={{ position: 'fixed', left: 600, width: 200, top: 69, height: 80 }} />
+      <div data-native-view="" style={{ position: 'fixed', left: 600, width: 200, top: 69, height: 80 }} />
       <div role="menu" style={{ position: 'fixed', right: 8, top: 300, width: 160 }}><Icon label="Merge" title="Checks still run" style={{ display: 'block', width: 150 }} /><Icon label="Close" title="Close it" /></div>
     </>);
     await pointAt(button('Low'));

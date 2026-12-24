@@ -127,7 +127,7 @@ const scenarios: Record<string, () => Promise<void>> = {
     show(<><div className="agt-bottom" style={{ position: 'fixed', left: 40, right: 40, bottom: 0 }}><button type="button">Changes</button><div className="agt-compose" style={{ height: 90 }} /></div><Own key="chips" text="Archived" /></>);
     await until(() => words().join() === 'Archived', 'A task');
     assert((await box()).bottom <= button('Changes').getBoundingClientRect().top, 'and above the chips over it');
-    show(<><div className="inapp-browser__slot" style={{ position: 'fixed', inset: '44px 0 0' }} /><Own key="high" text="Link copied" /></>);
+    show(<><div data-native-view="" style={{ position: 'fixed', inset: '44px 0 0' }} /><Own key="high" text="Link copied" /></>);
     await until(() => words().join() === 'Link copied', 'A web page over the app');
     const high = await box();
     assert(high.top >= 0 && high.bottom <= 44, `It stands over the web page’s bar, where it shows: ${JSON.stringify(high)}`);

@@ -457,7 +457,7 @@ export function ArtifactFrame({ workspaceId, artifactId, pageId, pages, bare = f
 
   useEffect(() => () => { void window.bridge.showArtifact(null, null).catch(() => {}); }, []);
 
-  return <div className="artifacts-page__view" ref={element}>
+  return <div className="artifacts-page__view" data-native-view="" ref={element}>
     {error !== null && <div className="artifacts-panel__placeholder" role="alert">
       <span>This page could not be opened: {error}</span>
       <Button variant="outline" size="sm" type="button" className="artifacts-button" onClick={() => { setError(null); setAttempt(value => value + 1); }}>Try again</Button>

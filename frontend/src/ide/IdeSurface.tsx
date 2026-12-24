@@ -254,7 +254,7 @@ export default function IdeSurface(props: IdeSurfaceProps) {
     };
   }, [id, props.active, error]);
 
-  return <div className="ct-ide-surface" ref={element} style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+  return <div className="ct-ide-surface" data-native-view="" ref={element} style={{ flex: 1, minHeight: 0, position: 'relative' }}>
     {error ? <div className="ct-empty agr-empty"><div role="alert">{error}</div><IdeCostNotice /><Button size="sm" type="button" className="agr-action is-primary" onClick={() => {
       const currentId = idRef.current;
       void (currentId ? window.ide.close(currentId) : Promise.resolve()).then(() => {

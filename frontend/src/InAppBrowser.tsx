@@ -394,7 +394,7 @@ export default function InAppBrowser({ tab, overPage = false, group = null, tabs
       <PasswordBar tab={tab} run={run} />
       <PasswordWarningBar tab={tab} run={run} />
       <FindBar key={`${tab.id}:${tab.url}`} browserTabId={tab.id} openRequest={findRequest} shortcutHere={pageHasFocus} />
-      <div className="inapp-browser__slot" ref={slotRef}>
+      <div className="inapp-browser__slot" data-native-view="" ref={slotRef}>
         {frozen && <img className="inapp-browser__frozen" src={frozen} alt="" />}
         {picking !== null && <PictureArea held={picking} target={attachTo ?? 'a task'} onAttach={attachArea} onCancel={stopPicking}
           onText={() => { stopPicking(); attachText(); }} />}
