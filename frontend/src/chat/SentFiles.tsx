@@ -13,7 +13,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
-import { filesKey, type ChatFile } from '@shifting/remote/contracts';
+import { filesKey, type ChatSharedFile } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import { useModalDialog } from '../useModalDialog';
 import { fileSize } from '../WebDownloads';
@@ -28,7 +28,8 @@ export default function SentFiles({ onClose }: { onClose: () => void }) {
   const room = useChat(state => state.people?.room);
   const list = useChat(state => state.files[filesKey({ which: 'mine' })]);
   const { act, error } = useChatAct();
-  const [deleting, setDeleting] = useState<ChatFile | null>(null);
+  const [deleting, setDeleting] = useState<ChatSharedFile | null>(null);
+  const memo = useChat(state => state.people?.memo?.conversation);
   const used = room?.used;
   const ask = (page: number) => void act({ kind: 'listFiles', which: 'mine', page });
   // Deleting one makes room, which the server says.
@@ -40,14 +41,14 @@ export default function SentFiles({ onClose }: { onClose: () => void }) {
     {error !== null && <p className="chat-error" role="alert">{error}</p>}
     <div className="chat-sent__files">
       {list?.count === 0 && <p className="chat-muted">You sent no pictures or files.</p>}
-      {list?.files.map(({ file, sentAt, to }) => <div key={file.id}>
-        <span className="chat-file__icon">{file.picture === undefined ? <FileIcon name={file.name} /> : <SmallPicture file={file} />}</span>
-        <span className="chat-two"><FileName name={file.name} /><span className="chat-muted chat-small chat-cut">{[...to === undefined ? [] : [to], dayLabel(sentAt, Date.now())].join(' · ')}</span></span>
-        <span className="chat-muted">{fileSize(file.size)}</span>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Delete ${file.name}`} title="Delete" onClick={() => setDeleting(file)}><Trash2 size={16} aria-hidden="true" /></Button>
+      {list?.files.map(each => <div key={each.file.id}>
+        <span className="chat-file__icon">{each.file.picture === undefined ? <FileIcon name={each.file.name} /> : <SmallPicture file={each.file} />}</span>
+        <span className="chat-two"><FileName name={each.file.name} /><span className="chat-muted chat-small chat-cut">{[...each.to === undefined ? [] : [each.to], dayLabel(each.sentAt, Date.now())].join(' · ')}</span></span>
+        <span className="chat-muted">{fileSize(each.file.size)}</span>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Delete ${each.file.name}`} title="Delete" onClick={() => setDeleting(each)}><Trash2 size={16} aria-hidden="true" /></Button>
       </div>)}
       {list !== undefined && list.files.length < list.count && <Button type="button" variant="ghost" size="sm" onClick={() => ask(list.page + 1)}>Show more</Button>}
     </div>
-    <AskedDialog asked={deleting && { title: `Delete ${deleting.name}?`, body: 'It goes for everyone you sent it to.', confirm: 'Delete', action: { kind: 'dropFile', id: deleting.id } }} act={act} onClose={() => setDeleting(null)} />
+    <AskedDialog asked={deleting && { title: `Delete ${deleting.file.name}?`, body: deleting.conversation === memo ? 'It goes from all your devices.' : 'It goes for everyone you sent it to.', confirm: 'Delete', action: { kind: 'dropFile', id: deleting.file.id } }} act={act} onClose={() => setDeleting(null)} />
   </dialog>;
 }

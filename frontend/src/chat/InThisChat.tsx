@@ -24,6 +24,7 @@ import { useChat, useChatAct } from './chatStore';
 import { FileIcon, FileName, SmallPicture, useCovered, useSaving, useSharedFiles } from './Files';
 import { IssueIcon, linkedComment, pullState, stateWord } from './LinkCards';
 import { linksOf, type ChatLink } from './links';
+import { dayLabel } from './model';
 import PictureViewer from './PictureViewer';
 import { usePreview, usePreviews } from './previews';
 
@@ -46,13 +47,13 @@ export default function InThisChat({ conversation }: { conversation: ChatConvers
   const { pictures, others } = useSharedFiles(conversation);
   if (links.length === 0 && (pictures?.count ?? 0) + (others?.count ?? 0) === 0) return null;
   const items = (kind: 'pull' | 'issue') => links.filter(link => link.kind === 'item' && (previewOf(link.reference)?.kind ?? link.reference.kind) === kind);
-  return <aside className="chat-side chat-links" aria-label="In this chat">
+  return <aside className="chat-side chat-links" aria-label={conversation.memo ? 'In your memo' : 'In this chat'}>
     <Group title="Pull requests" links={items('pull')} />
     <Group title="Issues" links={items('issue')} />
     <Group title="Review comments" links={links.filter(link => link.kind === 'comment')} />
     <Group title="Links" links={links.filter(link => link.kind === 'page')} />
     {pictures !== undefined && pictures.count > 0 && <Pictures list={pictures} />}
-    {others !== undefined && others.count > 0 && <OtherFiles list={others} you={conversation.members[0]?.github.id} />}
+    {others !== undefined && others.count > 0 && <OtherFiles list={others} who={conversation.memo ? null : conversation.members[0]?.github.id} />}
   </aside>;
 }
 
@@ -73,20 +74,21 @@ function Tile({ shared: { file, from }, onOpen }: { shared: ChatSharedFile; onOp
     {covered ? <span className="chat-nopic"><ImageOff size={20} aria-hidden="true" /></span> : <SmallPicture file={file} />}</button>;
 }
 
-function OtherFiles({ list, you }: { list: ChatFileList; you: number | undefined }) {
+/** `who` is you, whose files say so; null in your memo, where they all are, so each says when it came. */
+function OtherFiles({ list, who }: { list: ChatFileList; who: number | undefined | null }) {
   const [all, setAll] = useState(false);
   return <section className="chat-links__group">
     <h2>Files</h2>
-    {(all ? list.files : list.files.slice(0, SHOWN)).map(each => <FileRow key={each.file.id} shared={each} you={you} />)}
+    {(all ? list.files : list.files.slice(0, SHOWN)).map(each => <FileRow key={each.file.id} shared={each} who={who} />)}
     <More list={list} shown={SHOWN} all={all} onAll={setAll} />
   </section>;
 }
 
-function FileRow({ shared: { file, from }, you }: { shared: ChatSharedFile; you: number | undefined }) {
+function FileRow({ shared: { file, from, sentAt }, who }: { shared: ChatSharedFile; who: number | undefined | null }) {
   const { saved, save, trouble } = useSaving(file);
   const done = saved?.state === 'completed' ? saved : null;
   return <div className="chat-links__file"><FileIcon name={file.name} />
-    <span className="chat-two"><FileName name={file.name} /><span className="chat-muted chat-small chat-cut">{trouble ?? `${from.id === you ? 'You' : from.login} · ${fileSize(file.size)}`}</span></span>
+    <span className="chat-two"><FileName name={file.name} /><span className="chat-muted chat-small chat-cut">{trouble ?? `${who === null ? dayLabel(sentAt, Date.now()) : from.id === who ? 'You' : from.login} · ${fileSize(file.size)}`}</span></span>
     {done !== null ? <Button type="button" variant="ghost" size="icon-sm" aria-label={`Show ${file.name} in Finder`} title="Show in Finder" onClick={() => void window.bridge.showWebDownload(done.id)}><Folder size={16} aria-hidden="true" /></Button>
       : <Button type="button" variant="ghost" size="icon-sm" aria-label={`Save ${file.name}`} title="Save to Downloads" disabled={saved?.state === 'progressing'} onClick={save}><Download size={16} aria-hidden="true" /></Button>}
   </div>;

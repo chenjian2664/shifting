@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Download, FileArchive, FileCode, FilePlay, FileText, Folder, ImageOff, X, type LucideIcon } from 'lucide-react';
 import { chatFileAddress, filesKey, pictureType, type ChatConversation, type ChatFile, type ChatFileList, type ChatMessage, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
@@ -209,26 +209,40 @@ export const sharedFile = ({ id: conversation }: ChatConversation, { id: message
 /** Where a chat's files are listed: a direct chat, or all of a group's topics. */
 export const placeOfFiles = ({ id, topic }: Pick<ChatConversation, 'id' | 'topic'>): string => topic?.group ?? id;
 
+/** The pictures or the other files of your memo, the newest first, from the notes here: the server that lists a chat's can't tell what's in it. */
+function inMemo(memo: ChatConversation, which: 'pictures' | 'others'): ChatFileList {
+  const files = memo.messages.flatMap(note => (note.sealed === undefined ? note.files ?? [] : []).filter(file => (file.picture !== undefined) === (which === 'pictures')).map(file => sharedFile(memo, note, file))).reverse();
+  return { which, in: memo.id, page: 0, files, count: files.length };
+}
+
+/** The pictures of a chat, or of your memo, as far as they're listed here. */
+export function usePictures(conversation: ChatConversation | undefined): ChatFileList | undefined {
+  const list = useChat(state => conversation === undefined || conversation.memo ? undefined : state.files[filesKey({ which: 'pictures', in: placeOfFiles(conversation) })]);
+  return useMemo(() => conversation?.memo ? inMemo(conversation, 'pictures') : list, [conversation, list]);
+}
+
 /** At most this often, however much comes and goes: each time costs everyone in the chat, and only one of them is behind it. */
 const LISTED_MS = 10_000;
 
 /** The pictures and the other files of a chat, asked for as it opens and again as some come or go. */
 export function useSharedFiles(conversation: ChatConversation): { pictures?: ChatFileList; others?: ChatFileList } {
   const place = placeOfFiles(conversation);
-  const pictures = useChat(state => state.files[filesKey({ which: 'pictures', in: place })]);
-  const others = useChat(state => state.files[filesKey({ which: 'others', in: place })]);
+  const own = conversation.memo === true;
+  const pictures = usePictures(conversation);
+  const listed = useChat(state => state.files[filesKey({ which: 'others', in: place })]);
+  const others = useMemo(() => own ? inMemo(conversation, 'others') : listed, [own, conversation, listed]);
   const ready = useChat(state => state.people?.room !== undefined && state.link === 'connected' && !state.catching);
   // The files of the messages here; another reaction to one changes nothing in the lists.
   const here = useChat(state => Object.values(state.conversations).filter(held => placeOfFiles(held) === place)
     .flatMap(({ messages }) => messages.flatMap(({ files = [] }) => files.map(file => file.id))).join());
   const asked = useRef({ place: '', at: 0 });
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || own) return;
     const timer = setTimeout(() => {
       asked.current = { place, at: Date.now() };
       for (const which of ['pictures', 'others'] as const) void window.bridge.chat({ kind: 'listFiles', which, in: place, page: 0 }).catch(() => undefined);
     }, asked.current.place === place ? Math.min(LISTED_MS, asked.current.at + LISTED_MS - Date.now()) : 0);
     return () => clearTimeout(timer);
-  }, [ready, place, here]);
+  }, [ready, own, place, here]);
   return { pictures, others };
 }

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useSyncExternalStore } from 'react';
-import { MOST_FILE, MOST_FILES, MOST_SIDE, pictureType, type ChatFile, type ChatPeople } from '@shifting/remote/contracts';
+import { MOST_FILE, MOST_FILES, MOST_SIDE, pictureType, SEAL_BYTES, type ChatFile, type ChatPeople } from '@shifting/remote/contracts';
 import { createListeners } from '../listeners';
 import { fileSize } from '../WebDownloads';
 import { isHeic, isVideo, maySayWhere, nameOf, videoWithoutPlace, withoutNotes, wordsOfFile, type Bytes } from './fileNotes';
@@ -32,7 +32,8 @@ const NONE: readonly WaitingFile[] = [];
 const held = (key: string): readonly WaitingFile[] => waiting.get(key) ?? NONE;
 
 function put(key: string, files: readonly WaitingFile[]): void {
-  waiting.set(key, files);
+  if (files.length === 0) waiting.delete(key);
+  else waiting.set(key, files);
   notify();
 }
 
@@ -43,8 +44,8 @@ export function leaveOut(key: string, id: string): void {
   put(key, held(key).filter(file => file.id !== id));
 }
 
-/** Adds files to what waits there, and says which can't go and why. */
-export async function addFiles(key: string, given: readonly File[], { used, most }: NonNullable<ChatPeople['room']>): Promise<FileTrouble[]> {
+/** Adds files to what waits there, and says which can't go and why. One for the memo takes a little more once it's sealed. */
+export async function addFiles(key: string, given: readonly File[], { used, most }: NonNullable<ChatPeople['room']>, sealed = false): Promise<FileTrouble[]> {
   const troubles: FileTrouble[] = [];
   const added: { id: string; file: File }[] = [];
   let left = most - used - held(key).reduce((sum, file) => sum + file.size, 0);
@@ -52,7 +53,7 @@ export async function addFiles(key: string, given: readonly File[], { used, most
     const name = nameOf(file.name);
     if (held(key).length + added.length === MOST_FILES) { troubles.push({ words: `A message can have up to ${MOST_FILES} files.` }); break; }
     if (file.size === 0) troubles.push({ words: `${name} is empty.` });
-    else if (file.size > MOST_FILE) troubles.push({ words: tooLarge(name, file.size) });
+    else if (file.size > MOST_FILE - (sealed ? SEAL_BYTES : 0)) troubles.push({ words: tooLarge(name, file.size) });
     else if (file.size > left) {
       // Full, or too full for one more.
       troubles.push({ words: used > 0.98 * most ? `You’ve used your ${fileSize(most)} on this server.` : `That’s more than the ${fileSize(most - used)} you have left on this server.`, room: true });
@@ -94,6 +95,36 @@ export function takeFiles(key: string): { files: ChatFile[]; given: () => Promis
   return { files: taken.map(each => each.file), given: async () => {
     for (const { file, bytes, small } of taken) await window.bridge.giveChatFile(file.id, await bytesOf(bytes), small && await bytesOf(small));
   }, back: () => put(key, [...all.map(file => ({ ...file, url: file.ready?.small && URL.createObjectURL(file.ready.small) })), ...held(key)]) };
+}
+
+/** How many files are on their way into the memo, and not in a note yet. */
+let adding = 0;
+export const useAdding = (): number => useSyncExternalStore(subscribe, () => adding, () => 0);
+
+/** Puts what was dropped on the memo in it at once, as many files to a note as go in one, and says which can't go and why. */
+export async function addToMemo(memo: string, given: readonly File[], room: NonNullable<ChatPeople['room']>): Promise<FileTrouble[]> {
+  const count = (more: number) => { adding += more; notify(); };
+  const troubles: FileTrouble[] = [];
+  let { used } = room;
+  count(given.length);
+  let left = given.length;
+  try {
+    for (let from = 0; from < given.length; from += MOST_FILES) {
+      const some = given.slice(from, from + MOST_FILES);
+      const id = crypto.randomUUID();
+      troubles.push(...await addFiles(id, some, { ...room, used }, true));
+      const { files, given: handOver } = takeFiles(id);
+      if (files.length > 0) {
+        await handOver();
+        await window.bridge.chat({ kind: 'send', id, conversation: memo, text: '', files });
+      }
+      used += files.reduce((sum, file) => sum + file.size, 0);
+      count(-some.length);
+      left -= some.length;
+    }
+  }
+  finally { count(-left); }
+  return troubles;
 }
 
 const bytesOf = async (blob: Blob): Promise<Bytes> => new Uint8Array(await blob.arrayBuffer());

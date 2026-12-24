@@ -13,11 +13,11 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Download, Folder, MessageSquare } from 'lucide-react';
-import { chatFileAddress, filesKey, type ChatSharedFile } from '@shifting/remote/contracts';
+import { chatFileAddress, type ChatSharedFile } from '@shifting/remote/contracts';
 import { ImageViewer } from '../agents/ImageAttachment';
 import { errorMessage } from '../errorMessage';
 import { useChat } from './chatStore';
-import { copyPicture, Covered, placeOfFiles, useCovered, useSaving, wholePicture } from './Files';
+import { copyPicture, Covered, placeOfFiles, useCovered, usePictures, useSaving, wholePicture } from './Files';
 import { jumpTo } from './jump';
 import { dayAndTime, routeOf } from './model';
 
@@ -29,8 +29,9 @@ export default function PictureViewer({ start, onClose }: { start: ChatSharedFil
   const [said, setSaid] = useState<string | null>(null);
   const { file, conversation, from, sentAt } = current;
   const where = useChat(state => state.conversations[conversation]);
+  const own = where?.memo === true;
   const place = where === undefined ? conversation : placeOfFiles(where);
-  const list = useChat(state => state.files[filesKey({ which: 'pictures', in: place })]);
+  const list = usePictures(where);
   const covered = useCovered(from);
   const { saved, save, trouble } = useSaving(file);
   const showing = useRef(file.id);
@@ -45,7 +46,7 @@ export default function PictureViewer({ start, onClose }: { start: ChatSharedFil
   // Asked for page by page, until the picture that's open is on one with the ones around it.
   const at = list?.files.findIndex(each => each.file.id === file.id) ?? -1;
   const more = list !== undefined && list.files.length < list.count && at + 2 > (at < 0 ? 0 : list.files.length) ? list.page + 1 : null;
-  useEffect(() => { void window.bridge.chat({ kind: 'listFiles', which: 'pictures', in: place, page: 0 }).catch(() => undefined); }, [place]);
+  useEffect(() => { if (!own) void window.bridge.chat({ kind: 'listFiles', which: 'pictures', in: place, page: 0 }).catch(() => undefined); }, [own, place]);
   useEffect(() => { if (more !== null) void window.bridge.chat({ kind: 'listFiles', which: 'pictures', in: place, page: more }).catch(() => undefined); }, [place, more]);
 
   const beside = (step: number) => {
@@ -62,10 +63,10 @@ export default function PictureViewer({ start, onClose }: { start: ChatSharedFil
   const words = trouble ?? (saved?.state === 'interrupted' ? 'Not saved. Try again.' : said);
   const button = (label: string, icon: React.ReactNode, run: () => void, disabled = covered) => <button type="button" aria-label={label} title={label} disabled={disabled} onClick={run}>{icon}</button>;
   return <ImageViewer name={file.name} url={chatFileAddress('small', file)} original={file.picture} loadOriginal={covered ? undefined : load} onClose={onClose}
-    who={<div className="agt-image-viewer__who"><span className="chat-cut">{from.login}</span><time className="chat-muted chat-small" dateTime={new Date(sentAt).toISOString()}>{dayAndTime(sentAt, Date.now())}</time></div>}
+    who={<div className="agt-image-viewer__who"><span className="chat-cut">{own ? 'Memo' : from.login}</span><time className="chat-muted chat-small" dateTime={new Date(sentAt).toISOString()}>{dayAndTime(sentAt, Date.now())}</time></div>}
     tools={<div className="agt-image-viewer__tools">
       {words !== null && <span role="status">{words}</span>}
-      {button('Show in chat', <MessageSquare aria-hidden="true" />, show, false)}
+      {button(own ? 'Show its note' : 'Show in chat', <MessageSquare aria-hidden="true" />, show, false)}
       {button('Copy picture', <Copy aria-hidden="true" />, copy)}
       {saved?.state === 'completed' ? button('Show in Finder', <Folder aria-hidden="true" />, () => void window.bridge.showWebDownload(saved.id)) : button('Save to Downloads', <Download aria-hidden="true" />, save, covered || saved?.state === 'progressing')}
     </div>}

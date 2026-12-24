@@ -26,13 +26,14 @@ import { useChat } from './chatStore';
 import DirectChat, { ChatPane } from './DirectChat';
 import GroupChat from './GroupChat';
 import JoinGroup from './JoinGroup';
+import MemoChat from './MemoChat';
 import { CHAT_ROUTE, routeOf } from './model';
 import Reports from './Reports';
 import Requests from './Requests';
 import TurnOnChat from './TurnOnChat';
 import '../css/chat.css';
 
-/** Your chats at `#/chats`: the list, and beside it the chat, the requests, the reports, a group a link leads to, or nothing picked yet. */
+/** Your chats at `#/chats`: the list, and beside it the chat, your memo, the requests, the reports, a group a link leads to, or nothing picked yet. */
 export default function ChatsPage() {
   const link = useChat(state => state.link);
   const unnamed = useChat(state => state.link === 'connected' && state.people === null);
@@ -47,7 +48,7 @@ export default function ChatsPage() {
   return <FromChat.Provider value><div className="chat-page">
     <ChatList target={target} onAdd={() => setAsking('friend')} onNewGroup={() => setAsking('group')} onJoin={() => setAsking('link')} />
     {target === undefined ? <ChatPane label="Chat"><p className="chat-none"><MessageSquare size={20} aria-hidden="true" />Pick a chat</p></ChatPane>
-      : target === 'requests' ? <Requests /> : target === 'reports' ? <Reports /> : target.startsWith('topic/') ? <GroupChat topicID={target.slice('topic/'.length)} />
+      : target === 'memo' ? <MemoChat /> : target === 'requests' ? <Requests /> : target === 'reports' ? <Reports /> : target.startsWith('topic/') ? <GroupChat topicID={target.slice('topic/'.length)} />
         : target.startsWith('join/') ? <JoinGroup code={target.slice('join/'.length)} /> : <DirectChat key={target} githubID={Number(target)} />}
     {asking === 'friend' && <AddFriend onClose={close} />}
     {asking === 'group' && <NewGroup onClose={close} />}

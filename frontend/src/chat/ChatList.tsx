@@ -11,23 +11,27 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useRef, useState, type ReactNode } from 'react';
-import { Flag, Link, SquarePen, UserPlus, UsersRound } from 'lucide-react';
+import { useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { Flag, Link, Plus, SquarePen, UserPlus, UsersRound } from 'lucide-react';
 import { Button, ChannelAvatar, ConversationItem } from '@shifting/ui/slate';
-import type { ChatHit } from '@shifting/remote/contracts';
+import { MOST_TEXT, type ChatConversation, type ChatHit } from '@shifting/remote/contracts';
+import { plural } from '@shifting/ui/displayText';
 import Avatar from '../Avatar';
+import { errorMessage } from '../errorMessage';
 import { Segmented } from '../settings/primitives';
 import { RowMenu, type OpenRowMenu } from '../WorkRowMenu';
 import { useChat, useChatAct } from './chatStore';
 import { hideItem, keepItems } from './DirectChat';
 import { jumpToHit } from './jump';
-import { chatList, chatRoute, friendsWithout, inCommon, keptWords, listTime, messageRequests, other, placeOf, preview, REPORTS_ROUTE, REQUESTS_ROUTE, routeOf, type ListedChat, type ListFilter } from './model';
+import { chatList, chatRoute, cleaned, friendsWithout, inCommon, keptWords, listTime, MEMO_ROUTE, memoOf, memoPreview, messageRequests, other, placeOf, preview, REPORTS_ROUTE, REQUESTS_ROUTE, routeOf, type ListedChat, type ListFilter } from './model';
+import { MemoTile } from './Notes';
 import { topicAbout } from './links';
 import { excerpt, FindField, Marked, rowKeys, useSearch } from './search';
 import { useNear } from './useNear';
+import { addToMemo, useAdding } from './waitingFiles';
 
 /**
- * Your chats, the ones you pinned first and each part newest first, with requests on top. Words typed find chats by name and messages by
+ * Your chats, the ones you pinned first and each part newest first, with your memo and requests on top. Words typed find chats by name and messages by
  * what they say. New chat shows your friends in their place to pick one, or starts or joins a group.
  */
 export default function ChatList({ target, onAdd, onNewGroup, onJoin }: { target: string | undefined; onAdd: () => void; onNewGroup: () => void; onJoin: () => void }) {
@@ -47,6 +51,8 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin }: { target
   const now = Date.now();
   const requests = [...(state.people?.incoming ?? []).map(request => request.person.github.login), ...messageRequests(state).map(conversation => other(conversation).login)];
   const { reports } = state.people ?? {};
+  const memo = memoOf(state);
+  const showsMemo = memo !== undefined && !picking && 'memo'.includes(typed.trim().toLowerCase());
   const chats = picking ? [] : chatList(state, finding ? 'all' : show, typed);
   const pinned = finding ? [] : chats.filter(({ conversation }) => conversation.pinned);
   const friends = picking || finding ? friendsWithout(picking ? { ...state, conversations: {} } : state, typed) : [];
@@ -100,6 +106,7 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin }: { target
     </div>
     <div className="chat-list__scroll" ref={list}>
       {error !== null && <p className="chat-error chat-list__none" role="alert">{error}</p>}
+      {showsMemo && <MemoRow memo={memo} name={finding ? <Marked text="Memo" query={typed} /> : 'Memo'} active={target === 'memo' && !(finding && picked !== null)} onOpen={done} />}
       {requests.length > 0 && !picking && typed.trim() === ''
         && waits(REQUESTS_ROUTE, <UserPlus size={16} aria-hidden="true" />, state.people?.incoming.length === requests.length ? 'Friend requests' : 'Requests', requests)}
       {/* With none waiting an admin still finds here whom to let back in. */}
@@ -117,7 +124,7 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin }: { target
       {found.hits.length > 0 && <><div className="chat-list__label">Messages</div>{found.hits.map(hit)}</>}
       {found.trouble !== null && <p className="chat-list__none" role="alert">{found.trouble}</p>}
       <div ref={end} />
-      {chats.length === 0 && friends.length === 0 && found.hits.length === 0 && !found.waiting && found.trouble === null && state.people !== null && !state.catching && <p className="chat-list__none">
+      {chats.length === 0 && friends.length === 0 && found.hits.length === 0 && !(finding && showsMemo) && !found.waiting && found.trouble === null && state.people !== null && !state.catching && <p className="chat-list__none">
         {finding ? 'No chat or message has these words.' : typed.trim() !== '' ? 'Nobody by that name.' : picking ? 'No friends here yet.' : show === 'unread' ? 'Nothing unread.' : show === 'groups' ? 'You’re in no group yet.' : 'No chats yet.'}
         {show === 'groups' && !picking ? <Button type="button" variant="outline" size="sm" onClick={onNewGroup}><UsersRound size={14} aria-hidden="true" />New group</Button>
           : show !== 'unread' && <Button type="button" variant="outline" size="sm" onClick={onAdd}><UserPlus size={14} aria-hidden="true" />Add a friend</Button>}
@@ -125,4 +132,37 @@ export default function ChatList({ target, onAdd, onNewGroup, onJoin }: { target
     </div>
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
   </nav>;
+}
+
+/** Your memo. What's dropped on it is in it at once, whichever chat is open: files, words picked on a page, or a link. */
+function MemoRow({ memo, name, active, onOpen }: { memo: ChatConversation; name: ReactNode; active: boolean; onOpen: () => void }) {
+  const room = useChat(state => state.people?.room);
+  const going = useChat(state => state.outbox.findLast(({ unsent, conversation }) => !unsent && conversation === memo.id));
+  const adding = useAdding();
+  const [over, setOver] = useState(false);
+  const [troubles, setTroubles] = useState<string[]>([]);
+  const failed = (failure: unknown) => setTroubles([errorMessage(failure)]);
+  const { words, at } = memoPreview(memo, going);
+  const drop = ({ dataTransfer }: DragEvent) => {
+    const files = [...dataTransfer.files];
+    const text = cleaned(dataTransfer.getData('text/plain') || dataTransfer.getData('text/uri-list'));
+    setTroubles([]);
+    if (files.length > 0) {
+      if (room === undefined) setTroubles(['This server takes no files.']);
+      else void addToMemo(memo.id, files, room).then(all => setTroubles([...new Set(all.map(trouble => trouble.words))]), failed);
+    }
+    else if (text.length > MOST_TEXT) setTroubles([`That’s too long for one note by ${plural(text.length - MOST_TEXT, 'character')}.`]);
+    // A row or a tab of Shifting's own drags along an address that opens nowhere else.
+    else if (text !== '' && !text.startsWith(window.location.href.replace(/#.*/, ''))) void window.bridge.chat({ kind: 'send', id: crypto.randomUUID(), conversation: memo.id, text }).catch(failed);
+  };
+  return <>
+    <div className="chat-memo-row" data-over={over ? '' : undefined} onDragEnter={event => { if (event.dataTransfer.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) setOver(true); }}
+      onDragOver={event => { if (over) event.preventDefault(); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false); }}
+      onDrop={event => { if (!over) return; event.preventDefault(); setOver(false); drop(event); }}>
+      <ConversationItem href={MEMO_ROUTE} onClick={onOpen} name={name} avatar={<MemoTile />} active={active} time={at === undefined ? undefined : listTime(at, Date.now())}
+        preview={adding > 0 ? `Getting ${plural(adding, 'file')} ready…` : words} />
+      {over && <span className="chat-memo-row__over"><Plus size={14} aria-hidden="true" />Add to your memo</span>}
+    </div>
+    {troubles.map(each => <p key={each} className="chat-error chat-list__none" role="alert">{each}</p>)}
+  </>;
 }

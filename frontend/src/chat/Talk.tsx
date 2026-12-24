@@ -13,7 +13,7 @@
  */
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ArrowDown, Check, Copy, Download, Ellipsis, Flag, ImagePlus, LoaderCircle, MessagesSquare, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
-import { CHAT_PAGE, MOST_PINS, MOST_TEXT, NEWEST, type ChatAction, type ChatConversation, type ChatFile, type ChatMessage, type ChatPin, type ChatRefusal, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
+import { CHAT_PAGE, MOST_PINS, MOST_TEXT, NEWEST, type ChatConversation, type ChatFile, type ChatMessage, type ChatPin, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { badgeCount, clock, plural } from '@shifting/ui/displayText';
 import { Button, Message, MessageAction, MessageActions, MessageDivider, MessageList, Reaction, Reactions, SystemMessage, ThreadSummary } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
@@ -34,6 +34,8 @@ import { GitHubReplyLine } from './githubReplies';
 import { arrived, jumpToMessage, useJump } from './jump';
 import LinkCards from './LinkCards';
 import { canReport, cleaned, eventText, keptWords, listTime, logRows, wordsOf, type LogRow } from './model';
+import { LockedNotes, NoteRow, type NoteActs } from './Notes';
+import NotSent from './NotSent';
 import PictureViewer from './PictureViewer';
 import { usePreviews, useReads } from './previews';
 import { Kept, ReportDialog } from './Report';
@@ -42,7 +44,7 @@ import { markIn } from './search';
 import SentFiles from './SentFiles';
 import { useItemPicker } from './useItemPicker';
 import { useNear } from './useNear';
-import { addFiles, leaveOut, pastedFiles, takeFiles, useWaitingFiles, type FileTrouble, type WaitingFile } from './waitingFiles';
+import { addFiles, addToMemo, leaveOut, pastedFiles, takeFiles, useAdding, useWaitingFiles, type FileTrouble, type WaitingFile } from './waitingFiles';
 
 /** Words not sent yet, by who or what they're for, kept on this Mac. */
 const drafts = keptMap('shifting.chat-drafts', 50, (value): value is string => typeof value === 'string');
@@ -53,8 +55,11 @@ const FOLLOWED = 3;
 /** This many messages are drawn at first, and as many more each time: a busy chat holds thousands by the end of a day, and drawing all took a second. */
 const DRAWN = 100;
 const NO_MESSAGES: ChatMessage[] = [];
+/** What the log and the box say, and what they say of a memo, which has nobody to send to. */
+const IN_CHAT = { earlier: 'Loading earlier messages…', latest: 'Latest messages', drop: 'Drop to add to your message', goes: 'Goes with your message', send: 'Send', hint: 'Enter to send', edit: 'Edit message' };
+const IN_MEMO: typeof IN_CHAT = { earlier: 'Loading earlier notes…', latest: 'Latest notes', drop: 'Drop to add to your memo', goes: 'Goes with your note', send: 'Add to your memo', hint: 'Enter to add', edit: 'Edit note' };
 
-/** What people wrote and the box for the next words: in a direct chat, a group's topic, or, given `under`, the thread of that message. */
+/** What people wrote and the box for the next words: in a direct chat, a group's topic, your memo, or, given `under`, the thread of that message. */
 export function Talk({ name, conversation, githubID, under, empty, instead, people, admin = false, deleting, openThread, onThread, onSent, end, placeholder = `Message ${name}` }: {
   /** Who or what it's with, as the log and the box say it. */
   name: string;
@@ -62,7 +67,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
   /** Whom a first message goes to, before there's a conversation. */
   githubID?: number;
   under?: ChatMessage;
-  empty: string;
+  empty: ReactNode;
   /** Stands in the box's place, saying why there's none. */
   instead?: ReactNode;
   /** Everyone in the group, for `@`. */
@@ -82,7 +87,9 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
 }) {
   const state = useChat(all => all);
   const now = Date.now();
-  const kept = under?.id ?? (conversation?.topic === undefined ? String(githubID) : conversation.id);
+  const own = conversation?.memo === true;
+  const say = own ? IN_MEMO : IN_CHAT;
+  const kept = under?.id ?? (githubID === undefined ? conversation?.id ?? '' : String(githubID));
   const [draft, setDraft] = useState(() => drafts.get(kept) ?? '');
   const [replyTo, setReplyTo] = useState<LogRow['message'] | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -99,6 +106,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
   const waiting = useWaitingFiles(kept);
   const files = room === undefined ? [] : waiting;
   const [troubles, setTroubles] = useState<FileTrouble[]>([]);
+  const adding = useAdding();
   const [dropping, setDropping] = useState(false);
   const [viewing, setViewing] = useState<ChatSharedFile | null>(null);
   const [sentOpen, setSentOpen] = useState(false);
@@ -229,10 +237,13 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
     && waiting.thread === under?.id);
   const messages = undrawn > 0 ? all.slice(undrawn) : all;
   const topic = conversation?.topic?.name;
-  const mentioned = useMemo(() => mentions(underID === undefined ? all : NO_MESSAGES, topic), [all, topic, underID]);
+  const mentioned = useMemo(() => mentions(underID === undefined && !own ? all : NO_MESSAGES, topic), [all, topic, underID, own]);
   useReads([...mentioned.values()].slice(-FOLLOWED).map(each => each.reference), log);
   const lines = reviewLines(mentioned, usePreviews(), past?.messages.at(-1)?.sentAt).filter(line => undrawn === 0 || line.at >= messages[0].sentAt);
-  const rows = logRows(under === undefined ? messages : [under, ...messages], past === null ? outbox : [], you, readTo, now, lines);
+  const locked = own ? all.filter(note => note.sealed !== undefined).length : 0;
+  // What was deleted leaves nothing behind where nobody else was told of it.
+  const told = own ? messages.filter(note => !note.deleted && note.sealed === undefined) : messages;
+  const rows = logRows(under === undefined ? told : [under, ...told], past === null ? outbox : [], you, readTo, now, lines);
   const byID = new Map<string, LogRow['message']>([...(conversation?.pins ?? []).map(pin => pin.message), ...all, ...rows.map(row => row.message)].map(message => [message.id, message]));
   const direct = conversation?.topic === undefined ? conversation : undefined;
   const theirRead = direct?.members[1]?.read ?? 0;
@@ -264,9 +275,19 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
   const add = (given: File[]) => {
     if (room === undefined || given.length === 0) return;
     setTroubles([]);
-    void addFiles(kept, given, room).then(setTroubles);
+    void addFiles(kept, given, room, own).then(setTroubles);
     input.current?.focus();
   };
+  // Nobody else is there to see it too early, so what's dropped on the memo is in it at once.
+  const drop = (given: File[]) => {
+    if (!own || room === undefined || given.length === 0) { add(given); return; }
+    setTroubles([]);
+    void addToMemo(kept, given, room).then(setTroubles, failed);
+    toLatest();
+  };
+  const edit = (message: ChatMessage) => { setReplyTo(null); setEditing({ id: message.id, text: message.text }); input.current?.focus(); };
+  const remove = (message: ChatMessage) => setAsked({ title: own ? 'Delete this note?' : message.from.id === you.id ? 'Delete this message?' : `Delete this message from ${message.from.login}?`,
+    body: deleting, confirm: 'Delete', action: { kind: 'delete', id: message.id } });
   const fileItems = (carried: ChatFile[]): RowMenuItem[] => [
     ...(carried.length === 1 && carried[0].picture !== undefined ? [{ label: 'Copy picture', icon: <Copy aria-hidden="true" />, run: () => void copyPicture(carried[0]).catch(failed) }] : []),
     ...(carried.length === 0 ? [] : [{ label: carried.length === 1 ? 'Save to Downloads' : 'Save all to Downloads', icon: <Download aria-hidden="true" />, run: () => { for (const file of carried) void window.bridge.saveChatFile(file).catch(failed); } }, 'separator'] satisfies RowMenuItem[]),
@@ -281,22 +302,25 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
     ...(message.from.id !== you.id && canReport(state.people, message.from, message.id) ? [{ label: 'Report message', icon: <Flag aria-hidden="true" />, run: () => setReporting(message) }] : []),
     // What a request asks with stays as it was sent.
     ...(message.from.id === you.id && conversation?.status !== 'waiting' ? [
-      { label: 'Edit', icon: <Pencil aria-hidden="true" />, run: () => { setReplyTo(null); setEditing({ id: message.id, text: message.text }); input.current?.focus(); } },
+      { label: 'Edit', icon: <Pencil aria-hidden="true" />, run: () => edit(message) },
     ] satisfies RowMenuItem[] : []),
     ...(message.from.id === you.id || admin ? [
-      { label: 'Delete', icon: <Trash2 aria-hidden="true" />, destructive: true, run: () => setAsked({ title: message.from.id === you.id ? 'Delete this message?' : `Delete this message from ${message.from.login}?`,
-        body: deleting, confirm: 'Delete', action: { kind: 'delete', id: message.id } }) },
+      { label: 'Delete', icon: <Trash2 aria-hidden="true" />, destructive: true, run: () => remove(message) },
     ] satisfies RowMenuItem[] : []),
   ] });
   const open = onThread && ((message: string) => { setOpened(before => ({ ...before, [message]: newest ?? 0 })); onThread(message); });
-  const actions: RowActs = { act, reply: message => { setEditing(null); setReplyTo(message); input.current?.focus(); }, open,
+  const keepAtTop = (note: ChatMessage, on: boolean) => {
+    if (on && (conversation?.pins.length ?? 0) >= MOST_PINS) failed(new Error(`${MOST_PINS} notes are kept at the top already. Take one off first.`));
+    else void act({ kind: 'pin', id: note.id, pinned: on });
+  };
+  const actions: RowActs = { act, edit, remove, keepAtTop, failed, reply: message => { setEditing(null); setReplyTo(message); input.current?.focus(); }, open,
     jump: (id, number) => { if (conversation !== undefined) jumpToMessage(conversation.id, { id, number }, under); },
     look: (message, file) => { if (conversation !== undefined) setViewing(sharedFile(conversation, message, file, under?.number)); },
     react: (message, anchor) => setReacting(reacting === null ? { message, anchor } : null), menu: (message, anchor) => menu === null ? messageMenu(message, anchor) : setMenu(null) };
   const acts = useRef(actions);
   acts.current = actions;
   const whyKept = (message: LogRow['message'] | undefined) => conversation === undefined || message === undefined ? null : keptWords(state.people, conversation, message);
-  const row = (each: LogRow) => each.line !== undefined ? <Fragment key={each.message.id}><Dividers row={each} /><ReviewRow line={each.line} you={you.login} /></Fragment> : <MessageRow key={each.message.id} row={each} you={you} between={conversation?.topic === undefined} now={now}
+  const row = (each: LogRow) => own ? <NoteRow key={each.message.id} row={each} atTop={conversation.pins.some(pin => pin.message.id === each.message.id)} acts={acts} /> : each.line !== undefined ? <Fragment key={each.message.id}><Dividers row={each} /><ReviewRow line={each.line} you={you.login} /></Fragment> : <MessageRow key={each.message.id} row={each} you={you} between={conversation?.topic === undefined} now={now}
     quoted={each.message.replyTo === undefined ? undefined : byID.get(each.message.replyTo) ?? null}
     kept={whyKept(each.message)} quotedKept={whyKept(byID.get(each.message.replyTo ?? ''))}
     read={each.message.id === lastMine?.id && theirRead >= lastMine.number}
@@ -306,40 +330,42 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
     canAct={conversation?.status === 'open'} acts={acts} />;
   const [root, ...replies] = rows;
 
-  return <PeopleInChat.Provider value={named}><div className="chat-talk" onDragEnter={event => { if (room !== undefined && event.dataTransfer.types.includes('Files')) setDropping(true); }}
+  return <PeopleInChat.Provider value={named}><div className={`chat-talk${own ? ' chat-memo' : ''}`} onDragEnter={event => { if (room !== undefined && event.dataTransfer.types.includes('Files')) setDropping(true); }}
     onDragOver={event => { if (dropping) event.preventDefault(); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }}
-    onDrop={event => { if (!dropping) return; event.preventDefault(); setDropping(false); add([...event.dataTransfer.files]); }}>
-    {under === undefined && conversation !== undefined && conversation.pins.length > 0 && <PinBar key={conversation.pins[0].message.id} pins={conversation.pins} whyKept={whyKept} onOpen={message => jumpToMessage(conversation.id, message)} />}
+    onDrop={event => { if (!dropping) return; event.preventDefault(); setDropping(false); drop([...event.dataTransfer.files]); }}>
+    {under === undefined && conversation !== undefined && conversation.pins.length > 0 && <PinBar key={conversation.pins[0].message.id} pins={conversation.pins} own={own} whyKept={whyKept} onOpen={message => jumpToMessage(conversation.id, message)} />}
     <div className="chat-log" ref={log} onScroll={event => { markRead(); setAway(Math.abs(event.currentTarget.scrollTop) > event.currentTarget.clientHeight); }}>
-      <MessageList aria-label={under === undefined ? `Messages ${conversation?.topic === undefined ? 'with' : 'in'} ${name}` : 'Replies in the thread'}>
+      <MessageList aria-label={under === undefined ? own ? 'Your notes' : `Messages ${conversation?.topic === undefined ? 'with' : 'in'} ${name}` : 'Replies in the thread'}>
         {under !== undefined && <>{row(root)}{under.replies !== undefined && <MessageDivider>{plural(under.replies.count, 'reply', 'replies')}</MessageDivider>}</>}
         <div ref={start} className="chat-log__start" role={loading ? 'status' : undefined}>
-          {loading ? under === undefined ? 'Loading earlier messages…' : 'Loading replies…' : rows.length === (under === undefined ? 0 : 1) && (under === undefined || thread !== undefined) ? empty : null}</div>
+          {loading ? under === undefined ? say.earlier : 'Loading replies…' : rows.length === (under === undefined ? 0 : 1) && (under === undefined || thread !== undefined) && locked === 0 ? empty : null}</div>
+        {locked > 0 && <LockedNotes count={locked} />}
         {under === undefined ? rows.map(row) : replies.map((each, index) => row(index === 0 ? { ...each, continued: false } : each))}
         {past !== null && <div ref={finish} />}
       </MessageList>
     </div>
     {under === undefined && (past !== null || away) && <div className="chat-latest"><Button type="button" variant="outline" size="sm" className="dark:bg-popover dark:hover:bg-accent" onClick={toLatest}>
-      <ArrowDown size={16} aria-hidden="true" />Latest messages{unread > 0 && <span className="slate-convo-unread" aria-label={`${unread} unread`}>{badgeCount(unread)}</span>}</Button></div>}
+      <ArrowDown size={16} aria-hidden="true" />{say.latest}{unread > 0 && <span className="slate-convo-unread" aria-label={`${unread} unread`}>{badgeCount(unread)}</span>}</Button></div>}
     <div className="chat-foot">
       {error !== null && <p className="chat-error" role="alert">{error}</p>}
       {troubles.map(({ words, room: full }) => <p key={words} className="chat-error" role="alert">{words}{full === true && <> <button type="button" className="slate-msg-link" onClick={() => setSentOpen(true)}>See what you sent</button></>}</p>)}
+      {own && adding > 0 && <p className="chat-muted chat-small" role="status">Getting {plural(adding, 'file')} ready…</p>}
       {instead ?? <Composer variant="thin" inputRef={input} aria-label={placeholder} placeholder={placeholder}
         value={typed} onChange={event => { type(event.target.value); picker.follow(event.target); }} onBlur={picker.close} {...picker.inputProps} notice={picker.list}
         onKeyDown={event => { if (!picker.keyDown(event) && event.key === 'Escape' && (editing !== null || replyTo !== null)) { event.preventDefault(); setEditing(null); setReplyTo(null); } }}
         onPaste={event => { const pasted = room === undefined ? [] : pastedFiles(event.clipboardData); if (pasted.length > 0) { event.preventDefault(); add(pasted); } }}
         add={room !== undefined && editing === null && <AttachButton title="Add pictures or files (⌘U)" enabled onAttach={() => picks.current?.click()} />}
-        onSubmit={submit} submitEnabled={over <= 0 && (editing !== null ? text !== '' : (text !== '' || files.length > 0) && files.every(file => file.ready !== null))} submitLabel={editing === null ? 'Send' : 'Save'} submitTitle={`${editing === null ? 'Send' : 'Save'} (Enter)`}
+        onSubmit={submit} submitEnabled={over <= 0 && (editing !== null ? text !== '' : (text !== '' || files.length > 0) && files.every(file => file.ready !== null))} submitLabel={editing === null ? say.send : 'Save'} submitTitle={`${editing === null ? say.send : 'Save'} (Enter)`}
         header={<>{(editing !== null || replyTo !== null) && <div className="chat-quote chat-quote--composer">
-          <span className="chat-two"><span>{editing === null ? `Reply to ${replyTo?.from.id === you.id ? 'yourself' : replyTo?.from.login}` : 'Edit message'}</span>
+          <span className="chat-two"><span>{editing === null ? `Reply to ${replyTo?.from.id === you.id ? 'yourself' : replyTo?.from.login}` : say.edit}</span>
             <span className="chat-cut">{wordsOf(replyTo ?? byID.get(editing?.id ?? '') ?? { text: '' })}</span></span>
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Cancel" title="Cancel (Esc)" onClick={() => { setEditing(null); setReplyTo(null); }}><X size={16} aria-hidden="true" /></Button>
-        </div>}{editing === null && files.length > 0 && <Waiting files={files} onLeaveOut={id => { leaveOut(kept, id); setTroubles([]); input.current?.focus(); }} />}</>}
+        </div>}{editing === null && files.length > 0 && <Waiting files={files} label={say.goes} onLeaveOut={id => { leaveOut(kept, id); setTroubles([]); input.current?.focus(); }} />}</>}
         end={over > 0 ? <span className="chat-error chat-small" role="status">Too long by {plural(over, 'character')}</span>
-          : end ?? <span className="chat-muted chat-small">{under !== undefined ? 'Enter to send' : people === undefined ? 'Enter to send · # links a pull request or issue' : 'Enter to send · @ names someone · # links a pull request or issue'}</span>} />}
+          : end ?? <span className="chat-muted chat-small">{say.hint}{under === undefined && <>{people !== undefined && ' · @ names someone'} · # links a pull request or issue</>}</span>} />}
       <input ref={picks} type="file" multiple hidden aria-label="Pictures and files" onChange={event => { add([...event.target.files ?? []]); event.target.value = ''; }} />
     </div>
-    {dropping && <div className="chat-drop"><ImagePlus size={20} aria-hidden="true" /><b>Drop to add to your message</b><span className="chat-muted">Pictures and files, up to 20 MB each</span></div>}
+    {dropping && <div className="chat-drop"><ImagePlus size={20} aria-hidden="true" /><b>{say.drop}</b><span className="chat-muted">Pictures and files, up to 20 MB each</span></div>}
     </div>
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
     {reacting !== null && <ReactionMenu anchor={reacting.anchor} mine={reacting.message.reactions.find(each => each.people.some(someone => someone.id === you.id))?.emoji}
@@ -352,8 +378,8 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
 }
 
 /** What goes with the next words: a picture as it is, and a file by its name. */
-function Waiting({ files, onLeaveOut }: { files: readonly WaitingFile[]; onLeaveOut: (id: string) => void }) {
-  return <div className="agt-drafts" aria-label="Goes with your message">
+function Waiting({ files, label, onLeaveOut }: { files: readonly WaitingFile[]; label: string; onLeaveOut: (id: string) => void }) {
+  return <div className="agt-drafts" aria-label={label}>
     {files.map(({ id, name, size, ready, url }) => <span key={id} className={`agt-draft${url === undefined ? ' chat-waiting' : ''}`} title={name}>
       {url !== undefined ? <img src={url} alt={name} /> : <><span className="chat-file__icon">{ready === null ? <LoaderCircle size={16} className="is-spinning" aria-label="Getting it ready" /> : <FileIcon name={name} />}</span>
         <span className="chat-two"><FileName name={name} /><span className="chat-muted chat-small">{fileSize(size)}</span></span></>}
@@ -363,12 +389,12 @@ function Waiting({ files, onLeaveOut }: { files: readonly WaitingFile[]; onLeave
 }
 
 /** What's pinned here, one at a time: a click goes to it and shows the one pinned before it. */
-function PinBar({ pins, whyKept, onOpen }: { pins: ChatPin[]; whyKept: (message: ChatMessage) => string | null; onOpen: (message: ChatMessage) => void }) {
+function PinBar({ pins, own, whyKept, onOpen }: { pins: ChatPin[]; own: boolean; whyKept: (message: ChatMessage) => string | null; onOpen: (message: ChatMessage) => void }) {
   const [next, setNext] = useState(0);
   const at = next % pins.length;
   const { message } = pins[at];
-  return <button type="button" className="chat-pin" title="Go to this message" onClick={() => { onOpen(message); setNext(at + 1); }}>
-    <Pin size={14} aria-hidden="true" /><span className="chat-muted">Pinned</span><span className="chat-cut">{whyKept(message) ?? wordsOf(message)}</span>
+  return <button type="button" className="chat-pin" title={own ? 'Go to this note' : 'Go to this message'} onClick={() => { onOpen(message); setNext(at + 1); }}>
+    <Pin size={14} aria-hidden="true" />{!own && <span className="chat-muted">Pinned</span>}<span className="chat-cut">{whyKept(message) ?? wordsOf(message)}</span>
     {pins.length > 1 && <span className="chat-pin__at chat-muted chat-small">{at + 1} of {pins.length}</span>}
   </button>;
 }
@@ -417,15 +443,12 @@ type RowProps = {
 };
 
 /** What a row can do, looked up at the click: a row that isn't drawn again would go by how things stood when it was. */
-type RowActs = {
-  act: (action: ChatAction) => Promise<boolean>;
+type RowActs = NoteActs & {
   reply: (message: LogRow['message']) => void;
   /** Opens its thread; left out where there are none. */
   open: ((message: string) => void) | undefined;
   /** Goes to a message it answers or pinned. */
   jump: (id: string, number: number) => void;
-  /** Shows one of its pictures large. */
-  look: (message: ChatMessage, file: ChatFile) => void;
   react: (message: ChatMessage, anchor: HTMLElement) => void;
   menu: (message: ChatMessage, anchor: HTMLElement) => void;
 };
@@ -434,9 +457,6 @@ const Dividers = ({ row }: { row: LogRow }) => <>
   {row.day !== undefined && <MessageDivider>{row.day}</MessageDivider>}
   {row.isNew && <MessageDivider tone="new">New</MessageDivider>}
 </>;
-
-/** After "Not sent.", why its files didn't go, where you can do something about it. */
-const WHY: Record<ChatRefusal, string> = { room: 'You have no room left on this server.', disk: 'The server’s disk is nearly full.', day: 'That’s more than the server takes from you in a day.' };
 
 function MessageRowView({ row, you, between, now, quoted, kept, quotedKept, read, open, picked, newReply, canAct, acts }: RowProps) {
   // What it was shown in spite of: once it's kept for another reason, such as a report, it's hidden again.
@@ -454,13 +474,7 @@ function MessageRowView({ row, you, between, now, quoted, kept, quotedKept, read
     <Dividers row={row} />
     <Message id={message.id} className={mine ? 'is-mine' : undefined} avatar={mine ? undefined : <UserAvatar login={message.from.login} size={32} />} author={mine ? <span className="sr-only">You</span> : message.from.login} time={row.continued ? clock(message.sentAt).replace(/ [AP]M$/, '') : clock(message.sentAt)} dateTime={new Date(message.sentAt).toISOString()}
       continued={row.continued} highlighted={picked} edited={message.editedAt !== undefined && message.deleted !== true} status={outgoing === undefined ? undefined : outgoing.unsent ? 'failed' : 'sending'}
-      failure={outgoing !== undefined && <>{outgoing.why !== undefined && ` ${WHY[outgoing.why]}`}
-        <button type="button" className="slate-msg-link" onClick={() => {
-          const { unsent: _unsent, sentAt: _sentAt, there: _there, why: _why, ...again } = outgoing;
-          void acts.current.act({ kind: 'send', ...again });
-        }}>Try again</button>
-        <button type="button" className="slate-msg-link" onClick={() => void window.bridge.discardChatMessage(outgoing.id)}>Discard</button>
-      </>}
+      failure={outgoing !== undefined && <NotSent outgoing={outgoing} act={acts.current.act} />}
       actionsOpen={open} actions={sent === null || sent.deleted || why !== null ? undefined : <MessageActions>
         {canAct && <><MessageAction icon={<SmilePlus aria-hidden="true" />} label="Add reaction" aria-haspopup="menu" onClick={event => acts.current.react(sent, event.currentTarget)} />
           <MessageAction icon={<Reply aria-hidden="true" />} label="Reply" onClick={() => acts.current.reply(message)} />

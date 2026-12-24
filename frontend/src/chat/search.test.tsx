@@ -31,6 +31,7 @@ it('marks each word of a search, as it’s typed, and starts a long message near
   expect(excerpt(long, 'please', 20)).toBe('Please put full jitter on top of the backoff, not instead');
   expect(excerpt(say(1, 'See [the plan](https://example.com/backoff)'), 'backoff', 60)).toBe('See [the plan](https://example.com/backoff)');
   expect(excerpt(say(1, `${'x'.repeat(80)}backoff`), 'backoff', 20)).toBe('…backoff');
+  expect(excerpt({ ...say(1, ''), files: [{ id: 'log', name: 'backoff.log', size: 9 }, { id: 'zip', name: 'heap.zip', size: 9 }] }, 'backoff', 20)).toBe('2 files');
 });
 
 it('looks through each message for links once, however many come after it', () => {

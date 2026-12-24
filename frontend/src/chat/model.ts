@@ -16,7 +16,8 @@ import { clock, plural, shortDate } from '@shifting/ui/displayText';
 import { topicAbout, withNumbers } from './links';
 import type { ReviewLine } from './reviewLines';
 
-export const CHAT_ROUTE = /^#\/chats(?:\/(requests|reports|[1-9]\d*|topic\/[0-9a-f-]{36}|join\/[A-Za-z0-9_-]{22}))?$/;
+export const CHAT_ROUTE = /^#\/chats(?:\/(memo|requests|reports|[1-9]\d*|topic\/[0-9a-f-]{36}|join\/[A-Za-z0-9_-]{22}))?$/;
+export const MEMO_ROUTE = '#/chats/memo';
 export const REQUESTS_ROUTE = '#/chats/requests';
 export const REPORTS_ROUTE = '#/chats/reports';
 /** A direct chat is named by who it's with, so one with no messages yet has an address too. */
@@ -28,12 +29,14 @@ const GROUP_LINK = /shifting:\/\/group\/([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/i;
 export const joinCode = (text: string): string | null => GROUP_LINK.exec(text)?.[1] ?? null;
 export const joinRoute = (code: string): string => `#/chats/join/${code}`;
 
-/** The conversations between two people; the others are a group's topics. */
-const direct = (state: ChatState): ChatConversation[] => Object.values(state.conversations).filter(conversation => conversation.topic === undefined);
+/** What you keep for yourself: a conversation with nobody else in it. */
+export const memoOf = (state: ChatState): ChatConversation | undefined => Object.values(state.conversations).find(conversation => conversation.memo);
+/** The conversations between two people; the others are a group's topics, and your memo. */
+const direct = (state: ChatState): ChatConversation[] => Object.values(state.conversations).filter(conversation => conversation.topic === undefined && conversation.memo === undefined);
 /** The other person of a direct conversation; you come first. */
 export const other = (conversation: ChatConversation): RemoteGitHubUser => (conversation.members[1] ?? conversation.members[0]).github;
 export const conversationWith = (state: ChatState, githubID: number): ChatConversation | undefined => direct(state).find(conversation => other(conversation).id === githubID);
-export const routeOf = (conversation: ChatConversation): string => conversation.topic === undefined ? chatRoute(other(conversation)) : `#/chats/topic/${conversation.id}`;
+export const routeOf = (conversation: ChatConversation): string => conversation.memo ? MEMO_ROUTE : conversation.topic === undefined ? chatRoute(other(conversation)) : `#/chats/topic/${conversation.id}`;
 
 /** A group's topics: General, then the one written in last; one nobody wrote in yet is new, so it comes before them. */
 export const topicsOf = (state: ChatState, group: Pick<ChatGroup, 'id' | 'general'>): ChatConversation[] => Object.values(state.conversations)
@@ -157,6 +160,12 @@ export function preview(people: ChatPeople | null, conversation: ChatConversatio
   if (last.event !== undefined) return eventText(last, you, conversation.topic === undefined);
   const words = keptWords(people, conversation, last) ?? shortly(last);
   return last.from.id === you?.id ? `You: ${words}` : conversation.topic === undefined ? words : `${last.from.login}: ${words}`;
+}
+
+/** Your memo's newest note that's open here, or the one going there now, on one line. */
+export function memoPreview(memo: ChatConversation, going?: ChatOutgoing): { words: string; at?: number } {
+  const last = going ?? memo.messages.findLast(note => !note.deleted && note.sealed === undefined);
+  return last !== undefined ? { words: shortly(last), at: last.sentAt } : { words: memo.messages.some(note => note.sealed !== undefined) ? 'Your notes are still locked here' : 'Notes, pictures and files, only for you' };
 }
 
 /**

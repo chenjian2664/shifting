@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Search, X } from 'lucide-react';
-import { MOST_SEARCH, type ChatHit } from '@shifting/remote/contracts';
+import { MOST_SEARCH, type ChatConversation, type ChatHit } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import { isFindShortcut } from '../FindBar';
 import { useChat, useChatAct } from './chatStore';
@@ -39,7 +39,7 @@ export function Marked({ text, query }: { text: string; query: string }): ReactN
 export function excerpt(message: ChatHit['message'], query: string, lead: number): string {
   const words = wordsOf(message);
   // A word found in a link's address alone shows only in what was written.
-  const text = words.search(patternOf(query)) < 0 ? message.text.replace(/\s+/g, ' ') : words;
+  const text = message.text !== '' && words.search(patternOf(query)) < 0 ? message.text.replace(/\s+/g, ' ') : words;
   const at = Math.max(0, text.search(patternOf(query)));
   const start = text.indexOf(' ', at - lead) + 1;
   return at <= lead ? text : `…${text.slice(start === 0 || start > at ? at : start)}`;
@@ -59,6 +59,22 @@ export function markIn(message: Element, query: string): () => void {
   }
   CSS.highlights.set('chat-found', new Highlight(...found));
   return () => { CSS.highlights.delete('chat-found'); };
+}
+
+/** The notes of a memo with every word typed in them or in their files' names, the newest first: found here, since the server can't read them. */
+export function findNotes(memo: ChatConversation, typed: string): ChatHit[] {
+  const words = wordsIn(typed);
+  return words.length === 0 ? [] : memo.messages.filter(({ deleted, sealed, text, files = [] }) => {
+    const said = [text, ...files.map(file => file.name)].join('\n').toLowerCase();
+    return !deleted && sealed === undefined && words.every(word => said.includes(word));
+  }).reverse().map(message => ({ conversation: memo.id, message }));
+}
+
+/** The file a note was found by, where the line about it doesn't name it. */
+export function fileFound({ message }: ChatHit, query: string): string | undefined {
+  const words = wordsIn(query);
+  const name = message.files?.map(file => file.name).find(each => words.some(word => each.toLowerCase().includes(word)));
+  return name === undefined || wordsOf(message).includes(name) ? undefined : name;
 }
 
 const RESTS_MS = 200;

@@ -77,12 +77,13 @@ export default function DirectChat({ githubID }: { githubID: number }) {
     : side === 'pins' ? <PinsPanel conversation={conversation} onClose={() => setSide(null)} /> : conversation !== undefined && <InThisChat conversation={conversation} />}</>;
 }
 
-/** Opens what's beside a chat, or closes it again. */
-export function BesideButtons({ side, onSide, disabled = false }: { side: unknown; onSide: (side: 'search' | 'pins' | null) => void; disabled?: boolean }) {
+/** Opens what's beside a chat, or your `own` memo, or closes it again. */
+export function BesideButtons({ side, onSide, own = false, disabled = false }: { side: unknown; onSide: (side: 'search' | 'pins' | null) => void; own?: boolean; disabled?: boolean }) {
+  const [find, pins] = own ? ['Search in your memo', 'Kept at the top'] : ['Search in this chat', 'Pinned messages'];
   return <>
-    <Button type="button" variant="ghost" size="icon-sm" aria-label="Search in this chat" title="Search in this chat (⌘F)" aria-pressed={side === 'search'} disabled={disabled}
+    <Button type="button" variant="ghost" size="icon-sm" aria-label={find} title={`${find} (⌘F)`} aria-pressed={side === 'search'} disabled={disabled}
       onClick={() => onSide(side === 'search' ? null : 'search')}><Search size={16} aria-hidden="true" /></Button>
-    <Button type="button" variant="ghost" size="icon-sm" aria-label="Pinned messages" title="Pinned messages" aria-pressed={side === 'pins'} disabled={disabled}
+    <Button type="button" variant="ghost" size="icon-sm" aria-label={pins} title={pins} aria-pressed={side === 'pins'} disabled={disabled}
       onClick={() => onSide(side === 'pins' ? null : 'pins')}><Pin size={16} aria-hidden="true" /></Button>
   </>;
 }
