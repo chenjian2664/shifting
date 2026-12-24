@@ -1149,6 +1149,15 @@ When the branch conflicts with its base, **Fix conflicts** asks the developer
 agent to rebase it and resolve them. Without a developer task, pick the
 provider, model and effort that start one on your own pull request.
 
+Once a pull request is merged or closed, **Start the next task** stands where
+**Merge** was, if you opened it or had a task or a review on it. It opens the
+repository's new-task box with chips in it: the pull request, the open findings
+of its newest review that has some, and its open threads. Click the findings or
+the threads to read them; **×** leaves a chip out. Write what the task should do
+and press **Send**. Nothing starts before that. The header's **⋯** menu offers
+the same on every merged or closed pull request of a repository that you have a
+workspace for.
+
 **Comment now** and **Reply** publish at once; **Add to review** keeps comments
 pending until you submit.
 
@@ -1166,6 +1175,15 @@ to it, and a check shows its log and opens in the browser.
 
 The button under the title says where the pull request stands. Click it to make
 it a **Draft**, **Open** or **Closed**; a merged one can't change.
+
+When one of your tasks worked on a pull request, or your reviewer read it, a
+line under the title says where it came from: the page, ticket or issue it
+started from, the agent, how it stands, and the task that came next. Click a
+name to open it. **History** opens the line in place: what you asked, what the
+agent read and what it could not, its last answer, each review with **Show its
+comments**, the checks that were repaired, and how it ended with the lines,
+turns and reviews it took. **9 more events** shows the rest, such as the
+commands you allowed. Only you see this; none of it is on GitHub or GitLab.
 
 To update **Reviewers** or **Assignees**, search and select each person (or
 reviewer team), then choose **Save changes** to apply the selection together.
@@ -1361,24 +1379,27 @@ Watch the repository and pick a ready Review model first.
    The same picker in **Changes** applies selections only after **Save**;
    **Cancel** discards changes to the selection. **Review again** later covers
    the whole pull request.
-2. Read the findings; the brief explains the change itself. Each finding
-   appears as soon as the agent confirms it and stays Provisional until the
-   review finishes. The counts in the review's head filter by severity, and the
-   icons beside them open **Activity**, with the review's coverage and
-   warnings, and **Evidence**.
-   A finding's comment is the short ask that would be posted under your name,
-   worded after review comments you typed yourself on that repository when
-   Shifting has some stored. The reasoning is in **Walkthrough**, which follows
-   one example input through the code, step by step, to the result that goes
-   wrong, then shows the fix; it is never posted.
+2. Read the findings; the brief explains the change itself. The reviewer knows
+   what the work was asked to do: the words you started its task with, and the
+   issue, ticket, work item, page or Slack messages it came from, as they were
+   then. So it can say when a part is missing. It never sees the agent's
+   answers, your later messages to that task, or a task you started from the
+   pull request. Each finding appears as soon as the agent confirms it and stays
+   Provisional until the review finishes. The counts in the review's head filter
+   by severity, and the icons beside them open **Activity**, with the review's
+   coverage and warnings, and **Evidence**. A finding's comment is the short ask
+   that would be posted under your name, worded after review comments you typed
+   yourself on that repository when Shifting has some stored. The reasoning is
+   in **Walkthrough**, which follows one example input through the code, step by
+   step, to the result that goes wrong, then shows the fix; it is never posted.
    **Ask** on a finding opens a private discussion about it; the chat icon in
-   the review's head asks about the review as a whole.
-   Above the findings, and behind **Merge** in the pull request's header, the
-   review says whether to merge: **Not yet** (an open Critical,
-   High or Medium finding, a comment of yours not addressed, failing checks,
-   conflicts, or tests that pass with the change undone), **Needs your look**,
-   or **Ready**. The arrow lists its reasons and the reviewer's own sentence.
-   It never approves or merges; that stays your click.
+   the review's head asks about the review as a whole. Above the findings, and
+   behind **Merge** in the pull request's header, the review says whether to
+   merge: **Not yet** (an open Critical, High or Medium finding, a comment of
+   yours not addressed, failing checks, conflicts, or tests that pass with the
+   change undone), **Needs your look**, or **Ready**. The arrow lists its
+   reasons and the reviewer's own sentence. It never approves or merges; that
+   stays your click.
 3. A completed pull request review adds its eligible inline findings to the
    pending review; **Add to review** adds one it left out. Points the review
    found but judged not worth posting wait in the same fold, under
@@ -1519,6 +1540,16 @@ Site permissions** lists every site with its own answers or zoom. **Clear
 browsing data**, in History or Settings, clears history from a time you pick,
 and site data and cached files for all time; saved passwords and passkeys stay.
 
+**Settings → Browser → Websites** says which repositories may use a website's
+pages. **Add a website** covers everything under it: add `demo.example`, and
+`docs.demo.example` on its own to treat it differently. A page of a website you
+limited attaches only to tasks in the repositories you ticked. The page menu
+says when it can't, and a new task goes to the last repository you used that may
+have the page. Agents in other repositories get none of its text. A website that
+is not listed may be used by every repository. **All repositories** on a listed
+website also says that its pages are public, so choose that only for pages
+anyone may read.
+
 After you sign in on a site, a bar offers to save the password: **Save**,
 **Never for this site** or **Not now**; a changed password offers **Update**.
 Next time, the key in the address bar, or **⌥⌘\\**, lists the site's saved
@@ -1582,19 +1613,21 @@ only its address; a very long page sends its first part. Answers come from the
 Assistant, in the same conversations as **⌘J**, and say what they read. While
 one is written, a small log under it shows each call the Assistant makes, with
 what it asked for, and the words as they come. Write the next question
-meanwhile: it is answered after this one. Each
-page keeps its own conversation: Ask stays open as you
-move to another page and shows that page's conversation instead. Under an
-answer, **Open owner/repo#123** opens a pull request it names, **Start a task
-with this** drafts a task with your question, the answer and the page's address
-beside it as chips, and **Copy** copies it. Because a page's words could
-ask for things, the Assistant only reads and answers in a conversation about
-pages; acting is your click. With words in the box, **Start a task** under it
-starts one from your question and the page's address instead of asking. The
-model beside it is the
-**Browser** model in **Settings → Models**, which follows Development until you
-choose another. In a narrow window Ask takes the page area, with **Back to
-page**.
+meanwhile: it is answered after this one. Each page keeps its own conversation:
+Ask stays open as you move to another page and shows that page's conversation
+instead. Under an answer, **Open owner/repo#123** opens a pull request it names,
+**Start a task with this** drafts a task with your question, and the answer and
+the pages you asked about beside it as chips, and **Copy** copies it. Because a
+page's words could ask for things, the Assistant only reads and answers in a
+conversation about pages; acting is your click. With words in the box, **Start a
+task** under it starts one from them instead of asking, with the page, the pages
+you added, the text you selected and the ticket beside them as chips. Both
+buttons add to what already stands in the new task's box. A page goes with its
+text and links, as **Attach page text to a task** sends it. Only its address
+goes when you left its text out, when it has closed or moved to another address,
+or when Ask can't read it. The model beside it is the **Browser** model in
+**Settings → Models**, which follows Development until you choose another. In a
+narrow window Ask takes the page area, with **Back to page**.
 
 On a Jira ticket, **Jira DEMO-7** shows which connected account Ask can use.
 Remove that chip to use just the page. The chip appears for a ticket link
@@ -1843,6 +1876,16 @@ Any other file, up to 20 MB, is copied into the task's folder, where the agent
 reads the parts it needs. Git ignores the copy, so it's never committed. In a
 new task, **+** also adds a pull request, issue, ticket or work item.
 
+A task that goes on from a pull request starts in the workspace that watches it,
+so the box keeps its repository while the pull request's chip is in it. The task
+gets a new branch from the default branch. What a closed pull request changed is
+only on that pull request's own branch. On GitLab the chip of the open threads
+holds only their places in the code, because a thread there can be for members
+only. In a public repository the new task counts as holding something private
+when a task or a review of that pull request was given something private: its
+agent then can't use the host's command line or push, and Shifting publishes for
+it.
+
 Choose **Backport** in the composer, or type **@backport** followed by a
 space. The picker lists 20 items at a time; scroll down for more. It lists
 recently merged PRs of this repository's upstream in its repo line, or of this
@@ -1888,6 +1931,13 @@ sent move to the task when it opens. **Stop** ends the start and gives your word
 back; nothing of the task stays. If the agent already has your message, the task
 opens with that turn stopped. If the start fails, the page says why;
 **Try again** sends the same message, and **Edit message** takes you back to it.
+
+The line **Context** under your message names what the agent got with it: what
+the work started from, what that links to, and earlier tasks on the same thing.
+Point at a name for a preview, and click it to open it. An amber **DEMO-9 not
+read** means the agent did not get that one; point at it for the reason. The
+arrow at the end opens the whole list, with **Sign in to Jira** where a sign-in
+has ended. When there is nothing to name, there is no such line.
 
 While a task works, **Steer** adds guidance to the turn, **Run next** lines up
 your words for the one after, and **Stop** interrupts. Check **Changes** and the
@@ -1973,15 +2023,17 @@ as Home. Inside a task's own workspace, the task opens in **Tasks**. **Settings
 instead; the setup guide offers the same choice. A link or a comment always
 opens a card.
 
-A row's **…** menu, also on right-click, pins, renames, marks complete,
-archives or deletes the task, and right-clicking a task's button opens that
-task's menu; deleting asks first and names what goes. A pull
-request row's menu opens the pull request on GitHub, copies its link, or opens
-its task. A finished review, backport or CI fix has **Remove from list**, which
-hides its row until it runs again. The **Working** heading's menu archives every finished task at once.
-To keep an older task in the work list, pin it from its menu, its title menu or
-**Recent**: a pinned task keeps its row, with the tasks split from it, under
-**Pinned**, and so does a pinned review.
+A row's **…** menu, also on right-click, pins, renames, marks complete, archives
+or deletes the task, and right-clicking a task's button opens that task's menu;
+deleting asks first and names what goes for good and what stays. When the task
+has a pull request, what you asked in it and its last answer stay in that pull
+request's history, and you can't remove them later. A pull request row's menu
+opens the pull request on GitHub, copies its link, or opens its task. A finished
+review, backport or CI fix has **Remove from list**, which hides its row until
+it runs again. The **Working** heading's menu archives every finished task at
+once. To keep an older task in the work list, pin it from its menu, its title
+menu or **Recent**: a pinned task keeps its row, with the tasks split from it,
+under **Pinned**, and so does a pinned review.
 
 <a id="delivery-and-ci"></a>
 
@@ -2744,13 +2796,15 @@ replaced by a different approach.
    and it can't act on your work. To send something, it shows the message and
    who it goes to as a card; nothing posts until you click **Send**, which
    posts it as you through the same workspace's Slack page.
-8. When a question needs the code to answer, type `@` at the start of the
-   card's reply box and pick **Assistant**, then say what you want found out.
-   The Assistant starts one task for it and the card shows the task's steps;
-   the card leaves **Decide** while it runs, and a chip beside the tabs shows
-   how far it is. It comes back when the agent asks you something or answers.
-   **Use as reply** drafts your reply from the answer, and **Draft Jira ticket**
-   drafts a ticket you can change before **Create in Jira** makes it as you.
+8. When a question needs the code to answer, type `@` at the start of the card's
+   reply box and pick **Assistant**, then say what you want found out. The
+   Assistant starts one task for it, which gets the whole thread with the names
+   of its files and the previews of its links, but not what is in the files. The
+   card shows the task's steps; the card leaves **Decide** while it runs, and a
+   chip beside the tabs shows how far it is. It comes back when the agent asks
+   you something or answers. **Use as reply** drafts your reply from the answer,
+   and **Draft Jira ticket** drafts a ticket you can change before **Create in
+   Jira** makes it as you.
 
 Shifting never holds your Slack token: every call it makes runs inside Slack's
 own page. A post is made once; if Slack's answer is lost, the card
