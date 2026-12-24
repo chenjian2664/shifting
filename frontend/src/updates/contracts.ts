@@ -25,29 +25,32 @@ export type AppUpdateState = { status: 'idle' } | {
 };
 
 export const RELEASES_URL = 'https://github.com/shifting-labs/shifting/releases';
+/** The newest of them, test versions too. */
+export const RELEASES_LIST = 'https://api.github.com/repos/shifting-labs/shifting/releases?per_page=20';
 
-export function releaseVersion(value: unknown): number[] | null {
-  if (typeof value !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value)) return null;
-  const parts = value.split('.').map(Number);
-  return parts.every(Number.isSafeInteger) ? parts : null;
+/** A version's numbers. A test version such as 0.7.0-rc.4 has a fourth, and its release comes after all of them. */
+export function versionNumbers(value: unknown): number[] | null {
+  const parts = typeof value === 'string' ? /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.(0|[1-9]\d*))?$/.exec(value)?.slice(1) : undefined;
+  if (!parts?.every(part => part === undefined || Number.isSafeInteger(Number(part)))) return null;
+  return parts.map(part => part === undefined ? Infinity : Number(part));
 }
 
-/** The version this app has, to compare releases with: a test version such as 0.7.0-rc.4 comes just before its release. */
-export function installedVersion(value: string): number[] | null {
-  const release = releaseVersion(value.replace(/-rc\.\d+$/, ''));
-  return release === null || !value.includes('-') ? release : [release[0], release[1], release[2] - 0.5];
+export function isLater(version: unknown, than: unknown): boolean {
+  const next = versionNumbers(version);
+  const current = versionNumbers(than);
+  const difference = next?.findIndex((part, index) => part !== current?.[index]) ?? -1;
+  return next !== null && current !== null && difference >= 0 && next[difference] > current[difference];
 }
 
-/** Stable releases only; neither old installers nor another architecture can become an update. */
+export const isTestVersion = (version: string): boolean => version.includes('-');
+
+/** Test versions only for an app that is one; neither old installers nor another architecture can become an update. */
 export function newerRelease(value: unknown, current: string, arch: string): string | null {
   if (!value || typeof value !== 'object') throw new Error('Invalid update manifest');
   const entry = value as Record<string, unknown>;
-  const next = releaseVersion(entry.version);
-  const installed = installedVersion(current);
-  if (!next || !installed || entry.name !== entry.version
+  if (!versionNumbers(entry.version) || !versionNumbers(current) || isTestVersion(entry.version as string) && !isTestVersion(current) || entry.name !== entry.version
     || entry.url !== `${RELEASES_URL}/download/v${entry.version}/Shifting-darwin-${arch}-${entry.version}.zip`
     || typeof entry.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(entry.sha256)
     || !Number.isSafeInteger(entry.size) || Number(entry.size) <= 0) throw new Error('Invalid update manifest');
-  const difference = next.findIndex((part, index) => part !== installed[index]);
-  return difference >= 0 && next[difference] > installed[difference] ? entry.version as string : null;
+  return isLater(entry.version, current) ? entry.version as string : null;
 }

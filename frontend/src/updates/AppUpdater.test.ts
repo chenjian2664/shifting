@@ -18,10 +18,10 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppUpdater } from './AppUpdater';
-import { newerRelease, RELEASES_URL } from './contracts';
+import { newerRelease, RELEASES_LIST, RELEASES_URL } from './contracts';
 
 const mocks = vi.hoisted(() => ({
-  app: { isPackaged: true, getVersion: () => '0.5.5' },
+  app: { isPackaged: true, getVersion: (): string => '0.5.5' },
   native: { on: vi.fn(), setFeedURL: vi.fn(), checkForUpdates: vi.fn(), quitAndInstall: vi.fn() },
   confirm: vi.fn(),
   // A Mac whose parts this release didn't change, unless a test says otherwise.
@@ -44,6 +44,7 @@ beforeEach(() => {
   vi.stubGlobal('__SHIFTING_SIGNED_RELEASE__', true);
   vi.stubGlobal('process', { ...process, platform: 'darwin', arch: 'arm64', mas: false });
   mocks.app.isPackaged = true;
+  mocks.app.getVersion = () => '0.5.5';
   mocks.confirm.mockResolvedValue({ response: 1 });
   mocks.changedParts.mockReturnValue([]);
   mocks.stageParts.mockResolvedValue(undefined);
@@ -84,6 +85,31 @@ it('checks metadata on startup and hourly without downloading, and hides equal o
   expect(['0.6.9', '0.7.0', '0.7.1', '0.8.0'].map(version => newerRelease(manifest(version), '0.7.0-rc.4', 'arm64'))).toEqual([null, '0.7.0', '0.7.1', '0.8.0']);
   expect(newerRelease(manifest('0.7.0'), '0.7.1-rc.1', 'arm64')).toBeNull();
   expect(() => newerRelease(manifest('0.7.0'), 'test', 'arm64')).toThrow();
+});
+it('brings a test version to the next one, the newest that has a Mac app, and nobody else', async () => {
+  const listed = (version: string, ...files: string[]) => ({ tag_name: `v${version}`, assets: files.map(name => ({ name })) });
+  const releases = [listed('0.7.0-rc.11', 'shifting_0.7.0-rc.11_amd64.deb'), listed('0.7.0-rc.9', 'update-darwin-arm64.json'), listed('0.6.8', 'update-darwin-arm64.json'),
+    listed('0.7.0-rc.10', 'update-darwin-arm64.json'), listed('website', 'update-darwin-arm64.json')];
+  mocks.app.getVersion = () => '0.7.0-rc.4';
+  fetcher.mockImplementation(async url => new Response(url === RELEASES_LIST ? JSON.stringify(releases) : url.endsWith('.zip') ? download()
+    : JSON.stringify(manifest(/\/v(.+)\/update/.exec(url)?.[1]))));
+  await start();
+  expect(updater.read()).toMatchObject({ status: 'available', version: '0.7.0-rc.10' });
+  await updater.install();
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([RELEASES_LIST, ...Array(2).fill(`${RELEASES_URL}/download/v0.7.0-rc.10/update-darwin-arm64.json`),
+    manifest('0.7.0-rc.10').url]);
+  expect(newerRelease(manifest('0.7.0-rc.4'), '0.7.0-rc.4', 'arm64')).toBeNull();
+  expect(newerRelease(manifest('0.7.0-rc.3'), '0.7.0-rc.4', 'arm64')).toBeNull();
+  expect(() => newerRelease(manifest('0.7.0-rc.10'), '0.6.8', 'arm64')).toThrow();
+});
+it('stays quiet in a test version that is the newest, or while GitHub gives no list', async () => {
+  mocks.app.getVersion = () => '0.7.0-rc.4';
+  fetcher.mockImplementation(async url => new Response(JSON.stringify(url === RELEASES_LIST ? [] : manifest('0.7.0-rc.4'))));
+  await start();
+  expect(updater.read()).toEqual({ status: 'idle' });
+  fetcher.mockResolvedValueOnce(new Response(null, { status: 403 })); await updater.check();
+  expect(updater.read()).toEqual({ status: 'idle' });
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([RELEASES_LIST, `${RELEASES_URL}/download/v0.7.0-rc.4/update-darwin-arm64.json`, RELEASES_LIST]);
 });
 it.each(['0.6.0-beta.1', '01.6.0', '0.6', '9007199254740992.0.0'])('rejects a non-stable or invalid version %s', version => {
   expect(() => newerRelease(manifest(version), '0.5.5', 'arm64')).toThrow();

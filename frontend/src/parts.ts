@@ -20,7 +20,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { errorMessage } from './errorMessage';
 import type { PartInfo, PartName, PartProgress } from './types';
-import { installedVersion, RELEASES_URL, releaseVersion } from './updates/contracts';
+import { isLater, RELEASES_URL } from './updates/contracts';
 
 declare const __SHIFTING_SIGNED_RELEASE__: boolean;
 
@@ -279,13 +279,6 @@ export async function stageParts(version: string, manifest: unknown, signal: Abo
   await writeFile(path.join(next, 'parts.json'), JSON.stringify({ version, parts: staged }));
 }
 
-function later(version: unknown, than: string): boolean {
-  const next = releaseVersion(version);
-  const current = installedVersion(than);
-  const difference = next?.findIndex((part, index) => part !== current?.[index]) ?? -1;
-  return next !== null && current !== null && difference >= 0 && next[difference] > current[difference];
-}
-
 /**
  * At start, before anything runs a part: once this app is the release an update staged parts for, they're put in place.
  * Parts staged for an earlier release are dropped; a later release's wait for its update to install.
@@ -300,7 +293,7 @@ export function settleParts(): void {
   try { staged = JSON.parse(readFileSync(path.join(next, 'parts.json'), 'utf8')) as typeof staged; }
   catch { /* an update stopped while staging */ }
   const version = app.getVersion();
-  if (later(staged.version, version)) return;
+  if (isLater(staged.version, version)) return;
   if (staged.version === version) {
     const kept = records();
     for (const name of PART_NAMES) {

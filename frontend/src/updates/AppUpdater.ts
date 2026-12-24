@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, autoUpdater, dialog, type BrowserWindow } from 'electron';
 import { changedParts, DamagedDownload, downloadChecked, stageParts } from '../parts';
-import { installedVersion, newerRelease, RELEASES_URL, type AppUpdateState } from './contracts';
+import { isLater, isTestVersion, newerRelease, RELEASES_LIST, RELEASES_URL, versionNumbers, type AppUpdateState } from './contracts';
 
 declare const __SHIFTING_SIGNED_RELEASE__: boolean;
 const CHECK_INTERVAL = 60 * 60_000;
@@ -48,7 +48,7 @@ export class AppUpdater {
   start(): void {
     if (this.enabled || !app.isPackaged || process.platform !== 'darwin' || process.mas
       || typeof __SHIFTING_SIGNED_RELEASE__ === 'undefined' || !__SHIFTING_SIGNED_RELEASE__
-      || !['arm64', 'x64'].includes(process.arch) || !installedVersion(app.getVersion())) return;
+      || !['arm64', 'x64'].includes(process.arch) || !versionNumbers(app.getVersion())) return;
     this.enabled = true;
     autoUpdater.on('error', this.failed);
     autoUpdater.on('update-not-available', this.unavailable);
@@ -75,7 +75,8 @@ export class AppUpdater {
     if (!this.enabled || this.stopped || this.checking || !['idle', 'available'].includes(this.state.status)) return;
     this.checking = true;
     try {
-      const response = await fetch(`${RELEASES_URL}/latest/download/update-darwin-${process.arch}.json`, {
+      const newest = isTestVersion(app.getVersion()) ? await this.newestOfAll() : 'latest/download';
+      const response = await fetch(`${RELEASES_URL}/${newest}/update-darwin-${process.arch}.json`, {
         signal: AbortSignal.timeout(20_000), cache: 'no-store',
       });
       if (response.status === 404) return;
@@ -89,6 +90,16 @@ export class AppUpdater {
     }
     catch (error) { console.warn('Unable to check for a Shifting update', error); }
     finally { this.checking = false; }
+  }
+
+  /** Where the newest version is, for an app that's a test version: GitHub's latest leaves those out. */
+  private async newestOfAll(): Promise<string> {
+    const response = await fetch(RELEASES_LIST, { signal: AbortSignal.timeout(20_000), cache: 'no-store' });
+    if (!response.ok) throw new Error(`The list of versions returned ${response.status}`);
+    const releases = await response.json() as Array<{ tag_name: string; assets: Array<{ name: string }> }>;
+    // One without a manifest has no Mac app, or not yet.
+    const versions = releases.filter(({ assets }) => assets.some(({ name }) => name === `update-darwin-${process.arch}.json`)).map(({ tag_name }) => tag_name.slice(1));
+    return `download/v${versions.reduce((newest, version) => isLater(version, newest) ? version : newest, app.getVersion())}`;
   }
 
   async install(): Promise<void> {

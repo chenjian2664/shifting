@@ -187,7 +187,13 @@ describe('what work on this Mac needs beyond the app', () => {
 
   it('drops an update’s parts once a release at or past theirs starts, and what a stopped download left', async () => {
     const parts = await import('./parts');
+    // Those of the next test version stay until it's installed.
     fs.mkdirSync(path.join(state.userData, 'Parts', 'next', 'Engine.bundle'), { recursive: true });
+    fs.writeFileSync(path.join(state.userData, 'Parts', 'next', 'parts.json'), JSON.stringify({ version: '0.7.0-rc.10', parts: {} }));
+    state.version = '0.7.0-rc.9';
+    parts.settleParts();
+    expect(fs.readdirSync(path.join(state.userData, 'Parts'))).toEqual(['next']);
+    state.version = '0.5.5';
     fs.writeFileSync(path.join(state.userData, 'Parts', 'next', 'parts.json'), JSON.stringify({ version: '0.5.4', parts: {} }));
     fs.mkdirSync(path.join(state.userData, 'Parts', '.download-x1'));
     parts.settleParts();
