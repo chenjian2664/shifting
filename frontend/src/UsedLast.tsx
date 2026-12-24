@@ -71,7 +71,7 @@ export default function UsedLast({ things, onOpen, onNone, onShown }: {
       const list = calls.current.things();
       if (list === null) return;
       const next = list.findIndex(thing => !thing.here);
-      if (list.length < 2 || next < 0) {
+      if (next < 0) {
         calls.current.onNone();
         return;
       }

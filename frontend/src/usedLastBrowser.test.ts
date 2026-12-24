@@ -18,5 +18,5 @@ it('goes through what was used last with ⌃Tab', async () => {
   const results = await runBrowserFixture<ScenarioResult[]>({
     prefix: 'shifting-used-last-', entry: 'src/fixtures/usedLastBrowser.tsx', global: 'UsedLast', styles: true, width: 1280, height: 800, timeoutMs: 40_000,
   });
-  expect(results).toEqual(['nothing to go to', 'quick press', 'web page', 'the list', 'staying and a lost key', 'closed pages, the pointer and cards', 'tasks'].map(name => ({ name })));
+  expect(results).toEqual(['nothing to go to', 'quick press', 'web page', 'switch button', 'the list', 'staying and a lost key', 'closed pages, the pointer and cards', 'tasks'].map(name => ({ name })));
 }, 90_000);

@@ -1016,6 +1016,7 @@ function AppContent() {
     web: browserTab?.id ?? null,
     tabs: browser.tabs,
   });
+  const usedLast = usedThings().find(thing => !thing.here) ?? null;
   const openUsed = (thing: UsedThing) => {
     if (thing.kind === 'page') {
       browserAction(window.bridge.selectInAppBrowserTab(thing.tab.id));
@@ -1136,7 +1137,7 @@ function AppContent() {
     } as CSSProperties}>
       {!inSettings && <BrowserRail state={railBrowser} groups={browserGroups} onOpenGroup={openGroup}
         onGroupBeside={groupId => { setBeside(true); saveBeside(true); openGroup(groupId); }} onGroupError={setBrowserError}
-        peek={railPeek} onPeek={setRailPeek} error={browserError}
+        peek={railPeek} onPeek={setRailPeek} error={browserError} last={usedLast} onOpenLast={openUsed}
         places={<RailPlaces current={currentPlace} onNavigate={openPlace} githubConnected={githubConnected} jiraConnected={jiraConnected}
           googleConnected={googleConnected} />}
         tools={<RailTools current={currentPlace} onNavigate={openPlace} githubConnected={githubConnected} />}

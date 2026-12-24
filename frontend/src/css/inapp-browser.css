@@ -464,6 +464,12 @@
 .browser-rail__action:hover, .browser-rail__row:hover { background: var(--sidebar-accent); }
 /* The place or page in front is a solid grey tile, darker than hover, so it stands out on the column's grey and on white alike. */
 .browser-rail__action.is-active, .browser-rail__row.is-active, .browser-rail .app-sidebar__item.is-active { background: var(--selection-fill); color: var(--foreground); }
+/* What was used last, in one spot under the places; it stands out from the pages, which are listed below it. */
+.browser-rail__last { flex: none; padding: var(--space-1-5) 0; border-top: var(--divider-width) solid var(--border); }
+.browser-rail__last .browser-rail__page { position: relative; width: 100%; border: 1px solid var(--border); background: var(--background); box-shadow: var(--shadow-sm); }
+.browser-rail__last .browser-rail__page:hover { background: var(--sidebar-accent); }
+.browser-rail__swap { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--foreground); color: var(--background); }
+.browser-rail.is-expanded .browser-rail__swap { position: static; flex: none; margin-left: auto; }
 .browser-rail__pages { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; min-height: 0; padding-top: var(--space-1-5); border-top: var(--divider-width) solid var(--border); }
 /* The app's places and tools use the sidebar's rows; folded, each is an icon with its name on hover. */
 .browser-rail .app-sidebar__nav { flex: none; gap: var(--space-0-5); padding: 0; }

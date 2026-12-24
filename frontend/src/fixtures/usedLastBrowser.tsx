@@ -23,6 +23,7 @@ const key = (type: 'keydown' | 'keyup', name: string, init: KeyboardEventInit = 
 const tab = (init: KeyboardEventInit = {}) => key('keydown', 'Tab', { ctrlKey: true, ...init });
 const letGo = () => key('keyup', 'Control');
 const list = () => document.querySelector<HTMLElement>('dialog[aria-label="Used last"]');
+const switcher = () => document.querySelector<HTMLElement>('.browser-rail__last button');
 const rows = () => [...list()?.querySelectorAll('.rc-item') ?? []].map(row =>
   `${row.classList.contains('is-active') ? '> ' : ''}${row.querySelector('.rc-item__title')?.textContent} | ${row.querySelector('.rc-item__meta')?.textContent} | ${row.querySelector('.rc-item__end')?.textContent}`);
 
@@ -45,7 +46,9 @@ export async function run(): Promise<{ name: string }[]> {
   const here = `${titles[7]} | ${repo}·#7·Open | Here`;
   try {
     await until(() => document.querySelector('section[aria-label="Pinned"]') !== null, 'The app opens on Recent');
+    assert(switcher() === null, 'With nothing used, the column has no switch button');
     openPin(7); await shows('recent · page 7', 'A pull request opens');
+    assert(switcher() === null, 'and none while the only thing used is on screen');
     tab();
     await until(() => document.querySelector('.rc-palette input') !== null, 'With one thing used, ⌃Tab opens the search');
     letGo(); await settle();
@@ -69,6 +72,28 @@ export async function run(): Promise<{ name: string }[]> {
     tab(); letGo(); await shows('recent · page 7 · docs', 'and back to the web page');
     webPages.pressUsedLast(1); letGo(); await shows('recent · page 7', 'and to the work');
     passed.push({ name: 'web page' });
+
+    const switches = async (name: string, expected: string, why: string) => {
+      assert(switcher()?.ariaLabel === `Switch to ${name}`, `${why}: the button names ${name}, not ${switcher()?.ariaLabel}`);
+      switcher()?.click(); await shows(expected, why);
+    };
+    webPages.open('docs'); await shows('recent · page 7 · docs', 'The web page opens again');
+    switcher()?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); await settle();
+    const tip = element('.browser-rail__tip'), { left, top } = tip.getBoundingClientRect();
+    assert(tip.innerText === `${titles[7]}\nUsed last · ⌃Tab`, `Pointing at it names it: ${tip.innerText}`);
+    tip.style.pointerEvents = 'auto';
+    assert(tip.contains(document.elementFromPoint(left + 8, top + 8)), 'and the open work list does not cover the name');
+    await switches(titles[7], 'recent · page 7', 'The switch button goes from the web page to the work under it');
+    assert(document.querySelector('.browser-rail__tip') === null, 'The name goes with the click');
+    await switches('docs', 'recent · page 7 · docs', 'and the same button comes back');
+    webPages.open('wiki'); await shows('recent · page 7 · wiki', 'Another web page opens');
+    await switches('docs', 'recent · page 7 · docs', 'It goes from one web page to the other');
+    await switches('wiki', 'recent · page 7 · wiki', 'and comes back');
+    webPages.close('docs'); await settle();
+    assert(switcher()?.ariaLabel === `Switch to ${titles[7]}`, 'A closed page gives way to what was used before it');
+    webPages.open('docs'); webPages.close('wiki'); await shows('recent · page 7 · docs', 'Back on the first web page');
+    await switches(titles[7], 'recent · page 7', 'and on the pull request');
+    passed.push({ name: 'switch button' });
 
     openPin(9); await shows('recent · page 9', 'An issue opens');
     await until(() => cards()[0]?.querySelector('h1') !== null, 'and names itself');

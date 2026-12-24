@@ -12,11 +12,13 @@
  * limitations under the License.
  */
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, EyeOff, Pencil, Pin, Plus, TriangleAlert, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, EyeOff, Pencil, Pin, Plus, TriangleAlert, Volume2, VolumeX, X } from 'lucide-react';
 import { useRenameDraft } from './renameDraft';
 import type { InAppBrowserState, InAppBrowserTab } from './types';
 import { GroupRow, type BrowserGroup } from './BrowserGroup';
 import { PageIcon, SpaceTile } from './BrowserTiles';
+import type { UsedThing } from './lastUsed';
+import { WorkIcon } from './recent/WorkIcon';
 import { host } from './webAddress';
 
 type Props = {
@@ -31,6 +33,9 @@ type Props = {
   peek: boolean;
   onPeek: (open: boolean) => void;
   error: string | null;
+  /** What was used just before what is on screen, or null when there is nothing to go back to. */
+  last: UsedThing | null;
+  onOpenLast: (thing: UsedThing) => void;
   /** The app's places, above the pages. */
   places: ReactNode;
   /** The app's tools, below the pages. */
@@ -110,7 +115,21 @@ function PageRow({ tab, space, active, expanded, dropBefore, onSelect, onPageMen
   );
 }
 
-export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside, onGroupError, peek, onPeek, error, places, tools, onNewPage, onClosePrivate, onSelect, onPageMenu, onClose, onRename, onMove, onMoveToGroup, onMute }: Props) {
+/** Always in the same spot: a click goes to what was used last, and the next click comes back. */
+function LastUsed({ thing, expanded, onOpen }: { thing: UsedThing; expanded: boolean; onOpen: () => void }) {
+  const name = thing.kind === 'work' ? thing.row.title : thing.tab.name ?? (thing.tab.title || thing.tab.url);
+  return (
+    <div className="browser-rail__last">
+      <button type="button" className="browser-rail__page" onClick={onOpen} data-tip={`${name}\nUsed last · ⌃Tab`} aria-label={`Switch to ${name}`}>
+        {thing.kind === 'work' ? <span className="browser-rail__icon"><WorkIcon row={thing.row} quiet={false} /></span> : <PageIcon tab={thing.tab} />}
+        {expanded && <span className="browser-rail__label">{name}</span>}
+        <span className="browser-rail__swap"><ArrowLeftRight size={9} strokeWidth={3} aria-hidden="true" /></span>
+      </button>
+    </div>
+  );
+}
+
+export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside, onGroupError, peek, onPeek, error, last, onOpenLast, places, tools, onNewPage, onClosePrivate, onSelect, onPageMenu, onClose, onRename, onMove, onMoveToGroup, onMute }: Props) {
   const [dragging, setDragging] = useState<string | null>(null);
   const expanded = peek;
   const rail = useRef<HTMLDivElement>(null);
@@ -247,6 +266,8 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
         if (peek && (event.target as Element).closest('.app-sidebar__item:not([aria-expanded]), .browser-rail__page:not(.group-row .browser-rail__page), .browser-rail__new')) onPeek(false);
       }}>
       {places}
+      {/* After the click it leads somewhere else, so the hover name it showed goes. */}
+      {last && <LastUsed thing={last} expanded={expanded} onOpen={() => { setTip(null); onOpenLast(last); }} />}
       <nav className="browser-rail__pages" aria-label="Web pages">
         {groups.length > 0 && <>
           <div className="browser-rail__group" role="group" aria-label="Groups">

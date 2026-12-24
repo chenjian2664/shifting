@@ -35,7 +35,7 @@ import '../css/settings-window.css';
 const WORK: BrowserSpace = { id: 'default', name: 'Work' };
 const PERSONAL: BrowserSpace = { id: 'personal', name: 'Personal' };
 /** No groups, for the scenarios about pages and spaces. */
-const NO_GROUPS = { groups: [], onOpenGroup: () => {}, onGroupBeside: () => {}, onGroupError: () => {}, onMoveToGroup: () => {}, onPageMenu: () => {} };
+const NO_GROUPS = { last: null, onOpenLast: () => {}, groups: [], onOpenGroup: () => {}, onGroupBeside: () => {}, onGroupError: () => {}, onMoveToGroup: () => {}, onPageMenu: () => {} };
 
 function page(id: string, pinned = false, sound: Partial<Pick<InAppBrowserTab, 'audible' | 'muted' | 'spaceId' | 'asleep' | 'private'>> = {}): InAppBrowserTab {
   return {
@@ -750,7 +750,7 @@ async function groupsInRail() {
     type: 'slack' as const, workspaceIcon: 'https://avatars.slack-edge.com/team.png' };
   const out = { ...page('side', true, { spaceId: slack.id }), url: 'https://slack.com/signin', title: 'Sign in | Slack', type: 'slack' as const };
   const render = (peek: boolean, groups: BrowserGroup[]) => flushSync(() => fixture.root.render(
-    <BrowserRail groups={groups} onOpenGroup={id => opened.push(id)} onGroupBeside={() => {}} onGroupError={() => {}} onPageMenu={() => {}} onMoveToGroup={(id, group) => moved.push(`${id} ${group}`)}
+    <BrowserRail last={null} onOpenLast={() => {}} groups={groups} onOpenGroup={id => opened.push(id)} onGroupBeside={() => {}} onGroupError={() => {}} onPageMenu={() => {}} onMoveToGroup={(id, group) => moved.push(`${id} ${group}`)}
       state={{ tabs: [page('a'), live, out], activeTabId: null, spaces: [WORK], linksSpace: null }} peek={peek} onPeek={() => {}} error={null} places={null} tools={null}
       onClosePrivate={() => {}} onNewPage={() => {}} onSelect={() => {}} onClose={() => {}} onRename={() => {}} onMove={() => {}} onMute={() => {}} />));
   const groups = [{ space: slack, pages: [live, out], loose: [] }, { space: docs, pages: [], loose: [] }];

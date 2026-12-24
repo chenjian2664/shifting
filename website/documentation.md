@@ -116,6 +116,10 @@ one you used first. Press **Tab** or **⇧Tab** to move and let go of **⌃** to
 open; **Escape** stays where you are. The list starts empty each time Shifting
 opens, and a private page is in it only while it is open.
 
+The switch button in the left column, under the places, does the same with the
+mouse. It shows the icon of what you used last. Click it to go there, and click
+it again to come back, for example to copy from one page and paste in another.
+
 In **⌘K**, type words in any order, or a number or Jira key such as `4182`.
 Pull requests, issues, Jira tickets and tasks come first, what you touched
 lately at the top and older ones Shifting has stored below; then open pages,
