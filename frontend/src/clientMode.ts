@@ -57,7 +57,7 @@ export const clientLink: string | null = workRuns !== 'host' ? null
 export const isClient = clientBackend !== null || workRuns === 'host';
 /** Whose window this is, as the Mac app that opened it names the host and its server. */
 export const clientHost = clientBackend === null ? null
-  : { name: process.env.SHIFTING_CLIENT_NAME?.trim() || 'Cloud host', server: process.env.SHIFTING_CLIENT_SERVER?.trim() ?? '' };
+  : { name: process.env.SHIFTING_CLIENT_NAME?.trim() || 'My server', server: process.env.SHIFTING_CLIENT_SERVER?.trim() ?? '' };
 
 // Beside the Mac app's own, so they never share a lock, a profile or a window's saved state.
 if (isClient) app.setPath('userData', path.join(base, clientBackend === null ? 'Client' : 'Cloud host'));
@@ -69,16 +69,16 @@ export function chooseWork(where: WorkPlace | null): void {
 
 /** What a client, or a window the Mac app opens onto its host, can't do here or leaves to the Mac app, by the calls the screens make, and why. */
 const REFUSED: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^companion:/, 'iPhone access is for work on this Mac: your iPhone reaches your Cloud host itself.'],
+  [/^companion:/, 'iPhone access is for work on this Mac: your iPhone reaches your server itself.'],
   // A client joins your server itself and keeps itself up to date; the Mac's window leaves both, and where work runs, to the Mac app.
-  ...clientBackend === null ? [[/^remote:open-host$/, 'A client opens onto its Cloud host by itself.'] as const]
+  ...clientBackend === null ? [[/^remote:open-host$/, 'A client opens onto your server by itself.'] as const]
     : [[/^remote:/, 'The Remote server stays in the Mac app.'] as const, [/^app:update-/, 'The Mac app keeps itself up to date.'] as const,
       [/^work:/, 'Where work runs is for the Mac app to choose.'] as const],
   [/^lid-closed:/, 'What happens when you close the lid matters only for work on this Mac.'],
-  [/^parts:/, 'Parts are for work on this Mac: your Cloud host has its own.'],
-  [/^provider:|^settings:(claude|codex|antigravity)-accounts:add$/, 'Agents sign in on the Cloud host: run shifting-host sign-in there.'],
-  [/^resources:(show-worktree|trash-worktree|disk|clear-editor-data|close-editor)$|^workspaces:old-folders:trash$/, 'Worktrees live on the Cloud host.'],
-  [/^ide:|^terminal:/, 'The editor and the terminal aren’t in a window onto the Cloud host.'],
+  [/^parts:/, 'Parts are for work on this Mac: your server has its own.'],
+  [/^provider:|^settings:(claude|codex|antigravity)-accounts:add$/, 'Agents sign in on your server: run shifting-host sign-in there.'],
+  [/^resources:(show-worktree|trash-worktree|disk|clear-editor-data|close-editor)$|^workspaces:old-folders:trash$/, 'Worktrees live on your server.'],
+  [/^ide:|^terminal:/, 'The editor and the terminal aren’t in a window onto your server.'],
 ];
 
 /** Why a window onto a Cloud host can't make this call, or null when it can. */

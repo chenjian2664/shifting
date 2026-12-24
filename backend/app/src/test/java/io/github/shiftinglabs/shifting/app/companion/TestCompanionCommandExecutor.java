@@ -1237,7 +1237,7 @@ class TestCompanionCommandExecutor
                 .hasMessage("The pull request changed; view its current head before acting");
         // Another GitHub account on the host than the phone's page showed is refused too.
         assertThatThrownBy(() -> executor(test).execute(request(new ChangePullRequest(new PullRequestTarget(named, "6", 41, "a".repeat(40)), new MergeChange())),
-                test.rows.get(ID))).isInstanceOf(CompanionRefused.class).hasMessage("The Cloud host's GitHub account changed");
+                test.rows.get(ID))).isInstanceOf(CompanionRefused.class).hasMessage("Your server's GitHub account changed");
 
         IssueState reopen = new IssueState(Optional.empty());
         when(changes.issue(repository.target(), 160, reopen)).thenReturn("reopened");

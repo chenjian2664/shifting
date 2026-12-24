@@ -102,7 +102,7 @@ export class Forwarder {
     this.server?.close();
     this.server = null;
     clearInterval(this.look);
-    for (const id of [...this.calls.keys()]) this.fail(id, 503, 'The window onto the Cloud host closed.');
+    for (const id of [...this.calls.keys()]) this.fail(id, 503, 'The window onto your server closed.');
   }
 
   /** The helper says answers wait: they go to their windows' requests at once. */
@@ -131,7 +131,7 @@ export class Forwarder {
   /** A host that left the server answers nothing: what waits on it ends now, and the next request hears so at once. */
   private seen(online: boolean): void {
     this.online = online;
-    if (!online) for (const id of [...this.calls.keys()]) this.fail(id, 503, 'The Cloud host is offline.');
+    if (!online) for (const id of [...this.calls.keys()]) this.fail(id, 503, 'Your server is offline.');
   }
 
   private async call(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -152,7 +152,7 @@ export class Forwarder {
       await this.draining;
     }
     if (!this.online) {
-      response.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }).end('The Cloud host is offline.');
+      response.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Your server is offline.');
       return;
     }
     const id = randomUUID();
@@ -160,7 +160,7 @@ export class Forwarder {
       const value = request.headers[name];
       return typeof value === 'string' ? [[name, value]] : [];
     }));
-    const call: Open = { response, next: 0, sent: 0, timer: setTimeout(() => this.fail(id, 504, 'The Cloud host didn’t answer.'), FIRST_ANSWER_MS) };
+    const call: Open = { response, next: 0, sent: 0, timer: setTimeout(() => this.fail(id, 504, 'Your server didn’t answer.'), FIRST_ANSWER_MS) };
     this.calls.set(id, call);
     if (this.look === undefined) {
       this.look = setInterval(() => this.calls.size > 0 ? this.hint() : undefined, LOOK_MS);
@@ -190,7 +190,7 @@ export class Forwarder {
       if (this.calls.has(id)) await send(true);
     }
     catch {
-      this.fail(id, 503, 'The Cloud host can’t be reached now.');
+      this.fail(id, 503, 'Your server can’t be reached now.');
     }
   }
 

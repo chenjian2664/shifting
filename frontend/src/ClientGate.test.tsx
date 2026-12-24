@@ -22,17 +22,17 @@ const laptop = { deviceID: 'C1C1C1C1-0000-4000-8000-000000000001', name: 'Work l
 
 it('shows a client where it stands in joining, step by step', () => {
   const step = (status: RemoteServerStatus | null) => { const { step: at, heading, sub } = clientStep(status); return `${at} ${heading} · ${sub}`; };
-  expect(step(null)).toBe('0 Use your Cloud host from this computer · Join the server your Cloud host is on. Its pull requests, tasks and settings open '
-    + 'here; nothing runs on this computer.');
+  expect(step(null)).toBe('0 Use your own server from this computer · Join it first. Its pull requests, tasks and settings open here; nothing runs on '
+    + 'this computer.');
   expect(step({ ...base, joining: 'ask', state: 'waiting', comparisons: [{ name: 'Studio Mac', digits: '482913', confirmed: false }] })).toBe('1 Approve it on one of your devices · On one of your Macs, open '
     + 'Settings › Remote server, or open Shifting on your iPhone. The request shows there with the same six digits.');
   // Still asking while the server is away; a code not yet used is still the first step.
   expect(step({ ...base, joining: 'ask', state: 'connecting' })).toMatch(/^1 /);
   expect(step({ ...base, joining: 'code', state: 'connecting' })).toMatch(/^0 /);
-  expect(step({ ...base, joining: null, state: 'removed' })).toBe('0 Use your Cloud host from this computer · Someone removed this computer on one of '
+  expect(step({ ...base, joining: null, state: 'removed' })).toBe('0 Use your own server from this computer · Someone removed this computer on one of '
     + 'your devices. Ask to join again, or use a new invite.');
-  expect(step(connected([laptop]))).toMatch(/^2 Waiting for your Cloud host · Your account has no Cloud host yet\./);
-  expect(step(connected([laptop, { ...laptop, deviceID: 'A3A3A3A3-0000-4000-8000-000000000001', name: 'Cloud host', kind: 'host', thisDevice: false, online: false }])))
-    .toBe('2 Waiting for your Cloud host · Cloud host is offline. This window opens onto it by itself once it’s back.');
-  expect(step({ ...base, joining: null, state: 'connecting' })).toMatch(/^2 Waiting for your Cloud host · Your server can’t be reached now\./);
+  expect(step(connected([laptop]))).toMatch(/^2 Waiting for your server · Nothing there runs your tasks yet\./);
+  expect(step(connected([laptop, { ...laptop, deviceID: 'A3A3A3A3-0000-4000-8000-000000000001', name: 'My server', kind: 'host', thisDevice: false, online: false }])))
+    .toBe('2 Waiting for your server · My server is offline. This window opens onto it by itself once it’s back.');
+  expect(step({ ...base, joining: null, state: 'connecting' })).toMatch(/^2 Waiting for your server · It can’t be reached now\./);
 });

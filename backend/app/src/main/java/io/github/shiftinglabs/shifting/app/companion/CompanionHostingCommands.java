@@ -67,7 +67,7 @@ class CompanionHostingCommands
     {
         PullRequestTarget target = change.target();
         UnsavedPullRequests.Repository repository = repository(name);
-        require(Long.toString(repository.accountId()).equals(target.hostingAccountId()), "The Cloud host's GitHub account changed");
+        require(Long.toString(repository.accountId()).equals(target.hostingAccountId()), "Your server's GitHub account changed");
         String base = authorizedBase(call, change, () -> {
             PrRawDetail now = checked(() -> unsaved.current(repository, target.number()), "The pull request could not be refreshed");
             call.authorize();
@@ -88,7 +88,7 @@ class CompanionHostingCommands
 
     private UnsavedPullRequests.Repository repository(String name)
     {
-        return checked(() -> unsaved.repository(name), "The Cloud host's GitHub sign-in can't see " + name);
+        return checked(() -> unsaved.repository(name), "Your server's GitHub sign-in can't see " + name);
     }
 
     /** Authorizes the change. One at the head its phone showed does so through {@code current}, which names the branch it goes to; any other has none. */

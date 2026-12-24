@@ -320,7 +320,7 @@ actor CompanionTransport {
         let link = server.link
         let piece = try call.call(from: link?.deviceID ?? UUID())
         if await link?.send(call: piece) != true {
-          response = HelperResponse(id: request.id, status: .unavailable, message: "The Cloud host can’t be reached now.")
+          response = HelperResponse(id: request.id, status: .unavailable, message: "Your server can’t be reached now.")
         }
       // Two full pieces fit one answer line.
       case .backendAnswers:

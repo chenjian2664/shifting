@@ -23,9 +23,9 @@ afterEach(() => { delete (globalThis as { window?: unknown }).window; });
 it('shows in General where work runs, with the switch to the other place, and nothing in the Mac’s window onto its host', () => {
   withBridge({ workRuns: 'host' });
   expect(words(renderToStaticMarkup(<WorkPlaceCard />))).toContain('Where work runs On this Mac Tasks run here, with your code and agents Switch '
-    + 'On your Cloud host Your server runs tasks; this Mac keeps only its keys In use Switching starts Shifting again the other way.');
+    + 'On your own server It runs your tasks; this Mac keeps only its keys In use Switching starts Shifting again the other way.');
   withBridge({ workRuns: 'mac' });
-  expect(words(renderToStaticMarkup(<WorkPlaceCard />))).toContain('On this Mac Tasks run here, with your code and agents In use On your Cloud host');
+  expect(words(renderToStaticMarkup(<WorkPlaceCard />))).toContain('On this Mac Tasks run here, with your code and agents In use On your own server');
   withBridge({ workRuns: null });
   expect(renderToStaticMarkup(<WorkPlaceCard />)).toBe('');
   // Linux's app works with your Cloud host only: nothing to switch.

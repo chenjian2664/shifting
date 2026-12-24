@@ -62,9 +62,9 @@ struct ApprovalSheet: View {
 
   private var explanation: String {
     if let full = device.full {
-      return "Your account has \(full) devices, the most it can have. Remove one on a Mac, in Settings → Remote server, to let this one in."
+      return "Your account has \(full) devices, the most it can have. Remove one in Shifting’s settings on a Mac to let this one in."
     }
-    return (device.kind == .client ? "A client: it can do everything on your Cloud host that your Macs can. " : "")
+    return (device.kind == .client ? "A client: it can do everything on your own server that your Macs can. " : "")
       + "\(device.confirmed ? "\(device.name) says" : "Approve once \(device.name) says") these digits match. "
       + "Once in, it reaches every computer in your account."
   }

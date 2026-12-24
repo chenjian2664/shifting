@@ -205,7 +205,7 @@ it('names who leaves the account and what stays before it asks', () => {
   const leaving = (...devices: ReturnType<typeof device>[]) => words(markup(<SignOutDialog service={base.host} name="Studio Mac" busy={false} onSignOut={vi.fn()} onClose={vi.fn()}
     account={{ email: 'jane@example.com', admin: false, waiting: [], devices: [device('Studio Mac', 'mac'), ...devices] }} />));
   // Its own iPhone leaves with it and a task host can't approve, so neither is named.
-  expect(leaving(device('Jane’s iPhone', 'phone', 'Travel Mac'), device('iPhone 15', 'phone', 'Studio Mac'), device('Cloud host', 'host'), device('Travel Mac', 'mac'))).toBe(
+  expect(leaving(device('Jane’s iPhone', 'phone', 'Travel Mac'), device('iPhone 15', 'phone', 'Studio Mac'), device('My server', 'host'), device('Travel Mac', 'mac'))).toBe(
     'Sign out of shifting.example.com? Studio Mac leaves your account. Your iPhones keep reaching it through iCloud. '
     + 'Your account stays. To come back, sign in and approve this Mac on Jane’s iPhone or Travel Mac. Sign out ');
   expect(leaving(device('iPhone 15', 'phone', 'Studio Mac'))).toContain('Your account stays. To come back, sign in.');
@@ -269,11 +269,11 @@ it('lets you approve your own next devices, once the digits show and the device 
   expect(page(unconfirmed)).toContain('Approve once Travel Mac says these digits match · asked 1 min ago 482 913 Decline Approve');
   expect(buttons(unconfirmed)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   // A host has nothing to tap, so its person types the digits into it.
-  const host = { ...member, account: { ...account, waiting: [{ ...account.waiting[0], name: 'Cloud host', kind: 'host' as const, digits: '731204', confirmed: false }] } };
-  expect(page(host)).toContain('Cloud host wants to join your account On the host, run docker compose exec host shifting-host confirm 731204 731 204 Decline Approve');
+  const host = { ...member, account: { ...account, waiting: [{ ...account.waiting[0], name: 'My server', kind: 'host' as const, digits: '731204', confirmed: false }] } };
+  expect(page(host)).toContain('My server wants to join your account On the host, run docker compose exec host shifting-host confirm 731204 731 204 Decline Approve');
   expect(buttons(host)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   expect(page({ ...host, account: { ...host.account, waiting: [{ ...host.account.waiting[0], confirmed: true }] } }))
-    .toContain('Cloud host says these digits match · asked 1 min ago 731 204 Decline Approve');
+    .toContain('My server says these digits match · asked 1 min ago 731 204 Decline Approve');
   const settled = page({ ...member, account: { ...account, waiting: [], devices: [{ ...account.devices[1], approvedBy: 'Jane’s iPhone' }, account.devices[0]] } });
   expect(settled).not.toContain('Waiting for you');
   expect(settled).toContain('Your devices Studio Mac This Mac · joined Dec 8');
@@ -368,14 +368,14 @@ it('looks a GitHub username up for its account’s ID, and gives each GitHub use
 });
 
 it('marks a task host with the cloud and opens its own window while it’s on the server', () => {
-  const host = { deviceID: 'A3A3A3A3-0000-4000-8000-000000000001', name: 'Cloud host', kind: 'host' as const, joinedAt: at(9), approvedBy: 'Studio Mac', thisDevice: false };
+  const host = { deviceID: 'A3A3A3A3-0000-4000-8000-000000000001', name: 'My server', kind: 'host' as const, joinedAt: at(9), approvedBy: 'Studio Mac', thisDevice: false };
   const status = (online: boolean): RemoteServerStatus => ({ ...base, joining: null, state: 'connected', admin: false, account: { email: 'jane@example.com', admin: false,
     waiting: [], devices: [{ deviceID: '16FD2706-8BAF-433B-82EB-8C7FADA847DA', name: 'Studio Mac', kind: 'mac', joinedAt: at(8), thisDevice: true, online: true },
       { ...host, online }] } });
-  expect(page(status(true))).toContain('Cloud host On your server · online · runs tasks while your Macs sleep Open window Remove');
+  expect(page(status(true))).toContain('My server On your server · online · runs tasks while your Macs sleep Open window Remove');
   expect(markup(<RemoteServerContents status={status(true)} now={now} macName="Studio Mac" busy={false} retrying={false} act={act} />)).toContain('cloud-mark is-32');
   expect(buttons(status(true))).toEqual(['Remove', 'Open window', 'Remove']);
-  expect(page(status(false))).toContain('Cloud host On your server · offline');
+  expect(page(status(false))).toContain('My server On your server · offline');
   expect(buttons(status(false))).toEqual(['Remove', 'Open window (off)', 'Remove']);
 });
 
@@ -386,13 +386,13 @@ it('says what a client can do when it asks, and names it a client among your dev
     devices: [{ deviceID: '16FD2706-8BAF-433B-82EB-8C7FADA847DA', name: 'Studio Mac', kind: 'mac', joinedAt: at(8), thisDevice: true, online: true },
       { deviceID: 'C2C2C2C2-0000-4000-8000-000000000002', name: 'Linux desktop', kind: 'client', joinedAt: at(10), approvedBy: 'Studio Mac', thisDevice: false,
         online: true }] } };
-  expect(page(status)).toContain('Work laptop wants to join your account A client: it can do everything on your Cloud host that your Macs can. '
+  expect(page(status)).toContain('Work laptop wants to join your account A client: it can do everything on your own server that your Macs can. '
     + 'Work laptop says these digits match · asked 1 min ago 482 913 Decline Approve');
   expect(page(status)).toContain('Linux desktop Client · approved by Studio Mac · joined Dec 10 Remove');
   expect(buttons(status)).toEqual(['Remove', 'Decline', 'Approve', 'Remove']);
 });
 
-it('says this computer on a client, never this Mac or iCloud, and leaves its Cloud host to open by itself', () => {
+it('says this computer on a client, never this Mac or iCloud, and leaves its server to open by itself', () => {
   const asClient = (status: RemoteServerStatus | null) => words(renderToStaticMarkup(<RemoteHostProvider host={{ ...host, client: true }}>
     <RemoteServerContents status={status} now={now} macName="Work laptop" busy={false} retrying={false} act={act} />
   </RemoteHostProvider>));
@@ -403,9 +403,9 @@ it('says this computer on a client, never this Mac or iCloud, and leaves its Clo
   const connected = asClient({ ...base, joining: null, state: 'connected', admin: false, account: { email: 'jane@example.com', admin: false, waiting: [],
     devices: [{ deviceID: 'C1C1C1C1-0000-4000-8000-000000000001', name: 'Work laptop', kind: 'client', joinedAt: at(10), approvedBy: 'Studio Mac', thisDevice: true,
       online: true },
-    { deviceID: 'A3A3A3A3-0000-4000-8000-000000000001', name: 'Cloud host', kind: 'host', joinedAt: at(9), approvedBy: 'Studio Mac', thisDevice: false,
+    { deviceID: 'A3A3A3A3-0000-4000-8000-000000000001', name: 'My server', kind: 'host', joinedAt: at(9), approvedBy: 'Studio Mac', thisDevice: false,
       online: true }] } });
   expect(connected).toContain('Work laptop This computer · joined Dec 10');
-  expect(connected).toContain('Cloud host On your server · online · runs tasks while your Macs sleep Remove');
+  expect(connected).toContain('My server On your server · online · runs tasks while your Macs sleep Remove');
   for (const html of [first, removed, connected]) expect(html).not.toMatch(/this Mac|This Mac|iCloud|Open window/);
 });

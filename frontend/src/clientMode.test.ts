@@ -98,10 +98,10 @@ describe('where this computer’s work runs', () => {
     const mode = await load({ link: '/Users/me/shifting-client-link' });
     expect(setPath).toHaveBeenCalledWith('userData', path.join(userData, 'Client'));
     expect(calls(mode, ['remote:status', 'remote:open-host', 'app:update-check', 'work:choose', 'companion:read', 'lid-closed:status', 'parts:fetch', 'prs:list'])).toEqual({
-      'remote:status': 'ran', 'remote:open-host': 'A client opens onto its Cloud host by itself.', 'app:update-check': 'ran', 'work:choose': 'ran',
-      'companion:read': 'iPhone access is for work on this Mac: your iPhone reaches your Cloud host itself.',
+      'remote:status': 'ran', 'remote:open-host': 'A client opens onto your server by itself.', 'app:update-check': 'ran', 'work:choose': 'ran',
+      'companion:read': 'iPhone access is for work on this Mac: your iPhone reaches your server itself.',
       'lid-closed:status': 'What happens when you close the lid matters only for work on this Mac.',
-      'parts:fetch': 'Parts are for work on this Mac: your Cloud host has its own.', 'prs:list': 'ran',
+      'parts:fetch': 'Parts are for work on this Mac: your server has its own.', 'prs:list': 'ran',
     });
   });
 
@@ -112,8 +112,8 @@ describe('where this computer’s work runs', () => {
     expect(setPath).toHaveBeenCalledWith('userData', path.join(userData, 'Cloud host'));
     expect(calls(mode, ['remote:status', 'app:update-check', 'work:choose', 'provider:signin:open', 'terminal:write', 'prs:list'])).toEqual({
       'remote:status': 'The Remote server stays in the Mac app.', 'app:update-check': 'The Mac app keeps itself up to date.',
-      'work:choose': 'Where work runs is for the Mac app to choose.', 'provider:signin:open': 'Agents sign in on the Cloud host: run shifting-host sign-in there.',
-      'terminal:write': 'The editor and the terminal aren’t in a window onto the Cloud host.', 'prs:list': 'ran',
+      'work:choose': 'Where work runs is for the Mac app to choose.', 'provider:signin:open': 'Agents sign in on your server: run shifting-host sign-in there.',
+      'terminal:write': 'The editor and the terminal aren’t in a window onto your server.', 'prs:list': 'ran',
     });
   });
 

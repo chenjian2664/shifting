@@ -28,7 +28,7 @@ final class HostUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Private · example-org · 1 task running"].exists)
     XCTAssertFalse(app.buttons["Remove example-org/site-api"].isEnabled, "A repository with a task running there can't be removed")
     XCTAssertTrue(app.buttons["Remove owner/site-notes"].isEnabled)
-    capture("Cloud host's page")
+    capture("The host's page")
     app.buttons["addRepository"].tapWhenStill()
     // What moves comes once on this iPhone, before its first repository.
     let repository = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "example-org/site-api")).firstMatch
@@ -40,7 +40,7 @@ final class HostUITests: XCTestCase {
     }
     XCTAssertTrue(repository.waitForExistence(timeout: 5))
     repository.tapWhenStill()
-    let add = app.buttons["Add to Cloud host"]
+    let add = app.buttons["Add to My server"]
     XCTAssertTrue(add.waitForExistence(timeout: 5))
     XCTAssertFalse(add.isEnabled, "Add waits for the switch")
     XCTAssertTrue(app.staticTexts["This repository belongs to example-org. Check that example-org allows copying its code to shifting.example.com."].exists)
@@ -59,12 +59,12 @@ final class HostUITests: XCTestCase {
     app.launchArguments = ["--ui-sample", "--ui-host", "--ui-screen", "tasks"]
     app.launch()
     // A row reads its parts in turn: the title, its computer, then its line.
-    let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Run the tests before the release", "Cloud host")).firstMatch
+    let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Run the tests before the release", "My server")).firstMatch
     XCTAssertTrue(row.waitForExistence(timeout: 10))
     XCTAssertTrue(row.label.contains("Waiting for your approval"), row.label)
     let mac = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Write the v3 migration guide", "Studio Mac")).firstMatch
     XCTAssertTrue(mac.exists, "A Mac's task names its Mac beside the host")
-    capture("Tasks on the Cloud host and the Macs")
+    capture("Tasks on the host and the Macs")
   }
 
   @MainActor

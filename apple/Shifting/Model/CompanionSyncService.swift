@@ -1053,7 +1053,7 @@ final class CompanionSyncService {
     if let data = state.data, !state.isCached, state.message == nil {
       return data
     }
-    throw HostRead.failed(state.message ?? String(localized: "Your Cloud host didn't answer. Try again."))
+    throw HostRead.failed(state.message ?? String(localized: "Your server didn't answer. Try again."))
   }
 
   /// Why a Cloud host's read has nothing to show, in the user's words.
@@ -1102,7 +1102,7 @@ final class CompanionSyncService {
       var state = reads.state(query, macID: macID)
       state.isWaiting = false
       state.message = repository(workspaceID, macID: macID) == nil ? String(localized: "Waiting for this Mac's repository list.")
-        : String(localized: "Your Cloud host reads GitHub.com repositories only.")
+        : String(localized: "Your server reads GitHub.com repositories only.")
       reads.adopt(state, query: query, macID: macID)
       return
     }
@@ -1571,7 +1571,7 @@ final class CompanionSyncService {
   func hostListGap(searched: [WatchedRepository], macs: [UUID], store: AppStore) -> HostListGap? {
     if usesServer {
       guard !searched.isEmpty, hostSources(for: searched, store: store).isEmpty else { return nil }
-      return .message(String(localized: "Your Cloud host reads GitHub.com repositories only."))
+      return .message(String(localized: "Your server reads GitHub.com repositories only."))
     }
     if !searched.isEmpty {
       guard hostSources(for: searched, store: store).isEmpty else { return nil }
@@ -1673,7 +1673,7 @@ final class CompanionSyncService {
     var macID = macID
     if usesServer, !isHost(macID) {
       guard let host = cloudHost, let workspace = repository(workspaceID, macID: macID), let named = HostedPullRequests.named(workspace) else {
-        return .refused(String(localized: "Your Cloud host changes GitHub.com repositories only."))
+        return .refused(String(localized: "Your server changes GitHub.com repositories only."))
       }
       guard let onHost = onHost(operation, workspaceID: named, host: host) else { return .refused(String(localized: "Refresh this pull request, then try again.")) }
       (operation, macID) = (onHost, host)
@@ -1682,7 +1682,7 @@ final class CompanionSyncService {
       // A repository no Mac lists is this iPhone's own, so only this iPhone changes it.
       guard PhoneRepository(workspaceID: workspaceID) == nil, let workspace = repository(workspaceID, macID: macID), workspace.provider == "GITHUB",
             workspace.serverHost.isEmpty || workspace.serverHost.lowercased() == "github.com"
-      else { return usesServer ? .refused(String(localized: "Your Cloud host changes GitHub.com repositories only.")) : .direct }
+      else { return usesServer ? .refused(String(localized: "Your server changes GitHub.com repositories only.")) : .direct }
     }
     let host = isHost(macID)
     guard isEnabled, !store.isPreview, let grant = activeGrant(macID), host || versionNotes[macID] == nil, let live = lane(macID, wait: .seconds(10)) else {

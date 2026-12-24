@@ -318,7 +318,7 @@ starts, and a CI repair gets only the words of the development task that are sur
 the user's. Work that a task hands to such a repository waits on its card until the
 user has read the request and sent it, which makes it their own text. A list of limits
 that cannot be read closes every source. Settings can then only read it again or, once
-confirmed, delete it unread; no single line can be changed. A Cloud host that does not
+confirmed, delete it unread; no single line can be changed. A task host that does not
 know limits yet answers 404 and has none; after any other failure a page stays out.
 Settings name the open tasks that have something of a source already, because that
 stays in their conversations.
@@ -595,7 +595,7 @@ A new ticket stays a request to that Mac, naming its connection, since the Mac
 also makes the work item. Forgetting the Mac deletes its Jira accounts from the
 phone.
 
-An account with a Cloud host has one choice of how its phones read and write:
+An account with a task host has one choice of how its phones read and write:
 through the host, or each phone itself. It changes only when someone taps, and
 every phone and Mac follows the newest choice by the time it was made. The
 phone that chose sends it as a request to each of its Macs on a server, by the
@@ -632,7 +632,7 @@ and the phone keeps what the server last brought until iCloud has something
 newer, then starts over from iCloud.
 
 In that flow the phone reads no pull request itself and needs no GitHub
-sign-in: the Cloud host answers every pull request read, with the task that
+sign-in: the task host answers every pull request read, with the task that
 opened it, which may be a Mac's. A Mac's repository, or one only the phone
 follows, goes to the host by its GitHub.com name, and the phone shows the answer
 under that repository as it would show its own read. A change goes to the host
@@ -643,7 +643,7 @@ and each row stays in the repository the phone listed it under. So are a pull
 request's commits, a check's steps and the end of its log, and the lines a link
 to code shows.
 
-The first time a phone has a Cloud host and no choice has reached it, it asks
+The first time a phone has a task host and no choice has reached it, it asks
 once whether to use the server for everything; Not now keeps iCloud on that
 phone without choosing for the account. In server mode with the server down,
 Home, Work, the lists and a pull request's page say the server can't be

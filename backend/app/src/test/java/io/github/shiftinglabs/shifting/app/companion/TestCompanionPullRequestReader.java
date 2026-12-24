@@ -269,7 +269,7 @@ class TestCompanionPullRequestReader
         // A repository the host's sign-in can't see says so; another host's is not read at all.
         when(unsaved.repository("example/secret")).thenThrow(new HostingFailure(HostingFailure.Kind.MISSING_OR_INACCESSIBLE, "Not Found"));
         assertThatThrownBy(() -> reader.pullRequest("phone|GITHUB|github.com|example/secret", 1)).isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("The Cloud host's GitHub sign-in can't see example/secret.");
+                .hasMessageContaining("Your server's GitHub sign-in can't see example/secret.");
         assertThatThrownBy(() -> reader.pullRequest("phone|GITLAB|gitlab.com|group/app", 1)).isInstanceOf(CompanionReadUnavailable.class)
                 .hasMessageContaining("GitHub.com only");
     }

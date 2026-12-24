@@ -32,5 +32,5 @@ export function isMacHostWindow(): boolean {
 
 /** Where this window's settings and logins are kept, as its screens name it: this Mac, or the Cloud host it shows. */
 export function keptOn(): string {
-  return isClientWindow() ? window.bridge.clientHost?.name ?? 'the Cloud host' : 'this Mac';
+  return isClientWindow() ? window.bridge.clientHost?.name ?? 'your server' : 'this Mac';
 }

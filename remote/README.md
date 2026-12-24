@@ -38,24 +38,24 @@ Two parts, used together or apart:
   messages and can read them. The memo each person keeps there for themself is
   sealed too.
 - **A task host.** The same Shifting backend that runs on your Mac, running on
-  a server instead. It shows up as one more place a task can run: "Cloud host"
+  a server instead. It shows up as one more place a task can run: "My server"
   beside "Studio Mac".
 
 And one more way in:
 
 - **Shifting on any computer.** Where your work runs is a choice in Shifting's
-  settings: on this Mac, or on your Cloud host. On your Cloud host, the app
-  has no backend of its own and uses the host's through the server, so it runs
-  on Linux too, and on Macs that shouldn't hold code.
+  settings: on this Mac, or on your own server. On your own server, the app
+  has no backend of its own and uses the task host's, so it runs on Linux too,
+  and on Macs that shouldn't hold code.
 
 ## How it works
 
 ```mermaid
 flowchart LR
     PHONE[iPhone] <-->|sealed| SERVER["Message server"]
-    CLIENT["A computer working on<br/>the Cloud host: Mac or Linux"] <-->|sealed| SERVER
+    CLIENT["A computer working on<br/>the task host: Mac or Linux"] <-->|sealed| SERVER
     SERVER <-->|sealed| MAC["Studio Mac<br/>runs tasks itself"]
-    SERVER <-->|sealed| HOST["Cloud host<br/>runs tasks on the server"]
+    SERVER <-->|sealed| HOST["Task host<br/>runs tasks on the server"]
     SERVER --> APNS["Apple push"] --> PHONE
 ```
 
@@ -73,7 +73,7 @@ flowchart LR
   Apple, and running tasks on the lock screen as a Live Activity.
 - **On the same Wi-Fi, the phone talks to the Mac directly.** If the server is
   down, the phone and the Mac fall back to iCloud, only slower.
-- **You pick where each task runs:** on your Mac, or on the Cloud host.
+- **You pick where each task runs:** on your Mac, or on the task host.
 - **Agents sign in on the task host once.** Messages never carry sign-ins.
 
 For example, you approve a step on owner/repo#41 from a train. The phone seals
@@ -95,7 +95,7 @@ reported, or the server's admin removes your account.
 | Messages through a server | your Mac | sealed messages, with device IDs, times and sizes, and which ones are status or notifications; when the Mac goes to sleep; your email, your account's number at Google or GitHub if you sign in with them, your GitHub username, and the Mac's name; your iPhone's push token, and a token for each Live Activity it shows, with that activity's phase, step count and start time | the server can't read messages; it sees who talks to whom, keeps a message, sealed, on its disk for up to a day until its device takes it, and keeps the push token a week after your iPhone last connects, and a Live Activity's token until it ends, 12 hours at most |
 | Chat with people on the server | your Mac | your chat messages, with the pictures and files in them, your reactions and read marks; the chats and messages you pin; the words you search messages for, which it doesn't keep; your friends, requests and the people you block; the messages and people you report, and why; your groups and their topics; the names of the public GitHub repositories you follow in Shifting, never of private ones, from which it counts how many you share with someone; your memo, sealed, with when you added each note or file and how large it is | whoever runs the server, which keeps them, not sealed; the people you write to, and everyone in a group, also who joins later; the server's admins, for a message someone reports and up to 5 before it, with their pictures made small; others on the server see your GitHub username and how many repositories you share, unless you turn that off; only your own devices open your memo |
 | Tasks on a server | the server, for the repositories you pick | those repositories' code; the tasks' prompts, steps and results; agent sign-ins; a GitHub token | whoever runs the server |
-| Work on your Cloud host | the server, for everything | everything the app works on; the computer keeps only its keys and settings | whoever runs the server |
+| Work on your own server | the server, for everything | everything the app works on; the computer keeps only its keys and settings | whoever runs the server |
 
 - **Tasks on a server are turned on one repository at a time.** A public
   repository needs one tap. A private or internal one shows what goes to the
@@ -111,7 +111,7 @@ reported, or the server's admin removes your account.
 | --- | --- | --- |
 | Who runs it | you, on one small server with your own domain | the company, in its own cloud or data center |
 | How you join | you, with the line the server prints; anyone else, with your invite; phones follow their Mac | the company's sign-in (SSO) |
-| Where tasks run | your Mac, or your own Cloud host | each person's own task host, or a shared cluster as the company grows |
+| Where tasks run | your Mac, or your own task host | each person's own task host, or a shared cluster as the company grows |
 | Who may do what | you | roles the company sets: which repositories, agents and models each team may use, who approves and merges, and spending limits |
 | Audit log | none | every start, approval, merge and data move, kept as long as the company needs |
 
@@ -183,10 +183,10 @@ says who may write to you, what notifies you, and turns chat off.
 - **Memo**, the first row in **Chats**, is for you alone: notes, pictures and
   files, on every device of yours. Each is sealed on your device before it
   leaves, with keys the server never gets. A new device gets the keys from one
-  of your others, the next time both are online and up to date. A Cloud host
+  of your others, the next time both are online and up to date. A task host
   never gets them, and a device you remove gets none made after that, but keeps
   what it could open. The first time a device meets another, it goes by what
-  your server says about which one is a Cloud host. If you lose all your
+  your server says about which one is a task host. If you lose all your
   devices, nobody can open the memo again. Its files are up to 20 MB each and
   count toward your 300 MB.
 - **Block** is between two people: direct messages between them stop, and what
@@ -213,13 +213,13 @@ says who may write to you, what notifies you, and turns chat off.
   such as `admins@example.com`; then run `docker compose up -d` again. Everyone
   on the server can see it, and **Settings → Chat** offers **Email the admins**.
 
-### Turn on the Cloud host
+### Turn on the task host
 
 ```bash
 docker compose --profile host up -d
 ```
 
-The Cloud host asks to join your account, and your Mac shows its six digits
+The task host asks to join your account, and your Mac shows its six digits
 under **Waiting for you**. Type them into the host, then approve it on your
 Mac:
 
@@ -249,7 +249,7 @@ docker compose exec host shifting-host status
 
 ### Choose its repositories
 
-On your iPhone, open the Cloud host and choose **Add**, then pick a repository.
+On your iPhone, open the task host and choose **Add**, then pick a repository.
 A public one takes one tap. A private one first shows what goes to your server
 and who can read it, and moves only once you turn on the switch naming it; for
 an organization's, check that the organization allows its code on your
@@ -259,11 +259,11 @@ host, once no task runs there.
 ### Work on it from a computer
 
 - **On a Mac,** choose where your work runs in **Settings → General**. **On
-  your Cloud host** keeps only this Mac's keys on it; switch back any time. A
-  Mac that runs its own work opens the Cloud host's window from **On your
+  your own server** keeps only this Mac's keys on it; switch back any time. A
+  Mac that runs its own work opens the task host's window from **On your
   server** in its sidebar.
 - **On Linux,** install the `.deb` from the latest release. Shifting there
-  always works on your Cloud host, and joins your account like your other
+  always works on your own server, and joins your account like your other
   computers. The release's AppImage needs a distribution that lets Chromium
   sandbox itself without a helper, which Ubuntu doesn't.
 
@@ -276,7 +276,7 @@ docker compose --profile host up -d
 docker compose restart caddy
 ```
 
-Without a Cloud host, leave out `--profile host`. Caddy, which answers for the
+Without a task host, leave out `--profile host`. Caddy, which answers for the
 domain, reads its settings only when it starts.
 
 ### Delete
@@ -284,7 +284,7 @@ domain, reads its settings only when it starts.
 - **A device:** under **Your devices** on another of your devices.
 - **A person:** under **People** on an admin's Mac, or with
   `docker compose exec server shifting-server remove them@example.com`.
-- **The Cloud host:** `docker compose rm -sf host`, then
+- **The task host:** `docker compose rm -sf host`, then
   `docker volume rm shifting-host-data`. The message server and its accounts
   stay.
 - **Everything:** `docker compose --profile host down -v` also deletes the
@@ -330,6 +330,6 @@ setup line and the address carry the key's fingerprint, as in
   GitHub token,** readable by whoever runs it: you, or your company.
 - **It's one more thing to keep running:** a domain, a certificate and updates.
   While it's down, your phone and Mac fall back to iCloud's speed, and a
-  computer working on the Cloud host waits for it.
-- **Working on your Cloud host goes through the network,** so each click takes
+  computer working on your server waits for it.
+- **Working on your own server goes through the network,** so each click takes
   a little longer, and the editor and the terminal aren't there.

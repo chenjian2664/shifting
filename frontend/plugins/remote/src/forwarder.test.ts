@@ -148,7 +148,7 @@ describe('the forwarder for a window onto a Cloud host', () => {
     forwarder.hint();
     const response = await asked;
     expect(response.status).toBe(503);
-    expect(await response.text()).toBe('The Cloud host is offline.');
+    expect(await response.text()).toBe('Your server is offline.');
     expect((await fetch(`${base}/hello`)).status).toBe(503);
   });
 

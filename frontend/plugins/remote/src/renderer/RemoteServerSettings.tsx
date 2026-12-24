@@ -72,7 +72,7 @@ export function LostPhone() {
 }
 
 /** What approving a client lets it do, said once wherever one asks. */
-export const CLIENT_REACH = 'A client: it can do everything on your Cloud host that your Macs can.';
+export const CLIENT_REACH = 'A client: it can do everything on your own server that your Macs can.';
 
 function devicesText(count: number): string {
   return count === 0 ? 'no devices' : count === 1 ? '1 device' : `${count} devices`;
@@ -124,7 +124,7 @@ export function JoinReview({ review, macName, busy, onCancel, onJoin }: {
     {admin && <SettingsRow title="Who gets in" subtitle="Only people you or another admin invite. Knowing the address lets nobody in." />}
     <SettingsRow title="What goes through it" subtitle="Messages between your devices, sealed so only the device each is for can open it." />
     <SettingsRow title="What the server can see" subtitle={SEEN} />
-    <SettingsRow title="Where the work runs" subtitle={client ? 'On your Cloud host. This computer keeps only its keys.'
+    <SettingsRow title="Where the work runs" subtitle={client ? 'On your own server. This computer keeps only its keys.'
       : 'On this Mac. What the iPhone shows travels through the server sealed, as it travels through iCloud today.'} />
     <SettingsRow title="Stopping" subtitle={client ? 'Any time, with Remove.' : 'Any time, with Remove. iCloud keeps working.'} />
   </SettingsCard>;

@@ -572,7 +572,7 @@ it('attaches a page where a Cloud host knows no limits yet, and nowhere after an
   const answer = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
   await expect(attach(answer(404, { status: 404, message: 'No static resource api/settings/source-limits/closed.' }))).resolves.toMatchObject({ text: expect.stringContaining('10 MB') as string });
   await expect(attach(answer(500, { status: 500, message: 'Internal server error' }))).rejects.toThrow('Internal server error');
-  await expect(attach(answer(503, { status: 503, message: 'The Cloud host is offline.' }))).rejects.toThrow('The Cloud host is offline.');
+  await expect(attach(answer(503, { status: 503, message: 'Your server is offline.' }))).rejects.toThrow('Your server is offline.');
   await expect(attach(answer(200, { closed: [] }))).rejects.toThrow('repositories');
   await expect(attach(async () => { throw new TypeError('fetch failed'); })).rejects.toThrow('fetch failed');
 });

@@ -1,4 +1,4 @@
-# One server on a domain: the server, and Caddy in front for HTTPS; with --profile host, a Cloud host beside them too. Remote's
+# One server on a domain: the server, and Caddy in front for HTTPS; with --profile host, a task host beside them too. Remote's
 # README says how to set it up and use it; its settings go in a .env file beside this one. `docker compose up` pulls the
 # release's images; `docker compose build` makes them from this checkout instead, once the files each Dockerfile names are built.
 services:
@@ -47,7 +47,7 @@ services:
     environment:
       SHIFTING_SERVER_HOST: ${SHIFTING_SERVER_HOST}
       SHIFTING_HOST_EMAIL: ${SHIFTING_SERVER_ADMIN}
-      SHIFTING_HOST_NAME: ${SHIFTING_HOST_NAME:-Cloud host}
+      SHIFTING_HOST_NAME: ${SHIFTING_HOST_NAME:-My server}
       SHIFTING_SERVER_URL: ws://server:8080/v1/connect
     security_opt:
       # Codex's and Claude's sandboxes make user namespaces, which Docker's default seccomp profile refuses.

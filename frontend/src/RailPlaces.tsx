@@ -114,7 +114,7 @@ export function RailPlaces(props: PlaceProps & PlaceFlags) {
         <div className="browser-rail__heading">On your server</div>
         <NavRow label={host.name} icon={<CloudMark />} meta={host.online ? 'Online' : 'Offline'} active={false} disabled={!host.online}
           title={host.online ? `Opens ${host.name}’s own window` : `${host.name} isn’t on your server now`}
-          onClick={() => void window.bridge.openRemoteHost(host.deviceID).catch(failure => console.warn('Unable to open the Cloud host’s window', failure))} />
+          onClick={() => void window.bridge.openRemoteHost(host.deviceID).catch(failure => console.warn('Unable to open your server’s window', failure))} />
       </>}
     </nav>
   );

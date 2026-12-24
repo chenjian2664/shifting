@@ -22,12 +22,12 @@ import { Dialog } from './settings/primitives';
 import { openChats } from './settings/RemoteServerPage';
 import { RowMenu } from './WorkRowMenu';
 
-const STEPS = ['Join your account', 'Approve this computer', 'Open your Cloud host'];
+const STEPS = ['Join your account', 'Approve this computer', 'Open your server'];
 
 /** Where a client stands in joining, by its server's status: the step, and what the screen says about it. */
 export function clientStep(status: RemoteServerStatus | null | undefined): { step: 0 | 1 | 2; heading: string; sub: string } {
-  const join = { step: 0, heading: 'Use your Cloud host from this computer',
-    sub: 'Join the server your Cloud host is on. Its pull requests, tasks and settings open here; nothing runs on this computer.' } as const;
+  const join = { step: 0, heading: 'Use your own server from this computer',
+    sub: 'Join it first. Its pull requests, tasks and settings open here; nothing runs on this computer.' } as const;
   if (status === undefined || status === null) return join;
   if (status.state === 'removed') return { ...join, sub: 'Someone removed this computer on one of your devices. Ask to join again, or use a new invite.' };
   const approve = { step: 1, heading: 'Approve it on one of your devices',
@@ -35,11 +35,11 @@ export function clientStep(status: RemoteServerStatus | null | undefined): { ste
   if (status.state === 'waiting') return approve;
   if (status.state === 'connecting' && status.joining !== null) return status.joining === 'ask' ? approve : join;
   if (status.state !== 'connected' && status.state !== 'connecting') return join;
-  const waiting = { step: 2, heading: 'Waiting for your Cloud host' } as const;
-  if (status.state === 'connecting') return { ...waiting, sub: 'Your server can’t be reached now. This window opens onto your Cloud host once it can.' };
+  const waiting = { step: 2, heading: 'Waiting for your server' } as const;
+  if (status.state === 'connecting') return { ...waiting, sub: 'It can’t be reached now. This window opens onto it once it can.' };
   const found = status.account?.devices.find(device => device.kind === 'host');
   return { ...waiting, sub: found === undefined
-    ? 'Your account has no Cloud host yet. Set one up on your server, then approve it here. This window opens onto it by itself.'
+    ? 'Nothing there runs your tasks yet. Turn that on at your server, then approve it here. This window opens onto it by itself.'
     : `${found.name} is offline. This window opens onto it by itself once it’s back.` };
 }
 
@@ -58,7 +58,7 @@ function Gate({ children }: { children: ReactNode }) {
   }
   const { step, heading, sub } = clientStep(status);
   return <SetupShell steps={STEPS} done={step} progress="Joining progress"
-    low={<>This computer keeps only its keys, in its key store.<br />Your code and tasks stay on your Cloud host.</>}>
+    low={<>This computer keeps only its keys, in its key store.<br />Your code and tasks stay on your server.</>}>
     <header><h1>{heading}</h1><p>{sub}</p></header>
     {error !== null && <div className="setup-error" role="alert">{error}</div>}
     <div className="setup-body">

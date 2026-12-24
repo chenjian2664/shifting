@@ -312,13 +312,13 @@ public class CompanionPullRequestReader
                 repository = unsaved.repository(named.get());
             }
             catch (HostingFailure failure) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "The Cloud host's GitHub sign-in can't see " + named.get() + ".", failure);
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your server's GitHub sign-in can't see " + named.get() + ".", failure);
             }
             return new Source(workspaceId, repository.accountId(), repository.remoteId(), "GITHUB", "github.com", repository.target().repository().fullPath(),
                     Optional.empty(), Optional.empty(), Optional.of(repository));
         }
         if (workspaceId.startsWith("phone|")) {
-            throw new CompanionReadUnavailable(HttpStatus.CONFLICT, "The Cloud host reads repositories on GitHub.com only.");
+            throw new CompanionReadUnavailable(HttpStatus.CONFLICT, "Your server reads repositories on GitHub.com only.");
         }
         Workspace workspace = catalog.watchedWorkspace(workspaceId);
         WorkspaceHostingBinding binding = binding(workspaceId);

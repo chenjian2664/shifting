@@ -45,7 +45,7 @@ struct ServerNotice: View {
         .padding(inset)
       } else if sync.serverAvailable {
         ClosableNotice(icon: "server", tint: Hue.green.slate, title: String(localized: "Your server is available"),
-                       reason: String(localized: "Your iPhones read through iCloud now. Switch to have the Cloud host answer again."),
+                       reason: String(localized: "Your iPhones read through iCloud now. Switch to have your server answer again."),
                        action: String(localized: "Switch to server"), busy: busy)
         {
           choose { await sync.useServer(store: store) }
@@ -92,7 +92,7 @@ struct FlowSheet: View {
       }
       .padding(.top, 8)
       VStack(spacing: 8) {
-        Text("Your Cloud host reads GitHub.com for this iPhone and brings your Macs’ work along with it, so this iPhone needs no GitHub sign-in.")
+        Text("Your server reads GitHub.com for this iPhone and brings your Macs’ work along with it, so this iPhone needs no GitHub sign-in.")
           .foregroundStyle(Slate.foreground)
         Text("If your server is down, pages keep what they showed and changes wait until you choose iCloud.").foregroundStyle(Slate.mutedForeground)
       }
@@ -102,7 +102,7 @@ struct FlowSheet: View {
         Button("Not now", action: notNow).buttonStyle(SlateButtonStyle(kind: .ghost, wide: true))
       }
       .padding(.top, 4)
-      Text("Every iPhone and Mac on your account follows this. Change it on the Cloud host’s page.").slateCaption().multilineTextAlignment(.center)
+      Text("Every iPhone and Mac on your account follows this. Change it on your server’s page.").slateCaption().multilineTextAlignment(.center)
     }
     .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 8)
     .presentationDetents([.medium])

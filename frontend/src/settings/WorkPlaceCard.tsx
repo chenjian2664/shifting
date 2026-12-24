@@ -24,7 +24,7 @@ type Place = 'mac' | 'host';
 
 const PLACES: ReadonlyArray<{ place: Place; title: string; sub: string }> = [
   { place: 'mac', title: 'On this Mac', sub: 'Tasks run here, with your code and agents' },
-  { place: 'host', title: 'On your Cloud host', sub: 'Your server runs tasks; this Mac keeps only its keys' },
+  { place: 'host', title: 'On your own server', sub: 'It runs your tasks; this Mac keeps only its keys' },
 ];
 
 /** Settings › General: where this computer's work runs, and the switch to the other place, which starts Shifting again that way. */
@@ -51,11 +51,11 @@ export function WorkPlaceCard() {
           : <Button variant="outline" type="button" className="setw-btn" disabled={busy} onClick={() => setAsking(place)}>Switch</Button>}</div>
       </div>)}
     </SettingsCard>
-    {asking !== null && <Dialog title={asking === 'host' ? 'Run your work on your Cloud host?' : 'Run your work on this Mac?'} confirmLabel="Switch"
+    {asking !== null && <Dialog title={asking === 'host' ? 'Run your work on your own server?' : 'Run your work on this Mac?'} confirmLabel="Switch"
       confirmDisabled={busy} onCancel={() => setAsking(null)} onConfirm={() => switchTo(asking)}>
       <p>{asking === 'host'
         ? 'Shifting starts again as a client of your account. Tasks running on this Mac stop; what they did stays here for when you switch back.'
-        : 'Shifting starts again with its own backend on this Mac. Your Cloud host keeps running its tasks.'}</p>
+        : 'Shifting starts again with its own backend on this Mac. Your server keeps running its tasks.'}</p>
     </Dialog>}
   </>;
 }

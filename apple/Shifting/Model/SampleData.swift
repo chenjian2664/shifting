@@ -147,7 +147,7 @@ enum SampleData {
     #endif
     let millis = ms(now)
     let finished = [id(4): at(8, 53, now: now), id(5): at(7, 40, now: now)]
-    return ([(studio, "Studio Mac"), (travel, travelName)] + (hostSample ? [(host, "Cloud host")] : [])).compactMap { mac, name in
+    return ([(studio, "Studio Mac"), (travel, travelName)] + (hostSample ? [(host, "My server")] : [])).compactMap { mac, name in
       let rows = tasks.filter { $0.mac == mac }.compactMap { task in
         let start = ms((finished[task.id] ?? now).addingTimeInterval(-task.minutes * 60))
         return try? SnapshotProjection.Task(id: task.id, workspaceID: task.workspace, title: task.title, repository: task.repo, kind: task.kind, targetID: task.id,

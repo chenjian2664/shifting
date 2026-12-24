@@ -72,19 +72,19 @@ struct CloudHostGitHub: HostingClient {
   }
 
   func write(_: HostingWriteAction, repository _: String, number _: Int, head _: String) async throws -> HostingWriteResult {
-    throw HostingWriteError.refused(String(localized: "Your Cloud host makes this change."))
+    throw HostingWriteError.refused(String(localized: "Your server makes this change."))
   }
 
   func comment(repository _: String, number _: Int, pullRequest _: Bool, body _: String) async throws {
-    throw HostingWriteError.refused(String(localized: "Your Cloud host makes this change."))
+    throw HostingWriteError.refused(String(localized: "Your server makes this change."))
   }
 
   func setIssue(repository _: String, number _: Int, close _: HostingIssueClose?) async throws {
-    throw HostingWriteError.refused(String(localized: "Your Cloud host makes this change."))
+    throw HostingWriteError.refused(String(localized: "Your server makes this change."))
   }
 
   func react(subject _: String, content _: String, add _: Bool) async throws {
-    throw HostingWriteError.refused(String(localized: "Your Cloud host makes this change."))
+    throw HostingWriteError.refused(String(localized: "Your server makes this change."))
   }
 
   func job(repository _: String, id _: Int64) async throws -> HostingJob {

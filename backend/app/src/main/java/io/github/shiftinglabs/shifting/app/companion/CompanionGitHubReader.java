@@ -128,7 +128,7 @@ public class CompanionGitHubReader
             throw invalid();
         }
         IssueDetail detail = finder.issue(credentials.resolveGitHubToken(), repository, number)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "The Cloud host's GitHub sign-in can't see this issue"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Your server's GitHub sign-in can't see this issue"));
         List<IssueComment> comments = new ArrayList<>(detail.comments().stream()
                 .map(comment -> new IssueComment(text(comment.author(), 256), comment.at().map(Instant::toEpochMilli), text(comment.body(), 2048))).toList());
         String body = text(detail.body(), 16 * 1024);

@@ -66,7 +66,7 @@ async function confirmDigits(helper: HelperClient, typed: unknown): Promise<{ li
 async function serve(): Promise<void> {
   const origin = `http://127.0.0.1:${process.env.SERVER_PORT ?? '9527'}`;
   const backend = `${origin}/agent/companion`;
-  const name = process.env.SHIFTING_HOST_NAME?.trim() || 'Cloud host';
+  const name = process.env.SHIFTING_HOST_NAME?.trim() || 'My server';
   const server = { host: setting('SHIFTING_SERVER_HOST'), email: setting('SHIFTING_HOST_EMAIL'), name };
   const control = setting('SHIFTING_HOST_CONTROL');
   const helper = new HelperClient(setting('SHIFTING_HOST_LINK'), undefined, undefined, undefined,
