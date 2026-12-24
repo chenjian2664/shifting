@@ -173,7 +173,9 @@ public class GoalDeliveries
                     settled = true;
                 }
                 else if (link.state() == GoalItemState.MERGED) {
-                    if (recordOnce(item, "merged:" + link.key(), "Pull request " + link.label() + " merged: " + link.title()) && item.epicId().isPresent()) {
+                    // While the work goes on in another attempt, what waits on it still waits.
+                    if (recordOnce(item, "merged:" + link.key(), "Pull request " + link.label() + " merged: " + link.title()) && item.epicId().isPresent()
+                            && !work.getObject().goesOnWithout(item.workspaceId(), item.id(), link.key())) {
                         next.getObject().merged(item, link.label());
                     }
                     settled = true;

@@ -108,6 +108,19 @@ class TestGoalDeliveries
     }
 
     @Test
+    void anEarlierAttemptsMergePicksNoWorkThatStillWaitsForTheNextOne()
+    {
+        when(work.openForPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(
+                item(EPIC, WorkItem.State.WORKING, ImmutableList.of(), pull(31260, GoalItemState.MERGED))));
+        when(work.goesOnWithout("workspace", "work-1", "owner/repository#31260")).thenReturn(true);
+
+        deliveries.detailRefreshed(new PullRequestDetailRefreshed(1L, "owner/repository", 31260, Optional.empty()));
+
+        verify(work).receipt("workspace", "work-1", "merged:owner/repository#31260", "Pull request #31260 merged: Key actions by path and deletion vector");
+        verify(next, never()).merged(any(WorkItemView.class), anyString());
+    }
+
+    @Test
     void anOpenPullRequestWaitsForReviewAndEachReviewersVerdictIsRecordedOnce()
     {
         when(work.openForPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(

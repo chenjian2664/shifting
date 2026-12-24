@@ -344,6 +344,8 @@ class TestWorkItemService
         settle(closer, id);
         assertThat(find(id).state()).isEqualTo(WorkItem.State.WORKING);
         verifyNoInteractions(jira);
+        assertThat(service.goesOnWithout("workspace", id, "org/repo#40")).isTrue();
+        assertThat(service.goesOnWithout("workspace", id, "org/repo#41")).isFalse();
 
         // What the next attempt merges finishes the work, and the ticket closes for it.
         JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));

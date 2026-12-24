@@ -418,6 +418,12 @@ public class WorkItemService
         return newestAttempt(item).filter(task -> attempts.indexOf(task) > 0).filter(task -> references.goesOnWithout(item.workspaceId(), task, pullRequests)).isPresent();
     }
 
+    /** Whether the work goes on in an attempt that this pull request, by its key, is not of, so that its merge delivers nothing yet. */
+    public boolean goesOnWithout(String workspaceId, String id, String pullRequest)
+    {
+        return goesOnWithout(requireItem(workspaceId, id), ImmutableList.of(pullRequest));
+    }
+
     public Optional<WorkItem> forTask(String taskId)
     {
         return items.findByIdentity(WorkItemLink.taskIdentity(taskId));
