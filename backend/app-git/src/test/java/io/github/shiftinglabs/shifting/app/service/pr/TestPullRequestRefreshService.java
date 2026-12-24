@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
@@ -49,6 +50,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -82,6 +84,18 @@ class TestPullRequestRefreshService
         verify(pullRequests).prepareRead("owner/repo", 7);
         verify(pullRequests).refreshPullRequestDetailFromRemote(route);
         verify(pullRequests).findHeadSha(route);
+    }
+
+    @Test
+    void aPullRequestShiftingEndedIsReadAtOnceForWhatWaitsForItsEnd()
+    {
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        when(pullRequests.findHeadSha(route)).thenReturn(Optional.of("head"));
+        when(pullRequests.refreshPullRequestDetailFromRemote(route)).thenReturn(new PullRequestService.DetailRefresh(true, detail()));
+
+        new PullRequestRefreshService(pullRequests, credentials(credential("token-a", "alice")), noWorkspaces(), events).onEnded(new PullRequestEnded(route));
+
+        verify(events, timeout(5000)).publishEvent(new PullRequestDetailRefreshed(12L, "owner/repo", 7, Optional.of("head")));
     }
 
     @Test

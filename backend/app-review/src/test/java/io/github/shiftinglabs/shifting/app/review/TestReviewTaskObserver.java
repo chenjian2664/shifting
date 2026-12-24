@@ -108,10 +108,15 @@ class TestReviewTaskObserver
         ObjectProvider<PullRequestRefreshService> refreshes = mock(ObjectProvider.class);
         when(refreshes.getObject()).thenReturn(refresh);
         when(store.listOpenReviews()).thenReturn(ImmutableList.of(review("remote", 1, Optional.empty()), review("local", 2, Optional.of("source-task"))));
-        ReviewTaskObserver observer = new ReviewTaskObserver(mock(AgentEventService.class), store, mock(ObjectProvider.class), refreshes, mock(ObjectProvider.class));
+        AgentReviewService service = mock(AgentReviewService.class);
+        ObjectProvider<AgentReviewService> services = mock(ObjectProvider.class);
+        when(services.getObject()).thenReturn(service);
+        ReviewTaskObserver observer = new ReviewTaskObserver(mock(AgentEventService.class), store, services, refreshes, mock(ObjectProvider.class));
         try {
             observer.onPullRequestsRefreshed(new PullRequestsRefreshed());
             verify(refresh, timeout(1000)).warmDetail("workspace-1", "acme/widgets", 1);
+            // The review of a task's own change ends with its task's pull requests, also when it was busy as they ended.
+            verify(service, timeout(1000)).endTaskReviews();
             // A skipped review is never queued, so this cannot race.
             verify(refresh, never()).warmDetail("workspace-1", "acme/widgets", 2);
             verify(refresh, never()).refreshDetail(anyString(), anyInt());

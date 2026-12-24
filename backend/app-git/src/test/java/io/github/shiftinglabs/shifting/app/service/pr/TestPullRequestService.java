@@ -3346,7 +3346,7 @@ class TestPullRequestService
             return null;
         }).when(detailStore).clearRemote(12L);
         var requestActions = new PullRequestActions(integrations, store, snapshots, detailStore, viewStateStore, recent, requests,
-                route -> detail.get(), route -> Optional.of(12L));
+                route -> detail.get(), route -> Optional.of(12L), route -> {});
 
         PullRequestRead route = read(PullRequestRef.of("owner", "repo", 7));
         var posted = review ? requestActions.submitReview(route, 12L, "COMMENT", "", ImmutableList.of(comment), "head")
@@ -3663,11 +3663,13 @@ class TestPullRequestService
     void closesPullRequestAndInvalidatesDetail()
     {
         when(store.findByHostingRepository(20, 7)).thenReturn(Optional.of(storedPullRequest()));
+        PullRequestRead route = service.prepareRead("owner/repo", 7);
 
-        service.closePullRequest(service.prepareRead("owner/repo", 7));
+        service.closePullRequest(route);
 
         verify(writes).closePullRequest("pat", PullRequestRef.of("owner", "repo", 7));
         verify(detailStore).clearRemote(12L);
+        verify(applicationContext).publishEvent(new PullRequestEnded(route));
     }
 
     @Test
@@ -4020,9 +4022,11 @@ class TestPullRequestService
         when(writes.mergePullRequest(eq("pat"), eq(ref), anyString(), anyString()))
                 .thenReturn(new MergeResult("sha", true, "merged"));
 
-        MergeResult result = service.mergePullRequest(service.prepareRead("owner/repo", 7), 12L, strategy, "displayed-head");
+        PullRequestRead route = service.prepareRead("owner/repo", 7);
+        MergeResult result = service.mergePullRequest(route, 12L, strategy, "displayed-head");
 
         assertThat(result.merged()).isTrue();
+        verify(applicationContext).publishEvent(new PullRequestEnded(route));
         verify(writes).mergePullRequest("pat", ref, method, "displayed-head");
         verify(store).setMonitored(12L, false);
         verify(viewStateStore).markReviewed(eq(12L), eq(HandledAction.MERGED), eq("displayed-head"), any(Instant.class));
@@ -4098,6 +4102,8 @@ class TestPullRequestService
         MergeResult result = service.mergePullRequest(service.prepareRead("owner/repo", 7), 12L, "squash", "displayed-head");
 
         assertThat(result.queued()).isTrue();
+        // It ends once the queue merges it, which a refresh sees.
+        verifyNoInteractions(applicationContext);
         verify(store, never()).setMonitored(anyLong(), anyBoolean());
         verify(viewStateStore, never()).markReviewed(anyLong(), any(HandledAction.class), any(), any(Instant.class));
         verify(detailStore).invalidateMetadataAndDiscussion(12L);

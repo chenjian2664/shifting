@@ -1710,8 +1710,12 @@ Reviews freeze committed and uncommitted files in Git tree objects with a tempor
 index; HEAD, branch history, and the user's staging area stay unchanged. Retained
 trees support stable source reads and anchors. Reviews with local edits cannot be
 published as reviews of a GitHub commit. A review of a GitHub pull request ends by
-itself once a refresh finds the pull request merged or closed; a running turn or
-saved edits keep it open until a later refresh.
+itself once a refresh finds the pull request merged or closed, and a review of a
+task's own change with the last of the task's pull requests, unless it began after
+that; a running turn or saved edits keep it open until a later refresh. A pull
+request that Shifting itself merges or closes is read again at once, so its work
+item, its rules, waiting tasks and reviews do not wait for the next scheduled
+refresh.
 
 Private question sessions receive a read-only context capability scoped to their
 selected discussion or comment batch. The prompt carries the question and a short

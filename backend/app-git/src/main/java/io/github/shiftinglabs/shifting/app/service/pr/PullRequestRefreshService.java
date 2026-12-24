@@ -20,7 +20,10 @@ import io.github.shiftinglabs.shifting.core.domain.DiffFile;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetailRefresh;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -41,6 +44,7 @@ import static java.util.Objects.requireNonNull;
 @Service
 public class PullRequestRefreshService
 {
+    private static final Logger log = LoggerFactory.getLogger(PullRequestRefreshService.class);
     private static final Duration DASHBOARD_FRESHNESS = Duration.ofMinutes(6);
 
     private final PullRequestService pullRequests;
@@ -62,6 +66,21 @@ public class PullRequestRefreshService
     private void published(PullRequestRead route, long pullRequestId)
     {
         events.publishEvent(new PullRequestDetailRefreshed(pullRequestId, route.repository().fullPath(), route.number(), pullRequests.findHeadSha(route)));
+    }
+
+    /** What waits for the end of a pull request learns it from a refresh, and the next scheduled one can be many minutes away. */
+    @EventListener
+    public void onEnded(PullRequestEnded event)
+    {
+        PullRequestRead route = event.route();
+        Thread.ofVirtual().name("pull-request-ended").start(() -> {
+            try {
+                refreshDetail(route);
+            }
+            catch (RuntimeException failure) {
+                log.warn("Could not read {}#{} after Shifting ended it: {}", route.repository().fullPath(), route.number(), failure.toString());
+            }
+        });
     }
 
     /** Conditionally refreshes one pull request and returns only the data changed by that refresh. */

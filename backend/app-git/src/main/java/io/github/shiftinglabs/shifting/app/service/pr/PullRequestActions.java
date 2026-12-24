@@ -52,6 +52,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -75,6 +76,7 @@ final class PullRequestActions
     private final HostingPullRequestService requests;
     private final Function<PullRequestRead, PullRequestDetail> readDetail;
     private final Function<PullRequestRead, Optional<Long>> rowId;
+    private final Consumer<PullRequestRead> ended;
 
     PullRequestActions(
             HostingIntegrations integrations,
@@ -84,7 +86,8 @@ final class PullRequestActions
             PrViewStateStore viewStateStore,
             RecentTouchRecorder recent,
             HostingPullRequestService requests,
-            Function<PullRequestRead, PullRequestDetail> readDetail, Function<PullRequestRead, Optional<Long>> rowId)
+            Function<PullRequestRead, PullRequestDetail> readDetail, Function<PullRequestRead, Optional<Long>> rowId,
+            Consumer<PullRequestRead> ended)
     {
         this.integrations = requireNonNull(integrations, "integrations is null");
         this.store = requireNonNull(store, "store is null");
@@ -95,6 +98,7 @@ final class PullRequestActions
         this.requests = requireNonNull(requests, "requests is null");
         this.readDetail = requireNonNull(readDetail, "readDetail is null");
         this.rowId = requireNonNull(rowId, "rowId is null");
+        this.ended = requireNonNull(ended, "ended is null");
     }
 
     boolean hasMergeQueue(PullRequestRead route, String baseRef)
@@ -241,6 +245,7 @@ final class PullRequestActions
         afterWrite(route, () -> {
             recent.pullRequestAction(rowId.apply(route).orElseThrow(), RecentReason.EDITED, 0);
             invalidatePullRequestCaches(route);
+            ended.accept(route);
         });
     }
 
@@ -635,6 +640,7 @@ final class PullRequestActions
                 store.setMonitored(prId, false);
                 viewStateStore.markReviewed(prId, HandledAction.MERGED, headSha, Instant.now());
                 recent.pullRequestAction(prId, RecentReason.MERGED, 0);
+                ended.accept(route);
             }
         });
         return result;

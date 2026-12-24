@@ -37,7 +37,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -54,7 +53,6 @@ import static java.util.Objects.requireNonNull;
 public class PullRequestTaskWatcher
 {
     private static final Logger log = LoggerFactory.getLogger(PullRequestTaskWatcher.class);
-    private static final Set<String> ENDED = ImmutableSet.of("merged", "closed");
     private static final Duration WITHOUT_PULL_REQUEST = Duration.ofDays(7);
     private static final Duration WITH_OPEN_PULL_REQUEST = Duration.ofDays(14);
     private static final Duration WITH_ENDED_PULL_REQUESTS = Duration.ofDays(1);
@@ -119,7 +117,7 @@ public class PullRequestTaskWatcher
     void afterDetailRefresh(String repo, int number)
     {
         // ponytail: a whole completion pass for each ended refresh; narrow it to the tasks owning that pull request if passes show up in profiles.
-        if (pullRequests.findIdByRepoAndNumber(repo, number).flatMap(pullRequests::findById).filter(PullRequestTaskWatcher::ended).isPresent()) {
+        if (pullRequests.findIdByRepoAndNumber(repo, number).flatMap(pullRequests::findById).filter(TaskPullRequestOwnership::isEnded).isPresent()) {
             pass(false);
         }
     }
@@ -142,8 +140,8 @@ public class PullRequestTaskWatcher
                 List<PullRequest> owned = ownership.pullRequests(task);
                 // Also for one opened by hand, and for one Shifting opened right before it stopped.
                 ownership.found(task, owned);
-                boolean allEnded = !owned.isEmpty() && owned.stream().allMatch(PullRequestTaskWatcher::ended);
-                if (commentsRefreshed && !allEnded) {
+                Optional<Instant> allEnded = TaskPullRequestOwnership.allEnded(owned);
+                if (commentsRefreshed && allEnded.isEmpty()) {
                     reviewFixes.request(task);
                 }
                 if (archiveDue(task, owned, allEnded, now) && !hold.holds(task.id())) {
@@ -158,7 +156,7 @@ public class PullRequestTaskWatcher
         }
     }
 
-    private boolean archiveDue(AgentTask task, List<PullRequest> owned, boolean allEnded, Instant now)
+    private boolean archiveDue(AgentTask task, List<PullRequest> owned, Optional<Instant> allEnded, Instant now)
     {
         if (owned.isEmpty()) {
             // An assigned request can be missing from the local cache.
@@ -168,17 +166,7 @@ public class PullRequestTaskWatcher
             return !task.updatedAt().isAfter(now.minus(WITH_OPEN_PULL_REQUEST));
         }
         Instant cutoff = now.minus(WITH_ENDED_PULL_REQUESTS);
-        return allEnded && !task.updatedAt().isAfter(cutoff) && owned.stream().noneMatch(pullRequest -> endedAt(pullRequest).isAfter(cutoff));
-    }
-
-    private static Instant endedAt(PullRequest pullRequest)
-    {
-        return Optional.ofNullable(pullRequest.mergedAt()).or(() -> Optional.ofNullable(pullRequest.closedAt())).orElse(pullRequest.updatedAt());
-    }
-
-    private static boolean ended(PullRequest pullRequest)
-    {
-        return ENDED.contains(pullRequest.state().toLowerCase(Locale.ROOT));
+        return !task.updatedAt().isAfter(cutoff) && allEnded.filter(at -> !at.isAfter(cutoff)).isPresent();
     }
 
     private static boolean eligible(AgentTask task)

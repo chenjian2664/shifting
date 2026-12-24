@@ -217,7 +217,7 @@ public class PullRequestService
         this.discovery = new PullRequestDiscoverySync(integrations, store, rows, viewStateStore, credentialService, connections, requests,
                 workspaceHosting, workspaces, syncSettings, issues, attention, clock, route -> refreshMetadata(route, false), this::storedCandidates);
         this.actions = new PullRequestActions(integrations, store, snapshots, details, viewStateStore,
-                recent, requests, this::getPullRequestDetail, this::findStoredId);
+                recent, requests, this::getPullRequestDetail, this::findStoredId, route -> applicationContext.publishEvent(new PullRequestEnded(route)));
     }
 
     public PullRequestPage listPullRequests(int page, int pageSize)

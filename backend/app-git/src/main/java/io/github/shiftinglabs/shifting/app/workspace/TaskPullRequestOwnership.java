@@ -49,6 +49,7 @@ import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static java.util.Comparator.comparingInt;
+import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -277,6 +278,23 @@ public class TaskPullRequestOwnership
     public static boolean isOpen(PullRequest pullRequest)
     {
         return "open".equalsIgnoreCase(pullRequest.state());
+    }
+
+    /** When the last of the pull requests merged or closed; empty while one is open, or when there is none. */
+    public static Optional<Instant> allEnded(List<PullRequest> pullRequests)
+    {
+        return pullRequests.stream().allMatch(TaskPullRequestOwnership::isEnded)
+                ? pullRequests.stream().map(TaskPullRequestOwnership::endedAt).max(naturalOrder()) : Optional.empty();
+    }
+
+    public static boolean isEnded(PullRequest pullRequest)
+    {
+        return "merged".equalsIgnoreCase(pullRequest.state()) || "closed".equalsIgnoreCase(pullRequest.state());
+    }
+
+    private static Instant endedAt(PullRequest pullRequest)
+    {
+        return Optional.ofNullable(pullRequest.mergedAt()).or(() -> Optional.ofNullable(pullRequest.closedAt())).orElse(pullRequest.updatedAt());
     }
 
     /**

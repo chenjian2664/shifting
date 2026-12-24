@@ -74,6 +74,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
@@ -3273,6 +3274,33 @@ class TestAgentReviewService
         assertThat(fixture.store.findReview(reviewId).orElseThrow().state()).isEqualTo(AgentReview.State.CLOSED);
     }
 
+    @Test
+    void theReviewOfATasksOwnChangeEndsWithTheLastPullRequestOfTheTask()
+    {
+        AgentTask source = developmentSource();
+        localSource(fixture, source, HEAD);
+        when(fixture.tasks.find(source.id())).thenReturn(Optional.of(source));
+        String reviewId = fixture.service.startForTask(WORKSPACE, source.id().toString()).review().id();
+        PullRequest merged = storedPullRequest("Fix the reader", "merged", NOW.plusSeconds(60));
+        when(fixture.pullRequestStore.findById(12L)).thenReturn(Optional.of(merged));
+
+        // A task without a pull request, one that has another open, and a review the user began after the merge.
+        for (List<PullRequest> owned : ImmutableList.of(ImmutableList.<PullRequest>of(), ImmutableList.of(merged, storedPullRequest("open")),
+                ImmutableList.of(storedPullRequest("Fix the reader", "merged", NOW.minusSeconds(60))))) {
+            when(fixture.ownership.pullRequests(source)).thenReturn(owned);
+            assertThat(fixture.service.endIfPullRequestEnded(12L)).isTrue();
+            assertThat(fixture.store.findReview(reviewId).orElseThrow().state()).isEqualTo(AgentReview.State.OPEN);
+        }
+
+        when(fixture.ownership.pullRequests(source)).thenReturn(ImmutableList.of(merged, storedPullRequest("Fix the reader", "closed", NOW.minusSeconds(60))));
+        fixture.service.endIfPullRequestEnded(12L);
+
+        assertThat(fixture.store.findReview(reviewId).orElseThrow().state()).isEqualTo(AgentReview.State.CLOSED);
+        verify(fixture.completions).complete(new CompleteAgentTaskCommand(TASK_ID, Optional.of("Agent review ended: the pull request was merged")));
+        // The task itself goes on until its own time comes.
+        verify(fixture.completions, never()).cleanupWorktree(source.id());
+    }
+
     private static PullRequest storedPullRequest(String state)
     {
         return new PullRequest(
@@ -4580,6 +4608,7 @@ class TestAgentReviewService
         private final WorktreeDiffReader browse = mock(WorktreeDiffReader.class);
         private final PullRequestTaskStore assignments = mock(PullRequestTaskStore.class);
         private final PullRequestStore pullRequestStore = mock(PullRequestStore.class);
+        private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
         private final ReviewExperiments experiments = mock(ReviewExperiments.class);
         private final PullRequestService pullRequests = mock(PullRequestService.class);
         private final PullRequestRefreshService refresh = mock(PullRequestRefreshService.class);
@@ -4633,6 +4662,7 @@ class TestAgentReviewService
                     browse,
                     assignments,
                     pullRequestStore,
+                    ownership,
                     experiments,
                     pullRequests,
                     refresh,

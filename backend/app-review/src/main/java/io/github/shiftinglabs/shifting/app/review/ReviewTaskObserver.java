@@ -125,6 +125,8 @@ public class ReviewTaskObserver
     @EventListener
     public void onPullRequestsRefreshed(PullRequestsRefreshed event)
     {
+        // A review that was busy when its task's pull request ended is tried again here.
+        worker.run("Could not end the reviews of delivered tasks", () -> reviews.getObject().endTaskReviews());
         for (AgentReview review : store.listOpenReviews()) {
             if (review.sourceTaskId().isPresent() || review.number().isEmpty()) {
                 continue;

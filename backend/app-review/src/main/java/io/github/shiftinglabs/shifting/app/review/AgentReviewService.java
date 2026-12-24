@@ -15,7 +15,6 @@ package io.github.shiftinglabs.shifting.app.review;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.ImmutableSet;
 import com.google.common.util.concurrent.Striped;
 import io.github.shiftinglabs.shifting.agent.core.AgentApprovalService;
 import io.github.shiftinglabs.shifting.agent.core.AgentCompletionService;
@@ -59,6 +58,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
@@ -120,6 +120,7 @@ import static io.github.shiftinglabs.shifting.app.review.AgentReviewService.Comp
 import static io.github.shiftinglabs.shifting.app.review.ReviewWorktreeSync.remoteReview;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.abbreviate;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.runEach;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -132,8 +133,6 @@ import static java.util.Objects.requireNonNull;
 public class AgentReviewService
 {
     private static final Logger log = LoggerFactory.getLogger(AgentReviewService.class);
-    // The states the pull-request store keeps for one the provider no longer shows as open.
-    private static final Set<String> ENDED_PULL_REQUEST_STATES = ImmutableSet.of("merged", "closed");
     /** Every table a listed projection reads apart from pull request rows; a new read in {@code projection} needs its table here. */
     public static final List<String> LIST_TABLES = ImmutableList.of("agent_review", "agent_review_run", "agent_review_finding", "agent_review_message",
             "agent_task", "agent_turn", "agent_approval", "agent_queued_input", "pr_review_draft");
@@ -156,6 +155,7 @@ public class AgentReviewService
     private final WorktreeDiffReader browse;
     private final PullRequestTaskStore assignments;
     private final PullRequestStore pullRequestStore;
+    private final TaskPullRequestOwnership ownership;
     private final PullRequestService pullRequests;
     private final PullRequestRefreshService refresh;
     private final WorkspaceHostingService hosting;
@@ -185,6 +185,7 @@ public class AgentReviewService
             WorktreeDiffReader browse,
             PullRequestTaskStore assignments,
             PullRequestStore pullRequestStore,
+            TaskPullRequestOwnership ownership,
             ReviewExperiments experiments,
             PullRequestService pullRequests,
             PullRequestRefreshService refresh,
@@ -213,6 +214,7 @@ public class AgentReviewService
         this.browse = requireNonNull(browse, "browse is null");
         this.assignments = requireNonNull(assignments, "assignments is null");
         this.pullRequestStore = requireNonNull(pullRequestStore, "pullRequestStore is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.refresh = requireNonNull(refresh, "refresh is null");
         this.hosting = requireNonNull(hosting, "hosting is null");
@@ -679,22 +681,35 @@ public class AgentReviewService
      */
     public boolean endIfPullRequestEnded(long pullRequestId)
     {
-        Optional<String> ended = pullRequestStore.findById(pullRequestId)
-                .map(pullRequest -> pullRequest.state().toLowerCase(Locale.ROOT))
-                .filter(ENDED_PULL_REQUEST_STATES::contains);
+        Optional<PullRequest> ended = pullRequestStore.findById(pullRequestId).filter(TaskPullRequestOwnership::isEnded);
         if (ended.isEmpty()) {
             return false;
         }
-        openPullRequestReviews(pullRequestId)
-                .forEach(review -> {
-                    try {
-                        end(review.id(), "Agent review ended: the pull request was " + ended.orElseThrow());
-                    }
-                    catch (ReviewConflictException busy) {
-                        log.info("Review {} stays open although its pull request was {}: {}", review.id(), ended.orElseThrow(), busy.getMessage());
-                    }
-                });
+        openPullRequestReviews(pullRequestId).forEach(review -> endWith(review, ended.orElseThrow()));
+        endTaskReviews();
         return true;
+    }
+
+    /**
+     * Ends the open reviews of a task's own change once every pull request of that task has ended, for an open review keeps its task from
+     * ending. One that began after that is the user going on in the task, and stays.
+     */
+    public void endTaskReviews()
+    {
+        runEach(store.listOpenReviews(), review -> review.sourceTaskId().map(TaskId::valueOf).flatMap(tasks::find).map(ownership::pullRequests)
+                .filter(owned -> TaskPullRequestOwnership.allEnded(owned).filter(review.createdAt()::isBefore).isPresent())
+                .ifPresent(owned -> endWith(review, owned.getFirst())));
+    }
+
+    private void endWith(AgentReview review, PullRequest ended)
+    {
+        String state = ended.state().toLowerCase(Locale.ROOT);
+        try {
+            end(review.id(), "Agent review ended: the pull request was " + state);
+        }
+        catch (ReviewConflictException busy) {
+            log.info("Review {} stays open although its pull request was {}: {}", review.id(), state, busy.getMessage());
+        }
     }
 
     private AgentReviewProjection end(String reviewId, String reason)
