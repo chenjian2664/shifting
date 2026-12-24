@@ -190,7 +190,7 @@ class TestPullRequestTaskService
         assertThat(created.get().defaults().developmentAutomation()).contains(DevelopmentAutomation.DEFAULT);
         assertThat(created.get().sessionReference()).contains(new AgentSessionRef(AgentLaneId.CODEX_CLI, 1, "saved-conversation"));
         verify(tasks, times(1)).createInteractive(any());
-        verify(refresh, times(1)).refreshAllDetail(selected);
+        verify(refresh, times(1)).refreshDetail(selected);
     }
 
     @ParameterizedTest
@@ -311,6 +311,28 @@ class TestPullRequestTaskService
         when(pullRequests.findHeadSha(selected)).thenReturn(Optional.of("c".repeat(40)));
         assertThatThrownBy(() -> service.assign("workspace", "upstream/repo", 7)).hasMessage("The pull request changed while its task was starting; try again");
         verify(tasks, never()).createInteractive(any());
+    }
+
+    @Test
+    void readsThePullRequestInFullOnlyAfterAPushItsRefreshMissed()
+    {
+        service.assign("workspace", "upstream/repo", 7);
+        verify(refresh).refreshDetail(selected);
+        verify(refresh, never()).refreshAllDetail(any());
+
+        when(assignments.find("workspace", "upstream/repo", 7)).thenReturn(Optional.empty());
+        when(pullRequests.findHeadSha(selected)).thenReturn(Optional.of("c".repeat(40)));
+        doAnswer(invocation -> {
+            when(pullRequests.findHeadSha(selected)).thenReturn(Optional.of(HEAD));
+            when(detail.body()).thenReturn("What the push changed");
+            return detail;
+        }).when(refresh).refreshAllDetail(selected);
+
+        service.assign("workspace", "upstream/repo", 7);
+
+        ArgumentCaptor<PullRequestTask> assignment = ArgumentCaptor.forClass(PullRequestTask.class);
+        verify(assignments, times(2)).insert(assignment.capture());
+        assertThat(assignment.getAllValues().getLast().initialContext()).contains("What the push changed");
     }
 
     @Test

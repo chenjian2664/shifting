@@ -167,7 +167,8 @@ public class PullRequestTaskService
             WorkflowAgentTasks.requireReady(lanes, lane, Optional.of(model));
             models.validateSelection(lane.value(), model, effort, Optional.empty());
             WorkspaceRepositoryContext workspace = repositories.requireReadyRepository(workspaceId);
-            refresh.refreshAllDetail(selected);
+            // The page this starts from has usually just read the pull request, so only what is older or has moved is read again.
+            refresh.refreshDetail(selected);
             detail = pullRequests.getPullRequestDetail(selected);
             boolean authored = login.equalsIgnoreCase(detail.author());
             checkArgument(authored || confirmedOtherAuthor, "The pull request's author changed; reload it on the Mac before starting its task");
@@ -179,7 +180,12 @@ public class PullRequestTaskService
                     ImmutableList.of("fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", remote,
                             "+" + pullRequests.requestHeadRef(selected) + ":" + ref, "+refs/heads/" + baseRef + ":refs/remotes/" + remote + "/" + baseRef)));
             String head = requireGit(git.run(workspace.repository(), "rev-parse", "--verify", ref + "^{commit}"));
-            if (!pullRequests.findHeadSha(selected).filter(head::equals).isPresent()) {
+            if (pullRequests.findHeadSha(selected).filter(head::equals).isEmpty()) {
+                // A push within the last minute, which that read can miss: what the task starts from is read once more in full.
+                refresh.refreshAllDetail(selected);
+                detail = pullRequests.getPullRequestDetail(selected);
+            }
+            if (pullRequests.findHeadSha(selected).filter(head::equals).isEmpty()) {
                 throw new AgentConflictException("The pull request changed while its task was starting; try again");
             }
             String base = requireGit(git.run(workspace.repository(), "merge-base", head, "refs/remotes/" + remote + "/" + baseRef));
