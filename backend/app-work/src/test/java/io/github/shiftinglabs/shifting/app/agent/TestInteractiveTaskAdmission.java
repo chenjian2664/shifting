@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.items.SentSources;
 import io.github.shiftinglabs.shifting.app.service.recent.RecentTouchRecorder;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
@@ -48,9 +49,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
@@ -62,10 +65,11 @@ class TestInteractiveTaskAdmission
     private final AgentTaskStore taskStore = mock(AgentTaskStore.class);
     private final AgentTurnService turns = mock(AgentTurnService.class);
     private final AgentTaskStartupProgress progress = new AgentTaskStartupProgress();
+    private final SentSources sources = mock(SentSources.class);
     private final InteractiveAgentTaskStarter starter = new InteractiveAgentTaskStarter(creator, mock(IssueDevelopmentService.class), work, tasks, taskStore, turns,
             mock(AgentResourceService.class), mock(ModelSettingsService.class), progress,
             mock(RecentTouchRecorder.class),
-            mock(InteractiveTaskNaming.class));
+            mock(InteractiveTaskNaming.class), sources);
     private final TaskId id = TaskId.random();
     private final AgentTaskDefaults defaults = AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO);
     private final AgentTask task = created(id, Optional.of("workspace"), true, "Work", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("example/project"),
@@ -97,6 +101,15 @@ class TestInteractiveTaskAdmission
             persist.run();
         }, () -> order.add("turnAuthorized"), () -> order.add("beforeEffect"))).isSameAs(task);
         assertThat(order).containsExactly("prepared", "authorized", "beforeEffect", "persisted", "turnAuthorized", "turn");
+    }
+
+    @Test
+    void whatMayNotGoToTheRepositoryStopsTheStartBeforeAnythingIsMade()
+    {
+        doThrow(new IllegalArgumentException("wiki.demo.example is not allowed in owner/repo")).when(sources).check("workspace", input.message());
+
+        assertThatThrownBy(() -> starter.start(input, Runnable::run, () -> {}, () -> {})).hasMessage("wiki.demo.example is not allowed in owner/repo");
+        verifyNoInteractions(creator, turns, work);
     }
 
     @Test

@@ -21,6 +21,7 @@ import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -33,6 +34,8 @@ import static java.util.Objects.requireNonNull;
  */
 record AttachedPage(String title, String address, Optional<String> text, Optional<String> file, List<Link> links, int linkCount)
 {
+    // A title holds no closing quote, so the last one in the line ends it, whatever the page is called.
+    private static final Pattern ADDRESS = Pattern.compile("(?m)^(?:Text|Picture) of “.*” from (\\S+?)[,.:]?(?=\\s|$)");
     private static final Pattern START = Pattern.compile("(?:\\A|\\n\\n)(?=(?:Picture of|Text of|File) “|Added here: “)");
     private static final Pattern TEXT = Pattern.compile("Text of “(.*?)” from (\\S+?)(?::|\\. Written by the page.*)\\n(`{3,})\\n");
     private static final Pattern SAVED = Pattern.compile("Text of “(.*?)” from (\\S+), saved as (\\S+) \\([^()\\n]+\\)\\. .*");
@@ -60,6 +63,12 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
         requireNonNull(text, "text is null");
         requireNonNull(file, "file is null");
         links = ImmutableList.copyOf(links);
+    }
+
+    /** Where every page is that a text says it holds, a picture's too, as far as it can be told: more than the pages that count as attached. */
+    static List<String> addresses(String beside)
+    {
+        return ADDRESS.matcher(beside).results().map(page -> page.group(1)).collect(toImmutableList());
     }
 
     /** The pages of a message. Only blocks that end it count, so nothing that a message quotes is taken for one. */

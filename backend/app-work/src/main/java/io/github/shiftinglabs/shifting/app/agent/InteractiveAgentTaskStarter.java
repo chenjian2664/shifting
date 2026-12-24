@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.agent.core.StoredAgentAttachment;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentAttachment;
+import io.github.shiftinglabs.shifting.app.items.SentSources;
 import io.github.shiftinglabs.shifting.app.service.recent.RecentTouchRecorder;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
@@ -62,6 +63,7 @@ public class InteractiveAgentTaskStarter
     private final AgentTaskStartupProgress startupProgress;
     private final RecentTouchRecorder recent;
     private final InteractiveTaskNaming naming;
+    private final SentSources sources;
 
     public InteractiveAgentTaskStarter(
             InteractiveAgentTaskCreator taskCreator,
@@ -74,7 +76,8 @@ public class InteractiveAgentTaskStarter
             ModelSettingsService modelSettings,
             AgentTaskStartupProgress startupProgress,
             RecentTouchRecorder recent,
-            InteractiveTaskNaming naming)
+            InteractiveTaskNaming naming,
+            SentSources sources)
     {
         this.taskCreator = requireNonNull(taskCreator, "taskCreator is null");
         this.issueDevelopment = requireNonNull(issueDevelopment, "issueDevelopment is null");
@@ -87,6 +90,7 @@ public class InteractiveAgentTaskStarter
         this.startupProgress = requireNonNull(startupProgress, "startupProgress is null");
         this.recent = requireNonNull(recent, "recent is null");
         this.naming = requireNonNull(naming, "naming is null");
+        this.sources = requireNonNull(sources, "sources is null");
     }
 
     public AgentTask start(InteractiveTaskStart start)
@@ -120,6 +124,7 @@ public class InteractiveAgentTaskStarter
         requireNonNull(start, "start is null");
         String message = start.message().text();
         requireUserMessageFits(start.taskId(), message, ImmutableList.of());
+        sources.check(start.workspaceId(), start.message());
         issueDevelopment.requireAttachedSources(start.taskId(), start.issueSource(), start.jiraSource());
         start.workItemId().ifPresent(id -> workItems.requireAttemptable(start.workspaceId(), id));
         return start.issueSource()

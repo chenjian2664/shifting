@@ -39,6 +39,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -120,9 +121,10 @@ public class MemoryBridgeResolverImpl
             });
             checkArgument(memories.switches(selectedWorkspace).development(), "Related workspace memory is disabled");
         }
+        Predicate<Memory> open = memory -> access.getObject().open(workspaceId, memory);
         ObjectNode result = switch (arguments.path("action").asText("")) {
-            case "SEARCH" -> search(selectedWorkspace, replay, arguments);
-            case "READ" -> read(selectedWorkspace, replay, id(arguments));
+            case "SEARCH" -> search(selectedWorkspace, replay, arguments, open);
+            case "READ" -> read(selectedWorkspace, replay, id(arguments), open);
             case "REPORT" -> {
                 checkArgument(replay.isEmpty(), "A replay reviews past code and cannot report memories");
                 yield report(workspaceId, task.id().toString(), arguments);
@@ -141,11 +143,11 @@ public class MemoryBridgeResolverImpl
         return result.toString();
     }
 
-    private ObjectNode search(String workspaceId, Optional<AgentReview.Replay> replay, JsonNode arguments)
+    private ObjectNode search(String workspaceId, Optional<AgentReview.Replay> replay, JsonNode arguments, Predicate<Memory> open)
     {
         Optional<String> query = text(arguments, "query");
         Optional<String> path = text(arguments, "path");
-        MemoryService.Page page = memories.search(workspaceId, query, path, arguments.path("page").asInt(1), replay);
+        MemoryService.Page page = memories.search(workspaceId, query, path, arguments.path("page").asInt(1), replay, open);
         ObjectNode result = mapper.createObjectNode();
         ArrayNode list = result.putArray("memories");
         for (Memory memory : page.memories()) {
@@ -167,10 +169,10 @@ public class MemoryBridgeResolverImpl
         return result;
     }
 
-    private ObjectNode read(String workspaceId, Optional<AgentReview.Replay> replay, String memoryId)
+    private ObjectNode read(String workspaceId, Optional<AgentReview.Replay> replay, String memoryId, Predicate<Memory> open)
     {
-        // A memory hidden from a replay reads as missing, so the id alone tells the replay nothing.
-        Memory memory = MemoryService.seenBy(replay, memories.get(workspaceId, memoryId))
+        // A hidden memory reads as missing, so the id alone tells nothing.
+        Memory memory = MemoryService.seenBy(replay, memories.get(workspaceId, memoryId)).filter(open)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Memory " + memoryId + " is not in this workspace"));
         ObjectNode result = mapper.createObjectNode();
         result.put("id", memory.id());

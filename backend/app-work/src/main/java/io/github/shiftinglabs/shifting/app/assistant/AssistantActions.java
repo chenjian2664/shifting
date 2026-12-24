@@ -37,6 +37,7 @@ import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantApprovals.Refusal;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.notices.AppNotice;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.app.service.attention.AttentionMarkService;
@@ -136,6 +137,7 @@ class AssistantActions
     private final AssistantActionGuard guard;
     private final AssistantFiles files;
     private final AssistantCommands commands;
+    private final HeldSources held;
     private final Map<Operation, Action> actions;
     private final Map<String, Operation> operations;
     private final Map<String, Set<String>> fields;
@@ -157,7 +159,8 @@ class AssistantActions
             Clock clock,
             AssistantActionGuard guard,
             AssistantFiles files,
-            AssistantCommands commands)
+            AssistantCommands commands,
+            HeldSources held)
     {
         this.store = requireNonNull(store, "store is null");
         this.permissions = requireNonNull(permissions, "permissions is null");
@@ -175,6 +178,7 @@ class AssistantActions
         this.guard = requireNonNull(guard, "guard is null");
         this.files = requireNonNull(files, "files is null");
         this.commands = requireNonNull(commands, "commands is null");
+        this.held = requireNonNull(held, "held is null");
         this.actions = table();
         this.operations = Maps.uniqueIndex(actions.keySet(), operation -> operation.name().toLowerCase(Locale.ROOT));
         this.fields = ImmutableMap.copyOf(Maps.transformValues(operations,
@@ -733,8 +737,9 @@ class AssistantActions
             Optional<String> named = call.optional("workspace").map(ref -> ref.substring("ws:".length()));
             Optional<String> from = call.optional("from");
             String words = call.optional("command").map(command -> COMMANDS.get(command) + " " + call.words()).orElse(call.words());
-            ItemTaskStarter.Start start = briefed(call, from.map(ref -> starts.item(ref, named)).map(item -> item.saying(item.message().adding(NOTE, call.words(), "”")))
-                    .orElseGet(() -> starts.freeText(named.orElseThrow(), typed(words))));
+            ItemTaskStarter.Start asked = from.map(ref -> starts.item(ref, named)).map(item -> item.saying(item.message().adding(NOTE, call.words(), "”")))
+                    .orElseGet(() -> starts.freeText(named.orElseThrow(), typed(words)));
+            ItemTaskStarter.Start start = asked.saying(briefed(call, asked.workspaceId(), asked.message()));
             TaskId taskId = new TaskId(stableId(identity(call)));
             String key = key(call);
             Optional<ItemTaskStarter.Started> started = starts.start(files.with(start, message.conversationId(), filesFor(call)), call.optional("agent"), taskId, key);
@@ -767,7 +772,7 @@ class AssistantActions
             String key = key(call);
             // Words said inside a card, such as "fix it", mean what the card asks, so the task reads the card beside them.
             SentWords said = typed(call.words()).followedBy(context.card(AgendaRefs.pull(pr.repo(), pr.number())).map(CARD::formatted).orElse(""));
-            SentWords words = call.optional("notes").map(notes -> said.briefed(message.conversationId(), notes)).orElse(said);
+            SentWords words = briefed(call, workspace.id(), said);
             List<AssistantFile> added = filesFor(call);
             TaskInput.Accepted accepted = commands.send(task, key, () -> files.into(task, words, message.conversationId(), added));
             Optional<AgendaTarget> target = commands.target(task.id());
@@ -782,10 +787,14 @@ class AssistantActions
             return AssistantActions.this.filesFor(message, call.body());
         }
 
-        /** The start with the Assistant's notes read before its first message, when it wrote any. */
-        private ItemTaskStarter.Start briefed(Call call, ItemTaskStarter.Start start)
+        /**
+         * The message with the Assistant's notes before it, when it wrote any. They may retell anything that this conversation read, so they
+         * stay here when some of that may not reach the repository.
+         */
+        private SentWords briefed(Call call, String workspaceId, SentWords said)
         {
-            return call.optional("notes").map(notes -> start.saying(start.message().briefed(message.conversationId(), notes))).orElse(start);
+            return call.optional("notes").filter(_ -> held.refusal(workspaceId, shown(message, context), store.items(message.conversationId())).isEmpty())
+                    .map(notes -> said.briefed(message.conversationId(), notes)).orElse(said);
         }
 
         /** The same call on the same message is the same input: a retried reply starts or sends nothing twice. */

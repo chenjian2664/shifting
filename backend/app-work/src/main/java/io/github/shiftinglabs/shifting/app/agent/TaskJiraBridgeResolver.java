@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
@@ -63,12 +64,13 @@ public class TaskJiraBridgeResolver
     private final JiraIssueTaskStore sources;
     private final JiraClient jira;
     private final JiraConnections connections;
+    private final SourceAccess access;
     private final TaskTurnWords words;
     private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectMapper mapper;
 
     public TaskJiraBridgeResolver(ObjectProvider<TaskPublicationService> publications, AgentTurnStore turns, JiraIssueTaskStore sources,
-            JiraClient jira, JiraConnections connections, TaskTurnWords words,
+            JiraClient jira, JiraConnections connections, SourceAccess access, TaskTurnWords words,
             ObjectProvider<PrivateItems> privateItems, ObjectMapper mapper)
     {
         this.publications = requireNonNull(publications, "publications is null");
@@ -76,6 +78,7 @@ public class TaskJiraBridgeResolver
         this.sources = requireNonNull(sources, "sources is null");
         this.jira = requireNonNull(jira, "jira is null");
         this.connections = requireNonNull(connections, "connections is null");
+        this.access = requireNonNull(access, "access is null");
         this.words = requireNonNull(words, "words is null");
         this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
@@ -108,7 +111,9 @@ public class TaskJiraBridgeResolver
         };
         return Optional.of(new TaskJiraBridge.Named(reference -> {
             requireCurrent.run();
-            JiraIssue issue = JiraTicketReference.resolve(connections, reference).refresh(jira);
+            JiraTicketReference named = JiraTicketReference.resolve(connections, reference);
+            requireAllowed(workspace, named.cloudId());
+            JiraIssue issue = named.refresh(jira);
             privateItems.getObject().refusal(selected, issue.key(),
                             ImmutableList.of(issue.key(), AgendaRefs.jira(issue.cloudId(), issue.id()), WorkLink.jira(issue.cloudId(), issue.id())))
                     .ifPresent(reason -> {
@@ -125,9 +130,17 @@ public class TaskJiraBridgeResolver
         Runnable requireCurrent = () -> {
             AgentTask active = publications.getObject().requireTask(task, turn);
             checkState(active.workspaceId().filter(link.workspaceId()::equals).isPresent() && current(link), "This task is no longer linked to the Jira ticket");
+            requireAllowed(link.workspaceId(), source.cloudId());
         };
         Ticket ticket = new Ticket(task, turn, source.connectionId(), source.cloudId(), source.issueId(), true, requireCurrent);
         return new TaskJiraBridge.Linked(new TaskJiraBridge.Operations(ticket::workflow, ticket::transition, ticket::comment));
+    }
+
+    private void requireAllowed(String workspaceId, String cloudId)
+    {
+        access.refusal(workspaceId, cloudId).ifPresent(reason -> {
+            throw new IllegalStateException(reason);
+        });
     }
 
     private boolean current(JiraIssueTask link)

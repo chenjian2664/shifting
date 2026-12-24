@@ -37,6 +37,7 @@ import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
@@ -151,6 +152,8 @@ class ItemsFixture
     final JiraContextReader jiraFiles = mock(JiraContextReader.class);
     final JiraIssueTaskStore ticketStarts = mock(JiraIssueTaskStore.class);
     final PrivateItems gate = mock(PrivateItems.class);
+    final SourceAccess limits = mock(SourceAccess.class);
+    final HeldSources held;
     final AgentTurnStore turns = mock(AgentTurnStore.class);
     final TaskPullRequestLinkStore linked = mock(TaskPullRequestLinkStore.class);
     /** What was saved while a test ran. */
@@ -195,7 +198,8 @@ class ItemsFixture
         when(jira.projects(anyString(), anyString())).thenAnswer(call -> call.getArgument(1).equals(CLOUD) ? ImmutableSet.of("DEMO")
                 : saved.stream().filter(issue -> issue.cloudId().equals(call.getArgument(1))).map(issue -> JiraTicketReference.project(issue.key())).collect(toImmutableSet()));
         when(jira.cachedIssuesWithKey(anyString())).thenAnswer(call -> saved.stream().filter(issue -> issue.key().equals(call.getArgument(0))).collect(toImmutableList()));
-        JiraService tickets = new JiraService(jira, mock(JiraIssueContextImpl.class), ticketStarts, workspaces, mock(), workItems, mock(), mock(JiraCache.class), sites);
+        JiraService tickets = new JiraService(jira, mock(JiraIssueContextImpl.class), ticketStarts, workspaces, mock(), workItems, mock(), mock(JiraCache.class), sites,
+                limits);
         when(jira.refreshIssueByKey(anyString(), anyString(), anyString())).thenThrow(new IllegalStateException("https://token@demo.atlassian.net failed"));
         when(gate.brought(any())).thenReturn(_ -> true);
         when(gate.closed(any())).thenReturn(true);
@@ -205,9 +209,10 @@ class ItemsFixture
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         HostedItems hosted = new HostedItems(workspaces, hosting, connections, integrations, identities, pullRequests, details, issues, issueDetails, issueStarts, ownership, lanes,
                 clock);
-        OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links);
-        lookUp = new LookUp(ImmutableList.of(hosted, own, new Pages(links, tasks, requests),
-                new Tickets(sites, jira, tickets, jiraFiles, ticketStarts, pullRequests, identities, clock)), hosted, origins, links, identities, clock);
+        held = new HeldSources(origins, links, tasks, workItems, limits);
+        OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links, held);
+        lookUp = new LookUp(ImmutableList.of(hosted, own, new Pages(links, tasks, requests, limits),
+                new Tickets(sites, jira, tickets, jiraFiles, ticketStarts, pullRequests, identities, limits, clock)), hosted, origins, links, identities, clock);
         doAnswer(call -> kept.stream().anyMatch(link -> sameFact(link, call.getArgument(0))) || kept.add(call.getArgument(0))).when(links).save(any());
         when(links.from(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.from().equals(call.getArgument(0))).collect(toImmutableList()));
         when(links.to(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.to().equals(call.getArgument(0))).collect(toImmutableList()));

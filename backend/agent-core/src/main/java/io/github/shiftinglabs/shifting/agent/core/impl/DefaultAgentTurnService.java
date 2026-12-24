@@ -1141,6 +1141,7 @@ public final class DefaultAgentTurnService
     {
         List<AgentAttachmentReference> attachments = references(input.attachments());
         requireUserMessageFits(task.id(), input.message(), attachments);
+        reviewTurnInput.checkMessage(task, new SentWords(input.message(), typed));
         reviewTurnInput.checkSteer(task, new SentWords(input.message(), typed));
         Instant acceptedAt = Instant.now(clock);
         BlobRef messageBlob = logStore.writeText(task.id(), input.message());
@@ -1231,6 +1232,7 @@ public final class DefaultAgentTurnService
             }
             List<AgentAttachmentReference> attachments = references(command.attachments());
             requireUserMessageFits(task.id(), command.message().text(), attachments);
+            reviewTurnInput.checkMessage(task, command.message());
             Instant queuedAt = Instant.now(clock);
             BlobRef textBlob = logStore.writeText(task.id(), command.message().text());
             long position = queueStore.listQueued(task.id()).stream().mapToLong(QueuedAgentInput::position).max().orElse(0) + 1;
@@ -1497,6 +1499,7 @@ public final class DefaultAgentTurnService
         String text = logStore.readText(task.id(), head.textBlob());
         if (head.messageEventId().isEmpty()) {
             requireUserMessageFits(task.id(), text, head.settings().attachments());
+            reviewTurnInput.checkMessage(task, new SentWords(text, head.typed()));
         }
         List<AgentAttachment> attachments = readAttachments(task.id(), head.settings().attachments());
         TurnId turnId = TurnId.random();
@@ -1666,6 +1669,7 @@ public final class DefaultAgentTurnService
 
     private TurnAcceptance acceptTurnLocked(AgentTask task, StartAgentTurnCommand command)
     {
+        reviewTurnInput.checkMessage(task, command.message());
         return acceptTurnLocked(task, command.idempotencyKey(), command.message(), command.attachments(),
                 turnSettings(task, references(command.attachments()), command.developmentAutomation())
                         .withRepositoryContext(command.useRepositoryContext().orElse(true)), Optional.empty());

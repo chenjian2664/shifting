@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
@@ -51,6 +52,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -80,9 +82,11 @@ public class JiraService
     // Work items depend on Jira tickets, so release an unmarked Epic's work only when needed.
     private final ObjectProvider<WorkItemService> work;
     private final JiraConnections connections;
+    private final SourceAccess access;
 
     public JiraService(JiraClient client, JiraIssueContextImpl context, JiraIssueTaskStore tasks, WorkspaceStore workspaces,
-            ObjectProvider<AppSettingsService> appSettings, WorkItemStore workItems, ObjectProvider<WorkItemService> work, JiraCache cache, JiraConnections connections)
+            ObjectProvider<AppSettingsService> appSettings, WorkItemStore workItems, ObjectProvider<WorkItemService> work, JiraCache cache, JiraConnections connections,
+            SourceAccess access)
     {
         this.client = requireNonNull(client, "client is null");
         this.context = requireNonNull(context, "context is null");
@@ -94,6 +98,25 @@ public class JiraService
         this.work = requireNonNull(work, "work is null");
         this.cache = requireNonNull(cache, "cache is null");
         this.connections = requireNonNull(connections, "connections is null");
+        this.access = requireNonNull(access, "access is null");
+    }
+
+    /**
+     * Stops here when the user keeps the site's tickets out of the repository.
+     *
+     * @throws IllegalArgumentException with the reason
+     */
+    public void requireAllowed(String workspaceId, String cloudId)
+    {
+        access.refusal(workspaceId, cloudId).ifPresent(reason -> {
+            throw new IllegalArgumentException(reason);
+        });
+    }
+
+    /** The sites whose tickets the repository may use, by cloud id. */
+    public Predicate<String> allowedSites(String workspaceId)
+    {
+        return access.openSites(workspaceId);
     }
 
     public JiraDtos.Detail unlinkTask(String connectionId, String cloudId, String issueId, String taskId)
@@ -243,6 +266,7 @@ public class JiraService
     public JiraDtos.Detail assignWorkspace(String connectionId, String cloudId, String issueId, String workspaceId)
     {
         checkArgument(workspaceId != null && !workspaceId.isBlank(), "Workspace is required");
+        requireAllowed(workspaceId, cloudId);
         return JiraIssueLocks.withLock(cloudId, issueId, () -> {
             JiraIssue issue = issue(connectionId, cloudId, issueId);
             WorkspaceException.requireWorkspace(workspaces, workspaceId);

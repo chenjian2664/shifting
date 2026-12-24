@@ -56,6 +56,10 @@ import static io.github.shiftinglabs.shifting.app.memory.MemoryFixtures.rule;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -77,6 +81,7 @@ class TestMemoryBridgeResolverImpl
     void setUp()
     {
         when(access.getObject()).thenReturn(allowed);
+        when(allowed.open(anyString(), any())).thenReturn(true);
     }
 
     @Test
@@ -272,6 +277,21 @@ class TestMemoryBridgeResolverImpl
         assertThat(second.path("memories").findValues("text")).isEmpty();
         assertThat(second.path("pages").asInt()).isEqualTo(2);
         assertThat(second.path("total").asInt()).isEqualTo(25);
+    }
+
+    @Test
+    void aMemoryFromSomethingThatTheRepositoryMayNotHaveReadsAsMissing()
+            throws Exception
+    {
+        store.save(rule("m1", "workspace", "Uploads stop at 10 MB", ImmutableList.of()));
+        store.save(rule("m2", "workspace", "Uploads go through the proxy", ImmutableList.of()));
+        when(allowed.open(eq("workspace"), argThat(memory -> memory.id().equals("m1")))).thenReturn(false);
+        MemoryBridge bridge = resolver.resolve(task(true, "workspace").id().toString()).orElseThrow();
+
+        JsonNode found = call(bridge, "{\"action\":\"SEARCH\",\"query\":\"uploads\"}");
+        assertThat(found.path("total").asInt()).isEqualTo(1);
+        assertThat(found.path("memories").get(0).path("id").asText()).isEqualTo("m2");
+        assertThatThrownBy(() -> call(bridge, "{\"action\":\"READ\",\"id\":\"m1\"}")).hasMessageContaining("Memory m1 is not in this workspace");
     }
 
     @Test

@@ -87,8 +87,16 @@ class TestItemTaskStarter
         ItemTaskStarter starts = new ItemTaskStarter(starter, models, mock(AppSettingsService.class), workspaces, mock(WorkItemStore.class),
                 mock(RepositoryIssueStore.class), jira, work);
         String ref = AgendaRefs.jira("cloud", "7");
+        Workspace open = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(open.id()).thenReturn("ws");
+        Workspace closed = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(closed.id()).thenReturn("closed");
+        when(workspaces.findAll()).thenReturn(ImmutableList.of(open, closed));
+        when(jira.allowedSites("ws")).thenReturn("cloud"::equals);
+        when(jira.allowedSites("closed")).thenReturn(_ -> false);
         ItemTaskStarter.Options options = starts.options(ref);
         assertThat(options.workspaceId()).isEmpty();
+        assertThat(options.closedWorkspaceIds()).containsExactly("closed");
         TaskId id = TaskId.random();
         ItemTaskStarter.Choice choice = new ItemTaskStarter.Choice("ws", "claude", "opus", Optional.of("medium"), DevelopmentAutomation.DEFAULT,
                 new ItemTaskStarter.ItemSettings(options.sourceId(), options.revision(), options.completionRule(),

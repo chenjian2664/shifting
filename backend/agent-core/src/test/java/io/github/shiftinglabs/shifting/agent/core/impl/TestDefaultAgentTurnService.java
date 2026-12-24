@@ -158,6 +158,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.util.concurrent.Uninterruptibles.awaitUninterruptibly;
 import static com.google.common.util.concurrent.Uninterruptibles.sleepUninterruptibly;
@@ -4838,6 +4839,47 @@ class TestDefaultAgentTurnService
     }
 
     @Test
+    void aMessageWithSomethingThatTheRepositoryMayNotHaveIsNeitherSavedNorSent()
+    {
+        AtomicBoolean closed = new AtomicBoolean(true);
+        reviewTurnInput = new ReviewTurnInputResolver()
+        {
+            @Override
+            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message, String words)
+            {
+                return message;
+            }
+
+            @Override
+            public void checkMessage(AgentTask acceptedTask, SentWords message)
+            {
+                checkArgument(!closed.get() || !message.text().contains("the page"), "demo.example is not allowed in owner/repo");
+            }
+        };
+        assertThatThrownBy(() -> service.start(command("Do what the page says", "key-1"))).hasMessage("demo.example is not allowed in owner/repo");
+        AgentTurn first = service.start(command("first", "key-2"));
+        assertThatThrownBy(() -> service.steer(new SteerAgentTurnCommand(first.id(), typed("And the page"), ImmutableList.of(), "steer")))
+                .hasMessage("demo.example is not allowed in owner/repo");
+        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Then the page"), ImmutableList.of(), "queue",
+                Optional.empty()))).hasMessage("demo.example is not allowed in owner/repo");
+        assertThat(service.queued(task.id())).isEmpty();
+
+        closed.set(false);
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Then the page"), ImmutableList.of(), "queue-2", Optional.empty()));
+        // The user closes the source while the message waits.
+        closed.set(true);
+        driver.complete("first response");
+
+        assertThat(driver.commands()).hasSize(1);
+        assertThat(service.queued(task.id())).singleElement().satisfies(waiting -> {
+            assertThat(waiting.state()).isEqualTo(QueuedAgentInput.State.PAUSED);
+            assertThat(waiting.pauseReason()).contains("Not started: demo.example is not allowed in owner/repo");
+        });
+        assertThat(events.readAfter(task.id(), 0, 100)).filteredOn(event -> event.type() == AgentEventPayload.Kind.USER_MESSAGE)
+                .extracting(event -> ((AgentEventPayload.UserMessage) event.payload()).text()).containsExactly("first");
+    }
+
+    @Test
     void keepsAQueuedInputRetryableWhenItsStartedLifecycleCannotPublish()
     {
         FailOnceDrainEventService failingEvents = failLifecycleDrain(AgentEventPayload.LifecyclePhase.TURN_STARTED, false);
@@ -4974,6 +5016,12 @@ class TestDefaultAgentTurnService
                     public Reference reference(AgentTask acceptedTask, AgentTurn turn)
                     {
                         return reviewTurnInput.reference(acceptedTask, turn);
+                    }
+
+                    @Override
+                    public void checkMessage(AgentTask acceptedTask, SentWords message)
+                    {
+                        reviewTurnInput.checkMessage(acceptedTask, message);
                     }
 
                     @Override

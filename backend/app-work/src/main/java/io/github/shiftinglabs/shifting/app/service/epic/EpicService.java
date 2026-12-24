@@ -267,6 +267,7 @@ public class EpicService
         }
         Optional<EpicSources.Ticket> ticket = EpicSources.ticket(epicId);
         if (ticket.isPresent()) {
+            jira.getObject().requireAllowed(workspaceId, ticket.orElseThrow().cloudId());
             JiraIssue issue = jira.getObject().issue(connectionId.orElseThrow(() -> new IllegalArgumentException("A Jira Epic's connection is required")),
                     ticket.orElseThrow().cloudId(), ticket.orElseThrow().issueId());
             return new EpicBreakdowns.Source(issue.key(), issue.title(), issue.body());

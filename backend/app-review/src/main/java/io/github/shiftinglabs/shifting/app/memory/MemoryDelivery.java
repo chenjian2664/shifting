@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
@@ -88,9 +89,10 @@ public class MemoryDelivery
     private final FindingOutcomes findings;
     private final ChangeOutcomes changes;
     private final GrowthNotes growth;
+    private final ObjectProvider<MemoryAccess> access;
 
     public MemoryDelivery(MemoryService memories, MemoryStore store, AgentReviewStore reviews, GitCommandRunner git, AgentTurnStore turns, FindingOutcomes findings,
-            ChangeOutcomes changes, GrowthNotes growth)
+            ChangeOutcomes changes, GrowthNotes growth, ObjectProvider<MemoryAccess> access)
     {
         this.memories = requireNonNull(memories, "memories is null");
         this.store = requireNonNull(store, "store is null");
@@ -100,6 +102,7 @@ public class MemoryDelivery
         this.findings = requireNonNull(findings, "findings is null");
         this.changes = requireNonNull(changes, "changes is null");
         this.growth = requireNonNull(growth, "growth is null");
+        this.access = requireNonNull(access, "access is null");
     }
 
     public Reference reference(AgentTask task, AgentTurn turn)
@@ -118,7 +121,7 @@ public class MemoryDelivery
             if (!on) {
                 return Reference.NONE;
             }
-            List<Memory> all = memories.visible(workspaceId.orElseThrow(), replay);
+            List<Memory> all = open(workspaceId.orElseThrow(), replay);
             List<String> changed = review ? run.map(value -> value.diff().stream().map(DiffFile::filename).collect(toImmutableList())).orElse(ImmutableList.of())
                     : changedPaths(task);
             List<TurnMemory> notes = replay.isPresent() ? ImmutableList.of() : safely(workspaceId.orElseThrow(), () -> notes(review, workspaceId.orElseThrow(), changed));
@@ -152,7 +155,7 @@ public class MemoryDelivery
             if (!replay.map(AgentReview.Replay::memory).orElseGet(() -> memories.switches(review.workspaceId()).reviews())) {
                 return ImmutableList.of();
             }
-            List<Memory> rules = memories.visible(review.workspaceId(), replay).stream().filter(memory -> memory.kind() != Memory.Kind.RECIPE).collect(toImmutableList());
+            List<Memory> rules = open(review.workspaceId(), replay).stream().filter(memory -> memory.kind() != Memory.Kind.RECIPE).collect(toImmutableList());
             List<Memory> selected = select(rules, run.diff().stream().map(DiffFile::filename).collect(toImmutableList()));
             return Stream.concat(selected.stream().limit(MAX_RULES), selected.stream().skip(MAX_RULES).filter(MemoryService::askedOften).limit(MAX_RULES))
                     .collect(toImmutableList());
@@ -161,6 +164,11 @@ public class MemoryDelivery
             log.warn("Memory is left out of the second reader of review {}", review.id(), failure);
             return ImmutableList.of();
         }
+    }
+
+    private List<Memory> open(String workspaceId, Optional<AgentReview.Replay> replay)
+    {
+        return memories.visible(workspaceId, replay).stream().filter(memory -> access.getObject().open(workspaceId, memory)).collect(toImmutableList());
     }
 
     /** Counts a delivery once the provider acknowledged the input; it never affects the running turn. A replay's deliveries do not count. */

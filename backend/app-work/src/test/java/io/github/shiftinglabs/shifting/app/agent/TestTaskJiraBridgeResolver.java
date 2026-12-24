@@ -37,6 +37,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
@@ -104,7 +105,8 @@ class TestTaskJiraBridgeResolver
     private final ObjectMapper mapper = new ObjectMapper();
     private final TaskTurnWords words = new TaskTurnWords(turns, logs, mock(IssueDevelopmentStore.class), sources, mock(PullRequestTaskStore.class));
     private final PrivateItems privateItems = mock(PrivateItems.class);
-    private final TaskJiraBridgeResolver resolver = new TaskJiraBridgeResolver(provider, turns, sources, jira, connections, words, provider(privateItems),
+    private final SourceAccess access = mock(SourceAccess.class);
+    private final TaskJiraBridgeResolver resolver = new TaskJiraBridgeResolver(provider, turns, sources, jira, connections, access, words, provider(privateItems),
             mapper);
 
     @BeforeEach
@@ -180,6 +182,19 @@ class TestTaskJiraBridgeResolver
         when(privateItems.refusal(task, "DEMO-7", ImmutableList.of("DEMO-7", "jira:cloud:1001", WorkLink.jira("cloud", "1001")))).thenReturn(Optional.of("DEMO-7 is private"));
 
         assertThatThrownBy(() -> named().ticket().apply("DEMO-7")).hasMessage("DEMO-7 is private");
+    }
+
+    @Test
+    void aSiteThatTheUserClosedToTheRepositoryIsNotEvenAsked()
+    {
+        TaskJiraBridge.Linked linked = bridge();
+        when(access.refusal("workspace", "cloud")).thenReturn(Optional.of("example.atlassian.net is not allowed in owner/repo"));
+        assertThatThrownBy(() -> linked.ticket().workflow().get()).hasMessage("example.atlassian.net is not allowed in owner/repo");
+
+        when(sources.findByTaskId(id.toString())).thenReturn(Optional.empty());
+        TaskJiraBridge.Named bridge = named();
+        assertThatThrownBy(() -> bridge.ticket().apply("DEMO-7")).hasMessage("example.atlassian.net is not allowed in owner/repo");
+        verifyNoInteractions(jira);
     }
 
     @Test

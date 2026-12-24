@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
@@ -129,6 +130,7 @@ class TestPrivateItems
     private final RepositoryIssueStore issues = mock(RepositoryIssueStore.class);
     private final JiraConnections connections = mock(JiraConnections.class);
     private final JiraClient jira = mock(JiraClient.class);
+    private final SourceAccess limits = mock(SourceAccess.class);
     private PrivateItems items = items();
     private final AgentTask task = task("public");
 
@@ -159,7 +161,7 @@ class TestPrivateItems
     private PrivateItems items()
     {
         return new PrivateItems(tasks, reviews, approvals, requests, origins, workItems, splits, ownership, linked, links, workspaces, relationships, hosting, identities,
-                issues, connections, jira);
+                issues, connections, jira, limits, new HeldSources(origins, links, tasks, workItems, limits));
     }
 
     private void jira(String state)

@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.app.memory.MemoryAccess;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
@@ -47,6 +48,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
+import io.github.shiftinglabs.shifting.core.memory.Memory;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
@@ -91,8 +93,6 @@ public class PrivateItems
         implements MemoryAccess
 {
     private static final Pattern PAGES = Pattern.compile("(?m)^(?:Text|Picture) of “");
-    // A title holds no closing quote, so the last one in the line ends it, whatever the page is called.
-    private static final Pattern PAGE = Pattern.compile("(?m)^(?:Text|Picture) of “.*” from (\\S+?)[,.:]?(?=\\s|$)");
     private static final int ADDRESS = 2000;
     private static final Pattern GOOGLE = Pattern.compile("\\((?:Gmail message|Google Calendar event) \\S+\\)");
     // What everyone sees of a public repository. Its settings, security advisories and draft releases are not among it, and a GitLab issue may be
@@ -118,6 +118,8 @@ public class PrivateItems
     private final RepositoryIssueStore issues;
     private final JiraConnections connections;
     private final JiraClient jira;
+    private final SourceAccess access;
+    private final HeldSources held;
     /** Tasks whose latest turn started with something private, so it cannot publish by itself. */
     private final Set<TaskId> guarded = ConcurrentHashMap.newKeySet();
     /** What a task's agent was told to ask the user for, each by all its names, so the turn that brings the answer starts with it. */
@@ -126,7 +128,7 @@ public class PrivateItems
     public PrivateItems(AgentTaskStore tasks, AgentReviewStore reviews, AgentApprovalStore approvals, TaskRequests requests, WorkOrigins origins, WorkItemStore workItems,
             RelatedWorkspaceWork splits, TaskPullRequestOwnership ownership, TaskPullRequestLinkStore linked, WorkLinkStore links, WorkspaceStore workspaces,
             WorkspaceRelationships relationships, WorkspaceHostingService hosting, HostingIdentityStore identities, RepositoryIssueStore issues, JiraConnections connections,
-            JiraClient jira)
+            JiraClient jira, SourceAccess access, HeldSources held)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
@@ -145,6 +147,8 @@ public class PrivateItems
         this.issues = requireNonNull(issues, "issues is null");
         this.connections = requireNonNull(connections, "connections is null");
         this.jira = requireNonNull(jira, "jira is null");
+        this.access = requireNonNull(access, "access is null");
+        this.held = requireNonNull(held, "held is null");
     }
 
     /** Whether anyone can read what this task publishes. */
@@ -226,6 +230,13 @@ public class PrivateItems
         return hosting.visibility(workspaceId) == PUBLIC ? Optional.empty() : refusal(task, repository(workspaceId), ImmutableList.of(repository(workspaceId)));
     }
 
+    /** One of the user's own is theirs to keep there. */
+    @Override
+    public boolean open(String workspaceId, Memory memory)
+    {
+        return memory.origin().user() || memory.origin().taskId().flatMap(id -> tasks.find(TaskId.valueOf(id))).flatMap(writer -> held.refusal(workspaceId, writer)).isEmpty();
+    }
+
     /** Whether an issue, named as owner/repo#12, is not for everyone to read: its repository is not public, or its host shows it to members only. */
     public boolean privateIssue(AgentTask task, String issue)
     {
@@ -259,7 +270,8 @@ public class PrivateItems
     public Optional<String> refusal(AgentTask task, AgentTask other)
     {
         String key = WorkLink.task(other.id().toString());
-        return other.workspaceId().filter(workspaceId -> !task.workspaceId().equals(Optional.of(workspaceId))).flatMap(workspaceId -> refusal(task, workspaceId))
+        return task.workspaceId().flatMap(workspaceId -> held.refusal(workspaceId, other))
+                .or(() -> other.workspaceId().filter(workspaceId -> !task.workspaceId().equals(Optional.of(workspaceId))).flatMap(workspaceId -> refusal(task, workspaceId)))
                 .or(() -> publicTask(task) && holds(other) ? refusal(task, AgendaRefs.task(other.id().toString()), ImmutableList.of(AgendaRefs.task(other.id().toString()), key))
                         : Optional.empty());
     }
@@ -459,15 +471,18 @@ public class PrivateItems
     {
         // A message from before messages said what was typed is one text.
         String beside = message.typed().isPresent() ? message.beside() : message.text();
-        List<String> pages = PAGE.matcher(beside).results().map(page -> page.group(1)).collect(toImmutableList());
+        List<String> pages = AttachedPage.addresses(beside);
         // Ask looks at tickets, tasks and other repositories for its answer, wherever it was asked.
         return message.hasNotes() || beside.contains("Added here: “What Ask answered”") || beside.contains("<slack-messages>") || GOOGLE.matcher(beside).find()
                 || pages.size() < PAGES.matcher(beside).results().count() || !pages.stream().allMatch(this::publicPage);
     }
 
-    /** Whether the page is one of a repository that anyone can read, such as an issue there. */
+    /** Whether the page is one of a repository that anyone can read, such as an issue there, or of a domain that the user opened to every repository. */
     boolean publicPage(String address)
     {
+        if (access.openToAll(address)) {
+            return true;
+        }
         for (HostingInstance instance : identities.listInstances()) {
             String base = instance.webBaseUrl().toString();
             // The pattern goes one level deeper for each folder, and no real address is that long.

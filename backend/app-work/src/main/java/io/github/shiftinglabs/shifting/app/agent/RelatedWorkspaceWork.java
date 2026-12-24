@@ -43,6 +43,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.discussion.TaskArchiveHold;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
@@ -57,6 +58,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Files;
@@ -82,6 +84,8 @@ public class RelatedWorkspaceWork
 {
     private static final String PREFIX = "workspace.linked-work.";
     private static final String SOURCE = "linked-work.source.";
+    private static final String READ_FIRST = "This conversation read something that the other repository may not use. Read the request before you start it.";
+
     private final AppSettingsStore settings;
     private final ObjectMapper mapper;
     private final WorkspaceRelationships relationships;
@@ -101,13 +105,14 @@ public class RelatedWorkspaceWork
     private final TaskPullRequestOwnership ownership;
     private final PullRequestService pullRequests;
     private final PullRequestTaskService pullRequestTasks;
+    private final ObjectProvider<HeldSources> held;
     private final Striped<Lock> requests = Striped.lock(64);
 
     public RelatedWorkspaceWork(AppSettingsStore settings, ObjectMapper mapper, WorkspaceRelationships relationships,
             WorkspaceRepositoryService repositories, AgentTaskStore tasks, AgentTurnStore turns, AgentApprovalStore approvals,
             TaskLogStore logs, AgentReviewStore reviews, InteractiveAgentTaskCreator creator, AgentTurnService turnService,
             AgentTaskService taskService, ModelSettingsService models, AppSettingsService appSettings, GitCommandRunner git, InteractiveTaskNaming naming,
-            TaskPullRequestOwnership ownership, PullRequestService pullRequests, PullRequestTaskService pullRequestTasks)
+            TaskPullRequestOwnership ownership, PullRequestService pullRequests, PullRequestTaskService pullRequestTasks, ObjectProvider<HeldSources> held)
     {
         this.settings = requireNonNull(settings, "settings is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
@@ -128,6 +133,8 @@ public class RelatedWorkspaceWork
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
+        // What a task came from is told by its links, some of which are kept here.
+        this.held = requireNonNull(held, "held is null");
     }
 
     public enum Purpose { INVESTIGATE, FIX }
@@ -253,15 +260,23 @@ public class RelatedWorkspaceWork
         return start(sourceTaskId, acceptedTurn, request, false);
     }
 
-    /** {@code waits}: the source task holds until the split's pull request merges, then runs again. */
+    /**
+     * What the task wrote may retell something that the user keeps out of the other repository. Then the work waits on its card until they
+     * have read the request and sent it.
+     *
+     * @param waits the source task holds until the split's pull request merges, then runs again
+     */
     public View start(String sourceTaskId, TurnId acceptedTurn, Request request, boolean waits)
     {
         AgentTask source = requireTurn(sourceTaskId, acceptedTurn, true);
         String workspaceId = source.workspaceId().orElseThrow();
         Lock requestLock = requests.get(sourceTaskId + ":" + request.operationKey());
         return withLock(requestLock, () -> {
-            Link link = saveOnce(workspaceId, sourceTaskId, acceptedTurn, request, Optional.empty(), waits);
-            return launch(workspaceId, link, () -> requireTurn(sourceTaskId, acceptedTurn, true));
+            boolean ask = !request.workspaceId().equals(workspaceId) && held.getObject().refusal(request.workspaceId(), source).isPresent();
+            Link link = saveOnce(workspaceId, sourceTaskId, acceptedTurn, request, ask ? Optional.of(Instant.now()) : Optional.empty(), waits);
+            // A card that the user already sent stays started.
+            return ask && turns.findByIdempotencyKey(TaskId.valueOf(link.targetTaskId()), "related-work:" + link.targetTaskId()).isEmpty() ? view(workspaceId, link)
+                    : launch(workspaceId, link, () -> requireTurn(sourceTaskId, acceptedTurn, true));
         });
     }
 
@@ -610,7 +625,8 @@ public class RelatedWorkspaceWork
         Optional<String> result = turn.filter(value -> value.state() == TurnState.COMPLETED).flatMap(value -> logs.readMarked(value.taskId(), EnumSet.of(LogMark.ANSWER))
                         .reversed().stream().filter(event -> event.turnId().equals(Optional.of(value.id()))).findFirst())
                 .flatMap(AgentEventEnvelope::rootAnswer);
-        Optional<String> limitation = link.failure().or(() -> turn.flatMap(AgentTurn::terminalReason));
+        Optional<String> limitation = link.failure().or(() -> turn.flatMap(AgentTurn::terminalReason))
+                .or(() -> link.suggestedAt().isPresent() && link.kind().isPresent() && turn.isEmpty() ? Optional.of(READ_FIRST) : Optional.empty());
         // A suggestion outlives the turn that made it; only the user's click starts it.
         if (turn.isEmpty() && link.suggestedAt().isEmpty() && source.flatMap(task -> turns.findActive(task.id()))
                 .filter(value -> value.id().toString().equals(link.sourceTurnId())).isEmpty()) {

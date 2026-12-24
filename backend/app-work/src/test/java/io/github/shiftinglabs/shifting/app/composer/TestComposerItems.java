@@ -173,6 +173,9 @@ class TestComposerItems
         JiraIssue other = ticket("10043", "OPS-71", "Rotate the build keys", Optional.empty());
         when(jira.searchableCachedIssues()).thenReturn(ImmutableList.of(linked, other));
 
+        when(jira.allowedSites("ws1")).thenReturn(_ -> false);
+        assertThat(items.search(Kind.JIRA, "", Optional.of("ws1"))).as("the user closed the site to it").isEmpty();
+        when(jira.allowedSites("ws1")).thenReturn("cloud"::equals);
         assertThat(refs(items.search(Kind.JIRA, "", Optional.of("ws1")))).containsExactly("jira:cloud:10042");
         assertThat(refs(items.search(Kind.JIRA, "7", Optional.empty()))).containsExactly("jira:cloud:10042", "jira:cloud:10043");
         assertThat(refs(items.search(Kind.JIRA, "ops-7", Optional.empty()))).containsExactly("jira:cloud:10043");

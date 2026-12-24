@@ -49,6 +49,13 @@ public interface ReviewTurnInputResolver
     String prepare(AgentTask task, AgentTurn turn, String message, String words);
 
     /**
+     * Refuses a message that brings along something the task's repository may not have, before it is saved, wherever the task stands.
+     *
+     * @throws IllegalArgumentException with the reason, when it does
+     */
+    default void checkMessage(AgentTask task, SentWords message) {}
+
+    /**
      * Refuses words that the running turn may not get, before they are saved or sent.
      *
      * @throws AgentConflictException when it may not

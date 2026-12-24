@@ -285,6 +285,8 @@ public class LookUp
      */
     private Item item(Viewer viewer, String asked, boolean again)
     {
+        // Before anything kept from a moment ago, so that a changed limit holds from the next read.
+        limit(viewer, asked).ifPresent(ItemUnavailableException::refuse);
         try {
             Found found = find(viewer, asked).orElseThrow(() -> new ItemUnavailableException(UNKNOWN));
             if (viewer.local()) {
@@ -369,7 +371,7 @@ public class LookUp
         String name = link.name();
         // The site of a private ticket is no more known in public than its title.
         String bare = name.contains("/browse/") ? name.substring(name.lastIndexOf('/') + 1) : name;
-        return link.told().or(() -> line(viewer, name)).orElseGet(() -> closed(viewer, name)
+        return link.told().filter(_ -> limit(viewer, name).isEmpty()).or(() -> line(viewer, name)).orElseGet(() -> closed(viewer, name)
                 .map(why -> new WorkRef(kind(viewer, name), bare, "", why, "", Optional.empty(), Optional.empty()))
                 .orElseGet(() -> new WorkRef(kind(viewer, name), name, "", "", "", Optional.of(name).filter(address -> address.startsWith("https://")), Optional.empty())));
     }
@@ -377,12 +379,18 @@ public class LookUp
     /** Its name, title and state; empty when the task may not know of it, or nothing is saved. */
     Optional<WorkRef> line(Viewer viewer, String asked)
     {
-        return found(viewer, asked).filter(found -> found.reader().closed(viewer, found.name()).isEmpty()).flatMap(found -> found.reader().line(viewer, found.name()));
+        return found(viewer, asked).filter(_ -> closed(viewer, asked).isEmpty()).flatMap(found -> found.reader().line(viewer, found.name()));
     }
 
     Optional<String> closed(Viewer viewer, String asked)
     {
-        return found(viewer, asked).flatMap(found -> found.reader().closed(viewer, found.name()));
+        return limit(viewer, asked).or(() -> found(viewer, asked).flatMap(found -> found.reader().closed(viewer, found.name())));
+    }
+
+    /** Why the user keeps it out of the task's repository; empty when they do not. */
+    public Optional<String> limit(Viewer viewer, String asked)
+    {
+        return found(viewer, asked).flatMap(found -> found.reader().limit(viewer, found.name()));
     }
 
     private Optional<Found> found(Viewer viewer, String asked)
@@ -434,13 +442,14 @@ public class LookUp
     }
 
     /**
-     * Anything of Shifting's own that is not of the task's repository, anything only another account reads, and, where everyone reads along,
-     * anything not known to be public or brought in.
+     * Anything the user keeps out of the repository, anything of Shifting's own that is not of it, anything only another account reads, and,
+     * where everyone reads along, anything not known to be public or brought in.
      */
     private boolean hidden(Viewer viewer, Item.Link link)
     {
         boolean anyAccount = link.how().equals(NAMED_BY) || link.how().equals(WENT_ON);
-        return (viewer.guarded() || anyAccount || OWN.contains(AgendaRefs.kind(link.name()))) && link.told().isEmpty() && line(viewer, link.name()).isEmpty()
+        return limit(viewer, link.name()).isPresent()
+                || (viewer.guarded() || anyAccount || OWN.contains(AgendaRefs.kind(link.name()))) && link.told().isEmpty() && line(viewer, link.name()).isEmpty()
                 && found(viewer, link.name()).filter(found -> found.reader().isPublic(viewer, found.name())).isEmpty();
     }
 

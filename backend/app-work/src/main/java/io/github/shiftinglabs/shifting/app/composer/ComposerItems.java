@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -112,7 +113,8 @@ public class ComposerItems
             case PR -> scope.forEach(workspace -> pullRequests(workspace, words, add));
             case ISSUE -> scope.forEach(workspace -> issues(workspace, words, add));
             case JIRA -> {
-                List<JiraIssue> tickets = jira.searchableCachedIssues();
+                Predicate<String> allowed = workspaceId.map(jira::allowedSites).orElse(_ -> true);
+                List<JiraIssue> tickets = jira.searchableCachedIssues().stream().filter(ticket -> allowed.test(ticket.cloudId())).collect(toImmutableList());
                 List<JiraIssue> linked = workspaceId.<List<JiraIssue>>map(id -> tickets.stream()
                         .filter(ticket -> ticket.workspace().filter(link -> link.id().equals(id)).isPresent()).collect(toImmutableList())).orElse(tickets);
                 (linked.isEmpty() ? tickets : linked).stream()

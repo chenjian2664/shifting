@@ -24,6 +24,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaFixtures;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.notices.AppNotice;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
@@ -91,7 +92,7 @@ class TestAssistantShow
         AssistantActions actions = new AssistantActions(new MemoryAssistantStore(), mock(AssistantSettings.class), mock(AgentApprovalStore.class),
                 mock(AgentApprovalService.class), mock(AgentTaskStore.class), mock(AgentTurnService.class), mock(ItemTaskStarter.class),
                 mock(PullRequestTaskService.class), notices, mock(AssistantWork.class), mock(AssistantPullRequests.class), mock(AssistantFindings.class), mapper, clock,
-                mock(AssistantActionGuard.class), mock(AssistantFiles.class), mock(AssistantCommands.class));
+                mock(AssistantActionGuard.class), mock(AssistantFiles.class), mock(AssistantCommands.class), mock(HeldSources.class));
         show = new AssistantShow(actions, rows, workspaces, mapper, clock);
         when(workspaces.findById("ws1")).thenReturn(Optional.of(new Workspace("ws1", "Repository", 1, RepoRef.of("owner", "repository"), Optional.empty(), Optional.empty(), 1,
                 RepoRef.of("owner", "repository"), Workspace.Topology.DIRECT, "master", "https://github.com/owner/repository.git", Optional.empty(), Optional.empty(),

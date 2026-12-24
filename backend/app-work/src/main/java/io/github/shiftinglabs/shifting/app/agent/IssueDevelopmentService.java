@@ -392,6 +392,7 @@ public class IssueDevelopmentService
 
     private void requireRunnable(JiraIssue issue, JiraSourceInput input, String workspaceId)
     {
+        jira.requireAllowed(workspaceId, input.cloudId());
         checkArgument(issue.connectionId().equals(input.connectionId()) && issue.cloudId().equals(input.cloudId()) && issue.id().equals(input.issueId()),
                 "Jira issue identity changed");
         if (issue.workspace().isEmpty()) {

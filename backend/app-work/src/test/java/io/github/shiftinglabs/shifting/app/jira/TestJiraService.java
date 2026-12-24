@@ -22,6 +22,7 @@ import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.service.recent.RecentItem;
 import io.github.shiftinglabs.shifting.app.service.recent.RecentTouchRecorder;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
@@ -95,7 +96,8 @@ class TestJiraService
     private final ObjectProvider<WorkItemService> work = mock(ObjectProvider.class);
     private final JiraIssueContextImpl context = new JiraIssueContextImpl(new JiraCache(settings, mapper), tasks, workspaces, workItems, recent);
     private final JiraClient client = new JiraIntegrationConfiguration().jiraClient(remote, cache, new JiraActivityLog(cache), context, new JiraSiteFields(remote));
-    private final JiraService jira = new JiraService(client, context, tasks, workspaces, settingsProvider, workItems, work, cache, remote);
+    private final SourceAccess access = mock(SourceAccess.class);
+    private final JiraService jira = new JiraService(client, context, tasks, workspaces, settingsProvider, workItems, work, cache, remote, access);
     private final Map<String, String> saved = new ConcurrentHashMap<>();
 
     @AfterEach
@@ -300,7 +302,7 @@ class TestJiraService
         JiraIssueContextImpl reopenedContext = new JiraIssueContextImpl(new JiraCache(settings, mapper), tasks, workspaces, workItems, recent);
         try (JiraClient reopenedClient = new JiraIntegrationConfiguration().jiraClient(remote, reopenedCache, new JiraActivityLog(reopenedCache), reopenedContext,
                 new JiraSiteFields(remote))) {
-            JiraService reopened = new JiraService(reopenedClient, reopenedContext, tasks, workspaces, settingsProvider, workItems, work, reopenedCache, remote);
+            JiraService reopened = new JiraService(reopenedClient, reopenedContext, tasks, workspaces, settingsProvider, workItems, work, reopenedCache, remote, access);
             assertThat(reopened.issue("other", "cloud", "1001").workspace()).contains(new JiraDtos.WorkspaceLink("workspace", "Shifting"));
             when(workspaces.findById("workspace")).thenReturn(Optional.of(workspace("workspace", "Renamed")));
             assertThat(reopened.issue("other", "cloud", "1001").workspace()).contains(new JiraDtos.WorkspaceLink("workspace", "Renamed"));
@@ -335,6 +337,20 @@ class TestJiraService
         jira.assignWorkspace("connection", "cloud", "1001", "other");
         assertThat(jira.workspaceIssues("workspace", false).issues()).isEmpty();
         assertThat(jira.workspaceIssues("other", false).issues()).extracting(JiraIssue::id).containsExactly("1001");
+    }
+
+    @Test
+    void aTicketStaysWhereItWasWhenItsSiteIsClosedToTheRepository()
+            throws Exception
+    {
+        cache.write("connection.cloud.issue.1001", ticketIssue("connection"));
+        when(workspaces.findById("workspace")).thenReturn(Optional.of(workspace("workspace", "Shifting")));
+        when(access.refusal("workspace", "cloud")).thenReturn(Optional.of("example.atlassian.net is not allowed in owner/repo"));
+
+        assertThatThrownBy(() -> jira.assignWorkspace("connection", "cloud", "1001", "workspace")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("example.atlassian.net is not allowed in owner/repo");
+        assertThat(jira.assignedWorkspace("cloud", "1001")).isEmpty();
+        assertThat(jira.issue("connection", "cloud", "1001").key()).as("the user's own screens show it").isEqualTo(ticketIssue("connection").key());
     }
 
     @Test
@@ -491,7 +507,7 @@ class TestJiraService
     {
         JiraClient keyed = mock(JiraClient.class);
         JiraConnections sites = mock(JiraConnections.class);
-        JiraService service = new JiraService(keyed, context, tasks, workspaces, settingsProvider, workItems, work, cache, sites);
+        JiraService service = new JiraService(keyed, context, tasks, workspaces, settingsProvider, workItems, work, cache, sites, access);
         when(sites.list()).thenReturn(ImmutableList.of(connection("a", "connected", "cloud-a"), connection("b", "connected", "cloud-b"),
                 connection("c", "pending", "cloud-c")));
         JiraIssue known = new JiraIssue("b", "cloud-b", "1", "ENG-1", "https://b.atlassian.net/browse/ENG-1", "Known", "", "Story",
@@ -520,7 +536,7 @@ class TestJiraService
     void linkedTicketsAreTheParentThenLinksThenKnownKeysTheDescriptionNamesOnItsSite()
     {
         JiraClient keyed = mock(JiraClient.class);
-        JiraService service = new JiraService(keyed, context, tasks, workspaces, settingsProvider, workItems, work, cache, remote);
+        JiraService service = new JiraService(keyed, context, tasks, workspaces, settingsProvider, workItems, work, cache, remote, access);
         JiraIssue issue = new JiraIssue("connection", "cloud", "1001", "ENG-7", "https://example.atlassian.net/browse/ENG-7", "A ticket",
                 // As Jira's text is saved.
                 "Like ENG\\-7 and ENG\\-3; see https://example.atlassian.net/browse/OPS-4, https://other.atlassian.net/browse/ENG-5, UTF\\-8 and ENG\\-2\\.", "Story",

@@ -75,6 +75,7 @@ import io.github.shiftinglabs.shifting.app.ci.CiMemoryService;
 import io.github.shiftinglabs.shifting.app.ci.DevelopmentCiOwnership;
 import io.github.shiftinglabs.shifting.app.context.RepositoryGuidelineReader;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
+import io.github.shiftinglabs.shifting.app.items.SentSources;
 import io.github.shiftinglabs.shifting.app.items.StartList;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
@@ -277,6 +278,7 @@ public class AgentConfiguration
             ObjectProvider<PrivateItems> privateItems,
             ObjectProvider<WorkOrigins> workOrigins,
             ObjectProvider<StartList> startLists,
+            ObjectProvider<SentSources> sources,
             ClosedFiles closedFiles,
             @Qualifier(IO_EXECUTOR) Executor ioExecutor)
     {
@@ -348,6 +350,12 @@ public class AgentConfiguration
                     private AgentEventSource step(String item)
                     {
                         return new AgentEventSource(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(item), Optional.empty());
+                    }
+
+                    @Override
+                    public void checkMessage(AgentTask task, SentWords message)
+                    {
+                        task.workspaceId().ifPresent(workspaceId -> sources.getObject().check(workspaceId, message));
                     }
 
                     @Override

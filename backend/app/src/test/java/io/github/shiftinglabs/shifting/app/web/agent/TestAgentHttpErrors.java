@@ -64,6 +64,7 @@ import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.context.ContextBuildService;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
+import io.github.shiftinglabs.shifting.app.items.SentSources;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
 import io.github.shiftinglabs.shifting.app.process.ProcessSupervisor;
@@ -181,7 +182,8 @@ class TestAgentHttpErrors
                         mock(ModelSettingsService.class),
                         startupProgress,
                         mock(RecentTouchRecorder.class),
-                        mock(InteractiveTaskNaming.class)),
+                        mock(InteractiveTaskNaming.class),
+                        mock(SentSources.class)),
                 startupRecovery,
                 turnService,
                 events,

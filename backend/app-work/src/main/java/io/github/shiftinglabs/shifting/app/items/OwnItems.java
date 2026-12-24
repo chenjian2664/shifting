@@ -57,6 +57,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.day;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.time;
+import static io.github.shiftinglabs.shifting.app.service.settings.SourceAccess.NOT_ALLOWED;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -76,9 +77,10 @@ class OwnItems
     private final TaskPullRequestOwnership ownership;
     private final RepositoryIssueStore issues;
     private final WorkLinkStore links;
+    private final HeldSources held;
 
     OwnItems(AgentTaskStore tasks, TaskRequests requests, WorkItemStore workItems, EpicStore epics, AgendaReader agenda, RelatedWorkspaceWork splits,
-            TaskPullRequestOwnership ownership, RepositoryIssueStore issues, WorkLinkStore links)
+            TaskPullRequestOwnership ownership, RepositoryIssueStore issues, WorkLinkStore links, HeldSources held)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.requests = requireNonNull(requests, "requests is null");
@@ -89,6 +91,7 @@ class OwnItems
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.issues = requireNonNull(issues, "issues is null");
         this.links = requireNonNull(links, "links is null");
+        this.held = requireNonNull(held, "held is null");
     }
 
     @Override
@@ -107,6 +110,13 @@ class OwnItems
     public List<String> named(Viewer viewer, String text, Optional<String> home)
     {
         return NAME.matcher(text).results().map(MatchResult::group).filter(name -> about(viewer, name).isPresent()).distinct().collect(toImmutableList());
+    }
+
+    /** What Shifting keeps of a ticket is as closed as the ticket, and what a task answered is as closed as what it read. */
+    @Override
+    public Optional<String> limit(Viewer viewer, String name)
+    {
+        return name.equals(AgendaRefs.task(viewer.task().id().toString())) ? Optional.empty() : held.refusal(viewer.workspaceId(), name).map(_ -> NOT_ALLOWED);
     }
 
     @Override

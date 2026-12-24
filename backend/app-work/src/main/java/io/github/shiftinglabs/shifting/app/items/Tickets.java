@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.jira.JiraContextReader;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
@@ -56,6 +57,7 @@ import static io.github.shiftinglabs.shifting.app.items.ItemText.labels;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.said;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.time;
+import static io.github.shiftinglabs.shifting.app.service.settings.SourceAccess.NOT_ALLOWED;
 import static io.github.shiftinglabs.shifting.integration.jira.JiraText.unescape;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
@@ -78,10 +80,11 @@ class Tickets
     private final JiraIssueTaskStore starts;
     private final PullRequestStore pullRequests;
     private final HostingIdentityStore identities;
+    private final SourceAccess access;
     private final Clock clock;
 
     Tickets(JiraConnections connections, JiraClient jira, JiraService service, JiraContextReader reader, JiraIssueTaskStore starts, PullRequestStore pullRequests,
-            HostingIdentityStore identities, Clock clock)
+            HostingIdentityStore identities, SourceAccess access, Clock clock)
     {
         this.connections = requireNonNull(connections, "connections is null");
         this.jira = requireNonNull(jira, "jira is null");
@@ -90,6 +93,7 @@ class Tickets
         this.starts = requireNonNull(starts, "starts is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.identities = requireNonNull(identities, "identities is null");
+        this.access = requireNonNull(access, "access is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -177,6 +181,17 @@ class Tickets
     private Optional<JiraIssue> saved(JiraTicketReference ticket)
     {
         return jira.cachedIssuesWithKey(ticket.key()).stream().filter(issue -> issue.cloudId().equals(ticket.cloudId())).findFirst();
+    }
+
+    @Override
+    public Optional<String> limit(Viewer viewer, String name)
+    {
+        return closedSite(viewer, ticket(name).cloudId());
+    }
+
+    private Optional<String> closedSite(Viewer viewer, String cloudId)
+    {
+        return access.refusal(viewer.workspaceId(), cloudId).map(_ -> NOT_ALLOWED);
     }
 
     @Override
@@ -287,7 +302,8 @@ class Tickets
     @Override
     public Optional<Item> accepted(Viewer viewer, String asked)
     {
-        return start(viewer).filter(start -> Stream.of(start.source().key(), start.source().url(), AgendaRefs.jira(start.source().cloudId(), start.source().issueId()))
+        return start(viewer).filter(start -> closedSite(viewer, start.source().cloudId()).isEmpty())
+                .filter(start -> Stream.of(start.source().key(), start.source().url(), AgendaRefs.jira(start.source().cloudId(), start.source().issueId()))
                 .anyMatch(asked::equalsIgnoreCase)).map(start -> new Item(WorkLink.jira(start.source().cloudId(), start.source().issueId()),
                         ref(start.source().key(), start.source().title(), "", start.source().url()), "accepted by this task on " + day(start.createdAt()), true,
                         ImmutableSet.of(), Optional.empty(), ImmutableList.of(start.source().url()), unescape(start.source().body()), ImmutableList.of(), ImmutableList.of(),

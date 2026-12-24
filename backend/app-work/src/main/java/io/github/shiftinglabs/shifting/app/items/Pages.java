@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agent.TaskFiles;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
@@ -36,6 +37,7 @@ import java.util.regex.Pattern;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.time;
+import static io.github.shiftinglabs.shifting.app.service.settings.SourceAccess.NOT_ALLOWED;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static java.util.Objects.requireNonNull;
@@ -53,12 +55,14 @@ class Pages
     private final WorkLinkStore links;
     private final AgentTaskStore tasks;
     private final TaskRequests requests;
+    private final SourceAccess access;
 
-    Pages(WorkLinkStore links, AgentTaskStore tasks, TaskRequests requests)
+    Pages(WorkLinkStore links, AgentTaskStore tasks, TaskRequests requests, SourceAccess access)
     {
         this.links = requireNonNull(links, "links is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.requests = requireNonNull(requests, "requests is null");
+        this.access = requireNonNull(access, "access is null");
     }
 
     @Override
@@ -85,6 +89,12 @@ class Pages
     public List<String> named(Viewer viewer, String text, Optional<String> home)
     {
         return ImmutableList.of();
+    }
+
+    @Override
+    public Optional<String> limit(Viewer viewer, String name)
+    {
+        return kind(viewer, name).equals(WorkRef.SLACK) ? Optional.empty() : access.pageRefusal(viewer.workspaceId(), name).map(_ -> NOT_ALLOWED);
     }
 
     @Override

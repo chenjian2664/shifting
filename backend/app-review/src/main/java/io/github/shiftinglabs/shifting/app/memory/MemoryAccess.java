@@ -14,12 +14,16 @@
 package io.github.shiftinglabs.shifting.app.memory;
 
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.core.memory.Memory;
 
 import java.util.Optional;
 
-/** Which other workspaces' memory a task may read. */
+/** Which memories may reach an agent. */
 public interface MemoryAccess
 {
     /** Why the task may not read the workspace's memory now; empty when it may. */
     Optional<String> refusal(AgentTask task, String workspaceId);
+
+    /** Whether agents of the workspace may read the memory. Its writer may have read something that the user keeps out of there. */
+    boolean open(String workspaceId, Memory memory);
 }

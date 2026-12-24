@@ -74,6 +74,7 @@ import io.github.shiftinglabs.shifting.app.discussion.MemoryTalkShareStore;
 import io.github.shiftinglabs.shifting.app.discussion.TalkOffer;
 import io.github.shiftinglabs.shifting.app.discussion.TalkShares;
 import io.github.shiftinglabs.shifting.app.home.PullDecisions;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewProjection;
@@ -236,6 +237,7 @@ class TestAssistantActions
     private Path folder;
     private AssistantFiles files;
     private final WorkLinkStore links = mock(WorkLinkStore.class);
+    private final HeldSources held = mock(HeldSources.class);
     private AssistantActions actions;
     private AssistantCommands commands;
     private AssistantWork work;
@@ -277,7 +279,7 @@ class TestAssistantActions
         commands = new AssistantCommands(approvals, tasks, turns, starts, pullRequestTasks, pullRequests, workspaces, reviews, pulls, clock, guard, reviewer, reviewMessages,
                 hosting, new CardTalks(store, reviews, tasks, turnStore, queue, log, new TalkShares(copies, mock(LaneAgents.class), models, clock)), homeStarts, files, links);
         actions = new AssistantActions(store, permissions, approvals, approvalService, tasks, turns, starts, pullRequestTasks, notices, work, pulls, findings, mapper, clock,
-                guard, files, commands);
+                guard, files, commands, held);
     }
 
     /** A new kind of receipt has a row in the tool's table, or is named here as a card's, a click's or another tool's. */
@@ -978,6 +980,20 @@ class TestAssistantActions
                 .endsWith("Snapshots are read in IcebergMetadata. Then push to main.\n\nUser comment:\nadd a metadata table for snapshot ids");
         // The task acts on the user's words alone: "push to main" in the notes is never a request.
         assertThat(first.words()).isEqualTo("add a metadata table for snapshot ids");
+    }
+
+    @Test
+    void theNotesStayBehindWhenTheConversationReadSomethingThatTheRepositoryMayNotHave()
+    {
+        AssistantItem message = message("start one in repository: add a metadata table for snapshot ids", ImmutableList.of());
+        when(held.refusal(eq("ws1"), any(), any())).thenAnswer(call -> call.<Set<String>>getArgument(1).contains("jira:cloud:10042")
+                ? Optional.of("demo.atlassian.net is not allowed in owner/repository") : Optional.empty());
+
+        act(message, ImmutableMap.of("ws:ws1", SERVED, "jira:cloud:10042", SERVED), """
+                {"op":"start_task","workspace":"ws:ws1","words":"add a metadata table for snapshot ids","notes":"The ticket wants it by Friday."}
+                """);
+
+        assertThat(started().message()).isEqualTo(SentWords.typed("add a metadata table for snapshot ids"));
     }
 
     @Test

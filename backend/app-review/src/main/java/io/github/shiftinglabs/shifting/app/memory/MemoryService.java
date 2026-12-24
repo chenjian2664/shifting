@@ -42,6 +42,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -96,13 +97,15 @@ public class MemoryService
     /**
      * Literal matches among the memories the agent may see: the title or text contains the query, ignoring case, and the scope covers the
      * path. A path also finds the repository-wide memories, after the ones scoped to it, longest scope first.
+     *
+     * @param open whether the agent may read a memory
      */
-    public Page search(String workspaceId, Optional<String> query, Optional<String> path, int page, Optional<AgentReview.Replay> replay)
+    public Page search(String workspaceId, Optional<String> query, Optional<String> path, int page, Optional<AgentReview.Replay> replay, Predicate<Memory> open)
     {
         checkArgument(page >= 1, "page must be positive");
         Optional<String> needle = query.map(String::strip).filter(text -> !text.isEmpty()).map(text -> text.toLowerCase(Locale.ROOT));
         Optional<String> target = path.map(String::strip).filter(text -> !text.isEmpty());
-        List<Memory> matches = visible(workspaceId, replay).stream()
+        List<Memory> matches = visible(workspaceId, replay).stream().filter(open)
                 .filter(memory -> needle.isEmpty() || (memory.title() + "\n" + memory.text()).toLowerCase(Locale.ROOT).contains(needle.orElseThrow()))
                 .filter(memory -> target.isEmpty() || memory.repositoryWide() || memory.match(target.orElseThrow()).isPresent())
                 .sorted(Comparator.comparingInt((Memory memory) -> target.map(memory::match).orElse(OptionalInt.empty()).orElse(0)).reversed())

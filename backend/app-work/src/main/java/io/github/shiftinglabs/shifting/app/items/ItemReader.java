@@ -35,6 +35,12 @@ interface ItemReader
      */
     List<String> named(Viewer viewer, String text, Optional<String> home);
 
+    /** Why the user keeps it out of the task's repository, whoever names it there; empty when they do not. */
+    default Optional<String> limit(Viewer viewer, String name)
+    {
+        return Optional.empty();
+    }
+
     /** Why the task may know no more of it than its name, as far as what is saved can tell; empty when it may. */
     Optional<String> closed(Viewer viewer, String name);
 

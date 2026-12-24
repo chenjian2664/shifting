@@ -52,6 +52,7 @@ import io.github.shiftinglabs.shifting.core.store.GainStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.ObjectProvider;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -74,6 +75,10 @@ import static io.github.shiftinglabs.shifting.app.memory.MemoryFixtures.userWord
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -89,8 +94,10 @@ class TestMemoryDelivery
     private final GainStore gains = mock(GainStore.class);
     private final WorkspaceRepositoryService workspaces = mock(WorkspaceRepositoryService.class);
     private final GrowingAreas growing = mock(GrowingAreas.class);
+    private final MemoryAccess allowed = mock(MemoryAccess.class);
+    private final ObjectProvider<MemoryAccess> access = mock();
     private final MemoryDelivery delivery = new MemoryDelivery(memories, store, reviews, git, turns, new FindingOutcomes(reviews, notes, Clock.fixed(NOW, ZoneOffset.UTC)),
-            new ChangeOutcomes(gains, workspaces, notes, Clock.fixed(NOW, ZoneOffset.UTC)), new GrowthNotes(growing, workspaces, notes));
+            new ChangeOutcomes(gains, workspaces, notes, Clock.fixed(NOW, ZoneOffset.UTC)), new GrowthNotes(growing, workspaces, notes), access);
 
     @TempDir
     private Path root;
@@ -100,6 +107,8 @@ class TestMemoryDelivery
     void repository()
             throws IOException
     {
+        when(access.getObject()).thenReturn(allowed);
+        when(allowed.open(anyString(), any())).thenReturn(true);
         // A task's worktree directory is named after the task.
         repository = Files.createDirectories(root.resolve(taskId.toString()));
         when(workspaces.requireLocalRepository("workspace")).thenReturn(new WorkspaceRepositoryContext("workspace", repository, 1, RepoRef.of("owner", "repository"),
@@ -130,6 +139,8 @@ class TestMemoryDelivery
         assertThat(later.memories()).extracting(TurnMemory::id).containsExactly("m3", "m4", "m2", "m1");
 
         assertThat(delivery.reference(task, turn(false))).isEqualTo(Reference.NONE);
+        when(allowed.open(eq("workspace"), argThat(memory -> memory.id().equals("m3")))).thenReturn(false);
+        assertThat(delivery.reference(task, turn(true)).memories()).as("what m3 came from is closed here").extracting(TurnMemory::id).containsExactly("m4", "m2", "m1");
         memories.saveSwitches("workspace", new MemorySwitches(true, false));
         assertThat(delivery.reference(task, turn(true))).isEqualTo(Reference.NONE);
     }

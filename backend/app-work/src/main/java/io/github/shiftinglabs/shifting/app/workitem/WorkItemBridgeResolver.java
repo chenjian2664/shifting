@@ -113,10 +113,18 @@ public class WorkItemBridgeResolver
                 default -> throw new IllegalArgumentException("action must be CREATE, MARK_EPIC, ASSIGN_EPIC, LINK_CONTEXT or UNLINK_CONTEXT; look_up reads and finds work items");
             };
             args.fieldNames().forEachRemaining(key -> checkArgument(allowed.contains(key), "Unknown field: %s", key));
-            Stream.of("id", "epicId", "targetId").filter(args::has).forEach(key -> ((ObjectNode) args).put(key, id(task, text(args, key, 200), key.equals("epicId"))));
+            Stream.of("id", "epicId", "targetId").filter(args::has).forEach(key -> {
+                String id = id(task, text(args, key, 200), key.equals("epicId"));
+                // What a link is removed from may be gone by now, and removing it tells nothing.
+                if (!action.equals("UNLINK_CONTEXT") || !key.equals("targetId")) {
+                    names.getObject().limit(task.id(), id).ifPresent(reason -> {
+                        throw new IllegalArgumentException(id + " is " + reason);
+                    });
+                }
+                ((ObjectNode) args).put(key, id);
+            });
             boolean publicTask = privateItems.getObject().publicTask(task);
             if (publicTask) {
-                // What a link is removed from may be gone by now, and removing it tells nothing.
                 Stream.of("id", "epicId", "targetId").filter(args::has).filter(key -> !action.equals("UNLINK_CONTEXT") || !key.equals("targetId"))
                         .map(key -> text(args, key, 200)).map(id -> catalog.getObject().read(workspaceId, EpicSources.localId(id).orElse(id)))
                         .filter(item -> isPrivate(task, item) && !near(task, item))

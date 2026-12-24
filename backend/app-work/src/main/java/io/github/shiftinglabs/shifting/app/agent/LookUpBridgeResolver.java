@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.app.assistant.AssistantRows;
 import io.github.shiftinglabs.shifting.app.items.LookUp;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.items.Viewer;
+import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
@@ -112,6 +113,13 @@ public class LookUpBridgeResolver
     public Optional<String> key(TaskId taskId, String name)
     {
         return items.getObject().key(viewer(taskId), name);
+    }
+
+    /** Why the user keeps a work item, by its id, or a ticket, by its key, out of the task's repository; empty when they do not. */
+    public Optional<String> limit(TaskId taskId, String id)
+    {
+        return items.getObject().limit(viewer(taskId), EpicSources.ticket(id).map(ticket -> AgendaRefs.jira(ticket.cloudId(), ticket.issueId()))
+                .orElseGet(() -> AgendaRefs.work(EpicSources.localId(id).orElse(id))));
     }
 
     /** The task as it asks in its running turn. */

@@ -60,6 +60,7 @@ import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
@@ -146,6 +147,7 @@ class TestRelatedWorkspaceWork
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final PullRequestService pullRequests = mock(PullRequestService.class);
     private final PullRequestTaskService pullRequestTasks = mock(PullRequestTaskService.class, withSettings().mockMaker(INLINE));
+    private final HeldSources held = mock(HeldSources.class);
     private final Map<String, AgentTurn> dispatched = new ConcurrentHashMap<>();
     private final Map<TaskId, AgentTask> taskData = new ConcurrentHashMap<>();
     private AgentTask source;
@@ -626,6 +628,27 @@ class TestRelatedWorkspaceWork
     }
 
     @Test
+    void workForARepositoryThatMayNotHaveWhatTheTaskReadWaitsOnItsCard()
+    {
+        when(held.refusal("warehouse", source)).thenReturn(Optional.of("demo.atlassian.net is not allowed in other/project"));
+        var service = service();
+        var request = request("closed", oldCommit);
+
+        var offered = service.start(source.id().toString(), sourceTurn.id(), request);
+        assertThat(offered.state()).isEqualTo("SUGGESTED");
+        assertThat(offered.limitation()).hasValueSatisfying(why -> assertThat(why).contains("Read the request before you start it"));
+        assertThat(service.start(source.id().toString(), sourceTurn.id(), request).state()).as("asked again").isEqualTo("SUGGESTED");
+        verify(taskService, never()).createInteractive(any());
+
+        when(turns.findActive(source.id())).thenReturn(Optional.empty());
+        var started = service.startSuggested("repository", offered.linkId(),
+                new RelatedWorkspaceWork.Choice(new AgentLaneId("claude"), "destination-model", Optional.empty(), false, "Check how the API reads the limit"));
+        assertThat(started.state()).isEqualTo("RUNNING");
+        assertThat(started.limitation()).isEmpty();
+        assertThat(started.question()).isEqualTo("Check how the API reads the limit");
+    }
+
+    @Test
     void suggestedSplitWaitsForTheUsersClickThenStartsOnce()
     {
         splitHere();
@@ -861,7 +884,7 @@ class TestRelatedWorkspaceWork
     {
         return new RelatedWorkspaceWork(settings, new ObjectMapper().findAndRegisterModules(), relationships, repositories, tasks, turns,
                 mock(AgentApprovalStore.class), logs, mock(AgentReviewStore.class), creator, turnService, taskService, models, appSettings, git, mock(InteractiveTaskNaming.class),
-                ownership, pullRequests, pullRequestTasks);
+                ownership, pullRequests, pullRequestTasks, provider(held));
     }
 
     private static PullRequest row(String repo, int number, boolean draft)

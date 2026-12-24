@@ -14,11 +14,16 @@
 package io.github.shiftinglabs.shifting.app.items;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
+import io.github.shiftinglabs.shifting.core.domain.AssistantAsk;
+import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
+import io.github.shiftinglabs.shifting.core.domain.AssistantPage;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 
 import java.util.Optional;
 
@@ -35,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class TestHeldSources
 {
@@ -43,7 +49,7 @@ class TestHeldSources
 
     private final ItemsFixture items = new ItemsFixture(GITHUB_COM);
     private final SourceAccess access = mock(SourceAccess.class);
-    private final HeldSources held = new HeldSources(items.origins, items.links, items.tasks, access);
+    private final HeldSources held = new HeldSources(items.origins, items.links, items.tasks, items.workItems, access);
     private final AgentTask question = items.saved(task("workspace", "Why do uploads fail?"));
     private final AgentTask fix = items.saved(task("workspace", "Raise the limit"));
 
@@ -74,5 +80,24 @@ class TestHeldSources
         items.kept.add(link(fixing, NAMED, WorkLink.page("https://wiki.demo.example/a"), "Limits", "https://wiki.demo.example/a"));
         assertThat(held.refusal("ws2", fix)).contains("closed too");
         assertThat(held.openTasks(WIKI)).containsExactly(fix);
+    }
+
+    @Test
+    void whatTheAssistantReadGoesNoFurtherEither()
+    {
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        when(access.pageRefusal("ws2", "https://wiki.demo.example/a")).thenReturn(Optional.of("closed too"));
+        AssistantAsk page = new AssistantAsk(ImmutableList.of(new AssistantPage("https://wiki.demo.example/a", "Limits", AssistantPage.Read.WHOLE, Optional.of("At most 10 MB"),
+                Optional.empty())), Optional.empty(), Optional.empty());
+        AssistantItem plain = mock(AssistantItem.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(plain.ask()).thenReturn(Optional.empty());
+        AssistantItem asked = mock(AssistantItem.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(asked.ask()).thenReturn(Optional.of(page));
+
+        assertThat(held.refusal("ws2", ImmutableSet.of("ws:ws2", "pr:owner/repo#12", "epic:LOCAL:w1", "jira:broken"), ImmutableList.of(plain))).isEmpty();
+        assertThat(held.refusal("ws2", ImmutableSet.of("jira:cloud:10042"), ImmutableList.of(plain))).contains("closed");
+        assertThat(held.refusal("ws2", ImmutableSet.of("epic:JIRA:5:cloud:10042"), ImmutableList.of(plain))).contains("closed");
+        assertThat(held.refusal("ws2", ImmutableSet.of(), ImmutableList.of(plain, asked))).contains("closed too");
+        assertThat(held.refusal("ws1", ImmutableSet.of("jira:cloud:10042"), ImmutableList.of(plain, asked))).isEmpty();
     }
 }

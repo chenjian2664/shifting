@@ -57,6 +57,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
@@ -192,9 +193,13 @@ public class ItemTaskStarter
         return jira.cachedIssue(parts[0], parts[1]).orElseThrow(() -> new IllegalArgumentException("That ticket is not cached; open it on the Mac first"));
     }
 
-    /** What the start dialog can offer without assigning a ticket, preparing a worktree or starting a turn. */
+    /**
+     * What the start dialog can offer without assigning a ticket, preparing a worktree or starting a turn.
+     *
+     * @param closedWorkspaceIds the watched repositories that the user closed to the ticket's site
+     */
     public record Options(Kind kind, String sourceId, String label, Optional<String> workspaceId, Optional<Long> revision,
-            WorkItem.CompletionRule completionRule, Optional<CloseRule> closeRule) {}
+            WorkItem.CompletionRule completionRule, Optional<CloseRule> closeRule, List<String> closedWorkspaceIds) {}
 
     public Options options(String ref)
     {
@@ -222,10 +227,12 @@ public class ItemTaskStarter
         return options(Kind.ISSUE, identity, workspace.monitoredRepository().fullName() + "#" + issue.number(), Optional.of(workspace.id()), workItems.findByIdentity(identity));
     }
 
-    private static Options options(Kind kind, String identity, String label, Optional<String> assigned, Optional<WorkItem> owner)
+    private Options options(Kind kind, String identity, String label, Optional<String> assigned, Optional<WorkItem> owner)
     {
+        List<String> closed = EpicSources.ticket(identity).map(ticket -> workspaces.findAll().stream().map(Workspace::id)
+                .filter(id -> !jira.allowedSites(id).test(ticket.cloudId())).collect(toImmutableList())).orElse(ImmutableList.of());
         return new Options(kind, identity, label, assigned.or(() -> owner.map(WorkItem::workspaceId)), owner.map(WorkItem::revision),
-                owner.map(WorkItem::completionRule).orElse(WorkItem.CompletionRule.MERGED_DELIVERY), owner.flatMap(WorkItem::closeRule));
+                owner.map(WorkItem::completionRule).orElse(WorkItem.CompletionRule.MERGED_DELIVERY), owner.flatMap(WorkItem::closeRule), closed);
     }
 
     public record ItemSettings(String sourceId, Optional<Long> revision, WorkItem.CompletionRule completionRule,
