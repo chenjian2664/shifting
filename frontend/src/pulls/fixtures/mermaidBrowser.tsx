@@ -54,6 +54,7 @@ export async function run() {
   host.style.cssText = 'max-width: 1300px; margin: 20px auto;';
   document.body.append(host);
   const root = createRoot(host);
+  const settled = () => !!host.querySelector('.md-mermaid img') || !!host.querySelector('[role="status"]')?.textContent?.includes('Unable');
   const show = (text: string) => flushSync(() => root.render(<MarkdownBody body={text} />));
   show(body);
   await waitFor(() => !!host.querySelector('.md-mermaid img'));
@@ -83,7 +84,7 @@ export async function run() {
   const width = document.documentElement.clientWidth;
   const widths: number[] = [];
   const drawing = new MutationObserver(() => widths.push(document.documentElement.clientWidth));
-  drawing.observe(document.body, { childList: true, subtree: true });
+  drawing.observe(document.body, { childList: true, subtree: true, attributes: true });
   document.documentElement.style.setProperty('--layout-room', '1px');
   await new Promise(resolve => setTimeout(resolve, 300));
   assert(widths.length === 0, 'A layout variable on the root must not redraw diagrams');
@@ -105,7 +106,6 @@ export async function run() {
   await waitFor(() => !!host.querySelector('[role="status"]')?.textContent?.includes('Unable') && !!host.querySelector('img'));
   assert(host.querySelector('pre code')?.textContent === 'not a valid diagram', 'Invalid source must remain readable');
   await host.querySelector<HTMLImageElement>('img')?.decode();
-  assert(document.querySelectorAll('body > div').length === 1, 'Temporary rendering containers must be removed after errors');
 
   show(fence('flowchart LR\n Old --> Result'));
   show(fence('flowchart LR\n Current --> Result'));
@@ -119,32 +119,33 @@ export async function run() {
   assert(decodeURIComponent(host.querySelector<HTMLImageElement>('img')?.src ?? '').includes('Count requests; parent plans'),
     'A semicolon in sequence text must stay text rather than end the statement');
 
-  // Whoever writes a diagram can't have the reader's app load anything from them, or show anything over the page while it's measured.
-  const over = new Set<string>();
-  const measured = new MutationObserver(() => {
-    for (const element of document.querySelectorAll('body > div *')) {
-      if (!host.contains(element) && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) over.add(element.outerHTML.slice(0, 120));
-    }
-  });
-  measured.observe(document.body, { childList: true, subtree: true, attributes: true });
-  const cover = 'x;position:fixed;inset:0;visibility:visible;background:';
-  for (const [source, drawn] of [
-    [`%%{init: {"fontFamily": "${cover}red"}}%%\nflowchart LR\n A --> B`, true],
-    [`---\nconfig:\n  fontFamily: "${cover}red"\n---\nflowchart LR\n A --> B`, true],
-    [`%%{init: {"xyChart": {"width": "${cover}red"}}}%%\nxychart-beta\n x-axis [a, b]\n bar [1, 2]`, true],
-    [`%%{init: {"fontFamily": "${cover}url(https://evil.example/cover.png)"}}%%\nflowchart LR\n A --> B`, false],
-    ['flowchart LR\n A@{ img: "https://evil.example/shape.png" }', false],
-    ["sequenceDiagram\n A->>B: $$x$$<img src='https://evil.example/label.png'>", false],
-    ['stateDiagram-v2\n classDef seen background:url(https://evil.example/state.png)\n [*] --> S\n class S seen', false],
-  ] as const) {
+  // Whoever writes a diagram can't have the reader's app load anything from them: the test hears of every request.
+  for (const source of [
+    '%%{init: {"fontFamily": "x;background:url(https://evil.example/cover.png)"}}%%\nflowchart LR\n A --> B',
+    '%%{init: {"themeCSS": "@import url(https://evil.example/theme.css);"}}%%\nflowchart LR\n A --> B',
+    'flowchart LR\n A@{ img: "https://evil.example/shape.png" }',
+    'flowchart LR\n A@{ "\\x69mg": "https://evil.example/letters.png" }',
+    "sequenceDiagram\n A->>B: $$x$$<img src='https://evil.example/label.png'>",
+    'sequenceDiagram\n A->>B: $$x$$<video poster="https://evil.example/poster.png">',
+    'sequenceDiagram\n participant A\n properties A: {"icon": "https://evil.example/icon.png"}',
+    'stateDiagram-v2\n classDef seen background:url(https://evil.example/state.png)\n [*] --> S\n class S seen',
+  ]) {
     show(fence(source));
-    await waitFor(() => !!host.querySelector('img') || !!host.querySelector('[role="status"]')?.textContent?.includes('Unable'));
-    const picture = host.querySelector('img')?.src;
-    assert((picture !== undefined) === drawn, `${drawn ? 'Must draw' : 'Must show as code'}: ${source}`);
-    assert(!source.includes('fontFamily') || picture === undefined || !decodeURIComponent(picture).includes('position:fixed'), `A font's name must stay one: ${source}`);
+    await waitFor(settled);
   }
-  measured.disconnect();
-  assert(over.size === 0, `Nothing may show while a diagram is measured, saw ${[...over].join('\n')}`);
+
+  // Nor can one that takes hours to lay out hold up the window: it's given up, and the next one is drawn.
+  let last = performance.now();
+  let longest = 0;
+  const beat = setInterval(() => { longest = Math.max(longest, performance.now() - last); last = performance.now(); }, 10);
+  show(fence(`mindmap\n root\n${Array.from({ length: 5000 }, (_, i) => `  n${i}`).join('\n')}`));
+  await waitFor(settled);
+  clearInterval(beat);
+  assert(!host.querySelector('img'), 'A diagram that takes too long must stay code');
+  assert(longest < 1000, `The window must stay free while a diagram is drawn, but it was busy for ${Math.round(longest)} ms`);
+  show(fence('flowchart LR\n Next --> One'));
+  await waitFor(settled);
+  assert(!!host.querySelector('img'), 'The one after it must be drawn');
 
   show(fence('const value = 1;', 'typescript'));
   assert(!host.querySelector('.md-mermaid') && !!host.querySelector('code.hljs'), 'Ordinary code must retain highlighting');

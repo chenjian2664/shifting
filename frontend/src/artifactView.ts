@@ -17,6 +17,7 @@ import theme from './artifacts/theme.css?raw';
 import { browserBounds } from './browserTabs';
 import { parseArtifactTarget, type ArtifactReaderState, type ArtifactReaderTarget, type ArtifactTarget } from './artifacts/contracts';
 import { artifactReader, artifactReaderPage } from './artifacts/reader';
+import { sealPage } from './sealedPage';
 
 const SCHEME = 'shifting-artifact';
 
@@ -163,18 +164,8 @@ export class ArtifactView {
     } });
     const contents = view.webContents;
     const session = contents.session;
-    if (!session.protocol.isProtocolHandled(SCHEME)) {
-      session.protocol.handle(SCHEME, request => this.serve(request));
-      session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !/^(shifting-artifact|data|blob):/.test(details.url) }));
-      session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-      session.setPermissionCheckHandler(() => false);
-      session.on('will-download', event => event.preventDefault());
-      // WebRTC, DNS prefetch and preconnect never reach onBeforeRequest; a proxy nothing listens on takes what they would send.
-      this.proxied = session.setProxy({ proxyRules: 'socks5://127.0.0.1:9' });
-    }
-    contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
-    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    contents.on('will-navigate', event => event.preventDefault());
+    if (!session.protocol.isProtocolHandled(SCHEME)) session.protocol.handle(SCHEME, request => this.serve(request));
+    this.proxied = sealPage(contents, url => /^(shifting-artifact|data|blob):/.test(url));
     contents.on('will-frame-navigate', event => {
       // Only the app's top-level reader may load a saved version into one of its direct child frames.
       if (!event.isMainFrame && !(event.initiator === contents.mainFrame && event.frame?.parent === contents.mainFrame

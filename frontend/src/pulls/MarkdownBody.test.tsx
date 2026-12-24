@@ -16,7 +16,6 @@ import { describe, expect, it } from 'vitest';
 import { cpuTime } from '../fixtures/cpuTime';
 import { prDetail } from './fixtures/pullRequest';
 import MarkdownBody, { changedSpan, CodeReferenceCard, FromChat, linkIssueNumbers, markdownBlocks, parseGitHubCodePermalink, referenceCardItem, toggleMarkdownTask } from './MarkdownBody';
-import { mayBeDrawn } from './MermaidDiagram';
 
 describe('suggested changes', () => {
   it('spans the differing middle between a shared prefix and a non-overlapping suffix', () => {
@@ -762,31 +761,6 @@ describe('ordinary web links', () => {
     ['Version 1.2 of example.com', 'https://github.com/owner/repo/releases'],
   ])('keeps the words of an honest link: %s', (label, href) => {
     expect(words(renderToStaticMarkup(<MarkdownBody body={`[${label}](${href})`} />))).toBe(label);
-  });
-});
-
-describe('diagrams', () => {
-  it.each([
-    ['a picture', 'flowchart LR\n A@{ img: "https://evil.example/a.png" }'],
-    ['a picture named by its letters’ numbers', 'flowchart LR\n A@{ "\\x69mg": "https://evil.example/a.png" }'],
-    ['an icon', 'flowchart LR\n A@{ icon: "fa:user" }'],
-    ['a person’s icon', 'sequenceDiagram\n participant A\n properties A: {"icon": "https://evil.example/a.png"}'],
-    ['HTML that loads', 'sequenceDiagram\n A->>B: $$x$$<video poster="https://evil.example/a.png">'],
-    ['a style that loads', 'stateDiagram-v2\n classDef a background:url(https://evil.example/a.png)'],
-    ['a style that loads, spelled out', 'stateDiagram-v2\n classDef a background:\\u\\r\\l(https://evil.example/a.png)'],
-    ['days left out', 'gantt\n excludes 2020-01-01\n A: 2026-12-01, 90000000d'],
-    ['days left out by a word in two', 'gantt\n ex%%{init:{}}%%cludes 2020-01-01\n A: 2026-12-01, 90000000d'],
-    ['a long gap', 'block-beta\n space:20000'],
-    ['blocks in blocks', `block-beta\n${'block '.repeat(40)}A${' end'.repeat(40)}`],
-  ])('keeps one with %s as code', (_, source) => {
-    expect(mayBeDrawn(source)).toBe(false);
-  });
-
-  it('draws the ordinary ones', () => {
-    for (const source of ['flowchart LR\n A[Read<br/>it] --> B{x < 3 and y > 2}\n style A fill:#f9f,stroke:#333', 'sequenceDiagram\n A->>B: List<String> or Map<K, V>\n Note over B: Two\\nlines',
-      'gantt\n dateFormat YYYY-MM-DD\n One :a1, 2026-12-01, 10d', '%%{init: {"theme": "forest"}}%%\nflowchart LR\n A --> B', 'block-beta\n columns 3\n A space:2 B', `block-beta\n${'block '.repeat(8)}A${' end'.repeat(8)}`]) {
-      expect(mayBeDrawn(source), source).toBe(true);
-    }
   });
 });
 

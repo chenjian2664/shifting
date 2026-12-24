@@ -41,7 +41,7 @@ export default defineConfig(async () => ({
   resolve: { preserveSymlinks: false },
   // What only those packages import still needs pre-bundling; finding it later would reload the page.
   optimizeDeps: { include: ['react/jsx-runtime', 'radix-ui', 'cn', 'class-variance-authority'] },
-  build: { rollupOptions: { input: { main: resolve(__dirname, 'index.html'), notices: resolve(__dirname, 'notices.html') } } },
+  build: { rollupOptions: { input: { main: resolve(__dirname, 'index.html'), notices: resolve(__dirname, 'notices.html'), diagram: resolve(__dirname, 'diagram.html') } } },
   server: {
     host: '127.0.0.1',
   },

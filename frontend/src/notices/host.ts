@@ -16,6 +16,7 @@ import path from 'node:path';
 import { APPROVAL_NOTICE, DECIDE_NOTICE, NOTICE_WIDTH, QUESTION_NOTICE, REPLIES_NOTICE, RULE_NOTICE, RULE_RESULT_NOTICE, announces, interrupts, isDecision, noticeLabel, parseNotices,
   type AppNotice, type NoticeSnapshot } from './contracts';
 import { NoticeStore } from './store';
+import { appPage } from '../appPage';
 
 /** One trusted app surface above native browser/editor views; its bridge cannot execute task actions. */
 export class NoticeHost {
@@ -285,10 +286,7 @@ export class NoticeHost {
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     view.webContents.on('will-navigate', event => event.preventDefault());
     view.webContents.on('did-finish-load', () => { this.viewState = ''; this.publish(); });
-    const loaded = MAIN_WINDOW_VITE_DEV_SERVER_URL
-      ? view.webContents.loadURL(new URL('notices.html', MAIN_WINDOW_VITE_DEV_SERVER_URL.replace('://localhost', '://127.0.0.1')).href)
-      : view.webContents.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/notices.html`));
-    void loaded.catch(error => console.warn('Unable to display app notices', error));
+    void view.webContents.loadURL(appPage('notices.html')).catch(error => console.warn('Unable to display app notices', error));
   }
 
   /** Called after a browser/editor is attached, since native view order is independent of CSS. */

@@ -356,6 +356,7 @@ const bridge: Bridge = {
   setInAppPageType: invoke('inapp:page-type'),
   removeBrowserGroupPage: invoke('inapp:groups:remove-page'),
   openExternal: invoke('external:open'),
+  drawDiagram: invoke('diagrams:draw'),
   listOtherBrowsers: invoke('external:browsers'),
   getDefaultBrowser: invoke('browser:default'),
   makeDefaultBrowser: invoke('browser:default:set'),

@@ -32,7 +32,9 @@ import { spawn as spawnPty } from 'node-pty';
 import { IdeViews } from './ideViews';
 import { avatarCacheHeaders } from './githubAvatars';
 import { AppUpdater } from './updates/AppUpdater';
+import { appPage } from './appPage';
 import { ArtifactView } from './artifactView';
+import { Diagrams } from './diagrams';
 import { parseArtifactPage, parseArtifactRows, parseArtifactView, parseBrief, parseBriefRules, type BriefRulesDto, type BriefSubject } from './artifacts/contracts';
 import { guideRecall, guideRequest, parseGuideView, type GuideRecall, type GuideRequest, type GuideSubject } from './pulls/guide/contracts';
 import { repositoryAvatar, siteLogo } from './repositoryAvatars';
@@ -465,6 +467,7 @@ const appUpdater = new AppUpdater(() => mainWindow, async () => {
 const artifactView = new ArtifactView(() => mainWindow,
   target => backendJson(workspaceUrl(target.workspaceId, `/artifacts/${encodeURIComponent(target.artifactId)}/pages/${encodeURIComponent(target.pageId)}`))
     .then(parseArtifactPage), () => appNotices.raise());
+const diagrams = new Diagrams(() => appPage('diagram.html'));
 const browserTabs = new BrowserTabs(() => mainWindow, () => path.join(app.getPath('userData'), 'browser-tabs.json'), () => appNotices.raise(), shortOnMemory);
 // Slack pages are read here; what they hold goes to the backend, which decides what reaches Home.
 const slackGroup = new SlackGroupReader({
@@ -3059,6 +3062,7 @@ function registerIpc(): void {
   if (!isClient && !globalShortcut.register('Alt+Space', () => { void openAssistantAnywhere(); })) console.warn('Another app holds Alt+Space; it opens no Assistant');
   ideViews.register();
   artifactView.register();
+  diagrams.register();
   ipcMain.handle('inapp:popout', (_event, id: string) => {
     const page = browserTabs.page(id);
     openPopup(page.url, page.partition);
