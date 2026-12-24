@@ -30,6 +30,22 @@ export function mentionAt(text: string, caret: number): { start: number; query: 
 /** Whether the Assistant fits what follows the @. */
 export const offersAssistant = (query: string): boolean => 'assistant'.startsWith(query);
 
+// The name ends where no letter or digit of its own script goes on, so a question in Chinese needs no space after it.
+const NAMED = /^[\s\p{Cf}]*[@＠](assistant(?!\w|['’-](?:\w|$))[\p{Cf},.:;!?，。：；！？、–—-]*\s*([\s\S]*))$/iu;
+
+/**
+ * What is asked of the Assistant when its name was typed out, not picked from the list; null for any other words, and as long as they name,
+ * or can still become the name of, someone in the thread.
+ */
+export function typedToAssistant(text: string, people: SlackPerson[]): string | null {
+  const [, named, asked] = NAMED.exec(text) ?? [];
+  // With nothing after the name yet, the list is still open.
+  if (named === undefined || named.length === 'assistant'.length) return null;
+  const typed = named.toLowerCase();
+  const names = people.map(person => person.name.toLowerCase()).filter(name => name.startsWith('assistant'));
+  return names.some(name => typed.startsWith(name) || name.startsWith(typed)) ? null : asked;
+}
+
 /** The people whose name, or a word of it, starts with what follows the @. */
 export function mentionPeople(people: SlackPerson[], query: string): SlackPerson[] {
   return people.filter(person => person.name.toLowerCase().split(/\s+/).some(word => word.startsWith(query)));

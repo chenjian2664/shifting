@@ -97,11 +97,11 @@ function stub(calls: Calls): void {
 // The keys Decide's hold was given, newest last: a reply that keeps its card holds as a part of it.
 const heldKeys: string[] = [];
 
-function show(card: SlackCardDto) {
+function show(card: SlackCardDto, failed?: string) {
   const fixture = createFixtureRoot();
   fixture.host.style.cssText = 'width:860px;margin:24px auto';
   flushSync(() => fixture.root.render(
-    <SlackDecideCard card={card} now={NOW} hold={(key, _words, _subject, run) => { heldKeys.push(key); void run(); }} more={() => null} />));
+    <SlackDecideCard card={card} now={NOW} hold={(key, _words, _subject, run) => { heldKeys.push(key); void run(); }} more={() => null} failed={failed} />));
   return fixture;
 }
 
@@ -143,13 +143,63 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         box.setSelectionRange(0, 0);
         key(box, 'Backspace'); await settle();
         assert(fixture.host.querySelector('.slack-token') === null && button('Send', fixture.host) !== null, 'Backspace at the start deletes the token');
+
+        changeInput(box, '@Assistant could you find out why?'); await settle();
+        const asked = element<HTMLTextAreaElement>('textarea', fixture.host).value;
+        assert(fixture.host.querySelector('.slack-token') !== null && asked === 'could you find out why?',
+          `The name typed out, not picked from the list, asks the Assistant too: ${asked}`);
+        button('Ask Assistant', fixture.host).click();
+        await until(() => calls.asked.length === 2 && fixture.host.querySelector('.slack-token') === null, 'Its words go to the Assistant');
+
+        const addressed = () => fixture.host.querySelector('.slack-token') !== null;
+        const words = () => box.value;
+        const deleteToken = async () => { changeInput(box, ''); box.setSelectionRange(0, 0); key(box, 'Backspace'); await settle(); };
+        changeInput(box, '@as'); await settle();
+        key(box, 'Enter'); await settle();
+        changeInput(box, '@Assistant why is it slower?'); await settle();
+        box.setSelectionRange(0, 0);
+        key(box, 'Backspace'); await settle();
+        assert(!addressed(), 'The box is a reply without the token');
+        button('Send', fixture.host).click(); await settle();
+        assert(addressed() && words().trim() === 'why is it slower?', `The name typed beside the token makes it a question again: ${words()}`);
+        await deleteToken();
+        changeInput(box, '@Assistant'); await settle();
+        key(box, 'Escape'); await settle();
+        key(box, 'Enter'); await settle();
+        assert(addressed() && words() === '', 'So does the name alone');
+        await deleteToken();
+        box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        changeInput(box, '@Assistantなぜ'); await settle();
+        assert(words() === '@Assistantなぜ' && !addressed(), 'The box stays as it is while an input method writes');
+        box.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); await settle();
+        assert(words() === 'なぜ' && addressed(), `Then its words go to the Assistant: ${words()}`);
+        await deleteToken();
+        assert(calls.sent.length === 0, 'Nothing meant for the Assistant is posted to Slack');
+      }
+      finally { fixture.dispose(); }
+    }],
+    ['offers no second try of a failed reply while the box asks the Assistant', async () => {
+      const calls: Calls = { asked: [], sent: [] };
+      stub(calls);
+      const fixture = show(CARD, 'Slack did not confirm the reply.');
+      try {
+        await settle();
+        const box = element<HTMLTextAreaElement>('textarea', fixture.host);
+        const again = () => [...fixture.host.querySelectorAll('button')].filter(each => text(each) === 'Try again').length;
+        changeInput(box, 'It is a known gap.'); await settle();
+        assert(again() === 1, 'A failed reply can be sent again');
+        changeInput(box, '@Assistant find out why'); await settle();
+        assert(text(fixture.host).includes('Slack did not confirm the reply.') && again() === 0, 'Words for the Assistant are no reply to send again');
+        box.setSelectionRange(0, 0);
+        key(box, 'Backspace'); await settle();
+        assert(again() === 1 && calls.sent.length === 0, 'It is a reply again, and nothing was posted');
       }
       finally { fixture.dispose(); }
     }],
     ['mentions a person from the thread as Slack does, and offers no Assistant after other words', async () => {
       const calls: Calls = { asked: [], sent: [] };
       stub(calls);
-      const fixture = show(CARD);
+      let fixture = show(CARD);
       try {
         await settle();
         const box = element<HTMLTextAreaElement>('textarea', fixture.host);
@@ -159,6 +209,11 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         key(box, 'Enter'); await settle();
         assert(box.value === 'thanks @Jordan Mbeki ', `The name goes in the box: ${box.value}`);
         changeInput(box, 'thanks @Jordan Mbeki, see Morgan’s question'); await settle();
+        // The user looks at another card and comes back, before Slack has told who else is in the thread.
+        fixture.dispose();
+        window.bridge.getSlackThread = () => new Promise(() => {});
+        fixture = show(CARD);
+        await settle();
         button('Send', fixture.host).click();
         await until(() => calls.sent.length === 1, 'Send posts the reply');
         assert(calls.sent[0].text === 'thanks <@U0JORDAN>, see Morgan’s question', `Slack gets its own mention: ${calls.sent[0].text}`);

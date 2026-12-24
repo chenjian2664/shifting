@@ -32,7 +32,7 @@ import { useFold } from './foldState';
 import type { Acting, HoldSubject, HoldWords } from './hold';
 import { handoffLive, SlackHandoffTalk } from './SlackHandoffTalk';
 import { SlackTicketForm, SlackTicketRow } from './SlackTicket';
-import { mentionAt, mentionPeople, offersAssistant, peopleIn, withMentions, type SlackPerson } from './slackMention';
+import { mentionAt, mentionPeople, offersAssistant, peopleIn, typedToAssistant, withMentions, type SlackPerson } from './slackMention';
 import { clockTime, stepTime } from './today';
 import { SLACK_CARDS_CHANGED } from './useSlackCards';
 import type { MoreChoice } from './MoreMenu';
@@ -112,6 +112,8 @@ function FoldedMessages({ item, name, label, hide, hint, children }: { item: str
 // What the user typed for each conversation, and whether it was to the Assistant, stays while they step to other cards and back.
 const replies = new Map<string, string>();
 const toAssistant = new Set<string>();
+// Whom those words mention. The thread that knows them is read anew whenever the card shows.
+const mentioned = new Map<string, SlackPerson[]>();
 // Conversations whose words an agent drafted and the user has not changed since.
 const drafts = new Set<string>();
 // Cards whose short reply suggestion was offered once.
@@ -152,7 +154,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const [assistant, setAssistant] = useState(() => toAssistant.has(card.key));
   const [caret, setCaret] = useState<number | null>(null);
   const [chosen, setChosen] = useState(0);
-  const [picked, setPicked] = useState<SlackPerson[]>([]);
+  const [picked, setPicked] = useState<SlackPerson[]>(() => mentioned.get(card.key) ?? []);
   const [drafted, setDrafted] = useState(() => drafts.has(card.key));
   const [drafting, setDrafting] = useState(false);
   const [sentReply, setSentReply] = useState<{ words: string; permalink: string } | null>(null);
@@ -163,6 +165,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const [synced, setSynced] = useState<number | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const token = useRef<HTMLSpanElement>(null);
+  const composing = useRef(false);
   const answer = useAnswer(`${card.key}:${card.posts.at(-1)?.ts ?? ''}`);
   const talk = useCardThread(card.key, false);
   const group = useSlackGroupWorkspaces().find(workspace => workspace.team === card.serverId);
@@ -251,17 +254,41 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const options: (SlackPerson | 'assistant')[] = mention === null || assistant ? []
     : [...mention.alone && offersAssistant(mention.query) ? ['assistant' as const] : [], ...mentionPeople(people, mention.query)];
   const active = Math.min(chosen, options.length - 1);
+  const write = (next: string, at: number) => {
+    type(next);
+    setCaret(at);
+    setChosen(0);
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      // A key pressed meanwhile has moved the caret on.
+      if (box.current?.value === next) box.current.setSelectionRange(at, at);
+    });
+  };
   const pick = (option: SlackPerson | 'assistant') => {
     if (mention === null) return;
     const end = mention.start + 1 + mention.query.length;
     const inserted = option === 'assistant' ? '' : `@${option.name} `;
-    type(text.slice(0, mention.start) + inserted + text.slice(end));
     if (option === 'assistant') addressAssistant(true);
-    else setPicked(current => current.some(person => person.id === option.id) ? current : [...current, option]);
-    const at = mention.start + inserted.length;
+    else if (picked.every(person => person.id !== option.id)) {
+      setPicked([...picked, option]);
+      mentioned.set(card.key, [...picked, option]);
+    }
+    write(text.slice(0, mention.start) + inserted + text.slice(end), mention.start + inserted.length);
+  };
+  /** Makes words that begin with the Assistant's name a question for it. As a reply, they would reach the person in Slack. */
+  const askedInstead = (value: string, at: number) => {
+    const asked = assistant ? null : typedToAssistant(value, [...people, ...picked]);
+    if (asked === null) return false;
+    addressAssistant(true);
+    write(asked, Math.max(0, asked.length - (value.length - at)));
+    return true;
+  };
+  const change = (value: string) => {
+    const at = box.current?.selectionStart ?? value.length;
+    if (!composing.current && askedInstead(value, at)) return;
+    type(value);
     setCaret(at);
     setChosen(0);
-    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(at, at); });
   };
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (options.length > 0) {
@@ -321,8 +348,10 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     addressAssistant(true);
     requestAnimationFrame(() => box.current?.focus());
   };
+  // The name can still be there: alone, or typed beside the token before that was deleted.
+  const isReply = () => words !== '' && !askedInstead(`${words} `, words.length + 1);
   const send = () => {
-    if (words === '') return;
+    if (!isReply()) return;
     const body = withMentions(text, picked);
     // While the agent still has the question, a reply only tells the sender so: it is a part of the card, which stays on its hand-off.
     const working = handoff !== null && (handoffLive(handoff) || handoff.status === 'NEEDS_YOU');
@@ -331,6 +360,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
       replies.delete(card.key);
       drafts.delete(card.key);
       setPicked([]);
+      mentioned.delete(card.key);
       setDrafted(false);
       setSentReply({ words: body, permalink: sent.permalink });
     });
@@ -353,7 +383,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const sendWords = () => { if (assistant) void ask(words); else send(); };
   const openHere = () => { void openInSlack().catch(failure => setNote({ error: true, words: errorMessage(failure) })); };
   const putInSlack = async () => {
-    if (words === '') return;
+    if (!isReply()) return;
     setNote(null);
     try {
       await window.bridge.putInSlack(await openInSlack(), text, !flat);
@@ -440,7 +470,8 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
           </div>
         </>}
         ask={{ icon: kind.icon, tone: 'needs', text: slackVerdict(card) }} people={people.map(person => person.name)} />
-      {failed !== undefined && <FailTile why={failed} onRetry={send} />}
+      {/* It sends what the box holds, and that is no reply while the box asks the Assistant. */}
+      {failed !== undefined && <FailTile why={failed} onRetry={assistant ? undefined : send} />}
       <div className="upfront-pick__main">
         {catchUp && (summary !== null && 'text' in summary ? <AiSummary>{summary.text}</AiSummary>
           : <div className="home-summary" role="status">
@@ -487,7 +518,8 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
               {drafted && <span className="slack-drafted" title="Not posted until you send it"><Sparkle aria-hidden="true" />Drafted</span>}
             </>}
           sendDisabled={assistant && talk.running} onSend={sendWords}
-          onChange={value => { type(value); setCaret(box.current?.selectionStart ?? value.length); setChosen(0); }}
+          onChange={change} onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={event => { composing.current = false; change(event.currentTarget.value); }}
           onSelect={event => setCaret(event.currentTarget.selectionStart)} onBlur={() => setCaret(null)} onKeyDown={keyDown}
           role={options.length > 0 ? 'combobox' : undefined} aria-expanded={options.length > 0 ? true : undefined} aria-controls={options.length > 0 ? listId : undefined}
           aria-autocomplete={options.length > 0 ? 'list' : undefined} aria-activedescendant={options.length > 0 ? `${listId}:${active}` : undefined}>

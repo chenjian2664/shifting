@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { answerParts, handoffLine, stepParts } from './SlackHandoffTalk';
-import { mentionAt, mentionPeople, offersAssistant, peopleIn, withMentions } from './slackMention';
+import { mentionAt, mentionPeople, offersAssistant, peopleIn, typedToAssistant, withMentions } from './slackMention';
 import type { SlackHandoffDto } from '../types';
 
 describe('the reply box\'s @ list', () => {
@@ -26,6 +26,31 @@ describe('the reply box\'s @ list', () => {
     expect(mentionAt('mail@example', 12)).toBeNull();
     expect(offersAssistant('ass')).toBe(true);
     expect(offersAssistant('mo')).toBe(false);
+  });
+
+  it('takes the Assistant\'s name typed out at the start as asking it', () => {
+    expect(typedToAssistant('@Assistant ', [])).toBe('');
+    expect(typedToAssistant('@assistant find out why\nand tell me', [])).toBe('find out why\nand tell me');
+    expect(typedToAssistant('@Assistant, is it a bug?', [])).toBe('is it a bug?');
+    expect(typedToAssistant('@Assistant. Find out!', [])).toBe('Find out!');
+    expect(typedToAssistant('@Assistant，帮我看看', [])).toBe('帮我看看');
+    expect(typedToAssistant('@Assistant帮我看看', [])).toBe('帮我看看');
+    expect(typedToAssistant('@Assistant', [])).toBeNull();
+    expect(typedToAssistant("@Assistant's answer was wrong", [])).toBeNull();
+    expect(typedToAssistant('@Assistants are great', [])).toBeNull();
+    expect(typedToAssistant('thanks @Assistant for that', [])).toBeNull();
+    expect(typedToAssistant('@Assistant- find out why', [])).toBe('find out why');
+    expect(typedToAssistant('\u200f＠Assistant find out why', [])).toBe('find out why');
+    expect(typedToAssistant('@Assistant #4821 (see the thread) why?', [])).toBe('#4821 (see the thread) why?');
+    expect(typedToAssistant('@Assistant --force is ignored', [])).toBe('--force is ignored');
+    expect(typedToAssistant('@Assistant ask again, @assistant', [])).toBe('ask again, @assistant');
+  });
+
+  it('leaves the words to someone in the thread who is called that, also while the name is typed', () => {
+    const people = [{ id: 'U0PAT', name: 'Assistant Manager' }, { id: 'U0A', name: 'A' }];
+    const words = '@Assistant Manager see this';
+    for (let end = 1; end <= words.length; end++) expect(typedToAssistant(words.slice(0, end), people)).toBeNull();
+    expect(typedToAssistant('@Assistant my export fails', people)).toBe('my export fails');
   });
 
   it('lists each person once by any word of their name and mentions them as Slack does', () => {
