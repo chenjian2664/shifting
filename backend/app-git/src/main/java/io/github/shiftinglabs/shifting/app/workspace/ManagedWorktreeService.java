@@ -157,7 +157,6 @@ public final class ManagedWorktreeService
     {
         requireNonNull(worktree, "worktree is null");
         Workspace workspace = requireWorkspace(worktree.workspaceId());
-        verifyPhysicalRepository(workspace, worktree.physicalRepository());
         return inspectVerified(workspace, verifyManagedRepository(workspace), worktree);
     }
 
@@ -273,7 +272,6 @@ public final class ManagedWorktreeService
     {
         requireNonNull(worktree, "worktree is null");
         Workspace workspace = requireWorkspace(worktree.workspaceId());
-        verifyPhysicalRepository(workspace, worktree.physicalRepository());
         return verifyOwnedWorktree(workspace, verifyManagedRepository(workspace), worktree);
     }
 
@@ -292,7 +290,6 @@ public final class ManagedWorktreeService
     private Optional<WorktreeChanges> readChanges(Workspace workspace, Path repository, TaskWorktree worktree)
     {
         try {
-            verifyPhysicalRepository(workspace, worktree.physicalRepository());
             Path canonical = verifyOwnedWorktree(workspace, repository, worktree);
             Result status = git.run(canonical, "--no-optional-locks", "status", "--porcelain=v1");
             if (!status.successful()) {
@@ -313,7 +310,6 @@ public final class ManagedWorktreeService
         requireNonNull(worktree, "worktree is null");
         WorkspaceOperationLocks.withLock(worktree.workspaceId(), () -> {
             Workspace workspace = requireWorkspace(worktree.workspaceId());
-            verifyPhysicalRepository(workspace, worktree.physicalRepository());
             Path repository = verifyManagedRepository(workspace);
             verifyDerivedPath(worktree);
             processes.stopWorktree(worktree);
@@ -357,7 +353,6 @@ public final class ManagedWorktreeService
         requireNonNull(worktree, "worktree is null");
         WorkspaceOperationLocks.withLock(worktree.workspaceId(), () -> {
             Workspace workspace = requireWorkspace(worktree.workspaceId());
-            verifyPhysicalRepository(workspace, worktree.physicalRepository());
             Path repository = verifyManagedRepository(workspace);
             verifyDerivedPath(worktree);
             processes.stopWorktree(worktree);
@@ -513,6 +508,7 @@ public final class ManagedWorktreeService
         }
     }
 
+    /** Only of a new checkout. A repository can be renamed later, and then its origin, its owner and the checkout's path say what is whose. */
     private void verifyPhysicalRepository(Workspace workspace, RepositoryIdentity repository)
     {
         RepositoryIdentity expected = new RepositoryIdentity(workspace.selectedRepository().owner(), workspace.selectedRepository().repo());

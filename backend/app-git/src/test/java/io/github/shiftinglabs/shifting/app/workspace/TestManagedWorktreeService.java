@@ -270,9 +270,10 @@ class TestManagedWorktreeService
     }
 
     @Test
-    void readsTheBranchOfATaskFromBeforeItsRepositoryWasRenamed()
+    void aTaskFromBeforeItsRepositoryWasRenamedIsReadAndRemovedAsBefore()
     {
         TaskWorktree worktree = service.provision(command(TaskId.random()));
+        TaskWorktree other = service.provision(command(TaskId.random()));
         run(worktree.canonicalWorktree(), "branch", "-m", "published-change");
         RepoRef renamed = RepoRef.of(REPOSITORY.owner(), "renamed");
         String origin = "https://github.com/" + renamed.fullName() + ".git";
@@ -283,8 +284,13 @@ class TestManagedWorktreeService
                 now.createdAt(), now.updatedAt(), now.server())));
 
         assertThat(service.currentBranch(worktree)).contains("published-change");
-        // Removing a folder still asks for the repository it was made in.
-        assertThatThrownBy(() -> service.cleanup(worktree)).isInstanceOf(InvalidAgentRequestException.class).hasMessageContaining("does not match the workspace origin");
+        assertThat(service.inspect(other).head()).isEqualTo(startCommit);
+        service.delete(worktree);
+        service.cleanup(other);
+        assertThat(worktree.canonicalWorktree()).doesNotExist();
+        assertThat(other.canonicalWorktree()).doesNotExist();
+        assertThatThrownBy(() -> service.provision(command(TaskId.random()))).isInstanceOf(InvalidAgentRequestException.class)
+                .hasMessageContaining("does not match the workspace origin");
     }
 
     @Test
