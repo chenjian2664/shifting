@@ -13,7 +13,7 @@
  */
 import { composerReads } from '../../fixtures/composerReads';
 import { flushSync } from 'react-dom';
-import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { arrived, assert, button, changeInput, closeMenu, element, press, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
 import { runningReviewFixture } from '../../pulls/agent-review/fixtures/review';
@@ -277,16 +277,18 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
     const group = host.querySelector<HTMLButtonElement>('.cal-mark[aria-haspopup="menu"]');
     assert(group?.querySelector('.cal-mark__n')?.textContent === '3' && group.title.split('\n').length === 3, `The shared marker counts its three: ${group?.title}`);
     group?.click();
-    const menu = host.querySelector<HTMLElement>('.cal-mark__menu');
-    await until(() => menu?.matches(':popover-open') === true, 'Clicking it lists them');
-    const [list, mark] = [menu?.getBoundingClientRect(), group?.getBoundingClientRect()];
-    assert(list !== undefined && mark !== undefined && list.right <= mark.left && list.width > 200 && Math.abs(list.top - mark.top) < 2,
+    await until(() => host.querySelector('.cal-mark__menu:popover-open') !== null, 'Clicking it lists them');
+    const menu = element('.cal-mark__menu', host);
+    await arrived(menu);
+    const [list, mark] = [menu.getBoundingClientRect(), group?.getBoundingClientRect()];
+    assert(mark !== undefined && list.right <= mark.left && list.width > 200 && Math.abs(list.top - mark.top) < 2,
       `The list opens beside the marker, to its left: ${JSON.stringify(list)} ${JSON.stringify(mark)}`);
-    assert([...(menu?.querySelectorAll('[role="menuitem"]') ?? [])].map(each => each.textContent).join() === '09:31Merged change 1,09:40Merged change 2,09:59Merged change 3',
-      `It lists them by time: ${menu?.textContent}`);
-    menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1].click();
+    assert([...menu.querySelectorAll('[role="menuitem"]')].map(each => each.textContent).join() === '09:31Merged change 1,09:40Merged change 2,09:59Merged change 3',
+      `It lists them by time: ${menu.textContent}`);
+    menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[1].click();
     const last = opened.at(-1);
-    assert(last?.kind === 'pull' && last.number === 2 && menu?.matches(':popover-open') === false, `A row opens its pull request: ${JSON.stringify(opened)}`);
+    assert(last?.kind === 'pull' && last.number === 2, `A row opens its pull request: ${JSON.stringify(opened)}`);
+    await until(() => host.querySelector('.cal-mark__menu') === null, 'and the list is put away');
 
     const input = composer() as HTMLTextAreaElement;
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
@@ -468,8 +470,17 @@ async function writesAndAnswersAReminder(): Promise<void> {
     const at = new Date(saved[0].draft.at);
     assert(isoDay(at) === isoDay(next) && at.getHours() === 14 && at.getMinutes() === 30, `The reminder is saved at the chosen day and time: ${saved[0].draft.at}`);
 
-    pill()?.click();
-    await until(() => host.querySelector('.cal-rempop') !== null, 'A reminder opens its card');
+    const card = () => host.querySelector('.cal-rempop') !== null;
+    press(pill() as HTMLElement);
+    await until(card, 'A reminder opens its card');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await until(() => !card() && document.activeElement === pill(), 'Escape closes it, and the keyboard is on the reminder');
+    press(pill() as HTMLElement);
+    await until(card, 'It opens again');
+    closeMenu();
+    await until(() => !card(), 'A press beside it closes it too');
+    press(pill() as HTMLElement);
+    await until(card, 'and it opens once more');
     assert(host.querySelector('.cal-rempop')?.textContent?.includes('Does it reset after a partial upload?') === true, 'The card shows the note');
     assert([...host.querySelectorAll('.cal-rempop button')].some(each => each.textContent === 'Snooze 10 min'), 'A ringing reminder offers Snooze');
     button('Edit', host).click();

@@ -13,6 +13,7 @@
  */
 
 import { Button, Spinner, Textarea } from '@shifting/ui/slate';
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { AlignLeft, Check, CircleHelp, Clock, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { GoogleAccount, GoogleCalendar, GoogleEvent, GoogleEventDetail, GoogleEventDraft, GoogleReply } from '../contracts';
@@ -115,7 +116,7 @@ export function useEventLayer({ accounts, calendars, body, day, onChanged }: {
     pick,
     create,
     createFrom,
-    popover: open && <EventPopover open={open} detail={detail} error={detailError} review={review} writing={writing} writeError={writeError}
+    popover: open && <EventPopover open={open} detail={detail} error={detailError} review={review} writing={writing} writeError={writeError} editing={dialog !== null}
       onClose={close} onReview={setReview}
       onReply={reply => { void write(() => bridge.answerGoogleInvite(open.profile, open.event.calendarId, open.event.id, reply)); }}
       onDelete={() => { void write(() => bridge.deleteGoogleEvent(open.profile, open.event.calendarId, open.event.id)); }}
@@ -124,15 +125,19 @@ export function useEventLayer({ accounts, calendars, body, day, onChanged }: {
   };
 }
 
-function EventPopover({ open, detail, error, review, writing, writeError, onClose, onReview, onReply, onDelete, onEdit }: {
+function EventPopover({ open, detail, error, review, writing, writeError, editing, onClose, onReview, onReply, onDelete, onEdit }: {
   open: Open; detail: GoogleEventDetail | null; error: string | null;
   review: Review; writing: boolean; writeError: string | null;
+  /** The dialog that changes it is open over it, and has the keys and the presses. */
+  editing: boolean;
   onClose: () => void; onReview: (review: Review) => void;
   onReply: (reply: Exclude<GoogleReply, 'NEEDS_ACTION'>) => void; onDelete: () => void; onEdit: () => void;
 }) {
   const host = useGoogleHost();
   const [allGuests, setAllGuests] = useState(false);
   const [allText, setAllText] = useState(false);
+  // A press elsewhere never answers what it asks, and nothing closes it while a change is sent.
+  const dismiss = usePopoverDismiss(event => { if (!writing && (review === null || event.type === 'keydown')) onClose(); });
   const event = detail?.event ?? open.event;
   const invite = event.myReply !== null && !event.mine;
   const guests = detail?.attendees ?? [];
@@ -142,7 +147,7 @@ function EventPopover({ open, detail, error, review, writing, writeError, onClos
   const ask = host.askAbout && <Button variant="ghost" size="sm" type="button" className={`gw-ask${host.askBlocked ? ' gw-blocked' : ''}`}
     aria-disabled={host.askBlocked !== undefined} title={host.askBlocked ?? 'Ask the Assistant about this event'}
     onClick={() => !host.askBlocked && host.askAbout?.({ kind: 'event', profile: open.profile, id: event.id, title: event.title, detail: when(event) })}><Sparkle aria-hidden="true" className="gw-ai" />Ask about this</Button>;
-  return <div className="gw-pop" role="dialog" aria-label={event.title || 'Event'} style={{ left: open.left, top: open.top, maxHeight: open.maxHeight }}>
+  return <div ref={editing ? undefined : dismiss} className="gw-pop slate-menu" data-soft="popover" role="dialog" aria-label={event.title || 'Event'} style={{ left: open.left, top: open.top, maxHeight: open.maxHeight }}>
     <div className="gw-pop-head">
       <span className="gw-sw" style={{ '--c': open.color } as CSSProperties} aria-hidden="true" />
       <span className="gw-cap gw-cut gw-grow">{open.calendar}</span>

@@ -13,6 +13,7 @@
  */
 
 import { Button } from '@shifting/ui/slate';
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { AlarmClock, Bell, Check, Link2, Monitor, Repeat, Smartphone, Trash2, X } from 'lucide-react';
 import { useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { errorMessage } from '../errorMessage';
@@ -65,7 +66,7 @@ export function ReminderPopover({ reminder, place, now, onClose, onEdit, onChang
   const repeat = REPEATS.find(each => each.repeat === reminder.repeat);
   const alarm = ALARMS.find(each => each.minutes === reminder.alarmMinutes);
   return (
-    <div className="cal-pickpop cal-rempop" role="dialog" aria-label={reminder.title} style={{ top: place.top, left: place.left }}>
+    <div ref={usePopoverDismiss(onClose)} className="cal-pickpop cal-rempop slate-menu" data-soft="popover" role="dialog" aria-label={reminder.title} style={{ top: place.top, left: place.left }}>
       <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" onClick={onClose}><X size={14} aria-hidden="true" /></button>
       <div className="cal-rempop__title"><AlarmClock size={16} aria-hidden="true" /><span>{reminder.title}</span></div>
       <div className="cal-muted cal-small">

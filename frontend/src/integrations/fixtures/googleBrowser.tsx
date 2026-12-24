@@ -20,7 +20,7 @@ import type { GoogleSubject } from '@shifting/google/renderer';
 import { GmailScreen, GoogleSettings, type AskAboutGoogle } from '../google';
 import CalendarPage from '../../calendar/CalendarPage';
 import type { Bridge, CalendarMeetingDto, CalendarSourcesDto } from '../../types';
-import { assert, changeInput, element, settle, runScenarios, until } from '../../fixtures/harness';
+import { assert, changeInput, closeMenu, element, press, settle, runScenarios, until } from '../../fixtures/harness';
 import '../../css/base.css';
 import '../../css/settings-window.css';
 
@@ -434,13 +434,23 @@ export async function run() {
       assert(text().includes('morgan@example.com'), 'The rest of the guests open in place');
       button('Yes').click(); await settle();
       assert(text().includes('Reply Yes to Design review') && text().includes('Casey Nguyen sees your reply.'), 'The reply is reviewed first');
+      closeMenu(); await settle();
+      assert(text().includes('Reply Yes to Design review'), 'A press beside it does not take the question away');
       assert(calls.length === 0, 'Nothing is sent before Send reply');
       button('Send reply').click(); await settle(); await settle();
       assert(calls.includes('answer review ACCEPTED'), 'Send reply answers the invite');
     },
     async 'deletes my own event after review and tells whether guests hear of it'() {
       await mountCalendar();
-      eventButton('Release go/no-go').click(); await settle(); await settle();
+      press(eventButton('Release go/no-go')); await settle(); await settle();
+      const card = () => document.querySelector('.gw-pop') !== null;
+      button('Edit event').click(); await settle();
+      closeMenu(); await settle();
+      assert(card() && document.querySelector('.gw-dialog') !== null, 'A press in the dialog over the card leaves the card open');
+      button('Cancel').click(); await settle();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+      assert(!card() && document.activeElement === eventButton('Release go/no-go'), 'Escape closes the card, and the keyboard is on the event');
+      press(eventButton('Release go/no-go')); await settle(); await settle();
       button('Delete event').click(); await settle();
       assert(text().includes('Delete Release go/no-go?') && text().includes("Google doesn't email your 3 guests about it."), 'Delete is reviewed and says guests are not emailed');
       assert(calls.length === 0, 'Nothing is deleted before the confirm');

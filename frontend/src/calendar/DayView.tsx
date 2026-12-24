@@ -14,7 +14,9 @@
 
 import { Button, Spinner } from '@shifting/ui/slate';
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, RotateCcw, Target, ThumbsDown, ThumbsUp, Undo2, Video, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useMenu } from '@shifting/ui/useMenu';
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import Avatar from '../Avatar';
 import { areaFolder, pickKey } from '../home/today';
 import { isoDay } from '../recent/model';
@@ -113,7 +115,8 @@ function datedTarget(dated: Dated): AgendaTargetDto | null {
 
 /** One marker down the work lane: a single row opens itself; several of a kind in one half hour show their count and open a list of them. */
 function WorkMark({ rows, top }: { rows: CalendarFinishedDto[]; top: number }) {
-  const menu = useId();
+  const [open, setOpen] = useState(false);
+  const menu = useMenu(() => setOpen(false));
   const kind = KINDS[rows[0].kind];
   const verb = kind.verb || 'Merged';
   const tip = rows.map(row => `${clock24(row.at as string)} · ${verb} · ${row.title}`).join('\n');
@@ -129,24 +132,24 @@ function WorkMark({ rows, top }: { rows: CalendarFinishedDto[]; top: number }) {
   }
   return (
     <span className="cal-mark__host" style={{ top }}>
-      <button type="button" className={`cal-mark is-${kind.tone}`} title={tip} aria-label={`${verb} × ${rows.length}`} aria-haspopup="menu" popoverTarget={menu}>
+      <button type="button" className={`cal-mark is-${kind.tone}`} title={tip} aria-label={`${verb} × ${rows.length}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         {icon}<span className="cal-mark__n">{rows.length}</span>
       </button>
-      <div id={menu} popover="auto" role="menu" aria-label={`${verb} × ${rows.length}`} className="tb-menu cal-mark__menu">
+      {open && <div ref={menu} className="cal-mark__menu slate-menu" data-soft="menu" popover="manual" role="menu" aria-label={`${verb} × ${rows.length}`}>
         {rows.map(row => {
           const target = finishedTarget(row);
           return (
-            <button key={row.subject ?? row.title} type="button" role="menuitem" aria-disabled={target === null} title={row.title}
-              onClick={click => {
+            <button key={row.subject ?? row.title} type="button" role="menuitem" className="slate-menu__item" aria-disabled={target === null} title={row.title}
+              onClick={() => {
                 if (target === null) return;
-                click.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover();
+                setOpen(false);
                 openTarget(target);
               }}>
-              <span className="cal-small cal-muted">{clock24(row.at as string)}</span><span className="cal-cut">{row.title}</span>
+              <span className="cal-small cal-muted">{clock24(row.at as string)}</span><span className="slate-menu__label">{row.title}</span>
             </button>
           );
         })}
-      </div>
+      </div>}
     </span>
   );
 }
@@ -252,10 +255,11 @@ export function usePickPopover(gridRef: RefObject<HTMLElement | null> | undefine
 export function PickPopover({ pick, data, onClose, onMark, onStart }: {
   pick: { ref: string; top: number; left: number } | null; data: CalendarData; onClose: () => void;
 } & Pick<DayViewProps, 'onMark' | 'onStart'>) {
+  const dismiss = usePopoverDismiss(onClose);
   const picked = pick === null ? undefined : data.agenda?.items.find(item => item.ref === pick.ref);
   if (pick === null || picked === undefined) return null;
   return (
-    <div className="cal-pickpop" role="dialog" aria-label={picked.title} style={{ top: pick.top, left: pick.left }}>
+    <div ref={dismiss} className="cal-pickpop slate-menu" data-soft="popover" role="dialog" aria-label={picked.title} style={{ top: pick.top, left: pick.left }}>
       <button type="button" className="cal-pickpop__close" aria-label="Close" title="Close" onClick={onClose}><X size={14} aria-hidden="true" /></button>
       <PlanPick item={picked} viewer={data.viewer} onMark={onMark} onStart={onStart} />
     </div>
