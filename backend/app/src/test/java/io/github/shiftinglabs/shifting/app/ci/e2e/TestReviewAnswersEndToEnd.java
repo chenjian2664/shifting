@@ -247,8 +247,7 @@ class TestReviewAnswersEndToEnd
         pr = repository.pullRequest();
         E2eGitRepository.git(repository.bareRemote(), "update-ref", "refs/pull/" + pr.number() + "/head", repository.initialHeadSha());
         agent.bind(pr);
-        // It is on from the first read, and an event counts from then.
-        rules.list();
+        turnOn(RULE);
         written = clock.instant();
         PullRequestEntity row = pullRequests.findById(fixture.prId()).orElseThrow();
         row.setHtmlUrl("https://github.com/" + pr.repoFullName() + "/pull/" + pr.number());
@@ -342,7 +341,7 @@ class TestReviewAnswersEndToEnd
     void mendsThePullRequestBesideTheAnswersAndSendsBothWithOneClick()
             throws Exception
     {
-        rules.turnOn(FIXES, RuleAsk.Step.TURN_ON, rules.list().stream().filter(rule -> rule.id().equals(FIXES)).collect(onlyElement()).version());
+        turnOn(FIXES);
         PullRequestEntity passing = pullRequests.findById(fixture.prId()).orElseThrow();
         passing.setCiStatus(PullRequestDetail.CiStatus.PASSING);
         pullRequests.saveAndFlush(passing);
@@ -407,6 +406,12 @@ class TestReviewAnswersEndToEnd
     private Optional<AgentTask> task()
     {
         return pullRequestTasks.find(fixture.workspaceId(), pr.repoFullName(), pr.number());
+    }
+
+    /** The user agreed to it, and an event counts from then. */
+    private void turnOn(String rule)
+    {
+        rules.turnOn(rule, RuleAsk.Step.TURN_ON, rules.list().stream().filter(each -> each.id().equals(rule)).collect(onlyElement()).version());
     }
 
     private boolean judged(String rule, RuleRun.Verdict verdict)

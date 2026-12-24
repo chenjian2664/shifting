@@ -680,8 +680,6 @@ class TestRuleObserver
                 does: answer
                 agrees-when: sent-answers
                 """);
-        // The built-in one works from the start and would answer first.
-        rules.remove("builtin-answer-reviewers");
         when(work.starting(any())).thenReturn(true);
         PullRequest yours = own(11, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, SAVED);
         candidates(yours, own(12, "octocat", PullRequestDetail.CiStatus.PASSING, true, null, SAVED));

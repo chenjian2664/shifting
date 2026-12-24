@@ -92,6 +92,12 @@ public record AgentRule(String id, String text, Mode mode, @JsonProperty("paused
         return new AgentRule(id, text, mode, mode == Mode.OBSERVE && notNow + 1 >= ASKED_ENOUGH, recordSince, Optional.of(now), version + 1, notNow + 1);
     }
 
+    /** Whether it only watches because the user never said anything about it. */
+    boolean undecided()
+    {
+        return mode == Mode.OBSERVE && !removed && decidedAt.isEmpty();
+    }
+
     /** Whether the user said Not now often enough for Shifting to ask nothing more about it, which leaves one that is on as it is. */
     boolean askedEnough()
     {

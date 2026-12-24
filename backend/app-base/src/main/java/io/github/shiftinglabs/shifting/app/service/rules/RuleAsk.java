@@ -24,7 +24,7 @@ import static java.util.Objects.requireNonNull;
  * What Shifting asks the user about a rule.
  *
  * @param step what a yes does
- * @param cases the times it is asked on, newest first
+ * @param cases the times it is asked on, newest first; none for a rule to start with
  */
 public record RuleAsk(AgentRuleView rule, Step step, List<RuleRun> cases)
 {
@@ -37,7 +37,7 @@ public record RuleAsk(AgentRuleView rule, Step step, List<RuleRun> cases)
 
     public enum Step
     {
-        /** The user did its job by hand often enough in a row, so it is asked whether Shifting does it from now on. */
+        /** The rule is one to start with, or the user did its job by hand often enough in a row: whether Shifting does it from now on. */
         TURN_ON,
         /** The user pushed what it prepared as it was often enough in a row, so it is asked whether Shifting pushes it from now on. */
         PUSH

@@ -15,16 +15,18 @@ package io.github.shiftinglabs.shifting.app.service.rules;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
- * The rules Shifting ships, so the user never has to write one to start. Answering reviewers works from the start, since nothing it prepares
- * leaves this Mac before the user sends it. Each other one watches what the user does by hand. The app owns the text: the user can turn one on
- * or off and remove it, but not edit it, and a later version's text replaces the saved one as the user's own edit would.
+ * The rules Shifting ships, so the user never has to write one to start. Each watches what the user does by hand until they say yes to it: to
+ * the ones to start with in the setup, or on one card, and to the others once they did the job often enough in a row. The app owns the text:
+ * the user can turn one on or off and remove it, but not edit it, and a later version's text replaces the saved one as the user's own edit would.
  */
 final class BuiltInRules
 {
@@ -35,6 +37,9 @@ final class BuiltInRules
     static final String PREPARE_REVIEWS = "builtin-prepare-reviews";
     static final String CHECK_TASKS = "builtin-check-tasks";
     static final String ASSIGNED_ISSUES = "builtin-assigned-issues";
+
+    /** The ones to be on from the first day, once the user agreed: nothing of theirs leaves this Mac without a click, and a rerun breaks nothing. */
+    private static final Set<String> STARTERS = ImmutableSet.of(ANSWER_REVIEWERS, HAND_OFF_CHORES, RERUN_CHECKS);
 
     private static final Map<String, String> TEXTS = ImmutableMap.of(
             ANSWER_REVIEWERS, """
@@ -112,13 +117,18 @@ final class BuiltInRules
         return TEXTS.containsKey(id);
     }
 
+    static boolean starter(String id)
+    {
+        return STARTERS.contains(id);
+    }
+
     /** Where Settings lists it among the built-in rules, whenever each was added; -1 for the user's own, which come first. */
     static int position(String id)
     {
         return ImmutableList.copyOf(TEXTS.keySet()).indexOf(id);
     }
 
-    /** The saved rules with every built-in among them at its shipped text: a missing one starts now, and a new text is an edit. */
+    /** The saved rules with every built-in among them at its shipped text: a missing one starts to watch now, and a new text is an edit. */
     static List<AgentRule> current(List<AgentRule> saved, Instant now)
     {
         ImmutableList.Builder<AgentRule> rules = ImmutableList.builder();
@@ -127,7 +137,7 @@ final class BuiltInRules
         }
         TEXTS.forEach((id, text) -> {
             if (saved.stream().noneMatch(rule -> rule.id().equals(id))) {
-                rules.add(id.equals(ANSWER_REVIEWERS) ? new AgentRule(id, text, AgentRule.Mode.SUGGEST, false, now, Optional.empty(), 0, 0) : AgentRule.watching(id, text, now));
+                rules.add(AgentRule.watching(id, text, now));
             }
         });
         return rules.build();

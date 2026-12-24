@@ -16,7 +16,7 @@ import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import type { AppNotice } from '../../notices/contracts';
 import type { AgentRuleDto, AssistantCalendarOfferDto, AssistantItemDto, AssistantReportDto, Bridge, HeldReviewReplyDto } from '../../types';
-import { BUILT_IN, foundIn, ruleNotice, ruleOf } from '../../rules/fixtures/builtInRules';
+import { BUILT_IN, foundIn, ruleNotice, ruleOf, startNotice } from '../../rules/fixtures/builtInRules';
 import { NoticeCard } from '../Cards';
 import { DurableReportCard, ResultCard } from '../ResultCards';
 import { laneOf } from '../results';
@@ -468,6 +468,37 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         refused = false;
         card.dispose();
       }
+    }],
+    ['offers the rules to start with on one card, and turns on the ones left on with one click', async () => {
+      const card = render(startNotice([BUILT_IN.answer, BUILT_IN.fix, BUILT_IN.rerun]));
+      try {
+        const text = card.host.textContent ?? '';
+        assert(card.host.querySelector('h2')?.textContent === 'What Shifting can do for you' && text.includes('Do these for you from now on?') && text.includes('Answer your reviewersYou send them with one click.')
+          && text.includes('Rerun checks that failed by chanceIt reads the log first.'), `It says what each does: ${text}`);
+        assert(card.host.querySelectorAll('[role="switch"][aria-checked="true"]').length === 3 && button('Turn on 3', card.host) !== undefined, 'All of them are on unless the user switches one off');
+        button('Rerun checks that failed by chance', card.host).click();
+        await settle();
+        button('Turn on 2', card.host).click();
+        await until(() => card.cleared() === 1, 'Answered, the card is gone');
+        assert(calls.slice(-3).join('|') === 'on builtin-answer-reviewers TURN_ON 1|on builtin-hand-off-chores TURN_ON 1|not now builtin-rerun-checks', `Each is answered as its switch stood: ${calls.slice(-3).join('|')}`);
+        for (const name of ['Answer your reviewers', 'Fix failing checks and conflicts']) {
+          button(name, card.host).click();
+          await settle();
+        }
+        assert(button('Turn on 0', card.host).disabled, 'With none left on there is nothing to turn on');
+        button('Not now', card.host).click();
+        await until(() => card.cleared() === 2, 'Not now clears it too');
+        assert(calls.slice(-3).every(call => call.startsWith('not now ')), `Not now turns on none: ${calls.slice(-3).join('|')}`);
+      }
+      finally { card.dispose(); }
+      const both = render(startNotice());
+      try { assert(both.host.textContent?.includes('Prepare these for you from now on?') === true, `What only prepares is asked about as that: ${both.host.textContent}`); }
+      finally { both.dispose(); }
+      const one = render(ruleNotice(BUILT_IN.answer, 0));
+      try {
+        assert(one.host.textContent?.includes('Prepare answers to your reviewers from now on?') === true && one.host.querySelector('.rule-ask__did') === null, `A single one is an ordinary question, with no times to show: ${one.host.textContent}`);
+      }
+      finally { one.dispose(); }
     }],
     ['asks about a rule it found by the one place it is for, and turns it on with one click', async () => {
       const card = render(ruleNotice(foundIn(BUILT_IN.review, 'harbor/mirror'), 10));

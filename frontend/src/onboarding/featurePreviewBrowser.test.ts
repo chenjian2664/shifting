@@ -18,7 +18,7 @@ it('renders native theme previews and plays them unless reduced motion is reques
   const results = await runBrowserFixture<{
     themes: { mode: string; dark: boolean; brightness: number[] }[];
     playback: number[];
-    layouts: { width: number; permissions: number }[];
+    layouts: number[];
   }>({
     prefix: 'shifting-feature-preview-', entry: 'src/onboarding/fixtures/featurePreviewBrowser.tsx', global: 'FeaturePreviewTests',
     styles: true, width: 1180, height: 860, timeoutMs: 30_000,
@@ -32,7 +32,7 @@ it('renders native theme previews and plays them unless reduced motion is reques
       results.playback.push(await window.webContents.executeJavaScript('FeaturePreviewTests.playback(false)'));
       for (const width of [1600, 1180, 800]) {
         window.setSize(width, 860); await untilWidth(width);
-        results.layouts.push(await window.webContents.executeJavaScript('FeaturePreviewTests.featuresLayout()'));
+        results.layouts.push(await window.webContents.executeJavaScript('FeaturePreviewTests.layout()'));
       }
       window.webContents.debugger.attach('1.3');
       await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
@@ -45,9 +45,9 @@ it('renders native theme previews and plays them unless reduced motion is reques
   expect(results.themes.map(result => result.mode)).toEqual(['light', 'dark', 'system']);
   expect(results.themes.map(result => result.dark).slice(0, 2)).toEqual([false, true]);
   for (const result of results.themes) {
-    expect(result.brightness).toHaveLength(3);
+    expect(result.brightness).toHaveLength(2);
     for (const brightness of result.brightness) expect(brightness > 128, `${result.mode} preview brightness: ${brightness}`).toBe(!result.dark);
   }
-  expect(results.playback).toEqual([3, 3]);
-  expect(results.layouts).toEqual([1600, 1180, 800].map(width => ({ width, permissions: 2 })));
+  expect(results.playback).toEqual([2, 2]);
+  expect(results.layouts).toEqual([1600, 1180, 800]);
 }, deadline(30_000));

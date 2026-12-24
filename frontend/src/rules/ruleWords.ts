@@ -80,6 +80,13 @@ export const ruleJob = (asked: Pick<AgentRuleDto, 'rule' | 'mode'>): Job =>
   pushesFixes(asked) ? { ...OFFERS.FIX, does: 'An agent makes the fix on your Mac, tests it and pushes it.' } : JOBS[asked.rule.action];
 export const jobDoes = (action: AgentRuleAction): string => JOBS[action].does;
 
+/** The click that sends what a rule prepared, which is all its row needs to say beside a question that offers to prepare it. */
+const CLICKS: Partial<Record<AgentRuleAction, string>> = { ANSWER: 'You send them with one click.', FIX: 'You push it with one click.' };
+/** What the row of a rule to start with says on the card that offers several. */
+export const starterSays = ({ rule }: AgentRuleDto): string => CLICKS[rule.action] ?? jobDoes(rule.action);
+export const starterQuestion = (rules: readonly AgentRuleDto[]): string =>
+  `${rules.every(({ rule }) => CLICKS[rule.action] !== undefined) ? 'Prepare' : 'Do'} these for you from now on?`;
+
 /** What the user did when a rule's event happened: its job by hand, or something with the work the rule prepared. */
 export function runAnswer({ verdict, suggestion }: AgentRuleRunDto): string {
   switch (verdict) {

@@ -22,7 +22,7 @@ import '../css/rule-question.css';
 /** As many of the times it asks on as show at once. */
 const SHOWN = 5;
 
-/** What Shifting asks about a rule, in a plain box since nothing waits for the answer: the question, what a yes changes, the times it asks on, and the answers. */
+/** What Shifting asks about a rule, in a plain box since nothing waits for the answer: the question, what a yes changes, the times it asks on, if any, and the answers. */
 export default function RuleQuestion({ ask: { rule, cases }, words, children }: { ask: AgentRuleAskDto; words: RuleWords; children: ReactNode }) {
   const [seen, setSeen] = useState(false);
   const [all, setAll] = useState(false);
@@ -32,7 +32,7 @@ export default function RuleQuestion({ ask: { rule, cases }, words, children }: 
     <section className="rule-ask" aria-label="A question about a rule">
       <p className="rule-ask__question"><CircleQuestionMark size={16} aria-hidden="true" />{words.question}</p>
       <MoveUp now={words.now} yes="From now on" then={words.then} />
-      <button type="button" className="rule-ask__did" aria-expanded={seen} onClick={() => setSeen(!seen)}>{words.did}<Chevron size={14} aria-hidden="true" /></button>
+      {cases.length > 0 && <button type="button" className="rule-ask__did" aria-expanded={seen} onClick={() => setSeen(!seen)}>{words.did}<Chevron size={14} aria-hidden="true" /></button>}
       {seen && <ul className="rule-ask__cases" aria-label="The times it asks on">
         {cases.slice(0, all ? undefined : SHOWN).map(each => <li key={`${each.subject} ${each.occurredAt}`}>
           <Icon size={14} aria-hidden="true" />

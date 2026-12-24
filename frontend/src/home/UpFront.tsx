@@ -32,7 +32,7 @@ import { IconButton } from '../cards/Card';
 import { RuleHistoryPanel, type RuleHistory } from '../cards/RuleSource';
 import AssistantLine, { AssistantRows, splitWeek, type Handled } from '../assistant/AssistantLine';
 import { useDigests } from '../assistant/useDigests';
-import { APPROVAL_NOTICE, noticeLabel, toldFinish, type AppNotice } from '../notices/contracts';
+import { APPROVAL_NOTICE, RULE_NOTICE, noticeLabel, toldFinish, type AppNotice } from '../notices/contracts';
 import type {
   AgendaItemDto, AgendaTargetDto, AssistantWeekDto, EventReadDto, HomeDecisionDto, MedalKind, PullDecisionDto, PullRequestDto, RecapDto, SlackCardDto, WaitingDto } from '../types';
 import { pollVisible } from '../ide/pollVisible';
@@ -54,7 +54,7 @@ import { CodeComment, DraftFacts, TicketFolds, changesAsked } from './KindFacts'
 import ReviewsLine from '../reviews/ReviewsLine';
 import { LateReview } from '../reviews/LateReview';
 import { reviewOfCard, withoutReviews, type Review } from '../reviews/model';
-import { ruleCase, ruleJob, ruleWords } from '../rules/ruleWords';
+import { ruleCase, ruleJob, ruleWords, starterQuestion } from '../rules/ruleWords';
 import { reviewRoute } from '../reviews/route';
 import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
@@ -199,7 +199,7 @@ export function upFrontQueue(cards: WaitingCard[], waiting: WaitingDto[], decisi
   // A close the user asked to decide is a next step: after people and agents, before the user's own pull requests.
   const closes: CloseQueueCard[] = closing.map(work => ({ key: `close:${work.id}`, at: Date.parse(work.updatedAt), close: work }));
   // Nothing waits for what Shifting asks about a rule, so it comes after everything that does.
-  const aboutRule = (card: WaitingCard) => 'notice' in card && card.notice.ruleAsk != null;
+  const aboutRule = (card: WaitingCard) => 'notice' in card && card.notice.id.startsWith(RULE_NOTICE);
   const ordered = [...back, ...people.sort((left, right) => left.at - right.at), ...agents.filter(card => !isFyi(card) && !aboutRule(card)), ...closes, ...open('work'),
     ...agents.filter(aboutRule), ...agents.filter(isFyi)];
   const groups = new Map<string, Source[]>();
@@ -904,6 +904,7 @@ function cardVerdict(card: QueueCard): string {
   if (isCloseCard(card)) return closeVerb(card.close);
   if (!('notice' in card)) return card.task.title;
   const { notice } = card;
+  if (notice.starters !== undefined) return starterQuestion(notice.starters);
   const rule = notice.ruleAsk == null ? null : ruleWords(notice.ruleAsk);
   if (rule !== null) return rule.question;
   return notice.kind === 'QUESTION' || notice.kind === 'APPROVAL' ? plainLine(notice.message.split('\n')[0]) || notice.title : notice.pullRequestTitle ?? notice.title;
@@ -1085,7 +1086,7 @@ function DecisionCard({ card, today, onHold, onPart, failed, acting }: {
     pullFacts: pull === undefined || pullKey === undefined ? undefined
       : <ItemFacts target={pull.target} text={pullKey} viewer={viewer?.login} onOpen={() => openRef(pull)} />,
     // A question about a rule has its own Not now, which asks once more later.
-    holdButton: notice.ruleAsk != null ? undefined : <QueueHold itemRef={`notice:${notice.id}`} pullRef={pullRef} canPush={pullRef !== undefined} checks={null} today={today} hold={hold}
+    holdButton: notice.id.startsWith(RULE_NOTICE) ? undefined : <QueueHold itemRef={`notice:${notice.id}`} pullRef={pullRef} canPush={pullRef !== undefined} checks={null} today={today} hold={hold}
       buttonClass="assistant-button" />,
     ask,
     timeline: event === undefined ? undefined : (now, request) => <DecisionTimeline selected={event} events={eventsOf(card)} messages={ask.messages}

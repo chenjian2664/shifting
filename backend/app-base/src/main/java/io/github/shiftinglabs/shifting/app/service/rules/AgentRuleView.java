@@ -35,6 +35,7 @@ import static java.util.Objects.requireNonNull;
  * @param saidNo whether it is off the list because the user said Not now twice
  * @param since when the user last decided about it, or else when it was first there; what they do by hand counts from there
  * @param builtIn whether the rule came with Shifting, so its text is fixed
+ * @param starter whether it is one to be on from the first day, which the setup offers
  * @param found whether Shifting found it in what the user does, as a rule that came with it kept to one place
  * @param able whether Shifting can do its job, so that it can be turned on
  * @param inRow how often in a row the user did its job by hand since, or used what it prepared as it was once it is on
@@ -42,7 +43,7 @@ import static java.util.Objects.requireNonNull;
  * @param lately how often it did its job in the last seven days
  */
 public record AgentRuleView(String id, String text, AgentRule.Mode mode, boolean removed, boolean saidNo, Instant recordSince, Instant since, RuleDefinition rule,
-        boolean builtIn, boolean found, boolean able, int inRow, int needed, int lately, long version)
+        boolean builtIn, boolean starter, boolean found, boolean able, int inRow, int needed, int lately, long version)
 {
     private static final Duration LATELY = Duration.ofDays(7);
     /** Where an action stands that did nothing, or nothing yet. */
@@ -65,7 +66,7 @@ public record AgentRuleView(String id, String text, AgentRule.Mode mode, boolean
         int lately = (int) counted.record().stream().filter(run -> run.occurredAt().isAfter(now.minus(LATELY)) && run.work().isPresent()
                 && run.outcome().filter(NOT_DONE::contains).isEmpty()).count();
         return new AgentRuleView(saved.id(), saved.text(), saved.mode(), saved.removed(), saved.saidNo(), saved.recordSince(), saved.since(), rule,
-                BuiltInRules.is(saved.id()), FoundRules.is(saved.id()), rule.whenOn().isPresent(),
+                BuiltInRules.is(saved.id()), BuiltInRules.starter(saved.id()), FoundRules.is(saved.id()), rule.whenOn().isPresent(),
                 counted.inRow().size(), RuleCount.needed(rule, saved.mode()), lately, saved.version());
     }
 

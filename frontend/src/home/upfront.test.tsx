@@ -23,7 +23,7 @@ import { handoffChip } from './SlackHandoffTalk';
 import { BACK_MS, HOLD_MS, HoldContext, LINGER_MS, holdState, shownHolds, undoSeconds, type Held } from './hold';
 import type { AgendaItemDto, AgentRuleRunDto, EventReadDto, PullDecisionDto, SlackCardDto, SlackHandoffDto, WaitingDto } from '../types';
 import { ruleRunHistory } from '../assistant/ResultCards';
-import { BUILT_IN, ruleNotice } from '../rules/fixtures/builtInRules';
+import { BUILT_IN, ruleNotice, startNotice } from '../rules/fixtures/builtInRules';
 import { pickHistory } from './PickParts';
 import { noticeRefs } from './RefChips';
 import { areaFolder } from './today';
@@ -115,6 +115,9 @@ describe('The whole queue', () => {
     const { id, ...asked } = ruleNotice(BUILT_IN.merge, 5);
     const queue = upFrontQueue([result('fyi', 1, 'fyi'), decision(id, 0, asked), decision('question', 2)], [ask(12, 'work', 'merge', '2026-11-24T07:00:00Z')]);
     expect(keys(queue)).toEqual(['question', 'wait:pr:owner/repo#12', id, 'fyi']);
+    // So does the one card that offers the rules to start with.
+    const { id: start, ...offered } = startNotice();
+    expect(keys(upFrontQueue([decision(start, 0, offered), decision('question', 2)], []))).toEqual(['question', start]);
   });
 
   it('knows when what the user did here last is one of the times a rule asks on, not while it still waits', () => {

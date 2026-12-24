@@ -18,7 +18,8 @@ import App from '../../App';
 import { createPreviewBridge } from '../../agents/fixtures/previewBridge';
 import { NO_AGENT_CAPABILITIES } from '../../agents/capabilities';
 import { assert, changeInput, settle, until, button as findButton } from '../../fixtures/harness';
-import type { AppPreferencesDto, Bridge, DevelopmentAutomationDto, HostingConnectionDto, ModelSettingsDto, SetupPreferencesDto, SetupStep } from '../../types';
+import { BUILT_IN } from '../../rules/fixtures/builtInRules';
+import type { AgentRuleDto, AppPreferencesDto, Bridge, DevelopmentAutomationDto, HostingConnectionDto, ModelSettingsDto, SetupPreferencesDto, SetupStep } from '../../types';
 import SetupFlow from '../SetupFlow';
 import { OPEN_SETUP } from '../setup';
 import { errorMessage } from '../../errorMessage';
@@ -41,6 +42,7 @@ function harness(step: SetupStep = 'APPEARANCE', available = true, connected = f
   let permissions = { startTasks: false, answerTasks: false, changeWork: false, changePullRequests: true, decideForMe: true,
     todayPicks: true, readAsks: true, quietFinishes: true };
   let finished = false;
+  let rules: AgentRuleDto[] = Object.values(BUILT_IN);
   let failSave = false;
   let selected = false;
   const writes: SetupPreferencesDto[] = [];
@@ -61,6 +63,15 @@ function harness(step: SetupStep = 'APPEARANCE', available = true, connected = f
     saveDevelopmentAutomation: async value => { automation = value; return value; },
     getAssistantPermissions: async () => permissions,
     saveAssistantPermissions: async value => { permissions = value; return value; },
+    getAgentRules: async () => rules,
+    turnOnAgentRule: async (id, _step, version) => {
+      rules = rules.map(rule => rule.id !== id ? rule : { ...rule, mode: rule.rule.action === 'RERUN' ? 'AUTO' : 'SUGGEST', version: version + 1 });
+      return rules;
+    },
+    watchAgentRule: async id => {
+      rules = rules.map(rule => rule.id !== id ? rule : { ...rule, mode: 'OBSERVE', version: rule.version + 1 });
+      return rules;
+    },
     getGitHubCliAvailable: async () => ({ available: true }),
     importGitHubCliToken: async () => { connected = true; return { login: 'example' }; },
     listHostingAccounts: async () => [],
@@ -94,9 +105,10 @@ function harness(step: SetupStep = 'APPEARANCE', available = true, connected = f
   const render = (app = false) => { flushSync(() => root.render(app ? <App /> : <Wizard />)); };
   const reloadApp = () => { flushSync(() => root.unmount()); root = createRoot(host); render(true); };
   const dispose = () => { flushSync(() => root.unmount()); host.remove(); document.documentElement.style.colorScheme = ''; };
-  const state = () => ({ setup, preferences, automation, permissions, finished, selected });
+  const state = () => ({ setup, preferences, automation, permissions, finished, selected, rules });
   return { host, render, reloadApp, dispose, state, writes, setFailure: (value: boolean) => { failSave = value; },
     setAutomation: (value: typeof automation) => { automation = value; },
+    setRules: (value: AgentRuleDto[]) => { rules = value; },
     ready: () => { models = CATALOG; }, disconnect: () => { connected = false; } };
 }
 
@@ -153,13 +165,32 @@ export async function run() {
       const centers = stops.map(stop => stop.getBoundingClientRect()).map(rect => rect.left + rect.width / 2).sort((a, b) => a - b);
       assert(labels.every((label, index) => Math.abs(label.getBoundingClientRect().left - centers[index]) < 1), 'Each label aligns with its slider stop');
       await click(view.host, 'Continue');
-      await title(view.host, 'Assistant permissions');
+      await title(view.host, 'What Shifting does for you');
       assert(view.state().automation.level === 'DRAFT_PR', 'Only the chosen step is saved');
+      const offered = ['Answer your reviewers', 'Fix failing checks and conflicts', 'Rerun checks that failed by chance'];
+      assert([...view.host.querySelectorAll('[role="switch"]')].slice(0, 3).map(each => each.getAttribute('aria-label')).join() === offered.join(), 'The rules to start with come first');
+      assert(offered.every(name => button(view.host, name).getAttribute('aria-checked') === 'true'), 'Each of them is on unless the user switches it off');
+      await click(view.host, 'Rerun checks that failed by chance');
+      assert(view.state().rules.every(rule => rule.mode === 'OBSERVE'), 'Nothing is on before the user opens Shifting');
       await click(view.host, 'Enable Assistant');
       assert(button(view.host, 'Assistant can start tasks').getAttribute('aria-checked') === 'false', 'Enabling chat cannot authorize task actions');
       await click(view.host, 'Open Shifting');
+      assert(view.state().rules.map(rule => rule.mode).join() === 'SUGGEST,SUGGEST,OBSERVE,OBSERVE,OBSERVE,OBSERVE,OBSERVE', 'What stayed on is turned on, and nothing else');
+      assert(view.state().rules[2].version > BUILT_IN.rerun.version, 'The one switched off is answered too, so nothing asks about it again');
       assert(view.state().finished && view.state().setup.step === 'COMPLETE' && view.state().setup.assistantEnabled, 'Completion and opt-ins persist');
       assert(!view.state().permissions.startTasks && !view.state().permissions.answerTasks, 'Assistant permissions remain separate');
+    } finally { view.dispose(); }
+  });
+  await scenario('Opened again, the last page shows how the rules stand and changes only what the user changes', async () => {
+    const view = harness('FEATURES', true, true, true);
+    view.setRules([BUILT_IN.answer, { ...BUILT_IN.fix, mode: 'AUTO', version: 4 }, { ...BUILT_IN.rerun, removed: true }, BUILT_IN.merge]);
+    try {
+      view.render(); await title(view.host, 'What Shifting does for you');
+      await until(() => view.host.querySelector('[role="switch"]') !== null, 'The rules did not load');
+      const stands = ['Answer your reviewers', 'Fix failing checks and conflicts', 'Rerun checks that failed by chance'].map(name => button(view.host, name).getAttribute('aria-checked'));
+      assert(stands.join() === 'false,true,false', `Each switch shows how its rule stands: ${stands.join()}`);
+      await click(view.host, 'Answer your reviewers'); await click(view.host, 'Open Shifting');
+      assert(view.state().rules.map(rule => `${rule.mode} ${rule.version}`).join() === 'SUGGEST 2,AUTO 4,OBSERVE 1,OBSERVE 1', 'Only the one the user switched is saved');
     } finally { view.dispose(); }
   });
   await scenario('A resumed agent step keeps fresh readiness when initial preferences finish later', async () => {
@@ -225,7 +256,7 @@ export async function run() {
       assert(selector.labels?.[0]?.textContent === 'CI repair agent', 'The repair selector retains its accessible label');
       selector.value = ''; selector.dispatchEvent(new Event('change', { bubbles: true })); await settle();
       await click(view.host, 'Continue');
-      await title(view.host, 'Assistant permissions');
+      await title(view.host, 'What Shifting does for you');
       assert(view.state().automation.level === 'CI_FIX' && view.state().automation.ciLaneId === null, 'The ready Development default replaces the unavailable CI lane');
     } finally { view.dispose(); }
   });
@@ -236,7 +267,7 @@ export async function run() {
       view.setFailure(true); await click(view.host, 'Continue');
       assert(view.host.querySelector('[role="alert"]')?.textContent?.includes('Unable to save setup') === true, 'Saving errors are visible');
       assert(view.host.querySelector('h1')?.textContent === 'Task automation', 'Failed persistence cannot advance');
-      view.setFailure(false); await click(view.host, 'Continue'); await title(view.host, 'Assistant permissions');
+      view.setFailure(false); await click(view.host, 'Continue'); await title(view.host, 'What Shifting does for you');
     } finally { view.dispose(); }
   });
   await scenario('A GitLab account opens Workspaces without a GitHub PAT and survives reopening', async () => {

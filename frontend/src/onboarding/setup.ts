@@ -22,7 +22,7 @@ export const SETUP_STEPS: { id: Exclude<SetupStep, 'COMPLETE'>; label: string; t
   { id: 'AGENT', label: 'Connect an agent', title: 'Connect an agent', description: 'Use an installed CLI or add an API key.' },
   { id: 'DEFAULTS', label: 'Default agent', title: 'Choose a default model' },
   { id: 'AUTOMATION', label: 'Automation', title: 'Task automation', description: 'Automation applies to new tasks and uses your model allowance.' },
-  { id: 'FEATURES', label: 'Assistant', title: 'Assistant permissions', description: 'Each message uses your default Development agent.' },
+  { id: 'FEATURES', label: 'Assistant', title: 'What Shifting does for you', description: 'There are no rules to write. Nothing here is pushed, posted or merged before you click.' },
 ];
 
 /** Version diagnostics carry the release's configured minimum; do not maintain another version here. */

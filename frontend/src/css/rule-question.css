@@ -20,6 +20,8 @@
 .rule-ask__cases time { flex: none; }
 .rule-ask__cases button { padding: 0 0 0 24px; border: 0; background: none; font: inherit; cursor: pointer; }
 .rule-ask__cases button:hover { color: var(--foreground); }
+/* The rules to start with, on the card that offers several. */
+.rule-ask > .setw-card { margin: var(--space-1) 0 0; }
 .rule-ask > .assistant-actions { margin: var(--space-1) 0 0; }
 :is(.rule-ask__did, .rule-ask__cases button):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 

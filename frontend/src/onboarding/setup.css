@@ -22,6 +22,7 @@
 .setup-loading, .setup-body { padding: var(--space-6) 0; }
 .setup-body .setw-card { margin-bottom: var(--space-3); }
 .setup-body .setw-row-sub { max-width: 560px; }
+.setup-body > .setw-section:not(:first-child) { margin-top: var(--space-6); }
 .setup-main button, .setup-main input { font-family: inherit; }
 .setup-main button { cursor: pointer; }
 .setup-main button:disabled { cursor: default; opacity: .5; }
@@ -62,11 +63,6 @@
 .onboarding--embedded { display: block; min-height: 0; padding: 0; }
 .onboarding--embedded .onboarding__card { width: 100%; max-width: none; padding: 0; box-shadow: none; background: transparent; border: 0; }
 .onboarding--embedded .onboarding__lede { display: none; }
-.setup-feature { min-width: 0; }
-.setup-features { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: var(--space-4); }
-.setup-features .setup-preview img { height: clamp(160px, 30vh, 265px); object-position: center; }
-.setup-feature > .setw-row { padding: 0 0 var(--space-3); }
-.setup-feature .setup-preview { margin: var(--space-2) 0 0; }
 .setup-preview { border: 1px solid var(--input); border-radius: var(--radius-xl); background: var(--card); margin: var(--space-6) 0 0; overflow: hidden; }
 .setup-preview-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2-5); padding: var(--space-2-5) var(--space-3-5); font-size: var(--font-size-sm); color: var(--muted-foreground); background: var(--popover); }
 .setup-preview-bar > span:first-child { display: flex; gap: var(--space-1); }
@@ -81,7 +77,7 @@
   .setup-preview.is-playing img { animation: setup-pan 10s ease-in-out infinite alternate; }
 }
 @keyframes setup-pan { to { object-position: bottom; transform: scale(1.12); } }
-@media (max-width: 900px) { .setup-sidebar { flex-basis: 180px; padding-inline: var(--space-4); } .setup-main { padding-inline: var(--space-6); } .setup-footer { gap: var(--space-2-5); flex-wrap: wrap; } .setup-features { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .setup-sidebar { flex-basis: 180px; padding-inline: var(--space-4); } .setup-main { padding-inline: var(--space-6); } .setup-footer { gap: var(--space-2-5); flex-wrap: wrap; } }
 @media (max-width: 650px) { .setup-sidebar { display: none; } .setup-main { padding-top: var(--space-10); } .setup-themes { gap: var(--space-2); } .setup-theme-window { height: 65px; } }
 /* The first start: with the service or without it, side by side; Settings' cards take their place while this Mac signs in. */
 .cloud-start { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }

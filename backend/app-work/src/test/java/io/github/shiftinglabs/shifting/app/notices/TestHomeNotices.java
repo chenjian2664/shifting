@@ -114,6 +114,11 @@ class TestHomeNotices
         List<AppNotice> questions = ImmutableList.of(question("merge"), question("review"));
         assertThat(HomeNotices.listed(questions, ImmutableSet.of(), NOW)).containsExactly(questions.getFirst());
         assertThat(HomeNotices.listed(questions, ImmutableSet.of("passive:rule:merge:1"), NOW)).containsExactly(questions.getLast());
+
+        // The one that offers what Shifting can do from the first day comes before all of them.
+        AppNotice offer = notice("rule:start:1", AppNotice.Kind.QUESTION, "rule:start", NOW, AssistantReport.Delivery.PASSIVE)
+                .offering(ImmutableList.of(questions.getFirst().ruleAsk().orElseThrow().rule()));
+        assertThat(HomeNotices.listed(ImmutableList.of(offer, questions.getFirst()), ImmutableSet.of(), NOW)).containsExactly(offer);
     }
 
     private static AppNotice question(String rule)
@@ -127,7 +132,7 @@ class TestHomeNotices
                 ---
                 Merge it.""");
         return notice("rule:" + rule + ":1", AppNotice.Kind.QUESTION, "rule:" + rule, NOW.minusSeconds(60), AssistantReport.Delivery.PASSIVE)
-                .asking(new RuleAsk(new AgentRuleView(rule, "text", AgentRule.Mode.OBSERVE, false, false, NOW, NOW, definition, true, false, true, 5, 5, 0, 0),
+                .asking(new RuleAsk(new AgentRuleView(rule, "text", AgentRule.Mode.OBSERVE, false, false, NOW, NOW, definition, true, false, false, true, 5, 5, 0, 0),
                         RuleAsk.Step.TURN_ON, ImmutableList.of()));
     }
 

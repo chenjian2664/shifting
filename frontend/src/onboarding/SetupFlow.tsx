@@ -13,17 +13,19 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Monitor, Moon, Sun } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, Check, MessageCircle, MessageCircleReply, Monitor, Moon, SquarePlay, Sun } from 'lucide-react';
 import HostingOnboarding from '../hosting/HostingOnboarding';
 import { agentAvailability, canUseAgent, usableAgentProviders } from '../agents/availability';
 import { includesLevel } from '../agents/developmentAutomation';
 import { CiProviderSelect } from '../agents/AutomationControl';
 import { AgentModelControls, type ModelChoice } from '../settings/ModelsPage';
 import { modelEffort } from '../settings/model';
+import StarterRows from '../rules/StarterRows';
+import { ruleJob } from '../rules/ruleWords';
 import { SettingsCard, SettingsRow, Toggle } from '../settings/primitives';
 import { WorkListOpeningCard } from '../settings/PersonalPages';
 import { AutomationLevelRow } from '../settings/WorkflowPage';
-import type { AppPreferencesDto, AppThemeDto, AssistantPermissionsDto, DevelopmentAutomationDto, ModelSettingsDto, SetupPreferencesDto, SetupStep } from '../types';
+import type { AgentRuleDto, AppPreferencesDto, AppThemeDto, AssistantPermissionsDto, DevelopmentAutomationDto, ModelSettingsDto, SetupPreferencesDto, SetupStep } from '../types';
 import AgentSetup from './AgentSetup';
 import FeaturePreview from './FeaturePreview';
 import { SETUP_CHANGED, SETUP_STEPS } from './setup';
@@ -32,6 +34,8 @@ import { keptOn } from '../clientWindow';
 import SetupShell from './SetupShell';
 
 const STEPS = SETUP_STEPS.map(item => item.label);
+
+const works = (rule: AgentRuleDto): boolean => !rule.removed && rule.mode !== 'OBSERVE';
 
 export default function SetupFlow({ initial, connected, revisit = false, onSaved, onConnected, onFinish, onChats }: {
   initial: SetupPreferencesDto;
@@ -49,6 +53,9 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
   const [automation, setAutomation] = useState<DevelopmentAutomationDto | null>(null);
   const [permissions, setPermissions] = useState<AssistantPermissionsDto | null>(null);
   const [assistantEnabled, setAssistantEnabled] = useState(initial.assistantEnabled);
+  // The rules to start with. The first setup offers all of them; opened again, it shows how each one stands.
+  const [starters, setStarters] = useState<AgentRuleDto[] | null>(null);
+  const [rulesOff, setRulesOff] = useState<string[]>([]);
   const [choice, setChoice] = useState<ModelChoice | null>(null);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -65,13 +72,17 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [prefs, catalog, savedAutomation, actions] = await Promise.all([
+      const [prefs, catalog, savedAutomation, actions, rules] = await Promise.all([
         window.bridge.getAppPreferences(), window.bridge.getModelSettings(), window.bridge.getDevelopmentAutomation(), window.bridge.getAssistantPermissions(),
+        window.bridge.getAgentRules(),
       ]);
       setPreferences(prefs); setModels(current => current ?? catalog); setAutomation(savedAutomation); setPermissions(actions);
+      const offered = rules.filter(rule => rule.starter);
+      setStarters(offered);
+      if (revisit) setRulesOff(offered.filter(rule => !works(rule)).map(({ id }) => id));
     }
     catch (failure) { report(failure); }
-  }, [report]);
+  }, [report, revisit]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { heading.current?.focus(); }, [step]);
 
@@ -117,18 +128,28 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
   const ciProviders = providers.filter(provider => provider.capabilities.permissionPolicies.includes('CI_AUTOFIX'));
   const ciSupported = automation?.ciLaneId != null ? ciProviders.some(provider => provider.id === automation.ciLaneId)
     : canUseAgent(models, 'DEVELOPMENT', 'CI_AUTOFIX');
-  const loaded = preferences !== null && models !== null && automation !== null && permissions !== null;
+  const loaded = preferences !== null && models !== null && automation !== null && permissions !== null && starters !== null;
   const nextDisabled = !loaded || busy || checking || connecting || step === 'GITHUB' && !connected || step === 'AGENT' && !ready.any
     || step === 'DEFAULTS' && !selectionUsable || ['AUTOMATION', 'FEATURES'].includes(step) && !ready.development
     || step === 'AUTOMATION' && automation !== null && includesLevel(automation.level, 'CI_FIX') && !ciSupported;
 
   const next = () => act(async () => {
-    if (nextDisabled || models === null || automation === null || permissions === null) return;
+    if (nextDisabled || models === null || automation === null || permissions === null || starters === null) return;
     if (step === 'DEFAULTS' && selection !== null) {
       receiveModels(await window.bridge.setAgentModel('DEVELOPMENT', selection.configId, selection.model, selection.effort));
     }
     if (step === 'AUTOMATION') setAutomation(await window.bridge.saveDevelopmentAutomation(automation));
-    if (step === 'FEATURES') setPermissions(await window.bridge.saveAssistantPermissions(permissions));
+    if (step === 'FEATURES') {
+      for (const rule of starters) {
+        const { id, version } = rule;
+        const on = !rulesOff.includes(id);
+        // One that already stands as the page shows it stays so, however far the user let it go. In the first setup, off is an answer too.
+        if (on === works(rule) && (on || revisit)) continue;
+        const saved = await (on ? window.bridge.turnOnAgentRule(id, 'TURN_ON', version) : window.bridge.watchAgentRule(id));
+        setStarters(saved.filter(each => each.starter));
+      }
+      setPermissions(await window.bridge.saveAssistantPermissions(permissions));
+    }
     await saveStep(SETUP_STEPS[index + 1]?.id ?? 'COMPLETE');
   });
 
@@ -186,21 +207,30 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
         <p className="setup-hint">Each step includes the ones before it. Every task publishes at least a draft PR.</p>
         <FeaturePreview feature="automation" />
       </>}
-      {step === 'FEATURES' && <div className="setup-features">
-        <section className="setup-feature"><SettingsRow title="Enable Assistant" subtitle="Ask about your day or the work on screen.">
-          <Toggle label="Enable Assistant" on={assistantEnabled} disabled={busy || !ready.development} onChange={setAssistantEnabled} />
-        </SettingsRow>
-          {assistantEnabled && <SettingsCard>
-            <SettingsRow title="Start tasks when I ask" subtitle="Uses your task automation settings.">
+      {step === 'FEATURES' && <>
+        <div className="setw-section"><span className="setw-section-title">On from today</span></div>
+        <StarterRows rules={starters} off={rulesOff} disabled={busy || !ready.development} says={rule => ruleJob(rule).does} onOff={setRulesOff} />
+        <div className="setw-section"><span className="setw-section-title">Learns from you</span></div>
+        <SettingsCard>
+          <SettingsRow icon={<Activity size={16} aria-hidden="true" />} title="When you keep doing the same thing by hand, Shifting asks if it should do it for you"
+            subtitle="After 5 times in a row, or 10 for reviews. Counting happens on your Mac and uses no model." />
+        </SettingsCard>
+        <p className="setup-hint">At most 10 agent runs a day, from your model allowance.</p>
+        <div className="setw-section"><span className="setw-section-title">When you ask it</span></div>
+        <SettingsCard>
+          <SettingsRow icon={<MessageCircle size={16} aria-hidden="true" />} title="Enable Assistant" subtitle="Ask about your day or the work on screen.">
+            <Toggle label="Enable Assistant" on={assistantEnabled} disabled={busy || !ready.development} onChange={setAssistantEnabled} />
+          </SettingsRow>
+          {assistantEnabled && <>
+            <SettingsRow icon={<SquarePlay size={16} aria-hidden="true" />} title="Start tasks when I ask" subtitle="Uses your task automation settings.">
               <Toggle label="Assistant can start tasks" on={permissions.startTasks} disabled={busy} onChange={startTasks => setPermissions({ ...permissions, startTasks })} />
             </SettingsRow>
-            <SettingsRow title="Answer tasks when I ask" subtitle="Send your replies and answer supported approvals and questions.">
+            <SettingsRow icon={<MessageCircleReply size={16} aria-hidden="true" />} title="Answer tasks when I ask" subtitle="Send your replies and answer supported approvals and questions.">
               <Toggle label="Assistant can answer tasks" on={permissions.answerTasks} disabled={busy} onChange={answerTasks => setPermissions({ ...permissions, answerTasks })} />
             </SettingsRow>
-          </SettingsCard>}
-          <FeaturePreview feature="assistant" />
-        </section>
-      </div>}
+          </>}
+        </SettingsCard>
+      </>}
       {['AUTOMATION', 'FEATURES'].includes(step) && !ready.development && <p className="setup-error">Your default agent needs attention. Go back to connect an available agent, or continue without one.</p>}
     </div>}
   </SetupShell>;

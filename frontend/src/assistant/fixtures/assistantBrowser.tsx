@@ -45,7 +45,7 @@ import { useMedals } from '../useMedals';
 import { forgetCached } from '../../dataCache';
 import { settingsRoute } from '../../settings/routes';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
-import { BUILT_IN, foundIn, ruleNotice } from '../../rules/fixtures/builtInRules';
+import { BUILT_IN, foundIn, ruleNotice, startNotice } from '../../rules/fixtures/builtInRules';
 import { saveHandled, type AttentionItem } from '../../home/attention';
 import type { WorkItem } from '../../home/work';
 import HomeComposer from '../HomeComposer';
@@ -5491,7 +5491,7 @@ export async function showListPreview(style: AssistantListStyle | 'tasks' | 'dra
   await new Promise(resolve => setTimeout(resolve, 150));
 }
 
-export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-card' | 'landing' | 'medal' | 'running' | 'upfront' | 'upfront-today' | 'upfront-approval' | 'upfront-rule' | 'upfront-rule-done' | 'upfront-delivered' | 'upfront-stuck' | 'upfront-checks' | 'upfront-request' | 'upfront-week' | 'upfront-aside' | 'upfront-ask' | 'upfront-queue' | 'upfront-reply' | 'upfront-history' | 'upfront-timeline' | 'upfront-merged' | 'upfront-chore' | 'upfront-finished' | 'ask-who' | 'ask-automation' | 'ask-narrow' | 'ask-approval' | 'ask-reply' | 'ask-line' | 'code-reply' | 'code-changes' | 'comment-list' | 'comment-open' | 'comment-talk' | 'comment-evidence' | 'comment-narrow' | 'thread-open' | 'thread-narrow' | 'share-note' | 'share-off' | 'share-sent' | 'share-narrow' | 'share-fresh' | 'share-thread' | 'updates' | 'upfront-caught' | 'handled-line' | 'handled-open' | 'handled-narrow' | 'handled-free' | 'handled-told' | 'upfront-changes' | 'upfront-moved'): Promise<void> {
+export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-card' | 'landing' | 'medal' | 'running' | 'upfront' | 'upfront-today' | 'upfront-approval' | 'upfront-rule' | 'upfront-start' | 'upfront-starter' | 'upfront-rule-done' | 'upfront-delivered' | 'upfront-stuck' | 'upfront-checks' | 'upfront-request' | 'upfront-week' | 'upfront-aside' | 'upfront-ask' | 'upfront-queue' | 'upfront-reply' | 'upfront-history' | 'upfront-timeline' | 'upfront-merged' | 'upfront-chore' | 'upfront-finished' | 'ask-who' | 'ask-automation' | 'ask-narrow' | 'ask-approval' | 'ask-reply' | 'ask-line' | 'code-reply' | 'code-changes' | 'comment-list' | 'comment-open' | 'comment-talk' | 'comment-evidence' | 'comment-narrow' | 'thread-open' | 'thread-narrow' | 'share-note' | 'share-off' | 'share-sent' | 'share-narrow' | 'share-fresh' | 'share-thread' | 'updates' | 'upfront-caught' | 'handled-line' | 'handled-open' | 'handled-narrow' | 'handled-free' | 'handled-told' | 'upfront-changes' | 'upfront-moved'): Promise<void> {
   if (name === 'updates') {
     // Updates with the newest in full, on its own.
     preview?.dispose();
@@ -5796,7 +5796,7 @@ export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-
     }
     return;
   }
-  if (name === 'upfront-approval' || name === 'upfront-rule' || name === 'upfront-delivered' || name === 'upfront-stuck' || name === 'upfront-checks' || name === 'upfront-request') {
+  if (name === 'upfront-approval' || name === 'upfront-rule' || name === 'upfront-start' || name === 'upfront-starter' || name === 'upfront-delivered' || name === 'upfront-stuck' || name === 'upfront-checks' || name === 'upfront-request') {
     // One kind of card each, with facts as long as real ones.
     document.body.style.margin = '0';
     document.body.style.background = 'var(--background)';
@@ -5816,6 +5816,7 @@ export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-
       : name === 'upfront-checks' ? upFrontFixture({ ...fixture, waiting: of('Expire catalog entries after their last read') })
         : upFrontFixture({ question: false, notices: [name === 'upfront-approval' ? { ...NOTICES[0], occurredAt: ago(6), expiresAt }
           : name === 'upfront-rule' ? ruleNotice(foundIn(BUILT_IN.review, 'harbor/mirror'), 10)
+            : name === 'upfront-start' ? startNotice() : name === 'upfront-starter' ? ruleNotice(BUILT_IN.answer, 0)
             : name === 'upfront-stuck' ? { ...notice('stuck:preview', 'STUCK', 'task-stuck', 'Close files after a failed export'), message: 'This turn has shown nothing new for 18 minutes.' }
               : delivered], results: { [delivered.id]: digestOf(delivered.id, { report: delivered.message }) } });
     const { dispose } = view;

@@ -172,6 +172,12 @@ public class ModelSettingsService
                 });
     }
 
+    /** Whether the last provider check, the one Settings shows, found the agent that new tasks run on usable. */
+    public boolean developmentReady()
+    {
+        return catalogs.lastCheckedReady(new AgentLaneId(agentModel(AgentModelType.DEVELOPMENT).configId()));
+    }
+
     /**
      * The model one agent type runs with, with no workspace in play.
      *

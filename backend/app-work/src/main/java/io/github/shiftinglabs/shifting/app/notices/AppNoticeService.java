@@ -49,6 +49,7 @@ import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
+import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
@@ -96,6 +97,7 @@ import static io.github.shiftinglabs.shifting.app.utils.ContextText.lineExcerpt;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.review.ReviewFinding.SEVERITIES;
 import static java.util.Comparator.comparing;
+import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
 import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.joining;
@@ -149,6 +151,7 @@ public class AppNoticeService
     private final WriteVersion writes;
     private final AssistantSettings assistant;
     private final ToldTasks toldTasks;
+    private final ModelSettingsService models;
     // Each review's is kept until that review's own runs or findings are written.
     private final Map<String, HeldRound> rounds = new ConcurrentHashMap<>();
 
@@ -173,7 +176,8 @@ public class AppNoticeService
             ObjectProvider<AssistantDecisions> decisions,
             WriteVersion writes,
             AssistantSettings assistant,
-            ToldTasks toldTasks)
+            ToldTasks toldTasks,
+            ModelSettingsService models)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -196,6 +200,7 @@ public class AppNoticeService
         this.writes = requireNonNull(writes, "writes is null");
         this.assistant = requireNonNull(assistant, "assistant is null");
         this.toldTasks = requireNonNull(toldTasks, "toldTasks is null");
+        this.models = requireNonNull(models, "models is null");
     }
 
     /** Keeps a waiting card out of the notices while the Assistant reads it for the user. */
@@ -222,15 +227,15 @@ public class AppNoticeService
         questionsReading.remove(asked);
     }
 
-    /** Changes with what no write to the database tells: the cards and questions being read for the user, and the turns that look stuck. */
+    /** Changes with what no write to the database tells: the cards and questions being read for the user, the turns that look stuck, and an agent to work with. */
     public int unsaved()
     {
-        return Objects.hash(reading, questionsReading, watchdog.stuck(), answers.unsaved());
+        return Objects.hash(reading, questionsReading, watchdog.stuck(), answers.unsaved(), models.developmentReady());
     }
 
     /**
-     * What the app alerts on: the task notices, each Artifacts conversation whose question timed out unanswered, what Shifting asks about a
-     * rule, and a rule's finished work, asked about in place of its task's own result.
+     * What the app alerts on: the task notices, each Artifacts conversation whose question timed out unanswered, what Shifting asks about its
+     * rules, and a rule's finished work, asked about in place of its task's own result.
      */
     public List<AppNotice> alerts()
     {
@@ -243,6 +248,9 @@ public class AppNoticeService
             resultNotice(automatic.containsKey(notice.taskId()) ? automaticResult(result, automatic.get(notice.taskId())) : result).ifPresent(alerts::add);
         }
         automaticResults().forEach(alerts::add);
+        Optional.of(rules.starters()).filter(starters -> !starters.isEmpty() && models.developmentReady())
+                .map(starters -> starters.size() > 1 ? offer(starters) : question(new RuleAsk(starters.getFirst(), RuleAsk.Step.TURN_ON, ImmutableList.of())))
+                .ifPresent(alerts::add);
         rules.asks().stream().map(AppNoticeService::question).forEach(alerts::add);
         for (AssistantDecisions.Offer offer : decisions.getObject().offers()) {
             alerts.add(new AppNotice(DECIDE_NOTICE + offer.kind() + ":" + offer.next() + ":" + offer.since().toEpochMilli(), AppNotice.Kind.QUESTION,
@@ -262,19 +270,31 @@ public class AppNoticeService
         return alerts.build().stream().map(AppNoticeService::reported).map(this::standing).collect(ImmutableList.toImmutableList());
     }
 
-    /** What Shifting asks about a rule. It belongs to no task or repository, so it names the rules in their place, and a later count asks under another id. */
+    /** What Shifting asks about a rule. */
     private static AppNotice question(RuleAsk ask)
     {
         AgentRuleView rule = ask.rule();
-        String name = rule.rule().name() + (rule.found() ? " in " + rule.rule().repositories().getFirst() : "");
-        return new AppNotice(RULE_NOTICE + rule.id() + ":" + rule.since().toEpochMilli(), AppNotice.Kind.QUESTION, RULE_NOTICE + rule.id(), RULES, Optional.empty(),
-                Optional.empty(), lineExcerpt(name, 160), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                switch (ask.step()) {
-                    case TURN_ON -> "You did this yourself " + ask.cases().size() + " times in a row. Do it for you from now on?";
-                    case PUSH -> "You pushed its last " + ask.cases().size() + " fixes as they were. Push them without asking from now on?";
-                }, "Rules", RULES, Optional.empty(),
-                ask.cases().getFirst().occurredAt(), Optional.empty())
-                .delivered(AssistantReport.Delivery.PASSIVE, "A question about a rule is optional; work is not blocked.").asking(ask);
+        int times = ask.cases().size();
+        return aboutRules(rule.id(), rule.since(), rule.rule().name() + (rule.found() ? " in " + rule.rule().repositories().getFirst() : ""), switch (ask.step()) {
+            case TURN_ON -> times == 0 ? "Do this for you from now on?" : "You did this yourself " + times + " times in a row. Do it for you from now on?";
+            case PUSH -> "You pushed its last " + times + " fixes as they were. Push them without asking from now on?";
+        }, ask.cases().stream().findFirst().map(RuleRun::occurredAt).orElse(rule.since())).asking(ask);
+    }
+
+    /** Several rules to start with, asked about at once. */
+    private static AppNotice offer(List<AgentRuleView> starters)
+    {
+        Instant since = starters.stream().map(AgentRuleView::since).max(naturalOrder()).orElseThrow();
+        return aboutRules("start", since, "What Shifting can do for you",
+                starters.stream().map(rule -> rule.rule().name()).collect(joining(", ")) + ". Do this for you from now on?", since).offering(starters);
+    }
+
+    /** A question about rules belongs to no task or repository, so it names the rules in their place, and asked again it has another id. */
+    private static AppNotice aboutRules(String about, Instant since, String title, String question, Instant at)
+    {
+        return new AppNotice(RULE_NOTICE + about + ":" + since.toEpochMilli(), AppNotice.Kind.QUESTION, RULE_NOTICE + about, RULES, Optional.empty(), Optional.empty(),
+                lineExcerpt(title, 160), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), question, "Rules", RULES, Optional.empty(), at, Optional.empty())
+                .delivered(AssistantReport.Delivery.PASSIVE, "A question about a rule is optional; work is not blocked.");
     }
 
     /** A turn's question names the read it stands on, and says when it is being read again. */

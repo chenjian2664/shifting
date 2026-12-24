@@ -2028,6 +2028,8 @@ export type AgentRuleDto = {
   rule: AgentRuleDefinitionDto;
   /** Shifting ships it, so its text is fixed. */
   builtIn: boolean;
+  /** One to be on from the first day, which the setup offers. */
+  starter: boolean;
   /** Whether Shifting found it in what the user does: a rule it came with, kept to one place. */
   found: boolean;
   /** Shifting can do its job, so it can be turned on. */

@@ -14,17 +14,14 @@
 import { useState } from 'react';
 import { Play, Pause } from 'lucide-react';
 import development from '../../../website/dist/assets/app-development.jpg';
-import assistant from '../../../website/dist/assets/app-assistant.jpg';
 import review from '../../../website/dist/assets/app-ask-agent.jpg';
 import developmentLight from './assets/development-light.jpg';
-import assistantLight from './assets/assistant-light.jpg';
 import reviewLight from './assets/review-light.jpg';
 
-export type PreviewFeature = 'development' | 'automation' | 'assistant';
+export type PreviewFeature = 'development' | 'automation';
 const CAPTIONS: Record<PreviewFeature, string> = {
   development: 'Ask for a change, follow the agent, and inspect the result beside your conversation.',
   automation: 'Automation starts with a draft PR and can continue through merge.',
-  assistant: 'Ask about your day and see tasks that need a decision in one place.',
 };
 
 export default function FeaturePreview({ feature }: { feature: PreviewFeature }) {
@@ -32,9 +29,9 @@ export default function FeaturePreview({ feature }: { feature: PreviewFeature })
   return <figure className={`setup-preview${playing ? ' is-playing' : ''}`}>
     <div className="setup-preview-bar"><span><i /><i /><i /></span><span>Shifting · example workspace</span></div>
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcSet={feature === 'assistant' ? assistant : feature === 'automation' ? review : development} />
-      <img src={feature === 'assistant' ? assistantLight : feature === 'automation' ? reviewLight : developmentLight}
-        alt={feature === 'assistant' ? 'The Assistant’s bar with an answer and a task it started' : feature === 'automation' ? 'Private agent discussion beside a pull-request review comment' : 'Agent conversation beside the code changes it made'} />
+      <source media="(prefers-color-scheme: dark)" srcSet={feature === 'automation' ? review : development} />
+      <img src={feature === 'automation' ? reviewLight : developmentLight}
+        alt={feature === 'automation' ? 'Private agent discussion beside a pull-request review comment' : 'Agent conversation beside the code changes it made'} />
     </picture>
     <figcaption><span>{CAPTIONS[feature]}</span><button type="button" aria-pressed={playing} onClick={() => setPlaying(value => !value)}>
       {playing ? <Pause size={14} /> : <Play size={14} />}{playing ? 'Pause preview' : 'Play preview'}

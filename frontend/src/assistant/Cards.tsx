@@ -48,7 +48,8 @@ import { effortLabel, laneLabel } from '../settings/model';
 import { ProviderIcon, providerBrand } from '../agents/ProviderIcon';
 import { taskInputs, useAgentTask } from '../agents/lineage';
 import RuleQuestion from '../rules/RuleQuestion';
-import { lookFirst, ruleJob, rulePlace, ruleWords } from '../rules/ruleWords';
+import StarterRows from '../rules/StarterRows';
+import { lookFirst, ruleJob, rulePlace, ruleWords, starterQuestion, starterSays } from '../rules/ruleWords';
 import { settingsRoute } from '../settings/routes';
 import type { AgentEventEnvelope } from '../agents/events';
 import type { AgendaTargetDto, AgentPendingApprovalDto, AssistantDecisionLevel, AssistantRuleActionDto, HeldReviewReplyDto } from '../types';
@@ -1121,6 +1122,7 @@ type NoticeCardProps = { notice: AppNotice; digest?: ResultDigest; onOpen: () =>
 
 /** A decision waiting on the user that is not an approval: a question about a rule, or a notice that needs the task's page. */
 export function NoticeCard(props: NoticeCardProps) {
+  if (props.notice.starters !== undefined) return <StarterCard {...props} />;
   if (props.notice.id.startsWith(RULE_NOTICE)) return <RuleCard {...props} />;
   if (props.notice.id.startsWith(DECIDE_NOTICE)) return <DecideCard {...props} />;
   if (props.notice.id.startsWith(REPLIES_NOTICE)) return <RepliesCard {...props} />;
@@ -1217,7 +1219,7 @@ export function RuleAsk({ notice, onClear, children }: Pick<NoticeCardProps, 'no
     onClear();
     if (step === 'PUSH') return 'Nothing changed. You still push each fix yourself';
     return rules.find(rule => rule.id === id)?.removed === true ? `“${notice.title}” is removed. It won’t ask again`
-      : `Nothing changed. It asks once more after ${needed} more in a row`;
+      : `Nothing changed. It asks once more after ${needed} in a row`;
   } };
   return (
     <>
@@ -1250,6 +1252,41 @@ function RuleCard({ notice, onClear }: NoticeCardProps) {
         {place !== null && <div className="decision-card__facts"><RepoName repo={place} /></div>}
       </div>
       <RuleAsk notice={notice} onClear={onClear}>{scope?.ask?.line}{scope?.ask?.thread}</RuleAsk>
+    </div>
+  );
+}
+
+/** Several rules to start with, offered at once to someone who began without them: what stays switched on goes on together. */
+function StarterCard({ notice, onClear }: NoticeCardProps) {
+  const scope = useHoldScope();
+  const sheet = useRef<HTMLDivElement>(null);
+  usePointTarget(sheet, scope?.point ?? null);
+  const [off, setOff] = useState<string[]>([]);
+  const rules = notice.starters ?? [];
+  const count = rules.filter(({ id }) => !off.includes(id)).length;
+  const answer = (left: readonly string[], done: string) => async () => {
+    for (const { id, version } of rules) await (left.includes(id) ? window.bridge.notNowAgentRule(id) : window.bridge.turnOnAgentRule(id, 'TURN_ON', version));
+    onClear();
+    return done;
+  };
+  return (
+    <div ref={sheet} className="assistant-card is-sheet is-request rule-card" data-card={notice.id} data-strip="decide" tabIndex={-1}>
+      <div className="decision-card__about">
+        <header className="decision-card__title">
+          <span className="decision-card__mark"><Sparkle size={16} aria-hidden="true" /></span>
+          <h2 className="decision-card__name">{notice.title}</h2>
+          {scope?.ask?.back}
+        </header>
+      </div>
+      {scope?.failed !== undefined && <FailTile why={scope.failed} />}
+      <section className="rule-ask" aria-label="A question about rules">
+        <p className="rule-ask__question"><CircleQuestionMark size={16} aria-hidden="true" />{starterQuestion(rules)}</p>
+        <StarterRows rules={rules} off={off} says={starterSays} onOff={setOff} />
+        {scope?.ask?.line}{scope?.ask?.thread}
+        <ActionBar primary={{ id: 'turn-on', label: `Turn on ${count}`, icon: Check, blocked: count === 0 ? 'Switch one on first' : undefined,
+          run: answer(off, `From now on Shifting does ${count === 1 ? 'this' : 'these'} for you`) }}
+          secondary={[{ id: 'not-now', label: 'Not now', run: answer(rules.map(({ id }) => id), 'Nothing changed. It asks about one once you did it 5 times in a row') }]} />
+      </section>
     </div>
   );
 }

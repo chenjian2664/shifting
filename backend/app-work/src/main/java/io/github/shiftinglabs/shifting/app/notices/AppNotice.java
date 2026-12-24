@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.notices;
 
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
@@ -21,6 +23,7 @@ import lombok.AccessLevel;
 import lombok.Builder;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -31,6 +34,7 @@ import java.util.Optional;
  * @param workItemId the Epic work a {@link Kind#NEXT_WORK} notice suggests starting next
  * @param expiresAt when the agent stops waiting for a pending approval or question card
  * @param ruleAsk what a question about a rule asks, which its card words
+ * @param starters the rules that one question offers to turn on together, to someone who began without them
  */
 @Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record AppNotice(
@@ -56,7 +60,8 @@ public record AppNotice(
         String deliveryReason,
         Optional<AssistantReport> report,
         Optional<Check> check,
-        Optional<RuleAsk> ruleAsk)
+        Optional<RuleAsk> ruleAsk,
+        List<AgentRuleView> starters)
 {
     private static final String OUTSIDE = "account-0-";
 
@@ -66,7 +71,7 @@ public record AppNotice(
     {
         this(id, kind, taskId, workspaceId, turnId, reviewId, title, pullRequest, pullRequestTitle, branch, changes, message, repository, laneId, workItemId,
                 occurredAt, expiresAt, ruleRun, AssistantReport.deliveryFor(state(kind)), AssistantReport.reasonFor(state(kind)), Optional.empty(), Optional.empty(),
-                Optional.empty());
+                Optional.empty(), ImmutableList.of());
     }
 
     public AppNotice(String id, Kind kind, String taskId, String workspaceId, Optional<String> turnId, Optional<String> reviewId, String title,
@@ -122,6 +127,17 @@ public record AppNotice(
     AppNotice asking(RuleAsk value)
     {
         return toBuilder().ruleAsk(Optional.of(value)).build();
+    }
+
+    AppNotice offering(List<AgentRuleView> value)
+    {
+        return toBuilder().starters(ImmutableList.copyOf(value)).build();
+    }
+
+    /** Whether it asks which rules go on, which no work waits for. */
+    boolean asksAboutRules()
+    {
+        return ruleAsk.isPresent() || !starters.isEmpty();
     }
 
     public static AssistantReport.State state(Kind kind)

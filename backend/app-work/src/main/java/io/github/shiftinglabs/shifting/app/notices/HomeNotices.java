@@ -175,8 +175,8 @@ public class HomeNotices
             if (cleared.contains(notice.id()) || !interrupts(notice) && cleared.contains(PASSIVE + notice.id()) || quiet && notice.occurredAt().isBefore(now.minus(RECENT))) {
                 continue;
             }
-            // Shifting asks about one rule at a time: the next question waits until this one is answered or cleared.
-            if (notice.ruleAsk().isPresent() && kept.stream().anyMatch(prior -> prior.ruleAsk().isPresent())) {
+            // Shifting asks about its rules once at a time: the next question waits until this one is answered or cleared.
+            if (notice.asksAboutRules() && kept.stream().anyMatch(AppNotice::asksAboutRules)) {
                 continue;
             }
             // A task's newer notice takes the place of its older ones, unless both wait on the user.

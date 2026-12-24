@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { AgentRuleAskDto, AgentRuleRunDto, AssistantReportDto, ReminderDto } from '../types';
-import { parseAgentRuleAsk, parseAgentRuleRuns } from '../agents/contracts';
+import type { AgentRuleAskDto, AgentRuleDto, AgentRuleRunDto, AssistantReportDto, ReminderDto } from '../types';
+import { parseAgentRuleAsk, parseAgentRuleRuns, parseAgentRules } from '../agents/contracts';
 
 // REMINDER is the Mac's own: the main process adds ringing reminders to the backend's notices, which phones read too.
 export const NOTICE_KINDS = ['TURN_FINISHED', 'QUESTION', 'APPROVAL', 'FAILURE', 'RECOVERY', 'STUCK', 'QUEUE_PAUSED', 'CI_ATTENTION', 'NEXT_WORK', 'REMINDER'] as const;
@@ -28,6 +28,8 @@ export type AppNotice = {
   ruleRun?: AgentRuleRunDto | null;
   /** What Shifting asks about a rule, on a card of its own. */
   ruleAsk?: AgentRuleAskDto | null;
+  /** The rules one card offers to turn on together, to someone who began without them. */
+  starters?: AgentRuleDto[];
   id: string; kind: NoticeKind; taskId: string; workspaceId: string; turnId: string | null; reviewId: string | null;
   title: string; pullRequest: string | null; pullRequestTitle: string | null; changes: NoticeChanges | null;
   message: string; repository: string; laneId: string; occurredAt: string;
@@ -177,6 +179,7 @@ export function parseNotices(value: unknown): AppNotice[] {
       title: item.title, pullRequest: item.pullRequest, pullRequestTitle: item.pullRequestTitle, changes: parseChanges(item.changes),
       message: item.message, repository: item.repository, laneId: item.laneId, occurredAt: item.occurredAt,
       ...(item.ruleRun == null ? {} : { ruleRun: parseAgentRuleRuns([item.ruleRun])[0] }), ...(item.ruleAsk == null ? {} : { ruleAsk: parseAgentRuleAsk(item.ruleAsk) }),
+      ...(Array.isArray(item.starters) && item.starters.length > 0 ? { starters: parseAgentRules(item.starters) } : {}),
       ...(branch === null ? {} : { branch }), ...(workItemId === null ? {} : { workItemId }), ...(expiresAt === null ? {} : { expiresAt }) } as AppNotice;
   });
 }

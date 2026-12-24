@@ -14,13 +14,11 @@
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { assert, settle, until, element } from '../../fixtures/harness';
-import { SettingsCard, SettingsRow, Toggle } from '../../settings/primitives';
 import FeaturePreview, { type PreviewFeature } from '../FeaturePreview';
 import '../../css/base.css';
-import '../../css/settings-window.css';
 import '../setup.css';
 
-const FEATURES: PreviewFeature[] = ['assistant', 'development', 'automation'];
+const FEATURES: PreviewFeature[] = ['development', 'automation'];
 let root: Root | null = null;
 const host = document.createElement('div');
 document.body.append(host);
@@ -29,20 +27,7 @@ export async function mount() {
   if (root !== null) flushSync(() => root?.unmount());
   root = createRoot(host);
   flushSync(() => root?.render(<div className="setup-shell"><aside className="setup-sidebar" />
-    <main className="setup-main"><div className="setup-body"><div className="setup-features">
-      {FEATURES.map(feature => <section key={feature} className="setup-feature" data-feature={feature}>
-        <SettingsRow title={feature === 'assistant' ? 'Assistant' : feature} />
-        {feature === 'assistant' && <SettingsCard>
-          <SettingsRow title="Start tasks when I ask" subtitle="Uses the automation preferences you chose.">
-            <Toggle label="Assistant can start tasks" on={false} onChange={() => {}} />
-          </SettingsRow>
-          <SettingsRow title="Answer tasks when I ask" subtitle="Send your replies and answer supported approvals and questions.">
-            <Toggle label="Assistant can answer tasks" on={false} onChange={() => {}} />
-          </SettingsRow>
-        </SettingsCard>}
-        <FeaturePreview feature={feature} />
-      </section>)}
-    </div></div></main>
+    <main className="setup-main"><div className="setup-body">{FEATURES.map(feature => <FeaturePreview key={feature} feature={feature} />)}</div></main>
   </div>));
   await settle();
 }
@@ -85,34 +70,26 @@ export async function playback(reduced: boolean) {
   return previews.length;
 }
 
-export async function featuresLayout() {
+export async function layout() {
   await settle();
-  const assistant = element<HTMLElement>('[data-feature="assistant"]', host, 'The Features step must include Assistant');
-  const image = assistant?.querySelector('img');
+  const preview = element<HTMLElement>('.setup-preview', host, 'Missing the first preview');
+  const image = preview.querySelector('img');
   const picture = image?.parentElement;
-  const caption = assistant?.querySelector('figcaption');
-  assert(image !== null && image !== undefined && picture != null && caption != null, 'Assistant must show its preview and caption');
+  const caption = preview.querySelector('figcaption');
+  assert(image !== null && picture != null && caption !== null, 'A preview must show its picture and caption');
   await image.decode();
-  const animation = image.getAnimations()[0]; assert(animation !== undefined, 'Assistant must animate on the Features step');
+  const animation = image.getAnimations()[0]; assert(animation !== undefined, 'A preview must animate');
   animation.pause(); animation.currentTime = 0; await settle();
   const start = image.getBoundingClientRect();
   animation.currentTime = Number(animation.effect?.getTiming().duration) / 2; await settle();
   const middle = image.getBoundingClientRect();
   assert(Math.abs(middle.width - start.width) + Math.abs(middle.height - start.height) + Math.abs(middle.x - start.x) + Math.abs(middle.y - start.y) > 1,
-    `Assistant image must visibly move at ${innerWidth}px, not only report a running animation`);
+    `The image must visibly move at ${innerWidth}px, not only report a running animation`);
   assert(['hidden', 'clip'].includes(getComputedStyle(picture).overflow), 'The moving image must be clipped inside its picture');
   const frame = picture.getBoundingClientRect();
   assert(frame.bottom <= caption.getBoundingClientRect().top + 1, 'The clipped preview must not overlap its caption');
   assert(middle.left <= frame.left + 1 && middle.right >= frame.right - 1 && middle.top <= frame.top + 1 && middle.bottom >= frame.bottom - 1,
     'The moving image must continue to fill its clipped frame');
   animation.play();
-  const rows = [...assistant.querySelectorAll<HTMLElement>('.setw-card .setw-row')];
-  for (const row of rows) {
-    const content = row.querySelector('.setw-row-main'); const controls = row.querySelector('.setw-row-controls');
-    assert(content !== null && controls !== null, 'Assistant permissions need labels and toggles');
-    const bounds = row.getBoundingClientRect();
-    assert(content.getBoundingClientRect().left - bounds.left >= 12 && bounds.right - controls.getBoundingClientRect().right >= 12,
-      `Nested Assistant permissions must retain both card gutters at ${innerWidth}px`);
-  }
-  return { width: innerWidth, permissions: rows.length };
+  return innerWidth;
 }

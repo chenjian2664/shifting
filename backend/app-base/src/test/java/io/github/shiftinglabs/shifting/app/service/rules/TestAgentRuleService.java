@@ -128,7 +128,7 @@ class TestAgentRuleService
         assertThat(shipped).allSatisfy(view -> {
             assertThat(view.builtIn()).isTrue();
             assertThat(view.able()).isTrue();
-            assertThat(view.on()).isEqualTo(view.id().equals(ANSWER_REVIEWERS));
+            assertThat(view.on()).isFalse();
             assertThat(view.since()).isEqualTo(SAVED);
         });
 
@@ -168,18 +168,31 @@ class TestAgentRuleService
     }
 
     @Test
-    void answeringReviewersPreparesFromTheStartIsTheUsersToTurnOffAndNeverSendsByItself()
+    void offersTheRulesToStartWithTogetherUntilTheUserDecidedAboutEach()
     {
         AgentRuleService rules = service(SAVED);
-        assertThat(view(rules.list(), ANSWER_REVIEWERS).mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+        assertThat(rules.starters()).extracting(AgentRuleView::id).containsExactly(ANSWER_REVIEWERS, HAND_OFF_CHORES, RERUN_CHECKS);
+        assertThat(rules.list()).filteredOn(AgentRuleView::starter).isEqualTo(rules.starters());
 
-        // What the user picked instead stays.
-        rules.watch(ANSWER_REVIEWERS);
-        AgentRuleView watching = view(service(LATER).list(), ANSWER_REVIEWERS);
-        assertThat(watching.on()).isFalse();
-        AgentRuleView preparing = view(rules.turnOn(ANSWER_REVIEWERS, RuleAsk.Step.TURN_ON, watching.version()), ANSWER_REVIEWERS);
+        // One prepares for the user's click, one acts by itself, and the one they leave off goes on counting. Then it asks nothing for a day.
+        AgentRuleView preparing = view(rules.turnOn(ANSWER_REVIEWERS, RuleAsk.Step.TURN_ON, 0), ANSWER_REVIEWERS);
         assertThat(preparing.on()).isTrue();
         assertThat(preparing.acts()).isFalse();
+        assertThat(rules.starters()).isEmpty();
+        assertThat(service(LATER).starters()).extracting(AgentRuleView::id).containsExactly(HAND_OFF_CHORES, RERUN_CHECKS);
+        assertThat(view(service(LATER).turnOn(RERUN_CHECKS, RuleAsk.Step.TURN_ON, 0), RERUN_CHECKS).acts()).isTrue();
+        assertThat(view(service(LATER).notNow(HAND_OFF_CHORES), HAND_OFF_CHORES).on()).isFalse();
+        assertThat(service(LATER.plus(Duration.ofDays(30))).starters()).isEmpty();
+    }
+
+    @Test
+    void offersNoRuleTheUserRemovedOrSetBefore()
+    {
+        AgentRuleService rules = service(SAVED);
+        rules.list();
+        rules.remove(ANSWER_REVIEWERS);
+        rules.watch(HAND_OFF_CHORES);
+        assertThat(service(LATER).starters()).extracting(AgentRuleView::id).containsExactly(RERUN_CHECKS);
     }
 
     @Test

@@ -196,11 +196,9 @@ class TestAssistantRules
                 ImmutableList.of("acme/warehouse release-1.2")));
         assertThat(history.rules()).containsExactly(new AssistantRules.Saved("Review pull requests that touch storage", "review-requested", "review",
                 ImmutableList.of("acme/warehouse"), ImmutableList.of("src/storage/**"), ImmutableList.of(), ImmutableList.of(), false, false),
-                // The one that works from the start.
-                new AssistantRules.Saved("Answer your reviewers", "reviewer-commented", "answer", ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
-                        ImmutableList.of(), true, false),
-                builtIn("Fix failing checks and conflicts", "chore-waiting", "fix"), builtIn("Rerun checks that failed by chance", "checks-failed", "rerun"),
-                builtIn("Merge approved pull requests", "pull-request-ready", "merge"), builtIn("Prepare reviews", "review-requested", "review"),
+                builtIn("Answer your reviewers", "reviewer-commented", "answer"), builtIn("Fix failing checks and conflicts", "chore-waiting", "fix"),
+                builtIn("Rerun checks that failed by chance", "checks-failed", "rerun"), builtIn("Merge approved pull requests", "pull-request-ready", "merge"),
+                builtIn("Prepare reviews", "review-requested", "review"),
                 builtIn("Send back work that breaks your rules", "task-ready", "check"), builtIn("Start on issues assigned to you", "issue-assigned", "task"));
 
         JsonNode read = mapper.readTree(assistantRules.tool(message(), shown::add).call("{\"op\":\"history\"}"));

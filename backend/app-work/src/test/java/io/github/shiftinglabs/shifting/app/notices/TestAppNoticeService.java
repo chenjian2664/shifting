@@ -67,6 +67,7 @@ import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.InMemoryRuleRunStore;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleDefinition;
+import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRunId;
@@ -166,8 +167,9 @@ class TestAppNoticeService
     private final WriteVersion writes = new WriteVersion();
     private final AssistantSettings assistant = new AssistantSettings(new InMemoryAppSettingsStore(), new ObjectMapper());
     private final ToldTasks toldTasks = new ToldTasks(new InMemoryAppSettingsStore(), tasks, follows, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final ModelSettingsService models = mock(ModelSettingsService.class);
     private final AppNoticeService service = new AppNoticeService(tasks, turns, approvals, queues, reviews, pullRequests, ownership, ciRuns, next, artifacts, workspaces,
-            watchdog, rules, ruleWork, follows, reviewFixes, answers, decided, writes, assistant, toldTasks);
+            watchdog, rules, ruleWork, follows, reviewFixes, answers, decided, writes, assistant, toldTasks, models);
     private final AgentTask task = created(TaskId.random(), Optional.of("workspace"), true, "Fix recovery", new AgentLaneId("codex"),
             new RepositoryIdentity("owner", "repo"), Path.of("/tmp/notice-worktree"), AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW);
 
@@ -193,6 +195,34 @@ class TestAppNoticeService
             assertThat(notice.ruleAsk()).hasValueSatisfying(ask -> assertThat(ask.cases()).hasSize(5));
         });
         assertThat(service.current()).isEmpty();
+    }
+
+    @Test
+    void offersTheRulesToStartWithOnOneCardOnceThereIsAnAgentForThem()
+    {
+        assertThat(service.alerts()).isEmpty();
+        int before = service.unsaved();
+
+        when(models.developmentReady()).thenReturn(true);
+        assertThat(service.unsaved()).isNotEqualTo(before);
+        assertThat(service.alerts()).singleElement().satisfies(notice -> {
+            assertThat(notice.id()).isEqualTo("rule:start:" + NOW.toEpochMilli());
+            assertThat(notice.kind()).isEqualTo(AppNotice.Kind.QUESTION);
+            assertThat(notice.message()).isEqualTo("Answer your reviewers, Fix failing checks and conflicts, Rerun checks that failed by chance. Do this for you from now on?");
+            assertThat(notice.delivery()).isEqualTo(AssistantReport.Delivery.PASSIVE);
+            assertThat(notice.starters()).extracting(rule -> rule.rule().action())
+                    .containsExactly(RuleDefinition.Action.ANSWER, RuleDefinition.Action.FIX, RuleDefinition.Action.RERUN);
+            assertThat(notice.ruleAsk()).isEmpty();
+        });
+
+        // With one left it is an ordinary question, which no time the user did it by hand backs.
+        rules.list().stream().filter(rule -> rule.starter() && rule.rule().action() != RuleDefinition.Action.ANSWER).forEach(rule -> rules.remove(rule.id()));
+        assertThat(service.alerts()).singleElement().satisfies(notice -> {
+            assertThat(notice.title()).isEqualTo("Answer your reviewers");
+            assertThat(notice.message()).isEqualTo("Do this for you from now on?");
+            assertThat(notice.occurredAt()).isEqualTo(NOW);
+            assertThat(notice.ruleAsk()).hasValueSatisfying(ask -> assertThat(ask.cases()).isEmpty());
+        });
     }
 
     @Test
@@ -373,7 +403,7 @@ class TestAppNoticeService
         when(retainedRules.recentRuns()).thenReturn(ImmutableList.of());
         when(retainedRules.pendingRuns()).thenReturn(ImmutableList.of(pending));
         AppNoticeService retained = new AppNoticeService(tasks, turns, approvals, queues, reviews, pullRequests, ownership, ciRuns, next, artifacts, workspaces,
-                watchdog, retainedRules, ruleWork, follows, reviewFixes, answers, decided, writes, assistant, toldTasks);
+                watchdog, retainedRules, ruleWork, follows, reviewFixes, answers, decided, writes, assistant, toldTasks, models);
 
         assertThat(retained.alerts()).singleElement().satisfies(notice -> {
             assertThat(notice.kind()).isEqualTo(AppNotice.Kind.FAILURE);

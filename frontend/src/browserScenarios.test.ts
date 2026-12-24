@@ -83,8 +83,8 @@ testBrowserScenarios([
     fixture: { prefix: 'shifting-remote-server-', entry: 'src/settings/fixtures/remoteServerBrowser.tsx', global: 'RemoteServerTests', styles: true, width: 1000, height: 800, timeoutMs: 60_000 },
   },
   {
-    name: 'completes and resumes setup without showing it again after completion',
-    expected: 6, timeout: 60_000,
+    name: 'completes and resumes setup, turns on the rules left on, and does not show it again after completion',
+    expected: 7, timeout: 60_000,
     fixture: {
       prefix: 'shifting-setup-', entry: 'src/onboarding/fixtures/setupBrowser.tsx', global: 'SetupTests', styles: true, width: 1180, height: 860,
     },

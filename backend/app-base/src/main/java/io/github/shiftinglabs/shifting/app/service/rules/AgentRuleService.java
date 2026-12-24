@@ -32,6 +32,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
@@ -39,6 +40,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
@@ -122,12 +124,27 @@ public class AgentRuleService
         return parts[0] + ":" + parts[1] + ":rule:" + version + ":" + parts[2];
     }
 
-    /** What to ask the user, the one that waits longest first. For a day after they decided about a rule there is nothing. */
+    /** The rules to be on from the first day that the user has not decided about, as someone who skipped the setup or began before there were any. */
+    public synchronized List<AgentRuleView> starters()
+    {
+        List<AgentRule> rules = saved();
+        Set<String> undecided = rules.stream().filter(rule -> BuiltInRules.starter(rule.id()) && rule.undecided()).map(AgentRule::id).collect(toImmutableSet());
+        return undecided.isEmpty() || askedLately(rules, clock.instant()) ? ImmutableList.of()
+                : views(rules).stream().filter(rule -> undecided.contains(rule.id())).collect(toImmutableList());
+    }
+
+    /** Whether the user decided about a rule in the last day, in which Shifting asks nothing more about any. */
+    private static boolean askedLately(List<AgentRule> rules, Instant now)
+    {
+        return rules.stream().flatMap(rule -> rule.decidedAt().stream()).anyMatch(at -> at.isAfter(now.minus(BETWEEN_ASKS)));
+    }
+
+    /** What to ask the user about what they do by hand and what they make of prepared work, the one that waits longest first. */
     public synchronized List<RuleAsk> asks()
     {
         Instant now = clock.instant();
         List<AgentRule> rules = saved();
-        if (rules.stream().flatMap(rule -> rule.decidedAt().stream()).anyMatch(at -> at.isAfter(now.minus(BETWEEN_ASKS)))) {
+        if (askedLately(rules, now)) {
             return ImmutableList.of();
         }
         return count(rules).all().flatMap(rule -> next(rule.rule()).map(step -> new RuleAsk(AgentRuleView.of(rule, now), step, rule.inRow())).stream())
