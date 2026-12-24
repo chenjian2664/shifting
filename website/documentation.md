@@ -2073,7 +2073,9 @@ done and red when one needs you. Click it to see how each step stands:
   rounds per thread. Replies are short and worded like the comments you type
   yourself, often just “done”. They wait 25 minutes before they post: one alert
   says they are ready to check, and a second counts down the last five minutes.
-  Choose **Post now** or **Don’t post** on the card to end the wait.
+  Choose **Post now** or **Don’t post** on the card to end the wait. To read
+  each change before it is pushed, see
+  [Answer your reviewers](#answer-reviewers).
 - **Auto-merge:** merges after the delay in **Settings → Agents → Workflow**,
   once GitHub allows it and no review thread is open. Where your account can't
   merge, the task says so and doesn't try.
@@ -2316,7 +2318,7 @@ are Shifting's: to change one, switch it off and add your own.
 A rule for the Assistant only watches at first: it records what it would have
 done, and whether you then did that work yourself.
 
-Shifting comes with nine of them, listed first under **What the Assistant
+Shifting comes with some of its own, listed first under **What the Assistant
 does**, each marked **Built in**. A drop-down on each row turns it **On** or
 **Off**, or, for a rule file, picks its level:
 
@@ -2333,6 +2335,9 @@ does**, each marked **Built in**. A drop-down on each row turns it **On** or
   start at **Watch**, so they only record what they would have done until
   their record earns a move up, as your own rules do. **Prepare reviews** counts
   a request that names you, not one that asks only your team.
+- **Answer reviewers** starts at **Suggest**, so it works from the first day:
+  nothing it prepares leaves your Mac before you click. See
+  [Answer your reviewers](#answer-reviewers).
 - **Rerun failed checks** also starts at **Watch**: when checks fail on your own
   pull request, it records whether you reran them. Once you choose **Act** and
   confirm, the Assistant reads the failed logs. If your change did not cause the
@@ -2419,6 +2424,44 @@ Suggestions and automatic private reviews share a limit of 3 starts per rule
 and 10 total per local day. Merges and permission resolutions
 are outside that budget, and reruns have their own: 10 per rule and day.
 Skips and their reasons appear in the rule’s history.
+
+<a id="answer-reviewers"></a>
+
+### Answer your reviewers
+
+When people comment on the code of your own pull request, an agent does the work
+before you look at it, at most 3 times a day. This is on from the start. To turn
+it off, set **Answer reviewers** to **Off** in **Settings → Agents → Rules**.
+
+Five minutes after the last comment, the agent starts in the pull request's
+task. It makes the change each comment asks for, runs the tests that cover it
+and writes short replies, worded like the comments you type yourself. It can't
+push or post anything. The **Assistant** line on Home shows it at work, with
+**Stop**.
+
+One card then waits for you, in **Decide** on Home and at the top of the pull
+request:
+
+- It lists each comment with your reply and the size of the change. Click one to
+  see the code and to edit the reply. A line at the end lists the files the
+  commits change besides.
+- **Push and reply** pushes the commits, posts the replies and resolves the
+  threads they settle. It waits five seconds, with **Undo**.
+- When a comment asks for something only you can decide, it comes first, with two
+  answers to pick from. If your pick needs a change, the agent makes it, and
+  everything goes out once the tests pass. If they don't, the card comes back.
+- **Ask for a change** under a comment tells the agent what to do differently.
+- **Don't send** sends nothing. The commits stay in the task.
+
+When a test still fails, or someone else pushes to the branch, the card says so
+and sends nothing. Its button has the agent go on from there.
+
+The agent answers comments on lines of code by people who can push to the
+repository, ten at a time, in the GitHub repositories you watch. Comments in the
+conversation, the summary of a review and comments by bots stay yours to answer.
+It leaves a task alone that has work you haven't pushed, and one with
+**Auto-Review fix** on, which answers by itself. While answers wait, no rule
+merges the pull request.
 
 ### Activate a rule
 
