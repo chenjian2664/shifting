@@ -70,7 +70,7 @@ const REVIEW = pick({ ref: `pr:${REPO}#64`, reason: 'asked', action: 'review', t
   at: ago(2 * 24 * 60), target: pull(64), size: 'M' });
 // The approved change as the merge reads it again before merging.
 const DETAIL = { state: 'open', draft: false, viewerCanWrite: true, headSha: 'c0ffee1', baseRef: 'main', mergeableState: 'clean', checkRuns: [],
-  recentActivity: [] };
+  recentActivity: [], unavailableSections: [] };
 
 const task = (id: string, title: string, status: RunningTask['status'], minutes: number, pullRequestNumber: number | null = null): RunningTask =>
   ({ id, workspaceId: WS, title, repository: REPO, kind: 'TASK', targetId: id, status, startedAt: ago(minutes), expiresAt: null, pullRequestNumber, branch: null, parentId: null, endedAt: null, model: null, issueNumber: null, jiraKey: null, waiting: false });

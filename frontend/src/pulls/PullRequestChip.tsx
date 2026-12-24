@@ -51,11 +51,11 @@ export function PullRequestChip({ pullRequest, detail, pressed, onClick }: {
   </TaskPill>;
 }
 
-/** The checks in one mark: how many failed, else how far they are, else that they passed. */
-function CheckMark({ checks: { passed, failed, pending } }: { checks: CheckTotals }) {
-  const total = passed + failed + pending;
+/** The checks in one mark: how many failed, else how many were cancelled, else how far they are, else that they passed. */
+function CheckMark({ checks: { passed, failed, cancelled = 0, pending } }: { checks: CheckTotals }) {
+  const total = passed + failed + cancelled + pending;
   if (total === 0) return null;
-  if (failed > 0) return <span className="agt-pill__mark is-failed" role="img" aria-label={`${failed} failed`}><CircleX className="size-3" aria-hidden="true" />{failed}</span>;
+  if (failed + cancelled > 0) return <span className="agt-pill__mark is-failed" role="img" aria-label={failed > 0 ? `${failed} failed` : `${cancelled} cancelled`}><CircleX className="size-3" aria-hidden="true" />{failed || cancelled}</span>;
   if (pending > 0) return <span className="agt-pill__mark" role="img" aria-label={`${passed} of ${total} checks passed`}><ChecksRing passed={passed} total={total} />{passed}/{total}</span>;
   return <span className="agt-pill__mark is-passed" role="img" aria-label="checks passed"><CircleCheck className="size-3" aria-hidden="true" /></span>;
 }

@@ -1078,7 +1078,10 @@ public class PullRequestService
         // and thread resolutions the provider does not report as activity wait until someone opens it.
         boolean timed = !policy.warm() || previousRow.filter(PullRequestDiscoverySync::timed).isPresent();
         Optional<HostingPullRequestSnapshot> cachedMetadata = requests.cached(route.session(), route.repository().id(), route.number());
+        // The host stops blocking a merge once the checks it requires pass, so a read of the checks asks about that too.
+        boolean blocked = previous.filter(detail -> "blocked".equalsIgnoreCase(detail.raw().mergeableState())).isPresent();
         boolean metadataDue = missing || policy.force() || metadataLag || missingHead || cachedMetadata.isEmpty()
+                || (policy.checksOnly() && blocked && expired(times.metadataAt(), policy.freshness(), now))
                 || (!policy.checksOnly() && (missingCoordinates || (timed && expired(times.metadataAt(), policy.freshness(), now))
                 || cachedMetadata.flatMap(HostingPullRequestSnapshot::etag).isEmpty()));
         PullRequest row = previousRow.orElse(null);

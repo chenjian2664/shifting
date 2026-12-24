@@ -4724,6 +4724,24 @@ class TestPullRequestService
     }
 
     @ParameterizedTest
+    @CsvSource({"blocked, clean, 1", "behind, behind, 0"})
+    void aChecksReadAsksWhetherTheHostStillBlocksTheMerge(String stored, String shown, int asked)
+    {
+        Instant earlier = Instant.now().minusSeconds(45);
+        cacheDetail(new StoredPrDetail(rawAt(pullRequest().updatedAt(), true, stored), stored().reviews(), stored().timeline(), stored().checkRuns(), ImmutableList.of(), true),
+                new PrDetailFreshness(Optional.of(earlier), Optional.of(Instant.now()), Optional.of(earlier), Optional.of(pullRequest().updatedAt())));
+        lenient().when(requests.refresh(session, 20, 7, false)).thenReturn(snapshot(pullRequest(), rawAt(pullRequest().updatedAt(), true, "clean")));
+        when(actions.refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq("head"), anyList(), any(), any()))
+                .thenReturn(new PrCheckRunsFetch(stored().checkRuns(), Optional.of("checks"), Optional.of("statuses")));
+
+        PullRequestService.DetailRefresh result = service.refreshPullRequestChecksFromRemote(service.prepareRead("owner/repo", 7));
+
+        assertThat(result.detail().mergeableState()).isEqualTo(shown);
+        verify(requests, times(asked)).refresh(session, 20, 7, false);
+        verifyNoInteractions(gitHub, diffStore);
+    }
+
+    @ParameterizedTest
     @EnumSource(value = HttpStatus.class, names = {"UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND"})
     void rejectedChecksCannotReturnCachedDetail(HttpStatus status)
     {

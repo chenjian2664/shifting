@@ -15,7 +15,7 @@
 .pr-counts__part { display: inline-flex; align-items: center; gap: var(--space-1); }
 .pr-counts__part > svg { width: 14px; height: 14px; }
 .pr-counts__part.is-passed > svg { color: var(--success-text); }
-.pr-counts__part.is-failed > svg { color: var(--destructive); }
+.pr-counts__part.is-failed > svg, .pr-counts__part.is-cancelled > svg { color: var(--destructive); }
 .pr-counts__part.is-pending > svg { color: var(--warning-text); }
 .pr-counts__part.is-skipped > svg { color: var(--muted-foreground); }
 

@@ -16,7 +16,7 @@ import { Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleSlash
   ListOrdered, LoaderCircle, RotateCw } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { clock } from '@shifting/ui/displayText';
+import { clock, plural } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { pullRequestAttentionKey } from '../home/attention';
 import { recordAttentionAction } from '../home/useAttentionVisit';
@@ -63,30 +63,16 @@ export function unresolvedReviewCount(detail: PullRequestDetailDto) {
 }
 
 export function mergeStatus(detail: PullRequestDetailDto) {
-  const counts = detail.checkRuns.reduce((result, check) => {
-    result[check.category] = (result[check.category] ?? 0) + 1;
-    return result;
-  }, {} as Record<string, number>);
-  const pending = counts.pending ?? 0;
-  const failing = counts.failing ?? 0;
-  const successful = counts.successful ?? 0;
-  const unresolved = unresolvedReviewCount(detail);
-  const state: 'failed' | 'pending' | 'blocked' | 'ready' = failing > 0
-    ? 'failed'
-    : pending > 0
-      ? 'pending'
-      : unresolved > 0
-        ? 'blocked'
-        : 'ready';
-  return { pending, failing, successful, unresolved, checksReported: detail.checkRuns.length > 0, state };
+  const { failed: failing, cancelled, pending } = checkTotals(detail.checkRuns);
+  const checksReported = detail.checkRuns.length > 0;
+  return { pending, failing, cancelled, unresolved: unresolvedReviewCount(detail), checksReported,
+    checksUnread: !checksReported && detail.unavailableSections.includes('checks') };
 }
 
 /** Whether a user can request the direct or queued merge, from the merge box or an Assistant card. */
 export function mergeReady(detail: PullRequestDetailDto, mergeQueue: boolean | null | undefined): boolean {
-  const { pending, failing, unresolved } = mergeStatus(detail);
-  return !detail.draft && detail.state?.toLowerCase() === 'open' && detail.viewerCanWrite && failing === 0 && unresolved === 0
-    && typeof mergeQueue === 'boolean' && (mergeQueue || pending === 0) && !!detail.headSha && !hasMergeConflicts(detail)
-    && !isQueued(detail.recentActivity) && !isAutoMergeEnabled(detail.recentActivity);
+  const action = mergeAction(detail, mergeQueue);
+  return !!detail.headSha && (action?.kind === 'merge' || action?.kind === 'when-ready' && action.queue);
 }
 
 export function checkJobId(check: CheckRun): number | null {
@@ -111,16 +97,21 @@ export function mergeAction(detail: PullRequestDetailDto, mergeQueue: boolean | 
   if (local && local.state !== 'STOPPED') return { kind: 'local', entry: local };
   if (detail.draft) return { kind: 'draft' };
   if (!detail.viewerCanWrite) return null;
-  const { pending, failing, unresolved } = mergeStatus(detail);
+  const { pending, failing, cancelled, unresolved, checksUnread } = mergeStatus(detail);
   if (hasMergeConflicts(detail)) return { kind: 'blocked', reason: 'Resolve conflicts first' };
   if (failing > 0) return { kind: 'blocked', reason: `${failing} check${failing === 1 ? '' : 's'} failing` };
+  if (cancelled > 0) return { kind: 'blocked', reason: `${plural(cancelled, 'check')} cancelled` };
   if (unresolved > 0) return { kind: 'comments', count: unresolved };
   if (mergeQueue === undefined) return { kind: 'loading' };
   if (mergeQueue === null) return { kind: 'unavailable' };
-  return mergeQueue || pending > 0 ? { kind: 'when-ready', queue: mergeQueue } : { kind: 'merge' };
+  // A merge queue waits for the checks and for GitHub's rules itself; a merge right away does not.
+  if (mergeQueue || pending > 0) return { kind: 'when-ready', queue: mergeQueue };
+  if (checksUnread) return { kind: 'blocked', reason: CHECKS_UNREAD };
+  return detail.mergeableState?.toLowerCase() === 'blocked' ? { kind: 'blocked', reason: 'GitHub blocks merging for now' } : { kind: 'merge' };
 }
 
-const CHECK_ORDER = ['failing', 'pending', 'successful', 'skipped', 'neutral', 'cancelled'];
+const CHECKS_UNREAD = 'Checks not loaded yet';
+const CHECK_ORDER = ['failing', 'cancelled', 'pending', 'successful', 'skipped', 'neutral'];
 
 /**
  * The header's button for merging: what it waits on, the conflict files and the merge action, which follows the state, are behind it. It
@@ -248,7 +239,7 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
 
   const canMark = detail.viewerCanWrite || pr.origin === 'AUTHORED';
   if (action.kind === 'draft' && !canMark) return null;
-  const { pending, failing, checksReported } = mergeStatus(detail);
+  const { pending, failing, cancelled, checksReported, checksUnread } = mergeStatus(detail);
   const reviewers = (wanted: string) => detail.reviewers.filter(reviewer => reviewer.state.toUpperCase() === wanted).map(reviewer => displayActor(reviewer.login)).join(', ');
   const [approved, refused] = [reviewers('APPROVED'), reviewers('CHANGES_REQUESTED')];
   const base = detail.baseRef ?? 'the base branch';
@@ -264,9 +255,11 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
     </Button>}
   <section ref={popover} className="merge-box" role="dialog" aria-label="Merge" hidden={!open}>
     <div className="merge-box__row is-static">
-      {failing > 0 ? <CircleX className="merge-box__mark is-failed" aria-hidden="true" /> : pending > 0 ? <PendingRing className="merge-box__mark" running={detail.checkRuns.some(isRunning)} />
-        : checksReported ? <CircleCheck className="merge-box__mark is-passed" aria-hidden="true" /> : <CircleSlash className="merge-box__mark" aria-hidden="true" />}
-      <span>{!checksReported ? 'No checks reported' : failing > 0 ? `${failing} of ${detail.checkRuns.length} checks failed` : pending > 0 ? `${pending} of ${detail.checkRuns.length} checks still running`
+      {failing + cancelled > 0 ? <CircleX className="merge-box__mark is-failed" aria-hidden="true" /> : pending > 0 ? <PendingRing className="merge-box__mark" running={detail.checkRuns.some(isRunning)} />
+        : checksReported ? <CircleCheck className="merge-box__mark is-passed" aria-hidden="true" /> : checksUnread ? <CircleDashed className="merge-box__mark" aria-hidden="true" />
+          : <CircleSlash className="merge-box__mark" aria-hidden="true" />}
+      <span>{checksUnread ? CHECKS_UNREAD : !checksReported ? 'No checks reported' : failing > 0 ? `${failing} of ${detail.checkRuns.length} checks failed`
+        : cancelled > 0 ? `${cancelled} of ${detail.checkRuns.length} checks cancelled` : pending > 0 ? `${pending} of ${detail.checkRuns.length} checks still running`
         : `${detail.checkRuns.length} check${detail.checkRuns.length === 1 ? '' : 's'} passed`}</span>
     </div>
     <div className="merge-box__row is-static">
@@ -277,7 +270,8 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
       ? <ConflictFiles key={`${detail.repo}#${detail.number}:${detail.baseRef}:${detail.updatedAt}`} repo={detail.repo} number={detail.number} base={base}
         fix={conflictFix} />
       : <div className="merge-box__row is-static">
-        <CircleCheck className="merge-box__mark is-passed" aria-hidden="true" /><span>No conflicts with {base}</span>
+        {detail.mergeable === true ? <><CircleCheck className="merge-box__mark is-passed" aria-hidden="true" /><span>No conflicts with {base}</span></>
+          : <><CircleDashed className="merge-box__mark" aria-hidden="true" /><span>Not known yet if it conflicts with {base}</span></>}
       </div>}
     {lastRemoval !== undefined && <div className="merge-box__removed">
       <ListOrdered className="merge-box__mark is-pending" aria-hidden="true" />
@@ -367,8 +361,8 @@ export function PullChecks({ pr, detail, onRefresh, brief = false, tools, childr
   const failedJobs = checks.flatMap(check => check.category === 'failing' ? checkJobId(check) ?? [] : []).join();
   useEffect(() => { setRerun(null); }, [failedJobs]);
   useEffect(() => { setError(null); }, [detail.number, detail.headSha]);
-  if (checks.length === 0) return <DetailSection title="Checks"><DetailNone>None reported</DetailNone></DetailSection>;
-  const { passed, failed, pending, skipped } = checkTotals(checks);
+  if (checks.length === 0) return <DetailSection title="Checks"><DetailNone>{detail.unavailableSections.includes('checks') ? 'Not loaded yet' : 'None reported'}</DetailNone></DetailSection>;
+  const { passed, failed, cancelled, pending, skipped } = checkTotals(checks);
   const canRerun = detail.state?.toLowerCase() === 'open' && detail.viewerCanWrite && failedJobs !== '';
   const runAgain = async () => {
     setRerun('sending');
@@ -391,7 +385,7 @@ export function PullChecks({ pr, detail, onRefresh, brief = false, tools, childr
     tools={(canRerun || tools) && <>{canRerun && <DetailTool label={rerun === 'requested' ? 'Rerun requested' : 'Run the failed checks again'} icon={rerun === 'requested' ? Check : RotateCw}
       disabled={rerun !== null} onClick={() => { void runAgain(); }} />}{tools}</>}>
     {!settled && <div className="pull-details__track" aria-hidden="true">
-      {failed > 0 && <i className="is-failed" style={{ flex: failed }} />}{pending > 0 && <i className="is-pending" style={{ flex: pending }} />}{passed + skipped > 0 && <i style={{ flex: passed + skipped }} />}
+      {failed + cancelled > 0 && <i className="is-failed" style={{ flex: failed + cancelled }} />}{pending > 0 && <i className="is-pending" style={{ flex: pending }} />}{passed + skipped > 0 && <i style={{ flex: passed + skipped }} />}
     </div>}
     {shown.map((check, index) => <CheckRow key={`${pr.repo}:${pr.number}:${pr.headPushedAt}:${check.source}:${check.remoteId ?? index}:${check.detailsUrl}:${check.startedAt}:${check.completedAt}:${check.category}`} pr={pr} check={check} />)}
     {!all && quiet.length > 0 && more === quiet.length ? <button type="button" className="pull-details__row" aria-expanded={false} onClick={() => setAll(true)}>
@@ -411,10 +405,11 @@ export function checkTotals(checks: CheckRun[]) {
   return checks.reduce((totals, check) => {
     if (check.category === 'successful') totals.passed++;
     else if (check.category === 'failing') totals.failed++;
+    else if (check.category === 'cancelled') totals.cancelled++;
     else if (check.category === 'pending') totals.pending++;
     else totals.skipped++;
     return totals;
-  }, { passed: 0, failed: 0, pending: 0, skipped: 0 });
+  }, { passed: 0, failed: 0, cancelled: 0, pending: 0, skipped: 0 });
 }
 
 function removalReason(activity: Activity): string {

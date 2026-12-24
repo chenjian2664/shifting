@@ -21,8 +21,10 @@ import { canSubmitReview, EMPTY_TIMELINE_PAYLOAD as emptyPayload, isReviewReques
 import PullOverview, { appendQuotedReply, canUpdateComment, commentedCodeLines, CommentEditor, groupTimelineActivities, isViewerComment, ReviewThread, reviewThreadSuggestion, submitPullRequestComment, threadCodeLines, updateReviewThreadResolution } from './PullOverview';
 import { applyViewerReaction, nextViewerReaction, submitPullReaction } from './PullReactions';
 import { displayedMetadataPickerOptions, MAX_UNSELECTED_PEOPLE_PICKER_OPTIONS, MetadataPicker, peoplePickerCandidates } from './PullMetadata';
-import MergeButton, { checkJobId, hasMergeConflicts, isAutoMergeEnabled, mergeAction, PullChecks, unresolvedReviewCount } from './MergeBox';
+import MergeButton, { checkJobId, checkTotals, hasMergeConflicts, isAutoMergeEnabled, mergeAction, mergeReady, PullChecks, unresolvedReviewCount } from './MergeBox';
+import { CheckCounts } from './PrChips';
 import PullDetails from './PullDetails';
+import { PullRequestChip } from './PullRequestChip';
 import { PullSummaryCard } from './PullSummary';
 import { mergePullRequestWriteDetail, updatePullReactionDetail } from './pullDetail';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -131,6 +133,46 @@ describe('PullOverview', () => {
     expect(html).toContain('Checking…');
     expect(html).not.toContain('No conflicts');
     expect(mergeAction({ ...detail(), viewerCanWrite: true, mergeable: false, mergeableState: 'dirty' }, mergeQueue)).toEqual({ kind: 'blocked', reason: 'Resolve conflicts first' });
+  });
+
+  it('never counts a cancelled check among those that passed', () => {
+    const [failed, passed] = detail().checkRuns;
+    const value: PullRequestDetailDto = { ...detail(), viewerCanWrite: true, checkRuns: [passed, { ...passed, remoteId: 12, name: 'test', conclusion: 'cancelled', category: 'cancelled' }, { ...passed, remoteId: 13, name: 'lint' }] };
+    expect(mergeAction(value, false)).toEqual({ kind: 'blocked', reason: '1 check cancelled' });
+    expect(mergeBoxMarkup(value)).toContain('1 of 3 checks cancelled');
+    // A failed one is what to fix first.
+    expect(mergeBoxMarkup({ ...value, checkRuns: [...value.checkRuns, failed] })).toContain('1 of 4 checks failed');
+    const checks = checksMarkup(value);
+    expect(checks).toContain('<span class="work-count">2/3</span>');
+    expect(checks).toContain('<i class="is-failed" style="flex:1"></i><i style="flex:2"></i>');
+    expect(checks).toMatch(/merge-check is-cancelled.*merge-check is-successful/);
+    expect(renderToStaticMarkup(<CheckCounts checks={checkTotals(value.checkRuns)} failedFirst />)).toContain('title="1 cancelled, 2 passed"');
+    expect(renderToStaticMarkup(<PullRequestChip pullRequest={pullRequest()} detail={value} onClick={() => {}} />)).toContain('aria-label="1 cancelled"');
+  });
+
+  it('says that the checks are not loaded, not that there are none', () => {
+    const value: PullRequestDetailDto = { ...detail(), viewerCanWrite: true, checkRuns: [], unavailableSections: ['checks'] };
+    expect(mergeBoxMarkup(value)).toContain('Checks not loaded yet');
+    expect(checksMarkup(value)).toContain('Not loaded yet');
+    expect(mergeAction(value, false)).toEqual({ kind: 'blocked', reason: 'Checks not loaded yet' });
+    expect(mergeAction(value, true)).toEqual({ kind: 'when-ready', queue: true });
+  });
+
+  it('says when GitHub blocks the merge, unless a queue or running checks wait for that', () => {
+    const [failed, passed] = detail().checkRuns;
+    const value: PullRequestDetailDto = { ...detail(), viewerCanWrite: true, mergeableState: 'blocked', checkRuns: [passed] };
+    expect(mergeAction(value, false)).toEqual({ kind: 'blocked', reason: 'GitHub blocks merging for now' });
+    expect(mergeReady(value, false)).toBe(false);
+    expect(mergeAction(value, true)).toEqual({ kind: 'when-ready', queue: true });
+    expect(mergeReady(value, true)).toBe(true);
+    expect(mergeAction({ ...value, checkRuns: [{ ...failed, status: 'in_progress', conclusion: null, category: 'pending' }] }, false)).toEqual({ kind: 'when-ready', queue: false });
+  });
+
+  // GitLab reports no state at all while a request is, say, unapproved.
+  it.each(['unknown', null])('claims no conflicts only once the code host says so (state: %s)', mergeableState => {
+    const html = mergeBoxMarkup({ ...detail(), viewerCanWrite: true, mergeable: null, mergeableState });
+    expect(html).toContain('Not known yet if it conflicts with main');
+    expect(html).not.toContain('No conflicts');
   });
 
   it('shows the queued and scheduled rows with their way out only to writers', () => {

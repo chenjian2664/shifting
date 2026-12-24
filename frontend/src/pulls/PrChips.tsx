@@ -15,7 +15,8 @@ import { StateBadge } from '@shifting/ui/slate';
 import { Check, CircleDashed, CircleSlash, X } from 'lucide-react';
 import '../css/pr-parts.css';
 
-export type CheckTotals = { passed: number; failed: number; pending: number; skipped: number };
+/** Linked work sends no cancelled count: the service counts those as skipped there. */
+export type CheckTotals = { passed: number; failed: number; cancelled?: number; pending: number; skipped: number };
 
 /** Where a pull request stands, as Slate's small state badge. */
 export function PrStateChip({ state, draft }: { state: string; draft: boolean }): React.JSX.Element | null {
@@ -33,6 +34,7 @@ export function CheckCounts({ checks, failedFirst = false }: { checks: CheckTota
   const parts = [
     { key: 'passed', count: checks.passed, icon: <Check aria-hidden="true" /> },
     { key: 'failed', count: checks.failed, icon: <X aria-hidden="true" /> },
+    { key: 'cancelled', count: checks.cancelled ?? 0, icon: <CircleSlash aria-hidden="true" /> },
     { key: 'pending', count: checks.pending, icon: <CircleDashed aria-hidden="true" /> },
     { key: 'skipped', count: checks.skipped, icon: <CircleSlash aria-hidden="true" /> },
   ].filter(part => part.count > 0);
@@ -45,5 +47,5 @@ export function CheckCounts({ checks, failedFirst = false }: { checks: CheckTota
 }
 
 function order(key: string): number {
-  return ['failed', 'pending', 'passed', 'skipped'].indexOf(key);
+  return ['failed', 'cancelled', 'pending', 'passed', 'skipped'].indexOf(key);
 }
